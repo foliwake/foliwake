@@ -42,7 +42,10 @@ const isPositive = (value: unknown): value is number => typeof value === 'number
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
 const bad = <T>(problem: string): Checked<T> => ({ ok: false, problem });
 
-const OPERATIONS: readonly SourceDiagnostic['operation'][] = ['validateConfig', 'checkConnection', 'scan', 'list', 'readPage', 'readMedia', 'sync'];
+const OPERATIONS: readonly SourceDiagnostic['operation'][] = [
+  ...['validateConfig', 'checkConnection', 'scan', 'list', 'readPage', 'readMedia'] as const,
+  ...['readTableFile', 'readTable', 'sync'] as const,
+];
 const isOperation = (value: unknown): value is SourceDiagnostic['operation'] => OPERATIONS.some((operation) => operation === value);
 
 // ---------------------------------------------------------------- descriptor
@@ -96,7 +99,9 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
   if (!credentials.ok) return bad(`plugin "${id}": ${credentials.problem}`);
   if (!isRecord(capabilities)) return bad(`plugin "${id}": capabilities must be an object`);
   const { readMode, media, originKinds, preservesLayout, concurrentReads, dialects, scopedListing } = capabilities;
+  const { tables } = capabilities;
   if (scopedListing !== undefined && typeof scopedListing !== 'boolean') return bad(`plugin "${id}": capabilities.scopedListing must be a boolean`);
+  if (tables !== undefined && typeof tables !== 'boolean') return bad(`plugin "${id}": capabilities.tables: a boolean`);
   if (dialects !== undefined && !dialectsOk(dialects)) return bad(`plugin "${id}": capabilities.dialects must list authoring dialects (blocks-v3)`);
   if (concurrentReads !== undefined && !(Number.isInteger(concurrentReads) && (concurrentReads as number) >= 1 && (concurrentReads as number) <= MAX_CONCURRENT_READS)) return bad(`plugin "${id}": capabilities.concurrentReads must be an integer from 1 to ${MAX_CONCURRENT_READS}`);
   if (readMode !== 'immutable-revision' && readMode !== 'observed-current') return bad(`plugin "${id}": capabilities.readMode must be immutable-revision or observed-current`);
@@ -107,6 +112,12 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
     if (kind !== 'file' && kind !== 'element') return bad(`plugin "${id}": capabilities.originKinds must list file and/or element`);
     kinds.push(kind);
   }
+  const optional = {
+    ...(concurrentReads === undefined ? {} : { concurrentReads: concurrentReads as number }),
+    ...(dialects === undefined ? {} : { dialects: [...(dialects as string[])] }),
+    ...(scopedListing === undefined ? {} : { scopedListing }),
+    ...(tables === undefined ? {} : { tables }),
+  };
   const checkedHelp = checkHelp(help);
   if (!checkedHelp.ok) return bad(`plugin "${id}": ${checkedHelp.problem}`);
   return ok({
@@ -117,7 +128,7 @@ export function validateDescriptor(value: unknown): Checked<PluginDescriptor> & 
     normalizationVersion,
     configSchema: parsedSchema.schema,
     credentialSchema: credentials.value,
-    capabilities: { readMode, media, originKinds: kinds, preservesLayout, ...(concurrentReads === undefined ? {} : { concurrentReads: concurrentReads as number }), ...(dialects === undefined ? {} : { dialects: [...(dialects as string[])] }), ...(scopedListing === undefined ? {} : { scopedListing }) },
+    capabilities: { readMode, media, originKinds: kinds, preservesLayout, ...optional },
     help: checkedHelp.value,
   });
 }

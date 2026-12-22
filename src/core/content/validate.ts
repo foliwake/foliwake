@@ -1,6 +1,7 @@
 // The work of `content.validate`: every page and the component descriptor of the
 // working files, against the site code in the same place, and the block examples
 // (components/<name>/<name>.example.md, src/blocks/render.ts).
+import { withEntities, workingTreeEntities } from '../../collections/local-entities.js';
 import { exampleDiagnostics, presetDiagnostics, renderBlockExamples } from '../../blocks/render.js';
 import { checkDescriptor, checkUsedComponents } from '../../content/descriptor-check.js';
 import { makeDiagnostic } from '../../content/diagnostics.js';
@@ -23,6 +24,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
   const config = await workspaceSite(runtime, site.id);
   const cwd = config.codeRoot;
   const siteCode = await readSiteCode(cwd);
+  const entities = await workingTreeEntities(config, runtime.contentFolder);
   const content = await openWorkspaceContent(runtime, config);
   // A combined root reports files as `<source-id>/<file>`.
   const filesFrom = content.sourceRoots ? content.root : cwd;
@@ -37,7 +39,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
       externalLinks: siteCode.externalLinks,
       mapper: content.mapper,
       sourceRoots: content.sourceRoots,
-      references: localReferences(siteCode.references),
+      references: withEntities(localReferences(siteCode.references), entities),
       data: config.data,
     });
   } finally {

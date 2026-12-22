@@ -10,7 +10,7 @@
 import { AcquisitionError } from './acquisition/errors.js';
 import { type CheckedRepositoryRequest, checkRepositoryRequest, sameRequest } from './acquisition/request.js';
 import { type ItemCacheScope, openItemCache } from './item-cache.js';
-import type { RedactingLogger, SessionContext } from './plugin-api.js';
+import type { RedactingLogger, SessionContext, TableName } from './plugin-api.js';
 import type { SecretSet } from './secrets.js';
 
 /** What the session context of one job is built from. */
@@ -30,6 +30,13 @@ export interface SessionContextInput {
   itemCache: ItemCacheScope | null;
   /** The site's data extensions (sync option `dataExtensions`); absent: data files are off. */
   dataExtensions?: readonly string[] | undefined;
+  /** The table files of this source that collections name (structured-content.md §5.5); absent: none. */
+  tableFiles?: readonly string[] | undefined;
+  /** Of those, the ones only the code waiting in preview names. */
+  waitingTableFiles?: readonly string[] | undefined;
+  /** The Sheet tabs of this source that collections name, and those only the waiting code names; absent: none. */
+  tables?: readonly TableName[] | undefined;
+  waitingTables?: readonly TableName[] | undefined;
 }
 
 /** The SessionContext of one job. */
@@ -51,6 +58,8 @@ export function sessionContext(input: SessionContextInput): SessionContext {
       input.repository.set(checked);
     },
     ...dataExtensionsOf(input.dataExtensions),
+    ...tableFilesOf(input.tableFiles, input.waitingTableFiles),
+    ...tablesOf(input.tables, input.waitingTables),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),
   };
 }
@@ -73,4 +82,17 @@ export function itemCacheScope(
   if (stateDir === null || cache === null) return null;
   const { packageVersion, normalizationVersion } = versions;
   return { stateDir, sourceId: source.id, plugin: source.plugin, packageVersion, normalizationVersion, configDigest: cache.configDigest, access: cache.access };
+}
+
+// `tableFiles` and `waitingTableFiles` only when collections name table files of the source.
+function tableFilesOf(all: readonly string[] | undefined, waiting: readonly string[] | undefined) {
+  if (!all || all.length === 0) return {};
+  return { tableFiles: Object.freeze([...all]), waitingTableFiles: Object.freeze([...(waiting ?? [])]) };
+}
+
+// `tables` and `waitingTables` only when collections name Sheet tabs of the source: copied and frozen.
+function tablesOf(all: readonly TableName[] | undefined, waiting: readonly TableName[] | undefined) {
+  if (!all || all.length === 0) return {};
+  const copy = (list: readonly TableName[]) => Object.freeze(list.map(({ path, tab }) => Object.freeze({ path, tab })));
+  return { tables: copy(all), waitingTables: copy(waiting ?? []) };
 }

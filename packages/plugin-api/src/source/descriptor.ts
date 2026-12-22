@@ -40,6 +40,8 @@ export type PluginCapabilities = {
    * (ScanHandle.listed).
    */
   scopedListing?: boolean;
+  /** Optional (2026-12-21): the session reads Sheet tabs a site's collections name (`readTable`). */
+  tables?: boolean;
 };
 
 /** The help an operator sees when choosing and configuring the plugin. */

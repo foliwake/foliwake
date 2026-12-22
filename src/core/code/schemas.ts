@@ -76,7 +76,7 @@ export const deployTimingsSchema = z.object({
   concurrency: z.number(),
 });
 
-const gate = z.object({ gate: z.enum(['prepared', 'pages', 'problems', 'contract', 'live']), ok: z.boolean(), detail: z.string() });
+const gate = z.object({ gate: z.enum(['prepared', 'pages', 'problems', 'contract', 'live', 'data']), ok: z.boolean(), detail: z.string() });
 
 export const codeDeploySchema = z.object({
   /** `released`: code and pages are live as one site release; `prepared`: waiting in preview (manual, or held by a check); `failed`: nothing new is in preview. */

@@ -175,3 +175,26 @@ Water at `sign:2.4`. See [Morning and evening together](law:article_29_10).
 - A page without the field the table needs (`country`) is an error: add it to the front matter, or ask for it in the source's mapping rule.
 
 The tables are site code: they change with a code release, and a page shows the table of the code it was prepared with. See the contract, [content-components.md §3.7](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md#37-inline-references-amendment-2026-11-16-additive-to-html-contract-2).
+
+### Entities of a collection {#entity-references}
+
+On a site with [collections](/guide/structured-content), a reference can also name a row of a collection's table by its
+key, in the same two forms:
+
+```markdown
+In 1859 `events:qld-1859` split the north from New South Wales. See [how Queensland began](events:qld-1859).
+```
+
+`` `events:qld-1859` `` shows the row's label (and, on hover, its title) as the model's `display` says;
+`[text](events:…)` keeps your text. The preview shows the values of the table as the last sync kept it (or as a working
+folder has it), and the page remembers the version of the table it showed, so an edit of another row does not change
+it.
+
+- An unknown key is an error: the page is left out of the preview, and the message repeats your reference.
+- A model whose display is a picture shows `` `marks:1.1` `` as the picture, with the row's alt text;
+  `[text](marks:1.1)` uses your text as the alt text. See [pictures](/guide/structured-content#picture).
+- A scoped collection reads the page field it names (`region: xa` in the front matter), and a localized value
+  follows the page's `lang`. See [structured content](/guide/structured-content#scope).
+- A reviewed publication (`foliwake publish … --expect <preview release>`) publishes the page with the values you saw
+  in that preview, even when the table changed since; a publication without `--expect` takes the values of now. A
+  rollback brings back the values the page had. See [structured content](/guide/structured-content#publish).

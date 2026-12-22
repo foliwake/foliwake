@@ -47,6 +47,7 @@ function failureTexts(options: GetJsonOptions): FailureTexts {
   if (options.notFound !== undefined) texts.notFound = options.notFound;
   if (options.fix404 !== undefined) texts.fix404 = options.fix404;
   if (options.fix403 !== undefined) texts.fix403 = options.fix403;
+  if (options.fixScope !== undefined) texts.fixScope = options.fixScope;
   return texts;
 }
 

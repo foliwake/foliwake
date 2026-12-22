@@ -4,8 +4,8 @@
 import { GOOGLE_APPS_PREFIX } from '@foliwake/google-docs/drive';
 import { SourceFailure } from '@foliwake/google-docs/http';
 
-import { MAX_ENTRIES, docPath, entryOf, kindOf, safeName } from './tree-entry.js';
-import type { Entry, EntryKind, Row, TreeContext } from './tree-entry.js';
+import { MAX_ENTRIES, docPath, entryOf, kindAt, safeName } from './tree-entry.js';
+import type { Entry, EntryKind, Row, TableFiles, TreeContext } from './tree-entry.js';
 
 const MAX_DEPTH = 32;
 
@@ -19,6 +19,10 @@ export type WalkState = {
   duplicates: Duplicate[];
   counts: { hidden: number };
   collisions: Map<string, Entry[]>;
+  /** The requested Google Sheets by folder-relative path (kind sheet): the first ID, and how many share the path */
+  sheets: Map<string, { id: string; count: number }>;
+  /** The requested table files by folder-relative path (kind table) */
+  tableFiles: TableFiles;
 };
 
 /** One row of a folder, with its name and path as the rules read them. */
@@ -56,7 +60,7 @@ function walkRow(
     state.counts.hidden += 1;
     return null;
   }
-  const row: RowView = { raw, name, mimeType, rel, shown, kind: kindOf(ctx, name, mimeType) };
+  const row: RowView = { raw, name, mimeType, rel, shown, kind: kindAt(ctx, name, mimeType, rel) };
   const relevant = row.kind === 'folder' || row.kind === 'page' || row.kind === 'doc' || row.kind === 'image';
   // The secret check runs on every form of the name (raw, escape-stripped, entity- and
   // percent-decoded, its key skeleton) BEFORE the name is used in any text; a matching name is
@@ -66,6 +70,8 @@ function walkRow(
   if (relevant && isExtraCopy(row, leaks, names, state.duplicates)) return null;
   warnSkipped(ctx, row, state.warnings);
   const entry = entryOf(raw, row.kind === 'doc' ? docPath(folder.rel, name) : rel, row.kind, secretName, leaks);
+  if (row.kind === 'sheet' && ctx.sheetPaths?.has(rel)) countSheet(state.sheets, rel, entry.id);
+  if (row.kind === 'table') countTableFile(state.tableFiles, entry);
   if (row.kind === 'doc') entry.shown = rel;
   if (claimsTakenPath(state.byPath, state.collisions, entry)) return null;
   // A relevant entry wins over an irrelevant one of the same name (e.g. a Google Doc named like a file).
@@ -173,4 +179,16 @@ function claimsTakenPath(byPath: Map<string, Entry>, collisions: Map<string, Ent
   if (!existing || !pages || (existing.kind !== 'doc' && entry.kind !== 'doc')) return false;
   collisions.set(entry.path, [existing, entry]);
   return true;
+}
+
+/** Counts one more Sheet at `path`, keeping the first one's ID (only requested paths are counted). */
+function countSheet(sheets: WalkState['sheets'], path: string, id: string): void {
+  const known = sheets.get(path);
+  sheets.set(path, known ? { ...known, count: known.count + 1 } : { id, count: 1 });
+}
+
+/** Counts one more table file at its path, keeping the first one listed (only requested paths are tables). */
+function countTableFile(tableFiles: TableFiles, entry: Entry): void {
+  const known = tableFiles.get(entry.path);
+  tableFiles.set(entry.path, known ? { ...known, count: known.count + 1 } : { entry, count: 1 });
 }

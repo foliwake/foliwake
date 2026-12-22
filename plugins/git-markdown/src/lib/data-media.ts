@@ -72,6 +72,7 @@ async function listDataFiles(
   const options = {
     dataExtensions: request.dataExtensions ?? null,
     authoringDefault: request.authoringDefault ?? null,
+    reserved: scan.tableFiles,
   };
   try {
     return await dataFilesOf({ bytes: page.bytes, path: item.path }, options, {

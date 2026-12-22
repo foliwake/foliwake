@@ -1,4 +1,5 @@
 // The options of the local development server (server.ts, which re-exports them).
+import type { DevCollections } from '../collections/dev-inputs.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { ReloadHub } from './dev-reload.js';
@@ -18,6 +19,8 @@ export interface DevServerOptions {
   reload?: ReloadHub;
   /** The site's data setting: data links are checked and their files served (dev-data.ts). Absent: none. */
   data?: DataSettings | null;
+  /** The site's collections (setting `collections`): references resolved as `page check` does them. Absent: none. */
+  collections?: DevCollections | null;
 }
 
 /** Options of `foliwake dev --watch` (browser auto-reload). */

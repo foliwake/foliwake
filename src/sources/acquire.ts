@@ -16,7 +16,17 @@ import type { Selection, SnapshotId, SnapshotItem, SnapshotManifest, SourceSite 
 import type { Baseline, ScopePlan } from './scope-plan.js';
 import type { SyncReplacements } from './page-replace.js';
 import { JobFailure, firstRealFailure } from './job-errors.js';
-import { type JobContext, diag, endSession, openSession } from './sync-job.js';
+import { type JobContext, diag, endSession, openSession, raced } from './sync-job.js';
+import {
+  type SnapshotBudget,
+  type TablePlan,
+  type TablesOutcome,
+  acquireTables,
+  keepBaseTables,
+  checkFinalSnapshot,
+} from '../collections/sync-tables.js';
+import type { Discovered } from './acquire-discovery.js';
+import { tableRequests } from '../collections/requests.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
 import { discover } from './acquire-discovery.js';
@@ -41,6 +51,8 @@ export interface Complete {
   readIds: string[];
   /** Kept items confirmed by an unchanged content fingerprint (verified like read ones). */
   confirmedIds: string[];
+  /** The raw tables were kept from the base snapshot (a scoped sync): it selects only onto that base. */
+  keptTables?: boolean;
   scope: ScopeReport | null;
 }
 
@@ -92,6 +104,7 @@ export async function acquire(
   const report = ctx.report;
   let result: Complete | Incomplete;
   try {
+    job.tables = await tablePlanOf(job);
     const active = await phase('session.open', () =>
       openSession(job, resolved, ctx.credentials, {
         configDigest: source.readConfigDigest ?? ctx.configDigest,
@@ -142,10 +155,55 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
   const { active, registered, ctx, state, filesDir } = opened;
   const found = await discover(site, job, active, registered, ctx, state, complete);
   const snapshotFiles = newSnapshotFiles(filesDir);
-  const { unretain } = await readItems(job, found, snapshotFiles);
+  const steps = await readItems(job, found, snapshotFiles);
+  const { unretain } = steps;
   const guarded: typeof unretain = (ids, why) => {
     refuseUnlisted(found.unlisted, ids, `kept item(s) must be read again (${why})`);
     return unretain(ids, why);
   };
-  return materialize(site, job, ctx, found, snapshotFiles, guarded);
+  const budget = { used: steps.bytes, max: ctx.maxSnapshotBytes };
+  const tables = await tablesOf(job, active, ctx, found, { written: snapshotFiles.written, budget });
+  const done = await materialize(site, job, ctx, found, snapshotFiles, guarded, tables);
+  if (tables?.kept) done.keptTables = true;
+  // After the link closure: the final files and tables, together, against the budget and the reserved inputs.
+  const final = { tmp: ctx.tmp, files: done.identity.files, max: ctx.maxSnapshotBytes };
+  if (tables) await checkFinalSnapshot(job, { ...final, tables });
+  return done;
 }
+
+/** The table files of this sync: the collections of the live, waiting and prepared code that name the source. */
+async function tablePlanOf(job: JobContext): Promise<TablePlan | null> {
+  const configs = job.options.collections ? await raced(job, job.options.collections()) : null;
+  if (!configs) return null;
+  const { requests, problems } = tableRequests(configs, job.source.id);
+  const codeProblems = [
+    ...(configs.problems ?? []).map((message) => ({ role: 'waiting' as const, message })),
+    ...(configs.preparedProblems ?? []).map((message) => ({ role: 'prepared' as const, message })),
+  ];
+  if (requests.length === 0 && problems.length === 0 && codeProblems.length === 0) return null;
+  const { live, waiting, prepared = null } = configs;
+  return { live, waiting, ...(prepared ? { prepared } : {}), requests, problems, codeProblems };
+}
+
+/**
+ * Reads the tables. A sync that reads only named items keeps those of its base snapshot, but only while the scoped
+ * plan is still in effect after discovery (no fallback: same credentials, configuration and upstream binding); the
+ * selection then compares-and-sets on that base (coordinator.ts `casBaseline`).
+ */
+async function tablesOf(
+  job: JobContext,
+  session: CheckedSession,
+  ctx: AcquireContext,
+  found: Discovered,
+  files: { written: ReadonlyMap<string, unknown>; budget: SnapshotBudget },
+): Promise<TablesOutcome | null> {
+  const plan = found.scope.plan;
+  const scoped = ctx.report?.requested && plan && ctx.report.fallback === null;
+  const outcome = scoped
+    ? await keepBaseTables(plan.baseline, ctx.tmp, files.budget)
+    : job.tables
+      ? await acquireTables(job, session, { scanId: found.scan.scanId, tmp: ctx.tmp, budget: files.budget }, job.tables)
+      : null;
+  return outcome;
+}
+

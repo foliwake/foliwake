@@ -6,6 +6,10 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Digest } from '../shared/canonical.js';
+import type { TablePlan } from '../collections/sync-tables.js';
+import { sessionTables } from '../collections/requests.js';
+import { type RequestBudget, countRequest, fetchBudgetOf } from './request-budget.js';
+import type { CollectionSyncOptions } from '../collections/sync-options.js';
 import { phase, phaseSync } from '../observability/timings.js';
 import {
   type FetchBudget,
@@ -35,8 +39,11 @@ const CLOSE_TIMEOUT_MS = 5000;
 /** After cancellation or a limit: how long the engine waits for a plugin operation to settle before cleanup. */
 export const DEFAULT_CANCEL_GRACE_MS = 10_000;
 
-/** Sync options about the site, sent to readPage: its own hosts and its data extensions (ReadPageRequest). */
-export interface SiteHostsOption {
+/**
+ * Sync options about the site, sent to readPage: its own hosts and its data extensions (ReadPageRequest); and its
+ * collections, whose table files the sync reads (collections/sync-options.ts).
+ */
+export interface SiteHostsOption extends CollectionSyncOptions {
   /** The site's own hosts (live, aliases, preview base): a plugin may write a link to one as a root path. */
   siteHosts?: readonly string[];
   /** The site's data setting is on: links to these extensions name data files. Absent: data files are off. */
@@ -77,7 +84,8 @@ export interface JobContext {
   options: Pick<
     SyncOptions,
     | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
-    | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress'
+    | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress' | 'collections' | 'collectionVersions'
+    | 'tableLimits' | 'tableSeams'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;
@@ -91,6 +99,10 @@ export interface JobContext {
   repositoryRequest: CheckedRepositoryRequest | null;
   /** The engine's Git acquisition of this session, when requested. */
   acquisition: AcquisitionSession | null;
+  /** The table files this sync reads (structured-content.md §5.5), planned before the session opens; absent: none. */
+  tables?: TablePlan | null;
+  /** Requests and bytes spent for the code waiting in preview, counted apart from the job's (request-budget.ts). */
+  waitingBudget?: FetchBudget;
 }
 
 // The job's ledger view: the ledger is opened on first use; the principal of
@@ -206,6 +218,7 @@ export async function openSession(
     repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
     itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
     dataExtensions: job.options.dataExtensions,
+    ...sessionTables(job.tables?.requests),
   });
   let created: unknown;
   try {
@@ -281,12 +294,12 @@ export async function operate<T>(
   operation: SourceDiagnostic['operation'],
   run: (op: OperationContext) => Promise<unknown>,
   validate: (value: unknown) => Checked<T>,
+  budget: RequestBudget = 'job',
 ): Promise<T> {
   // The deadline is checked here too, so a time limit holds whatever the timer's scheduling.
   if (!job.controller.signal.aborted && Date.now() >= job.deadline) job.controller.abort();
   if (job.controller.signal.aborted) throw aborted(job);
-  job.budget.requests += 1;
-  if (job.budget.requests > job.limits.maxRequests)
+  if (countRequest(job, budget) > job.limits.maxRequests)
     throw new JobFailure(
       'SOURCE_LIMIT_EXCEEDED',
       `more than ${job.limits.maxRequests} requests: the sync is incomplete`,
@@ -311,7 +324,7 @@ export async function operate<T>(
       signal: job.controller.signal,
       deadline: job.deadline,
       limits: job.limits,
-      budget: job.budget,
+      budget: fetchBudgetOf(job, budget),
       policy: job.policy,
       secrets: job.secrets.values,
       rate: job.rate,

@@ -16,6 +16,7 @@ import { hasUsableStorage } from '../sites/local-project.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
 import { siteBlobLookup } from '../files/site-blobs.js';
 import { dataSyncOptions } from '../sites/file-settings.js';
+import { collectionSyncOptions } from '../collections/sync-options.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
@@ -93,7 +94,7 @@ export interface LiveSiteCode {
 // The site block definitions of the live code release: what a sync checks `blocks-v2`
 // pages against, as preview and publication compile them. A problem (no live release yet, the
 // store unreadable, an invalid release) becomes the message of the pages' BLOCKS_PACK_MISSING.
-export async function readLiveSiteBlocks(store: Pick<Store, 'get'>): Promise<LiveSiteCode> {
+async function readLiveSiteCode(store: Pick<Store, 'get'>): Promise<LiveSiteCode> {
   try {
     const { readCodeBlocks, readCodeSiteConfig } = await import('../publish/code.js');
     const { LIVE_KEY, siteReleaseKey, trustRecord } = await import('../publish/records.js');
@@ -154,6 +155,24 @@ async function liveReferences(
   }
 }
 
+/** Whether a sync knows the collections of the code it checks pages against (the site setting `collections`). */
+export interface SiteCodeOptions {
+  collections?: boolean;
+}
+
+// On a site with collections, a sync knows its code's collections by name (local-entities.ts): a reference to one
+// is left as it is, neither resolved nor a bad link scheme. Without the setting, or without references, unchanged.
+async function namingCollections<T extends LiveSiteCode>(store: Pick<Store, 'get'>, code: T, on: boolean): Promise<T> {
+  if (!on || code.references === undefined || code.codeRelease === undefined) return code;
+  const { codeCollectionNames, withEntities } = await import('../collections/local-entities.js');
+  return { ...code, references: withEntities(code.references, await codeCollectionNames(store, code.codeRelease)) };
+}
+
+/** The live code a sync checks pages against; with `collections`, its collections by name too. */
+export async function readLiveSiteBlocks(store: Pick<Store, 'get'>, options: SiteCodeOptions = {}) {
+  return namingCollections(store, await readLiveSiteCode(store), options.collections === true);
+}
+
 /**
  * readLiveSiteBlocks for a configured site (its store), as a sync option. Soft: a block the live
  * code does not accept is a warning on its page, not a refused snapshot (src/content/block-problems.ts).
@@ -167,7 +186,8 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
         soft: true,
       };
     const { openStore } = await import('../store/index.js');
-    return { ...(await readLiveSiteBlocks(openStore(config.store))), soft: true };
+    const live = await readLiveSiteBlocks(openStore(config.store), { collections: config.collections === true });
+    return { ...live, soft: true };
   };
 }
 
@@ -179,6 +199,7 @@ export function liveSyncInputs(config: CredentialedSite) {
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
+    ...collectionSyncOptions(config),
   };
 }
 
@@ -188,6 +209,16 @@ export function liveSyncInputs(config: CredentialedSite) {
  * migration's snapshot checked against anything else would prove nothing.
  */
 export async function readMigrationSiteBlocks(
+  store: Pick<Store, 'get'>,
+  codeRelease: string,
+  sourcePlugins: readonly string[],
+  options: SiteCodeOptions = {},
+): Promise<LiveSiteCode & { soft: true }> {
+  const code = await migrationSiteCode(store, codeRelease, sourcePlugins);
+  return namingCollections(store, code, options.collections === true);
+}
+
+async function migrationSiteCode(
   store: Pick<Store, 'get'>,
   codeRelease: string,
   sourcePlugins: readonly string[],

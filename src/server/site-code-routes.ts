@@ -1,6 +1,7 @@
 // Site code answers shared by both dev page sources (local Markdown in server.ts and `--remote` in
 // remote-dev.ts): the component descriptor the engine generates from the block folders, and the
 // assets of a declared page template. A code release holds the same files (site-code.ts siteCodeOf).
+import { readFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
@@ -42,4 +43,14 @@ export function sendGeneratedDescriptor(res: ServerResponse, siteCode: SiteCode,
   res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(method === 'HEAD' ? undefined : body);
   return true;
+}
+
+// components/components.json as parsed JSON; null when it is missing or not JSON
+// (`check` and the loader report that, the shell just links no component CSS).
+export async function readDescriptorFile(cwd: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path.join(cwd, DESCRIPTOR_PATH), 'utf8'));
+  } catch {
+    return null;
+  }
 }

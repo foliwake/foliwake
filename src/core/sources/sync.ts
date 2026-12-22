@@ -5,6 +5,8 @@ import { siteBlobLookup } from '../../files/site-blobs.js';
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
 import { dataSyncOptions } from '../../sites/file-settings.js';
+import { collectionSyncOptions } from '../../collections/sync-options.js';
+import type { CodeReleaseId } from '../../publish/records.js';
 import type { SyncResult } from '../../sources/coordinator.js';
 import type { SourceConfig } from '../../sources/config.js';
 import { loadRegistry } from '../../sources/registry.js';
@@ -61,7 +63,9 @@ function safeResult(result: SyncResult, scrub: Scrub, source: SourceConfig | und
 async function siteBlocksFor(config: CredentialedSite, validationCode: string | undefined) {
   if (validationCode === undefined) return liveSiteBlocksReader(config);
   const { openStore } = await import('../../store/index.js');
-  const target = await readMigrationSiteBlocks(openStore(config.store), validationCode, config.sources.map((source) => source.plugin));
+  const plugins = config.sources.map((source) => source.plugin);
+  const collections = { collections: config.collections === true };
+  const target = await readMigrationSiteBlocks(openStore(config.store), validationCode, plugins, collections);
   return async () => target;
 }
 
@@ -81,6 +85,8 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
+    // A migration's sync also reads the tables its prepared code names, as waiting code's (§5.5).
+    ...collectionSyncOptions(config, (validationCode as CodeReleaseId | undefined) ?? null),
     waitForRunning: true, // one sync of a source at a time
     signal: work.signal,
     credentials: credentialsOfRuntime(work.runtime),

@@ -1,11 +1,13 @@
 // Content operations on live, moved from index.ts: the page list check, the request's precommit
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
+import { snapshotItem } from './preview-evidence.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { expectedPreview, reviewedPreviews } from './expected-version.js';
+import type { reviewedBindings } from './reviewed-bindings.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { pinPrepare } from './pin-prepare.js';
@@ -142,7 +144,7 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
 
 // The prepared pages as the intent's snapshot, and each one's live version as its base.
 function recordSelection(intent: PublishIntent, live: LiveState, prepared: readonly PreparedEntry[]): void {
-  intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+  intent.snapshot = prepared.map(snapshotItem);
   intent.selected = prepared.map((p) => ({
     page_id: p.entry.page_id,
     base_entry: liveEntryDigest(live.cr, p.entry.page_id),
@@ -230,6 +232,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
   ReturnType<typeof expectedPreview> &
+  ReturnType<typeof reviewedBindings> &
   ReturnType<typeof pinPrepare> &
   ReturnType<typeof codeDeclarations> &
   BuildTarget;
@@ -238,7 +241,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
 export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
   const { newIntent, progress, guarded, terminal, requireLive, setBase, uploadSession, forEachBounded } = steps;
   const { commitLoop, precommits, registerPrecommit, comparePreviewed, checkExpectedPreview } = steps;
-  const { pinAndPrepare, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
+  const { pinAndPrepare, pinReviewed, assertCodeDeclares, buildTarget, checkDataLimit } = steps;
 
   async function publish({
     pages,
@@ -265,8 +268,11 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
+      const compilation = live.sr.code_release;
+      // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
+      const pinned = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : undefined;
       const { prepared } = await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation: live.sr.code_release }),
+        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, pinned }),
       );
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 

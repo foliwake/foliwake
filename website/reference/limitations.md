@@ -155,12 +155,56 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Content
 
+- <a id="collections"></a>[Collections](/guide/structured-content): a sync does not check references to entities
+  (`page check` and `foliwake dev` resolve them against the working tree's tables). An entity is shown in text, as a
+  term or as a picture shipped with the site code (`"from": "code"`, under `collections/<collection>/`); a picture
+  beside the table in the content source is not shown yet (`ENTITY_FILE_UNSUPPORTED`), and SVG pictures come only
+  with the site code. Block fields come later. A `ref` is
+  shown one level deep: the display of its target may not show a `ref`. An entity's link (`url`) is checked for its
+  scheme, not against the site's pages as a page's own links are. "Data updated" is shown for the preview's pages,
+  not for pages only live has. The admin's Pages screen shows it as a page mark only, when the page has no other mark:
+  it has no filter control, no per-folder count and no action to preview only the marked pages (the Pages API has the
+  filter and the counts; `foliwake collection status --preview` previews them); an edit of a working folder's table shows on the Pages screen after the next
+  preview or sync. The usage index of a preview is built at the first status read after it, not by the preview. A
+  code release that changes what a model or collection allows keeps live pages as they are and only warns
+  (`COLLECTION_CONFIG_CHANGED`): a field it makes private stays in published pages until they are published again. A
+  migration reads the table again for pages whose versions the new rules cannot read: when the table lacks a newly
+  mapped column, or the new code names a table live code does not read, sync with `--code` first. Where the code
+  waiting in preview and the prepared code of such a sync read one table, they read it with their columns together, and
+  a failure of that read affects both: a table live code reads too keeps only the live columns, and a table live code
+  does not read is not kept at all. Deriving and storing a version stay per code. There is no migration language.
+  No key aliases: a renamed key
+  is a removed entity and a new one. Tables are read-only: nothing is written back. A table a collection reads cannot be
+  offered as a download. Nothing deletes old versions of tables yet; they stay in the site's store. The secret check of
+  a table compares the credential values the site configuration names (storage keys, tokens, zone IDs, app hook secrets,
+  its sources' credentials); it cannot show that a table is free of other private data. Tables are read from CSV, JSON
+  and JSONL files of Git, Markdown-folder, `cli-push` and `google-drive-markdown` sources, and from Google Sheets of the
+  two Drive connectors. The `google-docs` connector reads no table files (it lists only documents and Sheets, and its
+  access cannot download a file): use a Sheet there. A table file of a `cli-push` source must arrive with a push: it
+  counts against the push's size (about 500 KB), and CLI versions up to 0.14.1 send only pages and images, so their
+  pushes carry no table. A push keeps a table whole, never as a pointer, when the folder push is planned with the
+  collections' table paths (`tables`, from `collectionTablePaths`); a CLI that does not pass them sends a table over 256
+  KiB as a pointer, and the sync then finds no table. A table file in Drive is downloaded at every full sync; one Drive
+  lists without a checksum is refused. A Sheet tab's grid may have at most 200 001 rows and 256 columns, and at most 100
+  000 cells in the columns read (provisional, not yet measured against real Sheets): delete unused rows or columns. A
+  Sheet and a page are read at different moments: the preview shows the table as the last sync kept it. Existing Google
+  Docs connections made with an OAuth refresh token must be renewed once to read Sheets (`spreadsheets.readonly`).
+  Sheets are read every full sync, even unedited (formulas can change); there is no write-back. Not yet tested against a
+  real Sheet edited during a read. A JSON table is an array of objects; an object whose member names are the keys is not
+  read. A sync that reads only named pages reads no table and keeps those of its last snapshot. A Markdown folder that
+  is not synced (a single working folder) has no kept tables: `collection check` reads them from the folder, and a
+  publication without a review reads them as they are then. `foliwake dev` does not refuse a page that links a
+  collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB
+  (file-only collections) are refused until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
   sources, `dev` serves the copy it made at the start until it is started again.
 - `foliwake dev` of the npm package runs in a container that sees the project folder only. A source whose folder is
   outside the project is missing there (`SOURCE_FOLDER_MISSING`), although the engine's own command can read it.
+- `foliwake dev` trusts the working tree. It refuses links on the way to a collection picture and checks the opened
+  file, but it cannot rule out a folder being swapped by another process while a request is answered, as its other
+  code routes cannot. Do not run `dev` on a tree that someone else can change at the same time.
 - A picture can be marked as decorative in Markdown (`![ ](picture.jpg)`) and in component YAML (`alt: ""`) only.
   Google Docs and Drupal do not pass on whether a missing description was left out on purpose: a picture without one
   gives the warning `CONTENT_IMAGE_ALT_MISSING`. The exception is a picture in a component table of a Google Doc,
@@ -620,6 +664,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   another source can be added only after narrowing it (`site set sources.0.owns '["=/"]'`).
 - (demo) Block fields cannot hold links (blocks-v3 inline: text, bold, italic, code), so a block
   such as a hero with buttons keeps its links outside the block.
+- Block definitions cannot use the field kinds `items`, `content` and `link` yet (`Unknown field type`). Only
+  their HTML is defined and accepted by the sanitizer
+  ([content components §4.7](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md)).
+  The block kit that reads them comes with a later `@foliwake/block-kit` release.
 - The Drupal editor integration updates preview with a full sync of the Drupal source. It has no preview of unsaved moderation drafts, and no unpublish or rollback from Drupal.
 
 ## Publishing
@@ -775,6 +823,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Page previews of a site wait for each other up to 2 minutes, then are refused (`PREVIEW_BUSY`).
 - The key class follows the client name the sign-in asked with (`foliwake-extension`); it shortens the key's life and
   narrows its procedures, and is no proof of which program holds the key.
+- The size gate refuses a release whose site release or content release record is over 12 MiB
+  (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages), always: a site's first release under the gate gets no warning
+  instead (tabular-data Q24's warning is intentionally not built). The budget is not a site setting yet, so a site
+  served only by Docker origins cannot raise it, and there is no early warning at 80% of the budget.
 
 ## Delivery
 

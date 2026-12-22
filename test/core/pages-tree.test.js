@@ -93,6 +93,7 @@ describe('pages.tree, pages.list and pages.search', () => {
         toPublish: 3,
         notLive: 1,
         edited: 0,
+        dataUpdated: 0,
         children: { folders: 3, pages: 0 },
       },
     ]);

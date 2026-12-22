@@ -17,16 +17,25 @@ import type { OperationContext } from 'foliwake/plugin-api';
 import { DOWNLOADS_AT_ONCE } from '../policy.js';
 import type { PageItem } from '../read-markdown.js';
 import type { Session } from '../session.js';
-import { CHILD_FIELDS_WITH_VERSION, entryOf, type Entry } from '../tree.js';
+import { CHILD_FIELDS_WITH_VERSION, entryOf, type Entry, type TableFiles } from '../tree.js';
 import { documentPath, type Fresh } from './doc-folders.js';
 import { docItem } from './doc-items.js';
+
+/** A listing by file ID: its documents; no Sheets, no table files and no root folder. */
+type ByIdListing = {
+  byPath: Map<string, Entry>;
+  items: PageItem[];
+  sheets: Map<string, { id: string; count: number }>;
+  tableFiles: TableFiles;
+  root: string | null;
+};
 
 /** The documents of `nativeIds` as a listing would give them, or null when the folder must be listed. */
 export async function listedById(
   session: Session,
   nativeIds: readonly string[],
   op: OperationContext,
-): Promise<{ byPath: Map<string, Entry>; items: PageItem[] } | null> {
+): Promise<ByIdListing | null> {
   if (!session.byFileId || session.settings.docs !== 'read') return null;
   const fresh = new Map<string, Promise<any>>();
   const ids = [...new Set(nativeIds)];
@@ -42,7 +51,9 @@ export async function listedById(
   const entries = found.filter((entry) => entry !== null) as Entry[];
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   if (byPath.size !== entries.length) return null; // two documents claim one page file: the folder decides
-  return { byPath, items: entries.map((entry, index) => docItem(session, entry, index)) };
+  const items = entries.map((entry, index) => docItem(session, entry, index));
+  const sheets = new Map<string, { id: string; count: number }>();
+  return { byPath, items, sheets, tableFiles: new Map(), root: null };
 }
 
 /**

@@ -23,6 +23,7 @@ import { codedError, isRepositoryFailure } from './failures.js';
 import { indexFolder } from './folder-index.js';
 import { MAX_PATH } from './paths.js';
 import { readMedia } from './read-media.js';
+import { readTableFile } from './table-files.js';
 import { readPage } from './read-page.js';
 import type { Index, PageItem, Scan } from './scan-types.js';
 import { createSessionTools, UNSUPPORTED_FIX, type SessionTools } from './session-tools.js';
@@ -169,6 +170,7 @@ export function createSession(
       handles: new Map(),
       data: new Set(),
       dataExtensions,
+      tableFiles: ctx.tableFiles ?? [],
       art,
       keys,
     });
@@ -195,6 +197,10 @@ export function createSession(
     async readMedia(request, op) {
       assertOpen();
       return readMedia(tools, request, op);
+    },
+    async readTableFile(request, op) {
+      assertOpen();
+      return readTableFile(tools, request, op, { all: ctx.tableFiles ?? [], waiting: ctx.waitingTableFiles ?? [] });
     },
     async close() {
       closed = true;

@@ -33,6 +33,7 @@ function answerOf(page, folderPaths) {
     status: page.state,
     publishable: Boolean(page.selectable),
     edited: Boolean(page.edited),
+    dataUpdated: Boolean(page.dataUpdated),
     livePath: page.livePath ?? null,
     source: page.source ?? null,
     shared,
@@ -62,6 +63,7 @@ function folderIndex(answers, paths) {
       toPublish: 0,
       notLive: 0,
       edited: 0,
+      dataUpdated: 0,
       children: { folders: 0, pages: 0 },
     };
     nodes.set(path, { summary, folders: /** @type {string[]} */ ([]), pages: /** @type {any[]} */ ([]) });
@@ -75,6 +77,7 @@ function folderIndex(answers, paths) {
       if (answer.publishable) s.toPublish += 1;
       if (answer.status === 'new') s.notLive += 1;
       if (answer.edited) s.edited += 1;
+      if (answer.dataUpdated) s.dataUpdated += 1;
       if (folder === ROOT) break;
     }
   }
@@ -104,7 +107,7 @@ export function fixturePages(release) {
   const paths = folderPathsOf(release.pages);
   const answers = release.pages.map((p) => answerOf(p, paths)).sort(byPath);
   const nodes = folderIndex(answers, paths);
-  const releases = { preview: release.preview, live: release.live, editsKnown: true };
+  const releases = { preview: release.preview, live: release.live, editsKnown: true, dataKnown: true };
   const summary = (/** @type {string} */ path) => nodes.get(path).summary;
   const ancestorsOf = (/** @type {string} */ folder) => {
     const out = [];
@@ -136,7 +139,7 @@ export function fixturePages(release) {
     const { slice, cursor } = pageOf(node.pages, { ...input, limit: input.limit ?? 100 }, 500);
     const answer = { ...releases, folder: node.summary, folders: node.folders.map(summary), pages: slice, cursor };
     if (input.path !== ROOT || input.cursor) return answer;
-    const attention = answers.filter((p) => p.publishable || p.edited);
+    const attention = answers.filter((p) => p.publishable || p.edited || p.dataUpdated);
     return {
       ...answer,
       attention: { total: attention.length, pages: attention.slice(0, 500), folders: aboveAll(attention) },
@@ -150,7 +153,8 @@ export function fixturePages(release) {
       toPublish: (/** @type {any} */ p) => p.publishable,
       notLive: (/** @type {any} */ p) => p.status === 'new',
       edited: (/** @type {any} */ p) => p.edited,
-      attention: (/** @type {any} */ p) => p.publishable || p.edited,
+      dataUpdated: (/** @type {any} */ p) => p.dataUpdated,
+      attention: (/** @type {any} */ p) => p.publishable || p.edited || p.dataUpdated,
     }[/** @type {'toPublish'} */ (input.filter)];
     const kept = answers.filter((p) => (!keep || keep(p)) && (!input.source || p.source === input.source));
     const { slice, cursor } = pageOf(kept, input, 500);

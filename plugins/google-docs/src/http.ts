@@ -25,7 +25,17 @@ export interface FailureTexts {
   notFound?: string;
   fix404?: string;
   fix403?: string;
+  /** When set, a 403 for a missing scope or an API switched off is SOURCE_SCOPE_MISSING with this fix. */
+  fixScope?: string;
 }
+
+/** Google's reasons for a token without the needed scope, or a project with the API switched off. */
+export const SCOPE_REASONS: readonly string[] = Object.freeze([
+  'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+  'insufficientPermissions',
+  'SERVICE_DISABLED',
+  'accessNotConfigured',
+]);
 
 const DAILY_QUOTA_FIX = 'Raise the "Queries per day" quota of the Google Cloud project or sync tomorrow.';
 const RATE_LIMIT_FIX = 'Wait and sync again; sync fewer documents at once.';
@@ -91,6 +101,10 @@ export async function failureFor(
   if (status === 401) {
     const message = `${what}: Google refused the access token (HTTP 401)${reasonText}`;
     return new SourceFailure('SOURCE_UNAUTHORIZED', message, { retryable: false, fix: UNAUTHORIZED_FIX });
+  }
+  if (status === 403 && texts.fixScope !== undefined && reasons.some((r) => SCOPE_REASONS.includes(r))) {
+    const message = `${what}: the connection may not read this API (HTTP 403)${reasonText}`;
+    return new SourceFailure('SOURCE_SCOPE_MISSING', message, { retryable: false, fix: texts.fixScope });
   }
   if (status === 403) {
     const message = `${what}: access denied (HTTP 403)${reasonText}`;

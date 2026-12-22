@@ -27,7 +27,7 @@ export interface CheckedRepositoryRequest {
   readonly branch: string;
   readonly subfolder: string;
   readonly auth: { readonly credential: string; readonly username: string | null } | null;
-  readonly include: { readonly extensions: readonly string[] | null; readonly hidden: boolean };
+  readonly include: { readonly extensions: readonly string[] | null; readonly hidden: boolean; readonly paths?: readonly string[] };
 }
 
 const bad = (message: string): Error => fail('SOURCE_CONFIG_INVALID', `requestRepository: ${message}`, { retryable: false });
@@ -126,22 +126,7 @@ export function checkRepositoryRequest(value: unknown, ctx: { credentialNames: r
     auth = Object.freeze({ credential, username: typeof username === 'string' ? username : null });
   }
 
-  // include (GAC-1/GAC-2: a download filter)
-  let extensions: string[] | null = null;
-  let hidden = true;
-  if (value.include !== undefined) {
-    if (!isRecord(value.include)) throw bad('include must be { extensions?, hidden? }');
-    onlyKeys(value.include, ['extensions', 'hidden'], 'include');
-    if (value.include.extensions !== undefined) {
-      const list = value.include.extensions;
-      if (!Array.isArray(list) || list.length > 64 || !list.every((e) => typeof e === 'string' && /^\.[a-z0-9]{1,16}$/.test(e))) throw bad('include.extensions must be at most 64 lower-case suffixes like ".md"');
-      extensions = [...new Set(list as string[])].sort();
-    }
-    if (value.include.hidden !== undefined) {
-      if (typeof value.include.hidden !== 'boolean') throw bad('include.hidden must be a boolean');
-      hidden = value.include.hidden;
-    }
-  }
+  const include = includeOf(value.include);
 
   const port = url.port;
   return Object.freeze({
@@ -154,8 +139,43 @@ export function checkRepositoryRequest(value: unknown, ctx: { credentialNames: r
     branch: value.ref.name,
     subfolder: value.subfolder,
     auth,
-    include: Object.freeze({ extensions: extensions ? Object.freeze(extensions) : null, hidden }),
+    include,
   });
+}
+
+/** include (GAC-1/GAC-2: a download filter): extensions, hidden paths, and exact paths. */
+function includeOf(value: unknown): CheckedRepositoryRequest['include'] {
+  let extensions: string[] | null = null;
+  let hidden = true;
+  let paths: string[] = [];
+  if (value !== undefined) {
+    if (!isRecord(value)) throw bad('include must be { extensions?, hidden?, paths? }');
+    onlyKeys(value, ['extensions', 'hidden', 'paths'], 'include');
+    if (value.paths !== undefined) paths = includedPaths(value.paths);
+    if (value.extensions !== undefined) {
+      const list = value.extensions;
+      if (!Array.isArray(list) || list.length > 64 || !list.every((e) => typeof e === 'string' && /^\.[a-z0-9]{1,16}$/.test(e))) throw bad('include.extensions must be at most 64 lower-case suffixes like ".md"');
+      extensions = [...new Set(list as string[])].sort();
+    }
+    if (value.hidden !== undefined) {
+      if (typeof value.hidden !== 'boolean') throw bad('include.hidden must be a boolean');
+      hidden = value.hidden;
+    }
+  }
+  return Object.freeze({
+    extensions: extensions ? Object.freeze(extensions) : null,
+    hidden,
+    ...(paths.length > 0 ? { paths: Object.freeze(paths) } : {}),
+  });
+}
+
+/** include.paths: at most 128 exact folder-relative file paths (the table files of a site's collections). */
+function includedPaths(list: unknown): string[] {
+  const valid = (p: unknown) => typeof p === 'string' && p !== '' && isSafeSubfolder(p) && Buffer.byteLength(p) <= 1000;
+  if (!Array.isArray(list) || list.length > 128 || !list.every(valid)) {
+    throw bad('include.paths must be at most 128 folder-relative file paths without ".", ".." or empty segments');
+  }
+  return [...new Set(list as string[])].sort();
 }
 
 /** Same request (after checking): a repeated identical requestRepository() is ignored. */
@@ -173,6 +193,7 @@ export const isHiddenPath = (folderRelative: string): boolean => folderRelative.
 /** Suffix match on the last segment, ASCII case-insensitive. */
 export function selectedBy(include: CheckedRepositoryRequest['include'], folderRelative: string): boolean {
   if (!include.hidden && isHiddenPath(folderRelative)) return false;
+  if (include.paths?.includes(folderRelative)) return true;
   if (include.extensions === null) return true;
   const name = folderRelative.slice(folderRelative.lastIndexOf('/') + 1).replace(/[A-Z]/g, (c) => c.toLowerCase());
   return include.extensions.some((e) => name.endsWith(e) && name.length > e.length - 1);

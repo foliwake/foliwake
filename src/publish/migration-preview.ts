@@ -1,10 +1,13 @@
 // The migration preview, moved from index.ts with the whole-site migration section: the pages of a
 // migration prepared against its code and committed as the preview, and the publisher's steps wired
 // into unpreview.ts (page unpreview) and pending-preview.ts (new code waiting in preview).
+import { noteBoundPages, snapshotItem } from './preview-evidence.js';
 import { putContentRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, verifyCodeArtifact } from './code.js';
+import { type MigrationPins, migrationPins, refreshedData, refreshWarnings } from './migration-data.js';
 import type { codeRules } from './code-capture.js';
+import type { PinnedVersions } from '../collections/stored-versions.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
@@ -27,7 +30,9 @@ import {
   type KeyPrefix,
   PREVIEW_PREFIX,
   contentReleaseId,
+  contentReleaseKey,
   contentReleaseRecord,
+  siteReleaseKey,
 } from './records.js';
 import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -40,7 +45,12 @@ import * as timings from '../observability/timings.js';
 type PinAndPrepare = {
   pinAndPrepare: (
     intent: PublishIntent,
-    options: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
+    options: {
+      pageIds: string[] | null;
+      keyPrefix: KeyPrefix;
+      compilation: CodeReleaseId;
+      pinned?: ReadonlyMap<string, PinnedVersions>;
+    },
   ) => Promise<{ prepared: PreparedEntry[]; sourcePages: string[] }>;
 };
 type PreviewCommit = ReturnType<typeof migrationPreviewCommit>;
@@ -53,14 +63,16 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
   const { checkDataLimit } = steps;
   const { preparePreviewSiteRelease, commitLoop } = steps;
 
+  // `pinned`: the live versions each page is built from (migration-data.ts migrationPins).
   async function prepareMigrationEntries(
     intent: PublishIntent,
     codeRelease: CodeReleaseId,
+    pinned: ReadonlyMap<string, PinnedVersions>,
   ): Promise<{ prepared: PreparedEntry[]; sourcePages: string[] }> {
+    const mode = { pageIds: intent.pages, keyPrefix: PREVIEW_PREFIX as KeyPrefix, compilation: codeRelease };
     try {
-      return await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: PREVIEW_PREFIX, compilation: codeRelease }),
-      );
+      // Always pinned, also with no pins: a page of a migration binds exactly what it is built from.
+      return await timings.phase('content.prepare', () => pinAndPrepare(intent, { ...mode, pinned }));
     } catch (error) {
       if (!(error instanceof PublishError) || error.code !== 'PUBLISH_PAGE_NOT_FOUND') throw error;
       throw new PublishError(
@@ -80,7 +92,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     kept: PreviewComposition['kept'],
   ): Promise<PublishResult> {
     checkDataLimit(Object.values(entries)); // before any upload
-    intent.snapshot = prepared.map((p) => ({ page_id: p.entry.page_id, path: p.path, entry: p.entry }));
+    intent.snapshot = prepared.map(snapshotItem);
     db.saveIntent(intent, ts());
     progress(intent, 'uploading');
     const session = uploadSession(await previewReferences(intent));
@@ -92,6 +104,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     );
     await timings.phase('verify.kept', () => verifyKept(kept, session));
     const crRecord = contentReleaseRecord(entries, artifact.record.html_contract);
+    noteBoundPages(intent, Object.values(entries));
     const crId = contentReleaseId(crRecord);
     await upload(putContentRelease(store, 'preview', crId, crRecord), intent);
     await timings.phase('records', () =>
@@ -113,8 +126,29 @@ export type MigrationPreviewCommitSteps = PinAndPrepare &
 export type MigrationPreviewBuildSteps = PreviewCommit & Pick<ReturnType<typeof codeRules>, 'refuseDefaultForSources'>;
 
 /** A migration preview built: every page of the intent rebuilt against the prepared code. */
-export function migrationPreviewBuild({ store }: PublisherCore, steps: MigrationPreviewBuildSteps) {
+export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPreviewBuildSteps) {
+  const { store, readRecord } = core;
   const { refuseDefaultForSources, prepareMigrationEntries, commitMigrationPreview } = steps;
+
+  // The live entries a migration starts from: what its pages are pinned to and compared with.
+  async function liveEntries(intent: PublishIntent): Promise<ContentEntry[]> {
+    const live = intent.live_base?.site_release;
+    if (!live) return [];
+    const sr = await readRecord('site-release', siteReleaseKey(live));
+    return Object.values((await readRecord('content-release', contentReleaseKey(sr.content_release))).entries);
+  }
+
+  // The prepared pages whose data was read again are listed on the operation (structured-content.md §6.8).
+  type Refresh = { live: ContentEntry[]; why: MigrationPins['why']; codeRelease: CodeReleaseId };
+  function noteRefreshed(intent: PublishIntent, prepared: PreparedEntry[], { live, why, codeRelease }: Refresh) {
+    const refreshed = refreshedData(
+      live,
+      prepared.map((p) => p.entry),
+    );
+    const warnings = refreshWarnings(refreshed, why, codeRelease);
+    if (warnings.length > 0) intent.block_warnings = warnings;
+    else delete intent.block_warnings;
+  }
 
   const checkedArtifact = async (code: CodeReleaseId): Promise<CodeArtifact> =>
     verifyCodeArtifact(store, code).then(
@@ -128,7 +162,10 @@ export function migrationPreviewBuild({ store }: PublisherCore, steps: Migration
     { added, removed }: { added: readonly string[]; removed: readonly string[] },
   ): Promise<PublishResult> {
     const artifact = await checkedArtifact(codeRelease);
-    const { prepared, sourcePages } = await prepareMigrationEntries(intent, codeRelease);
+    const live = await liveEntries(intent);
+    const { pins, why } = await migrationPins(core, live, intent.pages, codeRelease);
+    const { prepared, sourcePages } = await prepareMigrationEntries(intent, codeRelease, pins);
+    noteRefreshed(intent, prepared, { live, why, codeRelease });
     timings.count('pages.built', prepared.length);
     const entries: Record<string, ContentEntry> = {};
     for (const p of prepared) entries[p.path] = p.entry;

@@ -28,11 +28,11 @@ import { parentBatches } from '@foliwake/google-docs/drive';
 import { SourceFailure, checkOperation } from '@foliwake/google-docs/http';
 import type { OperationContext } from 'foliwake/plugin-api';
 
-import { MAX_ENTRIES, type Entry, type Row, type TreeContext } from './tree-entry.js';
+import { MAX_ENTRIES, type Entry, type Row, type TableFiles, type TreeContext } from './tree-entry.js';
 import { walkFolder, type Duplicate, type Folder, type WalkState } from './tree-walk.js';
 
 export { MAX_ENTRIES, docPath, entryOf, extensionOf, safeName } from './tree-entry.js';
-export type { Entry, EntryKind, TreeContext } from './tree-entry.js';
+export type { Entry, EntryKind, TableFiles, TreeContext } from './tree-entry.js';
 
 export type TreeListing = {
   byPath: Map<string, Entry>;
@@ -48,6 +48,12 @@ export type TreeListing = {
    * claimant, the first listed first; none of them is in `byPath`
    */
   collisions: Map<string, Entry[]>;
+  /** The requested Google Sheets by path (`sheetPaths`): the first ID, and how many share the path */
+  sheets: Map<string, { id: string; count: number }>;
+  /** The requested table files by path (`tableFilePaths`): the first one listed, and how many share the path */
+  tableFiles: TableFiles;
+  /** The ID of the folder listed as the root of the tree */
+  root: string;
 };
 
 /**
@@ -112,6 +118,8 @@ export async function listTree(
     duplicates: [],
     counts: { hidden: 0 },
     collisions: new Map(),
+    sheets: new Map(),
+    tableFiles: new Map(),
   };
   const folders: string[] = [];
   let level: Folder[] = [{ id: root.id, rel: '', depth: 0 }];
@@ -133,7 +141,9 @@ export async function listTree(
   for (const path of collisions.keys()) {
     byPath.delete(path);
   }
-  return { byPath, warnings, hidden: state.counts.hidden, folders, mode, collisions };
+  const { sheets, tableFiles } = state;
+  const hidden = state.counts.hidden;
+  return { byPath, warnings, hidden, folders, mode, collisions, sheets, tableFiles, root: root.id };
 }
 
 /** Adds the non-trashed files of one listed page to the children of their parents in `found`. */

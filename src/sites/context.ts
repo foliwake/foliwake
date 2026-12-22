@@ -14,6 +14,7 @@
 //   ctx.close();
 import { type BranchManager, type BranchManagerOptions, createBranchManager } from '../branches/index.js';
 import { type Publisher, type PublisherOptions, type Purger, createPublisher } from '../publish/index.js';
+import { siteReading } from '../collections/reading.js';
 import { phase } from '../observability/timings.js';
 import { openStore, ensureBucket } from '../store/index.js';
 import type { Store } from '../store/types.js';
@@ -109,10 +110,14 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
   };
 }
 
-/** The data setting and the installation's file ceilings a publisher gets; each only where the site has it. */
-function publishFileOptions(site: Pick<CredentialedSite, 'data' | 'fileCeilings'>) {
+/**
+ * The data setting, the installation's file ceilings and the collection tables a publisher gets; each only where the
+ * site has it. With the setting `collections`, previews read the tables of the site's sources (structured-content.md).
+ */
+function publishFileOptions(site: CredentialedSite) {
   const data = site.data ? { data: site.data } : {};
-  return { ...data, ...(site.fileCeilings ? { fileCeilings: site.fileCeilings } : {}) };
+  const collections = site.collections ? { collections: siteReading(site) } : {};
+  return { ...data, ...(site.fileCeilings ? { fileCeilings: site.fileCeilings } : {}), ...collections };
 }
 
 /** The branch manager settings of a site; every mutating call checks the binding inside the lease. */

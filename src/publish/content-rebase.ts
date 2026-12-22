@@ -1,6 +1,7 @@
 // The §6.3 rebase of a content publish or unpublish whose CAS was lost, moved from index.ts: onto the
 // current live release when every selected page can still be applied as requested, else a terminal
 // answer (conflict, superseded by a rollback or migration, already satisfied, or changed live code).
+import { preparedRulesRefusal } from './binding-checks.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { REVIEW_AGAIN } from './expected-version.js';
@@ -92,6 +93,13 @@ export function contentRebase(core: PublisherCore, steps: ContentRebaseSteps) {
   const { terminal, loadLive, setBase, commitLoop, buildTarget } = steps;
   const { refuseRebase } = rebaseRefusals(core, steps);
 
+  // Bound pages prepared with other code than live has now (structured-content.md §6.8).
+  const rulesRefusal = (intent: PublishIntent, live: LiveState) => {
+    if (intent.kind !== 'content_publish' || !intent.compilation_code_release) return null;
+    const entries = (intent.snapshot ?? []).map((item) => item.entry);
+    return preparedRulesRefusal(core, entries, intent.compilation_code_release, live.sr.code_release);
+  };
+
   // §6.3 rebase rule (content publish / unpublish only).
   async function rebase(intent: PublishIntent): Promise<PublishResult> {
     intent.rebase_count += 1;
@@ -108,6 +116,8 @@ export function contentRebase(core: PublisherCore, steps: ContentRebaseSteps) {
     if (!live) return terminal(intent, 'failed', 'PUBLISH_NOT_INITIALIZED', 'refs/live.json is missing.');
     const refusal = await refuseRebase(intent, live);
     if (refusal) return refusal;
+    const rules = await rulesRefusal(intent, live);
+    if (rules) return terminal(intent, 'failed', rules.code, rules.message);
     setBase(intent, live);
     try {
       await buildTarget(intent, live);

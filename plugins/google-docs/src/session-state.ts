@@ -3,9 +3,10 @@
 // builders. Built once per session by createSessionState; the operations (session-*.ts) read it.
 import type { ItemBatch, Origin, SessionContext, SourceDiagnostic, OperationContext } from 'foliwake/plugin-api';
 
-import { createTokenProvider, secretValues } from './auth.js';
+import { createTokenProvider, secretValues, SHEETS_SCOPES } from './auth.js';
 import type { TokenProvider } from './auth.js';
 import { DOC_MIME, createDriveClient } from './drive.js';
+import { SHEET_MIME } from './sheets-api.js';
 import type { DriveFolder } from './drive.js';
 import { createSecretRegistry } from './secrets.js';
 import type { SecretRegistry } from './secrets.js';
@@ -97,7 +98,22 @@ function driveReads(tokens: TokenProvider) {
     }
     return { files, next: page.next };
   }
-  return { getJson: drive.getJson, getFile, openFolder, listFolder };
+  /** One page of the folder's Google Sheets (collections read them by name). */
+  async function listSheets(op: OperationContext, folder: DriveFolder, pageToken: string | null) {
+    const options = { fields: FILE_FIELDS, pageSize: PAGE_SIZE, mimeType: SHEET_MIME };
+    const page = await drive.listChildren(op, folder, pageToken, options);
+    return { files: page.files.map(driveFile).filter((file) => file !== null), next: page.next };
+  }
+  return { getJson: drive.getJson, getFile, openFolder, listFolder, listSheets };
+}
+
+/**
+ * The Sheets reads of a session: their own token provider, which also requests spreadsheets.readonly, so a grant
+ * without it fails the Sheets reads only. No request is made until a Sheet is read.
+ */
+function sheetsReads(settings: Settings, ctx: SessionContext, runtimeSecrets: ReturnType<typeof createSecretRegistry>) {
+  const tokens = createTokenProvider(settings.auth, ctx.credentials, runtimeSecrets, SHEETS_SCOPES);
+  return { tokens, getJson: createDriveClient(tokens).getJson, checked: { done: false } };
 }
 
 /** The shared state of a session over `settings`. */
@@ -127,6 +143,18 @@ export function createSessionState(settings: Settings, ctx: SessionContext) {
       retryable: failure.retryable,
     });
   const reads = driveReads(tokens);
-  const state = { settings, ctx, sourceId, tokens, binding, scans, mappingsByDoc, mappingsByNative, mappedDocs };
+  const sheets = sheetsReads(settings, ctx, runtimeSecrets);
+  const state = {
+    settings,
+    ctx,
+    sourceId,
+    tokens,
+    sheets,
+    binding,
+    scans,
+    mappingsByDoc,
+    mappingsByNative,
+    mappedDocs,
+  };
   return { ...state, ...reads, diagnostic, fromFailure, leaks: leakCheck(credentialSecrets, runtimeSecrets) };
 }

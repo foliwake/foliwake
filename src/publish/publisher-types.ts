@@ -1,5 +1,7 @@
 // The publisher's public types (Publisher, its options and results) and isSiteReleaseId, moved from
 // index.ts, which re-exports them. Requests: publisher-requests.ts.
+import type { BindingRoots } from '../bindings/retention.js';
+import type { CollectionReading } from '../collections/reading.js';
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { Diagnostic } from '../content/diagnostics.js';
@@ -97,6 +99,11 @@ export interface PublisherOptions {
   /** The site's data setting (src/sites/file-settings.ts): data files in releases, their size limit; absent: none. */
   data?: DataSettings | null;
   /**
+   * How collections are read (site setting `collections`, structured-content.md §5.5): previews then resolve
+   * references to entities, from the tables of the snapshots each operation pinned. Absent or null: none.
+   */
+  collections?: CollectionReading | null;
+  /**
    * The installation's ceilings of file sizes (its top-level `files`), set only when it names some: a site without
    * `files` still has release entries with data files held to them. Absent: the registry's default ceilings.
    */
@@ -110,6 +117,11 @@ export interface PublisherOptions {
    * first); absent: FOLIWAKE_VERIFY_EXISTING=1, else false.
    */
   verifyExisting?: boolean;
+  /**
+   * The size gate's budget (size-gate.ts): the most bytes one release record a delivery path reads whole may
+   * have. Absent: 12 MiB, the largest record a Worker reads whole.
+   */
+  maxRecordBytes?: number;
   /**
    * The cache purger. `null`: no cache is configured — live commits record
    * their invalidation as `not_required` and are done at once (nothing is
@@ -323,5 +335,7 @@ export interface Publisher {
   purgeLog(): ReturnType<PublisherDatabase['purgeLog']>;
   history(operationId: string): ReturnType<PublisherDatabase['history']>;
   invalidations(operationId: string): InvalidationRow[];
+  /** The private objects the bindings of the retained channels name (src/publish/binding-retention.ts). */
+  bindingRoots(): Promise<BindingRoots>;
   close(): void;
 }

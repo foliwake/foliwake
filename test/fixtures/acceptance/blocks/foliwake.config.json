@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "sites": [
+    {
+      "id": "blocks",
+      "code": { "root": "." },
+      "files": {},
+      "sources": [
+        { "id": "content", "plugin": "local-markdown", "owns": ["/"], "settings": { "root": "./content" } }
+      ]
+    }
+  ]
+}

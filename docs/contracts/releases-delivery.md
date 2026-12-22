@@ -276,6 +276,8 @@ Preview compiles against live code unless the operation names prepared code (`pr
 
 **Engine files amendment 2 (block-kit as `foliwake`, 2026-11-12).** Adds to the amendment above, which stays in force for `_foliwake/block-kit-1.js` (unchanged; a release whose scripts name it still gets it, so sites on the old kit keep preparing releases until they migrate). Every code release gets `_foliwake/block-kit.js` and `_foliwake/lit-html.js` (lit-html 3.3.3, unchanged; BSD-3-Clause) with the bytes of the engine's `site-kit/`, whether or not its code names them, so release IDs of all new releases change once. Blocks import the kit by the bare specifier `foliwake`: the reference check accepts exactly that bare specifier in scripts (a release without the kit is refused), and every composed page (`composeReleasePage`, compose/4; the local shell) starts its `<head>` with `<script type="importmap">{"imports":{"foliwake":"<codeBase>_foliwake/block-kit.js"}}</script>`, before any module script. A page with a Content-Security-Policy allows the map by the SHA-256 of its text (the history view sends `script-src 'self' 'sha256-…'` per page). The origin's response cache format is v6 (the composed HTML changed). An app that embeds bodies puts the map in its document, scoped to the release's code path (`{"scopes": {"<proxy>/<cd>/": {"foliwake": "<proxy>/<cd>/_foliwake/block-kit.js"}}}`): `@foliwake/next` renders it with the page, `@foliwake/client` adds it when it is missing. Limits: a map added after the document's first module load (a client navigation to another release, two releases on one page) needs browsers with multiple import maps (Chrome 133+); a module preloaded (`modulepreload`) before the map is in the document fails to resolve `foliwake`, so `@foliwake/next` hints modules as `preload as="script"`. `foliwake dev` serves both files under `/_foliwake/`.
 
+**Structured content amendment (2026-12-20, [structured-content.md](structured-content.md)).** `models/` and `collections/` are code roots: `models/<name>.json` and `collections/<name>.json`, one level deep, nothing else under them. They are checked together when the code release is prepared; files that do not fit refuse the release (`COLLECTION_CONFIG_INVALID`, `COLLECTION_NOT_PUBLIC`). They are listed in `files` like every code file but are **never served**: the origin answers 404 for `/code/<cd>/models/…` and `/code/<cd>/collections/…`. A release without them is unchanged. Collection versions a sync derives are written to the private store prefix `collections/v1/` (structured-content.md §5.5), which no route serves. A page that references entities records `metadata.entities: {"versions": {"<collection>": "cv_…"}, "uses": "sha256:…"}` and `compiled_with`; its uses record and the preview evidence are private objects under `bindings/v1/` (structured-content.md §6), which no route serves either. A publication of a reviewed preview builds such a page from the versions its reviewed entry names and compares its bindings digest too where it compares only the source (new code waiting); rebases, retries and the recovery of an unknown commit reuse the prepared bindings; a full rollback restores entries with their bindings (structured-content.md §6.7). Code that changes the rules of a collection live pages are bound to keeps their entries on promotion and code rollback and warns (`COLLECTION_CONFIG_CHANGED`, among the operation's `block_warnings`); a migration preview rebuilds each page from its own bound versions when the new rules can read them, else reads its table again and lists it (`COLLECTION_NEEDS_SYNC`) (structured-content.md §6.8).
+
 **Query index amendment (2026-11-04, §3.7).** Exactly one root file is captured besides the code roots: `query.yaml` (an exact-name exception in the dirty check and the committed-file listing, not general YAML capture). It is validated when the code release is prepared (schema `foliwake-query/1`); an invalid file refuses the release. It is stored as `code/<cd>/query.yaml` and listed in `files` like every code file. A release without it has no indexes and no sitemap; releases from before this amendment are unchanged.
 
 A code release supports exactly one HTML contract version. This engine prepares code for the current version only, 2; stored contract 1 code stays valid and servable.
@@ -497,6 +499,31 @@ Publish sequence (all operations):
 5. Run invalidation (section 8); on acknowledgement record `done`.
 
 SQLite and the store share no transaction. Steps 3 and 4 are ordered so that any committed reference is always explainable from a durable intent or, if SQLite is lost, from the site release record itself.
+
+### 4.1 The size gate of the release records (added 2026-12-20)
+
+A Worker reads a release record whole, up to 12 MiB (§8.6.6). A release whose record is larger cannot be read,
+and every page of the site fails. So before step 3 of every operation that writes a reference (init, publish,
+unpublish, preview, unpreview, both code operations, both rollbacks, migration prepare and commit, and each of
+their rebases), the publisher measures the canonical bytes of the target's site release and content release.
+
+- **Budget.** The configured record budget: 12 MiB by default, the Worker's limit
+  (`WORKER_READ_LIMITS.maxObjectBytes`). The publisher option `maxRecordBytes` sets another; there is no site setting
+  yet.
+- **Over the budget.** `RELEASE_RECORD_TOO_LARGE`, with each record's bytes, the budget and the entry count. The
+  operation fails before `commit_pending`: nothing is written to a reference.
+- **No exception.** Over the budget is always refused, on every path: first releases, rebases, and recovery of an
+  intent the gate never measured. Tabular-data Q24 proposed a warning in a site's first release instead, so that an
+  upgrade stops no existing site. It is intentionally not built: under the beta rule (no legacy, no mixed-version
+  compatibility paths) and with every site we run far below the budget, it protects no one, and it would need
+  evidence in the store of which releases were made under the gate.
+- **Recovery.** What the gate measured, and the budget, are saved with the intent before `commit_pending`
+  (`record_gate`). Before recovery resends a reference write, it checks that evidence; without it (an intent the
+  gate never measured) or under another budget it measures again. A refusal there takes the path of a failed
+  review: the first write is fenced, or a create-only one is held (§6.6).
+- **No extra store requests.** Records the operation uploaded are measured from their bytes; other records through
+  the publisher's record reader, and sizes are remembered by key, so a rebase that reuses a record does not read it
+  again. Only a release over the budget reads more: its content release, for the entry count in the message.
 
 ## 5. Canonical serialization and identity
 

@@ -1,0 +1,163 @@
+// Where the raw table of a collection is read when a command needs it (structured-content.md §5.5): a working
+// folder's table from the folder, any other source's from its selected snapshot, where the sync kept it. A folder
+// the caller names (a publisher over a fixed content root) is read the same way as a working folder. Nothing
+// upstream is read, and nothing is written.
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+import {
+  type Collection,
+  columnRequests,
+  type Model,
+  parseRawTable,
+  type RawTable,
+  readTable,
+  TABLE_LIMITS,
+  tableFormatOf,
+  TabularError,
+} from '@foliwake/tabular-core';
+
+import type { Site } from '../sites/config.js';
+import type { SourceConfig } from '../sources/config.js';
+import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
+import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
+import { openWorkingFolder } from '../sources/working-folder.js';
+import { tableKey } from './requests.js';
+import { tableFile } from './table-read.js';
+
+/** A refusal with its code; the message names files, rows and columns, never a value. */
+export class CollectionProblem extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Reads the raw table a collection derives from (the columns its model maps). */
+export interface CollectionTables {
+  read(collection: Collection, model: Model): Promise<RawTable>;
+  /** Where a collection's table is read: a folder, or a source's selected snapshot. */
+  from(collection: Collection): 'folder' | 'snapshot';
+}
+
+/** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. A folder holds no Sheets. */
+export function checkTableFile(collection: Collection): void {
+  if (tableFormatOf(collection.from.path) === null) {
+    const why = `${collection.from.path} is not a .csv, .json or .jsonl file, and a folder holds no Google Sheets`;
+    throw new CollectionProblem('COLLECTION_TABLE_INVALID', why);
+  }
+  if (collection.from.tab !== null) {
+    throw new CollectionProblem('COLLECTION_TABLE_INVALID', '"from.tab" names a Sheet tab, and the table is a file');
+  }
+}
+
+async function folderTable(root: string, sourceId: string, collection: Collection, model: Model) {
+  const { path: file } = collection.from;
+  const request = { scanId: 'read', path: file, maxBytes: TABLE_LIMITS.maxBytes };
+  const result = await readLocalTableFile(sourceId, root, request, [file]);
+  if (result.kind !== 'ready') throw new CollectionProblem(result.diagnostic.code, result.diagnostic.message);
+  return readTable(result.bytes, tableFormatOf(file)!, columnRequests(model, collection));
+}
+
+/** A snapshot holds table files and Sheet tabs; a file path never names a tab. */
+function checkSnapshotTable(collection: Collection): void {
+  if (tableFormatOf(collection.from.path) !== null) checkTableFile(collection);
+}
+
+function sourceOf(site: Site, collection: Collection): SourceConfig {
+  const source = site.sources.find((s) => s.id === collection.from.source);
+  if (source) return source;
+  throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${collection.from.source}"`);
+}
+
+type SnapshotId = `ss_${string}`;
+
+async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: Collection) {
+  const manifest = await readManifest(site, source.id, snapshot);
+  const digest = manifest.tables?.[tableKey(collection.from)];
+  if (digest === undefined) {
+    const what =
+      collection.from.tab === null ? collection.from.path : `${collection.from.path}, tab "${collection.from.tab}"`;
+    const why = `the selected snapshot of "${source.id}" holds no table ${what}; sync the source`;
+    throw new CollectionProblem('COLLECTION_NEEDS_SYNC', why);
+  }
+  return parseRawTable(await readFile(tableFile(snapshotDir(site, source.id, snapshot), digest)));
+}
+
+/** The snapshot of each snapshot-mode source an operation pinned its pages with (its `inputs`). */
+export type PinnedSnapshots = Readonly<Record<string, { snapshot: string }>>;
+
+/**
+ * Whatever else fails while a table is read (a file of the state folder gone, a permission) is reported without
+ * its local path: the source and the path inside it, and the system's error code.
+ */
+async function safely<T>(collection: Collection, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof TabularError || error instanceof CollectionProblem) throw error;
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    const why = typeof code === 'string' && /^E[A-Z]+$/.test(code) ? ` (${code})` : '';
+    const { source, path: file } = collection.from;
+    const message = `the table ${source}:${file} cannot be read${why}; sync the source and try again`;
+    throw new CollectionProblem('COLLECTION_TABLE_UNREADABLE', message);
+  }
+}
+
+/**
+ * The tables of a configured site, for one operation. With `pinned` (the snapshots the operation pinned its pages
+ * with), a snapshot-mode source's table is read from exactly that snapshot, never from a later selection; without
+ * it, from the selection found at the first read, which this reader keeps. Make one reader per operation.
+ */
+export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): CollectionTables {
+  const selections = new Map<string, Promise<SnapshotId | null>>();
+  const selected = (source: SourceConfig): Promise<SnapshotId | null> => {
+    if (pinned !== null) return Promise.resolve((pinned[source.id]?.snapshot as SnapshotId | undefined) ?? null);
+    if (!selections.has(source.id)) {
+      selections.set(
+        source.id,
+        readSelection(site, source.id).then((s) => s?.snapshot ?? null),
+      );
+    }
+    return selections.get(source.id)!;
+  };
+  const read = async (collection: Collection, model: Model) => {
+    const source = sourceOf(site, collection);
+    if (isWorkingFolder(source)) {
+      checkTableFile(collection);
+      return folderTable(await openWorkingFolder(source), source.id, collection, model);
+    }
+    checkSnapshotTable(collection);
+    const snapshot = await selected(source);
+    if (snapshot === null) {
+      throw new CollectionProblem('SOURCE_NOT_SYNCED', `source "${source.id}" has no selected snapshot`);
+    }
+    return snapshotTable(site, source, snapshot, collection);
+  };
+  return {
+    from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
+    read: (collection, model) => safely(collection, () => read(collection, model)),
+  };
+}
+
+/**
+ * The tables of a folder: a single-source folder holds every source's paths (a collection of another source reads
+ * nothing from it); a combined one holds each source under `<source>/`.
+ */
+export function folderTables(root: string, sourceRoots: readonly string[] | null = null): CollectionTables {
+  return {
+    from: () => 'folder',
+    async read(collection, model) {
+      checkTableFile(collection);
+      const { source } = collection.from;
+      if (sourceRoots === null) return safely(collection, () => folderTable(root, source, collection, model));
+      if (!sourceRoots.includes(source)) {
+        throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
+      }
+      return safely(collection, () => folderTable(path.join(root, source), source, collection, model));
+    },
+  };
+}

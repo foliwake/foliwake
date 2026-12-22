@@ -64,6 +64,11 @@ export interface PlanOptions {
   cache: HashCache;
   /** Data files above this size go by pointer; default ASSET_THRESHOLD_BYTES. */
   thresholdBytes?: number;
+  /**
+   * Folder-relative paths of the tables the site's collections read from this folder (collectionTablePaths). A table
+   * is read whole by the engine and never served, so it always goes inline: never as a blob or a pointer.
+   */
+  tables?: readonly string[];
 }
 
 const DATA_EXTENSIONS: ReadonlySet<string> = new Set(DATA_KINDS.flatMap(extensionsOf));
@@ -115,9 +120,14 @@ export async function planFolder(root: string, options: PlanOptions): Promise<Fo
   const files = await folderFiles(root);
   const byPath = new Map(files.map((file) => [file.path, file]));
   const plan: FolderPlan = { inline: [], blobs: [], problems: [], pointerBytesRead: 0 };
+  const tables = new Set(options.tables ?? []);
   for (const file of files) {
     const data = pointedFormatOf(file.path);
-    if (isPointerPath(file.path)) {
+    if (tables.has(file.path)) {
+      plan.inline.push(file); // a collection's input: whole, in the push
+    } else if (isPointerPath(file.path) && tables.has(pointedPathOf(file.path))) {
+      plan.problems.push(`${file.path}: a table a collection reads cannot be a pointer; keep the file itself`);
+    } else if (isPointerPath(file.path)) {
       plan.pointerBytesRead += Math.min(file.size, POINTER_MAX_BYTES + 1);
       const blob = await pointerBlob(file, byPath.get(pointedPathOf(file.path)), options.cache);
       if ('problem' in blob) plan.problems.push(blob.problem);

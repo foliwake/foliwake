@@ -17,7 +17,13 @@ import path from 'node:path';
 import { type PageResult, type SiteResult, buildSite } from '../content/index.js';
 import type { BlockPack } from '../content/pack.js';
 import type { PageMapper } from '../content/page-mapping.js';
+import { LOCAL_REFERENCE_ASSETS } from '../content/reference-resolve.js';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
+import { bindingsCacheContext } from '../bindings/records.js';
+import { digestRecord } from '../shared/canonical.js';
+import type { PageEvidence } from '../bindings/evidence.js';
+import type { EntityBinder } from '../collections/entity-binder.js';
+import { currentVersions, type PageEntities } from '../collections/page-entities.js';
 import type { CompiledReferences } from './compilation-code.js';
 import { type PublishMediaProvider, createPublishMediaProvider } from '../media/index.js';
 import { pageCacheIn } from '../content/page-cache.js';
@@ -47,12 +53,22 @@ export type Upload = { key: string; contentType: string } & (
   { bytes: Buffer; file?: undefined } | { file: UploadFile; bytes?: undefined }
 );
 
+/** The entities a pin compiles pages with (structured-content.md §4.4), and the binder of their bindings. */
+export interface CompiledEntities {
+  pageEntities: PageEntities;
+  binder: EntityBinder;
+  /** A reviewed publication: page ID → the entities its reviewed entry is bound to (reference-resolve.ts). */
+  pinned?: ReadonlyMap<string, PageEntities>;
+}
+
 /** A page result turned into a content entry, with its uploads. */
 export interface PreparedEntry {
   path: string;
   entry: ContentEntry;
   uploads: Upload[];
   htmlContract: number;
+  /** A page with a binding: what its uses were validated under (src/bindings/evidence.ts). */
+  evidence?: PageEvidence;
 }
 
 export interface PinSnapshotOptions {
@@ -105,6 +121,8 @@ export interface PinSnapshotOptions {
     /** The `links.external` globs of its site.yaml (buildSite `externalLinks`). */
     externalLinks?: readonly string[];
     references?: CompiledReferences;
+    /** The collections of that code, derived for it, and the binder of the pages that reference them. */
+    entities?: CompiledEntities;
   };
 }
 
@@ -135,7 +153,25 @@ function siteBlocksOf(compilation: PinSnapshotOptions['compilation'], keyPrefix:
 function pinPageCache(stateDir: string | undefined, options: PinSnapshotOptions) {
   const { compilation, keyPrefix = '', data } = options;
   if (stateDir === undefined) return null;
-  return pageCacheIn(stateDir, 'pin', { codeRelease: compilation.codeRelease, keyPrefix, ...dataCacheContext(data) });
+  const context = { codeRelease: compilation.codeRelease, keyPrefix, ...dataCacheContext(data) };
+  return pageCacheIn(stateDir, 'pin', { ...context, ...entitiesCacheContext(compilation.entities) });
+}
+
+// The versions pages are compiled with, for the page cache: the current ones, and those pinned per reviewed page.
+function entitiesCacheContext(entities: CompiledEntities | undefined) {
+  if (entities === undefined) return {};
+  const context = bindingsCacheContext({ entities: currentVersions(entities.pageEntities)! });
+  if (entities.pinned === undefined) return context;
+  const pinned = Object.fromEntries([...entities.pinned].map(([page, own]) => [page, currentVersions(own)]));
+  return { ...context, pinned: digestRecord(pinned) };
+}
+
+// The reference tables of the code, and its collections when the pin resolves entities.
+function referencesWith(compilation: PinSnapshotOptions['compilation']) {
+  const { references, entities } = compilation;
+  if (entities === undefined) return references;
+  const pinned = entities.pinned === undefined ? {} : { pinned: entities.pinned };
+  return { tables: null, assets: LOCAL_REFERENCE_ASSETS, ...references, entities: entities.pageEntities, ...pinned };
 }
 
 // What the pages of a pin are compiled with: the code release's blocks, templates and references, and its page cache.
@@ -145,7 +181,7 @@ function compiledWith(options: PinSnapshotOptions) {
     siteBlocks: siteBlocksOf(compilation, keyPrefix),
     pageCache: pinPageCache(pageCacheStateDir, options),
     templates: compilation.templates,
-    references: compilation.references,
+    references: referencesWith(compilation),
     authoringDefault: compilation.authoring ?? null,
     externalLinks: compilation.externalLinks,
   };

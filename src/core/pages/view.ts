@@ -2,6 +2,7 @@
 // counts, and the releases they come from. Each request reads the two refs and the selection files;
 // the rest is built once per preview, live and selected snapshots (view-cache.ts), so a request on a
 // site of thousands of pages costs two store reads and work on the kept view.
+import { siteReading } from '../../collections/reading.js';
 import { readChrome } from '../../operations/shell-chrome.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
 import type { CredentialedSite } from '../../sites/config.js';
@@ -12,11 +13,12 @@ import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
+import { dataUpdatedPages } from './data-updated.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
 import { type Refs, type Side, readRefs, readSide } from './release-sides.js';
-import { keptOr } from './view-cache.js';
+import { forgetKept, keptOr } from './view-cache.js';
 
 /** The bases the review links of pages are built from (src/sites/urls.ts); never with a credential. */
 export interface LinkBases {
@@ -29,6 +31,10 @@ export interface PagesView {
   live: string | null;
   /** Whether `edited` could be told (the preview's snapshots are recorded). */
   editsKnown: boolean;
+  /** Whether `dataUpdated` could be told (the preview's code, tables and records were read). */
+  dataKnown: boolean;
+  /** Whether the view may be kept: its marks were told with every collection derived (data-updated.ts). */
+  dataKeep: boolean;
   /** Every page, sorted by path. */
   rows: readonly PageRow[];
   /** The preview's pages by ID. */
@@ -65,10 +71,24 @@ async function buildView(
   const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
-  const rows = pageRows({ preview, live, chrome, sourceOf: await sourcesOf(site), edited: edited.pages });
+  const pinned = selections === null ? null : pinnedOf(selections);
+  const data = await dataUpdatedPages(site.collections === true ? siteReading(site) : null, store, preview, pinned);
+  const sourceOf = await sourcesOf(site);
+  const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
-  return { preview: refs.preview, live: refs.live, editsKnown: edited.known, rows, previewPages, folders };
+  const known = { editsKnown: edited.known, dataKnown: data.known, dataKeep: data.keep };
+  return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
+}
+
+/** Whether a built view may be kept for its releases and selections; else the next request builds it again. */
+export function keepsView(view: Pick<PagesView, 'dataKnown' | 'dataKeep'>): boolean {
+  return view.dataKnown && view.dataKeep;
+}
+
+/** The selections a view is kept for, as the snapshots its tables are read from. */
+function pinnedOf(selections: Selections) {
+  return Object.fromEntries(Object.entries(selections).map(([source, snapshot]) => [source, { snapshot }]));
 }
 
 function linkBases(site: CredentialedSite): LinkBases {
@@ -94,5 +114,7 @@ export async function readView(
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
   const view = await keptOr(runtime, siteId, key, () => buildView(site, store, refs, selections));
+  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
+  if (!keepsView(view)) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
 }

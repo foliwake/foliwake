@@ -10,6 +10,7 @@ import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockName } from './blocks.js';
 import type { BlockPack } from './pack.js';
 import { readSections, wrapInSections } from './sections.js';
+import type { PageEntityUse } from './entity-references.js';
 import type { PageReferenceUse, PageReferences } from './reference-resolve.js';
 import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
@@ -85,6 +86,8 @@ export interface PageResult {
   media: PageMediaVariant[];
   /** inline references (reference-resolve.ts): tables used by kind, their release images; absent without any */
   references?: PageReferenceUse;
+  /** what it took from collections (entity-references.ts): its uses, and their versions; absent without any */
+  entities?: PageEntityUse;
   /** every valid local image reference (original source paths), sorted */
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */

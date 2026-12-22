@@ -17,6 +17,7 @@ import { checkConnection } from './session-check.js';
 import { listItems } from './session-list.js';
 import { readPage } from './session-read-page.js';
 import { createSessionState } from './session-state.js';
+import { readTable } from './session-tables.js';
 import type { SessionState } from './session-state.js';
 import type { Settings } from './settings.js';
 
@@ -102,10 +103,15 @@ export function createSession(settings: Settings, ctx: SessionContext): SourceSe
       assertOpen();
       return readMedia(state, request, op);
     },
+    async readTable(request, op) {
+      assertOpen();
+      return readTable(state, request, op);
+    },
     async close() {
       closed = true;
       state.scans.clear();
       state.tokens.invalidate();
+      state.sheets.tokens.invalidate();
     },
   };
 }

@@ -52,3 +52,21 @@ Column types: `string`, `int`, `decimal` (text, digits as written), `bool`, `dat
 `{ "column", "as": "string" | "hash64" | "u64" | "i64" | "u32" }`, or `{ "geo": [lat, lng], "bits", "name"? }`.
 A file is `row-json/1` (one row per key; two rows with one key are an error) or `row-json-group/1` with a
 `primaryKey` (rows that share a key become one record).
+
+## Structured content: models and collections
+
+The same package checks the models (`models/<name>.json`) and collections (`collections/<name>.json`) of
+structured content and computes their records, as
+[docs/contracts/structured-content.md](../../docs/contracts/structured-content.md) specifies. The engine does not
+read these folders yet.
+
+| Part | What |
+|---|---|
+| `parseModel`, `parseCollection` | one file each: strict, refusals with the file and JSON path (`$.fields[2].pattern`) |
+| `checkCollectionSite` | the models and collections of one site together: models exist, refs, public output fields, P4 |
+| `compilePattern` | a field's `pattern`: RE2 syntax, whole-value match in linear time ([re2js](https://github.com/le0pard/re2js) 2.11.0) |
+| `project` | the public values of an entity for an explicit field list and a language |
+| `collectionVersion`, `rulesBlob`, `mappingBlob`, `derivationRecord` | collection versions and their digests |
+| `usesOfEntity`, `usesOfCollection`, `entityBinding`, `keepsBinding` | uses records with child rows, bindings, the keep rule |
+
+The golden vectors are in [vectors/structured](vectors/structured).

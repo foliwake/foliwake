@@ -21,6 +21,8 @@ export interface PageRow {
   publishable: boolean;
   /** Its source changed in the selected snapshot after the preview was built (fetched, not previewed yet). */
   edited: boolean;
+  /** What it shows from collections changed since its preview (structured-content.md §6.6): preview it again. */
+  dataUpdated: boolean;
   source: string | null;
   /** The page is the site's header or footer (a shared part), not a page of its own. */
   shared: ChromeSlot | null;
@@ -40,6 +42,8 @@ export interface RowFacts {
   chrome: SiteChrome | null;
   sourceOf: (pageId: string) => string | null;
   edited: ReadonlySet<string>;
+  /** The preview's pages marked "data updated". */
+  dataUpdated: ReadonlySet<string>;
 }
 
 const lower = (value: string): string => value.normalize('NFC').toLowerCase();
@@ -91,6 +95,7 @@ function rowOf(id: string, entry: SideEntry, placement: Placement, facts: RowFac
     status,
     publishable: PUBLISHABLE.has(status),
     edited: facts.edited.has(id),
+    dataUpdated: status !== 'live-only' && facts.dataUpdated.has(id),
     source: facts.sourceOf(id),
     shared: shared.parts.get(path)?.slot ?? null,
     review: reviewOf(path, placement, shared),

@@ -30,6 +30,7 @@ import type {
 import * as schema from './schema.js';
 import * as validate from './validate.js';
 import * as validateItem from './validate-item.js';
+import * as validateTable from './validate-table.js';
 
 /** A validator's answer: the value narrowed to the API type, or why it is refused. */
 export type Checked<T> = { ok: true; value: T } | { ok: false; problem: string };
@@ -64,6 +65,16 @@ export function validateItemResult(value: unknown, request: { nativeId: string; 
 /** A statItem answer (foliwake/plugin-api): the item's current revision and whether it is viewable. */
 export function validateItemStat(value: unknown, request: { nativeId: string }): Checked<ItemStat> {
   return validateItem.validateItemStat(value, request);
+}
+/** A readTable result as the engine keeps it: a ready tab's typed table, checked, as `sheet-table/1` bytes. */
+export type CheckedTable = { path: string; tab: string | null } & (
+  | { kind: 'ready'; bytes: Uint8Array; revision: string | null }
+  | { kind: 'missing'; diagnostic: SourceDiagnostic }
+  | { kind: 'error'; diagnostic: SourceDiagnostic; retryable: boolean; retryAfterMs: number | null }
+);
+/** A readTable result for `name` (foliwake/plugin-api): a ready tab's typed table checked and serialized. */
+export function validateTableResult(value: unknown, name: { path: string; tab: string | null }): Checked<CheckedTable> {
+  return validateTable.validateTableResult(value, name);
 }
 export function validateDiagnostic(value: unknown): Checked<SourceDiagnostic> {
   return validate.validateDiagnostic(value);

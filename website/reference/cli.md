@@ -565,6 +565,100 @@ foliwake code rollback cd_… --expect sr_…
 foliwake code rollback cd_… --latest-live
 ```
 
+### `foliwake collection check`
+
+Check the site code's models and collections, and derive each collection from its table
+
+Reads models/ and collections/ of the working tree and checks them as `code prepare` does. Each collection is then derived from its table: a working folder's file, or the raw table of the source's selected snapshot. Prints the version each collection gives, or why it gives none. Reads nothing upstream and writes nothing. Exits 1 when a file or a table is refused.
+
+```text
+foliwake collection check [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+
+```bash
+foliwake collection check
+foliwake collection check --site showroom
+```
+
+### `foliwake collection diff`
+
+Compare the versions of a collection that pages are bound to with its version now
+
+Compares each version the preview's (or live's) pages are bound to with the version derived now from the selected tables, through their indexes: added, removed and changed entities, a reorder, a change of rules. An entity is named by the short hash of its key, never by its key or a value, with how many pages use it. --from and --to name stored versions (cv_…) instead.
+
+```text
+foliwake collection diff [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the pages of this channel |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--from <value>` | a stored version to compare from (default: each version pages are bound to) |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+| `--to <value>` | a stored version to compare to (default: the version derived now) |
+
+```bash
+foliwake collection diff events
+foliwake collection diff events --from cv_9f2c… --to cv_11ab…
+```
+
+### `foliwake collection show`
+
+Show one collection: its model, its mapping and the version its table gives
+
+Derives the collection as `collection check` does and prints its fields (type, public, required), the column each field reads, and the version: ID, row count, rules, mapping and table digests. It never prints a value or a key of a row: the table is the private input of the collection.
+
+```text
+foliwake collection show [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+
+```bash
+foliwake collection show events
+```
+
+### `foliwake collection status`
+
+Show which pages are "data updated": the data they show changed since their preview
+
+For the preview (or live), each collection's version derived now from the selected tables, the versions the pages are bound to, and the pages whose shown values differ. A reference is named by its collection and a short hash of its key (events:#1a2b…), never by its key or a value. Marking reads the usage index of the release (built from the uses records when missing) and no page body. Nothing is rebuilt by itself: with --preview the marked pages are previewed, and more than 200 of them need --yes; with --json both results are one document.
+
+```text
+foliwake collection status [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--channel <value>` | the pages of this channel |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--preview` | then preview the marked pages (and those whose usage is unknown) |
+| `--site <value>` | site id from the project configuration (required when it lists several sites) |
+| `--yes` | confirm a preview of more than 200 marked pages |
+
+```bash
+foliwake collection status
+foliwake collection status --channel live --json
+foliwake collection status --preview
+```
+
 ### `foliwake config trust`
 
 Trust a project configuration on this computer, so commands run in its folder may use it without --config

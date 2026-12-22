@@ -14,7 +14,11 @@ This guide uses a site called `my-site` and a Drive folder called `Docs`, publis
   `./images/map.png`. The path is resolved against the Markdown file in Drive, so the folder layout matters.
 - **Google Docs documents:** skipped by default; with `"docs": "read"` each document is a page. See
   [Google Docs documents in the folder](#google-docs-documents-in-the-folder).
-- **Skipped:** Sheets and other Google files, other file types, and any file or folder whose name starts with `.`.
+- **Google Sheets:** read as tables when a collection of the site names them; see
+  [Google Sheets in Drive](/guide/structured-content#google-sheets). Otherwise skipped.
+- **Table files:** CSV, JSON and JSONL files read as tables when a collection of the site names them by their path;
+  see [The table](/guide/structured-content#table). Never pages or images; otherwise skipped.
+- **Skipped:** other Google files, other file types, and any file or folder whose name starts with `.`.
   Skipped files are named as warnings in the server log.
 - **Not followed:** Drive shortcuts. Put the file itself into the folder.
 

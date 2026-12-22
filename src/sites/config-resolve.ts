@@ -3,12 +3,13 @@
 
 import path from 'node:path';
 
-import { type Env, setting } from '@foliwake/release-formats/brand';
+import { type Env, envName, setting } from '@foliwake/release-formats/brand';
 import { siteContentRoot, siteSources } from './content-config.js';
 import type { ResolvedSiteAddresses } from './addresses.js';
 import { normalizeSitemapOrigin } from '../publish/indexes.js';
 import { DEFAULT_CODE_RELEASE } from './code-release.js';
 import { dataSettingOf, sourceDataOf } from './file-settings.js';
+import { collectionsSettingOf } from './collections-setting.js';
 import { resolveImageLoading, resolveImageResize } from '../media/resize.js';
 import { storageTarget } from './storage-config.js';
 import { providerNamed, resolveSeveralCaches } from './cache-providers.js';
@@ -47,10 +48,23 @@ function siteStoreOf(storage: RawSiteStorage, env: Env): SiteStoreConfig {
   };
 }
 
+/** The variables a site's storage keys are read from: its own, else the engine's defaults (FOLIWAKE_S3_*). */
+function storageKeyEnvsOf(storage: RawSiteStorage): string[] {
+  return [storage.accessKeyEnv ?? envName('S3_ACCESS_KEY'), storage.secretKeyEnv ?? envName('S3_SECRET_KEY')];
+}
+
 /** The site's branches: its default one, the one `code deploy` releases from, and a built site's build prefix. */
 function codeBranches(code: EffectiveSiteConfig['code']): Pick<Site, 'defaultBranch' | 'deployBranch' | 'buildPrefix'> {
   const defaultBranch = code.defaultBranch ?? 'main';
   return { defaultBranch, deployBranch: code.deployBranch ?? defaultBranch, buildPrefix: code.buildPrefix ?? null };
+}
+
+// A site that names its own credential variables uses only those: global FOLIWAKE_S3_* keys or the local test keys
+// never replace them silently. Missing ones are reported by selectSite() and `serve`, not here, so other sites stay
+// usable.
+function missingCredentialsOf(site: EffectiveSiteConfig, env: Env): string[] {
+  const names = [site.storage?.accessKeyEnv, site.storage?.secretKeyEnv];
+  return names.filter((name): name is string => Boolean(name && !env[name]));
 }
 
 export function siteRuntime({
@@ -69,13 +83,6 @@ export function siteRuntime({
   const get = <T>(name: string, fallback: T): string | T => setting(name, env) ?? fallback;
   const state = resolveFrom(dir, site.stateDir);
   const sources = siteSources(site.id, site.sources, dir, sourceDataOf(site, top.fileCeilings));
-  // A site that names its own credential variables uses only those: global
-  // FOLIWAKE_S3_* keys or the local test keys never replace them silently
-  //. Missing ones are reported by
-  // selectSite() and `serve`, not here, so other sites stay usable.
-  const missingCredentials = [site.storage?.accessKeyEnv, site.storage?.secretKeyEnv].filter((name): name is string =>
-    Boolean(name && !env[name]),
-  );
   const varnishTokenEnv = site.cache?.providers
     ? providerNamed(site.cache.providers, 'varnish')?.purgeTokenEnv
     : site.cache?.purgeTokenEnv;
@@ -95,7 +102,8 @@ export function siteRuntime({
     previewBaseHosts: [...top.previewBaseHosts],
     store: site.storage ? siteStoreOf(site.storage, env) : null,
     storageTarget: site.storage ? storageTarget(site.storage) : null,
-    missingCredentials,
+    missingCredentials: missingCredentialsOf(site, env),
+    storageKeyEnvs: site.storage ? storageKeyEnvsOf(site.storage) : [],
     stateDir: state,
     dbPath: path.join(state, 'publisher.sqlite'),
     mediaCacheDir: path.join(state, 'cache', 'media'),
@@ -114,6 +122,7 @@ export function siteRuntime({
     sitemapOrigin: site.sitemap ? normalizeSitemapOrigin(site.sitemap.origin) : null,
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
     ...dataSettingOf(site, top.fileCeilings),
+    ...collectionsSettingOf(site),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {
       url: top.cacheUrl,

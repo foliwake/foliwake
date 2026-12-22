@@ -1,6 +1,16 @@
 // Pinning the content root and preparing its pages, moved from index.ts: the compilation inputs of a code
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
+import { SHELL_LANG } from '@foliwake/release-formats/constants';
+import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
+
+import { readCodeCollections } from '../collections/code-configs.js';
+import { releasePictures } from '../collections/code-pictures.js';
+import { entityBinder } from '../collections/entity-binder.js';
+import { loadPageEntities, type PageEntities, withRemoved } from '../collections/page-entities.js';
+import { type PinnedVersions, pinnedEntities, VersionUnavailable } from '../collections/stored-versions.js';
+import { reservedInputs, withReserved } from '../collections/reserved.js';
+import type { CollectionReading } from '../collections/reading.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { PageResult } from '../content/page.js';
 import type { SkippedPage } from './db.js';
@@ -9,7 +19,8 @@ import { dialectBasisOf } from './dialects.js';
 import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { CodeReleaseId, KeyPrefix } from './records.js';
+import { boundCollectionNames, once, previousEntries } from './previous-entries.js';
+import { type CodeReleaseId, codeReleaseKey, type KeyPrefix, optionalPropertyOf } from './records.js';
 import {
   type PinSnapshotOptions,
   type PinnedSnapshot,
@@ -28,6 +39,8 @@ export type PinSettings = Pick<
 > & {
   /** The state database: its directory holds the media variant cache. */
   dbPath: string;
+  /** How collections are read (site setting `collections`); absent or null: pages reference no entity. */
+  collections?: CollectionReading | null;
 };
 
 /** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
@@ -97,11 +110,108 @@ function keepForUploads(intent: PublishIntent, snapshot: PinnedSnapshot, prepare
   throw new Error(`operation ${intent.operation_id}: data files were prepared outside an operation scope`);
 }
 
+/**
+ * The data setting of a pin with the collection inputs of the compilation code reserved (structured-content.md §5.3).
+ * The record is read through the operation's record cache: a site without collections reads nothing more.
+ */
+async function reservedData(
+  core: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
+  pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
+  compilation: CodeReleaseId,
+) {
+  if (!pin.data) return {};
+  const reserved = await reservedInputs(core.store, compilation, pin.sourceRoots ?? null, core.readStoredRecord);
+  return { data: withReserved(pin.data, reserved) };
+}
+
+/** How the entities of a preparation are bound: by a preview, by live, or from versions pinned per page. */
+export interface EntityMode {
+  compilation: CodeReleaseId;
+  keyPrefix: KeyPrefix;
+  /**
+   * Page ID → the versions it is built from: in a reviewed publication those its reviewed entry names
+   * (src/collections/review-check.ts), in a migration preview its live versions that the new code can read
+   * (collection-warnings.ts). A pinned page binds exactly what it is built from.
+   */
+  pinned?: ReadonlyMap<string, PinnedVersions> | undefined;
+}
+
+const PREVIEW_AGAIN = 'Preview the page again, review it, then publish. Nothing was published.';
+
+/** No previous entries: a pinned page binds exactly what it is built from. */
+const none = async () => new Map();
+
+/** The entities each pinned page is built from: its stored versions. A version that cannot be read refuses. */
+async function pinnedPages(
+  store: PublisherCore['store'],
+  site: CollectionSite,
+  current: PageEntities,
+  pins: ReadonlyMap<string, PinnedVersions>,
+  leaksSecret: LeaksSecret,
+): Promise<Map<string, PageEntities>> {
+  const of = pinnedEntities(store, site, current, leaksSecret);
+  const pinned = new Map<string, PageEntities>();
+  try {
+    for (const [pageId, versions] of pins) pinned.set(pageId, await of(versions));
+  } catch (error) {
+    if (!(error instanceof VersionUnavailable)) throw error;
+    throw new PublishError('PUBLISH_BINDING_UNAVAILABLE', `${error.message}. ${PREVIEW_AGAIN}`);
+  }
+  return pinned;
+}
+
+/** The pictures of the compilation code's collections, from the files its record lists (code-pictures.ts). */
+async function compilationPictures(readStoredRecord: PublisherCore['readStoredRecord'], compilation: CodeReleaseId) {
+  const files = optionalPropertyOf(await readStoredRecord(codeReleaseKey(compilation)), 'files');
+  const listed = files !== null && typeof files === 'object' && !Array.isArray(files) ? files : {};
+  return releasePictures(listed as Readonly<Record<string, unknown>>);
+}
+
+/**
+ * The entities pages are compiled with: each collection of the compilation code derived from its table
+ * (structured-content.md §4.4), with the binder of the pages that reference them; with pins, the versions each
+ * pinned page is built from (§6.7, §6.8). A page prepared again keeps its previous binding under the keep rule
+ * (§6.4): the base preview's or live's entry, as the operation's channel says; a pinned page is built from its pins
+ * instead. A collection the previous entries are bound to that the code no longer has is kept by name, so a
+ * reference to it is an error (§6.8). Nothing on a site without the setting, or without collections either way.
+ */
+async function compiledEntities(
+  core: Pick<PublisherCore, 'store' | 'readStoredRecord' | 'readRecord'>,
+  reading: CollectionReading | null | undefined,
+  intent: PublishIntent,
+  { compilation, keyPrefix, pinned: pins }: EntityMode,
+) {
+  if (!reading) return {};
+  const site = await readCodeCollections(core.store, compilation, core.readStoredRecord);
+  const previous = pins === undefined ? once(() => previousEntries(core.readRecord, intent, keyPrefix)) : none;
+  // Live and preview bindings together, also when pins replace the previous entries (§6.8).
+  const removed = removedCollections(site, await boundCollectionNames(core.readRecord, intent, keyPrefix));
+  if ((site === null || site.collections.size === 0) && removed.length === 0) return {};
+  // One reader per preparation, from the snapshots this operation pinned its pages with (structured-content.md §6.0).
+  const tables = reading.tables(intent.inputs ?? null);
+  const leaksSecret = await reading.secrets(); // resolved again for every preparation (§5.3)
+  const pictures = await compilationPictures(core.readStoredRecord, compilation);
+  const loaded = await loadPageEntities(site, tables, SHELL_LANG, leaksSecret, pictures);
+  const pageEntities = withRemoved(loaded, removed, SHELL_LANG);
+  if (pageEntities === null) return {};
+  const pin = (map: ReadonlyMap<string, PinnedVersions>, at: CollectionSite) =>
+    pinnedPages(core.store, at, pageEntities, map, leaksSecret);
+  const pinned = pins === undefined || site === null ? undefined : await pin(pins, site);
+  const binder = entityBinder({ store: core.store, entities: pageEntities, pinned, previous });
+  return { entities: { pageEntities, binder, ...(pinned === undefined ? {} : { pinned }) } };
+}
+
+/** The bound collections `names` that the code `site` no longer has, sorted. */
+function removedCollections(site: CollectionSite | null, names: Iterable<string>): string[] {
+  return [...names].filter((name) => site?.collections.has(name) !== true).sort();
+}
+
 /** pinAndPrepare: the pinned content root's pages prepared against a code release. */
-export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
+  const { db, store, readStoredRecord } = core;
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
-  const { dbPath, ...pinOptions } = settings;
+  const { dbPath, collections, ...pinOptions } = settings;
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {
@@ -126,8 +236,9 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
   // when this fails or runs outside an operation.
   async function pinAndPrepare(
     intent: PublishIntent,
-    { pageIds, keyPrefix, compilation }: { pageIds: string[] | null; keyPrefix: KeyPrefix; compilation: CodeReleaseId },
+    { pageIds, ...mode }: { pageIds: string[] | null } & EntityMode,
   ): Promise<{ prepared: PreparedEntry[]; skipped: string[]; skippedProblems: SkippedPage[]; sourcePages: string[] }> {
+    const { keyPrefix, compilation } = mode;
     // Site block pages are compiled against this code release's definitions:
     // durable before anything is read or rendered, never changed afterwards.
     intent.compilation_code_release = compilation;
@@ -136,12 +247,15 @@ export function pinPrepare({ db }: PublisherCore, settings: PinSettings, steps: 
     const templates = await templatesOf(compilation);
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
+    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
+    const entities = await compiledEntities(core, collections, intent, mode);
     const snapshot = await pinSnapshot({
       ...pinOptions,
+      ...data,
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),
-      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references },
+      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references, ...entities },
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
     });

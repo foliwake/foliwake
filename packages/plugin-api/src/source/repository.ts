@@ -38,6 +38,11 @@ export interface RepositoryRequest {
      * starting with '.' (default true).
      */
     hidden?: boolean;
+    /**
+     * Exact folder-relative file paths to download besides the extensions (at most 128): the table files the
+     * live code's collections name (SessionContext `tableFiles`).
+     */
+    paths?: readonly string[];
   };
 }
 
@@ -84,6 +89,14 @@ export interface RepositoryAccess {
    * (retryable; the engine evicts the object).
    */
   read(path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * Bytes of one listed regular blob that `include` does not select (a table file only the waiting code names,
+   * SessionContext `waitingTableFiles`), downloaded on demand against the same pin with a budget of its own: at
+   * most `maxBytes` bytes and a few requests, never the job's download or request budget. A selected path reads as
+   * read() does. The checks of read() apply, cached objects included: `maxBytes`, and the engine's per-file cap
+   * (SOURCE_LIMIT_EXCEEDED); nothing over the cap is downloaded.
+   */
+  readOutside(path: string, maxBytes: number): Promise<Uint8Array>;
 }
 
 export interface RepositoryPin {

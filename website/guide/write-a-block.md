@@ -62,3 +62,7 @@ list is empty, before you release a block that needs the attribute.
   so each release keeps the kit it was prepared with.
 
 See the [CLI reference](/reference/cli) and [Block examples and Storybook](/guide/block-examples).
+
+AI coding agents can load the skill
+[`skills/foliwake-authoring`](https://github.com/foliwake/foliwake/tree/main/skills/foliwake-authoring) of the
+engine repository: the rules of pages and blocks in a form an agent reads before it writes them.

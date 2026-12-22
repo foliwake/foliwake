@@ -39,6 +39,7 @@ import {
   SITE_ID,
 } from './config-types.js';
 import { publicSitePortOf, resolveFrom, siteRuntime } from './config-resolve.js';
+import { collectionsSettingProblems as collectionsProblems } from './collections-setting.js';
 
 export {
   type CredentialedSite,
@@ -122,6 +123,7 @@ const SITE_KEYS = [
   'codeRelease',
   'files',
   'data',
+  'collections',
 ];
 
 // A key the site entry may not have (the retired `contentRoot` gets its own fix elsewhere).
@@ -135,8 +137,9 @@ function unknownKeyProblems(site: JsonObject, where: string): string[] {
 function settingProblems(site: JsonObject, installation: JsonObject): string[] {
   const media = mediaSettingProblems(site.media);
   const files = fileSettingProblems(site, fileCeilingsOf(installation.files));
-  return [...media, ...codeReleaseProblems(site.codeRelease), ...files];
+  return [...media, ...codeReleaseProblems(site.codeRelease), ...files, ...collectionsProblems(site.collections)];
 }
+
 
 /** The keys of the file besides the sites' own: the installation's settings. */
 const TOP_LEVEL_KEYS = ['version', 'sites', 'listeners', 'cache', 'addresses', 'provisioning', 'files'];
