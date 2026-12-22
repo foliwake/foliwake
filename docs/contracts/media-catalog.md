@@ -312,8 +312,8 @@ These are not void. They mean the entry is not part of this journal, or that thi
 - the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than
   those of §3, or its `schema` is not `catalog-entry/1`; the same holds for `epoch.json` (exactly the fields of
   §2.2, `opening` exactly `{seq, entry}`) and a head (exactly the fields of §2), whose fields are checked before they
-  are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id or
-  `null` stops the walk before any key is built from it;
+  are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or
+  is `null` anywhere but entry 1, stops the walk before any key is built from it;
 - its scope is not the journal's;
 - its `seq` is not the next one, or its `prev` is not the digest of the entry before it;
 - `request.id` does not follow §3, `request.at` is not a time of §2.1, or it is not the time in the id;

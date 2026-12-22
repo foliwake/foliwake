@@ -164,3 +164,16 @@ test('a malformed earlier opening on the chain is an integrity failure before an
     unreadable(store, /epoch\.open names no epoch before it/);
   }
 });
+
+test('an opening after entry 1 that names no epoch before it is an integrity failure', T, () => {
+  const middle = openingAfter(ENTRIES).opening;
+  middle.changes[0].previous = null;
+  middle.request.payload = digestRecord(middle.changes);
+  const last = openingAfter([...ENTRIES, middle], { epoch: 'ep_7h1k4m8q2t6v9x3z5b0d', at: '2026-01-07T10:00:00Z' });
+  unreadable(storeWith([...ENTRIES, middle, last.opening], last.activation), /only entry 1 opens the first epoch/);
+  const { opening, activation } = openingAfter(ENTRIES);
+  opening.changes[0].previous = null;
+  opening.request.payload = digestRecord(opening.changes);
+  const current = { ...activation, previous: null, opening: { ...activation.opening, entry: digestRecord(opening) } };
+  unreadable(storeWith([...ENTRIES, opening], current), /only entry 1 opens the first epoch/);
+});

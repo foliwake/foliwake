@@ -59,10 +59,11 @@ function readEpochRecord(store, scope) {
   return record;
 }
 
-/** The epoch an opening names before it, checked before it is used to build any key. */
+/** The epoch an opening names before it, checked before it is used to build any key; `null` only at entry 1. */
 function previousOf(opening, seq) {
   const { previous } = opening.changes[0];
   if (!isEpochOrNull(previous)) fail(`${entryKey(opening.epoch, seq)}: epoch.open names no epoch before it`);
+  if (previous === null && seq !== 1) fail(`${entryKey(opening.epoch, seq)}: only entry 1 opens the first epoch`);
   return previous;
 }
 
