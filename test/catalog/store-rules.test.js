@@ -7,8 +7,20 @@ import { test } from 'node:test';
 
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { ENTRIES, IMAGE, JOURNAL, NEXT_EPOCH, SCOPE, STATE, T, openingAfter, rechained, vector } from './helpers.js';
-import { IntegrityError } from './reference-replay.js';
+import {
+  AUDIO,
+  ENTRIES,
+  IMAGE,
+  JOURNAL,
+  NEXT_EPOCH,
+  SCOPE,
+  STATE,
+  T,
+  openingAfter,
+  rechained,
+  vector,
+} from './helpers.js';
+import { IntegrityError, replay } from './reference-replay.js';
 import {
   EPOCH_KEY,
   SnapshotRejected,
@@ -24,6 +36,7 @@ import {
 const SNAPSHOT = vector('snapshot.json');
 const EPOCHS = vector('epochs.json');
 const LAST = ENTRIES.at(-1);
+const PREFIX = { entries: ENTRIES };
 
 const storeOf = (vectors) => new Map(vectors.map(({ key, record }) => [key, record]));
 const twoEpochs = () => storeOf([...JOURNAL.entries, ...EPOCHS.objects]);
@@ -63,7 +76,7 @@ function threeShards(state) {
 }
 
 test('a snapshot cut into other shards stands for the same state, with the same state digest', T, () => {
-  const snapshot = snapshotOf(STATE.record, LAST, threeShards);
+  const snapshot = snapshotOf(STATE.record, PREFIX, threeShards);
   assert.equal(snapshot.manifest.state, STATE.digest);
   assert.deepEqual(verifySnapshot(snapshotInput(snapshot)), STATE.record);
 });
@@ -98,14 +111,14 @@ test('a missing, changed or misplaced shard is refused', T, () => {
 
 test('shards that hold an item twice, or journal time twice or never, are refused', T, () => {
   const twice = (state) => [{ items: state.items }, ...threeShards(state)];
-  refused(snapshotInput(snapshotOf(STATE.record, LAST, twice)), /is in two shards/);
+  refused(snapshotInput(snapshotOf(STATE.record, PREFIX, twice)), /is in two shards/);
   const timeTwice = (state) => [
     { items: state.items, meta: { journal_time: state.journal_time } },
     { meta: { requests: state.requests, jobs: state.jobs, journal_time: state.journal_time } },
   ];
-  refused(snapshotInput(snapshotOf(STATE.record, LAST, timeTwice)), /journal time is in 2 shards/);
+  refused(snapshotInput(snapshotOf(STATE.record, PREFIX, timeTwice)), /journal time is in 2 shards/);
   const noTime = (state) => [{ items: state.items, meta: { requests: state.requests, jobs: state.jobs } }];
-  refused(snapshotInput(snapshotOf(STATE.record, LAST, noTime)), /journal time is in 0 shards/);
+  refused(snapshotInput(snapshotOf(STATE.record, PREFIX, noTime)), /journal time is in 0 shards/);
 });
 
 test('an item filed under another id is refused', T, () => {
@@ -116,7 +129,7 @@ test('an item filed under another id is refused', T, () => {
       ...threeShards(state).slice(1),
     ];
   };
-  refused(snapshotInput(snapshotOf(STATE.record, LAST, misfiled)), /filed under another id/);
+  refused(snapshotInput(snapshotOf(STATE.record, PREFIX, misfiled)), /filed under another id/);
 });
 
 test('without epoch.json there is no journal to read', T, () => {
@@ -218,7 +231,7 @@ function stateWith(change) {
   return state;
 }
 
-const snapshotOfState = (state) => snapshotInput(snapshotOf(state, LAST));
+const snapshotOfState = (state) => snapshotInput(snapshotOf(state, PREFIX));
 
 test('a snapshot cannot make a journal readable that this reader would stop at', T, () => {
   const withJob = stateWith((state) => {
@@ -252,5 +265,80 @@ test('a malformed manifest or shard is refused as a snapshot, never with another
   refused(snapshotInput(badItems), /items is not a map/);
   const badDigest = golden();
   badDigest.manifest.shards[0] = { key: 'catalog/v1/snapshots/shards/x.json', digest: 'sha256:x' };
-  refused(snapshotInput(badDigest), /not the key of its digest/);
+  refused(snapshotInput(badDigest), /is not \{key, digest\}/);
+  const wrongKey = golden();
+  wrongKey.manifest.shards[0] = { ...wrongKey.manifest.shards[0], key: 'catalog/v1/snapshots/shards/x.json' };
+  refused(snapshotInput(wrongKey), /not the key of its digest/);
+});
+
+test('an unknown change that leaves a supported state still refuses the snapshot: it requires the change', T, () => {
+  const trash = { op: 'item.trash', item: 'as_9z9z9z9z9z9z9z9z9z9z', expect: { rev: 1 } };
+  const changes = [LAST.changes[0], trash];
+  const newer = { ...LAST, changes, request: { ...LAST.request, payload: digestRecord(changes) } };
+  const entries = [...ENTRIES.slice(0, -1), newer];
+  assert.throws(() => replay(SCOPE, entries), /does not know: item\.trash/);
+  const state = stateWith((draft) => {
+    draft.requests[LAST.request.id].payload = newer.request.payload;
+  });
+  const snapshot = snapshotOf(state, { entries });
+  assert.ok(snapshot.manifest.requires.includes('item.trash'));
+  refused(snapshotInput(snapshot, { entry: newer }), /requires what this reader does not know: item\.trash/);
+});
+
+test('a snapshot keeps the requirements of the snapshot it was made from', T, () => {
+  const previous = { requires: ['item.create', 'item.trash'] };
+  const snapshot = snapshotOf(STATE.record, { entries: [LAST], previous });
+  assert.ok(snapshot.manifest.requires.includes('item.trash'));
+  refused(snapshotInput(snapshot), /does not know: item\.trash/);
+  assert.deepEqual(SNAPSHOT.manifest.record.requires, [
+    'epoch.open',
+    'item.create',
+    'item.edit',
+    'item.move',
+    'version.add',
+  ]);
+});
+
+test('a materialized state replay could not have made is refused, also with consistent digests', T, () => {
+  const cases = [
+    [(state) => (state.items[IMAGE].versions[0].class = 'media'), /must be private/],
+    [(state) => (state.items[IMAGE].aliases = null), /bad aliases/],
+    [(state) => (state.items[IMAGE].fields.alt = 42), /alt is not a text/],
+    [(state) => (state.journal_time = 'invalid'), /journal time is not a time/],
+    [(state) => (state.requests[ENTRIES[1].request.id] = {}), /a record this reader does not know/],
+    [(state) => (state.requests[ENTRIES[1].request.id].result = 'maybe'), /unknown result/],
+    [(state) => (state.requests[ENTRIES[2].request.id].later = [{ seq: 2, payload: LAST.prev }]), /out of order/],
+    [(state) => (state.requests.rq_bad = state.requests[ENTRIES[1].request.id]), /not a request id/],
+    [(state) => (state.items[IMAGE].versions[1].n = 3), /numbered 3/],
+    [(state) => (state.items[IMAGE].current = 3), /current is not a version/],
+    [(state) => (state.items[IMAGE].rev = 0), /rev is not a revision/],
+    [(state) => (state.items[IMAGE].aliases = ['maneuvers/driver-left-arm']), /also its alias/],
+    [(state) => (state.items[AUDIO].path = 'signals/arm-left'), /is held by/],
+    [(state) => (state.items[IMAGE].tags = ['signals', 'maneuvers']), /tags are not sorted/],
+  ];
+  for (const [change, problem] of cases) {
+    refused(snapshotOfState(stateWith(change)), problem);
+  }
+});
+
+test('a manifest without scope, with an unknown field, or a shard of non-canonical values is refused', T, () => {
+  const noScope = golden();
+  delete noScope.manifest.scope;
+  refused(snapshotInput(noScope), /a field missing/);
+  const extended = golden();
+  extended.manifest.compression = 'none';
+  refused(snapshotInput(extended), /fields this reader does not know/);
+  const fraction = snapshotInput(golden());
+  const [[key, shard]] = fraction.store;
+  const changed = structuredClone(shard);
+  changed.items[IMAGE].rev = 1.5;
+  fraction.store.set(key, changed);
+  refused(fraction, /is not canonical JSON/);
+});
+
+test('a chain that opens an epoch it already closed (A, B, A) is refused by the store reader', T, () => {
+  const toB = openingAfter(ENTRIES);
+  const backToA = openingAfter([...ENTRIES, toB.opening], { epoch: ENTRIES[0].epoch, at: '2026-01-07T10:00:00Z' });
+  const store = storeWith([...ENTRIES, toB.opening, backToA.opening], backToA.activation);
+  unreadable(store, /opens twice in one chain/);
 });

@@ -125,7 +125,7 @@ test('the snapshot is anchored to the last entry, verifies and stands for the st
   assert.deepEqual(state, STATE.record);
   assert.equal(manifest.record.state, STATE.digest);
   const records = shards.map((shard) => shard.record);
-  assert.deepEqual(snapshotOf(STATE.record, ENTRIES.at(-1)), { manifest: manifest.record, shards: records });
+  assert.deepEqual(snapshotOf(STATE.record, { entries: ENTRIES }), { manifest: manifest.record, shards: records });
 });
 
 test('a store with two epochs reads as one chain; the late entry under the closed epoch is not read', T, () => {

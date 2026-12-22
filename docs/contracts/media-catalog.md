@@ -23,7 +23,9 @@ Records are JSON. Keys of this document are relative to a store, as in
 
 - **Scope**: the owner of a catalog. `{"org": "<org>", "site": "<site>"}` is the files of one site;
   `{"org": "<org>", "library": true}` is the organisation library (**reserved**: its rights and its store are not
-  fixed yet). Every record names its scope; a reader refuses a record of another scope.
+  fixed yet). Records stored on their own (entries, `epoch.json`, snapshot manifests) name their scope; a record
+  held in another takes the scope of the one that holds it (an item or a request record that of its state, a shard
+  that of its manifest), and a head that of its store. A reader refuses a record of another scope.
 - **Item**: one named thing, with a permanent id, a kind, a path and versions.
 - **Id**: `as_` (site files) or `ao_` (library) and 20 characters of lower-case Crockford base32
   (`0-9 a-h j k m n p-t v-z`). An id is never used again, also after its item is gone.
@@ -202,6 +204,11 @@ state. Replay uses the entries and nothing else: no clock, no setting of the mac
 first checked on its own, **completely** (§4.3): its fields, its request, its job and every change, before any
 request record, expectation or path is looked at. Only then is it applied or found void.
 
+Replay takes a chain that the store reader of §2.2 has already authenticated: found from `epoch.json`, each entry at
+its own key, every epoch once. Replay itself checks each entry against the one before it (sequence, `prev`, scope,
+and an opening against the epoch it closes), not against the whole history of epochs: that an epoch is never
+opened twice is a rule of the chain, which the reader checks when it walks it.
+
 ```json
 {
   "schema": "catalog-state/1",
@@ -358,10 +365,12 @@ are not affected: delivery never reads the catalog (§7).
 
 A snapshot is a shortcut for a replay, never a truth of its own.
 
-- The **manifest** is `{"schema": "catalog-snapshot/1", "scope", "epoch", "seq", "entry", "state", "shards"}`, stored
-  at `catalog/v1/snapshots/<seq>.json`. `entry` is the digest of entry `seq`: the anchor. `state` is the digest of
-  the state record after `seq`. `shards` lists `{key, digest}` of every shard, in order.
-- A **shard** is `{"schema": "catalog-shard/1", "index", "of", "items", "meta"?}`, stored at
+- The **manifest** is `{"schema": "catalog-snapshot/1", "scope", "epoch", "seq", "entry", "state", "requires",
+  "shards"}`, exactly these fields, stored at `catalog/v1/snapshots/<seq>.json`. `entry` is the digest of entry
+  `seq`: the anchor. `state` is the digest of the state record after `seq`. `requires` is the sorted list of
+  capabilities the journal up to `seq` needs of its reader (below). `shards` lists `{key, digest}` of every shard,
+  in order, each exactly these two fields.
+- A **shard** is `{"schema": "catalog-shard/1", "index", "of", "items"?, "meta"?}`, stored at
   `catalog/v1/snapshots/shards/<hex of its digest>.json`. `index` is its place in the manifest's list, `of` the
   length of that list. `items` maps ids to items; `meta` holds any of `requests`, `jobs` and `journal_time`.
 - **How the state is cut.** Items, request records and jobs may be spread over any number of shards, each id in one
@@ -369,26 +378,53 @@ A snapshot is a shortcut for a replay, never a truth of its own.
   snapshot stands for is the state record put together from the manifest (`scope`, `epoch`, `seq`), the union of
   the shards' `items`, `requests` and `jobs`, and the one `journal_time`. Its digest is the same however the state
   was cut.
-- A reader uses a snapshot only after all of these hold; a snapshot that fails one is skipped, and the journal is
-  replayed from an earlier snapshot or from entry 1:
-  - the manifest's key is the key of its `seq`, and its scope is the journal's;
-  - entry `seq` of the authoritative chain (§2.2) exists, is under the manifest's epoch, and has the digest `entry`;
-  - every listed shard exists at a key that is the key of its listed digest, has that digest, and has its `index`
-    and `of`;
-  - no item, request record or job is in two shards, every item is filed under its own id, and `journal_time` is
-    in one shard;
-  - the manifest, each shard descriptor and each shard has the shape this section gives, checked before any part of
-    it is used: a malformed snapshot is refused as a snapshot, never with another error;
-  - the state put together is one that a replay by this reader could have made (the compatibility rule below);
-  - the digest of the state put together is `state`.
-- **Compatibility.** A snapshot is never a way around the rules of §4.3. A state that holds what this reader does
-  not know (a job, a reserved item field such as `focus` or `credit`, a reserved state such as `trashed`, an
-  origin, a request record of another shape, a state family it does not know) makes the snapshot refused, also when
-  its writer was correct. The reader then replays from an earlier snapshot or from entry 1, and stops at the entry
-  that brought that state in. A new kind of state therefore needs no new snapshot schema: an older reader refuses it
-  by this rule.
-- A snapshot is made from the snapshot before it and the entries after it, never from a cache or an index of the
-  state. A shard that no entry touched is kept by its digest.
+
+### 5.1 Capabilities
+
+The state alone cannot tell an older reader that it would have stopped: a change it does not know can leave a
+state it knows in every field (an `item.trash` of an item that does not exist is void and changes no item). So a
+snapshot names what its journal needs:
+
+- A **capability** is the name of a change (`item.create`, `item.trash`, …), or `job` for an entry that belongs to a
+  job. Later features of the entry format add their own names.
+- An entry needs the name of each of its changes, and `job` when it has one, **whatever its outcome**: a void entry
+  needs them as much as an applied one.
+- `requires` of a snapshot is the union of `requires` of the snapshot it was made from (none for a snapshot made
+  from entry 1) and of what every entry after it needs. A requirement never leaves the list, also when the state it
+  brought is gone.
+- A reader refuses a snapshot that requires a capability it does not have. This reader has the changes of §4.1 and
+  no jobs. A manifest with a field this reader does not know is refused too, so an extended manifest fails closed.
+
+### 5.2 When a snapshot is used
+
+A reader uses a snapshot only after all of these hold; a snapshot that fails one is **rejected**: it is skipped,
+and the journal is replayed from an earlier snapshot or from entry 1.
+
+- The manifest has exactly the fields above, of their types, and its key is the key of its `seq`; it is checked
+  before any of its fields is used.
+- Every capability it requires is one the reader has (§5.1).
+- Its scope is the journal's; entry `seq` of the authoritative chain (§2.2) exists, is under the manifest's epoch,
+  and has the digest `entry`.
+- Every listed shard exists at a key that is the key of its listed digest, has that digest, and has its `index`
+  and `of`. A shard whose values canonical JSON cannot write (a fraction, say) is a malformed snapshot.
+- No item, request record or job is in two shards, and `journal_time` is in one shard.
+- **The state put together is one a replay by this reader could make**, record by record, by the grammar of §3 and
+  §4: each item filed under its own id of the scope, of a known kind, with a path, sorted aliases that are paths
+  and never its own path, sorted text tags, a text title, only `fields.alt`, no origins, state `active`, a revision
+  of at least 1, versions numbered from 1 in order, each of its kind's extensions and class with a digest, a size, a
+  time and a principal, and a current version among them; one owner for every path and alias; each request record
+  under a request id, `{seq, payload, result}` with `reason` exactly when `result` is `void` and a reason of §4.2,
+  `seq` at most the snapshot's, and `later` rows in journal order after it; no jobs; a journal time of §2.1.
+- The digest of the state put together is `state`.
+
+A rejected snapshot is never an error of another kind: a malformed snapshot is rejected, not thrown at the reader
+as something else. An error of the store itself (the store cannot be read) stays such an error, and an integrity
+failure of the journal stays one (§4.3).
+
+A snapshot is made from the snapshot before it and the entries after it, never from a cache or an index of the
+state. A shard that no entry touched is kept by its digest. This check of the state is not a proof that it is the
+replay of its journal; the anchor and the writer's replay answer for that, and the check keeps a reader from
+working on a state it could never have made itself.
 
 ## 6. References
 
@@ -611,7 +647,7 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   id with another payload (`request-reused`); an entry of two changes whose second names no item
   (`unknown-item`), so neither applies.
 - `state.json`: the state after entry 9, with its digest, the reused id's `later` row included.
-- `snapshot.json`: the manifest of a snapshot after entry 9 and its one shard.
+- `snapshot.json`: the manifest of a snapshot after entry 9, with the capabilities it requires, and its one shard.
 - `epochs.json`: the store after a move. `epoch.json`, the head, the opening of a second epoch at entry 10 and
   entry 11 under it, and a late entry 10 under the closed epoch; the chain a reader finds, and the digest of the
   state after it.
@@ -622,7 +658,8 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
 `test/catalog/vectors.test.js` checks the vectors. `replay-rules.test.js` and `store-rules.test.js` check the rules
 around them: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of
 versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
-another key), the head, and each way a snapshot is refused, an unsupported state included.
+another key, an epoch opened twice), the head, and each way a snapshot is rejected: a capability this reader lacks
+(also one whose state is gone), a malformed manifest or shard, and a state replay could not have made.
 
 An implementation is held to these files: it serializes each record to the listed size and digest, finds the
 listed chain in the store of `epochs.json`, replays the journal to the listed state, accepts the snapshot by the

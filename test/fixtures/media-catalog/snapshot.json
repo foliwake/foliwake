@@ -1,8 +1,8 @@
 {
   "manifest": {
     "key": "catalog/v1/snapshots/000000000009.json",
-    "digest": "sha256:9f88d1da70269d90eb963d1c5dc654572eaafec102a702a10f767a2e00f78225",
-    "bytes": 482,
+    "digest": "sha256:486f2df1b4e51feed8d3597e2fb3af758fd03c750ebdae60a36235476e7bf69e",
+    "bytes": 560,
     "record": {
       "schema": "catalog-snapshot/1",
       "scope": {
@@ -13,6 +13,13 @@
       "seq": 9,
       "entry": "sha256:2b51d8f328db49181da06ff12f1052debbc3108ee0ad6da7a4afa439468ae083",
       "state": "sha256:025f1921750898492ac0963b5244c858a8cb41084b8b9ee550299d93a6933feb",
+      "requires": [
+        "epoch.open",
+        "item.create",
+        "item.edit",
+        "item.move",
+        "version.add"
+      ],
       "shards": [
         {
           "key": "catalog/v1/snapshots/shards/d91caacfc3210251189e8797f90dba163660cb0a3750eae8b623e38f946db0b2.json",

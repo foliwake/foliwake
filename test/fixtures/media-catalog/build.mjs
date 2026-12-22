@@ -239,7 +239,7 @@ function recordingPage(state) {
 function vectors() {
   const journal = entriesOf(REQUESTS);
   const state = replay(SCOPE, journal);
-  const { manifest, shards } = snapshotOf(state, journal.at(-1));
+  const { manifest, shards } = snapshotOf(state, { entries: journal });
   return {
     'journal.json': { entries: journal.map((entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry)) },
     'state.json': { after_seq: state.seq, digest: digestRecord(state), record: state },

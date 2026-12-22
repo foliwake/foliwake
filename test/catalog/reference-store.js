@@ -3,7 +3,16 @@
 // A store here is a Map from key to record; the engine's readers replace this, the vectors hold both to one result.
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { IntegrityError, KINDS, isOpening } from './reference-entry.js';
+import {
+  IntegrityError,
+  KNOWN_CAPABILITIES,
+  capabilitiesOf,
+  isDigest,
+  isEpochId,
+  isOpening,
+  isScope,
+} from './reference-entry.js';
+import { reject, requireSupportedState } from './reference-state.js';
 
 export const EPOCH_KEY = 'catalog/v1/epoch.json';
 
@@ -128,20 +137,26 @@ export function readJournal(store, scope) {
   return entries;
 }
 
-/** A snapshot that a reader must not use; it is skipped, never trusted in part (contract §5). */
-export class SnapshotRejected extends Error {}
-
-function reject(problem) {
-  throw new SnapshotRejected(problem);
-}
+export { SnapshotRejected } from './reference-state.js';
 
 /** One shard per call of `cut`: the default is one shard that holds everything. */
 const oneShard = (state) => [
   { items: state.items, meta: { requests: state.requests, jobs: state.jobs, journal_time: state.journal_time } },
 ];
 
-/** A snapshot of `state` after `lastEntry`: the manifest and its shards, cut by `cut` (contract §5). */
-export function snapshotOf(state, lastEntry, cut = oneShard) {
+/** The capabilities a snapshot requires: those of the snapshot it is made from and of every entry after it. */
+function requiredBy(previous, entries) {
+  const names = new Set(previous?.requires ?? []);
+  for (const entry of entries) for (const name of capabilitiesOf(entry)) names.add(name);
+  return [...names].sort();
+}
+
+/**
+ * A snapshot of `state`: the manifest and its shards, cut by `cut` (contract §5). `entries` are the entries it
+ * incorporates since `previous`, the manifest of the snapshot it is made from (none: from entry 1), void ones
+ * included; the last of them is the anchor.
+ */
+export function snapshotOf(state, { entries, previous = null }, cut = oneShard) {
   const bodies = cut(state);
   const shards = bodies.map((body, index) => ({ schema: 'catalog-shard/1', index, of: bodies.length, ...body }));
   const manifest = {
@@ -149,16 +164,54 @@ export function snapshotOf(state, lastEntry, cut = oneShard) {
     scope: state.scope,
     epoch: state.epoch,
     seq: state.seq,
-    entry: digestRecord(lastEntry),
+    entry: digestRecord(entries.at(-1)),
     state: digestRecord(state),
+    requires: requiredBy(previous, entries),
     shards: shards.map((shard) => ({ key: shardKey(digestRecord(shard)), digest: digestRecord(shard) })),
   };
   return { manifest, shards };
 }
 
+const MANIFEST_KEYS = ['entry', 'epoch', 'requires', 'schema', 'scope', 'seq', 'shards', 'state'];
 const SHARD_KEYS = ['index', 'items', 'meta', 'of', 'schema'];
 const META_KEYS = ['jobs', 'journal_time', 'requests'];
+const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
 const hasOnly = (value, keys) => isObject(value) && Object.keys(value).every((key) => keys.includes(key));
+const isSorted = (list) => list.every((value, index) => index === 0 || list[index - 1] < value);
+
+/**
+ * The digest of a record read from a snapshot. Canonical JSON refuses some JSON values (a fraction, a number
+ * beyond the safe integers); in snapshot data such a value is a malformed snapshot, so it is refused as one. Only
+ * this call is guarded: an error of the store itself is never turned into a rejection.
+ */
+function digestOfSnapshotData(record, what) {
+  try {
+    return digestRecord(record);
+  } catch (error) {
+    if (error instanceof TypeError) reject(`${what} is not canonical JSON: ${error.message}`);
+    throw error;
+  }
+}
+
+/** The manifest's own fields and types, before any of them is used (contract §5). */
+function requireManifestShape(key, manifest) {
+  if (!isObject(manifest) || manifest.schema !== 'catalog-snapshot/1') reject(`${key}: unknown schema`);
+  if (!sameKeys(manifest, MANIFEST_KEYS)) reject(`${key}: fields this reader does not know, or a field missing`);
+  if (!isScope(manifest.scope) || !isEpochId(manifest.epoch)) reject(`${key}: bad scope or epoch`);
+  if (!isSeq(manifest.seq) || key !== snapshotKey(manifest.seq)) reject(`${key} is not the key of its sequence`);
+  if (!isDigest(manifest.entry) || !isDigest(manifest.state)) reject(`${key}: entry or state is not a digest`);
+  const { requires } = manifest;
+  if (!Array.isArray(requires) || !requires.every((name) => typeof name === 'string') || !isSorted(requires)) {
+    reject(`${key}: requires is not a sorted list of capabilities`);
+  }
+  if (!Array.isArray(manifest.shards) || manifest.shards.length === 0) reject(`${key}: the manifest lists no shard`);
+}
+
+/** The compatibility rule of contract §5: a snapshot that requires a capability this reader lacks is refused. */
+function requireCapabilities(key, requires) {
+  const unknown = requires.filter((name) => !KNOWN_CAPABILITIES.includes(name));
+  if (unknown.length > 0) reject(`${key} requires what this reader does not know: ${unknown.join(', ')}`);
+}
 
 /** A shard's own shape, before anything in it is used: its fields, its items and its state families. */
 function requireShardShape(key, shard, index, count) {
@@ -175,17 +228,15 @@ function requireShardShape(key, shard, index, count) {
 /** The shards a manifest lists, each read back and checked against its digest, key, place and shape. */
 function listedShards(manifest, store) {
   const { shards } = manifest;
-  if (!Array.isArray(shards) || shards.length === 0) reject('the manifest lists no shard');
   return shards.map((listed, index) => {
-    if (!isObject(listed) || typeof listed.key !== 'string' || typeof listed.digest !== 'string') {
+    if (!sameKeys(listed, ['digest', 'key']) || !isDigest(listed.digest) || typeof listed.key !== 'string') {
       reject(`shard ${index} of the manifest is not {key, digest}`);
     }
     const { key, digest } = listed;
-    if (!/^sha256:[0-9a-f]{64}$/.test(digest) || key !== shardKey(digest))
-      reject(`${key} is not the key of its digest`);
+    if (key !== shardKey(digest)) reject(`${key} is not the key of its digest`);
     const shard = store.get(key);
     if (shard === undefined) reject(`${key} is missing`);
-    if (digestRecord(shard) !== digest) reject(`${key} is not the shard the manifest lists`);
+    if (digestOfSnapshotData(shard, key) !== digest) reject(`${key} is not the shard the manifest lists`);
     requireShardShape(key, shard, index, shards.length);
     return shard;
   });
@@ -223,54 +274,7 @@ function familiesOf(shards) {
   return { items, requests, jobs, journal_time: times[0].journal_time };
 }
 
-const ITEM_KEYS = [
-  'aliases',
-  'created',
-  'current',
-  'fields',
-  'id',
-  'kind',
-  'origins',
-  'path',
-  'rev',
-  'state',
-  'tags',
-  'title',
-  'versions',
-];
-const VERSION_KEYS = ['at', 'by', 'bytes', 'class', 'ext', 'n', 'sha256'];
-const REQUEST_KEYS = ['later', 'payload', 'reason', 'result', 'seq'];
-const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === keys.join();
-
-/** An item a replay by this reader can make: no reserved field, state or origin (contract §4.4, §5). */
-function requireSupportedItem(id, item) {
-  if (!sameKeys(item, ITEM_KEYS)) reject(`item ${id} has fields this reader does not know`);
-  if (item.id !== id) reject(`item ${id} is filed under another id`);
-  if (typeof item.kind !== 'string' || !Object.hasOwn(KINDS, item.kind)) reject(`item ${id}: unknown kind`);
-  if (item.state !== 'active') reject(`item ${id}: the state ${item.state} is reserved`);
-  if (!Array.isArray(item.origins) || item.origins.length > 0) reject(`item ${id}: origins are reserved`);
-  if (!hasOnly(item.fields, ['alt'])) reject(`item ${id}: a field this reader does not know`);
-  if (!Array.isArray(item.versions) || !item.versions.every((version) => sameKeys(version, VERSION_KEYS))) {
-    reject(`item ${id}: versions this reader does not know`);
-  }
-}
-
-/**
- * The compatibility rule of contract §5: a snapshot stands only for a state that a replay by this reader could
- * have made. A job, a reserved item field or state, or a request record of another shape is refused, so a snapshot
- * never makes readable a journal whose entries this reader would stop at.
- */
-function requireSupportedState({ items, requests, jobs }) {
-  if (Object.keys(jobs).length > 0) reject('the state holds jobs: this reader knows no jobs');
-  for (const [id, item] of Object.entries(items)) requireSupportedItem(id, item);
-  for (const [id, record] of Object.entries(requests)) {
-    if (!hasOnly(record, REQUEST_KEYS)) reject(`request ${id}: a record this reader does not know`);
-  }
-}
-
 function requireAnchor({ key, manifest, entry, scope }) {
-  if (!isObject(manifest) || manifest.schema !== 'catalog-snapshot/1') reject(`${key}: unknown schema`);
-  if (!isSeq(manifest.seq) || key !== snapshotKey(manifest.seq)) reject(`${key} is not the key of its sequence`);
   if (!sameRecord(manifest.scope, scope)) reject(`${key}: another scope`);
   if (entry === undefined) reject(`${key}: entry ${manifest.seq} is not in the journal`);
   if (entry.seq !== manifest.seq || entry.epoch !== manifest.epoch) reject(`${key}: anchored to another entry`);
@@ -278,17 +282,19 @@ function requireAnchor({ key, manifest, entry, scope }) {
 }
 
 /**
- * The state a snapshot stands for, after every check of contract §5: the anchor against the journal's entry
- * `seq`, each shard against its digest and shape, the shards as one partition of a state this reader supports,
- * and the state's digest.
+ * The state a snapshot stands for, after every check of contract §5: the manifest's shape and the capabilities it
+ * requires, the anchor against the journal's entry `seq`, each shard against its digest and shape, the shards as
+ * one partition of a state this reader could have made, and the state's digest. `entry` is the entry the
+ * authenticated chain has at `seq` (readJournal).
  */
 export function verifySnapshot({ key, manifest, store, entry, scope }) {
+  requireManifestShape(key, manifest);
+  requireCapabilities(key, manifest.requires);
   requireAnchor({ key, manifest, entry, scope });
-  const families = familiesOf(listedShards(manifest, store));
-  requireSupportedState(families);
-  const { items, requests, jobs, journal_time: journalTime } = families;
+  const { items, requests, jobs, journal_time: journalTime } = familiesOf(listedShards(manifest, store));
   const { epoch, seq } = manifest;
   const state = { schema: 'catalog-state/1', scope, epoch, seq, journal_time: journalTime, items, requests, jobs };
+  requireSupportedState(state);
   if (digestRecord(state) !== manifest.state) reject(`${key}: the state is not the one the manifest names`);
   return state;
 }

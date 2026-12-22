@@ -197,7 +197,11 @@ export function applyEntry(state, entry, previousDigest) {
   return next;
 }
 
-/** The state after every entry, in order. */
+/**
+ * The state after every entry, in order. `entries` must be a chain the store reader has authenticated
+ * (reference-store.js `readJournal`): replay checks each entry against the one before it, and leaves to the chain
+ * the rules of the whole history, such as an epoch never being opened twice (contract §4).
+ */
 export function replay(scope, entries) {
   return replayFrom(emptyState(scope), null, entries);
 }
