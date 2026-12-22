@@ -228,6 +228,9 @@ function checkChange(entry, change) {
   shape.check(entry, change);
 }
 
+/** True for an epoch id (`ep_` and 20 characters of the alphabet of contract §1). */
+export const isEpochId = (value) => isString(value) && EPOCH.test(value);
+
 /** An opening holds `epoch.open` and nothing else (contract §2.2). */
 export const isOpening = (entry) => entry.changes.length === 1 && entry.changes[0]?.op === 'epoch.open';
 

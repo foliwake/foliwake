@@ -126,7 +126,7 @@ test('malformed records in the store are integrity failures, never another error
   const noScope = twoEpochs();
   const { scope: _scope, ...withoutScope } = noScope.get(EPOCH_KEY);
   noScope.set(EPOCH_KEY, withoutScope);
-  unreadable(noScope, /no scope/);
+  unreadable(noScope, /other fields than those of catalog-epoch\/1/);
   const badHead = twoEpochs();
   badHead.set(headKey(NEXT_EPOCH), { ...badHead.get(headKey(NEXT_EPOCH)), epoch: { toString: null } });
   unreadable(badHead, /names the epoch \{"toString":null\}/);
@@ -136,4 +136,31 @@ test('malformed records in the store are integrity failures, never another error
   entry.changes[0].expect.rev = 1.5;
   fraction.set(key, entry);
   unreadable(fraction, /is not canonical JSON/);
+});
+
+test('epoch.json and a head with fields of no schema are integrity failures', T, () => {
+  const extended = twoEpochs();
+  extended.set(EPOCH_KEY, { ...extended.get(EPOCH_KEY), note: 'x' });
+  unreadable(extended, /other fields than those of catalog-epoch\/1/);
+  const opening = twoEpochs();
+  const record = opening.get(EPOCH_KEY);
+  opening.set(EPOCH_KEY, { ...record, opening: { ...record.opening, note: 'x' } });
+  unreadable(opening, /opening is not \{seq, entry\}/);
+  const badEpoch = twoEpochs();
+  badEpoch.set(EPOCH_KEY, { ...badEpoch.get(EPOCH_KEY), previous: 'ep_bad' });
+  unreadable(badEpoch, /bad fields/);
+  const head = twoEpochs();
+  head.set(headKey(NEXT_EPOCH), { ...head.get(headKey(NEXT_EPOCH)), note: 'x' });
+  unreadable(head, /other fields than those of catalog-head\/1/);
+});
+
+test('a malformed earlier opening on the chain is an integrity failure before any key is built from it', T, () => {
+  for (const previous of [{ toString: 0 }, 'ep_bad']) {
+    const middle = openingAfter(ENTRIES).opening;
+    middle.changes[0].previous = previous;
+    middle.request.payload = digestRecord(middle.changes);
+    const last = openingAfter([...ENTRIES, middle], { epoch: 'ep_7h1k4m8q2t6v9x3z5b0d', at: '2026-01-07T10:00:00Z' });
+    const store = storeWith([...ENTRIES, middle, last.opening], last.activation);
+    unreadable(store, /epoch\.open names no epoch before it/);
+  }
 });
