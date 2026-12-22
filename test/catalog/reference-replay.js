@@ -175,11 +175,21 @@ function recordRequest(state, entry, outcome) {
   state.requests[id] = outcome.reason ? { ...record, reason: outcome.reason } : record;
 }
 
+/**
+ * An opening is structural: it is never void (contract §2.2). Its request must be fresh and admissible, and the
+ * state after it is in the epoch it opens; otherwise the store and the replay would disagree on the epoch.
+ */
+function requireOpened(entry, outcome) {
+  if (outcome.result === 'void') fail(entry, `an opening cannot be void (${outcome.reason})`);
+  if (outcome.state.epoch !== entry.epoch) fail(entry, 'the opening did not open its epoch');
+}
+
 /** The state after one more entry; `previousDigest` is the digest of the entry before it (null before the first). */
 export function applyEntry(state, entry, previousDigest) {
   checkEntryShape(entry);
   requirePlace(state, entry, previousDigest);
   const outcome = outcomeOf(state, entry);
+  if (isOpening(entry)) requireOpened(entry, outcome);
   const next = structuredClone(outcome.state);
   recordRequest(next, entry, outcome);
   next.seq = entry.seq;

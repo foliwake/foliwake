@@ -7,7 +7,7 @@ import { test } from 'node:test';
 
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { ENTRIES, JOURNAL, SCOPE, STATE, T, vector } from './helpers.js';
+import { ENTRIES, IMAGE, JOURNAL, NEXT_EPOCH, SCOPE, STATE, T, openingAfter, rechained, vector } from './helpers.js';
 import { IntegrityError } from './reference-replay.js';
 import {
   EPOCH_KEY,
@@ -79,7 +79,7 @@ test('a snapshot whose state digest, key or scope is not its own is refused', T,
   const snapshot = golden();
   snapshot.manifest.state = digestRecord({ another: 'state' });
   refused(snapshotInput(snapshot), /not the one the manifest names/);
-  refused(snapshotInput(golden(), { key: snapshotKey(LAST.seq - 1) }), /not the key of sequence/);
+  refused(snapshotInput(golden(), { key: snapshotKey(LAST.seq - 1) }), /not the key of its sequence/);
   refused(snapshotInput(golden(), { scope: { ...SCOPE, site: 'other' } }), /another scope/);
 });
 
@@ -166,4 +166,91 @@ test('a gap in an earlier epoch stops the reader', T, () => {
   const store = twoEpochs();
   store.delete(entryKey(ENTRIES[0].epoch, 4));
   unreadable(store, /is missing/);
+});
+
+/** A store of `entries` (each at the key its record says, unless `keyOf` says otherwise) and an activation. */
+function storeWith(entries, activation, keyOf = (entry) => entryKey(entry.epoch, entry.seq)) {
+  const store = new Map(entries.map((entry) => [keyOf(entry), entry]));
+  store.set(EPOCH_KEY, activation);
+  return store;
+}
+
+test('an opening that epoch.json does not activate, under the current epoch, is an integrity failure', T, () => {
+  const store = twoEpochs();
+  const chain = readJournal(store, SCOPE);
+  const foreign = openingAfter(chain, { epoch: 'ep_7h1k4m8q2t6v9x3z5b0d', at: '2026-01-07T10:00:00Z' });
+  store.set(entryKey(NEXT_EPOCH, foreign.opening.seq), foreign.opening);
+  unreadable(store, /stored under another key/);
+  const again = openingAfter(chain, { epoch: NEXT_EPOCH, at: '2026-01-07T10:00:00Z' });
+  store.set(entryKey(NEXT_EPOCH, again.opening.seq), again.opening);
+  unreadable(store, /an opening that epoch\.json does not activate/);
+});
+
+test('an entry of the chain stored under a key of another epoch or sequence is an integrity failure', T, () => {
+  const misplaced = rechained(4, (entry) => ({ ...entry, epoch: 'ep_7h1k4m8q2t6v9x3z5b0d' }));
+  const { opening, activation } = openingAfter(misplaced);
+  const underFirstEpoch = (entry) => entryKey(entry === opening ? NEXT_EPOCH : ENTRIES[0].epoch, entry.seq);
+  unreadable(storeWith([...misplaced, opening], activation, underFirstEpoch), /stored under another key/);
+});
+
+test('an opening stored under another sequence than its own is an integrity failure', T, () => {
+  const { opening, activation } = openingAfter(ENTRIES);
+  const wrongSeq = { ...activation, opening: { ...activation.opening, seq: opening.seq + 2 } };
+  const keyOf = (entry) => entryKey(entry.epoch, entry === opening ? opening.seq + 2 : entry.seq);
+  unreadable(storeWith([...ENTRIES, opening], wrongSeq, keyOf), /stored under another key/);
+});
+
+test('a head before its epoch opening, of another epoch or of another schema is an integrity failure', T, () => {
+  const store = twoEpochs();
+  const head = store.get(headKey(NEXT_EPOCH));
+  store.set(headKey(NEXT_EPOCH), { ...head, seq: ENTRIES.length });
+  unreadable(store, /before the opening of its epoch/);
+  store.set(headKey(NEXT_EPOCH), { ...head, epoch: ENTRIES[0].epoch });
+  unreadable(store, /names the epoch/);
+  store.set(headKey(NEXT_EPOCH), { ...head, schema: 'catalog-head/2' });
+  unreadable(store, /unknown schema/);
+});
+
+/** The golden state with `change` applied to a copy. */
+function stateWith(change) {
+  const state = structuredClone(STATE.record);
+  change(state);
+  return state;
+}
+
+const snapshotOfState = (state) => snapshotInput(snapshotOf(state, LAST));
+
+test('a snapshot cannot make a journal readable that this reader would stop at', T, () => {
+  const withJob = stateWith((state) => {
+    state.jobs.jb_import = { generation: 1 };
+  });
+  refused(snapshotOfState(withJob), /knows no jobs/);
+  const withCredit = stateWith((state) => {
+    state.items[IMAGE].fields.credit = 'Someone';
+  });
+  refused(snapshotOfState(withCredit), /a field this reader does not know/);
+  const trashed = stateWith((state) => {
+    state.items[IMAGE].state = 'trashed';
+  });
+  refused(snapshotOfState(trashed), /is reserved/);
+  const newField = stateWith((state) => {
+    state.items[IMAGE].focus = [500, 400];
+  });
+  refused(snapshotOfState(newField), /fields this reader does not know/);
+});
+
+test('a malformed manifest or shard is refused as a snapshot, never with another error', T, () => {
+  const nullShard = golden();
+  nullShard.manifest.shards = [null];
+  refused(snapshotInput(nullShard), /is not \{key, digest\}/);
+  refused(snapshotInput(golden(), { manifest: null }), /unknown schema/);
+  const badItems = golden();
+  badItems.shards[0].items = ['not a map'];
+  badItems.manifest.shards = [
+    { key: shardKey(digestRecord(badItems.shards[0])), digest: digestRecord(badItems.shards[0]) },
+  ];
+  refused(snapshotInput(badItems), /items is not a map/);
+  const badDigest = golden();
+  badDigest.manifest.shards[0] = { key: 'catalog/v1/snapshots/shards/x.json', digest: 'sha256:x' };
+  refused(snapshotInput(badDigest), /not the key of its digest/);
 });

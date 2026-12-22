@@ -30,6 +30,7 @@ const ENTRY_KEYS = ['changes', 'epoch', 'job', 'prev', 'request', 'schema', 'sco
 const REQUEST_KEYS = ['at', 'by', 'id', 'payload'];
 const VERSION_KEYS = ['bytes', 'class', 'ext', 'sha256'];
 
+const isString = (value) => typeof value === 'string';
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
@@ -85,6 +86,7 @@ function checkVersion(entry, version, kind) {
   must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
   must(typeof version.sha256 === 'string' && SHA256.test(version.sha256), entry, 'a version has no sha256');
   must(isCount(version.bytes), entry, 'a version size is not a safe integer');
+  must(isString(version.ext) && isString(version.class), entry, 'a version extension or class is not a text');
   if (kind === undefined) return;
   must(KINDS[kind].exts.includes(version.ext), entry, `.${version.ext} is not a format of the kind ${kind}`);
   must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
@@ -98,7 +100,10 @@ function checkAddedVersion(entry, version) {
   must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
 }
 
-const checkItemId = (entry, id) => must(ID_OF_SCOPE[scopeKind(entry.scope)].test(id), entry, `bad item id ${id}`);
+/** An item id of the entry's scope; a value that is not a string is never coerced into one. */
+function checkItemId(entry, id) {
+  must(isString(id) && ID_OF_SCOPE[scopeKind(entry.scope)].test(id), entry, `bad item id ${JSON.stringify(id)}`);
+}
 const checkExpect = (entry, expect) => {
   must(sameKeys(expect, ['rev']) && Number.isSafeInteger(expect.rev) && expect.rev >= 1, entry, 'bad expect');
 };
@@ -130,9 +135,17 @@ const CHANGE_SHAPES = new Map([
     {
       keys: ['last_entry', 'last_seq', 'op', 'previous'],
       check: (entry, change) => {
-        must(change.previous === null || EPOCH.test(change.previous), entry, 'epoch.open: bad previous epoch');
+        must(
+          change.previous === null || (isString(change.previous) && EPOCH.test(change.previous)),
+          entry,
+          'epoch.open: bad previous epoch',
+        );
         must(isCount(change.last_seq), entry, 'epoch.open: last_seq is not a sequence');
-        must(change.last_entry === null || DIGEST.test(change.last_entry), entry, 'epoch.open: bad last_entry');
+        must(
+          change.last_entry === null || (isString(change.last_entry) && DIGEST.test(change.last_entry)),
+          entry,
+          'epoch.open: bad last_entry',
+        );
       },
     },
   ],
@@ -142,7 +155,7 @@ const CHANGE_SHAPES = new Map([
       keys: ['item', 'kind', 'op', 'path', 'title', 'version'],
       check: (entry, change) => {
         checkItemId(entry, change.item);
-        must(Object.hasOwn(KINDS, change.kind), entry, `item.create: unknown kind ${change.kind}`);
+        must(isString(change.kind) && Object.hasOwn(KINDS, change.kind), entry, 'item.create: unknown kind');
         must(isPath(change.path), entry, `item.create: bad path ${change.path}`);
         must(typeof change.title === 'string', entry, 'item.create: the title is not a text');
         checkVersion(entry, change.version, change.kind);
@@ -193,7 +206,7 @@ function checkChange(entry, change) {
 }
 
 /** An opening holds `epoch.open` and nothing else (contract §2.2). */
-export const isOpening = (entry) => entry.changes.length === 1 && entry.changes[0].op === 'epoch.open';
+export const isOpening = (entry) => entry.changes.length === 1 && entry.changes[0]?.op === 'epoch.open';
 
 function checkChanges(entry) {
   must(Array.isArray(entry.changes) && entry.changes.length > 0, entry, 'changes is not a list of changes');
@@ -212,7 +225,7 @@ export function checkEntryShape(entry) {
   must(scopeKind(entry.scope) !== null, entry, 'the scope is neither a site nor the library');
   must(typeof entry.epoch === 'string' && EPOCH.test(entry.epoch), entry, 'bad epoch id');
   must(Number.isSafeInteger(entry.seq) && entry.seq >= 1, entry, 'seq is not a sequence number');
-  must(entry.prev === null || DIGEST.test(entry.prev), entry, 'prev is not a digest');
+  must(entry.prev === null || (isString(entry.prev) && DIGEST.test(entry.prev)), entry, 'prev is not a digest');
   must(entry.job === null, entry, 'a job entry: this reader knows no jobs');
   checkChanges(entry);
   checkRequest(entry);

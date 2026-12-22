@@ -54,8 +54,10 @@ replaced in place; both are mutable keys of the store, and every other catalog k
 
 `head.json` is `{"schema": "catalog-head/1", "epoch", "seq", "snapshot"}`: the newest entry a writer knew of, and
 the sequence of the newest snapshot (or `null`). It only says where to start reading: a reader goes on from it
-until an entry is missing. It moves upward only. A head that names an entry that does not exist is an integrity
-failure (§4.3); a head behind the journal is not.
+until an entry is missing. It moves upward only. It is a hint of its own epoch only: a head whose schema is not
+`catalog-head/1`, whose `epoch` is not the epoch of its key, or whose `seq` is not between that epoch's opening and
+the last entry the reader found under it, is an integrity failure (§4.3). A head behind the journal inside that
+range is not.
 
 ### 2.1 Canonical bytes and digests
 
@@ -82,6 +84,16 @@ storage switch, and the first use of a store, mints a new one.
   names the epoch before it (`previous`) and that epoch's last entry (`last_seq`, `last_entry`): they equal the
   opening's own `seq - 1` and `prev`. The first opening of a journal is entry 1, with `previous: null`,
   `last_seq: 0` and `last_entry: null`. Sequence numbers go on across epochs.
+- **Only `epoch.json` activates an epoch.** An opening is read only where `epoch.json` or the walk below names it.
+  An opening found anywhere else on the reader's path (after the current epoch's opening, under the current epoch's
+  keys) is an integrity failure, whatever epoch it names.
+- **An opening is never void.** It is structural: its request must be fresh (no record of its id) and admissible
+  (not expired, §3.2), and the state after it is in the epoch it opens. An opening whose request would be void is
+  an integrity failure, so a store and its replay can never disagree on the current epoch. The writer of a switch
+  makes a new request id for the opening.
+- **Every entry is read at its own key.** An entry read at `catalog/v1/journal/<epoch>/<seq>.json` says that epoch
+  and that sequence; one that says another, or that is not an entry, is an integrity failure. So `opening.seq` of
+  `epoch.json` is the opening's own `seq`.
 - The **authoritative chain** is found backwards from `epoch.json`: the current epoch's opening, at the key and
   with the digest `opening` names; then, under the opening's `previous` epoch, entry `last_seq` with the digest
   `last_entry`; then each entry before it under the same epoch, each with the digest the `prev` of the entry after
@@ -299,10 +311,13 @@ These are not void. They mean the entry is not part of this journal, or that thi
   or a malformed version (§4.1);
 - it has a `job` and this reader knows no jobs;
 - it holds `epoch.open` beside other changes; or it opens an epoch that is not new, or does not continue the chain
-  exactly (`previous`, `last_seq`, `last_entry`); or the first entry of the journal is not an opening; or its epoch
-  is not the state's and it is no opening;
-- an entry the chain of §2.2 needs is missing or is not the one the chain names, or a head names an entry that
-  does not exist.
+  exactly (`previous`, `last_seq`, `last_entry`); or it is an opening whose request would be void; or the first
+  entry of the journal is not an opening; or its epoch is not the state's and it is no opening;
+- a field the contract gives as a text, a number or a map holds another JSON type: a reader never converts a value
+  (an id given as a list of one text is not that text);
+- an entry the chain of §2.2 needs is missing, is not the one the chain names, or says another epoch or sequence
+  than its key; an opening is on the reader's path that `epoch.json` does not activate; or the head is not one of
+  §2.
 
 Because every entry is checked completely before it is judged, an entry that would also be void for its request or
 its expectations is still an integrity failure.
@@ -362,7 +377,16 @@ A snapshot is a shortcut for a replay, never a truth of its own.
     and `of`;
   - no item, request record or job is in two shards, every item is filed under its own id, and `journal_time` is
     in one shard;
+  - the manifest, each shard descriptor and each shard has the shape this section gives, checked before any part of
+    it is used: a malformed snapshot is refused as a snapshot, never with another error;
+  - the state put together is one that a replay by this reader could have made (the compatibility rule below);
   - the digest of the state put together is `state`.
+- **Compatibility.** A snapshot is never a way around the rules of §4.3. A state that holds what this reader does
+  not know (a job, a reserved item field such as `focus` or `credit`, a reserved state such as `trashed`, an
+  origin, a request record of another shape, a state family it does not know) makes the snapshot refused, also when
+  its writer was correct. The reader then replays from an earlier snapshot or from entry 1, and stops at the entry
+  that brought that state in. A new kind of state therefore needs no new snapshot schema: an older reader refuses it
+  by this rule.
 - A snapshot is made from the snapshot before it and the entries after it, never from a cache or an index of the
   state. A shard that no entry touched is kept by its digest.
 
@@ -397,8 +421,11 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   A sync at which a reference whose text did not change would resolve to another item than in the selected snapshot
   (a path was freed and taken by another item) is refused (`CONTENT_ASSET_REBOUND`, naming both items): the author
   confirms by editing the reference.
-- Usage records derived from snapshot bindings and from release bindings (`usage/v1/…`,
-  `bindings/v1/assets/usage/…`) are caches. They are rebuilt from the bindings and decide nothing on their own.
+- Usage is derived, never authoritative. The usage of a site release is the shared module's cache at
+  `bindings/v1/assets/usage/<site release>.json`, rebuilt from the release's uses records whenever it is missing.
+  The items that the selected snapshot of each source binds are recorded at `usage/v1/snapshots/<source>.json`,
+  because a selection is local state that a server with an empty disk must be able to recover (**reserved**: its
+  rules come with usage). Neither decides anything on its own.
 
 ## 7. Release bindings
 
@@ -516,6 +543,13 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   is refused (`PUBLISH_BINDING_UNAVAILABLE`: preview the page again). It is checked before every live write: before
   every commit of a publication, before a migration commit copies anything, and in the recovery of an unknown commit
   before the identical commit is sent again.
+- **Rollback is the exception.** A full rollback builds nothing: it serves the stored objects of the target
+  release (bodies, image variants, data files) and reads no private original. It needs those stored objects and
+  the uses records of the target's entries; it does not need the originals of image versions, which retention keeps
+  for as long as a retained release binds them. Which entries a rollback changes is found by comparing the target's
+  entries with live, never from the operation's own list of changed pages. How objects are claimed before a
+  rollback, and what a missing object with or without a tombstone means, belong to collection, which does not exist
+  yet.
 - **Retention.** A uses record and the objects of a bound version are kept while any retained channel names them:
   the live release, each release in the restorable history, each preview, each operation that is not finished.
   A uses record that is missing makes the page's usage **unknown**, never empty.
@@ -587,7 +621,8 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
 
 `test/catalog/vectors.test.js` checks the vectors. `replay-rules.test.js` and `store-rules.test.js` check the rules
 around them: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of
-versions, epochs, the head, and each way a snapshot is refused.
+versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
+another key), the head, and each way a snapshot is refused, an unsupported state included.
 
 An implementation is held to these files: it serializes each record to the listed size and digest, finds the
 listed chain in the store of `epochs.json`, replays the journal to the listed state, accepts the snapshot by the

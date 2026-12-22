@@ -58,3 +58,21 @@ export function assertVector({ key, digest, bytes, record }) {
   assert.equal(digestRecord(record), digest, `${key}: digest of the record`);
   assert.equal(serialized.length, bytes, `${key}: size of the canonical bytes`);
 }
+
+export const NEXT_EPOCH = 'ep_5n8d2f6h9k3m7q1t4v0x';
+
+/** An opening of `epoch` after the last of `entries`, and an `epoch.json` that activates it. */
+export function openingAfter(entries, { epoch = NEXT_EPOCH, at = '2026-01-07T09:00:00Z', ...request } = {}) {
+  const last = entries.at(-1);
+  const open = { op: 'epoch.open', previous: last.epoch, last_seq: last.seq, last_entry: digestRecord(last) };
+  const opening = nextEntry(entries, { at, ...request, epoch, changes: [open] });
+  const activation = {
+    schema: 'catalog-epoch/1',
+    scope: last.scope,
+    epoch,
+    generation: 2,
+    previous: last.epoch,
+    opening: { seq: opening.seq, entry: digestRecord(opening) },
+  };
+  return { opening, activation };
+}

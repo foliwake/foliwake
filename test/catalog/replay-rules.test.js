@@ -7,7 +7,20 @@ import { test } from 'node:test';
 
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { ENTRIES, IMAGE, SCOPE, STATE, T, addPicture, appended, nextEntry, rechained, requestId } from './helpers.js';
+import {
+  ENTRIES,
+  IMAGE,
+  NEXT_EPOCH,
+  SCOPE,
+  STATE,
+  T,
+  addPicture,
+  appended,
+  nextEntry,
+  openingAfter,
+  rechained,
+  requestId,
+} from './helpers.js';
 import { DAY_MS, IntegrityError, replay } from './reference-replay.js';
 
 const AT = '2026-01-06T09:00:00Z';
@@ -175,4 +188,44 @@ test('one more entry after a void one goes on from the same state', T, () => {
   const state = replay(SCOPE, [...entries, next]);
   assert.equal(state.items[IMAGE].current, 4);
   assert.equal(state.items[IMAGE].rev, 6);
+});
+
+test('an opening is never void: a reused or an expired opening request stops the replay', T, () => {
+  const reused = openingAfter(ENTRIES, { id: LAST.request.id, at: LAST.request.at });
+  stops([...ENTRIES, reused.opening], /an opening cannot be void \(request-reused\)/);
+  const afterReused = nextEntry([...ENTRIES, reused.opening], { at: AT, changes: [addPicture(4)] });
+  stops([...ENTRIES, reused.opening, afterReused], /an opening cannot be void \(request-reused\)/);
+  const old = secondsBefore(STATE.record.journal_time, DAY_MS / 1000 + 1);
+  const expired = openingAfter(ENTRIES, { at: old });
+  stops([...ENTRIES, expired.opening], /an opening cannot be void \(request-expired\)/);
+  const afterExpired = nextEntry([...ENTRIES, expired.opening], { at: AT, changes: [addPicture(4)] });
+  stops([...ENTRIES, expired.opening, afterExpired], /an opening cannot be void \(request-expired\)/);
+});
+
+test('a fresh opening ends in the epoch it opens, and the next entry of that epoch applies', T, () => {
+  const { opening } = openingAfter(ENTRIES);
+  const next = nextEntry([...ENTRIES, opening], { at: '2026-01-07T09:05:00Z', changes: [addPicture(4)] });
+  const state = replay(SCOPE, [...ENTRIES, opening, next]);
+  assert.equal(state.epoch, NEXT_EPOCH);
+  assert.equal(state.items[IMAGE].current, 3);
+});
+
+test('ids, kinds and epochs that are not strings are never coerced into one', T, () => {
+  stops(appended({ at: AT, changes: [{ ...addPicture(4), item: [IMAGE] }] }), /bad item id/);
+  const create = {
+    op: 'item.create',
+    item: 'as_0f6d4n9b5c1x7q2m8k3v',
+    kind: ['image'],
+    path: 'signals/arm-right',
+    title: 'Arm signal, right turn',
+    version: { sha256: '6'.repeat(64), ext: 'png', bytes: 2048, class: 'private' },
+  };
+  stops(appended({ at: AT, changes: [create] }), /unknown kind/);
+  stops(appended({ at: AT, changes: [{ ...create, kind: 'image', item: [create.item] }] }), /bad item id/);
+  const open = { op: 'epoch.open', previous: [LAST.epoch], last_seq: LAST.seq, last_entry: digestRecord(LAST) };
+  stops(appended({ at: AT, epoch: NEXT_EPOCH, changes: [open] }), /bad previous epoch/);
+  stops(
+    appended({ at: AT, changes: [{ ...addPicture(4), version: { ...addPicture(4).version, ext: ['png'] } }] }),
+    /extension or class is not a text/,
+  );
 });
