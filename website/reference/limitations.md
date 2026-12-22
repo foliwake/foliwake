@@ -667,7 +667,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Block definitions cannot use the field kinds `items`, `content` and `link` yet (`Unknown field type`). Only
   their HTML is defined and accepted by the sanitizer
   ([content components §4.7](https://github.com/foliwake/foliwake/blob/main/docs/contracts/content-components.md)).
-  The block kit that reads them comes with a later `@foliwake/block-kit` release.
+  The block kit already reads them (`@foliwake/block-kit` 0.19.0, the engine's `site-kit/`).
 - The Drupal editor integration updates preview with a full sync of the Drupal source. It has no preview of unsaved moderation drafts, and no unpublish or rollback from Drupal.
 
 ## Publishing

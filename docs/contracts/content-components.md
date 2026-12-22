@@ -583,8 +583,8 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
     any repeated field: the wrapper `<div data-field="source">` names it, its occurrences `<p data-field-kind="link">`
     do not.
 
-  The block kit reads them from the `@foliwake/block-kit` release that adds `fieldKinds` (the kinds it knows; the
-  engine's `site-kit/` copy follows with the next kit bump): `readFields` decodes `items` to one object
+  The block kit reads them since `@foliwake/block-kit` 0.19.0, which adds `fieldKinds` (the kinds it knows), and
+  the engine's `site-kit/` copy is that release: `readFields` decodes `items` to one object
   per direct `[data-item]` child (read as the root's fields are), `content` to its text (each child's collapsed text
   on its own line, a list one line per item, images nothing), `link` to `{href, text}` (a repeated one to an array of
   them). `ctx.field(name, item)` looks among an item's direct children. A kind the kit does not know is the block's

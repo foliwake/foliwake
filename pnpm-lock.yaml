@@ -145,8 +145,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@foliwake/block-kit':
-        specifier: 0.11.0
-        version: 0.11.0
+        specifier: 0.19.0
+        version: 0.19.0
       '@foliwake/client':
         specifier: 0.11.0
         version: 0.11.0
@@ -447,12 +447,12 @@ packages:
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
 
-  '@foliwake/block-kit@0.11.0':
-    resolution: {integrity: sha512-KI1U4ePs22ODifb0w2zy+SxnKX4nizRbhk1kyfaRBCqlDuFtWkeiT38//ig0bxIGSxOm+pSmi05odd8BcF9uHA==}
-    engines: {node: '>=22.22'}
-
   '@foliwake/block-kit@0.14.1':
     resolution: {integrity: sha512-PhLx9u119C6E7dZIFe1noJtWGQz/LF95VCUPd8nMILQBWjpdDoBkW/yF/ICbzfs2sLshK7c5CeTDe6RvMMlgTg==}
+    engines: {node: '>=22.22'}
+
+  '@foliwake/block-kit@0.19.0':
+    resolution: {integrity: sha512-AntQj8Kgl1HHR3o6sCUb+5C5EA1NWAktvRbjvj4UT9LsIS9rHCXAr/TfRCGbxt9AWvSztc50fRzbIR1bEAXo1A==}
     engines: {node: '>=22.22'}
 
   '@foliwake/blocks-contract@0.11.0':
@@ -461,6 +461,10 @@ packages:
 
   '@foliwake/blocks-contract@0.14.1':
     resolution: {integrity: sha512-KUJtavDxfNeuSiQ6GuFrCP7ZTUgnTg3CJUtwdUH1XSot84/sYQaZ3d9wibwD+YAnli2qXoCkmgAF4A0s4pQH0Q==}
+    engines: {node: '>=22.22'}
+
+  '@foliwake/blocks-contract@0.19.0':
+    resolution: {integrity: sha512-h36Y13LFwo4JjHbpzvkZHAEPopPDIzE00Z3JwWlj5ARKWiMrRjoh8LrW6p/WviWZTX0S01dmxvc8PWSqWCW3mA==}
     engines: {node: '>=22.22'}
 
   '@foliwake/cli@0.14.1':
@@ -2196,17 +2200,19 @@ snapshots:
       tslib: 2.8.1
     optional: true
 
-  '@foliwake/block-kit@0.11.0':
-    dependencies:
-      '@foliwake/blocks-contract': 0.11.0
-
   '@foliwake/block-kit@0.14.1':
     dependencies:
       '@foliwake/blocks-contract': 0.14.1
 
+  '@foliwake/block-kit@0.19.0':
+    dependencies:
+      '@foliwake/blocks-contract': 0.19.0
+
   '@foliwake/blocks-contract@0.11.0': {}
 
   '@foliwake/blocks-contract@0.14.1': {}
+
+  '@foliwake/blocks-contract@0.19.0': {}
 
   '@foliwake/cli@0.14.1':
     dependencies:
