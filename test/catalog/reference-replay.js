@@ -1,13 +1,14 @@
-// A minimal reference replay of the catalog journal (docs/contracts/media-catalog.md §3–§5): enough to rebuild the
+// A minimal reference replay of the catalog journal (docs/contracts/media-catalog.md §3–§4): enough to rebuild the
 // golden vectors and to check them. It knows the changes the vectors use (`epoch.open`, `item.create`,
-// `version.add`, `item.edit`, `item.move`) and nothing of stores, jobs or snapshots of more than one shard.
-// The engine's own replay replaces it; the vectors stay the shared truth of both.
+// `version.add`, `item.edit`, `item.move`) and stops at anything else. Reading a store (epochs, head, snapshots) is
+// in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of all of them.
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-export const DAY_MS = 24 * 60 * 60 * 1000;
+import { IntegrityError, KINDS, checkEntryShape, isOpening } from './reference-entry.js';
 
-/** An entry that is not part of this journal at all: replay stops, it is never skipped (contract §4.3). */
-export class IntegrityError extends Error {}
+export { IntegrityError } from './reference-entry.js';
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A change that does not hold against the state before it: the whole entry is void (contract §4.2). */
 class Void extends Error {
@@ -17,7 +18,7 @@ class Void extends Error {
   }
 }
 
-const sameScope = (a, b) => digestRecord(a) === digestRecord(b);
+const sameRecord = (a, b) => digestRecord(a) === digestRecord(b);
 
 /** The state before the first entry of a scope. */
 export function emptyState(scope) {
@@ -40,7 +41,7 @@ function holderOf(state, path) {
 }
 
 function itemAt(state, change) {
-  const item = state.items[change.item];
+  const item = Object.hasOwn(state.items, change.item) ? state.items[change.item] : undefined;
   if (!item) throw new Void('unknown-item');
   if (item.rev !== change.expect.rev) throw new Void('item-changed');
   return item;
@@ -48,89 +49,106 @@ function itemAt(state, change) {
 
 const stamp = (entry) => ({ at: entry.request.at, by: entry.request.by });
 
-const CHANGES = {
-  'epoch.open'(state, change, entry) {
-    if (state.epoch !== change.previous) throw new IntegrityError(`entry ${entry.seq} opens an epoch on another one`);
-    state.epoch = entry.epoch;
-  },
-
-  'item.create'(state, change, entry) {
-    if (state.items[change.item]) throw new Void('item-exists');
-    if (holderOf(state, change.path)) throw new Void('name-taken');
-    const version = { ...change.version, n: 1, ...stamp(entry) };
-    state.items[change.item] = {
-      id: change.item,
-      kind: change.kind,
-      path: change.path,
-      title: change.title,
-      aliases: [],
-      tags: [],
-      fields: {},
-      origins: [],
-      state: 'active',
-      rev: 1,
-      current: 1,
-      versions: [version],
-      created: stamp(entry),
-    };
-  },
-
-  'version.add'(state, change, entry) {
-    const item = itemAt(state, change);
-    const n = item.versions.length + 1;
-    item.versions.push({ ...change.version, n, ...stamp(entry) });
-    item.current = n;
-    item.rev += 1;
-  },
-
-  'item.edit'(state, change) {
-    const item = itemAt(state, change);
-    if (change.set.title !== undefined) item.title = change.set.title;
-    if (change.set.tags !== undefined) item.tags = [...change.set.tags].sort();
-    if (change.set.fields !== undefined) item.fields = { ...item.fields, ...change.set.fields };
-    item.rev += 1;
-  },
-
-  'item.move'(state, change) {
-    const item = itemAt(state, change);
-    const holder = holderOf(state, change.to);
-    if (holder && holder.id !== item.id) throw new Void('name-taken');
-    const aliases = item.aliases.filter((alias) => alias !== change.to);
-    item.aliases = [...aliases, item.path].sort();
-    item.path = change.to;
-    item.rev += 1;
-  },
-};
-
-/** Fails when the entry is not the next one of this journal: scope, sequence, epoch and `prev` (contract §4.3). */
-function requireNext(state, entry, previousDigest) {
-  if (entry.schema !== 'catalog-entry/1') throw new IntegrityError(`entry ${entry.seq}: unknown schema`);
-  if (!sameScope(entry.scope, state.scope)) throw new IntegrityError(`entry ${entry.seq}: another scope`);
-  if (entry.seq !== state.seq + 1) throw new IntegrityError(`entry ${entry.seq}: expected ${state.seq + 1}`);
-  if (entry.prev !== previousDigest) throw new IntegrityError(`entry ${entry.seq}: prev is not the entry before it`);
-  if (entry.request.payload !== digestRecord(entry.changes)) {
-    throw new IntegrityError(`entry ${entry.seq}: the payload digest is not of its changes`);
-  }
-  const opens = entry.changes.some((change) => change.op === 'epoch.open');
-  if (!opens && entry.epoch !== state.epoch) throw new IntegrityError(`entry ${entry.seq}: another epoch`);
+function openEpoch(state, change, entry) {
+  state.epoch = entry.epoch;
 }
+
+function createItem(state, change, entry) {
+  if (Object.hasOwn(state.items, change.item)) throw new Void('item-exists');
+  if (holderOf(state, change.path)) throw new Void('name-taken');
+  state.items[change.item] = {
+    id: change.item,
+    kind: change.kind,
+    path: change.path,
+    title: change.title,
+    aliases: [],
+    tags: [],
+    fields: {},
+    origins: [],
+    state: 'active',
+    rev: 1,
+    current: 1,
+    versions: [{ ...change.version, n: 1, ...stamp(entry) }],
+    created: stamp(entry),
+  };
+}
+
+function addVersion(state, change, entry) {
+  const item = itemAt(state, change);
+  if (!KINDS[item.kind].exts.includes(change.version.ext)) throw new Void('kind-differs');
+  const n = item.versions.length + 1;
+  item.versions.push({ ...change.version, n, ...stamp(entry) });
+  item.current = n;
+  item.rev += 1;
+}
+
+function editItem(state, change) {
+  const item = itemAt(state, change);
+  const { set } = change;
+  if (set.title !== undefined) item.title = set.title;
+  if (set.tags !== undefined) item.tags = [...set.tags].sort();
+  if (set.fields !== undefined) item.fields = { ...item.fields, ...set.fields };
+  item.rev += 1;
+}
+
+function moveItem(state, change) {
+  const item = itemAt(state, change);
+  if (change.to === item.path) throw new Void('same-path');
+  const holder = holderOf(state, change.to);
+  if (holder && holder.id !== item.id) throw new Void('name-taken');
+  const aliases = item.aliases.filter((alias) => alias !== change.to);
+  item.aliases = [...aliases, item.path].sort();
+  item.path = change.to;
+  item.rev += 1;
+}
+
+/** What each known change does; a Map, so a name such as `toString` is no change. Shapes: reference-entry.js. */
+const CHANGES = new Map([
+  ['epoch.open', openEpoch],
+  ['item.create', createItem],
+  ['version.add', addVersion],
+  ['item.edit', editItem],
+  ['item.move', moveItem],
+]);
+
+function fail(entry, problem) {
+  throw new IntegrityError(`entry ${entry.seq}: ${problem}`);
+}
+
+/** An opening continues the chain exactly where the epoch before it ends (contract §2.2). */
+function requireOpening(state, entry, previousDigest) {
+  const [open] = entry.changes;
+  if (open.previous !== state.epoch) fail(entry, 'epoch.open does not name the epoch before it');
+  if (entry.epoch === state.epoch) fail(entry, 'epoch.open opens the epoch it is in');
+  if (open.last_seq !== state.seq) fail(entry, 'epoch.open does not name the last sequence');
+  if (open.last_entry !== previousDigest) fail(entry, 'epoch.open does not name the last entry');
+}
+
+/** Fails when the entry is not the next one of this journal: scope, sequence, `prev` and epoch (§4.3). */
+function requirePlace(state, entry, previousDigest) {
+  if (!sameRecord(entry.scope, state.scope)) fail(entry, 'another scope');
+  if (entry.seq !== state.seq + 1) fail(entry, `expected ${state.seq + 1}`);
+  if (entry.prev !== previousDigest) fail(entry, 'prev is not the entry before it');
+  if (isOpening(entry)) return requireOpening(state, entry, previousDigest);
+  if (state.epoch === null) fail(entry, 'the first entry of a journal must open an epoch');
+  if (entry.epoch !== state.epoch) fail(entry, 'another epoch');
+}
+
+/** The time an entry is judged at: the later of journal time and its own `request.at` (contract §4). */
+const judgedAt = (state, entry) => laterOf(state.journal_time, entry.request.at);
+const laterOf = (a, b) => (a !== null && Date.parse(a) >= Date.parse(b) ? a : b);
 
 /** The reason the request itself makes the entry void, or null (contract §4.2: reused, expired). */
 function requestVoid(state, entry) {
-  if (state.requests[entry.request.id]) return 'request-reused';
-  const at = Date.parse(entry.request.at);
-  const before = state.journal_time === null ? at : Date.parse(state.journal_time);
-  return at < before - DAY_MS ? 'request-expired' : null;
+  if (Object.hasOwn(state.requests, entry.request.id)) return 'request-reused';
+  const age = Date.parse(judgedAt(state, entry)) - Date.parse(entry.request.at);
+  return age > DAY_MS ? 'request-expired' : null;
 }
 
-/** All changes on a copy of the state: applied together or not at all. */
+/** All changes on a copy of the state, in order: applied together or not at all. */
 function withChanges(state, entry) {
   const next = structuredClone(state);
-  for (const change of entry.changes) {
-    const apply = CHANGES[change.op];
-    if (!apply) throw new IntegrityError(`entry ${entry.seq}: unknown change ${change.op}`);
-    apply(next, change, entry);
-  }
+  for (const change of entry.changes) CHANGES.get(change.op)(next, change, entry);
   return next;
 }
 
@@ -145,76 +163,42 @@ function outcomeOf(state, entry) {
   }
 }
 
-const laterOf = (a, b) => (a !== null && Date.parse(a) >= Date.parse(b) ? a : b);
-
-/** The first result of a request id stands; a later entry with the same id leaves it as it is (contract §4.2). */
+/** The first record of a request id stands; a later entry with that id is recorded beside it (contract §4.2). */
 function recordRequest(state, entry, outcome) {
-  if (state.requests[entry.request.id]) return;
-  const record = { seq: entry.seq, payload: entry.request.payload, result: outcome.result };
-  state.requests[entry.request.id] = outcome.reason ? { ...record, reason: outcome.reason } : record;
+  const { id, payload } = entry.request;
+  if (Object.hasOwn(state.requests, id)) {
+    const first = state.requests[id];
+    first.later = [...(first.later ?? []), { seq: entry.seq, payload }];
+    return;
+  }
+  const record = { seq: entry.seq, payload, result: outcome.result };
+  state.requests[id] = outcome.reason ? { ...record, reason: outcome.reason } : record;
 }
 
 /** The state after one more entry; `previousDigest` is the digest of the entry before it (null before the first). */
 export function applyEntry(state, entry, previousDigest) {
-  requireNext(state, entry, previousDigest);
+  checkEntryShape(entry);
+  requirePlace(state, entry, previousDigest);
   const outcome = outcomeOf(state, entry);
   const next = structuredClone(outcome.state);
   recordRequest(next, entry, outcome);
   next.seq = entry.seq;
-  next.journal_time = laterOf(state.journal_time, entry.request.at);
+  next.journal_time = judgedAt(state, entry);
   return next;
 }
 
 /** The state after every entry, in order. */
 export function replay(scope, entries) {
-  let state = emptyState(scope);
-  let previous = null;
+  return replayFrom(emptyState(scope), null, entries);
+}
+
+/** The state after `entries`, starting from `state`, whose last entry has the digest `previousDigest`. */
+export function replayFrom(state, previousDigest, entries) {
+  let current = state;
+  let previous = previousDigest;
   for (const entry of entries) {
-    state = applyEntry(state, entry, previous);
+    current = applyEntry(current, entry, previous);
     previous = digestRecord(entry);
   }
-  return state;
+  return current;
 }
-
-/** A snapshot of one shard: the manifest and its shard record (contract §5). */
-export function snapshotOf(state, lastEntry) {
-  const { items, requests, jobs, journal_time: journalTime } = state;
-  const shard = {
-    schema: 'catalog-shard/1',
-    index: 0,
-    of: 1,
-    items,
-    meta: { requests, jobs, journal_time: journalTime },
-  };
-  const digest = digestRecord(shard);
-  const manifest = {
-    schema: 'catalog-snapshot/1',
-    scope: state.scope,
-    epoch: state.epoch,
-    seq: state.seq,
-    entry: digestRecord(lastEntry),
-    state: digestRecord(state),
-    shards: [{ key: `catalog/v1/snapshots/shards/${digest.slice('sha256:'.length)}.json`, digest }],
-  };
-  return { manifest, shards: [shard] };
-}
-
-/** The state a snapshot stands for, put together from its shards. */
-export function stateOfSnapshot(manifest, shards) {
-  const meta = shards.find((shard) => shard.meta !== undefined)?.meta;
-  const items = Object.assign({}, ...shards.map((shard) => shard.items));
-  const { scope, epoch, seq } = manifest;
-  return {
-    schema: 'catalog-state/1',
-    scope,
-    epoch,
-    seq,
-    journal_time: meta.journal_time,
-    items,
-    requests: meta.requests,
-    jobs: meta.jobs,
-  };
-}
-
-/** The bindings digest of a page (contract §7.3): of its versions and uses, values included. */
-export const bindingsDigest = (assets) => digestRecord({ versions: assets.versions, uses: assets.uses });

@@ -1,6 +1,6 @@
 {
-  "after_seq": 6,
-  "digest": "sha256:df1c4a81030efc0d1dc57b7f5fdb0685b627d57839e8b7f686ffa6aae83aa774",
+  "after_seq": 9,
+  "digest": "sha256:025f1921750898492ac0963b5244c858a8cb41084b8b9ee550299d93a6933feb",
   "record": {
     "schema": "catalog-state/1",
     "scope": {
@@ -8,14 +8,14 @@
       "site": "example"
     },
     "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
-    "seq": 6,
-    "journal_time": "2026-01-06T08:01:00Z",
+    "seq": 9,
+    "journal_time": "2026-01-06T08:20:00Z",
     "items": {
       "as_7k2m9x4q1c8v5b3n6d0f": {
         "id": "as_7k2m9x4q1c8v5b3n6d0f",
         "kind": "image",
         "path": "maneuvers/driver-left-arm",
-        "title": "Arm signal, left turn",
+        "title": "Arm signal — left turn",
         "aliases": [
           "signals/arm-left"
         ],
@@ -56,23 +56,57 @@
           "at": "2026-01-05T09:01:00Z",
           "by": "acct_0123456789abcdef"
         }
+      },
+      "as_3q9v6c2x8m4k1b7n5d0h": {
+        "id": "as_3q9v6c2x8m4k1b7n5d0h",
+        "kind": "audio",
+        "path": "signals/arm-left-spoken",
+        "title": "Arm signal, spoken",
+        "aliases": [],
+        "tags": [],
+        "fields": {},
+        "origins": [],
+        "state": "active",
+        "rev": 1,
+        "current": 1,
+        "versions": [
+          {
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "ext": "mp3",
+            "bytes": 73211,
+            "class": "media",
+            "n": 1,
+            "at": "2026-01-06T08:10:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T08:10:00Z",
+          "by": "acct_0123456789abcdef"
+        }
       }
     },
     "requests": {
       "rq_20260105T090000Z_0a1b2c3d4e5f": {
         "seq": 1,
-        "payload": "sha256:0e8815ccf1be2682acec0595fe94ec4840ca3ee9a4664c51c5443e66bc5f9025",
+        "payload": "sha256:75dfc374a8848d0a407e2c35c61ca93def5f7a533a4c5c4ab04348419ea1482e",
         "result": "applied"
       },
       "rq_20260105T090100Z_1b2c3d4e5f6a": {
         "seq": 2,
-        "payload": "sha256:089effdb3d6d302bbe469ae7522d665cbdcb77153f3aee24ab6c943d383a9cfd",
+        "payload": "sha256:5937f5aa0faeb9307f8ca1f9686f00b772c3ee5ded202e755ba3a693d9493ccc",
         "result": "applied"
       },
       "rq_20260105T100000Z_2c3d4e5f6a7b": {
         "seq": 3,
         "payload": "sha256:8572759404030c4273c612918b6d3bc01ddb53de06e90fd3119c5c72776e594d",
-        "result": "applied"
+        "result": "applied",
+        "later": [
+          {
+            "seq": 8,
+            "payload": "sha256:76fcdf38f8e7d44c678d3f021667f6265a0ece30b9658e97893953a476f262c3"
+          }
+        ]
       },
       "rq_20260105T100500Z_3d4e5f6a7b8c": {
         "seq": 4,
@@ -89,6 +123,17 @@
         "payload": "sha256:85c183492b18562b4f8a2905bb1c060d2386a9ceb47bd13de85e41e989790b72",
         "result": "void",
         "reason": "item-changed"
+      },
+      "rq_20260106T081000Z_6a7b8c9d0e1f": {
+        "seq": 7,
+        "payload": "sha256:fbac869edef8456970fab3e59a48949cd1226a6d0b9b30696f1e657229ef056b",
+        "result": "applied"
+      },
+      "rq_20260106T082000Z_7b8c9d0e1f2a": {
+        "seq": 9,
+        "payload": "sha256:8babf0c55b1765198cc0182d76a62b1d0ea3520b57b695c4893434c34b0151fc",
+        "result": "void",
+        "reason": "unknown-item"
       }
     },
     "jobs": {}
