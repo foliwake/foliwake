@@ -795,6 +795,24 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Plain body `<page>.plain.html` 200/304 (§3.4.4) | Live: as live HTML 200 (`public, max-age=0`, `CDN-Cache-Control: max-age=300, stale-if-error=86400`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:page:<page_id>`); preview: as preview HTML. Both: `Content-Type: text/html; charset=utf-8`, `ETag: "p2-…"`, `X-Code-Release`, `X-Site-Generation`, `X-Html-Contract`, `X-Page-Id`, `Content-Language` (the entry's authored `lang` only, absent otherwise), `X-Foliwake-Blocks` (since 2026-11-19, only when the named code release's `components/components.json` has `blocks`, content-components.md §8.1: an RFC 8941 dictionary `entry="scripts/blocks.js", contract=2, prefix="demo"`; a function of `code_release`, so the ETag is unchanged; a missing or unreadable descriptor gives no header, logged once), `X-Robots-Tag: noindex`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; img-src 'self'; sandbox` (on live, an entry with `metadata.image_cdn` adds that CDN origin to `img-src`: [plain-html-urls.md](plain-html-urls.md) §1); the plain preview host adds `X-Preview-Release`; a branch host adds the branch diagnostic headers and no `X-Preview-Release` (§3.4.1) | `"p2-" + sha256(canonical {page_id, body, media, html_contract, lang, code_release, compose: "plain/2", env})` (`lang` or null, and `code_release`, because both are sent as headers and a 304 cannot remove a stored header): no generation, no Markdown provenance. `If-None-Match` follows RFC 9110 §13.1.2 (weak comparison, `*`, lists); the body is read and digest-checked before a 304, which carries the 200's headers. No title or description (no head) and no CORS. The CSP keeps the body inert when opened as a document; once a consumer inserts it into its own document, that document's rules apply. |
 | Plain body 404 / 409 | Page missing: live as live HTML 404 (`CDN-Cache-Control: max-age=60`), preview `no-store, private`; `/index.plain.html` ambiguous: 409 `no-store` (preview `no-store, private`) | |
 
+
+**Page identity on full HTML pages (amended 2026-12-22).** A composed page 200 or 304 (live, preview and a branch
+host; Docker origin and Worker alike) sends the same two identity headers as its plain body:
+
+- `X-Page-Id`: the entry's `page_id`;
+- `Content-Language`: the entry's authored `lang` (front matter `lang`) only. A page without one sends none; the
+  shell's default `lang` stays in `<html lang>` and is not an authored language.
+
+An application that passes a page through can check, on the same response, that it received exactly the page it
+asked for. Both are functions of the entry, whose digest the `h1-` ETag already covers (`page_id` and `metadata`),
+so no validator, cache key, `Cache-Tag` or response cache format changes, and a 304 carries the 200's values.
+Neither varies by request, so there is no `Vary`. A 404, a 409, a 500 and a 401 send neither: no page was served.
+
+A closed page (§8.6.1, an access-controlled site) sends both with a valid token, on 200 and 304, with the closed
+cache headers (`private, no-store`, no `Cache-Tag`); its 401 is decided before the page is read and sends neither.
+So only the holder of a valid token, who may read the page itself, learns its id, as with its plain body. An open
+page's id is public already: its `Cache-Tag` names it (§8.4).
+
 Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 9111 §5.2.2.10](https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.10), "The s-maxage directive incorporates the semantics of the proxy-revalidate response directive … for a shared cache", and §5.2.2.2 forbids reuse of a stale response until it has been revalidated. That conflicts with the outage grace that `stale-if-error` ([RFC 5861 §4](https://www.rfc-editor.org/rfc/rfc5861#section-4)) is meant to grant. [RFC 9213](https://www.rfc-editor.org/rfc/rfc9213) `CDN-Cache-Control` has Cache-Control semantics but targets CDNs only, and a CDN that honors it ignores `Cache-Control`. A cache that does not understand it falls back to `max-age=0`, which is safe (no reuse without revalidation). Per-vendor support for `CDN-Cache-Control` and `stale-if-error` is **unverified**; test Varnish with explicit configuration. `stale-while-revalidate` is omitted initially to keep the staleness bound simple. <!-- oss-scan: allow RFC 9111 section number -->
 
 **One section of a host (amended 2026-11-17).** A site can be served on some paths of a host that another system serves (guide: migrate step by step). Three settings of the live response come from data, never from the request:
@@ -893,7 +911,7 @@ A Worker's cache lookup and access checks run in the Worker, so no cache outside
 | Response | Headers | Meaning |
 |---|---|---|
 | Open path, live HTML, index, sitemap, 404 | `Cache-Control: public, max-age=0, must-revalidate`; no `CDN-Cache-Control`; `X-Cache: HIT` on a hit | A browser revalidates every time. The copy in the Worker's cache is internal, with its own lifetime. |
-| Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304 | Stored only inside the Worker, under the same check for every hit. |
+| Closed path, with a valid token | `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`; no `CDN-Cache-Control`, no `Cache-Tag`; also on 304; a page keeps `X-Page-Id` and `Content-Language` (§8.1) | Stored only inside the Worker, under the same check for every hit. |
 | Closed path, no valid token | `401`, `Cache-Control: no-store`, `WWW-Authenticate: Bearer` | A hit on a closed entry checks the token before answering, with no store read. |
 | Eligible `/code/…`, `/media/…` | As §8.1, plus `Accept-Ranges: bytes` (not for a data format without ranges, §2.1) | Immutable. |
 

@@ -310,7 +310,7 @@ A rotation without a gap: generate a new pair with a new `kid`; put **both** pub
 
 ### Before readers use it: a shadow comparison
 
-Run the Worker on its own hostname next to the current delivery service before any reader uses it, and compare. For every page of the site's query index, request the page, its `.plain.html` and the index itself through both delivery services, and compare status, `ETag`, `X-Code-Release`, body, `X-Robots-Tag` and `Content-Security-Policy`. Only the cache headers described above may differ. Also measure, from where your application runs: hit and miss latency, a cold start, CPU per request in Workers Logs, and the time from a publication to the new `ETag` through the Worker.
+Run the Worker on its own hostname next to the current delivery service before any reader uses it, and compare. For every page of the site's query index, request the page, its `.plain.html` and the index itself through both delivery services, and compare status, `ETag`, `X-Code-Release`, `X-Page-Id`, `Content-Language`, body, `X-Robots-Tag` and `Content-Security-Policy`. Only the cache headers described above may differ. Also measure, from where your application runs: hit and miss latency, a cold start, CPU per request in Workers Logs, and the time from a publication to the new `ETag` through the Worker.
 
 ### Privacy checks
 
@@ -319,7 +319,7 @@ Each line is an expected answer through the Worker:
 | Request | Expected |
 |---|---|
 | A closed page, its `.plain.html`, a query index, `?offset=0&limit=1`, HEAD, `If-None-Match` without a token | `401`, no body leak |
-| A closed page with a valid token | `200`, `private, no-store`, `X-Robots-Tag: noindex` |
+| A closed page with a valid token | `200`, `private, no-store`, `X-Robots-Tag: noindex`, the page's `X-Page-Id` |
 | A token for `/a` used on `/a.plain.html` | `401` |
 | A token with another site's `aud`, `exp - iat` over 120 s, expired, or an unknown `kid` | `401` |
 | `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`; an indexed file over 8 MiB is sent [in parts only](/guide/writing-content#large-indexed-files): `403` without a closed range of at most 2 MiB, always `no-store`); HEAD without a body; `If-None-Match` `304` |
