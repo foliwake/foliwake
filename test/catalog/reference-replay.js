@@ -1,6 +1,6 @@
 // A minimal reference replay of the catalog journal (docs/contracts/media-catalog.md §3–§4): enough to rebuild the
 // golden vectors and to check them. It knows the changes the vectors use (`epoch.open`, `item.create`,
-// `version.add`, `item.edit`, `item.move`) and stops at anything else. Reading a store (epochs, head, snapshots) is
+// `version.add`, `item.edit`, `item.move`) and stops at anything else. Reading a store (epochs, head) is
 // in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of all of them.
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
@@ -206,7 +206,10 @@ export function replay(scope, entries) {
   return replayFrom(emptyState(scope), null, entries);
 }
 
-/** The state after `entries`, starting from `state`, whose last entry has the digest `previousDigest`. */
+/**
+ * The state after `entries`, starting from `state`, whose last entry has the digest `previousDigest`. The same
+ * precondition as `replay`: `entries` continue a chain the store reader has authenticated from entry 1.
+ */
 export function replayFrom(state, previousDigest, entries) {
   let current = state;
   let previous = previousDigest;

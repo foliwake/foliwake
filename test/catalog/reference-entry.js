@@ -230,39 +230,3 @@ export function checkEntryShape(entry) {
   checkChanges(entry);
   checkRequest(entry);
 }
-
-// Pure predicates shared with the snapshot reader (reference-state.js), so that a state read from a snapshot is held
-// to the same grammar as the entries a replay would have made it from.
-
-/** True for a digest `sha256:<64 hex>`. */
-export const isDigest = (value) => isString(value) && DIGEST.test(value);
-
-/** True for an epoch id. */
-export const isEpochId = (value) => isString(value) && EPOCH.test(value);
-
-/** True for a scope of contract §1: one site, or the library. */
-export const isScope = (scope) => scopeKind(scope) !== null;
-
-/** True for an item id of `scope`'s kind (`as_` for a site, `ao_` for the library). */
-export function isItemIdOf(scope, id) {
-  const kind = scopeKind(scope);
-  return kind !== null && isString(id) && ID_OF_SCOPE[kind].test(id);
-}
-
-/** True for `fields.alt`: one text, or a map from language to text. */
-export function isAlt(alt) {
-  if (isString(alt)) return true;
-  return isObject(alt) && Object.values(alt).every(isString);
-}
-
-/**
- * The capabilities an entry needs of its reader (contract §5): the name of each of its changes, and `job` when it
- * belongs to a job. A void entry needs them too: an older reader stops at it whatever its outcome.
- */
-export function capabilitiesOf(entry) {
-  const names = entry.changes.map((change) => change.op);
-  return entry.job === null ? names : [...names, 'job'];
-}
-
-/** The capabilities this reader has: the changes it knows. It knows no jobs. */
-export const KNOWN_CAPABILITIES = Object.freeze([...CHANGE_SHAPES.keys()]);

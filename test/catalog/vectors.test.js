@@ -1,7 +1,7 @@
 // Golden vectors of the media catalog contract (docs/contracts/media-catalog.md §10): every record serializes to
 // the bytes its digest was taken from, the journal replays to the checked-in state, a store with two epochs reads
-// as one chain, the snapshot stands for the state, and page bindings have the digests the shared bindings module
-// gives. The replay here is the small reference one (reference-*.js); the engine's replay is held to the same files.
+// as one chain, and page bindings have the digests the shared bindings module gives. The replay here is the small
+// reference one (reference-*.js); the engine's replay is held to the same files.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -15,9 +15,8 @@ import { FILE_KINDS } from '../../dist/files/kinds.js';
 import { AUDIO, ENTRIES, IMAGE, JOURNAL, SCOPE, STATE, T, assertVector, vector } from './helpers.js';
 import { KINDS } from './reference-entry.js';
 import { replay } from './reference-replay.js';
-import { entryKey, readJournal, snapshotOf, verifySnapshot } from './reference-store.js';
+import { entryKey, readJournal } from './reference-store.js';
 
-const SNAPSHOT = vector('snapshot.json');
 const EPOCHS = vector('epochs.json');
 const BINDING = vector('binding.json');
 const ENTRY_KEY = /^catalog\/v1\/journal\/ep_[0-9a-hjkmnp-tv-z]{20}\/\d{12}\.json$/;
@@ -109,23 +108,6 @@ test('the changes of one entry apply together or not at all', T, () => {
   const before = replay(SCOPE, ENTRIES.slice(0, 8));
   assert.deepEqual(STATE.record.items, before.items, 'the first change, which held, did not survive');
   assert.equal(STATE.record.requests[both.request.id].reason, 'unknown-item');
-});
-
-test('the snapshot is anchored to the last entry, verifies and stands for the state', T, () => {
-  const { manifest, shards } = SNAPSHOT;
-  assertVector(manifest);
-  for (const shard of shards) assertVector(shard);
-  const state = verifySnapshot({
-    key: manifest.key,
-    manifest: manifest.record,
-    store: storeOf(shards),
-    entry: ENTRIES.at(-1),
-    scope: SCOPE,
-  });
-  assert.deepEqual(state, STATE.record);
-  assert.equal(manifest.record.state, STATE.digest);
-  const records = shards.map((shard) => shard.record);
-  assert.deepEqual(snapshotOf(STATE.record, { entries: ENTRIES }), { manifest: manifest.record, shards: records });
 });
 
 test('a store with two epochs reads as one chain; the late entry under the closed epoch is not read', T, () => {

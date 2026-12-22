@@ -13,7 +13,7 @@ import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/can
 import { bindingsDigest } from '../../../dist/bindings/records.js';
 import { usesKey } from '../../../dist/bindings/store.js';
 import { replay } from '../../catalog/reference-replay.js';
-import { EPOCH_KEY, entryKey, headKey, readJournal, snapshotKey, snapshotOf } from '../../catalog/reference-store.js';
+import { EPOCH_KEY, entryKey, headKey, readJournal } from '../../catalog/reference-store.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -239,14 +239,9 @@ function recordingPage(state) {
 function vectors() {
   const journal = entriesOf(REQUESTS);
   const state = replay(SCOPE, journal);
-  const { manifest, shards } = snapshotOf(state, { entries: journal });
   return {
     'journal.json': { entries: journal.map((entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry)) },
     'state.json': { after_seq: state.seq, digest: digestRecord(state), record: state },
-    'snapshot.json': {
-      manifest: vectorOf(snapshotKey(manifest.seq), manifest),
-      shards: shards.map((shard, index) => vectorOf(manifest.shards[index].key, shard)),
-    },
     'epochs.json': epochsVector(journal),
     'binding.json': { pages: [picturePage(state), recordingPage(state)] },
   };
