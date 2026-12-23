@@ -1,9 +1,9 @@
 // The answer to a writer whose request would be void (docs/contracts/media-catalog.md §3.1 step 3): the request is
-// refused before anything is written, with the reason replay would give and what the caller needs to try again
-// (the item as it is now, or which item holds the name).
+// refused before anything is written, with the reason replay gives and what the caller needs to try again (the
+// item as it is now, or which item holds the name). The details come from the replay's own attempt.
 import { CatalogError, type CatalogErrorCode } from '../errors.js';
-import { ChangeVoid, applyChange, holderOf } from '../rules/changes.js';
-import type { CatalogEntry, CatalogState, ItemChange, VoidReason } from './types.js';
+import type { Outcome } from './replay.js';
+import type { CatalogEntry, VoidReason } from './types.js';
 
 const CODES: Record<VoidReason, CatalogErrorCode> = {
   'request-reused': 'CATALOG_REQUEST_REUSED',
@@ -27,44 +27,14 @@ const MESSAGES: Record<VoidReason, string> = {
   'kind-differs': 'The version is of another kind than the item.',
 };
 
-/** The index of the change that does not hold, and the state just before it. */
-function failingChange(state: CatalogState, entry: CatalogEntry): { index: number; before: CatalogState } {
-  const next = structuredClone(state);
-  for (const [index, change] of entry.changes.entries()) {
-    const before = structuredClone(next);
-    try {
-      applyChange(next, change, entry);
-    } catch (error) {
-      if (error instanceof ChangeVoid) return { index, before };
-      throw error;
-    }
+/** The refusal of a request whose entry would be void, with the outcome replay gave it. */
+export function refusal(entry: CatalogEntry, outcome: Outcome): CatalogError {
+  const reason = outcome.reason!;
+  if (!outcome.failed) return new CatalogError(CODES[reason], MESSAGES[reason], { request: entry.request.id });
+  const { alias, ...details } = outcome.failed.details;
+  const withIndex = { change: outcome.failed.index, ...details };
+  if (alias === true) {
+    return new CatalogError('CATALOG_NAME_IS_ALIAS', 'The path is a former path of another item.', withIndex);
   }
-  return { index: -1, before: next };
-}
-
-const targetOf = (change: ItemChange): string | null =>
-  change.op === 'item.create' ? change.path : change.op === 'item.move' ? change.to : null;
-
-/** What the caller is told about the change that failed: the item now, or the item that holds the name. */
-function detailsOf(reason: VoidReason, change: ItemChange, before: CatalogState): Record<string, unknown> {
-  const item = Object.hasOwn(before.items, change.item) ? before.items[change.item] : undefined;
-  if (reason === 'item-changed') return { item };
-  if (reason !== 'name-taken') return { item: change.item };
-  const path = targetOf(change)!;
-  return { path, holder: holderOf(before, path)?.id ?? null };
-}
-
-/** The refusal of a request whose entry would be void at the state the writer holds. */
-export function refusal(state: CatalogState, entry: CatalogEntry, reason: VoidReason): CatalogError {
-  if (reason === 'request-reused' || reason === 'request-expired') {
-    return new CatalogError(CODES[reason], MESSAGES[reason], { request: entry.request.id });
-  }
-  const { index, before } = failingChange(state, entry);
-  const change = entry.changes[index] as ItemChange;
-  const details: Record<string, unknown> = { change: index, ...detailsOf(reason, change, before) };
-  const holder = reason === 'name-taken' ? before.items[details.holder as string] : undefined;
-  if (holder && holder.path !== details.path) {
-    return new CatalogError('CATALOG_NAME_IS_ALIAS', 'The path is a former path of another item.', details);
-  }
-  return new CatalogError(CODES[reason], MESSAGES[reason], details);
+  return new CatalogError(CODES[reason], MESSAGES[reason], withIndex);
 }

@@ -46,17 +46,20 @@ function delegate(store) {
 }
 
 /**
- * A view of `store` whose create-only writes of journal entries lose their reply `times` times: `after` the entry
- * landed, or `before` it was sent. Either way the writer sees an ambiguous failure.
+ * A view of `store` whose create-only writes of matching keys lose their reply `times` times: `after` the write
+ * landed, or `before` it was sent. `when` may be a list, one mode per lost reply in turn. Either way the writer sees
+ * an ambiguous failure.
  */
-export function losingReplies(store, { when, times = 1, match = ENTRY_KEY }) {
+export function losingReplies(store, { when, times = Array.isArray(when) ? when.length : 1, match = ENTRY_KEY }) {
   const state = { remaining: times, lost: [] };
+  const modeOf = (n) => (Array.isArray(when) ? when[n] : when);
   const putCreateOnly = async (key, bytes, type) => {
     if (state.remaining === 0 || !match.test(key)) return store.putCreateOnly(key, bytes, type);
     state.remaining -= 1;
+    const mode = modeOf(state.lost.length);
     state.lost.push(key);
-    if (when === 'after') await store.putCreateOnly(key, bytes, type);
-    throw new StoreError('ambiguous', `test: the reply to the write of ${key} was lost (${when})`);
+    if (mode === 'after') await store.putCreateOnly(key, bytes, type);
+    throw new StoreError('ambiguous', `test: the reply to the write of ${key} was lost (${mode})`);
   };
   return { ...delegate(store), putCreateOnly, state };
 }
@@ -104,4 +107,15 @@ export async function setHead(store, epoch, seq) {
 export async function recordAt(store, key) {
   const found = await store.get(key);
   return found.status === 'ok' ? JSON.parse(found.body.toString('utf8')) : null;
+}
+
+/** Replaces the head of `epoch` with any bytes (a damaged head), over whatever is there. */
+export async function setHeadBytes(store, epoch, bytes) {
+  const current = await store.get(headKey(epoch));
+  const body = Buffer.from(bytes);
+  const written =
+    current.status === 'ok'
+      ? await store.putIfMatch(headKey(epoch), body, current.token)
+      : await store.putCreateOnly(headKey(epoch), body);
+  if (written.status !== 'ok' && written.status !== 'created') throw new Error(`test: head not written`);
 }

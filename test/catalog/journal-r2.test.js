@@ -7,6 +7,7 @@ import { after, before, describe } from 'node:test';
 import { createPrefixedStore } from '../../dist/store/prefixed.js';
 import { loadR2Env, r2Run } from '../store/r2-env.js';
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
 
 const r2 = loadR2Env();
 const skip = r2.missing ? `NOT VERIFIED: ${r2.missing}` : false;
@@ -24,11 +25,10 @@ describe('catalog journal on Cloudflare R2', { skip }, () => {
     console.log(`# R2 cleanup: ${deleted} object(s) under ${run.prefix}`);
   });
 
-  defineJournalConformance(
-    () => {
-      const prefix = `${run.prefix}journal-${++n}/`;
-      return { store: createPrefixedStore(run.base, prefix), second: createPrefixedStore(second.base, prefix) };
-    },
-    { timeout: 1_800_000 },
-  );
+  const fresh = () => {
+    const prefix = `${run.prefix}journal-${++n}/`;
+    return { store: createPrefixedStore(run.base, prefix), second: createPrefixedStore(second.base, prefix) };
+  };
+  defineJournalConformance(fresh, { timeout: 1_800_000 });
+  defineJournalEdges(fresh, { timeout: 1_800_000 });
 });

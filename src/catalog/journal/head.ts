@@ -3,12 +3,24 @@
 // not the caller's error, and a head this writer cannot read is left for the reader to report.
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
-import { CatalogIntegrityError, isObject, isSeq } from '../rules/values.js';
+import { CatalogIntegrityError } from '../rules/values.js';
 import { headKey } from './keys.js';
-import { headRecord } from './markers.js';
+import { checkHeadRecord, headRecord } from './markers.js';
 import { JSON_TYPE, readStored, recordBytes } from './stored.js';
+import type { HeadRecord } from './types.js';
 
 const ATTEMPTS = 5;
+
+/** Whether `record` is a head of `epoch`; one that is not is left as it is, for the reader to report. */
+function isHead(record: unknown, epoch: string): record is HeadRecord {
+  try {
+    checkHeadRecord(record, epoch);
+    return true;
+  } catch (error) {
+    if (error instanceof CatalogIntegrityError) return false;
+    throw error;
+  }
+}
 
 /** One attempt: true when the head is at `seq` or above afterwards, false when another writer moved it first. */
 async function raiseOnce(store: Store, epoch: string, seq: number): Promise<boolean> {
@@ -17,7 +29,7 @@ async function raiseOnce(store: Store, epoch: string, seq: number): Promise<bool
   const current = await readStored(store, key);
   if (current === null) return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status === 'created';
   const { record } = current;
-  if (!isObject(record) || !isSeq(record.seq) || record.seq >= seq) return true;
+  if (!isHead(record, epoch) || record.seq >= seq) return true;
   return (await store.putIfMatch(key, bytes, current.token, JSON_TYPE)).status === 'ok';
 }
 

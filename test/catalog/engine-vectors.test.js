@@ -68,6 +68,17 @@ test('the engine keys are the keys of the vectors; the epoch record and heads ar
   assert.equal(isMutableKey('catalog/v1/quarantine/000000000010-ab.json'), false);
 });
 
+test('an entry nested thousands of levels deep is an integrity failure of the engine replay', T, () => {
+  let deep = 'x';
+  for (let level = 0; level < 5000; level += 1) deep = [deep];
+  const last = ENTRIES.at(-1);
+  const entry = { ...last, seq: last.seq + 1, prev: digestRecord(last), note: deep };
+  assert.throws(
+    () => replay(SCOPE, [...ENTRIES, entry]),
+    (error) => error.name === 'CatalogIntegrityError',
+  );
+});
+
 test('the engine kinds are the kinds of the contract', T, () => {
   assert.deepEqual(
     Object.fromEntries([...CATALOG_KINDS].map(([id, kind]) => [id, { exts: [...kind.exts], class: kind.class }])),

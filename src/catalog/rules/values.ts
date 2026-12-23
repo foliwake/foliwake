@@ -20,11 +20,30 @@ export function shown(value: unknown): string {
   }
 }
 
+/** How deep a record of the journal may nest: entries need six levels; anything far deeper is malformed. */
+export const MAX_RECORD_DEPTH = 32;
+
+/** True when `value` nests no deeper than `limit` arrays and objects; walked without recursion. */
+export function nestsWithin(value: unknown, limit: number): boolean {
+  const pending: [unknown, number][] = [[value, 0]];
+  while (pending.length > 0) {
+    const [current, depth] = pending.pop()!;
+    if (current === null || typeof current !== 'object') continue;
+    if (depth >= limit) return false;
+    for (const child of Object.values(current)) pending.push([child, depth + 1]);
+  }
+  return true;
+}
+
 /**
- * The digest of a record read from the journal. Canonical JSON refuses some JSON values (a fraction); in a record
- * of the journal that is an integrity failure. Only the digest is guarded: an error of the store stays what it is.
+ * The digest of a record read from the journal. Canonical JSON refuses some JSON values (a fraction), and a record
+ * that nests too deep would overflow its serializer; in a record of the journal both are integrity failures. Only
+ * these are translated: an error of the store stays what it is.
  */
 export function digestOf(record: unknown, what: string): Digest {
+  if (!nestsWithin(record, MAX_RECORD_DEPTH)) {
+    throw new CatalogIntegrityError(`${what} nests deeper than ${MAX_RECORD_DEPTH} levels`);
+  }
   try {
     return digestRecord(record);
   } catch (error) {

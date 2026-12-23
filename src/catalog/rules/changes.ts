@@ -1,46 +1,51 @@
-// What each change does to the state (docs/contracts/media-catalog.md §4.1), and when it does not hold (§4.2). A
-// change runs on a copy of the state, after the entry passed its shape checks (entry-shape.ts); one that does not
-// hold throws `ChangeVoid`, and the whole entry is void.
-import type { CatalogChange, CatalogEntry, CatalogItem, CatalogState, Stamp, VoidReason } from '../journal/types.js';
+// What each change does (docs/contracts/media-catalog.md §4.1), and when it does not hold (§4.2). A change runs on
+// the working state of its entry (working.ts), after the entry passed its shape checks (entry-shape.ts). One that
+// does not hold throws `ChangeVoid` before it changes anything, with what the writer is told about it.
+import type { CatalogChange, CatalogEntry, CatalogItem, Stamp, VoidReason } from '../journal/types.js';
 import { CATALOG_KINDS } from './kinds.js';
+import { type Working, copyItem } from './working.js';
 
-/** A change that does not hold against the state before it: the whole entry is void (contract §4.2). */
+/** A change that does not hold: the whole entry is void (contract §4.2). `details` are for a refused writer. */
 export class ChangeVoid extends Error {
   readonly reason: VoidReason;
+  readonly details: Record<string, unknown>;
 
-  constructor(reason: VoidReason) {
+  constructor(reason: VoidReason, details: Record<string, unknown> = {}) {
     super(reason);
     this.reason = reason;
+    this.details = details;
   }
 }
 
 type ChangeOf<Op extends CatalogChange['op']> = Extract<CatalogChange, { op: Op }>;
-type Apply<Op extends CatalogChange['op']> = (state: CatalogState, change: ChangeOf<Op>, entry: CatalogEntry) => void;
+type Apply<Op extends CatalogChange['op']> = (working: Working, change: ChangeOf<Op>, entry: CatalogEntry) => void;
 
-/** Which item holds `path`, as its current path or as an alias; null when the path is free. */
-export function holderOf(state: CatalogState, path: string): CatalogItem | null {
-  const items = Object.values(state.items);
-  return items.find((item) => item.path === path || item.aliases.includes(path)) ?? null;
+/** Refuses a path held by another item, saying whether it is that item's path or one of its aliases. */
+function requireFree(working: Working, path: string, self: string | null): void {
+  const holder = working.holder(path);
+  if (holder === undefined || holder === self) return;
+  const alias = working.item(holder)!.path !== path;
+  throw new ChangeVoid('name-taken', { path, holder, alias });
 }
 
-/** The item a change names, at the revision it expects. */
-function itemAt(state: CatalogState, change: { item: string; expect: { rev: number } }): CatalogItem {
-  const item = Object.hasOwn(state.items, change.item) ? state.items[change.item] : undefined;
-  if (!item) throw new ChangeVoid('unknown-item');
-  if (item.rev !== change.expect.rev) throw new ChangeVoid('item-changed');
+/** The item a change names, at the revision it expects, ready to be changed. */
+function itemAt(working: Working, change: { item: string; expect: { rev: number } }): CatalogItem {
+  const item = working.item(change.item);
+  if (!item) throw new ChangeVoid('unknown-item', { item: change.item });
+  if (item.rev !== change.expect.rev) throw new ChangeVoid('item-changed', { item: copyItem(item) });
   return item;
 }
 
 const stampOf = (entry: CatalogEntry): Stamp => ({ at: entry.request.at, by: entry.request.by });
 
-const openEpoch: Apply<'epoch.open'> = (state, _change, entry) => {
-  state.epoch = entry.epoch;
+const openEpoch: Apply<'epoch.open'> = (working, _change, entry) => {
+  working.epoch = entry.epoch;
 };
 
-const createItem: Apply<'item.create'> = (state, change, entry) => {
-  if (Object.hasOwn(state.items, change.item)) throw new ChangeVoid('item-exists');
-  if (holderOf(state, change.path)) throw new ChangeVoid('name-taken');
-  state.items[change.item] = {
+const createItem: Apply<'item.create'> = (working, change, entry) => {
+  if (working.item(change.item)) throw new ChangeVoid('item-exists', { item: change.item });
+  requireFree(working, change.path, null);
+  working.add({
     id: change.item,
     kind: change.kind,
     path: change.path,
@@ -54,20 +59,24 @@ const createItem: Apply<'item.create'> = (state, change, entry) => {
     current: 1,
     versions: [{ ...change.version, n: 1, ...stampOf(entry) }],
     created: stampOf(entry),
-  };
+  });
+  working.hold(change.path, change.item);
 };
 
-const addVersion: Apply<'version.add'> = (state, change, entry) => {
-  const item = itemAt(state, change);
-  if (!CATALOG_KINDS.get(item.kind)!.exts.includes(change.version.ext)) throw new ChangeVoid('kind-differs');
+const addVersion: Apply<'version.add'> = (working, change, entry) => {
+  const found = itemAt(working, change);
+  const kind = CATALOG_KINDS.get(found.kind)!;
+  if (!kind.exts.includes(change.version.ext)) throw new ChangeVoid('kind-differs', { item: change.item });
+  const item = working.mutable(change.item)!;
   const n = item.versions.length + 1;
   item.versions.push({ ...change.version, n, ...stampOf(entry) });
   item.current = n;
   item.rev += 1;
 };
 
-const editItem: Apply<'item.edit'> = (state, change) => {
-  const item = itemAt(state, change);
+const editItem: Apply<'item.edit'> = (working, change) => {
+  itemAt(working, change);
+  const item = working.mutable(change.item)!;
   const { set } = change;
   if (set.title !== undefined) item.title = set.title;
   if (set.tags !== undefined) item.tags = [...set.tags].sort();
@@ -75,29 +84,30 @@ const editItem: Apply<'item.edit'> = (state, change) => {
   item.rev += 1;
 };
 
-const moveItem: Apply<'item.move'> = (state, change) => {
-  const item = itemAt(state, change);
-  if (change.to === item.path) throw new ChangeVoid('same-path');
-  const holder = holderOf(state, change.to);
-  if (holder && holder.id !== item.id) throw new ChangeVoid('name-taken');
+const moveItem: Apply<'item.move'> = (working, change) => {
+  const found = itemAt(working, change);
+  if (change.to === found.path) throw new ChangeVoid('same-path', { item: change.item });
+  requireFree(working, change.to, change.item);
+  const item = working.mutable(change.item)!;
   const aliases = item.aliases.filter((alias) => alias !== change.to);
   item.aliases = [...aliases, item.path].sort();
   item.path = change.to;
   item.rev += 1;
+  working.hold(change.to, change.item);
 };
 
-/** Applies one change to `state` in place; the entry's shape was checked, so its op is a known one. */
-export function applyChange(state: CatalogState, change: CatalogChange, entry: CatalogEntry): void {
+/** Applies one change to the working state; the entry's shape was checked, so its op is a known one. */
+export function applyChange(working: Working, change: CatalogChange, entry: CatalogEntry): void {
   switch (change.op) {
     case 'epoch.open':
-      return openEpoch(state, change, entry);
+      return openEpoch(working, change, entry);
     case 'item.create':
-      return createItem(state, change, entry);
+      return createItem(working, change, entry);
     case 'version.add':
-      return addVersion(state, change, entry);
+      return addVersion(working, change, entry);
     case 'item.edit':
-      return editItem(state, change, entry);
+      return editItem(working, change, entry);
     case 'item.move':
-      return moveItem(state, change, entry);
+      return moveItem(working, change, entry);
   }
 }

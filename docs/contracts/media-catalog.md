@@ -160,6 +160,9 @@ storage switch, and the first use of a store, mints a new one.
   no jobs stops at an entry with a job, §4.3).
 - `changes` is a list of at least one change. They are applied together, in order, each on the state the change
   before it left, or not at all.
+- **A writer's limit:** a request holds **1 to 2,000** changes. A request with more is refused before anything is
+  written (`CATALOG_TOO_MANY_CHANGES`); a reader still replays an otherwise valid entry of any length. Changes that
+  must move more items at once (a folder move, **reserved**) get a limit of their own.
 
 ### 3.1 Committing
 

@@ -1,0 +1,176 @@
+// Edge cases of the catalog journal that every store must hold, beside the conformance suite
+// (journal-conformance.js): reads are copies, the scope and the first request are checked before the store is
+// touched, lost replies while a journal starts, damaged heads, the 2,000-change limit and the retry budget.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { digestRecord } from '@foliwake/versioned-repository/canonical';
+import { StoreError } from '@foliwake/versioned-repository/store';
+
+import { EPOCH_KEY, headKey, newRequestId, openCatalog, requestTime } from '../../dist/catalog/index.js';
+import { raiseHead } from '../../dist/catalog/journal/head.js';
+import {
+  ENTRY_KEY,
+  addPicture,
+  catalogOf,
+  createPicture,
+  freshScope,
+  losingReplies,
+  recordAt,
+  request,
+  setHeadBytes,
+} from './journal-helpers.js';
+
+const codeOf = (code) => (error) => error?.code === code;
+const FIRST_ENTRY = /catalog\/v1\/journal\/ep_[0-9a-hjkmnp-tv-z]{20}\/000000000001\.json$/;
+const EPOCH = /(^|\/)catalog\/v1\/epoch\.json$/;
+
+async function withPicture(store) {
+  const scope = freshScope();
+  const catalog = catalogOf(store, scope);
+  const create = createPicture(scope, 'signals/arm-left');
+  await catalog.commit(request([create]));
+  return { scope, catalog, item: create.item };
+}
+
+export function defineJournalEdges(fresh, { timeout = 120_000 } = {}) {
+  const T = { timeout };
+
+  test('a read is a copy: changing it, or the scope given, changes no later commit or answer', T, async () => {
+    const { store } = fresh();
+    const scope = freshScope();
+    const catalog = openCatalog({ store, scope });
+    const create = createPicture(scope, 'signals/arm-left');
+    await catalog.commit(request([create]));
+    scope.site = 'changed-after-opening';
+    const read = await catalog.read();
+    read.state.items[create.item].rev = 7;
+    read.state.items[create.item].versions[0].sha256 = '0'.repeat(64);
+    const fake = request([addPicture(create.item, 1)]);
+    read.state.requests[fake.id] = { seq: 9, payload: digestRecord(fake.changes), result: 'applied' };
+    await assert.rejects(catalog.commit(request([addPicture(create.item, 7)])), codeOf('CATALOG_ITEM_CHANGED'));
+    assert.deepEqual(await catalog.commit(fake), { result: 'applied', seq: 3 }, 'written, not taken from the copy');
+    const again = (await catalog.read()).state;
+    const fromStore = (await catalogOf(store, { ...scope, site: read.state.scope.site }).read()).state;
+    assert.equal(digestRecord(again), digestRecord(fromStore));
+    assert.equal(again.items[create.item].versions[0].sha256, create.version.sha256);
+  });
+
+  test('a scope with another field is refused before the store is touched', T, async () => {
+    const { store } = fresh();
+    const scope = { ...freshScope(), other: 1 };
+    assert.throws(() => openCatalog({ store, scope }), codeOf('CATALOG_SCOPE_INVALID'));
+    assert.equal(await recordAt(store, EPOCH_KEY), null);
+  });
+
+  test('a refused first request leaves an empty store empty', T, async () => {
+    const { store } = fresh();
+    const scope = freshScope();
+    const unknown = addPicture('as_0f6d4n9b5c1x7q2m8k3v', 1);
+    await assert.rejects(catalogOf(store, scope).commit(request([unknown])), codeOf('CATALOG_UNKNOWN_ITEM'));
+    assert.equal(await recordAt(store, EPOCH_KEY), null, 'no journal was started');
+    assert.equal((await catalogOf(store, scope).commit(request([createPicture(scope, 'a/b')]))).seq, 2);
+  });
+
+  for (const [what, match] of [
+    ['the opening', FIRST_ENTRY],
+    ['epoch.json', EPOCH],
+  ]) {
+    for (const when of ['before', 'after']) {
+      test(`a lost reply ${when} ${what} of a new journal landed: the first request applies once`, T, async () => {
+        const { store } = fresh();
+        const scope = freshScope();
+        const lossy = losingReplies(store, { when, match });
+        const answer = await catalogOf(lossy, scope).commit(request([createPicture(scope, 'a/b')]));
+        assert.equal(lossy.state.lost.length, 1);
+        assert.deepEqual(answer, { result: 'applied', seq: 2 });
+        const read = await catalogOf(store, scope).read();
+        assert.deepEqual([read.failure, read.state.seq], [null, 2]);
+      });
+    }
+  }
+
+  test('epoch.json that never lands is a retryable store failure, and a retry starts the journal', T, async () => {
+    const { store } = fresh();
+    const scope = freshScope();
+    const lossy = losingReplies(store, { when: 'before', match: EPOCH, times: 100 });
+    const first = request([createPicture(scope, 'a/b')]);
+    await assert.rejects(
+      catalogOf(lossy, scope).commit(first),
+      (e) => e instanceof StoreError && e.kind === 'unavailable',
+    );
+    assert.deepEqual(await catalogOf(store, scope).commit(first), { result: 'applied', seq: 2 });
+  });
+
+  test('a stored null head is a damaged head, not an absent one', T, async () => {
+    const { store } = fresh();
+    const { scope } = await withPicture(store);
+    const { epoch } = await recordAt(store, EPOCH_KEY);
+    await setHeadBytes(store, epoch, 'null');
+    const read = await catalogOf(store, scope).read();
+    assert.match(read.failure, /unknown schema/);
+    assert.equal(read.state.seq, 2, 'the entries are still read');
+  });
+
+  test('a head nested thousands of levels deep is an integrity failure, not a crash of the reader', T, async () => {
+    const { store } = fresh();
+    const { scope } = await withPicture(store);
+    const { epoch } = await recordAt(store, EPOCH_KEY);
+    await setHeadBytes(store, epoch, `${'['.repeat(5000)}${']'.repeat(5000)}`);
+    const read = await catalogOf(store, scope).read();
+    assert.match(read.failure, /nests deeper than/);
+    assert.equal(read.state.seq, 2);
+  });
+
+  test('a head that does not parse stops writes and keeps every entry that could be read', T, async () => {
+    const { store } = fresh();
+    const { scope, item } = await withPicture(store);
+    const { epoch } = await recordAt(store, EPOCH_KEY);
+    await setHeadBytes(store, epoch, '{');
+    const catalog = catalogOf(store, scope);
+    const read = await catalog.read();
+    assert.match(read.failure, /does not parse/);
+    assert.equal(read.state.seq, 2);
+    await assert.rejects(catalog.commit(request([addPicture(item, 1)])), codeOf('CATALOG_INTEGRITY'));
+  });
+
+  test('a writer never replaces a head that is not a head, even one with a lower seq', T, async () => {
+    const { store } = fresh();
+    await withPicture(store);
+    const { epoch } = await recordAt(store, EPOCH_KEY);
+    const odd = JSON.stringify({ schema: 'other/1', epoch, seq: 1, snapshot: null });
+    await setHeadBytes(store, epoch, odd);
+    await raiseHead(store, epoch, 2);
+    assert.equal((await store.get(headKey(epoch))).body.toString('utf8'), odd);
+  });
+
+  test('a request holds 1 to 2,000 changes: 0 and 2,001 are refused before anything is written', T, async () => {
+    const { store } = fresh();
+    const { scope, catalog } = await withPicture(store);
+    const creates = (count, from) => Array.from({ length: count }, (_, n) => createPicture(scope, `b/i${from + n}`, n));
+    await assert.rejects(catalog.commit(request([])), codeOf('CATALOG_REQUEST_INVALID'));
+    await assert.rejects(catalog.commit(request(creates(2001, 0))), codeOf('CATALOG_TOO_MANY_CHANGES'));
+    assert.equal((await catalog.read()).state.seq, 2);
+    assert.deepEqual(await catalog.commit(request(creates(1, 0))), { result: 'applied', seq: 3 });
+    assert.deepEqual(await catalog.commit(request(creates(2000, 1))), { result: 'applied', seq: 4 });
+    assert.equal(Object.keys((await catalog.read()).state.items).length, 2002);
+  });
+
+  test('the last round a writer may use keeps the answer it obtained', T, async () => {
+    const { store } = fresh();
+    const { scope, item } = await withPicture(store);
+    const catalog = catalogOf(store, scope, { maxLost: 1 });
+    assert.deepEqual(await catalog.commit(request([addPicture(item, 1)])), { result: 'applied', seq: 3 });
+  });
+
+  test('the last resend of an entry without an answer is settled by a read, not refused', T, async () => {
+    const { store } = fresh();
+    const { scope, item } = await withPicture(store);
+    const when = [...Array(5).fill('before'), 'after'];
+    const lossy = losingReplies(store, { when, match: ENTRY_KEY });
+    const same = { ...request([addPicture(item, 1)]), id: newRequestId(requestTime(new Date())) };
+    assert.deepEqual(await catalogOf(lossy, scope).commit(same), { result: 'applied', seq: 3 });
+    assert.equal(lossy.state.lost.length, 6);
+    assert.deepEqual(await catalogOf(store, scope).commit(same), { result: 'applied', seq: 3 });
+  });
+}

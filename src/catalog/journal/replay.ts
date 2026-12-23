@@ -3,140 +3,161 @@
 // setting: two machines replay one journal to one state. The chain itself is found by chain.ts; replay checks
 // each entry against the one before it, and leaves to the chain the rules of the whole history (an epoch is never
 // opened twice).
+//
+// `Replay` owns its state and changes it in place, entry by entry, so a replay is linear in the journal's length.
+// It is never handed out: `toState()` gives a copy. An entry that fails any check throws before anything changes.
 import type { Digest } from '../../shared/canonical.js';
 import { ChangeVoid, applyChange } from '../rules/changes.js';
 import { checkEntryShape, isOpening } from '../rules/entry-shape.js';
 import { CatalogIntegrityError, digestOf } from '../rules/values.js';
-import type { CatalogEntry, CatalogScope, CatalogState, VoidReason } from './types.js';
+import { Working, copyItem } from '../rules/working.js';
+import type { CatalogEntry, CatalogItem, CatalogScope, CatalogState, RequestRecord, VoidReason } from './types.js';
 
 /** How far behind journal time a request may be and still apply (contract §3.2): exactly 24 hours applies. */
 export const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** The state before the first entry of a scope. */
-export function emptyState(scope: CatalogScope): CatalogState {
-  return {
-    schema: 'catalog-state/1',
-    scope,
-    epoch: null,
-    seq: 0,
-    journal_time: null,
-    items: {},
-    requests: {},
-    jobs: {},
-  };
-}
-
-interface Outcome {
-  state: CatalogState;
+/** What an entry would do to the state it follows: apply, or be void (with the change that did not hold). */
+export interface Outcome {
   result: 'applied' | 'void';
   reason?: VoidReason;
+  /** The change that did not hold, by index, and what a refused writer is told. */
+  failed?: { index: number; details: Record<string, unknown> };
+  working: Working | null;
 }
 
 function fail(entry: CatalogEntry, problem: string): never {
   throw new CatalogIntegrityError(`entry ${entry.seq}: ${problem}`);
 }
 
-const sameScope = (a: CatalogScope, b: CatalogScope): boolean => digestOf(a, 'a scope') === digestOf(b, 'a scope');
-
-/** An opening continues the chain exactly where the epoch before it ends (contract §2.2). */
-function requireOpening(state: CatalogState, entry: CatalogEntry, previousDigest: Digest | null): void {
-  const open = entry.changes[0] as Extract<CatalogEntry['changes'][number], { op: 'epoch.open' }>;
-  if (open.previous !== state.epoch) fail(entry, 'epoch.open does not name the epoch before it');
-  if (entry.epoch === state.epoch) fail(entry, 'epoch.open opens the epoch it is in');
-  if (open.last_seq !== state.seq) fail(entry, 'epoch.open does not name the last sequence');
-  if (open.last_entry !== previousDigest) fail(entry, 'epoch.open does not name the last entry');
-}
-
-/** Fails when the entry is not the next one of this journal: scope, sequence, `prev` and epoch (§4.3). */
-function requirePlace(state: CatalogState, entry: CatalogEntry, previousDigest: Digest | null): void {
-  if (!sameScope(entry.scope, state.scope)) fail(entry, 'another scope');
-  if (entry.seq !== state.seq + 1) fail(entry, `expected ${state.seq + 1}`);
-  if (entry.prev !== previousDigest) fail(entry, 'prev is not the entry before it');
-  if (isOpening(entry)) return requireOpening(state, entry, previousDigest);
-  if (state.epoch === null) fail(entry, 'the first entry of a journal must open an epoch');
-  if (entry.epoch !== state.epoch) fail(entry, 'another epoch');
-}
-
 const laterOf = (a: string | null, b: string): string => (a !== null && Date.parse(a) >= Date.parse(b) ? a : b);
 
-/** The time an entry is judged at: the later of journal time and its own `request.at` (contract §3.2). */
-export function judgedAt(state: CatalogState, at: string): string {
-  return laterOf(state.journal_time, at);
+function copyRecord(record: RequestRecord): RequestRecord {
+  return record.later ? { ...record, later: record.later.map((row) => ({ ...row })) } : { ...record };
 }
 
-/** The reason the request itself makes an entry void, or null (contract §4.2: reused, expired). */
-export function requestVoid(state: CatalogState, request: { id: string; at: string }): VoidReason | null {
-  if (Object.hasOwn(state.requests, request.id)) return 'request-reused';
-  const age = Date.parse(judgedAt(state, request.at)) - Date.parse(request.at);
-  return age > REQUEST_WINDOW_MS ? 'request-expired' : null;
-}
+export class Replay {
+  readonly scope: CatalogScope;
+  epoch: string | null = null;
+  seq = 0;
+  journalTime: string | null = null;
+  /** The digest of the entry the state ends at; null before entry 1. */
+  last: Digest | null = null;
+  readonly items = new Map<string, CatalogItem>();
+  readonly holders = new Map<string, string>();
+  readonly #requests = new Map<string, RequestRecord>();
+  readonly #scopeDigest: Digest;
 
-/** All changes on a copy of the state, in order: applied together or not at all. */
-function withChanges(state: CatalogState, entry: CatalogEntry): CatalogState {
-  const next = structuredClone(state);
-  for (const change of entry.changes) applyChange(next, change, entry);
-  return next;
-}
-
-function outcomeOf(state: CatalogState, entry: CatalogEntry): Outcome {
-  const refused = requestVoid(state, entry.request);
-  if (refused) return { state, result: 'void', reason: refused };
-  try {
-    return { state: withChanges(state, entry), result: 'applied' };
-  } catch (error) {
-    if (!(error instanceof ChangeVoid)) throw error;
-    return { state, result: 'void', reason: error.reason };
+  constructor(scope: CatalogScope) {
+    this.scope = structuredClone(scope);
+    this.#scopeDigest = digestOf(scope, 'the scope');
   }
-}
 
-/** The first record of a request id stands; a later entry with that id is recorded beside it (contract §4.2). */
-function recordRequest(state: CatalogState, entry: CatalogEntry, outcome: Outcome): void {
-  const { id, payload } = entry.request;
-  const first = Object.hasOwn(state.requests, id) ? state.requests[id] : undefined;
-  if (first) {
-    first.later = [...(first.later ?? []), { seq: entry.seq, payload }];
-    return;
+  /** The first record of a request id, as a copy; undefined when the journal holds none. */
+  request(id: string): RequestRecord | undefined {
+    const record = this.#requests.get(id);
+    return record ? copyRecord(record) : undefined;
   }
-  const record = { seq: entry.seq, payload, result: outcome.result };
-  state.requests[id] = outcome.reason ? { ...record, reason: outcome.reason } : record;
-}
 
-/** An opening is structural: never void, and the state after it is in the epoch it opens (contract §2.2). */
-function requireOpened(entry: CatalogEntry, outcome: Outcome): void {
-  if (outcome.result === 'void') fail(entry, `an opening cannot be void (${outcome.reason})`);
-  if (outcome.state.epoch !== entry.epoch) fail(entry, 'the opening did not open its epoch');
-}
-
-/**
- * The state after one more entry; `previousDigest` is the digest of the entry before it (null before the first).
- * `state` is not changed. An entry that is not well formed, or not in its place, throws CatalogIntegrityError.
- */
-export function applyEntry(state: CatalogState, value: unknown, previousDigest: Digest | null): CatalogState {
-  checkEntryShape(value);
-  const entry = value;
-  requirePlace(state, entry, previousDigest);
-  const outcome = outcomeOf(state, entry);
-  if (isOpening(entry)) requireOpened(entry, outcome);
-  // An applied outcome is a copy already; a void one is the state itself, which stays unchanged.
-  const next = outcome.state === state ? structuredClone(state) : outcome.state;
-  recordRequest(next, entry, outcome);
-  next.seq = entry.seq;
-  next.journal_time = judgedAt(state, entry.request.at);
-  return next;
-}
-
-/** The state after `entries`, starting from `state`, whose last entry has the digest `previousDigest`. */
-export function replayFrom(state: CatalogState, previousDigest: Digest | null, entries: unknown[]): CatalogState {
-  let current = state;
-  let previous = previousDigest;
-  for (const entry of entries) {
-    current = applyEntry(current, entry, previous);
-    previous = digestOf(entry, `entry ${current.seq}`);
+  /** The time an entry is judged at: the later of journal time and its own `request.at` (contract §3.2). */
+  judgedAt(at: string): string {
+    return laterOf(this.journalTime, at);
   }
-  return current;
+
+  /** The state as a record of its own (contract §4): a copy, never the replay's own objects. */
+  toState(): CatalogState {
+    const items = Object.fromEntries([...this.items].map(([id, item]) => [id, copyItem(item)]));
+    const requests = Object.fromEntries([...this.#requests].map(([id, record]) => [id, copyRecord(record)]));
+    const scope = structuredClone(this.scope);
+    const { epoch, seq, journalTime: journal_time } = this;
+    return { schema: 'catalog-state/1', scope, epoch, seq, journal_time, items, requests, jobs: {} };
+  }
+
+  /**
+   * What `value` would do as the next entry, after every check of contract §4.3; nothing changes. Throws
+   * CatalogIntegrityError for an entry that is not well formed or not in its place.
+   */
+  judge(value: unknown): { entry: CatalogEntry; outcome: Outcome } {
+    checkEntryShape(value);
+    const entry = value;
+    this.#requirePlace(entry);
+    const outcome = this.#outcomeOf(entry);
+    if (isOpening(entry)) this.#requireOpened(entry, outcome);
+    return { entry, outcome };
+  }
+
+  /** Applies `value` as the next entry. On any integrity failure the state stays as it was. */
+  apply(value: unknown, digest: Digest = digestOf(value, 'an entry')): void {
+    const { entry, outcome } = this.judge(value);
+    outcome.working?.commit();
+    this.#record(entry, outcome);
+    this.journalTime = this.judgedAt(entry.request.at);
+    this.seq = entry.seq;
+    this.last = digest;
+  }
+
+  #requirePlace(entry: CatalogEntry): void {
+    if (digestOf(entry.scope, 'the scope') !== this.#scopeDigest) fail(entry, 'another scope');
+    if (entry.seq !== this.seq + 1) fail(entry, `expected ${this.seq + 1}`);
+    if (entry.prev !== this.last) fail(entry, 'prev is not the entry before it');
+    if (isOpening(entry)) return this.#requireOpening(entry);
+    if (this.epoch === null) fail(entry, 'the first entry of a journal must open an epoch');
+    if (entry.epoch !== this.epoch) fail(entry, 'another epoch');
+  }
+
+  /** An opening continues the chain exactly where the epoch before it ends (contract §2.2). */
+  #requireOpening(entry: CatalogEntry): void {
+    const open = entry.changes[0] as Extract<CatalogEntry['changes'][number], { op: 'epoch.open' }>;
+    if (open.previous !== this.epoch) fail(entry, 'epoch.open does not name the epoch before it');
+    if (entry.epoch === this.epoch) fail(entry, 'epoch.open opens the epoch it is in');
+    if (open.last_seq !== this.seq) fail(entry, 'epoch.open does not name the last sequence');
+    if (open.last_entry !== this.last) fail(entry, 'epoch.open does not name the last entry');
+  }
+
+  /** The reason the request itself makes an entry void, or null (contract §4.2: reused, expired). */
+  #requestVoid(entry: CatalogEntry): VoidReason | null {
+    if (this.#requests.has(entry.request.id)) return 'request-reused';
+    const age = Date.parse(this.judgedAt(entry.request.at)) - Date.parse(entry.request.at);
+    return age > REQUEST_WINDOW_MS ? 'request-expired' : null;
+  }
+
+  /** All changes in order on a working state: applied together or not at all. */
+  #outcomeOf(entry: CatalogEntry): Outcome {
+    const refused = this.#requestVoid(entry);
+    if (refused) return { result: 'void', reason: refused, working: null };
+    const working = new Working(this);
+    for (const [index, change] of entry.changes.entries()) {
+      try {
+        applyChange(working, change, entry);
+      } catch (error) {
+        if (!(error instanceof ChangeVoid)) throw error;
+        return { result: 'void', reason: error.reason, failed: { index, details: error.details }, working: null };
+      }
+    }
+    return { result: 'applied', working };
+  }
+
+  /** An opening is structural: never void, and the state after it is in the epoch it opens (contract §2.2). */
+  #requireOpened(entry: CatalogEntry, outcome: Outcome): void {
+    if (outcome.result === 'void') fail(entry, `an opening cannot be void (${outcome.reason})`);
+    if (outcome.working!.epoch !== entry.epoch) fail(entry, 'the opening did not open its epoch');
+  }
+
+  /** The first record of a request id stands; a later entry with that id is recorded beside it (contract §4.2). */
+  #record(entry: CatalogEntry, outcome: Outcome): void {
+    const { id, payload } = entry.request;
+    const first = this.#requests.get(id);
+    if (first) {
+      this.#requests.set(id, { ...first, later: [...(first.later ?? []), { seq: entry.seq, payload }] });
+      return;
+    }
+    const record: RequestRecord = { seq: entry.seq, payload, result: outcome.result };
+    this.#requests.set(id, outcome.reason ? { ...record, reason: outcome.reason } : record);
+  }
 }
 
 /** The state after every entry of an authenticated chain, from entry 1 (contract §4). */
 export function replay(scope: CatalogScope, entries: unknown[]): CatalogState {
-  return replayFrom(emptyState(scope), null, entries);
+  const state = new Replay(scope);
+  for (const entry of entries) state.apply(entry);
+  return state.toState();
 }

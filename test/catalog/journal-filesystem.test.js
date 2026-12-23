@@ -13,6 +13,7 @@ import { StoreError } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
 import { ENTRY_KEY, addPicture, catalogOf, createPicture, freshScope, request } from './journal-helpers.js';
 
 const T = { timeout: 120_000 };
@@ -39,10 +40,12 @@ after(() => {
 });
 
 describe('catalog journal on the filesystem store', () => {
-  defineJournalConformance(() => {
+  const fresh = () => {
     const root = freshRoot();
     return { store: openStore({ root }), second: openStore({ root }) };
-  });
+  };
+  defineJournalConformance(fresh);
+  defineJournalEdges(fresh);
 });
 
 /** A journal with one picture on a fresh root. */

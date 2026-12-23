@@ -5,10 +5,14 @@ import { describe } from 'node:test';
 
 import { createMemoryStore } from '../../dist/store/index.js';
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
+
+const fresh = () => {
+  const store = createMemoryStore();
+  return { store, second: store };
+};
 
 describe('catalog journal on the memory store', () => {
-  defineJournalConformance(() => {
-    const store = createMemoryStore();
-    return { store, second: store };
-  });
+  defineJournalConformance(fresh);
+  defineJournalEdges(fresh);
 });

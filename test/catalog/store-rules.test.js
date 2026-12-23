@@ -95,6 +95,12 @@ function rules({ readJournal, IntegrityError }) {
     },
   );
 
+  test('a head stored as JSON null is a head of no schema, not an absent head', T, async () => {
+    const store = twoEpochs();
+    store.set(headKey(NEXT_EPOCH), null);
+    await unreadable(store, /unknown schema/);
+  });
+
   test('an entry of the chain stored under a key of another epoch or sequence is an integrity failure', T, async () => {
     const misplaced = rechained(4, (entry) => ({ ...entry, epoch: 'ep_7h1k4m8q2t6v9x3z5b0d' }));
     const { opening, activation } = openingAfter(misplaced);

@@ -2,11 +2,12 @@
 // CATALOG_REQUEST_REUSED (two requests raced for one id) and STORAGE_MOVED (the caller retries on the new storage
 // with the same request id, where the new journal decides).
 //
+//   CATALOG_SCOPE_INVALID     the scope is neither {org, site} nor {org, library: true}
 //   CATALOG_REQUEST_INVALID   the request id, its time or its changes do not follow the contract
 //   CATALOG_REQUEST_EXPIRED   the request is more than 24 hours old (by the server, or by journal time)
 //   CATALOG_REQUEST_AHEAD     the request's time is more than 5 minutes ahead of the server's clock
 //   CATALOG_REQUEST_REUSED    the id belongs to another request (another payload)
-//   CATALOG_TOO_MANY_CHANGES  more changes in one request than one entry takes
+//   CATALOG_TOO_MANY_CHANGES  more than 2,000 changes in one request
 //   CATALOG_UNKNOWN_ITEM      a change names an item that does not exist
 //   CATALOG_ITEM_CHANGED      the item is not at the revision the change expects (details: the item now)
 //   CATALOG_ITEM_EXISTS       an item with this id exists
@@ -18,6 +19,7 @@
 //   CATALOG_BUSY              other writers kept taking the next entry; nothing of this request was written
 //   STORAGE_MOVED             the journal's storage moved while the request ran
 export type CatalogErrorCode =
+  | 'CATALOG_SCOPE_INVALID'
   | 'CATALOG_REQUEST_INVALID'
   | 'CATALOG_REQUEST_EXPIRED'
   | 'CATALOG_REQUEST_AHEAD'

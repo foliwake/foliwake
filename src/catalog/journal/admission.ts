@@ -52,7 +52,8 @@ function admitChanges(changes: unknown): ItemChange[] {
   if (changes.some((change) => !isObject(change) || change.op === 'epoch.open')) {
     invalid('A change is not a change of an item.');
   }
-  return changes as ItemChange[];
+  // A copy of its own: a caller that changes its objects later changes nothing of what is written.
+  return structuredClone(changes) as ItemChange[];
 }
 
 /** The request, admitted at `now`, or a CatalogError saying why not. The changes' shapes are checked at commit. */

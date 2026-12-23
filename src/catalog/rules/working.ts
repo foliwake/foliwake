@@ -1,0 +1,62 @@
+// The state an entry's changes run on: the items and the path index of the replayed state, with the changes of the
+// entry kept beside them until the entry applies (copy on write). A void entry leaves the state as it was, and an
+// applied one costs only the items it touches, so replaying a journal is linear in its length.
+import type { CatalogItem } from '../journal/types.js';
+
+/** The part of a replayed state that changes touch: items by id, and which item holds each path or alias. */
+export interface ItemTables {
+  epoch: string | null;
+  readonly items: Map<string, CatalogItem>;
+  readonly holders: Map<string, string>;
+}
+
+/** A deep copy of an item: its lists and maps are its own. */
+export function copyItem(item: CatalogItem): CatalogItem {
+  return structuredClone(item);
+}
+
+export class Working {
+  epoch: string | null;
+  readonly #items = new Map<string, CatalogItem>();
+  readonly #holders = new Map<string, string>();
+
+  constructor(private readonly base: ItemTables) {
+    this.epoch = base.epoch;
+  }
+
+  /** The item as the entry sees it so far; never to be changed in place (see `mutable`). */
+  item(id: string): CatalogItem | undefined {
+    return this.#items.get(id) ?? this.base.items.get(id);
+  }
+
+  /** The item, copied once for this entry, to be changed. */
+  mutable(id: string): CatalogItem | undefined {
+    const touched = this.#items.get(id);
+    if (touched) return touched;
+    const item = this.base.items.get(id);
+    if (!item) return undefined;
+    const copy = copyItem(item);
+    this.#items.set(id, copy);
+    return copy;
+  }
+
+  add(item: CatalogItem): void {
+    this.#items.set(item.id, item);
+  }
+
+  /** The id of the item whose path or alias `path` is; undefined when it is free. */
+  holder(path: string): string | undefined {
+    return this.#holders.get(path) ?? this.base.holders.get(path);
+  }
+
+  hold(path: string, id: string): void {
+    this.#holders.set(path, id);
+  }
+
+  /** Writes the entry's changes into the tables it was made from. */
+  commit(): void {
+    this.base.epoch = this.epoch;
+    for (const [id, item] of this.#items) this.base.items.set(id, item);
+    for (const [path, id] of this.#holders) this.base.holders.set(path, id);
+  }
+}

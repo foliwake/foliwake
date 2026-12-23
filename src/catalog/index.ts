@@ -6,6 +6,8 @@ import { type CommitAnswer, type Lease, commit } from './journal/commit.js';
 import type { CommitRequest } from './journal/admission.js';
 import type { CatalogScope, CatalogState } from './journal/types.js';
 import { JournalReader } from './journal/view.js';
+import { CatalogError } from './errors.js';
+import { scopeKind } from './rules/values.js';
 
 export { CatalogError, type CatalogErrorCode } from './errors.js';
 export type { CommitAnswer, Lease } from './journal/commit.js';
@@ -14,7 +16,7 @@ export { newItemId, newRequestId, requestTime } from './journal/ids.js';
 export { CATALOG_PREFIX, EPOCH_KEY, entryKey, headKey } from './journal/keys.js';
 export type * from './journal/types.js';
 
-/** What a read of the catalog gives: the state, and why it stops early when the journal cannot be read further. */
+/** What a read gives: a copy of the state, and why it stops early when the journal cannot be read further. */
 export interface CatalogRead {
   state: CatalogState;
   /** Null when the whole journal was read; otherwise reads go on from the last good state and writes are refused. */
@@ -28,6 +30,10 @@ export interface CatalogOptions {
   now?: () => Date;
   /** The scope's state lease, held from catch-up to the last check of a commit. */
   lease?: Lease;
+  /** How many next sequences a commit may lose to other writers before it answers CATALOG_BUSY. */
+  maxLost?: number;
+  /** How long a writer trusts the journal entries it read before it checks them all again (ms; 0: every commit). */
+  verifyAfterMs?: number;
 }
 
 export interface Catalog {
@@ -36,11 +42,24 @@ export interface Catalog {
 }
 
 const unleased: Lease = (work) => work();
+const MAX_LOST = 10_000;
+const VERIFY_AFTER_MS = 60_000;
+
+/** A checked copy of a scope: the caller's object is never kept, so changing it later changes nothing here. */
+function ownScope(scope: CatalogScope): CatalogScope {
+  if (scopeKind(scope) === null) {
+    const message = 'A catalog scope is {org, site} or {org, library: true}, with no other field.';
+    throw new CatalogError('CATALOG_SCOPE_INVALID', message);
+  }
+  return structuredClone(scope);
+}
 
 /** The catalog of `scope` in `store`. */
-export function openCatalog({ store, scope, now = () => new Date(), lease = unleased }: CatalogOptions): Catalog {
-  const reader = new JournalReader(store, scope);
-  const context = { store, scope, reader, now, lease };
+export function openCatalog(options: CatalogOptions): Catalog {
+  const { store, now = () => new Date(), lease = unleased, maxLost = MAX_LOST } = options;
+  const scope = ownScope(options.scope);
+  const reader = new JournalReader(store, scope, { verifyAfterMs: options.verifyAfterMs ?? VERIFY_AFTER_MS, now });
+  const context = { store, scope, reader, now, lease, maxLost };
   return {
     async read() {
       const view = await reader.read();

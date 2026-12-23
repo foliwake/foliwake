@@ -110,9 +110,13 @@ export async function readEpoch(store: Reader, scope: CatalogScope) {
   return { epoch: checkEpochRecord(stored.record, scope), digest: stored.digest, token: stored.token };
 }
 
-/** The head of `epoch` as stored (unchecked), or null. Read before the tail, so it never runs ahead of it. */
-export async function readHead(store: Reader, epoch: string): Promise<unknown> {
-  return (await readStored(store, headKey(epoch)))?.record ?? null;
+/** A head as stored: absent, or present with whatever record it holds (a stored `null` is present). */
+export type StoredHead = { present: false } | { present: true; record: unknown };
+
+/** The head of `epoch` as stored, unchecked. Read before the tail, so it never runs ahead of it. */
+export async function readHead(store: Reader, epoch: string): Promise<StoredHead> {
+  const stored = await readStored(store, headKey(epoch));
+  return stored === null ? { present: false } : { present: true, record: stored.record };
 }
 
 /** The opening `epoch.json` names, and the chain before it, back to entry 1. */

@@ -31,20 +31,27 @@ export function checkEpochRecord(record: unknown, scope: CatalogScope): EpochRec
   return record as unknown as EpochRecord;
 }
 
-/**
- * The head of the current epoch is a hint, but a hint of this epoch: its schema and epoch are its own, and it names
- * an entry the reader found, between the epoch's opening and its last entry (contract §2). A missing head is fine.
- */
-export function checkHead(head: unknown, epoch: string, first: number, last: number): void {
-  if (head === null) return;
+/** A head record checked on its own: its schema, fields, epoch, a sequence and the reserved snapshot. */
+export function checkHeadRecord(head: unknown, epoch: string): asserts head is HeadRecord {
   const key = headKey(epoch);
   if (!isObjectRecord(head) || head.schema !== 'catalog-head/1') fail(`${key}: unknown schema`);
   if (!sameKeys(head, HEAD_KEYS)) fail(`${key}: other fields than those of catalog-head/1`);
   if (head.epoch !== epoch) fail(`${key} names the epoch ${shown(head.epoch)}`);
   if (!isSeq(head.seq)) fail(`${key}: seq is not a sequence`);
-  if (head.seq > last) fail(`${key} names entry ${head.seq}, after the last`);
-  if (head.seq < first) fail(`${key} names entry ${head.seq}, before the opening of its epoch`);
   if (head.snapshot !== null) fail(`${key}: snapshot is reserved and must be null`);
+}
+
+/**
+ * The head of the current epoch is a hint, but a hint of this epoch: its schema and epoch are its own, and it names
+ * an entry the reader found, between the epoch's opening and its last entry (contract §2). An absent head is fine;
+ * a present one, even a stored `null`, must be a head.
+ */
+export function checkHead(head: { present: boolean; record?: unknown }, epoch: string, first: number, last: number) {
+  if (!head.present) return;
+  checkHeadRecord(head.record, epoch);
+  const key = headKey(epoch);
+  if (head.record.seq > last) fail(`${key} names entry ${head.record.seq}, after the last`);
+  if (head.record.seq < first) fail(`${key} names entry ${head.record.seq}, before the opening of its epoch`);
 }
 
 /** The head record of `epoch` at `seq`. */
