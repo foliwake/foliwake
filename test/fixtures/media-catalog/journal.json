@@ -1,0 +1,337 @@
+{
+  "entries": [
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000001.json",
+      "digest": "sha256:e7138d4517d89706e7e80a3513ceb437596c19bbb7482e10dee6377172793b75",
+      "bytes": 408,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 1,
+        "prev": null,
+        "request": {
+          "id": "rq_20260105T090000Z_0a1b2c3d4e5f",
+          "at": "2026-01-05T09:00:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:75dfc374a8848d0a407e2c35c61ca93def5f7a533a4c5c4ab04348419ea1482e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "epoch.open",
+            "previous": null,
+            "last_seq": 0,
+            "last_entry": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000002.json",
+      "digest": "sha256:8018d6e340d41f3b6987f0a43b9b2511d720596046c4a7530a62f4ba25e3a382",
+      "bytes": 673,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 2,
+        "prev": "sha256:e7138d4517d89706e7e80a3513ceb437596c19bbb7482e10dee6377172793b75",
+        "request": {
+          "id": "rq_20260105T090100Z_1b2c3d4e5f6a",
+          "at": "2026-01-05T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:5937f5aa0faeb9307f8ca1f9686f00b772c3ee5ded202e755ba3a693d9493ccc"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "kind": "image",
+            "path": "signals/arm-left",
+            "title": "Arm signal — left turn",
+            "version": {
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "ext": "png",
+              "bytes": 482113,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000003.json",
+      "digest": "sha256:e843c1dfcf86b30be44c07845ffb9da5a3572b4c1049b94002fa6d42c623eada",
+      "bytes": 616,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 3,
+        "prev": "sha256:8018d6e340d41f3b6987f0a43b9b2511d720596046c4a7530a62f4ba25e3a382",
+        "request": {
+          "id": "rq_20260105T100000Z_2c3d4e5f6a7b",
+          "at": "2026-01-05T10:00:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:8572759404030c4273c612918b6d3bc01ddb53de06e90fd3119c5c72776e594d"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 1
+            },
+            "version": {
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "ext": "png",
+              "bytes": 501220,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000004.json",
+      "digest": "sha256:66d9aea1e850390b57de5ff64af936257527aee663ea8748f423c2077e5e359f",
+      "bytes": 583,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 4,
+        "prev": "sha256:e843c1dfcf86b30be44c07845ffb9da5a3572b4c1049b94002fa6d42c623eada",
+        "request": {
+          "id": "rq_20260105T100500Z_3d4e5f6a7b8c",
+          "at": "2026-01-05T10:05:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:be246b7c4ca7e7d94f6676ada88fbb358b9e168efbe44fdff4275676633eb1f2"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.edit",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 2
+            },
+            "set": {
+              "tags": [
+                "signals",
+                "maneuvers"
+              ],
+              "fields": {
+                "alt": {
+                  "en": "A driver signals a left turn by arm."
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000005.json",
+      "digest": "sha256:e9cc2a98178b1c60d6871de363630a9ce84587dfb622e4ab7bb3af0a5f170606",
+      "bytes": 514,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 5,
+        "prev": "sha256:66d9aea1e850390b57de5ff64af936257527aee663ea8748f423c2077e5e359f",
+        "request": {
+          "id": "rq_20260106T080000Z_4e5f6a7b8c9d",
+          "at": "2026-01-06T08:00:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:2fe5809f154a0be03101f6fd72f8bf11fbc8712cb3af1fa90a8e79632b337b75"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.move",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 3
+            },
+            "to": "maneuvers/driver-left-arm"
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000006.json",
+      "digest": "sha256:df4a2ec4c1409cfb71ab62bc189a6258fd1f3cad070c1fa8dcaea29d55b22c3e",
+      "bytes": 616,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 6,
+        "prev": "sha256:e9cc2a98178b1c60d6871de363630a9ce84587dfb622e4ab7bb3af0a5f170606",
+        "request": {
+          "id": "rq_20260106T080100Z_5f6a7b8c9d0e",
+          "at": "2026-01-06T08:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:85c183492b18562b4f8a2905bb1c060d2386a9ceb47bd13de85e41e989790b72"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 3
+            },
+            "version": {
+              "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "ext": "png",
+              "bytes": 499001,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000007.json",
+      "digest": "sha256:b0cbc327a8278f954e1629fc8b94011563c1efa19d52ca4d83a41895299820b8",
+      "bytes": 671,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 7,
+        "prev": "sha256:df4a2ec4c1409cfb71ab62bc189a6258fd1f3cad070c1fa8dcaea29d55b22c3e",
+        "request": {
+          "id": "rq_20260106T081000Z_6a7b8c9d0e1f",
+          "at": "2026-01-06T08:10:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:fbac869edef8456970fab3e59a48949cd1226a6d0b9b30696f1e657229ef056b"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_3q9v6c2x8m4k1b7n5d0h",
+            "kind": "audio",
+            "path": "signals/arm-left-spoken",
+            "title": "Arm signal, spoken",
+            "version": {
+              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "ext": "mp3",
+              "bytes": 73211,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000008.json",
+      "digest": "sha256:bb107378b2fd52ade59e245ad75176ec17b98230a8d636c6b3dad156e1852b71",
+      "bytes": 616,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 8,
+        "prev": "sha256:b0cbc327a8278f954e1629fc8b94011563c1efa19d52ca4d83a41895299820b8",
+        "request": {
+          "id": "rq_20260105T100000Z_2c3d4e5f6a7b",
+          "at": "2026-01-05T10:00:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:76fcdf38f8e7d44c678d3f021667f6265a0ece30b9658e97893953a476f262c3"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 4
+            },
+            "version": {
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+              "ext": "png",
+              "bytes": 488100,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000009.json",
+      "digest": "sha256:2b51d8f328db49181da06ff12f1052debbc3108ee0ad6da7a4afa439468ae083",
+      "bytes": 613,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 9,
+        "prev": "sha256:bb107378b2fd52ade59e245ad75176ec17b98230a8d636c6b3dad156e1852b71",
+        "request": {
+          "id": "rq_20260106T082000Z_7b8c9d0e1f2a",
+          "at": "2026-01-06T08:20:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:8babf0c55b1765198cc0182d76a62b1d0ea3520b57b695c4893434c34b0151fc"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.edit",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 4
+            },
+            "set": {
+              "title": "Left turn by arm"
+            }
+          },
+          {
+            "op": "item.edit",
+            "item": "as_9z9z9z9z9z9z9z9z9z9z",
+            "expect": {
+              "rev": 1
+            },
+            "set": {
+              "title": "Nothing"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "objects": [
+    {
+      "key": "catalog/v1/epoch.json",
+      "digest": "sha256:25a82e2aa04e333598cb89f50f0f39c5657192e4b865597d554cea30c168db12",
+      "bytes": 260,
+      "record": {
+        "schema": "catalog-epoch/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_5n8d2f6h9k3m7q1t4v0x",
+        "generation": 2,
+        "previous": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "opening": {
+          "seq": 10,
+          "entry": "sha256:3aa57b7600a13f2acc66dc04857bc339bb43fcc66d21b0bc9ba0917e46af0aa6"
+        }
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_5n8d2f6h9k3m7q1t4v0x/head.json",
+      "digest": "sha256:6f67ba9da667ae25c3422668b0f658b75412b1699c28b9917cd4990bcd03b106",
+      "bytes": 86,
+      "record": {
+        "schema": "catalog-head/1",
+        "epoch": "ep_5n8d2f6h9k3m7q1t4v0x",
+        "seq": 11,
+        "snapshot": null
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_5n8d2f6h9k3m7q1t4v0x/000000000010.json",
+      "digest": "sha256:3aa57b7600a13f2acc66dc04857bc339bb43fcc66d21b0bc9ba0917e46af0aa6",
+      "bytes": 568,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_5n8d2f6h9k3m7q1t4v0x",
+        "seq": 10,
+        "prev": "sha256:2b51d8f328db49181da06ff12f1052debbc3108ee0ad6da7a4afa439468ae083",
+        "request": {
+          "id": "rq_20260107T090000Z_8c9d0e1f2a3b",
+          "at": "2026-01-07T09:00:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:4124e6cf24580523f0b00a03d35e7c334554d568c6c2cb158a2cd748c5097981"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "epoch.open",
+            "previous": "ep_0v3k8m2q7x1c5b9n4d6f",
+            "last_seq": 9,
+            "last_entry": "sha256:2b51d8f328db49181da06ff12f1052debbc3108ee0ad6da7a4afa439468ae083"
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_5n8d2f6h9k3m7q1t4v0x/000000000011.json",
+      "digest": "sha256:65ed3b0556a78d1305ac30e60c7148605a45b5d6c011700615867dff525022ac",
+      "bytes": 617,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_5n8d2f6h9k3m7q1t4v0x",
+        "seq": 11,
+        "prev": "sha256:3aa57b7600a13f2acc66dc04857bc339bb43fcc66d21b0bc9ba0917e46af0aa6",
+        "request": {
+          "id": "rq_20260107T091000Z_9d0e1f2a3b4c",
+          "at": "2026-01-07T09:10:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:29464a83907dc5c83e02abeca3d328c05552674c4b41aad319ae0c74f1508f68"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 4
+            },
+            "version": {
+              "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+              "ext": "png",
+              "bytes": 476530,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000010.json",
+      "digest": "sha256:ff5a6c00ddf2e651af99bdb193c8242c61fdf9bf624216cfe05c59c77ee2a288",
+      "bytes": 513,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 10,
+        "prev": "sha256:2b51d8f328db49181da06ff12f1052debbc3108ee0ad6da7a4afa439468ae083",
+        "request": {
+          "id": "rq_20260106T083000Z_0e1f2a3b4c5d",
+          "at": "2026-01-06T08:30:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:6f25913abc6f2b942e2e2fc07578831440b237bd7c95a49629dfec7113b6d6c4"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.edit",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 4
+            },
+            "set": {
+              "title": "A late write"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "chain": [
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000001.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000002.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000003.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000004.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000005.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000006.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000007.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000008.json",
+    "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000009.json",
+    "catalog/v1/journal/ep_5n8d2f6h9k3m7q1t4v0x/000000000010.json",
+    "catalog/v1/journal/ep_5n8d2f6h9k3m7q1t4v0x/000000000011.json"
+  ],
+  "state": {
+    "after_seq": 11,
+    "digest": "sha256:04f702fcd2d574c310459b426bc705b7c84d3e55feb845c4e8766c59fd2aa9a5"
+  }
+}

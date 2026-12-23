@@ -1,0 +1,97 @@
+{
+  "pages": [
+    {
+      "name": "picture",
+      "metadata": {
+        "assets": {
+          "versions": {
+            "as_7k2m9x4q1c8v5b3n6d0f@2": {
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "ext": "png",
+              "kind": "image",
+              "bytes": 501220,
+              "class": "private"
+            }
+          },
+          "uses": "sha256:99cf41e4c50ed5628382f552b83b184887c632aad9189610ef444643b4488502"
+        }
+      },
+      "uses": {
+        "key": "bindings/v1/assets/uses/99cf41e4c50ed5628382f552b83b184887c632aad9189610ef444643b4488502.json",
+        "digest": "sha256:99cf41e4c50ed5628382f552b83b184887c632aad9189610ef444643b4488502",
+        "bytes": 306,
+        "record": {
+          "schema": "asset-uses/1",
+          "uses": [
+            {
+              "occ": "body:image:1",
+              "as": "asset:signals/arm-left",
+              "use": "image",
+              "to": "as_7k2m9x4q1c8v5b3n6d0f@2",
+              "took": {
+                "alt": "A driver signals a left turn by arm."
+              }
+            },
+            {
+              "occ": "body:image:2",
+              "as": "asset:~as_7k2m9x4q1c8v5b3n6d0f",
+              "use": "image",
+              "to": "as_7k2m9x4q1c8v5b3n6d0f@2",
+              "took": {}
+            }
+          ]
+        }
+      },
+      "bindings_digest": "sha256:2f3e7504ec777c5082e58eefbd6bcf10920df4b2262f727d1bc6846c2ad1c25e"
+    },
+    {
+      "name": "recording",
+      "metadata": {
+        "assets": {
+          "versions": {
+            "as_3q9v6c2x8m4k1b7n5d0h@1": {
+              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "ext": "mp3",
+              "kind": "audio",
+              "bytes": 73211,
+              "class": "media"
+            }
+          },
+          "uses": "sha256:21e2fc1e472113b89b031672a7b7b63e3ee1dfdfda5be1e1172d252f17497684"
+        },
+        "files": {
+          "asset:~as_3q9v6c2x8m4k1b7n5d0h@1": {
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "ext": "mp3",
+            "kind": "audio",
+            "type": "audio/mpeg",
+            "bytes": 73211
+          }
+        }
+      },
+      "media": [
+        "media/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.mp3"
+      ],
+      "uses": {
+        "key": "bindings/v1/assets/uses/21e2fc1e472113b89b031672a7b7b63e3ee1dfdfda5be1e1172d252f17497684.json",
+        "digest": "sha256:21e2fc1e472113b89b031672a7b7b63e3ee1dfdfda5be1e1172d252f17497684",
+        "bytes": 177,
+        "record": {
+          "schema": "asset-uses/1",
+          "uses": [
+            {
+              "occ": "body:file:1",
+              "as": "asset:signals/arm-left-spoken",
+              "use": "file",
+              "to": "as_3q9v6c2x8m4k1b7n5d0h@1",
+              "took": {
+                "name": "arm-left-spoken.mp3"
+              }
+            }
+          ]
+        }
+      },
+      "bindings_digest": "sha256:a21bc8098d4b68197bc0c4764e3d338bea5f4ffd2e4ecd79595bea0dfc6d349e"
+    }
+  ]
+}
