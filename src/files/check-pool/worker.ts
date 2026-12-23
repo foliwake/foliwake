@@ -3,7 +3,7 @@
 import { parentPort } from 'node:worker_threads';
 
 import { windowedSource } from '../byte-source.js';
-import { formatOf, kindForAny } from '../kinds.js';
+import { checkedFormatOf } from '../kinds.js';
 import type { FromThread, ToThread } from './messages.js';
 
 if (parentPort === null) throw new Error('the check worker runs only as a thread of the engine');
@@ -22,8 +22,7 @@ function readWindow(offset: number, length: number): Promise<Uint8Array> {
 }
 
 async function check({ ext, label, size }: Extract<ToThread, { type: 'check' }>): Promise<void> {
-  const kind = kindForAny(ext);
-  const format = kind && formatOf(kind, ext);
+  const format = checkedFormatOf(ext);
   if (!format?.checkWhole) throw new Error(`${ext} has no check of the whole file`);
   say({ type: 'verdict', checked: await format.checkWhole(windowedSource(size, readWindow), label) });
 }

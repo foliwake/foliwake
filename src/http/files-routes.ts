@@ -5,7 +5,7 @@
 // (docs/contracts/files-api.md).
 //
 //   POST   …/files/batch                       which files are present, missing or refused
-//   PUT    …/files/<sha256>.<ext>              a file no larger than one part, whole
+//   PUT    …/files/<sha256>.<ext>              a file no larger than one part, whole; an image original always
 //   GET    …/files/<sha256>.<ext>              the stored file, whole (`files.read`; slice 4d, asset fetch)
 //   GET    …/files/uploads/<id>                a session's state: the part to send next
 //   PUT    …/files/uploads/<id>/parts/<n>      one part, in order, with X-Part-Sha256

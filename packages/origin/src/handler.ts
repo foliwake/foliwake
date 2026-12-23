@@ -44,7 +44,7 @@ import {
   send,
 } from './responses.js';
 import { isSitemapShaped, plainPagePath } from './route-access.js';
-import { isAssetRoute, isIndexPath, requestPathname } from './route-shapes.js';
+import { isAssetRoute, isIndexPath, isPrivateKeyRoute, requestPathname } from './route-shapes.js';
 import { serveSlice } from './slice-assets.js';
 
 export interface SiteHandler {
@@ -92,7 +92,7 @@ async function answerRoute(
   pathname: string,
   requestHost: BranchHost,
 ): Promise<void> {
-  if (isTraversalPath(pathname)) throw new NotFound();
+  if (isTraversalPath(pathname) || isPrivateKeyRoute(pathname)) throw new NotFound();
   // Preview only: which branch's code this request is for. Live ignores Host.
   const host = state.channel === 'preview' ? requestHost : NO_BRANCH_HOST;
   // Access control: on a miss one pointer read pins the release for the emergency index check, the

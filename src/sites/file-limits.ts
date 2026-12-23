@@ -6,7 +6,7 @@
 // and a site's `files.limits`, each kind's limit at most the installation's ceiling:
 //
 //   "files": { "limits": { "audio": { "maxBytes": 104857600 } } }
-import { FILE_KINDS, fileKindById } from '../files/kinds.js';
+import { FILE_KINDS, type FileFormat, fileKindById } from '../files/kinds.js';
 import { IMAGE_MAX_BYTES, WHOLE_VALIDATION_MAX, megabytes } from '../files/limits.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, ceilingOf } from '../files/size-limits.js';
 
@@ -56,10 +56,12 @@ export function limitsProblems(name: string, value: unknown, boundOf: (id: strin
   return Object.entries(value).flatMap(([id, limit]) => kindLimitProblems(name, id, limit, boundOf));
 }
 
-// An installation may set any ceiling, except above what a kind checked whole can read.
+// An installation may set any ceiling, except above what a kind checked whole can read. An original's check holds the
+// whole image to decode it (src/files/image-decode.ts), so its kind is bounded the same way.
 function installationBoundOf(id: string): Bound {
   const kind = fileKindById(id);
-  const checkedWhole = kind?.formats.some((format) => format.validate === 'whole') ?? false;
+  const readWhole = (format: FileFormat) => format.validate === 'whole' || kind?.keyClass === 'private';
+  const checkedWhole = kind?.formats.some(readWhole) ?? false;
   if (checkedWhole) return { bytes: WHOLE_VALIDATION_MAX, named: 'what a check of the whole file reads' };
   return { bytes: Number.MAX_SAFE_INTEGER, named: 'no ceiling' };
 }

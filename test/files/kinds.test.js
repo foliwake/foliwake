@@ -1,7 +1,7 @@
 // The kinds registry v2 (src/files/kinds.ts): a kind is policy (default, ceiling, availability, delivery), a format
 // is what the bytes are (extension, true aliases, media type, check). Each extension in one format of one kind,
-// each data format with the type and delivery of the shared table origins read, `image` a policy entry that no
-// data lookup returns, and no kind a browser runs or renders as a page.
+// each data format with the type and delivery of the shared table origins read, `image` an entry that no data lookup
+// returns and whose originals are of the private key class, and no kind a browser runs or renders as a page.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -20,8 +20,10 @@ import {
   fileKindById,
   kindFor,
   kindForAny,
+  originalKindFor,
   storedExtOf,
 } from '../../dist/files/kinds.js';
+import { isPrivateKey, storedKeyOf } from '../../dist/files/key-class.js';
 import { WHOLE_VALIDATION_MAX } from '../../dist/files/limits.js';
 import { NEVER_KIND_EXTENSIONS, registryProblems } from '../../dist/files/registry-rules.js';
 import { DEFAULT_LIMITS } from '../../dist/media/index.js';
@@ -95,6 +97,24 @@ test('the rules catch a broken entry: two formats of one extension, a never-kind
   assert.match(registryProblems([unbounded]).join('\n'), /\.fwix: a head check names its headBytes/);
 });
 
+test('key classes: data files are media, image originals private; the rules hold every kind to its class', () => {
+  const classes = Object.fromEntries(FILE_KINDS.map((kind) => [kind.id, kind.keyClass]));
+  assert.deepEqual(classes, { geojson: 'media', audio: 'media', text: 'media', indexed: 'media', image: 'private' });
+  for (const extension of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']) {
+    assert.equal(originalKindFor(extension)?.id, 'image', extension);
+  }
+  for (const extension of ['.mp3', '.geojson', '.csv', '.fwix', '.svg']) assert.equal(originalKindFor(extension), null);
+  const sha = 'ab'.repeat(32);
+  assert.equal(storedKeyOf('private', sha, '.png'), `private/${sha}.png`);
+  assert.equal(storedKeyOf('media', sha, '.mp3'), `media/${sha}.mp3`);
+  assert.ok(isPrivateKey(`private/${sha}.png`) && !isPrivateKey(`media/${sha}.png`));
+  const [geojson] = FILE_KINDS;
+  const deliveredPrivate = { ...geojson, keyClass: 'private' };
+  assert.match(registryProblems([deliveredPrivate]).join('\n'), /geojson: its key class must be media/);
+  const publicOriginal = { ...fileKindById('image'), keyClass: 'media' };
+  assert.match(registryProblems([publicOriginal]).join('\n'), /image: its key class must be private/);
+});
+
 test('never a kind: types a browser runs or renders as a page', () => {
   for (const extension of NEVER) {
     assert.ok(NEVER_KIND_EXTENSIONS.includes(extension), extension);
@@ -118,12 +138,12 @@ test('the key keeps the format extension: .webm is never MP4, .json never .csv; 
   assert.deepEqual(fileKindById('image').formats[0].aliases, ['.jpeg']);
 });
 
-test('how much a check reads: the head of an MP3, the whole of GeoJSON and text, nothing of an image', () => {
+test('how much a check reads: the head of an MP3, the whole of GeoJSON and text, the signature of an image', () => {
   const size = 150 * 1024 * 1024;
   const [mp3] = fileKindById('audio').formats;
   assert.equal(bytesToCheck(mp3, size), 3);
   assert.equal(bytesToCheck(fileKindById('geojson').formats[0], 10), 10);
-  assert.equal(bytesToCheck(fileKindById('image').formats[0], size), 0);
+  assert.equal(bytesToCheck(fileKindById('image').formats[0], size), 64, 'then decoded whole on a check thread');
   const head = bytesReader(new Uint8Array([0x49, 0x44, 0x33]), size);
   assert.deepEqual(mp3.check(head, '"a.mp3"'), { ok: true }, 'a 150 MB file is checked by its 3 first bytes');
   assert.throws(() => head.read(0, 4), RangeError, 'a check cannot read past what was loaded');

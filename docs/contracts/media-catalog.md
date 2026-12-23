@@ -1,9 +1,10 @@
 # Media catalog: journal, release bindings, delivery authorization
 
-Status: **draft.** Nothing in the engine implements this document yet. It is written first so that the parts that
-follow are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here
-so that later work does not collide with it; its rules are not fixed yet. A part marked **open** is a question
-that must be settled before the part that needs it is built.
+Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
+`private/` by the files API, [files-api.md](files-api.md), "Originals"); nothing else yet. It is written first so
+that the parts that follow are built against one text and one set of golden vectors (§10). A part marked
+**reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
+**open** is a question that must be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of

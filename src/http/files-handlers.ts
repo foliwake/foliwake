@@ -4,7 +4,8 @@ import type { IncomingMessage } from 'node:http';
 import { type UploadLinks, answerBatch, batchObjects } from '../files/upload/batch.js';
 import { completeUpload } from '../files/upload/complete.js';
 import type { UploadContext } from '../files/upload/context.js';
-import { type DeclaredFile, declare } from '../files/upload/declared.js';
+import type { DeclaredFile } from '../files/upload/declared.js';
+import { declareWhole, isOriginal } from '../files/upload/originals.js';
 import { receivePart } from '../files/upload/parts.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { abortUpload, openSessionOf, sessionOf, sessionStatus } from '../files/upload/session-state.js';
@@ -107,9 +108,10 @@ async function batch(req: IncomingMessage, context: UploadContext, publicOrigin:
 
 async function single(req: IncomingMessage, context: UploadContext, request: { sha256: string; ext: string }) {
   const bytes = contentLength(req);
-  const declared = declare(context.site.settings, { ...request, bytes });
+  const declared = declareWhole(context.site.settings, { ...request, bytes });
   if (!declared.ok) throw new UploadProblem(422, declared.refusal.code, declared.refusal.message);
-  if (bytes > context.settings.partBytes) {
+  // An original is always sent whole: its kind's limit, checked above, bounds the body held.
+  if (!isOriginal(declared.file) && bytes > context.settings.partBytes) {
     throw new UploadProblem(
       413,
       'UPLOAD_USE_PARTS',

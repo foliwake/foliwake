@@ -49,7 +49,8 @@ Content-Type: application/json
   `retryAfter` seconds; when it completes the answer is `present`, or `verifying` or `unverified` for an indexed file
   over 64 MiB that is not accepted yet. A session idle for 10 minutes, expired or ended without the object is taken over
   by the next caller (its parts then fail with `UPLOAD_TAKEN_OVER`).
-- `refused`, before any byte: `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
+- `refused`, before any byte: `FILE_ORIGINAL_WHOLE_ONLY` (an image original, [below](#originals): the batch check
+  never answers for one, stored or not), `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
   a store whose multipart completion is not create-only, which therefore spools); and for a stored object
@@ -69,7 +70,8 @@ GET /api/sites/<site>/files/<sha256>.<ext>          (files.read)
 ```
 
 The stored object `media/<sha256>.<ext>`, whole, `Content-Type` from the registry, `Content-Disposition:
-attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). Only a kind the site takes
+attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). An image original is never sent by its hash
+(`422 FILE_ORIGINAL_NOT_BY_HASH`, before the store is asked). Only a kind the site takes
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it; `409
 FILE_NOT_VERIFIED` for an indexed file over 64 MiB without its validation receipt. The caller checks the SHA-256 of
 what it received before it keeps it. No ranges yet. This is the one way to get a large indexed file whole: a site's
@@ -87,6 +89,28 @@ Content-Length: <bytes>            (required; at most partBytes, else 413 UPLOAD
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
 "created": true|false}`; `422` `UPLOAD_SIZE_MISMATCH`, `UPLOAD_HASH_MISMATCH` or the format's code; nothing stored.
+
+## Originals
+
+An image (`jpg`, also named `jpeg`, `png`, `webp`, `gif`, `avif`) sent to the whole-file PUT is an **original**: bytes
+of the `private` key class ([media-catalog.md](media-catalog.md) §8), stored create-only at `private/<sha256>.<ext>`,
+never at `media/`. No origin, read broker or public address reads that key.
+
+- It is sent whole, also when it is larger than `partBytes`: its kind's limit bounds the body, the site's
+  `files.limits.image` when it sets one, else 20 MiB (`422 CONTENT_DATA_TOO_LARGE` before the body is read). It needs
+  no `files` setting: an original is no data file.
+- Its check is real: the first bytes are the signature of the type the extension names, then the whole image is decoded
+  on a check thread by the image pipeline's decoder, as strictly as the pipeline (a decoder warning fails it), within
+  its pixel budget of 40 million pixels, every frame of an animation counted; the decoder must report the extension's
+  type (an AVIF holds AV1). A refusal is `422 CONTENT_DATA_INVALID` (another type, damaged, cut short) or
+  `CONTENT_DATA_TOO_LARGE` (too many pixels); nothing is stored. Other extensions that are no kind are
+  `FILE_KIND_NOT_ALLOWED` (SVG is never a kind).
+- Its receipt keeps the **facts** the decode found, in the entry of its format:
+  `{"format": "png", "checker": 1, "facts": {"image": {"width": 300, "height": 200, "frames": 1}}}`. Width and height
+  are as the image is shown (its EXIF orientation applied), one frame's for an animation. Nothing of its metadata is
+  kept.
+- The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
+  never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). It is read back by its catalog item, which comes later.
 
 ## A whole check without a verdict
 
@@ -231,7 +255,8 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 |---|---|
 | `uploads/<id>.json` | a session: file, mode, parts (size, SHA-256, store part and token), running hash, head, state |
 | `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits) |
-| `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version |
+| `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version and the facts a check found ([originals](#originals)) |
+| `private/<sha256>.<ext>` | an original, written create-only; read by no origin and no public route |
 
 Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11). A
 receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does not

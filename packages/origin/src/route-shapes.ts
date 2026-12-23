@@ -27,6 +27,15 @@ export function isAssetRoute(pathname: string): boolean {
 }
 
 /**
+ * Whether a URL names a key of the private class (`private/<sha256>.<ext>`, docs/contracts/media-catalog.md §8): a path
+ * under `/private/` with a file extension, which no page has (page paths never contain a dot). No origin serves one; it
+ * is answered `404 no-store` before anything is read.
+ */
+export function isPrivateKeyRoute(pathname: string): boolean {
+  return pathname.startsWith('/private/') && /\.[a-z0-9]+$/i.test(pathname);
+}
+
+/**
  * The path of a request URL, without its query and fragment. An asset URL under an asset prefix
  * (`/news/_fw/media/…`) is its default form (`/media/…`): every check, from access to the emergency
  * restrictions, sees the one form.

@@ -82,6 +82,7 @@ export const indexedKind: FileKind = {
   maxBytes: INDEXED_MAX_BYTES,
   ceilingBytes: INDEXED_CEILING_BYTES,
   availability: 'allow',
+  keyClass: 'media',
   delivery: deliveryOf('.fwix'),
   noun: 'an indexed file',
   tooLargeFix: 'Split the data into several files, or leave out columns that the page does not read.',

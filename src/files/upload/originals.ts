@@ -1,0 +1,49 @@
+// Originals: the bytes of a kind of the `private` key class (src/files/key-class.ts), today an image a catalog item
+// will name. An original is uploaded whole, in one PUT of at most its kind's limit, and stored create-only at
+// `private/<sha256>.<ext>`; its check decodes it whole (src/files/image-decode.ts) before a byte is stored. The batch
+// check, upload sessions and downloads by hash never name one (declared.ts, files-download.ts).
+//
+// An original needs no `files` setting: it is no data file, and nothing of it is delivered. Its limit is the site's
+// `files.limits.<kind>` when the site sets one, else the kind's default.
+import { type DataSettings, type FileFormat, type FileKind, formatOf, originalKindFor } from '../kinds.js';
+import { storedKeyOf } from '../key-class.js';
+import { limitOf, sizeText } from '../size-limits.js';
+import { type Declaration, type DeclaredFile, declare, extensionOf, refused, shapeRefusal } from './declared.js';
+
+/** Whether a declared file is an original: of the private key class, sent whole. */
+export const isOriginal = (file: Pick<DeclaredFile, 'kind'>): boolean => file.kind.keyClass === 'private';
+
+/** The stored key of an original: `private/<sha256>.<ext>`, with the format's own extension. */
+export const privateKeyOf = (sha256: string, format: FileFormat): string => storedKeyOf('private', sha256, format.ext);
+
+function overLimit(kind: FileKind, settings: DataSettings | null, bytes: number): Declaration | null {
+  const limit = limitOf(kind, settings ?? {});
+  if (bytes <= limit.maxBytes) return null;
+  const message = `The file is ${sizeText(bytes)}; this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}.`;
+  return refused('CONTENT_DATA_TOO_LARGE', message);
+}
+
+/** An original declared for a whole PUT: where it is stored, or why it is refused before any byte. */
+export function declareOriginal(
+  settings: DataSettings | null,
+  input: { sha256: unknown; bytes: unknown; ext: unknown },
+): Declaration {
+  const extension = extensionOf(input.ext);
+  const shape = shapeRefusal(input.sha256, input.bytes, extension);
+  if (shape) return shape;
+  const kind = originalKindFor(extension as string);
+  if (kind === null) return refused('FILE_KIND_NOT_ALLOWED', `A ${extension} file is no original.`);
+  const bytes = input.bytes as number;
+  const tooLarge = overLimit(kind, settings, bytes);
+  if (tooLarge) return tooLarge;
+  const sha256 = input.sha256 as string;
+  const format = formatOf(kind, extension as string) as FileFormat; // originalKindFor found it in the kind
+  return { ok: true, file: { sha256, bytes, kind, format, key: privateKeyOf(sha256, format) } };
+}
+
+/** A file declared for a whole PUT: an original by its extension, else a data file of the site. */
+export function declareWhole(settings: DataSettings | null, input: { sha256: unknown; bytes: unknown; ext: unknown }) {
+  const extension = extensionOf(input.ext);
+  const isOriginalExtension = extension !== null && originalKindFor(extension) !== null;
+  return isOriginalExtension ? declareOriginal(settings, input) : declare(settings, input);
+}
