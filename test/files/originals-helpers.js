@@ -82,6 +82,12 @@ function withBrand(avif, from, to) {
   return changed;
 }
 
+/** An AVIF with a top-level box put before its `mdat`, so the file still ends with its data. */
+function withBoxBeforeData(avif, inserted) {
+  const mdat = avif.indexOf('mdat', 0, 'latin1') - 4;
+  return Buffer.concat([avif.subarray(0, mdat), inserted, avif.subarray(mdat)]);
+}
+
 /** Each animated form an original may come in, by name: the bytes and their extension. */
 export async function animatedForms() {
   const avif = await solid(16, 9).avif().toBuffer();
@@ -90,7 +96,7 @@ export async function animatedForms() {
     'animated WebP': [await animated('webp', 12, 10), 'webp'],
     'AVIF with the sequence brand avis': [withBrand(avif, 'miaf', 'avis'), 'avif'],
     'AVIF with the sequence brand msf1': [withBrand(avif, 'mif1', 'msf1'), 'avif'],
-    'AVIF with a track (moov) beside its still image': [Buffer.concat([avif, box('moov')]), 'avif'],
+    'AVIF with a track (moov) beside its still image': [withBoxBeforeData(avif, box('moov')), 'avif'],
     APNG: [withAnimationChunk(await solid(8, 8).png().toBuffer()), 'png'],
   };
 }

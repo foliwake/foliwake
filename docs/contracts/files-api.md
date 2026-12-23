@@ -105,11 +105,16 @@ never at `media/`. No origin, read broker or public address reads that key.
   and given back when the request ends, however it ends (one original larger than that is taken alone). Over it the
   request is refused at once: `503 FILE_UPLOADS_BUSY`, `Retry-After: 5` and `retryAfter` in the answer. Data files
   are not counted here: they are held to `partBytes`.
-- An original is a **still image**. Its container is read whole first, never a partial decode: a GIF with more than one
-  image, an animated WebP (the animation flag of `VP8X`, an `ANIM` or `ANMF` chunk), an AVIF with an image-sequence
-  brand (`avis`, `msf1`) or a top-level `moov` box, and a PNG with an `acTL` chunk (APNG) are refused with `422
-  FILE_ORIGINAL_ANIMATED`; a GIF without its trailer, or a container cut short, is `CONTENT_DATA_INVALID`.
-  Animated originals come later.
+- An original is a **still image**. Its container is walked over all its bytes before anything is decoded, never a
+  partial decode, and one rule holds for every format: a container that does not end exactly at its structural end
+  (cut short, bytes after the end, a malformed size, length or CRC) is `422 CONTENT_DATA_INVALID`, animated or not.
+  A GIF is walked block by block to a trailer that is its last byte; a PNG chunk by chunk, each with its length and
+  CRC, from `IHDR` to an `IEND` that ends the file; a WebP's RIFF size must be the file's and its chunks fill it; an
+  AVIF's top-level boxes, `ftyp` first, fill the file and hold `meta` and `mdat`, their 32- and 64-bit sizes
+  checked. A whole container that is an
+  animation is `422 FILE_ORIGINAL_ANIMATED`: a GIF with more than one image, a WebP with the `VP8X` animation flag or
+  an `ANIM` or `ANMF` chunk, an AVIF with an image-sequence brand (`avis`, `msf1`) or a top-level `moov` box, a PNG
+  with an `acTL` chunk (APNG). Animated originals come later. A JPEG is left to the strict decode.
 - Its check is real: the first bytes are the signature of the type the extension names, then the whole image is decoded
   on a check thread by the image pipeline's decoder, as strictly as the pipeline (a decoder warning fails it), within
   its pixel budget of 40 million pixels; the decoder must report the extension's type (an AVIF holds AV1). A refusal is

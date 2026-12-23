@@ -63,16 +63,15 @@ describe('image originals over the files API', { timeout: 120_000 }, () => {
     assert.deepEqual(writesOf(store), []);
   });
 
-  test('a truncated animated GIF is refused, wherever it is cut; nothing is stored', async () => {
-    const gif = await animated('gif', 12, 10);
-    for (const cut of [1, Math.floor(gif.length / 3), Math.floor(gif.length / 2)]) {
-      const { status, body } = await put(t, gif.subarray(0, gif.length - cut), 'gif');
-      assert.equal(status, 422, `cut ${cut}`);
-      assert.match(body.error.code, /^(FILE_ORIGINAL_ANIMATED|CONTENT_DATA_INVALID)$/, `cut ${cut}`);
+  test('a container cut short is damaged, also an animated one: CONTENT_DATA_INVALID, nothing stored', async () => {
+    const forms = { ...(await animatedForms()), still: [await solid(12, 10).gif().toBuffer(), 'gif'] };
+    for (const [name, [bytes, ext]] of Object.entries(forms)) {
+      for (const cut of [1, Math.floor(bytes.length / 2)]) {
+        const { status, body } = await put(t, bytes.subarray(0, bytes.length - cut), ext);
+        assert.equal(status, 422, `${name} cut ${cut}`);
+        assert.equal(body.error.code, 'CONTENT_DATA_INVALID', `${name} cut ${cut}`);
+      }
     }
-    const still = await solid(12, 10).gif().toBuffer();
-    const { body } = await put(t, still.subarray(0, still.length - 1), 'gif');
-    assert.equal(body.error.code, 'CONTENT_DATA_INVALID', 'a still GIF without its trailer is cut short');
     assert.deepEqual(writesOf(store), []);
   });
 
@@ -80,7 +79,7 @@ describe('image originals over the files API', { timeout: 120_000 }, () => {
     const png = await noisy(120, 120).png().toBuffer();
     const cases = [
       [png, 'jpg', 'CONTENT_DATA_INVALID', /not a JPEG image/],
-      [png.subarray(0, png.length - 400), 'png', 'CONTENT_DATA_INVALID', /cannot be decoded whole/],
+      [png.subarray(0, png.length - 400), 'png', 'CONTENT_DATA_INVALID', /cut short or damaged/],
       [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), 'png', 'CONTENT_DATA_INVALID', /not a PNG/],
       [await solid(7000, 6000).png().toBuffer(), 'png', 'CONTENT_DATA_TOO_LARGE', /42\.0 MP; the limit is 40\.0 MP/],
     ];
