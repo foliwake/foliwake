@@ -1,7 +1,8 @@
-// The cost of replay and of a refused request grows with the work they do, not with the state they do it on:
-// replaying four times as many entries takes about four times as long (a full copy of the state per entry would
-// take sixteen), and a 2,000-change request refused at its last change is judged in one pass. Measured, not timed
-// against a fixed budget: the ratio of two runs on the same machine.
+// Regression checks of the cost of replay at given history sizes: four times as many entries (distinct items, many
+// versions of one item, one request id reused) cost less than eight times as much, which a copy of the whole state
+// per entry (sixteen and more) does not meet; and a 2,000-change request refused at its last change is judged in
+// one pass. They measure these sizes only and prove no bound beyond them; the ratio of runs on one machine, not a
+// fixed time.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -39,10 +40,7 @@ function msOf(work) {
 /** The fastest of five runs: a pause of the collector or of the machine slows one run, not all five. */
 const fastestOf = (work) => Math.min(...Array.from({ length: 5 }, () => msOf(work)));
 
-/**
- * The smallest of three measured ratios of a larger to a smaller run. Noise only ever makes a ratio larger, and work
- * that grows with the square of the input gives about 16 every time, so a quadratic replay never passes.
- */
+/** The smallest of three ratios of a larger to a smaller run: a slow moment of the machine is no regression. */
 function bestRatio(measure) {
   const tries = Array.from({ length: 3 }, measure);
   return tries.reduce((best, next) => (next.ratio < best.ratio ? next : best));

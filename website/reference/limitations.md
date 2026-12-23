@@ -393,8 +393,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     first reads it, and keeps the whole state in memory), jobs and folder moves, trash and restore, the storage
     switch fence of commits (the writer's binding names no journal epoch yet), and storage moves of a site with a
     catalog (journal entries as a protected class, a new epoch at each switch, `catalog/` among the listed mutable
-    prefixes). Request records are kept for good, not only for 48 hours. Restoring a data backup does not start a
-    new journal epoch, so a restore must be made while no server writes to the site. A replay reads the journal one
+    prefixes). Request records are kept for good, not only for 48 hours. Restore a data backup with every process
+    that reads or writes the catalog stopped, and restart them all before service resumes: a running process that
+    read a longer journal refuses the restored one as an integrity failure, and after any integrity failure a
+    process refuses writes until it is restarted. Restoring a backup does not start a new journal epoch yet. A replay reads the journal one
     entry at a time. A process trusts the entries it read for 60 seconds: an entry removed or damaged by something
     other than the catalog can go unseen for that long, by reads and by commits, and after it every entry is read
     again (cost growing with the journal's length). A process that starts on a store whose `epoch.json` was lost

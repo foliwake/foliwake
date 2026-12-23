@@ -13,10 +13,20 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
+import { StoreError } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { EPOCH_KEY, entryKey, headKey } from '../../dist/catalog/index.js';
-import { addPicture, catalogOf, createPicture, freshScope, recordAt, request, setHead } from './journal-helpers.js';
+import {
+  addPicture,
+  catalogOf,
+  createPicture,
+  freshScope,
+  recordAt,
+  request,
+  setHead,
+  setHeadBytes,
+} from './journal-helpers.js';
 
 const T = { timeout: 60_000 };
 const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-catalog-damage-'));
@@ -95,8 +105,7 @@ test('a warm writer refuses to commit over an entry that was removed from the hi
   await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), (error) => {
     return error.code === 'CATALOG_INTEGRITY' && /is missing/.test(error.message);
   });
-  // A cold reader sees the gap as the end of the epoch, and the head, which names entry 4, as ahead of it.
-  assert.match((await catalog.read()).failure, /after the last/);
+  assert.match((await catalog.read()).failure, /is missing/, 'the failure stays until the catalog is opened again');
 });
 
 test('a warm writer refuses to commit over an entry replaced with other bytes and a matching checksum', T, async () => {
@@ -148,7 +157,7 @@ for (const head of ['absent', 'stale']) {
       await assert.rejects(catalog.commit(same), codeOf('CATALOG_INTEGRITY'));
     }
     assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing', 'the missing entry stays missing');
-    assert.match((await catalog.read()).failure, /ends at entry 1, but this reader authenticated entry 4/);
+    assert.match((await catalog.read()).failure, /000000000002\.json is missing/);
   });
 }
 
@@ -181,7 +190,7 @@ test('epoch.json that disappears after a reader read it is a failure, never a ne
   const { root, store, catalog, item } = await journal();
   remove(root, EPOCH_KEY);
   const read = await catalog.read();
-  assert.match(read.failure, /epoch\.json is missing, but this reader read epoch/);
+  assert.match(read.failure, /epoch\.json is missing, but this reader read the journal, up to entry 4/);
   await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
   assert.equal((await store.get(EPOCH_KEY)).status, 'missing', 'no new journal was started');
 });
@@ -199,4 +208,93 @@ test('an interval that is not a finite number of milliseconds is refused', T, ()
   for (const verifyAfterMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.throws(() => catalogOf(null, freshScope(), { verifyAfterMs }), codeOf('CATALOG_OPTIONS_INVALID'));
   }
+});
+
+test('a reader that found damage stays stopped, at the last good entry, until it is opened again', T, async () => {
+  const { root, store, scope, epoch } = await journal();
+  const { catalog, clock } = trustingCatalog(store, scope);
+  await catalog.read();
+  remove(root, entryKey(epoch, 2));
+  clock.ms += 61_000;
+  const first = await catalog.read();
+  assert.match(first.failure, /000000000002\.json is missing/);
+  assert.equal(first.state.seq, 1, 'the state after the entry before the damaged one');
+  const second = await catalog.read();
+  assert.deepEqual([second.failure, second.state.seq], [first.failure, 1], 'the same view, no new reading');
+});
+
+test(
+  'a failure is not cleared by a repair the same reader sees; a reopened catalog reads the repaired journal',
+  T,
+  async () => {
+    const { store, scope, item, epoch } = await journal();
+    const catalog = catalogOf(store, scope);
+    await setHeadBytes(store, epoch, '{');
+    assert.match((await catalog.read()).failure, /does not parse/);
+    await setHead(store, epoch, 4);
+    assert.match((await catalog.read()).failure, /does not parse/);
+    await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+    const reopened = catalogOf(store, scope);
+    assert.deepEqual(await reopened.commit(request([addPicture(item, 3, 4)])), { result: 'applied', seq: 5 });
+  },
+);
+
+test(
+  'entries authenticated in a replay that failed on its head are remembered: their gap is never filled',
+  T,
+  async () => {
+    const { root, store, scope, epoch } = await journal();
+    await setHeadBytes(store, epoch, '{');
+    const catalog = catalogOf(store, scope);
+    const read = await catalog.read();
+    assert.deepEqual([read.state.seq, /does not parse/.test(read.failure)], [4, true]);
+    remove(root, headKey(epoch));
+    remove(root, entryKey(epoch, 2));
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await assert.rejects(
+        catalog.commit(request([createPicture(scope, `new/p${attempt}`)])),
+        codeOf('CATALOG_INTEGRITY'),
+      );
+    }
+    assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing');
+  },
+);
+
+for (const [what, damage] of [
+  ['a head that does not parse', ({ store, epoch }) => setHeadBytes(store, epoch, '{')],
+  ['an opening that cannot be read', ({ root, epoch }) => garble(root, entryKey(epoch, 1))],
+]) {
+  test(`epoch.json that vanishes after a replay that failed on ${what} is never replaced`, T, async () => {
+    const journalOnRoot = await journal();
+    const { root, store, scope } = journalOnRoot;
+    await damage(journalOnRoot);
+    const catalog = catalogOf(store, scope);
+    assert.notEqual((await catalog.read()).failure, null);
+    remove(root, EPOCH_KEY);
+    await assert.rejects(catalog.commit(request([createPicture(scope, 'new/one')])), codeOf('CATALOG_INTEGRITY'));
+    assert.equal((await store.get(EPOCH_KEY)).status, 'missing', 'no new journal was started');
+  });
+}
+
+test('a write sent again after an unknown outcome goes through the trust interval first', T, async () => {
+  const { root, store, scope, item, epoch } = await journal();
+  const clock = { ms: 0 };
+  let lost = false;
+  /** The first write of entry 5 loses its reply before it lands; meanwhile entry 2 goes and the interval runs out. */
+  const lossy = {
+    get: (key) => store.get(key),
+    putIfMatch: (...args) => store.putIfMatch(...args),
+    putCreateOnly: async (key, bytes, type) => {
+      if (lost || key !== entryKey(epoch, 5)) return store.putCreateOnly(key, bytes, type);
+      lost = true;
+      remove(root, entryKey(epoch, 2));
+      clock.ms += 61_000;
+      throw new StoreError('ambiguous', 'test: the reply was lost before the write landed');
+    },
+  };
+  const writer = catalogOf(lossy, scope, { verifyAfterMs: 60_000, elapsed: () => clock.ms });
+  await writer.read();
+  await assert.rejects(writer.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+  assert.ok(lost);
+  assert.equal((await store.get(entryKey(epoch, 5))).status, 'missing', 'the entry was not sent again');
 });

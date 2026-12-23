@@ -339,9 +339,10 @@ Because every entry is checked completely before it is judged, an entry that wou
 its expectations is still an integrity failure.
 
 **What stops.** Replay stops at the damaged entry; it is never skipped. Writes of the scope are refused until a
-person has looked. Reads go on from the last good state, the state after the entry before it, and say so. Releases
-are not affected: delivery never reads the catalog (§7). How a process that keeps a replay finds such damage, and
-what it goes on knowing afterwards, is in §5.
+person has looked; a process that found the damage refuses them until it is restarted (§5). Reads go on from the
+last good state, the state after the entry before it, and say so. Releases are not affected: delivery never reads
+the catalog (§7). How a process that keeps a replay finds such damage, and what it goes on knowing afterwards, is
+in §5.
 
 ### 4.4 Items
 
@@ -390,12 +391,16 @@ recorded, before its next read and before each commit attempt; an interval of ze
 - An entry removed, replaced or damaged by something other than the catalog can go unseen for up to that interval:
   a warm process may serve reads, and acknowledge writes, that a cold reader then cannot reconstruct until the
   history is repaired. A request acknowledged in that time may end up after a gap.
-- Once a process has found such damage, it stays stopped for writes (§4.3) until a full replay from entry 1 succeeds
-  and reaches at least the longest chain it has authenticated: a journal that ends earlier than that, or a store
-  whose `epoch.json` is gone after the process read one, is an integrity failure, never a shorter or a new journal.
-  So a gap is never taken for the place of the next entry.
-- A restore, a repair or any other change to the stored journal by an administrator is made with the writers
-  stopped, and the processes that kept a prefix are restarted.
+- What a process knows only grows while it runs: that it read a valid `epoch.json`, and the longest chain it
+  authenticated, entry by entry, also in a replay that failed further on. A journal that ends before that chain, or a
+  store whose `epoch.json` is gone after the process read one, is an integrity failure, never a shorter or a new
+  journal; so a gap is never taken for the place of the next entry.
+- An integrity failure stops the process for good: from then on its reads give the state after the last entry that
+  still holds (§4.3), and every write is refused, until the process is restarted or opens the catalog again.
+- Every write attempt goes through the same check, a write sent again after an unknown outcome included.
+- A restore, a repair or any other change to the stored journal by an administrator is made with every process
+  that reads or writes the catalog stopped, and those processes are restarted afterwards: one that kept a longer
+  journal refuses the restored one.
 - A process that starts on a store without `epoch.json` cannot tell a new store from one whose marker was lost; that
   is settled with the storage binding (**open**).
 

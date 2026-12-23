@@ -33,7 +33,7 @@ export interface CommitContext {
   maxLost: number;
 }
 
-/** How often an entry whose write had no answer is written again after a read found it missing. */
+/** How often in a row an entry whose write had no answer, and that a read then found missing, is sent again. */
 const MAX_RESENDS = 5;
 
 /** One step of a commit, decided on the replay: the answer, or the entry to write next. */
@@ -84,19 +84,19 @@ function stepOn(live: LiveJournal, context: CommitContext, admitted: AdmittedReq
   return { entry: nextEntry(live.replay, live.epoch.epoch, admitted) };
 }
 
-/** Step 4: writes the entry create-only. Without an answer the key is read, and a missing entry written again. */
-async function writeEntry(store: Store, entry: CatalogEntry): Promise<void> {
+/**
+ * Step 4: one create-only write of the entry. Without an answer the key is read: present (whoever wrote it) or
+ * missing. A missing entry is not sent again from here: the commit goes back through the reader, and so through its
+ * trust interval, and writes the same entry again only if it is still the next one.
+ */
+async function writeEntry(store: Store, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
   const key = entryKey(entry.epoch, entry.seq);
-  const bytes = recordBytes(entry);
-  for (let resend = 0; ; resend += 1) {
-    try {
-      await store.putCreateOnly(key, bytes, JSON_TYPE);
-      return;
-    } catch (error) {
-      if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      if ((await settledRead(store, key)).status === 'ok') return;
-      if (resend >= MAX_RESENDS) throw error;
-    }
+  try {
+    await store.putCreateOnly(key, recordBytes(entry), JSON_TYPE);
+    return 'written';
+  } catch (error) {
+    if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
+    return (await settledRead(store, key)).status === 'ok' ? 'written' : 'unsettled';
   }
 }
 
@@ -159,8 +159,9 @@ async function commitLeased(context: CommitContext, admitted: AdmittedRequest): 
   });
   if (empty) await startFor(context, admitted);
   let epoch: string | null = null;
-  for (let lost = 0; ; lost += 1) {
-    // Every attempt goes through the reader's trust interval: losing a race never skips the check it is due.
+  let unsettled = 0;
+  for (let lost = 0; ;) {
+    // Every attempt, a resend after a write without an answer included, goes through the reader's trust interval.
     const step = await context.reader.inspect((live) => stepOn(live, context, admitted, lost));
     if ('answer' in step) {
       requireUnmoved(epoch, step.epoch);
@@ -170,7 +171,12 @@ async function commitLeased(context: CommitContext, admitted: AdmittedRequest): 
     }
     requireUnmoved(epoch, step.entry.epoch);
     epoch = step.entry.epoch;
-    await writeEntry(context.store, step.entry);
+    if ((await writeEntry(context.store, step.entry)) === 'written') {
+      lost += 1;
+      unsettled = 0;
+    } else if (++unsettled > MAX_RESENDS) {
+      throw new StoreError('ambiguous', `${entryKey(step.entry.epoch, step.entry.seq)}: written without an answer`);
+    }
   }
 }
 

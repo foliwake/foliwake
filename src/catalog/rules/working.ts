@@ -1,6 +1,7 @@
 // The state an entry's changes run on: the items and the path index of the replayed state, with the changes of the
 // entry kept beside them until the entry applies (copy on write). A void entry leaves the state as it was, and an
-// applied one costs only the items it touches, so replaying a journal is linear in its length.
+// applied one costs its changes and a copy of the lists of each item it touches (the version list of an item grows
+// with its versions), never a copy of the whole state.
 import type { CatalogItem } from '../journal/types.js';
 
 /** The part of a replayed state that changes touch: items by id, and which item holds each path or alias. */
