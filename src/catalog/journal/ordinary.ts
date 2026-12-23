@@ -1,6 +1,6 @@
 // The policy of a commit's ordinary work (docs/contracts/media-catalog.md §3.4): every store call and every wait stops
-// at the ordinary deadline; an unknown read is sent again a bounded number of times (RETRY-OP), then the round starts
-// over (RETRY-ROUND); once the deadline is reached, unfinished work goes to the final reconciliation.
+// at the ordinary deadline; an unknown read is sent again a bounded number of times, then the round starts over;
+// once the deadline is reached, unfinished work goes to the final reconciliation.
 import type { Store } from '../../store/types.js';
 import { type Budgets, type Clock, type CommitDeadlines, backoffDelay, sleepWithin } from './clock.js';
 import { Halt, storeUnsupported, unknownRead } from './halt.js';

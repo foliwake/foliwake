@@ -1,5 +1,5 @@
 // What one commit call may itself have written (docs/contracts/media-catalog.md §3.4): its create attempts of
-// candidates (`U`) and its root writes that would commit a candidate of the caller's request (`M`). An attempt is
+// candidates and its root writes that would commit a candidate of the caller's request. An attempt is
 // added just before its write is sent and removed only by what proves it installed or committed nothing; while one is
 // left, the call answers `submitted: maybe`. Another call's writes never enter these sets.
 import type { Digest } from '../../shared/canonical.js';

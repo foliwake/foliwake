@@ -70,7 +70,7 @@ async function createFounding(
   }
 }
 
-/** B3: a new epoch's opening, written create-only; other bytes under a new random epoch are evidence. */
+/** Step 1: a new epoch's opening, written create-only; other bytes under a new random epoch are evidence. */
 async function createOpening(ordinary: Ordinary, opening: CatalogEntry): Promise<void> {
   const key = entryKey(opening.epoch, 1);
   const check = entryCheck(ordinary.context.scope, opening.epoch, 1);
@@ -78,7 +78,7 @@ async function createOpening(ordinary: Ordinary, opening: CatalogEntry): Promise
   if (written.kind === 'other') throw evidence(`${key}, the opening of a new epoch, holds other bytes`);
 }
 
-/** B4: genesis naming `opening`; when another writer created it first, its identity is the one that holds. */
+/** Step 2: genesis naming `opening`; when another writer created it first, its identity is the one that holds. */
 async function createGenesis(ordinary: Ordinary, opening: CatalogEntry): Promise<GenesisRecord> {
   const { scope } = ordinary.context;
   const ours: GenesisRecord = { schema: GENESIS_SCHEMA, scope, epoch: opening.epoch, opening: digestRecord(opening) };
@@ -88,7 +88,7 @@ async function createGenesis(ordinary: Ordinary, opening: CatalogEntry): Promise
   return written.found.value as GenesisRecord;
 }
 
-/** B7: the founding root; once written it is the accepted root and the opening the replayed state. */
+/** Step 4: the founding root; once written it is the accepted root and the opening the replayed state. */
 async function createRoot(ordinary: Ordinary, genesis: GenesisRecord, opening: ChainEntry): Promise<void> {
   const { scope, state } = ordinary.context;
   const root = foundingRoot(genesis);

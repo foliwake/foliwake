@@ -3,7 +3,7 @@
 // of the root that moves the tip by one. A candidate another writer left at `tip + 1` is adopted after full contextual
 // replay. The caller is answered only from the replayed journal: the first record of its request id, looked up after
 // every root write that succeeded and after every catch-up. Each store answer maps to one action of the dispatcher:
-// an answer, the same operation again (RETRY-OP), the round again (RETRY-ROUND), the final reconciliation, or a halt.
+// an answer, the same operation again, the round again, the final reconciliation, or a halt.
 import { digestBytes } from '../../shared/canonical.js';
 import { CatalogError } from '../errors.js';
 import { CatalogIntegrityError } from '../rules/values.js';

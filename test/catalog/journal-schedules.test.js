@@ -160,7 +160,7 @@ test('a cold walk fails before it authenticates generation 20, then generation 1
   scene.fault({ op: 'get', key: entryAt(20), fault: 'unavailable' });
   await assert.rejects(process.read(), (error) => error.code === 'STORE_UNAVAILABLE');
   scene.fault(servedRoot(roots.at(-2)));
-  assert.equal((await process.read()).state.seq, 19, 'no lineage yet: the older root is read (A3)');
+  assert.equal((await process.read()).state.seq, 19, 'no lineage yet: the older root is read, as the store is trusted to keep its root');
 });
 
 test('an ambiguous candidate put, then failing reads: submitted maybe through every later error', T, async () => {
