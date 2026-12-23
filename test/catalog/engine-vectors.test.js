@@ -35,15 +35,19 @@ test('the engine and the reference replay agree on every prefix of the journal',
   }
 });
 
-test('the engine reads the store of two epochs from its root to the listed state, the candidate unread', T, async () => {
-  const store = await storeOfMap(storeOf([...JOURNAL.entries, ...EPOCHS.objects]));
-  const read = await openCatalog({ store, scope: SCOPE }).read();
-  assert.equal(digestRecord(read.state), EPOCHS.state.digest);
-  const root = EPOCHS.objects.find(({ key }) => key === EPOCH_KEY).record;
-  assert.deepEqual(read.root, { epoch: root.epoch, tip: root.tip, generation: root.generation });
-  const reads = store.log.filter(([op]) => op === 'get').map(([, key]) => key);
-  for (const key of EPOCHS.off_chain) assert.ok(!reads.includes(key), `${key} is off the chain and never read`);
-});
+test(
+  'the engine reads the store of two epochs from its root to the listed state, the candidate unread',
+  T,
+  async () => {
+    const store = await storeOfMap(storeOf([...JOURNAL.entries, ...EPOCHS.objects]));
+    const read = await openCatalog({ store, scope: SCOPE }).read();
+    assert.equal(digestRecord(read.state), EPOCHS.state.digest);
+    const root = EPOCHS.objects.find(({ key }) => key === EPOCH_KEY).record;
+    assert.deepEqual(read.root, { epoch: root.epoch, tip: root.tip, generation: root.generation });
+    const reads = store.log.filter(([op]) => op === 'get').map(([, key]) => key);
+    for (const key of EPOCHS.off_chain) assert.ok(!reads.includes(key), `${key} is off the chain and never read`);
+  },
+);
 
 test('the engine keys are the keys of the vectors; only the root is a mutable key', T, () => {
   for (const { key, record } of JOURNAL.entries) {
@@ -77,30 +81,34 @@ test('the engine kinds are the kinds of the contract', T, () => {
 /** The golden requests after the opening, as a caller sends them: id, principal and changes. */
 const requests = () => ENTRIES.slice(1).map(({ request, changes }) => ({ id: request.id, by: request.by, changes }));
 
-test('the golden requests committed by the engine: applied ones give the golden items; the readers agree', T, async () => {
-  const store = createMemoryStore();
-  const clock = { now: new Date(ENTRIES[1].request.at) };
-  const catalog = openCatalog({ store, scope: SCOPE, now: () => clock.now });
-  const refused = [];
-  for (const [index, request] of requests().entries()) {
-    clock.now = new Date(ENTRIES[index + 1].request.at);
-    await catalog.commit(request).catch((error) => refused.push([index + 2, error.code]));
-  }
-  assert.deepEqual(refused, [
-    [6, 'CATALOG_ITEM_CHANGED'],
-    [8, 'CATALOG_REQUEST_REUSED'],
-    [9, 'CATALOG_UNKNOWN_ITEM'],
-  ]);
-  const read = await catalog.read();
-  assert.deepEqual(read.state.items, STATE.record.items);
-  const map = new Map();
-  for (const key of store.keys().filter((key) => key.startsWith('catalog/'))) {
-    map.set(key, JSON.parse((await store.get(key)).body.toString('utf8')));
-  }
-  const { root, entries } = reference.readStore(map, SCOPE);
-  assert.equal(root.generation, entries.length, 'the founding root, then one write per commit');
-  assert.deepEqual(referenceReplay(SCOPE, entries), read.state, 'the reference readers accept what the engine wrote');
-  for (const entry of entries) {
-    assert.ok((await store.get(entryKey(entry.epoch, entry.seq))).body.equals(canonicalBytes(entry)));
-  }
-});
+test(
+  'the golden requests committed by the engine: applied ones give the golden items; the readers agree',
+  T,
+  async () => {
+    const store = createMemoryStore();
+    const clock = { now: new Date(ENTRIES[1].request.at) };
+    const catalog = openCatalog({ store, scope: SCOPE, now: () => clock.now });
+    const refused = [];
+    for (const [index, request] of requests().entries()) {
+      clock.now = new Date(ENTRIES[index + 1].request.at);
+      await catalog.commit(request).catch((error) => refused.push([index + 2, error.code]));
+    }
+    assert.deepEqual(refused, [
+      [6, 'CATALOG_ITEM_CHANGED'],
+      [8, 'CATALOG_REQUEST_REUSED'],
+      [9, 'CATALOG_UNKNOWN_ITEM'],
+    ]);
+    const read = await catalog.read();
+    assert.deepEqual(read.state.items, STATE.record.items);
+    const map = new Map();
+    for (const key of store.keys().filter((key) => key.startsWith('catalog/'))) {
+      map.set(key, JSON.parse((await store.get(key)).body.toString('utf8')));
+    }
+    const { root, entries } = reference.readStore(map, SCOPE);
+    assert.equal(root.generation, entries.length, 'the founding root, then one write per commit');
+    assert.deepEqual(referenceReplay(SCOPE, entries), read.state, 'the reference readers accept what the engine wrote');
+    for (const entry of entries) {
+      assert.ok((await store.get(entryKey(entry.epoch, entry.seq))).body.equals(canonicalBytes(entry)));
+    }
+  },
+);

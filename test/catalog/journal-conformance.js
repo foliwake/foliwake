@@ -80,7 +80,11 @@ export function defineJournalConformance(fresh, { timeout = 120_000, races = 100
     const { store, second } = fresh();
     const { scope, catalog, item } = await withPicture(store);
     await catalog.commit(request([addPicture(item, 1)]));
-    const set = { title: 'Arm signal', tags: ['signals', 'maneuvers', 'signals'], fields: { alt: { en: 'A left turn.' } } };
+    const set = {
+      title: 'Arm signal',
+      tags: ['signals', 'maneuvers', 'signals'],
+      fields: { alt: { en: 'A left turn.' } },
+    };
     await catalog.commit(request([{ op: 'item.edit', item, expect: { rev: 2 }, set }]));
     await catalog.commit(request([{ op: 'item.move', item, expect: { rev: 3 }, to: 'maneuvers/arm-left' }]));
     const moved = (await catalogOf(second, scope).read()).state.items[item];

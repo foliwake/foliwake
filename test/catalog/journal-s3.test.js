@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 import { createPrefixedStore } from '../../dist/store/prefixed.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
 
 const env = await s3Environment();
 
@@ -27,6 +28,7 @@ describe('catalog journal on S3 (SeaweedFS)', { skip: env.skip }, () => {
     return { store: createPrefixedStore(first, prefix), second: createPrefixedStore(second, prefix) };
   };
   defineJournalConformance(fresh, { timeout: 600_000 });
+  defineJournalEdges(fresh, { timeout: 600_000 });
 });
 
 if (env.unreachable) {

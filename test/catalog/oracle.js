@@ -15,7 +15,9 @@ const parse = (bytes) => JSON.parse(Buffer.from(bytes).toString('utf8'));
 /** The roots the store held, in the order they were applied: `{at, root}`. */
 function rootHistory(log) {
   const writes = log.filter((call) => call.key === EPOCH_KEY && call.op !== 'get' && call.appliedAt !== null);
-  return writes.sort((a, b) => a.appliedAt - b.appliedAt).map((call) => ({ at: call.appliedAt, root: parse(call.bytes) }));
+  return writes
+    .sort((a, b) => a.appliedAt - b.appliedAt)
+    .map((call) => ({ at: call.appliedAt, root: parse(call.bytes) }));
 }
 
 /** Every entry ever created, by key, with when it was applied. */
@@ -86,7 +88,11 @@ function checkSubmitted(oracle, outcome) {
   const mine = oracle.callsOf(invocation).filter((call) => call.op !== 'get' && carries(oracle, call, request));
   if (error?.details?.submitted === false) {
     const applied = mine.filter((call) => call.appliedAt !== null);
-    assert.deepEqual(applied.map((call) => call.key), [], `${invocation}: submitted false, but its write applied`);
+    assert.deepEqual(
+      applied.map((call) => call.key),
+      [],
+      `${invocation}: submitted false, but its write applied`,
+    );
   }
   if (error?.details?.submitted === 'maybe') {
     const open = mine.filter((call) => UNSETTLED.has(call.outcome));
@@ -110,7 +116,9 @@ function checkCommitted(oracle, outcome) {
 
 function checkUnavailable(oracle, outcome) {
   if (outcome.error?.code !== 'STORE_UNAVAILABLE') return;
-  const unknown = oracle.callsOf(outcome.invocation).some((call) => ['ambiguous', 'unavailable', null].includes(call.outcome));
+  const unknown = oracle
+    .callsOf(outcome.invocation)
+    .some((call) => ['ambiguous', 'unavailable', null].includes(call.outcome));
   assert.ok(unknown, `${outcome.invocation}: STORE_UNAVAILABLE after no unknown read`);
 }
 
@@ -128,7 +136,11 @@ function checkCreatesAboveTip(oracle) {
 export function checkHealthyRun(store, scope, outcomes) {
   const oracle = new Oracle(store, scope);
   for (const outcome of outcomes) {
-    assert.notEqual(outcome.error?.code, 'CATALOG_INTEGRITY', `${outcome.invocation}: ${outcome.error?.details?.found}`);
+    assert.notEqual(
+      outcome.error?.code,
+      'CATALOG_INTEGRITY',
+      `${outcome.invocation}: ${outcome.error?.details?.found}`,
+    );
     checkCommitted(oracle, outcome);
     checkSubmitted(oracle, outcome);
     checkUnavailable(oracle, outcome);

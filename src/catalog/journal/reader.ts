@@ -1,5 +1,5 @@
-// Reading a catalog journal into the process state of one scope (docs/contracts/media-catalog.md §2.2–§2.3, §5): the
-// root, judged cold or against the last root this process accepted; the replayed state brought to its tip, by a
+// Reading a catalog journal into the process state of one scope (docs/contracts/media-catalog.md §2.2–§2.3, §5):
+// the root, judged cold or against the last root this process accepted; the replayed state brought to its tip, by a
 // two-phase catch-up or a cold replay from entry 1; and what a store without a root holds (no journal yet, or a
 // bootstrap that stopped before its founding root). Every finding that stops a step is a Halt (halt.ts).
 import type { Digest } from '../../shared/canonical.js';
@@ -49,7 +49,7 @@ export async function readRoot(context: ReadContext, deadline: number): Promise<
 }
 
 /**
- * The observation validator (contract §2.2): a supported, consistent root is accepted warm when it continues the last
+ * The observation validator (contract §5): a supported, consistent root is accepted warm when it continues the last
  * root this process accepted, and is stored before the next store call; a cold one is returned unaccepted, until its
  * chain is authenticated. Missing is returned as such; the caller judges it by the table of what a store without a
  * root holds.
@@ -173,7 +173,10 @@ async function coldReplay(context: ReadContext, seen: ObservedRoot, deadline: nu
   await requireGenesis(context, chain[0]!, deadline);
   const replay = replayOf(context.scope, chain);
   const current = chain.filter(({ entry }) => entry.epoch === seen.root.epoch);
-  context.state.install(replay, current.map(({ entry, digest }) => ({ seq: entry.seq, digest })));
+  context.state.install(
+    replay,
+    current.map(({ entry, digest }) => ({ seq: entry.seq, digest })),
+  );
 }
 
 /**
@@ -197,7 +200,7 @@ export async function syncTo(context: ReadContext, seen: ObservedRoot, deadline:
   return context.state.replayed!;
 }
 
-/** Reads the root again, after a missing root and another key found present (contract §2.2, "after confirmation"). */
+/** Reads the root again, after a missing root and another key found present (contract §2.3, "after confirmation"). */
 async function confirmMissing(context: ReadContext, deadline: number): Promise<RootSeen> {
   return observeRoot(context, deadline);
 }
@@ -234,7 +237,7 @@ async function resumeGuard(context: ReadContext, genesis: GenesisRecord, deadlin
 }
 
 /**
- * What a store holds whose root a read found missing (contract §2.2, one table for every path): evidence when this
+ * What a store holds whose root a read found missing (contract §2.3, one table for every path): evidence when this
  * process accepted a root before; no journal; a root that is there after all; or genesis whose opening is valid in
  * context, without the founding root (incomplete bootstrap). Read-only: it never writes.
  */

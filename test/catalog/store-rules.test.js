@@ -7,7 +7,18 @@ import { describe, test } from 'node:test';
 
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { ENTRIES, JOURNAL, NEXT_EPOCH, SCOPE, T, genesisOf, openingAfter, rechained, rootFor, vector } from './helpers.js';
+import {
+  ENTRIES,
+  JOURNAL,
+  NEXT_EPOCH,
+  SCOPE,
+  T,
+  genesisOf,
+  openingAfter,
+  rechained,
+  rootFor,
+  vector,
+} from './helpers.js';
 import { IMPLEMENTATIONS, ReadFailure } from './implementations.js';
 import { replay } from './reference-replay.js';
 import { EPOCH_KEY, GENESIS_KEY, entryKey } from './reference-store.js';
@@ -114,12 +125,16 @@ for (const { name, read } of IMPLEMENTATIONS) {
       await unreadable(store, /is missing/);
     });
 
-    test('an entry of the chain stored under a key of another epoch or sequence is an integrity failure', T, async () => {
-      const misplaced = rechained(4, (entry) => ({ ...entry, epoch: OTHER_EPOCH }));
-      const { opening, activation } = openingAfter(misplaced);
-      const underFirstEpoch = (entry) => entryKey(entry === opening ? NEXT_EPOCH : FIRST.epoch, entry.seq);
-      await unreadable(storeWith([...misplaced, opening], activation, underFirstEpoch), /stored under another key/);
-    });
+    test(
+      'an entry of the chain stored under a key of another epoch or sequence is an integrity failure',
+      T,
+      async () => {
+        const misplaced = rechained(4, (entry) => ({ ...entry, epoch: OTHER_EPOCH }));
+        const { opening, activation } = openingAfter(misplaced);
+        const underFirstEpoch = (entry) => entryKey(entry === opening ? NEXT_EPOCH : FIRST.epoch, entry.seq);
+        await unreadable(storeWith([...misplaced, opening], activation, underFirstEpoch), /stored under another key/);
+      },
+    );
 
     test('a chain that opens an epoch it already closed (A, B, A) is refused', T, async () => {
       const toB = openingAfter(ENTRIES);
@@ -135,7 +150,10 @@ for (const { name, read } of IMPLEMENTATIONS) {
         middle.request.payload = digestRecord(middle.changes);
         const last = openingAfter([...ENTRIES, middle], { epoch: OTHER_EPOCH, at: '2026-01-07T10:00:00Z' });
         const store = storeWith([...ENTRIES, middle, last.opening], last.activation);
-        await unreadable(store, /epoch\.open names no epoch before it|only entry 1 opens the first epoch|epoch\.open: bad previous epoch/);
+        await unreadable(
+          store,
+          /epoch\.open names no epoch before it|only entry 1 opens the first epoch|epoch\.open: bad previous epoch/,
+        );
       }
     });
 

@@ -26,16 +26,21 @@ const THROWN_AFTER = { 'ambiguous-after': 'ambiguous', 'unsupported-after': 'uns
  *   unsupported-after applied; then the store breaks its capability (unsupported)
  *   integrity         an integrity failure; nothing applied
  *   hang              the call never answers; with `landAfterMs` it is applied that much later (a delayed write)
- *   gate              the call waits for `gate` (a promise), then runs as usual
+ *   gate              the call runs as usual; with `gate` (a promise) on any rule, the call waits for it first
  *   damaged           a get answers the bytes `body` instead of the stored ones
- * `onCall(call)` runs when the rule is taken, before its fault.
+ *   answer            the call is not applied and answers `result` (a get `{status: 'missing'}`, say)
+ * `onCall(call)` runs when the rule is taken, before its fault; `afterApply(call)` after a call it let through was
+ * applied. With `invocation`, only calls of that invocation take the rule.
  */
 export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
   const log = [];
   let order = 0;
 
   function take(op, key, bytes) {
-    const rule = rules.find((candidate) => candidate.op === op && matches(candidate, key, bytes) && left(candidate));
+    const { invocation = null } = context.getStore() ?? {};
+    const mine = (candidate) => candidate.invocation === undefined || candidate.invocation === invocation;
+    const fits = (candidate) => candidate.op === op && mine(candidate) && matches(candidate, key, bytes);
+    const rule = rules.find((candidate) => fits(candidate) && left(candidate));
     if (rule) rule.taken = (rule.taken ?? 0) + 1;
     return rule ?? null;
   }
@@ -55,16 +60,19 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
   }
 
   async function faulted(call, rule, real) {
-    rule?.onCall?.(call);
+    await rule?.onCall?.(call);
     const fault = rule?.fault;
-    if (fault === 'gate') await rule.gate;
+    if (rule?.gate) await rule.gate;
     if (fault in THROWN_BEFORE) throw new StoreError(THROWN_BEFORE[fault], `test: ${fault} ${call.op} ${call.key}`);
-    if (fault === 'damaged') return { status: 'ok', body: Buffer.from(rule.body), token: '"damaged"', contentType: null };
+    if (fault === 'damaged')
+      return { status: 'ok', body: Buffer.from(rule.body), token: '"damaged"', contentType: null };
+    if (fault === 'answer') return rule.result;
     if (fault === 'hang') {
       if (rule.landAfterMs !== undefined) setTimeout(() => void perform(call, real).catch(() => {}), rule.landAfterMs);
       return new Promise(() => {});
     }
     const result = await perform(call, real);
+    await rule?.afterApply?.(call);
     if (fault in THROWN_AFTER) throw new StoreError(THROWN_AFTER[fault], `test: ${fault} ${call.op} ${call.key}`);
     return result;
   }
@@ -89,7 +97,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     /** A point in the order of calls and applications: when an answer was delivered. */
     mark: () => ++order,
     get: (key) => logged('get', key, null, () => base.get(key)),
-    putCreateOnly: (key, bytes, type) => logged('putCreateOnly', key, bytes, () => base.putCreateOnly(key, bytes, type)),
+    putCreateOnly: (key, bytes, type) =>
+      logged('putCreateOnly', key, bytes, () => base.putCreateOnly(key, bytes, type)),
     putIfMatch: (key, bytes, token, type) =>
       logged('putIfMatch', key, bytes, () => base.putIfMatch(key, bytes, token, type)),
   };

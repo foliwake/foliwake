@@ -63,7 +63,8 @@ function checkRoot(root, scope) {
     throw new UnsupportedRootError(`${EPOCH_KEY}: state ${shown(root.state)}`);
   }
   if (root.admin !== null) fail(`${EPOCH_KEY}: an active root has administrative data`);
-  if (root.tip.seq === root.opening.seq && root.tip.entry !== root.opening.entry) fail(`${EPOCH_KEY}: the tip names another opening`);
+  if (root.tip.seq === root.opening.seq && root.tip.entry !== root.opening.entry)
+    fail(`${EPOCH_KEY}: the tip names another opening`);
   if (root.generation < root.tip.seq - root.opening.seq + 1) fail(`${EPOCH_KEY}: fewer generations than commits`);
   if (root.previous === null && root.generation < root.tip.seq) fail(`${EPOCH_KEY}: fewer generations than entries`);
   return root;
@@ -81,7 +82,8 @@ function requireStoredAt(entry, epoch, seq) {
 function entryAt(store, epoch, seq, digest) {
   const entry = store.get(entryKey(epoch, seq));
   if (entry === undefined) fail(`${entryKey(epoch, seq)} is missing`);
-  if (digestOf(entry, entryKey(epoch, seq)) !== digest) fail(`${entryKey(epoch, seq)} is not the entry the chain names`);
+  if (digestOf(entry, entryKey(epoch, seq)) !== digest)
+    fail(`${entryKey(epoch, seq)} is not the entry the chain names`);
   requireStoredAt(entry, epoch, seq);
   return entry;
 }

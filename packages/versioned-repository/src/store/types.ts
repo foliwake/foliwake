@@ -120,10 +120,10 @@ export interface BoundedReadOptions {
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
 /**
- * What a call of get, putCreateOnly or putIfMatch takes beside its arguments. `signal` is the caller's deadline: a store
- * that takes it starts no attempt after it aborts (StoreError 'unavailable': nothing was sent), and ends the attempt in
- * flight, its response body included (a write ended so is 'ambiguous': it may still be applied). A store that does not
- * take it answers as it would without it.
+ * What a call of get, putCreateOnly or putIfMatch takes beside its arguments. `signal` is the caller's deadline: a
+ * store that takes it starts no attempt after it aborts (StoreError 'unavailable': nothing was sent), and ends the
+ * attempt in flight, its response body included (a write ended so is 'ambiguous': it may still be applied). A store
+ * that does not take it answers as it would without it.
  */
 export interface StoreCallOptions {
   signal?: AbortSignal;

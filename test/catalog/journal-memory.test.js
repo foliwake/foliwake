@@ -5,6 +5,7 @@ import { describe } from 'node:test';
 
 import { createMemoryStore } from '../../dist/store/index.js';
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
 
 const fresh = () => {
   const store = createMemoryStore();
@@ -13,4 +14,5 @@ const fresh = () => {
 
 describe('catalog journal on the memory store', () => {
   defineJournalConformance(fresh);
+  defineJournalEdges(fresh);
 });

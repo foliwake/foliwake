@@ -67,7 +67,7 @@ export class Invocation extends Ordinary {
 
   async #rounds(): Promise<CommitAnswer> {
     let lost = 0;
-    for (let retry = 0; ; ) {
+    for (let retry = 0; ;) {
       try {
         const answer = await this.#round();
         if (answer !== null) return answer;
@@ -90,7 +90,7 @@ export class Invocation extends Ordinary {
     }
   }
 
-  /** Steps 1 to 9 of one round; null when the round starts again at once (after a bootstrap). */
+  /** One round of the steps of contract §3.1; null when the round starts again at once (after a bootstrap). */
   async #round(): Promise<CommitAnswer | null> {
     const seen = await this.readOp(() => observeRoot(this.context, this.deadline));
     if (seen.kind === 'missing') {

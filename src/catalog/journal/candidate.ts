@@ -1,6 +1,6 @@
 // Entries a writer builds and adopts at `tip + 1` (docs/contracts/media-catalog.md §3.1). An entry there is a candidate
-// until the root names it. A candidate another writer left is adopted only when it continues the tip, stays within
-// the writer limits, and passes full contextual replay on the state at the tip (it applies or is void).
+// until the root names it. A candidate another writer left is adopted only when it continues the tip, stays within the
+// writer limits, and passes full contextual replay on the state at the tip (it applies or is void).
 import type { Digest } from '../../shared/canonical.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import { type AdmittedRequest, withinWriterLimits } from './admission.js';

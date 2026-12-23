@@ -144,14 +144,16 @@ async function statusOf(context: Context, id: string, payload: Digest): Promise<
 
 /**
  * Readiness: a cold replay before a commit's own work, with a budget of its own. Its failures keep their class; an
- * unknown read is STORE_UNAVAILABLE. Returns the time it took, by which the commit's deadlines move.
+ * unknown read is STORE_UNAVAILABLE. A store without a root has nothing to replay: the commit's bootstrap reads it.
+ * Returns the time it took, by which the commit's deadlines move.
  */
 async function readiness(context: Context): Promise<number> {
   if (context.state.replayed !== null) return 0;
   const started = context.clock.now();
+  const deadline = started + context.budgets.readinessMs;
   try {
-    const { root } = await currentRoot(context, started + context.budgets.readinessMs);
-    if (root !== null) await syncTo(context, root, started + context.budgets.readinessMs);
+    const seen = await observeRoot(context, deadline);
+    if (seen.kind === 'root') await syncTo(context, seen.root, deadline);
   } catch (error) {
     throw commitFailure(context.state, error, false);
   }
@@ -165,7 +167,7 @@ function expiredInQueue(): CatalogError {
 
 async function commitRequest(context: Context, request: CommitRequest): Promise<CommitAnswer> {
   const admitted = admit(context.scope, request, context.now());
-  requireUnlatched(context.state);
+  if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
   const deadlines = commitDeadlines(context.clock.now(), context.budgets);
   const expiry = { at: deadlines.ordinary, clock: context.clock, answer: expiredInQueue };
   return context.queue.run(async () => {

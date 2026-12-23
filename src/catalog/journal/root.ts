@@ -89,7 +89,7 @@ export function rootInconsistency(root: RootRecord): string | null {
 export type Lineage = { kind: 'ok' } | { kind: 'changed' } | { kind: 'broken'; reason: string };
 
 /**
- * The warm validator (contract §2.2): the same epoch, scope, previous epoch, opening and state; the generation moved
+ * The warm validator (contract §5): the same epoch, scope, previous epoch, opening and state; the generation moved
  * by exactly as many as the tip; an equal generation means identical bytes. Another epoch is a change of root.
  */
 export function lineageOf(seen: { root: RootRecord; bytes: Buffer }, next: { root: RootRecord; bytes: Buffer }) {

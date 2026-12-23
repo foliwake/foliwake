@@ -406,6 +406,28 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
+  - The media catalog ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) has
+    its journal in the engine (one root record per scope, commit, adoption of a candidate another writer left, request
+    status, replay; create, version, edit and move of items), but no API, command or page uses it yet. Not yet:
+    - Damage is not recorded in the store. A process that reads an integrity failure, an unsupported root, a root of
+      another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
+      on until they read it themselves. Reads do not go on from the last good state; they are refused too.
+    - Nothing probes beyond its own reads, and nothing verifies a journal at start or daily: damage of history that no
+      read touches stays unseen until a cold replay reads it.
+    - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and
+      restart them after), no repair, and no storage move of a site with a catalog. A storage move does not refuse
+      such a site yet; nothing writes a catalog yet.
+    - A process that starts with no memory of a journal cannot tell a root that was rolled back, replaced or lost:
+      after a lost root it may found the journal again. A candidate that no root names yet is not authenticated by
+      who wrote it.
+    - No snapshots: a process replays the journal from entry 1 when it first reads it and keeps the whole state in
+      memory, so a catalog's journal must fit in memory (100,000 one-change entries are read from a local folder store
+      in about 13 seconds).
+    - No jobs, folder moves, trash or restore of items. Request records are kept for good, not only for 48 hours.
+    - On R2 a catalog commits at most about once a second (one write per second per object), and interactive commits
+      wait behind bulk work on the same catalog; the time to an answer under load is not measured yet. The reserve of
+      a commit for its last reconciliation (3 seconds) and the read batch sizes (32 keys of an older epoch, 16 reads in
+      flight) are not measured yet either.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.

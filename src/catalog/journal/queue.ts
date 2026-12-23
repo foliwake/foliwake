@@ -1,6 +1,6 @@
-// One queue per catalog of a process (docs/contracts/media-catalog.md §5): its reads, statuses and commits run one after
-// the other, so the replayed state has one owner. A commit that has not reached the front by its ordinary deadline is
-// removed from the queue: it is answered at once and its work never runs.
+// One queue per catalog of a process (docs/contracts/media-catalog.md §5): its reads, statuses and commits run one
+// after the other, so the replayed state has one owner. A commit that has not reached the front by its ordinary
+// deadline is removed from the queue: it is answered at once and its work never runs.
 import type { Clock } from './clock.js';
 
 /** When a queued call expires, and what it answers then instead of running. */

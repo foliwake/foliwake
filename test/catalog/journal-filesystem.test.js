@@ -13,6 +13,7 @@ import { StoreError } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { defineJournalConformance } from './journal-conformance.js';
+import { defineJournalEdges } from './journal-edges.js';
 import { ENTRY_KEY, addPicture, catalogOf, createPicture, freshScope, request } from './journal-helpers.js';
 
 const T = { timeout: 120_000 };
@@ -44,6 +45,7 @@ describe('catalog journal on the filesystem store', () => {
     return { store: openStore({ root }), second: openStore({ root }) };
   };
   defineJournalConformance(fresh);
+  defineJournalEdges(fresh);
 });
 
 /** A journal with one picture on a fresh root. */
@@ -72,28 +74,32 @@ describe('catalog journal: faults of the filesystem store', () => {
     );
   }
 
-  test('a write lock held past the busy timeout: nothing applied, and the same request applies once later', T, async () => {
-    const root = freshRoot();
-    const store = openStore({ root, busyTimeoutMs: 200 });
-    const { scope, item } = await pictureOn(store);
-    const same = request([addPicture(item, 1)]);
-    const holder = new DatabaseSync(path.join(root, DATABASE_FILE));
-    holder.exec('BEGIN IMMEDIATE');
-    const budgets = { commitMs: 1_500, reserveMs: 500 };
-    try {
-      await assert.rejects(catalogOf(store, scope, { budgets }).commit(same), (error) => {
-        assert.equal(error.code, 'CATALOG_BUSY');
-        assert.equal(error.details.submitted, false, 'every write was certainly not applied');
-        return true;
-      });
-    } finally {
-      holder.exec('ROLLBACK');
-      holder.close();
-    }
-    assert.equal((await catalogOf(store, scope).read()).state.seq, 2, 'nothing was written');
-    assert.deepEqual(await catalogOf(store, scope).commit(same), { result: 'applied', seq: 3 });
-    assert.deepEqual(await catalogOf(store, scope).commit(same), { result: 'applied', seq: 3 }, 'answered again');
-  });
+  test(
+    'a write lock held past the busy timeout: nothing applied, and the same request applies once later',
+    T,
+    async () => {
+      const root = freshRoot();
+      const store = openStore({ root, busyTimeoutMs: 200 });
+      const { scope, item } = await pictureOn(store);
+      const same = request([addPicture(item, 1)]);
+      const holder = new DatabaseSync(path.join(root, DATABASE_FILE));
+      holder.exec('BEGIN IMMEDIATE');
+      const budgets = { commitMs: 1_500, reserveMs: 500 };
+      try {
+        await assert.rejects(catalogOf(store, scope, { budgets }).commit(same), (error) => {
+          assert.equal(error.code, 'CATALOG_BUSY');
+          assert.equal(error.details.submitted, false, 'every write was certainly not applied');
+          return true;
+        });
+      } finally {
+        holder.exec('ROLLBACK');
+        holder.close();
+      }
+      assert.equal((await catalogOf(store, scope).read()).state.seq, 2, 'nothing was written');
+      assert.deepEqual(await catalogOf(store, scope).commit(same), { result: 'applied', seq: 3 });
+      assert.deepEqual(await catalogOf(store, scope).commit(same), { result: 'applied', seq: 3 }, 'answered again');
+    },
+  );
 
   test('a database copied to another path is refused: a copy is never a second journal', T, async () => {
     const root = freshRoot();

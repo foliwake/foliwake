@@ -214,7 +214,10 @@ export function createS3Store({
     op: string,
     key: string,
     url: string,
-    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body' | 'deadline'>> & { body: Uint8Array | undefined; signal: AbortSignal },
+    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body' | 'deadline'>> & {
+      body: Uint8Array | undefined;
+      signal: AbortSignal;
+    },
   ): Promise<RawResponse> {
     const request = await signedRequest(op, key, url, { method, headers, body, signal });
     let response: Response | undefined;
@@ -239,7 +242,8 @@ export function createS3Store({
       recordPhysical({ op, key: metricKey, status: null, ms, up: body?.byteLength ?? 0, down: 0 }, metrics);
       storeRequest(STORE_OPS.has(op) ? op.toLowerCase() : 'other', ms, null, 0);
       const notSent = errorCodes(error).some((code) => NOT_SENT_CODES.has(code));
-      const how = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted ? timeoutOf(signal) : describeError(error);
+      const timedOut = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted;
+      const how = timedOut ? timeoutOf(signal) : describeError(error);
       if (write && !notSent) {
         throw new StoreError('ambiguous', `${op} ${key}: outcome unknown (${how})`, {
           cause: error,
