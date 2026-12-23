@@ -3,17 +3,21 @@
 // dropped, and the journal replayed again from entry 1, when `epoch.json` names anything other than what it was
 // built from, when the entry it ends at is no longer stored as it was, and after an integrity failure.
 //
-// Trust in what was read: journal entries are written once, so a writer trusts the entries it authenticated for
-// a bounded time (`verifyAfterMs`). Before a write, a cache older than that reads every entry it was built from
-// again and checks it against its digest; a younger one checks the entry it ends at and reads the entries after
-// it. Damage to the history (an entry removed, replaced or corrupted by something other than the catalog) thus
-// stops writes at the latest one interval after it happened, and at once for a cold reader. Nothing outside this
-// module sees the cached objects: reads get copies, and work on the replay runs inside the reader's queue.
+// Trust in what was read (contract §5): journal entries are written once, so a reader trusts the entries it
+// authenticated for a bounded time (`verifyAfterMs`, measured on a monotonic clock from the start of the pass that
+// authenticated them). Each read and each commit attempt with an older cache first reads every cached entry again
+// and checks its bytes against their digest; a younger cache checks only the entry it ends at. With an interval of
+// zero, every read and attempt checks every entry.
+//
+// What this reader has authenticated it never forgets: a journal that later ends before the longest chain it
+// read (an entry removed, a gap), or a store whose `epoch.json` vanished after it read one, is an integrity
+// failure, not a shorter or a new journal. So a detected gap is never taken for the place to append. Nothing outside
+// this module sees the cached objects: reads get copies, and work on the replay runs inside the reader's queue.
 import { type Digest, digestBytes } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import { type ChainEntry, type StoredHead, readEpoch, readHead, readPrefix, readTail } from './chain.js';
-import { entryKey } from './keys.js';
+import { EPOCH_KEY, entryKey } from './keys.js';
 import { checkHead } from './markers.js';
 import { Replay } from './replay.js';
 import { getChecked, readStored } from './stored.js';
@@ -40,15 +44,21 @@ interface Cached {
   replay: Replay;
   /** The key and digest of every entry the replay was built from, in order. */
   chain: { key: string; digest: Digest }[];
-  /** When every entry of `chain` was last read and checked (ms of the reader's clock). */
+  /** When the pass that last authenticated every entry of `chain` began (ms of the monotonic clock). */
   verifiedAt: number;
 }
 
 export interface ReaderOptions {
-  /** How long a writer trusts the entries it authenticated before it checks them all again (ms). */
+  /** How long the entries this reader authenticated are trusted before they are all checked again (ms; 0: never). */
   verifyAfterMs: number;
-  /** The clock of that interval only; replay reads none. */
-  now: () => Date;
+  /** A monotonic clock in ms (performance.now), for that interval only; replay reads none. */
+  elapsed: () => number;
+}
+
+/** The longest chain this reader has authenticated: what it will not take a shorter journal for. */
+interface Seen {
+  epoch: string;
+  seq: number;
 }
 
 /** How many entries are read at once when a warm cache is checked against the store. */
@@ -77,6 +87,7 @@ async function verifyChain(store: Pick<Store, 'get'>, chain: Cached['chain']): P
 
 export class JournalReader {
   #cached: Cached | null = null;
+  #seen: Seen | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #store: Pick<Store, 'get'>;
   readonly #scope: CatalogScope;
@@ -88,37 +99,61 @@ export class JournalReader {
     this.#options = options;
   }
 
-  /** The journal now in the store, as a copy. Store errors throw; integrity failures are part of the view. */
+  /**
+   * The journal now in the store, as a copy. Store errors throw; integrity failures are part of the view, with the
+   * last good state.
+   */
   read(): Promise<JournalView> {
     return this.inspect(({ replay, epoch, failure }) => ({ state: replay.toState(), epoch, failure }));
   }
 
   /**
    * Brings the replay to the newest entry and runs `work` on it, alone: no other read of this reader changes the
-   * replay meanwhile. With `verify` (before a write), a cache older than `verifyAfterMs` is first checked entry by
-   * entry against the store.
+   * replay meanwhile. A cache older than `verifyAfterMs` is first checked entry by entry against the store.
    */
-  inspect<T>(work: (live: LiveJournal) => T, { verify = false } = {}): Promise<T> {
-    const run = this.#queue.then(async () => work(await this.#catchUp(verify)));
+  inspect<T>(work: (live: LiveJournal) => T): Promise<T> {
+    const run = this.#queue.then(async () => work(await this.#catchUp()));
     this.#queue = run.catch(() => undefined);
     return run;
   }
 
-  async #catchUp(verify: boolean): Promise<LiveJournal> {
+  async #catchUp(): Promise<LiveJournal> {
+    const started = this.#options.elapsed();
     let found;
     try {
       found = await readEpoch(this.#store, this.#scope);
     } catch (error) {
       return this.#failed(asFailure(error));
     }
-    if (found === null) return this.#failed(null);
+    if (found === null) return this.#failed(this.#vanished());
     let cached = this.#cached?.epochDigest === found.digest ? this.#cached : null;
     if (cached && !(await this.#stillStored(cached))) cached = null;
-    const now = this.#options.now().getTime();
-    const run = cached ?? { epochDigest: found.digest, replay: new Replay(this.#scope), chain: [], verifiedAt: now };
-    const failure = await this.#extend(run, found.epoch, cached !== null, verify);
+    const fresh = { epochDigest: found.digest, replay: new Replay(this.#scope), chain: [], verifiedAt: started };
+    const run = cached ?? fresh;
+    const failure = (await this.#extend(run, found.epoch, cached !== null, started)) ?? this.#shorter(run);
     this.#cached = failure ? null : run;
+    if (!failure) this.#remember(found.epoch.epoch, run.replay.seq);
     return { replay: run.replay, epoch: found.epoch, failure };
+  }
+
+  /** A store without `epoch.json` is new, unless this reader read a journal there before. */
+  #vanished(): CatalogIntegrityError | null {
+    if (this.#seen === null) return null;
+    const { epoch, seq } = this.#seen;
+    return new CatalogIntegrityError(`${EPOCH_KEY} is missing, but this reader read epoch ${epoch} up to entry ${seq}`);
+  }
+
+  /** A journal that ends before the longest chain this reader authenticated has lost entries. */
+  #shorter(run: Cached): CatalogIntegrityError | null {
+    if (this.#seen === null || run.replay.seq >= this.#seen.seq) return null;
+    const { seq } = run.replay;
+    return new CatalogIntegrityError(
+      `the journal ends at entry ${seq}, but this reader authenticated entry ${this.#seen.seq}`,
+    );
+  }
+
+  #remember(epoch: string, seq: number): void {
+    if (this.#seen === null || seq >= this.#seen.seq) this.#seen = { epoch, seq };
   }
 
   #failed(failure: CatalogIntegrityError | null): LiveJournal {
@@ -142,7 +177,7 @@ export class JournalReader {
    * head is read before the entries, so a head another writer raised meanwhile is never ahead of them; a head that
    * cannot be read stops writes but keeps every entry that could be.
    */
-  async #extend(run: Cached, epoch: EpochRecord, warm: boolean, verify: boolean) {
+  async #extend(run: Cached, epoch: EpochRecord, warm: boolean, started: number) {
     let failure: CatalogIntegrityError | null = null;
     const head = await this.#headOf(epoch.epoch);
     const take = (found: ChainEntry): boolean => {
@@ -156,9 +191,9 @@ export class JournalReader {
       }
     };
     try {
-      if (warm && verify && this.#stale(run)) {
+      if (warm && this.#stale(run, started)) {
         await verifyChain(this.#store, run.chain);
-        run.verifiedAt = this.#options.now().getTime();
+        run.verifiedAt = started;
       }
       if (!warm) for (const found of await readPrefix(this.#store, epoch)) if (!take(found)) return failure;
       const last = { seq: run.replay.seq, digest: run.replay.last! };
@@ -170,8 +205,10 @@ export class JournalReader {
     return this.#headFailure(head, epoch, run.replay.seq);
   }
 
-  #stale(run: Cached): boolean {
-    return this.#options.now().getTime() - run.verifiedAt >= this.#options.verifyAfterMs;
+  /** Whether the cache's trust ran out: always with an interval of zero. */
+  #stale(run: Cached, now: number): boolean {
+    const { verifyAfterMs } = this.#options;
+    return verifyAfterMs === 0 || now - run.verifiedAt >= verifyAfterMs;
   }
 
   async #headOf(epoch: string): Promise<StoredHead | CatalogIntegrityError> {

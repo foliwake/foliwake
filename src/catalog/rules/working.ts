@@ -10,9 +10,22 @@ export interface ItemTables {
   readonly holders: Map<string, string>;
 }
 
-/** A deep copy of an item: its lists and maps are its own. */
+/**
+ * A copy of an item that a change may modify: its own lists and maps. The versions and texts in them are shared,
+ * because no change modifies one in place; each is replaced whole. A copy for anyone outside replay is
+ * `structuredClone`.
+ */
 export function copyItem(item: CatalogItem): CatalogItem {
-  return structuredClone(item);
+  const { aliases, tags, fields, versions, origins, created } = item;
+  return {
+    ...item,
+    aliases: [...aliases],
+    tags: [...tags],
+    fields: { ...fields },
+    versions: [...versions],
+    origins: [...origins],
+    created: { ...created },
+  };
 }
 
 export class Working {
@@ -22,6 +35,11 @@ export class Working {
 
   constructor(private readonly base: ItemTables) {
     this.epoch = base.epoch;
+  }
+
+  /** The item as the journal holds it before this entry; undefined when the entry creates it. */
+  committed(id: string): CatalogItem | undefined {
+    return this.base.items.get(id);
   }
 
   /** The item as the entry sees it so far; never to be changed in place (see `mutable`). */

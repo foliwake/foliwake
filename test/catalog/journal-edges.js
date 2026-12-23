@@ -25,6 +25,29 @@ const codeOf = (code) => (error) => error?.code === code;
 const FIRST_ENTRY = /catalog\/v1\/journal\/ep_[0-9a-hjkmnp-tv-z]{20}\/000000000001\.json$/;
 const EPOCH = /(^|\/)catalog\/v1\/epoch\.json$/;
 
+/**
+ * A view of `store` whose first create-only write of a matching key lands but loses its reply, and whose next read
+ * of that key finds damaged bytes (the store's own integrity failure).
+ */
+function damagedAfterLostReply(store, match) {
+  const state = { lost: null, settled: false };
+  return {
+    state,
+    get: async (key) => {
+      if (key !== state.lost || state.settled) return store.get(key);
+      state.settled = true;
+      throw new StoreError('integrity', `test: ${key} holds damaged bytes`);
+    },
+    putIfMatch: (...args) => store.putIfMatch(...args),
+    putCreateOnly: async (key, bytes, type) => {
+      if (state.lost !== null || !match.test(key)) return store.putCreateOnly(key, bytes, type);
+      state.lost = key;
+      await store.putCreateOnly(key, bytes, type);
+      throw new StoreError('ambiguous', `test: the reply to the write of ${key} was lost`);
+    },
+  };
+}
+
 async function withPicture(store) {
   const scope = freshScope();
   const catalog = catalogOf(store, scope);
@@ -155,6 +178,38 @@ export function defineJournalEdges(fresh, { timeout = 120_000 } = {}) {
     assert.deepEqual(await catalog.commit(request(creates(2000, 1))), { result: 'applied', seq: 4 });
     assert.equal(Object.keys((await catalog.read()).state.items).length, 2002);
   });
+
+  for (const [what, match, prepare] of [
+    ['an entry', ENTRY_KEY, withPicture],
+    ['epoch.json', EPOCH, async () => ({ scope: freshScope() })],
+  ]) {
+    test(`a lost reply on ${what} whose settling read finds damaged bytes is an integrity failure`, T, async () => {
+      const { store } = fresh();
+      const { scope } = await prepare(store);
+      const damaged = damagedAfterLostReply(store, match);
+      const create = request([createPicture(scope, 'c/d')]);
+      await assert.rejects(catalogOf(damaged, scope).commit(create), codeOf('CATALOG_INTEGRITY'));
+      assert.ok(damaged.state.settled, 'the settling read ran');
+    });
+  }
+
+  test(
+    'a refused request names the item as the journal holds it, and apart what its own earlier change made',
+    T,
+    async () => {
+      const { store } = fresh();
+      const { catalog, item } = await withPicture(store);
+      const edit = (title) => ({ op: 'item.edit', item, expect: { rev: 1 }, set: { title } });
+      await assert.rejects(catalog.commit(request([edit('First'), edit('Second')])), (error) => {
+        assert.equal(error.code, 'CATALOG_ITEM_CHANGED');
+        assert.equal(error.details.change, 1);
+        assert.deepEqual([error.details.item.rev, error.details.item.title], [1, 'Picture 1']);
+        assert.deepEqual([error.details.pending.rev, error.details.pending.title], [2, 'First']);
+        return true;
+      });
+      assert.equal((await catalog.read()).state.items[item].rev, 1);
+    },
+  );
 
   test('the last round a writer may use keeps the answer it obtained', T, async () => {
     const { store } = fresh();

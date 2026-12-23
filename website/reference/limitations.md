@@ -395,8 +395,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     catalog (journal entries as a protected class, a new epoch at each switch, `catalog/` among the listed mutable
     prefixes). Request records are kept for good, not only for 48 hours. Restoring a data backup does not start a
     new journal epoch, so a restore must be made while no server writes to the site. A replay reads the journal one
-    entry at a time, and before each commit a writer reads every entry of the journal again to check it, so both
-    grow with the journal's length. A request is limited to 2,000 changes but not yet in bytes (long titles, tags or
+    entry at a time. A process trusts the entries it read for 60 seconds: an entry removed or damaged by something
+    other than the catalog can go unseen for that long, by reads and by commits, and after it every entry is read
+    again (cost growing with the journal's length). A process that starts on a store whose `epoch.json` was lost
+    cannot tell it from a new store and starts a new journal there. A request is limited to 2,000 changes but not yet in bytes (long titles, tags or
     alternative texts).
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be

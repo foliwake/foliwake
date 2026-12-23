@@ -2,6 +2,7 @@
 // CATALOG_REQUEST_REUSED (two requests raced for one id) and STORAGE_MOVED (the caller retries on the new storage
 // with the same request id, where the new journal decides).
 //
+//   CATALOG_OPTIONS_INVALID   an option of the catalog is out of its range
 //   CATALOG_SCOPE_INVALID     the scope is neither {org, site} nor {org, library: true}
 //   CATALOG_REQUEST_INVALID   the request id, its time or its changes do not follow the contract
 //   CATALOG_REQUEST_EXPIRED   the request is more than 24 hours old (by the server, or by journal time)
@@ -19,6 +20,7 @@
 //   CATALOG_BUSY              other writers kept taking the next entry; nothing of this request was written
 //   STORAGE_MOVED             the journal's storage moved while the request ran
 export type CatalogErrorCode =
+  | 'CATALOG_OPTIONS_INVALID'
   | 'CATALOG_SCOPE_INVALID'
   | 'CATALOG_REQUEST_INVALID'
   | 'CATALOG_REQUEST_EXPIRED'

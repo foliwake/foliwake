@@ -32,8 +32,13 @@ export interface CatalogOptions {
   lease?: Lease;
   /** How many next sequences a commit may lose to other writers before it answers CATALOG_BUSY. */
   maxLost?: number;
-  /** How long a writer trusts the journal entries it read before it checks them all again (ms; 0: every commit). */
+  /**
+   * How long the journal entries a catalog authenticated are trusted before a read or a commit attempt checks them
+   * all again (ms; 0: every read and attempt). Contract §5.
+   */
   verifyAfterMs?: number;
+  /** The monotonic clock of that interval, in ms; `performance.now` by default. */
+  elapsed?: () => number;
 }
 
 export interface Catalog {
@@ -54,11 +59,19 @@ function ownScope(scope: CatalogScope): CatalogScope {
   return structuredClone(scope);
 }
 
+/** The trust interval: a finite number of ms, zero or more. */
+function ownInterval(value: number | undefined): number {
+  if (value === undefined) return VERIFY_AFTER_MS;
+  if (Number.isFinite(value) && value >= 0) return value;
+  throw new CatalogError('CATALOG_OPTIONS_INVALID', 'verifyAfterMs is a finite number of milliseconds, 0 or more.');
+}
+
 /** The catalog of `scope` in `store`. */
 export function openCatalog(options: CatalogOptions): Catalog {
   const { store, now = () => new Date(), lease = unleased, maxLost = MAX_LOST } = options;
   const scope = ownScope(options.scope);
-  const reader = new JournalReader(store, scope, { verifyAfterMs: options.verifyAfterMs ?? VERIFY_AFTER_MS, now });
+  const elapsed = options.elapsed ?? (() => performance.now());
+  const reader = new JournalReader(store, scope, { verifyAfterMs: ownInterval(options.verifyAfterMs), elapsed });
   const context = { store, scope, reader, now, lease, maxLost };
   return {
     async read() {

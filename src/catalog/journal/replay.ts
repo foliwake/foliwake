@@ -4,13 +4,15 @@
 // each entry against the one before it, and leaves to the chain the rules of the whole history (an epoch is never
 // opened twice).
 //
-// `Replay` owns its state and changes it in place, entry by entry, so a replay is linear in the journal's length.
-// It is never handed out: `toState()` gives a copy. An entry that fails any check throws before anything changes.
+// `Replay` owns its state and changes it in place, entry by entry: an entry costs its changes and a copy of the lists
+// of each item it touches (so many versions of one item cost more per version as they grow), never a copy of the
+// whole state. It is never handed out: `toState()` gives a copy. An entry that fails any check throws before
+// anything changes.
 import type { Digest } from '../../shared/canonical.js';
 import { ChangeVoid, applyChange } from '../rules/changes.js';
 import { checkEntryShape, isOpening } from '../rules/entry-shape.js';
 import { CatalogIntegrityError, digestOf } from '../rules/values.js';
-import { Working, copyItem } from '../rules/working.js';
+import { Working } from '../rules/working.js';
 import type { CatalogEntry, CatalogItem, CatalogScope, CatalogState, RequestRecord, VoidReason } from './types.js';
 
 /** How far behind journal time a request may be and still apply (contract §3.2): exactly 24 hours applies. */
@@ -65,7 +67,7 @@ export class Replay {
 
   /** The state as a record of its own (contract §4): a copy, never the replay's own objects. */
   toState(): CatalogState {
-    const items = Object.fromEntries([...this.items].map(([id, item]) => [id, copyItem(item)]));
+    const items = Object.fromEntries([...this.items].map(([id, item]) => [id, structuredClone(item)]));
     const requests = Object.fromEntries([...this.#requests].map(([id, record]) => [id, copyRecord(record)]));
     const scope = structuredClone(this.scope);
     const { epoch, seq, journalTime: journal_time } = this;
@@ -147,7 +149,8 @@ export class Replay {
     const { id, payload } = entry.request;
     const first = this.#requests.get(id);
     if (first) {
-      this.#requests.set(id, { ...first, later: [...(first.later ?? []), { seq: entry.seq, payload }] });
+      // The records are this replay's own (callers get copies), so a later row is added in place.
+      (first.later ??= []).push({ seq: entry.seq, payload });
       return;
     }
     const record: RequestRecord = { seq: entry.seq, payload, result: outcome.result };

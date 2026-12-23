@@ -3,7 +3,7 @@
 // does not hold throws `ChangeVoid` before it changes anything, with what the writer is told about it.
 import type { CatalogChange, CatalogEntry, CatalogItem, Stamp, VoidReason } from '../journal/types.js';
 import { CATALOG_KINDS } from './kinds.js';
-import { type Working, copyItem } from './working.js';
+import type { Working } from './working.js';
 
 /** A change that does not hold: the whole entry is void (contract §4.2). `details` are for a refused writer. */
 export class ChangeVoid extends Error {
@@ -28,11 +28,21 @@ function requireFree(working: Working, path: string, self: string | null): void 
   throw new ChangeVoid('name-taken', { path, holder, alias });
 }
 
+/**
+ * What a writer is told about an item at another revision: the item as the journal holds it (`item`), and, when an
+ * earlier change of the same refused request had changed it, the item as that change left it (`pending`).
+ */
+function changedDetails(working: Working, id: string, seen: CatalogItem): Record<string, unknown> {
+  const committed = working.committed(id);
+  const item = committed ? structuredClone(committed) : null;
+  return seen === committed ? { item } : { item, pending: structuredClone(seen) };
+}
+
 /** The item a change names, at the revision it expects, ready to be changed. */
 function itemAt(working: Working, change: { item: string; expect: { rev: number } }): CatalogItem {
   const item = working.item(change.item);
   if (!item) throw new ChangeVoid('unknown-item', { item: change.item });
-  if (item.rev !== change.expect.rev) throw new ChangeVoid('item-changed', { item: copyItem(item) });
+  if (item.rev !== change.expect.rev) throw new ChangeVoid('item-changed', changedDetails(working, change.item, item));
   return item;
 }
 

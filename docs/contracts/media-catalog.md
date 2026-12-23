@@ -340,7 +340,8 @@ its expectations is still an integrity failure.
 
 **What stops.** Replay stops at the damaged entry; it is never skipped. Writes of the scope are refused until a
 person has looked. Reads go on from the last good state, the state after the entry before it, and say so. Releases
-are not affected: delivery never reads the catalog (§7).
+are not affected: delivery never reads the catalog (§7). How a process that keeps a replay finds such damage, and
+what it goes on knowing afterwards, is in §5.
 
 ### 4.4 Items
 
@@ -377,8 +378,26 @@ no snapshot: no manifest, no shard and no way for a reader to take a state it di
 `catalog/v1/snapshots/…` and the `snapshot` field of a head are reserved for it.
 
 A process may keep what it replayed (in memory, or in an index on its own disk), but only as a cache of the replay:
-it is made by replaying, it is thrown away and replayed again whenever there is any doubt, and it never decides a
-commit that the journal would decide otherwise.
+it is made by replaying, and it is thrown away and replayed again whenever there is any doubt.
+
+**Trust in a kept prefix.** Journal entries are create-only, so no writer of the catalog removes or replaces one.
+On that ground a process may reuse the prefix it authenticated by replay, for a bounded interval (the engine's
+default is 60 seconds), while `epoch.json` and the entry at the end of the prefix are unchanged; it then reads only
+the entries after that one. The interval runs on a monotonic clock, from the start of the pass that authenticated
+the prefix. Once it has passed, the process reads every kept entry again and checks its bytes against the digest it
+recorded, before its next read and before each commit attempt; an interval of zero does that every time.
+
+- An entry removed, replaced or damaged by something other than the catalog can go unseen for up to that interval:
+  a warm process may serve reads, and acknowledge writes, that a cold reader then cannot reconstruct until the
+  history is repaired. A request acknowledged in that time may end up after a gap.
+- Once a process has found such damage, it stays stopped for writes (§4.3) until a full replay from entry 1 succeeds
+  and reaches at least the longest chain it has authenticated: a journal that ends earlier than that, or a store
+  whose `epoch.json` is gone after the process read one, is an integrity failure, never a shorter or a new journal.
+  So a gap is never taken for the place of the next entry.
+- A restore, a repair or any other change to the stored journal by an administrator is made with the writers
+  stopped, and the processes that kept a prefix are restarted.
+- A process that starts on a store without `epoch.json` cannot tell a new store from one whose marker was lost; that
+  is settled with the storage binding (**open**).
 
 A snapshot contract, when it is written, must at least keep these properties:
 

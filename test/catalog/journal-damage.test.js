@@ -16,7 +16,7 @@ import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { EPOCH_KEY, entryKey, headKey } from '../../dist/catalog/index.js';
-import { addPicture, catalogOf, createPicture, freshScope, recordAt, request } from './journal-helpers.js';
+import { addPicture, catalogOf, createPicture, freshScope, recordAt, request, setHead } from './journal-helpers.js';
 
 const T = { timeout: 60_000 };
 const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-catalog-damage-'));
@@ -115,12 +115,88 @@ test('a writer within its trust interval still finds a damaged last entry before
   await assert.rejects(trusting.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
 });
 
+/** A catalog over `store` whose trust interval runs on a clock the test moves. */
+function trustingCatalog(store, scope, options = {}) {
+  const clock = { ms: 0 };
+  const catalog = catalogOf(store, scope, { verifyAfterMs: 60_000, elapsed: () => clock.ms, ...options });
+  return { catalog, clock };
+}
+
 test('a writer past its trust interval finds an entry removed from the middle of the history', T, async () => {
   const { root, store, scope, item, epoch } = await journal();
-  const clock = { now: Date.now() };
-  const writer = catalogOf(store, scope, { verifyAfterMs: 60_000, now: () => new Date(clock.now) });
-  await writer.read();
+  const { catalog, clock } = trustingCatalog(store, scope);
+  await catalog.read();
   remove(root, entryKey(epoch, 2));
-  clock.now += 61_000;
+  clock.ms += 59_000;
+  assert.equal((await catalog.read()).failure, null, 'inside the interval the kept prefix is trusted');
+  clock.ms += 2_000;
+  assert.match((await catalog.read()).failure, /is missing/, 'a read past the interval checks every entry');
+  await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+});
+
+for (const head of ['absent', 'stale']) {
+  test(`a gap found once is never filled by a retry (head ${head})`, T, async () => {
+    const { root, store, scope, item, epoch } = await journal();
+    const { catalog, clock } = trustingCatalog(store, scope);
+    await catalog.read();
+    remove(root, entryKey(epoch, 2));
+    remove(root, headKey(epoch));
+    if (head === 'stale') await setHead(store, epoch, 1);
+    clock.ms += 61_000;
+    const same = request([addPicture(item, 3, 4)]);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await assert.rejects(catalog.commit(same), codeOf('CATALOG_INTEGRITY'));
+    }
+    assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing', 'the missing entry stays missing');
+    assert.match((await catalog.read()).failure, /ends at entry 1, but this reader authenticated entry 4/);
+  });
+}
+
+test('a writer that loses a race checks its trust interval again before the next attempt', T, async () => {
+  const { root, store, scope, item, epoch } = await journal();
+  const clock = { ms: 0 };
+  let raced = false;
+  /** Before the writer's first write: a rival takes that sequence, entry 2 goes, and the interval runs out. */
+  const racing = {
+    get: (key) => store.get(key),
+    putIfMatch: (...args) => store.putIfMatch(...args),
+    putCreateOnly: async (key, bytes, type) => {
+      if (!raced && key === entryKey(epoch, 5)) {
+        raced = true;
+        await catalogOf(store, scope).commit(request([createPicture(scope, 'rival/one')]));
+        remove(root, entryKey(epoch, 2));
+        clock.ms += 61_000;
+      }
+      return store.putCreateOnly(key, bytes, type);
+    },
+  };
+  const writer = catalogOf(racing, scope, { verifyAfterMs: 60_000, elapsed: () => clock.ms });
+  await writer.read();
   await assert.rejects(writer.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+  assert.ok(raced);
+  assert.equal((await store.get(entryKey(epoch, 6))).status, 'missing', 'the losing writer wrote nothing after');
+});
+
+test('epoch.json that disappears after a reader read it is a failure, never a new journal', T, async () => {
+  const { root, store, catalog, item } = await journal();
+  remove(root, EPOCH_KEY);
+  const read = await catalog.read();
+  assert.match(read.failure, /epoch\.json is missing, but this reader read epoch/);
+  await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+  assert.equal((await store.get(EPOCH_KEY)).status, 'missing', 'no new journal was started');
+});
+
+test('an interval of zero checks every entry even when the clock it is given goes back', T, async () => {
+  const { root, store, scope, item, epoch } = await journal();
+  let ms = 1_000_000;
+  const catalog = catalogOf(store, scope, { verifyAfterMs: 0, elapsed: () => (ms -= 1_000) });
+  await catalog.read();
+  remove(root, entryKey(epoch, 2));
+  await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+});
+
+test('an interval that is not a finite number of milliseconds is refused', T, () => {
+  for (const verifyAfterMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => catalogOf(null, freshScope(), { verifyAfterMs }), codeOf('CATALOG_OPTIONS_INVALID'));
+  }
 });

@@ -9,7 +9,7 @@ import type { Store } from '../../store/types.js';
 import { EPOCH_KEY, entryKey } from './keys.js';
 import { newEpochId, newRequestId } from './ids.js';
 import { Replay } from './replay.js';
-import { JSON_TYPE, recordBytes } from './stored.js';
+import { JSON_TYPE, getChecked, recordBytes } from './stored.js';
 import type { CatalogChange, CatalogEntry, CatalogScope, EpochRecord } from './types.js';
 
 /** How often a create-only write without an answer, whose key a read then finds missing, is sent again. */
@@ -61,7 +61,7 @@ async function createSettled(store: Store, key: string, bytes: Buffer): Promise<
       return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status;
     } catch (error) {
       if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      const found = await store.get(key);
+      const found = await getChecked(store, key);
       if (found.status === 'ok') return found.body.equals(bytes) ? 'created' : 'exists';
     }
   }

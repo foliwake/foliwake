@@ -13,7 +13,7 @@ import { raiseHead } from './head.js';
 import { entryKey } from './keys.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
-import { JSON_TYPE, recordBytes } from './stored.js';
+import { JSON_TYPE, getChecked, recordBytes } from './stored.js';
 import type { CatalogEntry, CatalogScope, VoidReason } from './types.js';
 import type { JournalReader, LiveJournal } from './view.js';
 
@@ -94,9 +94,19 @@ async function writeEntry(store: Store, entry: CatalogEntry): Promise<void> {
       return;
     } catch (error) {
       if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      if ((await store.get(key)).status === 'ok') return;
+      if ((await settledRead(store, key)).status === 'ok') return;
       if (resend >= MAX_RESENDS) throw error;
     }
+  }
+}
+
+/** The read that settles a write without an answer; damaged bytes there are the journal's integrity failure. */
+async function settledRead(store: Store, key: string) {
+  try {
+    return await getChecked(store, key);
+  } catch (error) {
+    if (error instanceof CatalogIntegrityError) throw new CatalogError('CATALOG_INTEGRITY', error.message, { key });
+    throw error;
   }
 }
 
@@ -129,7 +139,12 @@ async function startFor(context: CommitContext, admitted: AdmittedRequest): Prom
     throw error;
   }
   nextEntry(prepared.replay, prepared.opening.epoch, admitted);
-  await startJournal(context.store, prepared);
+  try {
+    await startJournal(context.store, prepared);
+  } catch (error) {
+    if (error instanceof CatalogIntegrityError) throw new CatalogError('CATALOG_INTEGRITY', error.message);
+    throw error;
+  }
 }
 
 /** A writer that wrote under one epoch and now finds another: the journal's storage moved meanwhile. */
@@ -138,11 +153,15 @@ function requireUnmoved(wrote: string | null, now: string): void {
 }
 
 async function commitLeased(context: CommitContext, admitted: AdmittedRequest): Promise<CommitAnswer> {
-  const empty = await context.reader.inspect((live) => live.epoch === null && live.failure === null);
+  const empty = await context.reader.inspect((live) => {
+    if (live.failure) throw integrity(live.failure, live.replay.seq);
+    return live.epoch === null;
+  });
   if (empty) await startFor(context, admitted);
   let epoch: string | null = null;
   for (let lost = 0; ; lost += 1) {
-    const step = await context.reader.inspect((live) => stepOn(live, context, admitted, lost), { verify: lost === 0 });
+    // Every attempt goes through the reader's trust interval: losing a race never skips the check it is due.
+    const step = await context.reader.inspect((live) => stepOn(live, context, admitted, lost));
     if ('answer' in step) {
       requireUnmoved(epoch, step.epoch);
       await requireSameEpoch(context, step.epoch);

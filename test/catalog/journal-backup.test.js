@@ -1,7 +1,7 @@
 // A data backup (src/server/data-backup.ts) of a site whose filesystem store holds a catalog journal, taken while
 // another process commits: the restored store reads as a whole journal (no failure), its state is the replay of a
-// prefix of the journal at the time, a reader whose cache is ahead of the restored store replays it again, and
-// writes go on after the restore.
+// prefix of the journal at the time, a reader that read further before the restore refuses the shorter journal, and
+// a reopened catalog writes on.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -92,9 +92,15 @@ test(
       const seq = restored.state.seq;
       assert.ok(seq >= 2 && seq < COMMITS + 1, `restored up to entry ${seq}, a prefix of the journal`);
       assert.equal(digestRecord(restored.state), digestRecord(replay(scope, journal.slice(0, seq))));
+      // A reader that read the whole journal before the restore does not take the shorter one for the journal:
+      // a restore is made with the writers stopped, and the processes are started again (contract §5).
       const again = await before.read();
-      assert.equal(digestRecord(again.state), digestRecord(restored.state), 'the cache ahead of the store is dropped');
-      const next = await before.commit(request([createPicture(scope, 'after/restore')]));
+      assert.match(
+        again.failure,
+        new RegExp(`ends at entry ${seq}, but this reader authenticated entry ${COMMITS + 1}`),
+      );
+      await assert.rejects(before.commit(request([createPicture(scope, 'refused')])), { code: 'CATALOG_INTEGRITY' });
+      const next = await catalogOf(swappable, scope).commit(request([createPicture(scope, 'after/restore')]));
       assert.deepEqual(next, { result: 'applied', seq: seq + 1 });
     } finally {
       swappable.current.close();
