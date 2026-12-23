@@ -16,7 +16,7 @@ import { createFilesystemStore } from '@foliwake/versioned-repository/store/file
 
 import { createBrokerAssetStreams, createBrokerStore } from '../../packages/worker-origin/src/broker-store.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { MARKER, contentReleasesOf, request, startPrivateSite } from './private-site.js';
+import { MARKER, PRIVATE_LIKE_ROUTES, contentReleasesOf, request, startPrivateSite } from './private-site.js';
 
 /** The ways a public route could be asked for the original's bytes. */
 const ASKED = (sha) => [
@@ -82,6 +82,17 @@ async function assertNoReleaseListsPrivate(store) {
   }
 }
 
+// Only the shapes of private keys are refused: other routes under `/private/` are served as anywhere else.
+async function assertPrivateLikeServed(site) {
+  const [live] = site.hosts;
+  for (const pathname of PRIVATE_LIKE_ROUTES) {
+    const answer = await request(live.port, pathname, { host: live.host });
+    assert.equal(answer.status, 200, pathname);
+  }
+  const index = await request(live.port, '/private/index.json', { host: live.host });
+  assert.match(index.body.toString('utf8'), /Private help/);
+}
+
 function describeStore(name, openStore) {
   describe(`private originals on the ${name} store`, { timeout: 180_000 }, () => {
     let opened;
@@ -98,6 +109,7 @@ function describeStore(name, openStore) {
     test('no public route sends the original, on live, preview and branch hosts', () => assertNoPublicRoute(site));
     test("the page's picture is a variant without EXIF", () => assertVariantsWithoutExif(site));
     test('no release lists a private key', () => assertNoReleaseListsPrivate(opened.store));
+    test('an index, a sitemap and a page under /private/ are still served', () => assertPrivateLikeServed(site));
   });
 }
 

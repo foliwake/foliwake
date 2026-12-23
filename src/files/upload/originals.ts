@@ -4,9 +4,10 @@
 // check, upload sessions and downloads by hash never name one (declared.ts, files-download.ts).
 //
 // An original needs no `files` setting: it is no data file, and nothing of it is delivered. Its limit is the site's
-// `files.limits.<kind>` when the site sets one, else the kind's default.
+// `files.limits.<kind>` when the site sets one, else the kind's default, and never more than ORIGINAL_MAX_BYTES.
 import { type DataSettings, type FileFormat, type FileKind, formatOf, originalKindFor } from '../kinds.js';
 import { storedKeyOf } from '../key-class.js';
+import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { limitOf, sizeText } from '../size-limits.js';
 import { type Declaration, type DeclaredFile, declare, extensionOf, refused, shapeRefusal } from './declared.js';
 
@@ -16,10 +17,16 @@ export const isOriginal = (file: Pick<DeclaredFile, 'kind'>): boolean => file.ki
 /** The stored key of an original: `private/<sha256>.<ext>`, with the format's own extension. */
 export const privateKeyOf = (sha256: string, format: FileFormat): string => storedKeyOf('private', sha256, format.ext);
 
+/**
+ * The largest original: its check holds it whole to decode it, so it is bounded as every kind checked whole is. An
+ * installation's image ceiling may be higher for the image pipeline; an original is held to this one as well.
+ */
+export const ORIGINAL_MAX_BYTES = WHOLE_VALIDATION_MAX;
+
 function overLimit(kind: FileKind, settings: DataSettings | null, bytes: number): Declaration | null {
-  const limit = limitOf(kind, settings ?? {});
-  if (bytes <= limit.maxBytes) return null;
-  const message = `The file is ${sizeText(bytes)}; this site's ${kind.id} limit is ${sizeText(limit.maxBytes)}.`;
+  const maxBytes = Math.min(limitOf(kind, settings ?? {}).maxBytes, ORIGINAL_MAX_BYTES);
+  if (bytes <= maxBytes) return null;
+  const message = `The file is ${sizeText(bytes)}; an original of this site is at most ${sizeText(maxBytes)}.`;
   return refused('CONTENT_DATA_TOO_LARGE', message);
 }
 

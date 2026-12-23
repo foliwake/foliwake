@@ -7,8 +7,11 @@
 // `text` kind); a second format is added over the token read (putIfMatch), the first written create-only.
 // Deviation from §6.2, which shows one `checked` object: a list, for that reason. A format whose check finds facts (an
 // image's dimensions, src/files/facts.ts) keeps them in its entry.
+import { isDeepStrictEqual } from 'node:util';
+
+import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
-import { type FileFacts, isFileFacts } from '../facts.js';
+import type { FileFacts } from '../facts.js';
 import type { DeclaredFile } from './declared.js';
 import { createRecord, readRecord, replaceRecord } from './store-json.js';
 
@@ -43,11 +46,12 @@ const entryOf = (receipt: Receipt, file: DeclaredFile): CheckedAs | undefined =>
     ? receipt.checked.find((entry) => entry.format === formatName(file) && entry.checker === FORMAT_CHECKS_VERSION)
     : undefined;
 
-// A receipt covers a check of the file's format at the current version, and keeps the facts the check found.
+// A receipt covers a check of the file's format at the current version, and holds the facts the check just found:
+// facts that differ, are malformed or missing are written again.
 const covers = (receipt: Receipt, file: DeclaredFile, facts?: FileFacts): boolean => {
   if (receipt.sha256 !== file.sha256 || receipt.bytes !== file.bytes) return false;
   const entry = entryOf(receipt, file);
-  return entry !== undefined && (facts === undefined || isFileFacts(entry.facts));
+  return entry !== undefined && (facts === undefined || isDeepStrictEqual(entry.facts, facts));
 };
 
 /** Whether the store holds a receipt that the file's bytes passed its format's current check. */
@@ -85,5 +89,13 @@ export async function writeReceipt(store: Store, file: DeclaredFile, facts?: Fil
     if (covers(found.value, file, facts)) return;
     if (await replaceRecord(store, key, withFormat(found.value, file, facts), found.token)) return;
   }
-  // Losing every round only means the receipt is written later, by the next check of the object.
+  // Losing every round only means the receipt is written later, by the next check of the object. Facts, though, are
+  // what the caller reports as found: without them in the receipt it may not answer as if they were.
+  if (facts !== undefined) await requireFacts(store, file, facts);
+}
+
+async function requireFacts(store: Store, file: DeclaredFile, facts: FileFacts): Promise<void> {
+  const found = await readRecord<Receipt>(store, receiptKey(file.sha256));
+  if (found !== null && covers(found.value, file, facts)) return;
+  throw new StoreError('unavailable', `the receipt of ${file.sha256} kept changing; send the file again`);
 }

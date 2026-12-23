@@ -1,6 +1,7 @@
 // The whole check of an image original, on a check thread (check-pool/): the image is decoded whole by the same
 // library and with the same strictness as the image pipeline (src/media/encode.ts: libvips fails on a warning), within
-// the pipeline's pixel budget, and the decoder must find the type the extension names. An image that passes here is
+// the pipeline's pixel budget counted over every frame of an animation, and the decoder must find the type the
+// extension names. An animated PNG is refused: the decoder reads only its first frame. An image that passes here is
 // one the pipeline can make variants of. What the decode finds of its size are the image's facts (facts.ts); nothing of
 // its metadata (EXIF, XMP, IPTC) leaves this module.
 //
@@ -11,7 +12,7 @@ import sharp, { type Metadata } from 'sharp';
 import { PIXEL_BUDGET } from '../media/limiter.js';
 import type { ByteSource } from './byte-source.js';
 import type { ImageFacts } from './facts.js';
-import { notThisImage } from './image-signature.js';
+import { isAnimatedPng, notThisImage } from './image-signature.js';
 import type { FileCheck } from './kinds.js';
 
 /** The formats the decoder may report for each canonical extension; AVIF is HEIF with AV1 inside. */
@@ -33,17 +34,21 @@ function tooManyPixels(label: string, pixels: number): FileCheck {
 }
 
 /** Whether the decoder found the type the extension names: an AVIF must hold AV1, not HEVC. */
-function isTypeOf(ext: string, meta: Metadata): boolean {
+export function decoderFindsType(ext: string, meta: Pick<Metadata, 'format' | 'compression'>): boolean {
   const formats = DECODER_FORMATS[ext] ?? [];
   if (!formats.includes(meta.format as string)) return false;
   return ext !== '.avif' || meta.compression === 'av1';
 }
 
-/** The size as shown: an EXIF orientation of 5 to 8 turns a still image a quarter. */
-function factsOf(meta: Metadata, animated: boolean): ImageFacts {
-  const frames = animated ? (meta.pages ?? 1) : 1;
-  const frameHeight = animated ? (meta.pageHeight ?? meta.height) : meta.height;
-  const turned = !animated && (meta.orientation ?? 1) >= 5;
+/**
+ * The size as shown, one frame's: every format is opened with all its frames (an animated GIF, WebP or AVIF sequence),
+ * so the decoder reports their number and the height of one. An EXIF orientation of 5 to 8 turns a still image a
+ * quarter.
+ */
+function factsOf(meta: Metadata): ImageFacts {
+  const frames = meta.pages ?? 1;
+  const frameHeight = meta.pageHeight ?? meta.height / frames;
+  const turned = frames === 1 && (meta.orientation ?? 1) >= 5;
   return { width: turned ? frameHeight : meta.width, height: turned ? meta.width : frameHeight, frames };
 }
 
@@ -56,33 +61,43 @@ async function readWhole(source: ByteSource): Promise<Buffer> {
   return bytes;
 }
 
-async function metadataOf(bytes: Buffer, animated: boolean): Promise<Metadata | null> {
+/** Every frame at once: the reported height is that of all frames together. */
+const ALL_FRAMES = { animated: true } as const;
+
+async function metadataOf(bytes: Buffer): Promise<Metadata | null> {
   try {
-    return await sharp(bytes, { limitInputPixels: false, animated }).metadata();
+    return await sharp(bytes, { limitInputPixels: false, ...ALL_FRAMES }).metadata();
   } catch {
     return null;
   }
 }
 
-/** Every pixel decoded, every frame of an animation; throws what the decoder says when it cannot. */
-async function decodeAll(bytes: Buffer, animated: boolean): Promise<void> {
-  const options = { limitInputPixels: PIXEL_BUDGET, animated, failOn: 'warning', sequentialRead: true } as const;
+/** Every pixel of every frame decoded; throws what the decoder says when it cannot. */
+async function decodeAll(bytes: Buffer): Promise<void> {
+  const options = { limitInputPixels: PIXEL_BUDGET, failOn: 'warning', sequentialRead: true, ...ALL_FRAMES } as const;
   await sharp(bytes, options).stats();
+}
+
+/** Why the image cannot be checked whole before it is decoded, or null: the decoder reads one frame of an APNG. */
+function uncheckableFrames(ext: string, bytes: Buffer, label: string): FileCheck | null {
+  if (ext !== '.png' || !isAnimatedPng(bytes)) return null;
+  return notThisImage(ext, label, 'it is an animated PNG, whose frames after the first cannot be checked');
 }
 
 /** The whole check of an image original with this canonical extension: its facts, or why it is refused. */
 export async function decodeImage(ext: string, source: ByteSource, label: string): Promise<FileCheck> {
   const bytes = await readWhole(source);
-  const animated = ext === '.gif';
-  const meta = await metadataOf(bytes, animated);
-  if (meta === null || !isTypeOf(ext, meta)) return notThisImage(ext, label);
+  const uncheckable = uncheckableFrames(ext, bytes, label);
+  if (uncheckable) return uncheckable;
+  const meta = await metadataOf(bytes);
+  if (meta === null || !decoderFindsType(ext, meta)) return notThisImage(ext, label);
   if (!hasSize(meta)) return notThisImage(ext, label, 'it has no usable dimensions');
-  const pixels = meta.width * meta.height; // every frame of an animation counts
+  const pixels = meta.width * meta.height; // the height of all frames together: every frame counts
   if (pixels > PIXEL_BUDGET) return tooManyPixels(label, pixels);
   try {
-    await decodeAll(bytes, animated);
+    await decodeAll(bytes);
   } catch (error) {
     return notThisImage(ext, label, `it cannot be decoded whole (${firstLine(error)})`);
   }
-  return { ok: true, facts: { image: factsOf(meta, animated) } };
+  return { ok: true, facts: { image: factsOf(meta) } };
 }

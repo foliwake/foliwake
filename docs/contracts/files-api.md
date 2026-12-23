@@ -97,18 +97,26 @@ of the `private` key class ([media-catalog.md](media-catalog.md) §8), stored cr
 never at `media/`. No origin, read broker or public address reads that key.
 
 - It is sent whole, also when it is larger than `partBytes`: its kind's limit bounds the body, the site's
-  `files.limits.image` when it sets one, else 20 MiB (`422 CONTENT_DATA_TOO_LARGE` before the body is read). It needs
-  no `files` setting: an original is no data file.
+  `files.limits.image` when it sets one, else 20 MiB, and never more than 64 MiB, the most a whole check holds, also
+  when an installation's image ceiling is higher for the image pipeline (`422 CONTENT_DATA_TOO_LARGE` before the body
+  is read). It needs no `files` setting: an original is no data file. So a site without `files` still takes
+  originals from its members with `files.write`; nothing of them is delivered.
+- A listener holds at most 128 MiB of originals' bodies at once, counted by their declared size before a byte is read
+  and given back when the request ends, however it ends (one original larger than that is taken alone). Over it the
+  request is refused at once: `503 FILE_UPLOADS_BUSY`, `Retry-After: 5` and `retryAfter` in the answer. Data files
+  are not counted here: they are held to `partBytes`.
 - Its check is real: the first bytes are the signature of the type the extension names, then the whole image is decoded
-  on a check thread by the image pipeline's decoder, as strictly as the pipeline (a decoder warning fails it), within
-  its pixel budget of 40 million pixels, every frame of an animation counted; the decoder must report the extension's
-  type (an AVIF holds AV1). A refusal is `422 CONTENT_DATA_INVALID` (another type, damaged, cut short) or
+  on a check thread by the image pipeline's decoder, as strictly as the pipeline (a decoder warning fails it), every
+  frame of an animated GIF, WebP or AVIF, within its pixel budget of 40 million pixels counted over all frames; the
+  decoder must report the extension's type (an AVIF holds AV1). An animated PNG is refused: the decoder reads only its
+  first frame. A refusal is `422 CONTENT_DATA_INVALID` (another type, damaged, cut short) or
   `CONTENT_DATA_TOO_LARGE` (too many pixels); nothing is stored. Other extensions that are no kind are
   `FILE_KIND_NOT_ALLOWED` (SVG is never a kind).
 - Its receipt keeps the **facts** the decode found, in the entry of its format:
   `{"format": "png", "checker": 1, "facts": {"image": {"width": 300, "height": 200, "frames": 1}}}`. Width and height
   are as the image is shown (its EXIF orientation applied), one frame's for an animation. Nothing of its metadata is
-  kept.
+  kept. An upload that checked the image writes its facts again when the receipt holds others or none; if the receipt
+  keeps changing under it, the upload fails retryably (`503 STORE_UNAVAILABLE`) rather than answer `present`.
 - The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
   never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). It is read back by its catalog item, which comes later.
 

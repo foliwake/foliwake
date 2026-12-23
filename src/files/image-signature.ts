@@ -30,13 +30,14 @@ function brandsOf(head: Uint8Array): string[] {
 const isAvif = (head: Uint8Array) => head.byteLength >= 12 && brandsOf(head).some((brand) => /^avi[fs]$/.test(brand));
 
 /** The signature test and the name of each type, by the canonical extension. */
-const SIGNATURES: Readonly<Record<string, { test: (head: Uint8Array) => boolean; name: string }>> = Object.freeze({
-  '.jpg': { test: isJpeg, name: 'JPEG' },
-  '.png': { test: isPng, name: 'PNG' },
-  '.gif': { test: isGif, name: 'GIF' },
-  '.webp': { test: isWebp, name: 'WebP' },
-  '.avif': { test: isAvif, name: 'AVIF' },
-});
+const SIGNATURES: Readonly<Record<string, { test: (head: Uint8Array) => boolean; name: string; a: string }>> =
+  Object.freeze({
+    '.jpg': { test: isJpeg, name: 'JPEG', a: 'a' },
+    '.png': { test: isPng, name: 'PNG', a: 'a' },
+    '.gif': { test: isGif, name: 'GIF', a: 'a' },
+    '.webp': { test: isWebp, name: 'WebP', a: 'a' },
+    '.avif': { test: isAvif, name: 'AVIF', a: 'an' },
+  });
 
 /** The name of the image type of a canonical extension: `PNG`. */
 export const imageTypeName = (ext: string): string => SIGNATURES[ext]?.name ?? ext;
@@ -44,7 +45,7 @@ export const imageTypeName = (ext: string): string => SIGNATURES[ext]?.name ?? e
 /** Why an image is refused as damaged or of another type than its extension says. */
 export function notThisImage(ext: string, label: string, why = 'its bytes are of another type'): FileCheck {
   const name = imageTypeName(ext);
-  const message = `${label} is not a ${name} image: ${why}.`;
+  const message = `${label} is not ${SIGNATURES[ext]?.a ?? 'a'} ${name} image: ${why}.`;
   const fix = `Export the image again as ${name}, or give the file the extension of its real type.`;
   return { ok: false, code: 'CONTENT_DATA_INVALID', message, fix };
 }
@@ -54,4 +55,18 @@ export function signatureCheck(ext: string): (read: ByteReader, label: string) =
   const signature = SIGNATURES[ext];
   if (!signature) throw new Error(`${ext} has no image signature`);
   return (read, label) => (signature.test(read.read(0, IMAGE_HEAD_BYTES)) ? { ok: true } : notThisImage(ext, label));
+}
+
+const PNG_SIGNATURE_BYTES = 8;
+
+/** Whether a PNG is animated (APNG): an `acTL` chunk comes before its first image data. */
+export function isAnimatedPng(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = PNG_SIGNATURE_BYTES; at + 8 <= bytes.byteLength;) {
+    const type = ascii(bytes, at + 4, 4);
+    if (type === 'acTL') return true;
+    if (type === 'IDAT' || type === 'IEND') return false;
+    at += 12 + view.getUint32(at); // length, type, data, CRC
+  }
+  return false;
 }

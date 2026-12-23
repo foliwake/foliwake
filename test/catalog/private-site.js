@@ -66,15 +66,32 @@ export async function contentReleasesOf(store) {
   return releases;
 }
 
+// Routes under `/private/` that are no private key: a query index, a sitemap and a page.
+const QUERY = `version: 1
+indices:
+  pages:
+    include: ["/**"]
+    target: /private/index.json
+    properties: [title]
+sitemap:
+  source: pages
+  target: /private/sitemap.xml
+`;
+const PRIVATE_HELP = '---\nid: private-help\npath: /private/help\ntitle: Private help\n---\n\n# Private help\n';
+export const PRIVATE_LIKE_ROUTES = ['/private/index.json', '/private/sitemap.xml', '/private/help'];
+
 async function publishedSite(store) {
   const workspace = await createWorkspace();
   const picture = await exifJpeg(workspace.file('content/images/road.jpg'));
   await workspace.write('content/images/road.jpg', picture);
-  await workspace.commit('A picture with EXIF');
+  await workspace.write('query.yaml', QUERY);
+  await workspace.write('content/private-help.md', PRIVATE_HELP);
+  await workspace.commit('A picture with EXIF, an index and a page under /private/');
   const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
-  const publisher = await createPublisher({ store, dbPath, cwd: workspace.cwd, site: 'cat', settleDelayMs: 5 });
+  const options = { store, dbPath, cwd: workspace.cwd, site: 'cat', settleDelayMs: 5 };
+  const publisher = await createPublisher({ ...options, sitemapOrigin: 'https://cat.example.com' });
   const published = [await publisher.init({ requestedBy: 'test' })];
-  published.push(await publisher.publish({ pages: ['home', 'help'], requestedBy: 'test' }));
+  published.push(await publisher.publish({ pages: ['home', 'help', 'private-help'], requestedBy: 'test' }));
   for (const result of published) assert.ok(['committed', 'done'].includes(result.state), JSON.stringify(result));
   return { workspace, publisher, picture, dbPath };
 }

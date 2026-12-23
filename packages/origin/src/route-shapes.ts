@@ -10,7 +10,7 @@ import { unprefixedAssetPath } from '@foliwake/release-formats/delivery-paths';
 const INDEX_TARGET = /^(?:\/[a-z0-9_-][a-z0-9._-]*)+\.json$/; // query.ts targetProblem() segments
 
 /**
- * A path that can only be an index target: `.json`, outside the reserved prefixes 
+ * A path that can only be an index target: `.json`, outside the reserved prefixes
  * (code JSON is under /code/).
  */
 export function isIndexPath(pathname: string): boolean {
@@ -26,13 +26,19 @@ export function isAssetRoute(pathname: string): boolean {
   return isCodeFile || isMediaFile;
 }
 
+/** The extensions of the private key class's objects (image originals and what is derived from them). */
+const PRIVATE_KEY_EXTENSIONS = 'jpg|png|webp|gif|avif';
+// An original, `private/<sha256>.<ext>`, or a derived object below `private/derived/` named by an original's hash.
+const DERIVED_OBJECT = 'derived/(?:[a-z0-9._-]+/)*[0-9a-f]{64}(?:/[a-z0-9._-]+)*';
+const PRIVATE_KEY_ROUTE = new RegExp(`^/private/(?:[0-9a-f]{64}|${DERIVED_OBJECT})\\.(?:${PRIVATE_KEY_EXTENSIONS})$`);
+
 /**
- * Whether a URL names a key of the private class (`private/<sha256>.<ext>`, docs/contracts/media-catalog.md §8): a path
- * under `/private/` with a file extension, which no page has (page paths never contain a dot). No origin serves one; it
- * is answered `404 no-store` before anything is read.
+ * Whether a URL has the shape of a key of the private class (docs/contracts/media-catalog.md §8): no origin serves one,
+ * and it is answered `404 no-store` before anything is read. No page has such a path (page paths have no dot), nor
+ * any query index (`.json`) or sitemap (`.xml`): those stay served under `/private/` as anywhere else.
  */
 export function isPrivateKeyRoute(pathname: string): boolean {
-  return pathname.startsWith('/private/') && /\.[a-z0-9]+$/i.test(pathname);
+  return PRIVATE_KEY_ROUTE.test(pathname);
 }
 
 /**

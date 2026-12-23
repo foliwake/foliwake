@@ -2,6 +2,7 @@
 import type { IncomingMessage } from 'node:http';
 
 import { type UploadLinks, answerBatch, batchObjects } from '../files/upload/batch.js';
+import type { BodyBudget } from '../files/upload/body-budget.js';
 import { completeUpload } from '../files/upload/complete.js';
 import type { UploadContext } from '../files/upload/context.js';
 import type { DeclaredFile } from '../files/upload/declared.js';
@@ -25,6 +26,8 @@ export type FilesBudget = 'files' | 'sessions';
 
 /** One request under `/api/sites/<site>/files/`. */
 export type FilesRequest = { site: string; budget: FilesBudget } & Routed;
+
+type SingleRequest = { sha256: string; ext: string };
 
 const FILES_PATH = /^\/api\/sites\/([^/]+)\/files\/(.+)$/;
 const SINGLE = /^([0-9a-f]{64})(\.[a-z0-9]{1,16})$/;
@@ -106,11 +109,30 @@ async function batch(req: IncomingMessage, context: UploadContext, publicOrigin:
   return answerBatch(context, linksOf(publicOrigin, context.site.id), request.objects, request.operation);
 }
 
-async function single(req: IncomingMessage, context: UploadContext, request: { sha256: string; ext: string }) {
+/** How long a client waits before it sends an original again that found the body budget full, in seconds. */
+const BODIES_RETRY_AFTER_S = 5;
+
+const BODIES_BUSY = () =>
+  new UploadProblem(503, 'FILE_UPLOADS_BUSY', 'Other originals are being received and checked; ask again shortly.', {
+    retryAfter: BODIES_RETRY_AFTER_S,
+  });
+
+// The body held and stored; an original only within the process's budget of bodies, released however it ends.
+async function storeBody(req: IncomingMessage, context: UploadContext, file: DeclaredFile, bodies: BodyBudget) {
+  const release = isOriginal(file) ? bodies.reserve(file.bytes) : () => {};
+  if (release === null) throw BODIES_BUSY();
+  try {
+    return await storeSingle(context, file, await readBody(req, file.bytes));
+  } finally {
+    release();
+  }
+}
+
+async function single(req: IncomingMessage, context: UploadContext, request: SingleRequest, bodies: BodyBudget) {
   const bytes = contentLength(req);
   const declared = declareWhole(context.site.settings, { ...request, bytes });
   if (!declared.ok) throw new UploadProblem(422, declared.refusal.code, declared.refusal.message);
-  // An original is always sent whole: its kind's limit, checked above, bounds the body held.
+  // An original is always sent whole: its kind's limit, checked above, and the budget of bodies bound what is held.
   if (!isOriginal(declared.file) && bytes > context.settings.partBytes) {
     throw new UploadProblem(
       413,
@@ -118,7 +140,7 @@ async function single(req: IncomingMessage, context: UploadContext, request: { s
       'A file larger than one part is uploaded in parts; ask the batch check.',
     );
   }
-  const outcome = await storeSingle(context, declared.file, await readBody(req, bytes));
+  const outcome = await storeBody(req, context, declared.file, bodies);
   if (outcome.status === 'refused') throw new UploadProblem(422, outcome.refusal.code, outcome.refusal.message);
   return outcome;
 }
@@ -146,12 +168,17 @@ async function status(context: UploadContext, id: string) {
 }
 
 /** The answer of one request (JSON); a refusal throws UploadProblem or a core refusal. */
-export async function handleFiles(req: IncomingMessage, request: FilesRequest, context: UploadContext, origin: string) {
+export async function handleFiles(
+  req: IncomingMessage,
+  request: FilesRequest,
+  context: UploadContext,
+  { origin, bodies }: { origin: string; bodies: BodyBudget },
+) {
   switch (request.kind) {
     case 'batch':
       return batch(req, context, origin);
     case 'single':
-      return single(req, context, request);
+      return single(req, context, request, bodies);
     case 'download':
       throw new Error('a download is sent by sendDownload (files-download.ts), not answered as JSON');
     case 'status':

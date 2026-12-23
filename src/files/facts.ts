@@ -17,11 +17,3 @@ export interface ImageFacts {
 export interface FileFacts {
   image: ImageFacts;
 }
-
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
-
-/** Whether a value read from a receipt is facts this engine writes; anything else is ignored, never trusted. */
-export function isFileFacts(value: unknown): value is FileFacts {
-  const image = (value as { image?: Partial<ImageFacts> } | null)?.image;
-  return typeof image === 'object' && image !== null && [image.width, image.height, image.frames].every(isCount);
-}
