@@ -387,6 +387,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
+  - The media catalog ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md))
+    has its journal in the engine (commit, replay, request records; create, version, edit and move of items), but
+    no API, command or page uses it yet. Not yet: snapshots (a process replays the journal from entry 1 when it
+    first reads it, and keeps the whole state in memory), jobs and folder moves, trash and restore, the storage
+    switch fence of commits (the writer's binding names no journal epoch yet), and storage moves of a site with a
+    catalog (journal entries as a protected class, a new epoch at each switch, `catalog/` among the listed mutable
+    prefixes). Request records are kept for good, not only for 48 hours. Restoring a data backup does not start a
+    new journal epoch, so a restore must be made while no server writes to the site.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.

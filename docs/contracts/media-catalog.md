@@ -1,7 +1,9 @@
 # Media catalog: journal, release bindings, delivery authorization
 
-Status: **draft.** Nothing in the engine implements this document yet. It is written first so that the parts that
-follow are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here
+Status: **draft.** The engine implements the journal of contract A (§2–§4: commit, replay from entry 1, request
+records, the changes of §4.1) in `src/catalog`, with no API yet; contracts B and C are not implemented. The
+document was written first so that the parts that follow are built against one text and one set of golden
+vectors (§10). A part marked **reserved** is named here
 so that later work does not collide with it; its rules are not fixed yet. A part marked **open** is a question
 that must be settled before the part that needs it is built.
 
@@ -614,10 +616,12 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   (deliverable: in `media` and `metadata.files`). For each, its `metadata`, the vector of its uses record at its
   key, and its bindings digest.
 
-`test/catalog/vectors.test.js` checks the vectors. `replay-rules.test.js` and `store-rules.test.js` check the rules
-around them: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of
-versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
-another key, an epoch opened twice) and the head.
+`test/catalog/vectors.test.js` checks the vectors, and `engine-vectors.test.js` holds the engine's journal to
+them. `replay-rules.test.js` and `store-rules.test.js` check the rules around them, against the reference readers
+and the engine's alike: what stops a replay, each void reason, request times and the 24-hour boundary, key classes
+of versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
+another key, an epoch opened twice) and the head. The journal's conformance suite (`journal-conformance.js`) runs
+the commit protocol of §3.1 on the memory store, the filesystem store, S3 and R2.
 
 An implementation is held to these files: it serializes each record to the listed size and digest, finds the
 listed chain in the store of `epochs.json`, replays the journal to the listed state, and gives each page binding

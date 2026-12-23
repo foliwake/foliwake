@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { branchHostKey, branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
 import { NAMED_VERSIONS_KEY, isMutableKey, refKey } from '@foliwake/versioned-repository/foliwake-records';
 
+import { EPOCH_KEY, headKey } from '../../dist/catalog/index.js';
 import { receiptKey } from '../../dist/files/upload/receipts.js';
 import { claimKey, sessionKey } from '../../dist/files/upload/sessions.js';
 import { NAMES_KEY } from '../../dist/history/names.js';
@@ -19,6 +20,7 @@ const LABEL = branchLabel('feature');
 const SHA = 'ab'.repeat(32);
 const UPLOAD_ID = `up_${'0f'.repeat(16)}`;
 const UPLOADED = { sha256: SHA, format: { ext: '.mp3' } };
+const EPOCH = 'ep_0v3k8m2q7x1c5b9n4d6f';
 
 // Each `putIfMatch` call outside the store adapters: its file, the key expression it writes, and a key of
 // that form. The store adapters (they implement `putIfMatch`) are not call sites.
@@ -29,6 +31,8 @@ const CALL_SITES = [
   ['src/branches/deletion.ts', 'branchRefKey(label)', [branchRefKey(LABEL)]],
   ['src/branches/deletion.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
+  // The head of a catalog journal epoch is raised over the token read (src/catalog/journal/head.ts).
+  ['src/catalog/journal/head.ts', 'key', [headKey(EPOCH)]],
   // Upload sessions and claims are replaced over the token read (sessions.ts updateSession, writeClaim), and a
   // validation receipt gains a second checked format in place (receipts.ts); all through replaceRecord.
   ['src/files/upload/store-json.ts', 'key', [sessionKey(UPLOAD_ID), claimKey(UPLOADED), receiptKey(SHA)]],
@@ -79,6 +83,10 @@ test('the named-versions key is the one the history module writes', () => {
   assert.equal(NAMED_VERSIONS_KEY, NAMES_KEY);
 });
 
+test('the catalog epoch record is mutable: it is replaced when a storage switch activates a new epoch', () => {
+  assert.equal(isMutableKey(EPOCH_KEY), true);
+});
+
 test('every write-once key is immutable', () => {
   const immutable = [
     'site.json',
@@ -102,6 +110,10 @@ test('every write-once key is immutable', () => {
     'uploads/other.json',
     `uploads/claims/${SHA}.json`,
     `file-facts/v2/${SHA}.json`,
+    `catalog/v1/journal/${EPOCH}/000000000001.json`,
+    `catalog/v1/quarantine/000000000001-${SHA}.json`,
+    'catalog/v1/epoch.json.bak',
+    'catalog/v1/journal/ep_bad/head.json',
   ];
   for (const key of immutable) assert.equal(isMutableKey(key), false, key);
 });

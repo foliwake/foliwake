@@ -1,0 +1,31 @@
+// Moves the head of an epoch up to an entry that is known to exist (docs/contracts/media-catalog.md §3.1): over
+// the token read, and only upward. The head is a hint: losing this write loses nothing, so a store error here is
+// not the caller's error, and a head this writer cannot read is left for the reader to report.
+import { StoreError } from '../../store/errors.js';
+import type { Store } from '../../store/types.js';
+import { CatalogIntegrityError, isObject, isSeq } from '../rules/values.js';
+import { headKey } from './keys.js';
+import { headRecord } from './markers.js';
+import { JSON_TYPE, readStored, recordBytes } from './stored.js';
+
+const ATTEMPTS = 5;
+
+/** One attempt: true when the head is at `seq` or above afterwards, false when another writer moved it first. */
+async function raiseOnce(store: Store, epoch: string, seq: number): Promise<boolean> {
+  const key = headKey(epoch);
+  const bytes = recordBytes(headRecord(epoch, seq));
+  const current = await readStored(store, key);
+  if (current === null) return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status === 'created';
+  const { record } = current;
+  if (!isObject(record) || !isSeq(record.seq) || record.seq >= seq) return true;
+  return (await store.putIfMatch(key, bytes, current.token, JSON_TYPE)).status === 'ok';
+}
+
+/** Raises the head of `epoch` to `seq` unless it is there already; best effort. */
+export async function raiseHead(store: Store, epoch: string, seq: number): Promise<void> {
+  try {
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) if (await raiseOnce(store, epoch, seq)) return;
+  } catch (error) {
+    if (!(error instanceof StoreError) && !(error instanceof CatalogIntegrityError)) throw error;
+  }
+}

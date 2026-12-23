@@ -83,6 +83,13 @@ const WRITERS = {
   // Usage indexes of site releases (structured-content.md §6.9): create-only caches under bindings/v1/, written outside
   // the lease by a status read; the sweep copies them, and one that is missing is built again from the uses records.
   'src/bindings/usage-cache.ts': 'sweep',
+  // The media catalog journal (docs/contracts/media-catalog.md §3.1): create-only entries, `epoch.json` at the first
+  // use of a store, and each epoch's head over the token read. Nothing calls it yet; a commit takes the lease its
+  // caller gives and checks `epoch.json` again at its end. Moves of a site with a catalog are not supported yet
+  // (website/reference/limitations.md).
+  'src/catalog/journal/commit.ts': 'catalog',
+  'src/catalog/journal/first-epoch.ts': 'catalog',
+  'src/catalog/journal/head.ts': 'catalog',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
