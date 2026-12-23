@@ -24,6 +24,7 @@ export const textKind: FileKind = {
   maxBytes: TEXT_MAX_BYTES,
   ceilingBytes: TEXT_CEILING_BYTES,
   availability: 'allow',
+  keyClass: 'media',
   delivery: deliveryOf('.csv'),
   noun: 'a data file',
   tooLargeFix: 'Make the file smaller or split it.',

@@ -184,6 +184,7 @@ export const geojsonKind: FileKind = {
   maxBytes: GEOJSON_MAX_BYTES,
   ceilingBytes: GEOJSON_CEILING_BYTES,
   availability: 'always',
+  keyClass: 'media',
   delivery: deliveryOf('.geojson'),
   noun: 'a GeoJSON file',
   tooLargeFix: 'Simplify the shapes or split the file.',

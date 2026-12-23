@@ -27,7 +27,7 @@ export function mp3Bytes(size) {
 }
 
 /** A listener over `site()`, the site the test sets, with parts of `partBytes`; keys of the owner and an author. */
-export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOver, largeChecks } = {}) {
+export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOver, largeChecks, originalBodies } = {}) {
   const state = { site: null, now: now ?? Date.now };
   const setup = (accounts) => {
     const author = accounts.store.createAccount({ email: AUTHOR });
@@ -35,6 +35,7 @@ export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOve
   };
   const files = { fileSiteOf: async () => state.site, partBytes, checkPool, largeOver, now: () => state.now() };
   if (largeChecks) files.largeChecks = largeChecks;
+  if (originalBodies) files.originalBodies = originalBodies;
   const api = await startTestApi({ setup, files });
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'foliwake-upload-scratch-'));
   const ownerKey = await keyFor(api);

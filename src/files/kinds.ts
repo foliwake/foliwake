@@ -3,7 +3,8 @@
 // aliases, a media type and a check). Check, sync, preview, publish, `foliwake dev` and the plugin helpers look
 // kinds up here only: a new kind is one more entry. The registry's own rules are in registry-rules.ts.
 //
-// `image` is a policy entry: images keep their pipeline (src/media), and no lookup of data files returns it.
+// `image`: images of pages keep their pipeline (src/media), and no lookup of data files returns it; an image uploaded
+// as an original is of the `private` key class (key-class.ts) and is checked by decoding it whole (image.ts).
 // Only a site with the `files` setting has data files (src/sites/file-settings.ts); without it nothing is looked up.
 import { type DataFileDelivery, DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
 
@@ -13,7 +14,9 @@ import type { ByteSource } from './byte-source.js';
 import { geojsonKind } from './geojson.js';
 import { imageKind } from './image.js';
 import { indexedKind } from './indexed.js';
+import type { KeyClass } from './key-class.js';
 import { assertRegistry } from './registry-rules.js';
+import type { FileFacts } from './facts.js';
 import type { KindLimit } from './size-limits.js';
 import { textKind } from './text.js';
 
@@ -23,13 +26,16 @@ export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
-  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED';
+  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED' | 'FILE_ORIGINAL_ANIMATED';
   message: string;
   fix: string;
 }
 
-/** What a format's check found: the bytes are fine (with their feature count, GeoJSON), or why not. */
-export type FileCheck = { ok: true; features?: number } | ({ ok: false } & FileProblem);
+/**
+ * What a format's check found: the bytes are fine (with their feature count, GeoJSON, or the facts they fix, an
+ * image's dimensions), or why not.
+ */
+export type FileCheck = { ok: true; features?: number; facts?: FileFacts } | ({ ok: false } & FileProblem);
 
 /** One format of a kind: what the bytes are. */
 export interface FileFormat extends CheckedFormat {
@@ -55,6 +61,8 @@ export interface FileKind {
   readonly ceilingBytes: number;
   /** `always`: every site with `files` takes it; `allow`: only a site that lists it in `files.allow`. */
   readonly availability: 'always' | 'allow';
+  /** Where the kind's bytes are stored (key-class.ts): `media` is delivered by origins, `private` never. */
+  readonly keyClass: KeyClass;
   /** How a stored file of the kind is delivered; the shared table carries it to the origins. */
   readonly delivery: DataFileDelivery;
   /** `image`: the kind's files are re-encoded into variants by the image pipeline; never a data file. */
@@ -115,6 +123,21 @@ export function fileKindById(id: string): FileKind | null {
 /** The data kind an extension (lowercase, with the dot) belongs to on any site, or null. */
 export function kindForAny(extension: string): FileKind | null {
   return DATA_KINDS.find((kind) => formatOf(kind, extension) !== null) ?? null;
+}
+
+/** The private kind an extension (lowercase, with the dot) belongs to: an image original; null for any other. */
+export function originalKindFor(extension: string): FileKind | null {
+  const isPrivate = (kind: FileKind) => kind.keyClass === 'private' && formatOf(kind, extension) !== null;
+  return FILE_KINDS.find(isPrivate) ?? null;
+}
+
+/** The format of any kind, image included, that an extension names: what the check thread checks by. */
+export function checkedFormatOf(extension: string): FileFormat | null {
+  for (const kind of FILE_KINDS) {
+    const format = formatOf(kind, extension);
+    if (format) return format;
+  }
+  return null;
 }
 
 /** The kind of an extension on a site with these settings; null without the setting or when it does not take it. */

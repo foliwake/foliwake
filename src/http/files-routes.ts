@@ -5,7 +5,7 @@
 // (docs/contracts/files-api.md).
 //
 //   POST   …/files/batch                       which files are present, missing or refused
-//   PUT    …/files/<sha256>.<ext>              a file no larger than one part, whole
+//   PUT    …/files/<sha256>.<ext>              a file no larger than one part, whole; an image original always
 //   GET    …/files/<sha256>.<ext>              the stored file, whole (`files.read`; slice 4d, asset fetch)
 //   GET    …/files/uploads/<id>                a session's state: the part to send next
 //   PUT    …/files/uploads/<id>/parts/<n>      one part, in order, with X-Part-Sha256
@@ -22,6 +22,7 @@ import { ClientGone, goneSignal } from '../shared/gone-signal.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
+import { BodyBudget } from '../files/upload/body-budget.js';
 import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { sendDownload } from './files-download.js';
@@ -51,6 +52,8 @@ export interface FilesRoutesOptions {
   checkPool?: CheckRun['pool'];
   /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
   largeOver?: number;
+  /** The bytes of originals' bodies held at once (body-budget.ts); default: a budget of this listener's own. */
+  originalBodies?: BodyBudget;
   now?(): number;
 }
 
@@ -95,6 +98,7 @@ function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, 
   if (res.headersSent || error instanceof ClientGone) return void res.destroy();
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
   if (error instanceof UploadProblem) {
+    if (typeof error.detail.retryAfter === 'number') res.setHeader('Retry-After', String(error.detail.retryAfter));
     return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
   }
   if (error instanceof HttpRefusal) {
@@ -180,6 +184,7 @@ async function downloaded(res: ServerResponse, context: UploadContext, request: 
 export function filesRoutes(options: FilesRoutesOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
   const limits = rateLimits();
+  const bodies = options.originalBodies ?? new BodyBudget();
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     const request = filesRequestOf(req.method ?? 'GET', pathname);
     if (request === null) return false;
@@ -187,7 +192,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
     try {
       const context = await contextFor(req, request, options, { limits, signal });
       if (request.kind === 'download') return await downloaded(res, context, request);
-      const answer = await handleFiles(req, request, context, options.publicOrigin);
+      const answer = await handleFiles(req, request, context, { origin: options.publicOrigin, bodies });
       await requireSameSite(context, answer);
       sendJson(res, 200, answer);
     } catch (error) {

@@ -197,6 +197,25 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   collection's table as a data file; sync, preview and publication do. Collections over 5 000 entities or 5 MiB
   (file-only collections) are refused until outputs exist.
 - Local images must be raster images. SVG and remote image URLs are refused.
+- <a id="image-originals"></a>Image originals (first step of the media catalog, 2026-12-23): the files API takes an
+  image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
+  check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
+  - Nothing names an uploaded original: catalog items, `foliwake asset add` for images and the `media.read` and
+    `media.write` rights come later. An original cannot be read back yet: a download by hash is refused
+    (`FILE_ORIGINAL_NOT_BY_HASH`); the read by item comes with references in content. No thumbnails.
+  - An original goes in one request, at most the site's image limit (20 MB by default) and never more than 64 MB, also
+    where an installation's image ceiling is higher: no resumable upload session and no batch check for originals.
+    The files API's per-minute limit counts each one, and a server holds at most 128 MB of their bodies at once
+    (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not configurable yet.
+  - A site without the `files` setting still takes originals from members who may upload files; no storage quota
+    bounds them yet.
+  - Animated originals come later: an animated GIF, WebP or AVIF and an APNG are refused
+    (`FILE_ORIGINAL_ANIMATED`); upload one frame as a still image.
+  - Facts are an image's width and height only (`frames` is always 1): no duration of audio, no perceptual hash.
+  - The pixel budget of the check is the image pipeline's default (40 million pixels); a site cannot change it.
+  - A storage move copies originals but not their receipts and facts (no receipt is moved yet); they are made again
+    when the original is checked again on the new storage.
+  - Nothing deletes an original.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
   sources, `dev` serves the copy it made at the start until it is started again.

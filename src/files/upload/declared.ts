@@ -2,8 +2,10 @@
 // against the site's file settings before any byte is sent. Refusals here are the ones of §6.1 that exist in 4c:
 // the site takes no data files, the extension is no kind the site takes, or the file is over its kind's limit.
 // (`maxSiteBytes` arrives with slice 10a-1 and takedowns with 10b.) The type comes from the registry, never from
-// the client.
-import { type DataSettings, type FileFormat, type FileKind, formatOf, kindFor } from '../kinds.js';
+// the client. `declare` takes data files only, of the `media` key class: an image original (originals.ts) is declared
+// apart and refused here, so the batch check and upload sessions only ever name `media/` keys.
+import { type DataSettings, type FileFormat, type FileKind, formatOf, kindFor, originalKindFor } from '../kinds.js';
+import { storedKeyOf } from '../key-class.js';
 import { limitOf, sizeText } from '../size-limits.js';
 
 /** A file the site may take: where it is stored and how its bytes are checked. */
@@ -12,7 +14,7 @@ export interface DeclaredFile {
   bytes: number;
   kind: FileKind;
   format: FileFormat;
-  /** The stored key, `media/<sha256>.<ext>` with the format's own extension. */
+  /** The stored key: `media/<sha256>.<ext>`, or `private/…` for an original, with the format's own extension. */
   key: string;
 }
 
@@ -27,10 +29,10 @@ export type Declaration = { ok: true; file: DeclaredFile } | { ok: false; refusa
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const EXTENSION = /^\.?[a-z0-9]{1,16}$/;
 
-const refused = (code: string, message: string): Declaration => ({ ok: false, refusal: { code, message } });
+export const refused = (code: string, message: string): Declaration => ({ ok: false, refusal: { code, message } });
 
 /** The shared media key of a stored file. */
-export const mediaKeyOf = (sha256: string, format: FileFormat): string => `media/${sha256}${format.ext}`;
+export const mediaKeyOf = (sha256: string, format: FileFormat): string => storedKeyOf('media', sha256, format.ext);
 
 /** The extension as a client may write it (`mp3`, `.MP3`), lowercase with the dot; null when it is no extension. */
 export function extensionOf(value: unknown): string | null {
@@ -40,7 +42,8 @@ export function extensionOf(value: unknown): string | null {
   return lower.startsWith('.') ? lower : `.${lower}`;
 }
 
-function shapeRefusal(sha256: unknown, bytes: unknown, extension: string | null): Declaration | null {
+/** Why a declaration is malformed: its SHA-256, size or extension; null when its shape is right. */
+export function shapeRefusal(sha256: unknown, bytes: unknown, extension: string | null): Declaration | null {
   if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) {
     return refused('FILE_DECLARATION_INVALID', 'sha256 must be 64 lowercase hex digits.');
   }
@@ -53,6 +56,10 @@ function shapeRefusal(sha256: unknown, bytes: unknown, extension: string | null)
 
 /** The kind and format of the declared extension on this site, or why the site does not take it. */
 function kindRefusal(settings: DataSettings | null, extension: string): Declaration | { kind: FileKind } {
+  if (originalKindFor(extension) !== null) {
+    const message = `A ${extension} file is an original: send it whole with PUT, never through a batch or session.`;
+    return refused('FILE_ORIGINAL_WHOLE_ONLY', message);
+  }
   if (settings === null) {
     return refused('FILES_NOT_ENABLED', 'This site takes no data files; its "files" setting is not set.');
   }

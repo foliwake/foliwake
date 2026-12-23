@@ -2,7 +2,8 @@
 // broken registry does not start. An extension or alias is in one format of one kind; nothing a browser runs or
 // renders as a page is ever a kind; a data format has the type and delivery of the shared table that origins
 // read; a default is at most its ceiling; a kind checked whole in memory has a ceiling a whole read can hold; a format
-// checked whole in pieces (`stream`) says how.
+// checked whole in pieces (`stream`) says how; a kind origins deliver is of the `media` key class, an image original of
+// the `private` one (key-class.ts).
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -68,6 +69,12 @@ function streamProblems(kind: FileKind): string[] {
     .map((format) => `${format.ext}: a stream format, and only one, has checkWhole`);
 }
 
+// What origins deliver as a data file is `media`; the originals the image pipeline re-encodes are never delivered.
+function keyClassProblems(kind: FileKind): string[] {
+  const expected = kind.variants ? 'private' : 'media';
+  return kind.keyClass === expected ? [] : [`${kind.id}: its key class must be ${expected}`];
+}
+
 /** Every broken rule of these registry entries; empty when they keep them all. */
 export function registryProblems(kinds: readonly FileKind[]): string[] {
   const ids = kinds.map((kind) => kind.id);
@@ -77,6 +84,7 @@ export function registryProblems(kinds: readonly FileKind[]): string[] {
     ...sizeProblems(kind),
     ...headProblems(kind),
     ...streamProblems(kind),
+    ...keyClassProblems(kind),
   ]);
   return [...sameIds, ...extensionProblems(kinds), ...perKind];
 }

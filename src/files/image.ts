@@ -1,16 +1,32 @@
-// The `image` kind: a policy entry only. Images keep their own pipeline (src/media): it decodes every source image,
-// which is the check of its bytes, re-encodes it into variants (`entry.media`) and never delivers the original. The
-// entry records the formats and the default size limit (the pipeline's own, src/media/index.ts DEFAULT_LIMITS); a
-// site with `files` may set `files.limits.image.maxBytes` up to the installation's ceiling, which the pipeline then
-// holds source images to. No data file lookup returns the entry.
+// The `image` kind. Pages keep the image pipeline (src/media): it decodes every source image of the content,
+// re-encodes it into variants (`entry.media`) and never delivers the original; no data file lookup returns this entry.
+// An image uploaded as an original is of the `private` key class (key-class.ts): stored at `private/<sha256>.<ext>`,
+// never delivered. Its check is real: the signature of its type first (image-signature.ts), then the whole image
+// decoded on a check thread, within the pipeline's pixel budget (image-decode.ts), which also finds its facts. The
+// default size limit is the pipeline's own (src/media/index.ts DEFAULT_LIMITS); a site with `files` may set
+// `files.limits.image.maxBytes` up to the installation's ceiling, which the pipeline then holds source images to.
+import type { ByteSource } from './byte-source.js';
+import { IMAGE_HEAD_BYTES, signatureCheck } from './image-signature.js';
 import type { FileCheck, FileFormat, FileKind } from './kinds.js';
 import { IMAGE_MAX_BYTES } from './limits.js';
 
-// The registry never checks an image: the image pipeline decodes it.
-const decodedByPipeline = (): FileCheck => ({ ok: true });
+// Only the check thread decodes; looking the kind up loads no decoder.
+async function decodeWhole(ext: string, source: ByteSource, label: string): Promise<FileCheck> {
+  const { decodeImage } = await import('./image-decode.js');
+  return decodeImage(ext, source, label);
+}
 
-const imageFormat = (ext: string, contentType: string, aliases?: string[]): FileFormat =>
-  Object.freeze({ ext, contentType, validate: 'none', check: decodedByPipeline, ...(aliases ? { aliases } : {}) });
+function imageFormat(ext: string, contentType: string, aliases?: string[]): FileFormat {
+  return Object.freeze({
+    ext,
+    contentType,
+    validate: 'stream',
+    headBytes: IMAGE_HEAD_BYTES,
+    check: signatureCheck(ext),
+    checkWhole: (source: ByteSource, label: string) => decodeWhole(ext, source, label),
+    ...(aliases ? { aliases } : {}),
+  });
+}
 
 export const imageKind: FileKind = {
   id: 'image',
@@ -24,6 +40,7 @@ export const imageKind: FileKind = {
   maxBytes: IMAGE_MAX_BYTES,
   ceilingBytes: IMAGE_MAX_BYTES,
   availability: 'always',
+  keyClass: 'private',
   // The variants keep the image route's headers (packages/origin/src/assets.ts); this is the kind's policy.
   delivery: Object.freeze({ range: false, rangesOnlyAbove: null, disposition: 'inline', sandbox: false }),
   variants: 'image',

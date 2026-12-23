@@ -27,6 +27,7 @@ export const audioKind: FileKind = {
   maxBytes: AUDIO_MAX_BYTES,
   ceilingBytes: AUDIO_CEILING_BYTES,
   availability: 'always',
+  keyClass: 'media',
   delivery: deliveryOf('.mp3'),
   noun: 'an MP3 file',
   tooLargeFix: 'Export it at a lower bit rate (for speech 64 kbit/s is enough), or split the chapter.',
