@@ -51,7 +51,9 @@ import {
  *   upload   outside the lease: upload records (sessions, claims, receipts: records.ts isMovedKey) are not moved;
  *            the media objects uploads write are write-once, copied by the passes and the sweep, and an answer that
  *            a file is stored is given only while the storage is still the site's (src/http/files-routes.ts
- *            requireSameStorage), so a write that missed the sweep is uploaded again.
+ *            requireSameStorage), so a write that missed the sweep is uploaded again;
+ *   catalog  the media catalog journal (docs/contracts/media-catalog.md): nothing calls it yet, and a storage move of
+ *            a site with a catalog is not supported yet (website/reference/limitations.md).
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.
@@ -83,6 +85,8 @@ const WRITERS = {
   // Usage indexes of site releases (structured-content.md §6.9): create-only caches under bindings/v1/, written outside
   // the lease by a status read; the sweep copies them, and one that is missing is built again from the uses records.
   'src/bindings/usage-cache.ts': 'sweep',
+  // The media catalog journal: candidates and genesis create-only, the root by a conditional write, all in one file.
+  'src/catalog/journal/io.ts': 'catalog',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];

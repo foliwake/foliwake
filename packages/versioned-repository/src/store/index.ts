@@ -70,6 +70,7 @@ export type {
   PutCreateOnlyResult,
   PutIfMatchResult,
   Store,
+  StoreCallOptions,
   StoreToken,
   StreamPutOptions,
   StreamResult,

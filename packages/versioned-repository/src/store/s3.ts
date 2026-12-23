@@ -23,6 +23,7 @@ import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import type { StoreCallOptions } from './types.js';
 import type { MultipartStore, StreamPutOptions } from './types.js';
 
 const SIGNING = Symbol('s3.internals');
@@ -38,6 +39,29 @@ interface SendOptions {
   headers?: Record<string, string>;
   body?: Uint8Array | undefined;
   write: boolean;
+  /** The caller's deadline (StoreCallOptions): no attempt starts after it, and the one in flight ends at it. */
+  deadline?: AbortSignal | undefined;
+}
+
+/** A call whose caller's deadline passed before an attempt was sent: nothing of it was applied. */
+function deadlineBeforeSend(op: string, key: string): StoreError {
+  return new StoreError('unavailable', `${op} ${key}: the caller's deadline passed before the request was sent`);
+}
+
+/** Waits `ms`, or until `deadline` aborts: true when the wait ran to its end. */
+function pause(ms: number, deadline: AbortSignal | undefined): Promise<boolean> {
+  if (deadline?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const stop = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      deadline?.removeEventListener('abort', stop);
+      resolve(true);
+    }, ms);
+    deadline?.addEventListener('abort', stop, { once: true });
+  });
 }
 
 // Bucket-level requests, reachable only through ensureBucket(), and the
@@ -125,7 +149,8 @@ export function createS3Store({
 
   // Sends one signed request. Returns {status, headers, body: Buffer}.
   // `write` decides how a transport failure is classified.
-  async function send(op: string, key: string, url: string, { method, headers = {}, body, write }: SendOptions): Promise<RawResponse> {
+  async function send(op: string, key: string, url: string, options: SendOptions): Promise<RawResponse> {
+    const { method, headers = {}, body, write, deadline } = options;
     // A ref'd timer (unlike AbortSignal.timeout) so a pending request always
     // settles, even when nothing else keeps the event loop alive.
     const controller = new AbortController();
@@ -133,28 +158,33 @@ export function createS3Store({
       () => controller.abort(new DOMException(`timed out after ${timeoutMs} ms`, 'TimeoutError')),
       timeoutMs,
     );
+    const atDeadline = () => controller.abort(new DOMException("the caller's deadline passed", 'TimeoutError'));
+    deadline?.addEventListener('abort', atDeadline, { once: true });
     const { signal } = controller;
     try {
       return await sendWithSignal(op, key, url, { method, headers, body, write, signal });
     } finally {
       clearTimeout(timer);
+      deadline?.removeEventListener('abort', atDeadline);
     }
   }
 
   // 429 is a throttling rejection: the request was not applied (Cloudflare R2
   // answers it to concurrent writes on one key). Retry the identical request
-  // with backoff; any other status is returned to the caller unchanged.
+  // with backoff; any other status is returned to the caller unchanged. No
+  // attempt and no wait goes past the caller's deadline.
   async function sendThrottled(op: string, key: string, url: string, options: SendOptions): Promise<RawResponse> {
     const start = performance.now();
     let attempts = 0;
     try {
       for (let attempt = 0; ; attempt++) {
+        if (options.deadline?.aborted) throw deadlineBeforeSend(op, key);
         attempts += 1;
         const res = await send(op, key, url, options);
         if (res.status !== 429 || attempt >= throttleRetries) return res;
         const delay = throttleDelayMs * 2 ** attempt * (1 + Math.random());
         recordBackoff(delay, metrics);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!(await pause(delay, options.deadline))) throw deadlineBeforeSend(op, key);
       }
     } finally {
       recordLogical({ op, key, ms: performance.now() - start, attempts }, metrics);
@@ -184,7 +214,7 @@ export function createS3Store({
     op: string,
     key: string,
     url: string,
-    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body'>> & { body: Uint8Array | undefined; signal: AbortSignal },
+    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body' | 'deadline'>> & { body: Uint8Array | undefined; signal: AbortSignal },
   ): Promise<RawResponse> {
     const request = await signedRequest(op, key, url, { method, headers, body, signal });
     let response: Response | undefined;
@@ -209,7 +239,7 @@ export function createS3Store({
       recordPhysical({ op, key: metricKey, status: null, ms, up: body?.byteLength ?? 0, down: 0 }, metrics);
       storeRequest(STORE_OPS.has(op) ? op.toLowerCase() : 'other', ms, null, 0);
       const notSent = errorCodes(error).some((code) => NOT_SENT_CODES.has(code));
-      const how = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted ? `timed out after ${timeoutMs} ms` : describeError(error);
+      const how = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted ? timeoutOf(signal) : describeError(error);
       if (write && !notSent) {
         throw new StoreError('ambiguous', `${op} ${key}: outcome unknown (${how})`, {
           cause: error,
@@ -219,6 +249,12 @@ export function createS3Store({
       throw new StoreError('unavailable', `${op} ${key}: store unavailable (${how})`, { cause: error });
     }
     return { status: response.status, headers: response.headers, body: responseBody };
+  }
+
+  // Why an aborted request ended: its own timeout, or the caller's deadline.
+  function timeoutOf(signal: AbortSignal): string {
+    const reason: unknown = signal.reason;
+    return reason instanceof DOMException ? reason.message : `timed out after ${timeoutMs} ms`;
   }
 
   // Statuses that no branch below handles (unexpectedAnswer).
@@ -240,8 +276,8 @@ export function createS3Store({
     bucket,
     endpoint: base,
 
-    async get(key): Promise<GetResult> {
-      const res = await sendThrottled('get', key, objectUrl(key), { method: 'GET', write: false });
+    async get(key, { signal }: StoreCallOptions = {}): Promise<GetResult> {
+      const res = await sendThrottled('get', key, objectUrl(key), { method: 'GET', write: false, deadline: signal });
       if (res.status === 200) {
         return {
           status: 'ok',
@@ -263,12 +299,18 @@ export function createS3Store({
     head: (key) => reads.head(key),
     getStream: (key, options) => reads.getStream(key, options),
 
-    async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
+    async putCreateOnly(
+      key,
+      bytes,
+      contentType = 'application/octet-stream',
+      { signal }: StoreCallOptions = {},
+    ): Promise<PutCreateOnlyResult> {
       const res = await sendThrottled('putCreateOnly', key, objectUrl(key), {
         method: 'PUT',
         headers: { 'If-None-Match': '*', 'Content-Type': contentType },
         body: Buffer.from(bytes),
         write: true,
+        deadline: signal,
       });
       if (res.status === 200) return { status: 'created', token: tokenOf(res, 'putCreateOnly', key) };
       if (res.status === 412) return { status: 'exists' };
@@ -286,7 +328,13 @@ export function createS3Store({
     }),
     ...s3Multipart({ ...streaming, request: sendThrottled, sign: signedRequest, tokenOf, unexpected }, completionProbe),
 
-    async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
+    async putIfMatch(
+      key,
+      bytes,
+      token,
+      contentType = 'application/json',
+      { signal }: StoreCallOptions = {},
+    ): Promise<PutIfMatchResult> {
       if (typeof token !== 'string' || token === '') {
         throw new TypeError(`putIfMatch ${key}: token must be a non-empty string`);
       }
@@ -295,6 +343,7 @@ export function createS3Store({
         headers: { 'If-Match': token, 'Content-Type': contentType },
         body: Buffer.from(bytes),
         write: true,
+        deadline: signal,
       });
       if (res.status === 200) return { status: 'ok', token: tokenOf(res, 'putIfMatch', key) };
       if (res.status === 412) return { status: 'precondition_failed' };

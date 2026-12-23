@@ -61,18 +61,40 @@ export function assertVector({ key, digest, bytes, record }) {
 
 export const NEXT_EPOCH = 'ep_5n8d2f6h9k3m7q1t4v0x';
 
-/** An opening of `epoch` after the last of `entries`, and an `epoch.json` that activates it. */
+/**
+ * A root of the store (`catalog-epoch/2`) for an opening and a tip: active, no administrative data, and by default the
+ * smallest generation its rules allow after a reopen (one write more than its commits), or one per entry in the first.
+ */
+export function rootFor(opening, tip = opening, { generation = defaultGeneration(opening, tip) } = {}) {
+  return {
+    schema: 'catalog-epoch/2',
+    scope: opening.scope,
+    epoch: opening.epoch,
+    previous: opening.changes[0].previous,
+    opening: { seq: opening.seq, entry: digestRecord(opening) },
+    generation,
+    state: 'active',
+    tip: { seq: tip.seq, entry: digestRecord(tip) },
+    admin: null,
+  };
+}
+
+function defaultGeneration(opening, tip) {
+  return opening.changes[0].previous === null ? tip.seq : 2 + tip.seq - opening.seq;
+}
+
+/** The genesis of a journal whose entry 1 is `first`. */
+export const genesisOf = (first) => ({
+  schema: 'catalog-genesis/1',
+  scope: first.scope,
+  epoch: first.epoch,
+  opening: digestRecord(first),
+});
+
+/** An opening of `epoch` after the last of `entries`, and a root that names it as its opening and its tip. */
 export function openingAfter(entries, { epoch = NEXT_EPOCH, at = '2026-01-07T09:00:00Z', ...request } = {}) {
   const last = entries.at(-1);
   const open = { op: 'epoch.open', previous: last.epoch, last_seq: last.seq, last_entry: digestRecord(last) };
   const opening = nextEntry(entries, { at, ...request, epoch, changes: [open] });
-  const activation = {
-    schema: 'catalog-epoch/1',
-    scope: last.scope,
-    epoch,
-    generation: 2,
-    previous: last.epoch,
-    opening: { seq: opening.seq, entry: digestRecord(opening) },
-  };
-  return { opening, activation };
+  return { opening, activation: rootFor(opening) };
 }

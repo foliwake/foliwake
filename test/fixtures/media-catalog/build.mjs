@@ -13,7 +13,7 @@ import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/can
 import { bindingsDigest } from '../../../dist/bindings/records.js';
 import { usesKey } from '../../../dist/bindings/store.js';
 import { replay } from '../../catalog/reference-replay.js';
-import { EPOCH_KEY, entryKey, headKey, readJournal } from '../../catalog/reference-store.js';
+import { EPOCH_KEY, GENESIS_KEY, MAX_SEQ, entryKey, readJournal } from '../../catalog/reference-store.js';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -136,7 +136,33 @@ const vectorOf = (key, record) => ({
   record,
 });
 
-/** The store after a move to other storage: the journal goes on under a new epoch; a late write lands under the old. */
+/**
+ * Every write of the root in the life of the store of `epochs.json`, in order: the founding root, the commits of
+ * entries 2 to 9, the two root writes of a reopen in place to a second epoch at entry 10 (an administrative state,
+ * reserved, then the new epoch active), and the commit of entry 11. Each write adds one to the generation.
+ */
+const ROOT_WRITES = [
+  { write: 'found', tip: 1 },
+  ...Array.from({ length: 8 }, (_, n) => ({ write: 'commit', tip: n + 2 })),
+  { write: 'reopen: administrative state', tip: 9 },
+  { write: 'reopen: new epoch active', tip: 10 },
+  { write: 'commit', tip: 11 },
+];
+
+/** The generation of the root after `writes`: one per write, the founding root being generation 1. */
+function generationAfter(writes) {
+  writes.forEach(({ tip }, n) => {
+    if (n > 0 && tip < writes[n - 1].tip) throw new Error('a root write moved the tip back');
+  });
+  return writes.length;
+}
+
+const rootOf = (fields) => ({ schema: 'catalog-epoch/2', scope: SCOPE, state: 'active', admin: null, ...fields });
+
+/**
+ * The store after a reopen in place: the journal goes on under a new epoch; a late write lands under the old one, and
+ * a candidate that no root names yet waits at the next sequence of the new one.
+ */
 function epochsStore(journal) {
   const last = journal.at(-1);
   const changes = [opening(EPOCH, last.seq, digestRecord(last))];
@@ -154,6 +180,16 @@ function epochsStore(journal) {
     ],
     { epoch: NEXT_EPOCH, after: opened[0] },
   );
+  const candidate = entriesOf(
+    [
+      {
+        id: 'rq_20260107T092000Z_1f2a3b4c5d6e',
+        at: '2026-01-07T09:20:00Z',
+        changes: [{ op: 'item.edit', item: IMAGE, expect: { rev: 5 }, set: { title: 'Not committed yet' } }],
+      },
+    ],
+    { epoch: NEXT_EPOCH, after: next[0] },
+  );
   const late = entriesOf(
     [
       {
@@ -164,24 +200,42 @@ function epochsStore(journal) {
     ],
     { after: last },
   );
-  const epoch = {
-    schema: 'catalog-epoch/1',
-    scope: SCOPE,
+  const tip = next[0];
+  const root = rootOf({
     epoch: NEXT_EPOCH,
-    generation: 2,
     previous: EPOCH,
     opening: { seq: opened[0].seq, entry: digestRecord(opened[0]) },
-  };
-  const head = { schema: 'catalog-head/1', epoch: NEXT_EPOCH, seq: next[0].seq, snapshot: null };
-  return { epoch, head, opened: [...opened, ...next], late: late[0] };
+    generation: generationAfter(ROOT_WRITES),
+    tip: { seq: tip.seq, entry: digestRecord(tip) },
+  });
+  const genesis = { schema: 'catalog-genesis/1', scope: SCOPE, epoch: EPOCH, opening: digestRecord(journal[0]) };
+  return { root, genesis, opened: [...opened, ...next], candidate: candidate[0], late: late[0] };
+}
+
+/** Roots at the last sequences: one commit is left after the first, none after the second (contract §2.2). */
+function boundaryVectors() {
+  const entry = (n) => `sha256:${String(n).repeat(64)}`;
+  const atOpening = rootOf({
+    epoch: NEXT_EPOCH,
+    previous: EPOCH,
+    opening: { seq: MAX_SEQ - 1, entry: entry(1) },
+    generation: 2,
+    tip: { seq: MAX_SEQ - 1, entry: entry(1) },
+  });
+  const full = { ...atOpening, generation: 3, tip: { seq: MAX_SEQ, entry: entry(2) } };
+  return [
+    { root: vectorOf(EPOCH_KEY, atOpening), successor: entryKey(NEXT_EPOCH, MAX_SEQ) },
+    { root: vectorOf(EPOCH_KEY, full), successor: null },
+  ];
 }
 
 function epochsVector(journal) {
-  const { epoch, head, opened, late } = epochsStore(journal);
+  const { root, genesis, opened, candidate, late } = epochsStore(journal);
   const objects = [
-    vectorOf(EPOCH_KEY, epoch),
-    vectorOf(headKey(NEXT_EPOCH), head),
+    vectorOf(EPOCH_KEY, root),
+    vectorOf(GENESIS_KEY, genesis),
     ...opened.map((entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry)),
+    vectorOf(entryKey(NEXT_EPOCH, candidate.seq), candidate),
     vectorOf(entryKey(EPOCH, late.seq), late),
   ];
   const store = new Map(journal.map((entry) => [entryKey(entry.epoch, entry.seq), entry]));
@@ -189,9 +243,12 @@ function epochsVector(journal) {
   const chain = readJournal(store, SCOPE);
   const state = replay(SCOPE, chain);
   return {
+    root_writes: ROOT_WRITES.map(({ write }) => write),
     objects,
     chain: chain.map((entry) => entryKey(entry.epoch, entry.seq)),
+    off_chain: [entryKey(NEXT_EPOCH, candidate.seq), entryKey(EPOCH, late.seq)],
     state: { after_seq: state.seq, digest: digestRecord(state) },
+    boundaries: boundaryVectors(),
   };
 }
 

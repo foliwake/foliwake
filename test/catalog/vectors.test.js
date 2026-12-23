@@ -12,10 +12,10 @@ import { bindingsDigest, hasBindings } from '../../dist/bindings/records.js';
 import { isOccurrence } from '../../dist/bindings/occurrences.js';
 import { usesKey } from '../../dist/bindings/store.js';
 import { FILE_KINDS } from '../../dist/files/kinds.js';
-import { AUDIO, ENTRIES, IMAGE, JOURNAL, SCOPE, STATE, T, assertVector, vector } from './helpers.js';
+import { AUDIO, ENTRIES, IMAGE, JOURNAL, SCOPE, STATE, T, assertVector, genesisOf, vector } from './helpers.js';
 import { KINDS } from './reference-entry.js';
 import { replay } from './reference-replay.js';
-import { entryKey, readJournal } from './reference-store.js';
+import { EPOCH_KEY, GENESIS_KEY, MAX_SEQ, entryKey, readJournal, readStore } from './reference-store.js';
 
 const EPOCHS = vector('epochs.json');
 const BINDING = vector('binding.json');
@@ -110,7 +110,7 @@ test('the changes of one entry apply together or not at all', T, () => {
   assert.equal(STATE.record.requests[both.request.id].reason, 'unknown-item');
 });
 
-test('a store with two epochs reads as one chain; the late entry under the closed epoch is not read', T, () => {
+test('a store with two epochs reads as one chain, walked back from the tip of the root', T, () => {
   for (const object of EPOCHS.objects) assertVector(object);
   const store = storeOf([...JOURNAL.entries, ...EPOCHS.objects]);
   const chain = readJournal(store, SCOPE);
@@ -126,6 +126,55 @@ test('a store with two epochs reads as one chain; the late entry under the close
   assert.equal(digestRecord(state), EPOCHS.state.digest);
   assert.equal(state.seq, EPOCHS.state.after_seq);
   assert.equal(state.items[IMAGE].current, 3);
+});
+
+test('the root names the tip; its generation counts every root write of the store', T, () => {
+  const root = EPOCHS.objects.find(({ key }) => key === EPOCH_KEY).record;
+  const tip = EPOCHS.chain.at(-1);
+  assert.equal(root.schema, 'catalog-epoch/2');
+  assert.deepEqual([root.state, root.admin], ['active', null]);
+  assert.equal(entryKey(root.epoch, root.tip.seq), tip);
+  assert.equal(root.tip.entry, EPOCHS.objects.find(({ key }) => key === tip).digest);
+  assert.equal(root.generation, EPOCHS.root_writes.length);
+  assert.equal(EPOCHS.root_writes.filter((write) => write === 'commit').length, ENTRIES.length - 1 + 1);
+});
+
+test('candidate 12 exists, continues the tip, and is off the chain until a root names it', T, () => {
+  const root = EPOCHS.objects.find(({ key }) => key === EPOCH_KEY).record;
+  const key = entryKey(root.epoch, root.tip.seq + 1);
+  const candidate = EPOCHS.objects.find((object) => object.key === key);
+  assert.ok(candidate, 'the candidate is stored');
+  assert.equal(candidate.record.prev, root.tip.entry);
+  assert.ok(EPOCHS.off_chain.includes(key) && !EPOCHS.chain.includes(key));
+  const state = replay(SCOPE, readJournal(storeOf([...JOURNAL.entries, ...EPOCHS.objects]), SCOPE));
+  assert.equal(state.seq, root.tip.seq, 'the state ends at the tip');
+});
+
+test('genesis names entry 1, the entry the walk reaches last', T, () => {
+  const genesis = EPOCHS.objects.find(({ key }) => key === GENESIS_KEY).record;
+  const chain = readJournal(storeOf([...JOURNAL.entries, ...EPOCHS.objects]), SCOPE);
+  assert.deepEqual(genesis, genesisOf(chain[0]));
+  assert.equal(genesis.opening, JOURNAL.entries[0].digest);
+});
+
+test('roots at the last sequences: one successor key is left, then none', T, () => {
+  const [open, full] = EPOCHS.boundaries;
+  for (const { root } of EPOCHS.boundaries) assertVector(root);
+  assert.equal(open.root.record.tip.seq, MAX_SEQ - 1);
+  assert.equal(open.successor, entryKey(open.root.record.epoch, MAX_SEQ));
+  assert.equal(full.root.record.tip.seq, MAX_SEQ);
+  assert.equal(full.successor, null);
+  assert.throws(() => entryKey(full.root.record.epoch, MAX_SEQ + 1), RangeError, 'no key is built beyond it');
+  assert.throws(() => entryKey(full.root.record.epoch, 0), RangeError);
+});
+
+test('an empty store and an incomplete bootstrap read as the empty state', T, () => {
+  const empty = replay(SCOPE, []);
+  assert.deepEqual(readStore(new Map(), SCOPE), { status: 'uninitialized', bootstrap: 'none', entries: [] });
+  const genesis = EPOCHS.objects.find(({ key }) => key === GENESIS_KEY);
+  const incomplete = storeOf([JOURNAL.entries[0], genesis]);
+  assert.deepEqual(readStore(incomplete, SCOPE), { status: 'uninitialized', bootstrap: 'incomplete', entries: [] });
+  assert.deepEqual(replay(SCOPE, readJournal(incomplete, SCOPE)), empty);
 });
 
 test('page bindings: entry, uses record and bindings digest of the shared bindings module', T, () => {

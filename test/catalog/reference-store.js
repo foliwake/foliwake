@@ -1,26 +1,75 @@
-// Reading a catalog journal from a store, by the reference rules (docs/contracts/media-catalog.md §2): which entries
-// are the journal (epochs and their boundaries, the head hint). The chain is always walked to entry 1; snapshots are
-// reserved (contract §5), so nothing stands in for a full replay.
-// A store here is a Map from key to record; the engine's readers replace this, the vectors hold both to one result.
+// Reading a catalog journal from a store, by the reference rules (docs/contracts/media-catalog.md §2): the root and
+// genesis, the chain walked back from the root's tip to entry 1, and what a store without a root holds. Snapshots
+// are reserved (contract §5), so nothing stands in for a full replay.
+// A store here is a Map from key to record; it cannot see bytes, so canonical form and encodings are the engine's
+// classifier tests. The engine's readers replace this; the vectors hold both to one result.
 import { IntegrityError, digestOf, isEpochId, isOpening, shown } from './reference-entry.js';
+import { replay } from './reference-replay.js';
 
 export const EPOCH_KEY = 'catalog/v1/epoch.json';
+export const GENESIS_KEY = 'catalog/v1/genesis.json';
+export const MAX_SEQ = 999_999_999_999;
+
+/** A root this reader does not read: of another format or state (contract §2.2). Not an integrity failure. */
+export class UnsupportedRootError extends Error {}
 
 const sequenceKey = (seq) => String(seq).padStart(12, '0');
 
-export const entryKey = (epoch, seq) => `catalog/v1/journal/${epoch}/${sequenceKey(seq)}.json`;
-export const headKey = (epoch) => `catalog/v1/journal/${epoch}/head.json`;
-
-const sameRecord = (a, b, what) => digestOf(a, what) === digestOf(b, what);
+export function entryKey(epoch, seq) {
+  if (!Number.isSafeInteger(seq) || seq < 1 || seq > MAX_SEQ) throw new RangeError(`no entry ${seq}`);
+  return `catalog/v1/journal/${epoch}/${sequenceKey(seq)}.json`;
+}
 
 function fail(problem) {
   throw new IntegrityError(problem);
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const isSeq = (value) => Number.isSafeInteger(value) && value >= 1;
+const isString = (value) => typeof value === 'string';
+const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
+const sameRecord = (a, b) => digestOf(a, 'a record') === digestOf(b, 'a record');
+const isDigest = (value) => isString(value) && /^sha256:[0-9a-f]{64}$/.test(value);
+const isSeq = (value) => Number.isSafeInteger(value) && value >= 1 && value <= MAX_SEQ;
+const isGeneration = (value) => Number.isSafeInteger(value) && value >= 1;
+const isRef = (value) => sameKeys(value, ['entry', 'seq']) && isSeq(value.seq) && isDigest(value.entry);
 
-/** An entry read at the key of `epoch` and `seq` must say that epoch and that sequence (contract §2.2). */
+const ROOT_KEYS = ['admin', 'epoch', 'generation', 'opening', 'previous', 'schema', 'scope', 'state', 'tip'];
+const GENESIS_KEYS = ['epoch', 'opening', 'schema', 'scope'];
+
+/** The fields of a `catalog-epoch/2` root, whatever its state (contract §2.2, rule 4). */
+function grammarProblem(root, scope) {
+  if (!sameKeys(root, ROOT_KEYS)) return 'other fields than those of catalog-epoch/2';
+  if (!isObject(root.scope) || !sameRecord(root.scope, scope)) return 'another scope';
+  if (!isEpochId(root.epoch) || (root.previous !== null && !isEpochId(root.previous))) return 'bad epoch ids';
+  if (!isRef(root.opening) || !isRef(root.tip)) return 'opening or tip is not {seq, entry}';
+  if ((root.previous === null) !== (root.opening.seq === 1)) return 'previous is null exactly at opening 1';
+  if (root.opening.seq > root.tip.seq) return 'the tip is before the opening';
+  if (!isGeneration(root.generation)) return 'bad generation';
+  if (!isString(root.state)) return 'state is not a text';
+  if (root.admin !== null && !isObject(root.admin)) return 'admin is neither null nor an object';
+  return null;
+}
+
+/** The root, classified by rules 1 to 8 of contract §2.2, in order; then its consistency rules. */
+function checkRoot(root, scope) {
+  if (!isObject(root) || !isString(root.schema)) fail(`${EPOCH_KEY}: not a record with a schema`);
+  const version = /^catalog-epoch\/([1-9][0-9]{0,8})$/.exec(root.schema)?.[1];
+  if (version !== undefined && version !== '2') throw new UnsupportedRootError(`${EPOCH_KEY}: ${root.schema}`);
+  if (root.schema !== 'catalog-epoch/2') fail(`${EPOCH_KEY}: unknown schema`);
+  const problem = grammarProblem(root, scope);
+  if (problem) fail(`${EPOCH_KEY}: ${problem}`);
+  if (root.state !== 'active') {
+    if (root.admin === null) fail(`${EPOCH_KEY}: state ${shown(root.state)} without administrative data`);
+    throw new UnsupportedRootError(`${EPOCH_KEY}: state ${shown(root.state)}`);
+  }
+  if (root.admin !== null) fail(`${EPOCH_KEY}: an active root has administrative data`);
+  if (root.tip.seq === root.opening.seq && root.tip.entry !== root.opening.entry) fail(`${EPOCH_KEY}: the tip names another opening`);
+  if (root.generation < root.tip.seq - root.opening.seq + 1) fail(`${EPOCH_KEY}: fewer generations than commits`);
+  if (root.previous === null && root.generation < root.tip.seq) fail(`${EPOCH_KEY}: fewer generations than entries`);
+  return root;
+}
+
+/** An entry read at the key of `epoch` and `seq` must say that epoch and that sequence (contract §2.3). */
 function requireStoredAt(entry, epoch, seq) {
   const key = entryKey(epoch, seq);
   if (!isObject(entry) || !Array.isArray(entry.changes)) fail(`${key} is not an entry`);
@@ -32,46 +81,42 @@ function requireStoredAt(entry, epoch, seq) {
 function entryAt(store, epoch, seq, digest) {
   const entry = store.get(entryKey(epoch, seq));
   if (entry === undefined) fail(`${entryKey(epoch, seq)} is missing`);
-  if (digestOf(entry, entryKey(epoch, seq)) !== digest)
-    fail(`${entryKey(epoch, seq)} is not the entry the chain names`);
+  if (digestOf(entry, entryKey(epoch, seq)) !== digest) fail(`${entryKey(epoch, seq)} is not the entry the chain names`);
   requireStoredAt(entry, epoch, seq);
   return entry;
-}
-
-const isEpochOrNull = (value) => value === null || isEpochId(value);
-const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
-const EPOCH_RECORD_KEYS = ['epoch', 'generation', 'opening', 'previous', 'schema', 'scope'];
-const HEAD_KEYS = ['epoch', 'schema', 'seq', 'snapshot'];
-
-/** `catalog/v1/epoch.json`: the one epoch that is the truth, and where its opening entry is (contract §2.2). */
-function readEpochRecord(store, scope) {
-  const record = store.get(EPOCH_KEY);
-  if (record === undefined) fail(`${EPOCH_KEY} is missing`);
-  if (!isObject(record) || record.schema !== 'catalog-epoch/1') fail(`${EPOCH_KEY}: unknown schema`);
-  if (!sameKeys(record, EPOCH_RECORD_KEYS)) fail(`${EPOCH_KEY}: other fields than those of catalog-epoch/1`);
-  if (!isObject(record.scope)) fail(`${EPOCH_KEY}: no scope`);
-  if (!sameRecord(record.scope, scope, EPOCH_KEY)) fail(`${EPOCH_KEY}: another scope`);
-  const { epoch, previous, generation, opening } = record;
-  if (!isEpochId(epoch) || !isEpochOrNull(previous) || !isSeq(generation)) fail(`${EPOCH_KEY}: bad fields`);
-  if (!sameKeys(opening, ['entry', 'seq']) || !isSeq(opening.seq) || typeof opening.entry !== 'string') {
-    fail(`${EPOCH_KEY}: opening is not {seq, entry}`);
-  }
-  return record;
 }
 
 /** The epoch an opening names before it, checked before it is used to build any key; `null` only at entry 1. */
 function previousOf(opening, seq) {
   const { previous } = opening.changes[0];
-  if (!isEpochOrNull(previous)) fail(`${entryKey(opening.epoch, seq)}: epoch.open names no epoch before it`);
+  if (previous !== null && !isEpochId(previous))
+    fail(`${entryKey(opening.epoch, seq)}: epoch.open names no epoch before it`);
   if (previous === null && seq !== 1) fail(`${entryKey(opening.epoch, seq)}: only entry 1 opens the first epoch`);
   return previous;
 }
 
+/** The current epoch's entries, from the root's tip back to its opening, which must be the one the root names. */
+function currentEpoch(store, root) {
+  const newer = [];
+  let expected = root.tip.entry;
+  for (let seq = root.tip.seq; seq >= root.opening.seq; seq -= 1) {
+    const entry = entryAt(store, root.epoch, seq, expected);
+    newer.push(entry);
+    expected = entry.prev;
+  }
+  const opening = newer.at(-1);
+  if (digestOf(opening, EPOCH_KEY) !== root.opening.entry) fail(`${EPOCH_KEY}: not the opening the root names`);
+  if (!isOpening(opening)) fail(`${EPOCH_KEY} names no opening of its epoch`);
+  const [open] = opening.changes;
+  if (open.previous !== root.previous) fail(`${EPOCH_KEY}: previous is not the opening's`);
+  if (open.last_seq !== root.opening.seq - 1 || open.last_entry !== opening.prev) fail(`${EPOCH_KEY}: bad opening`);
+  return newer.reverse();
+}
+
 /**
- * The entries before an opening, newest first, back to entry 1: each is read under the epoch the chain is in at
- * that point, checked against the `prev` of the entry after it and against its key, and an opening moves the walk
- * to its `previous`. So a key under a closed epoch above its boundary, and an epoch outside the chain, are never
- * read.
+ * The entries before an opening, back to entry 1: each is read under the epoch the chain is in at that point,
+ * checked against the `prev` of the entry after it and against its key, and an opening moves the walk to its
+ * `previous`. So a key under a closed epoch above its boundary, and an epoch outside the chain, are never read.
  */
 function ancestryBefore(store, opening, epochsSeen) {
   const older = [];
@@ -89,52 +134,49 @@ function ancestryBefore(store, opening, epochsSeen) {
   return older.reverse();
 }
 
-/**
- * The entries of the current epoch after its opening, until the first sequence that is not there. Only
- * `epoch.json` activates an epoch, so an opening here (of the same or of any other epoch) is an integrity failure.
- */
-function currentAfter(store, opening) {
-  const newer = [];
-  let expected = digestOf(opening, EPOCH_KEY);
-  for (let seq = opening.seq + 1; store.has(entryKey(opening.epoch, seq)); seq += 1) {
-    const entry = store.get(entryKey(opening.epoch, seq));
-    requireStoredAt(entry, opening.epoch, seq);
-    if (entry.prev !== expected) fail(`${entryKey(opening.epoch, seq)}: prev is not the entry before it`);
-    if (entry.changes.some((change) => change?.op === 'epoch.open')) {
-      fail(`${entryKey(opening.epoch, seq)}: an opening that epoch.json does not activate`);
-    }
-    newer.push(entry);
-    expected = digestOf(entry, entryKey(opening.epoch, seq));
-  }
-  return newer;
+/** Genesis: exactly its four fields, of this scope (contract §2.2). */
+function checkGenesis(genesis, scope) {
+  if (!sameKeys(genesis, GENESIS_KEYS) || genesis.schema !== 'catalog-genesis/1') fail(`${GENESIS_KEY}: not genesis`);
+  if (!isObject(genesis.scope) || !sameRecord(genesis.scope, scope)) fail(`${GENESIS_KEY}: another scope`);
+  if (!isEpochId(genesis.epoch) || !isDigest(genesis.opening)) fail(`${GENESIS_KEY}: bad fields`);
+  return genesis;
+}
+
+/** Genesis beside a root names entry 1 of the walked chain. */
+function requireGenesisOf(store, scope, first) {
+  const genesis = store.get(GENESIS_KEY);
+  if (genesis === undefined) fail(`${GENESIS_KEY} is missing beside a root`);
+  checkGenesis(genesis, scope);
+  if (genesis.epoch !== first.epoch || genesis.opening !== digestOf(first, GENESIS_KEY))
+    fail(`${GENESIS_KEY} does not name entry 1 of the chain`);
 }
 
 /**
- * The head of the current epoch is a hint, but a hint of this epoch: its schema and epoch are its own, and it names
- * an entry the walk found, between the epoch's opening and its last entry (contract §2.2).
+ * A store without a root (contract §2.2): no genesis is no journal; genesis whose opening replay on the empty state
+ * accepts, and no entry 2, is a bootstrap that stopped before its founding root. Anything else is an integrity failure.
  */
-function requireHeadWithin(store, epoch, first, last) {
-  const key = headKey(epoch);
-  const head = store.get(key);
-  if (head === undefined) return;
-  if (!isObject(head) || head.schema !== 'catalog-head/1') fail(`${key}: unknown schema`);
-  if (!sameKeys(head, HEAD_KEYS)) fail(`${key}: other fields than those of catalog-head/1`);
-  if (head.epoch !== epoch) fail(`${key} names the epoch ${shown(head.epoch)}`);
-  if (!isSeq(head.seq)) fail(`${key}: seq is not a sequence`);
-  if (head.seq > last) fail(`${key} names entry ${head.seq}, after the last`);
-  if (head.seq < first) fail(`${key} names entry ${head.seq}, before the opening of its epoch`);
-  if (head.snapshot !== null) fail(`${key}: snapshot is reserved and must be null`);
+function readAbsent(store, scope) {
+  const genesis = store.get(GENESIS_KEY);
+  if (genesis === undefined) return { status: 'uninitialized', bootstrap: 'none', entries: [] };
+  checkGenesis(genesis, scope);
+  const opening = entryAt(store, genesis.epoch, 1, genesis.opening);
+  replay(scope, [opening]);
+  if (store.has(entryKey(genesis.epoch, 2))) fail(`${entryKey(genesis.epoch, 2)} exists, but ${EPOCH_KEY} is missing`);
+  return { status: 'uninitialized', bootstrap: 'incomplete', entries: [] };
 }
 
-/** The authoritative journal of a store, in order, from entry 1 (contract §2.2). */
+/** What a store holds: the authoritative journal from entry 1, or no journal yet (contract §2.2–§2.3). */
+export function readStore(store, scope) {
+  if (!store.has(EPOCH_KEY)) return readAbsent(store, scope);
+  const root = checkRoot(store.get(EPOCH_KEY), scope);
+  const newer = currentEpoch(store, root);
+  const older = ancestryBefore(store, newer[0], new Set([root.epoch]));
+  const entries = [...older, ...newer];
+  requireGenesisOf(store, scope, entries[0]);
+  return { status: 'journal', root, entries };
+}
+
+/** The authoritative journal of a store, in order, from entry 1; empty for a store without a journal yet. */
 export function readJournal(store, scope) {
-  const record = readEpochRecord(store, scope);
-  const opening = entryAt(store, record.epoch, record.opening.seq, record.opening.entry);
-  if (!isOpening(opening)) fail(`${EPOCH_KEY} names no opening of its epoch`);
-  if (opening.changes[0].previous !== record.previous) fail(`${EPOCH_KEY}: previous is not the opening's`);
-  const older = ancestryBefore(store, opening, new Set([record.epoch]));
-  const newer = currentAfter(store, opening);
-  const entries = [...older, opening, ...newer];
-  requireHeadWithin(store, record.epoch, opening.seq, entries.at(-1).seq);
-  return entries;
+  return readStore(store, scope).entries;
 }

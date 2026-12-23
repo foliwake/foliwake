@@ -53,17 +53,18 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   return {
     kind: store.kind,
     prefix,
-    get: (key) => store.get(prefix + key),
+    get: (key, options) => store.get(prefix + key, options),
     ...(conditional
       ? { getIfNoneMatch: (key: string, etag: string) => conditional.call(store, prefix + key, etag) }
       : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
     ...(bounded ? { readBounded: boundedUnder(prefix, store, bounded) } : {}),
-    putCreateOnly: (key, bytes, contentType) => store.putCreateOnly(prefix + key, bytes, contentType),
+    putCreateOnly: (key, bytes, contentType, options) => store.putCreateOnly(prefix + key, bytes, contentType, options),
     ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),
     ...(throttleDelay ? { throttleDelay: (attempt: number) => throttleDelay.call(store, attempt) } : {}),
-    putIfMatch: (key, bytes, token, contentType) => store.putIfMatch(prefix + key, bytes, token, contentType),
+    putIfMatch: (key, bytes, token, contentType, options) =>
+      store.putIfMatch(prefix + key, bytes, token, contentType, options),
     ...multipartUnder(prefix, store),
   };
 }

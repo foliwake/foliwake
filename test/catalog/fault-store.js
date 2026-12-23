@@ -1,0 +1,111 @@
+// A store for the history oracle and the deterministic schedules of the catalog journal (docs/contracts/media-
+// catalog.md §3.4): it logs every call with the invocation and the logical request it belongs to, when it was invoked
+// and when (if ever) it was applied, and it injects the faults a rule names. The invocation is the one `as(...)` runs.
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { StoreError } from '@foliwake/versioned-repository/store';
+
+import { createMemoryStore } from '../../dist/store/index.js';
+
+const context = new AsyncLocalStorage();
+
+/** Runs `work` as invocation `invocation` of the logical request `request` ({id, payload}). */
+export const as = (invocation, request, work) => context.run({ invocation, request }, work);
+
+/** The faults that throw before anything is applied, and the kind of StoreError each throws. */
+const THROWN_BEFORE = { 'ambiguous-before': 'ambiguous', unavailable: 'unavailable', integrity: 'integrity' };
+/** The faults that apply the call, then throw. */
+const THROWN_AFTER = { 'ambiguous-after': 'ambiguous', 'unsupported-after': 'unsupported' };
+
+/**
+ * A store over `base` that applies `rules`. A rule is taken by the first calls matching its `op` (get, putCreateOnly,
+ * putIfMatch) and `key` (a RegExp, or a function of the key and the bytes), `times` times (default 1). Its `fault`:
+ *   ambiguous-before  not applied; the caller sees an ambiguous failure
+ *   ambiguous-after   applied; the reply is lost (ambiguous)
+ *   unavailable       not applied; certainly so
+ *   unsupported-after applied; then the store breaks its capability (unsupported)
+ *   integrity         an integrity failure; nothing applied
+ *   hang              the call never answers; with `landAfterMs` it is applied that much later (a delayed write)
+ *   gate              the call waits for `gate` (a promise), then runs as usual
+ *   damaged           a get answers the bytes `body` instead of the stored ones
+ * `onCall(call)` runs when the rule is taken, before its fault.
+ */
+export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
+  const log = [];
+  let order = 0;
+
+  function take(op, key, bytes) {
+    const rule = rules.find((candidate) => candidate.op === op && matches(candidate, key, bytes) && left(candidate));
+    if (rule) rule.taken = (rule.taken ?? 0) + 1;
+    return rule ?? null;
+  }
+
+  function record(op, key, bytes) {
+    const { invocation = null, request = null } = context.getStore() ?? {};
+    const call = { op, key, bytes, invocation, request, invokedAt: ++order, appliedAt: null, outcome: null };
+    log.push(call);
+    return call;
+  }
+
+  /** Runs the real call; a write that took effect is stamped with the order it was applied in. */
+  async function perform(call, real) {
+    const result = await real();
+    if (call.op !== 'get' && (result.status === 'created' || result.status === 'ok')) call.appliedAt = ++order;
+    return result;
+  }
+
+  async function faulted(call, rule, real) {
+    rule?.onCall?.(call);
+    const fault = rule?.fault;
+    if (fault === 'gate') await rule.gate;
+    if (fault in THROWN_BEFORE) throw new StoreError(THROWN_BEFORE[fault], `test: ${fault} ${call.op} ${call.key}`);
+    if (fault === 'damaged') return { status: 'ok', body: Buffer.from(rule.body), token: '"damaged"', contentType: null };
+    if (fault === 'hang') {
+      if (rule.landAfterMs !== undefined) setTimeout(() => void perform(call, real).catch(() => {}), rule.landAfterMs);
+      return new Promise(() => {});
+    }
+    const result = await perform(call, real);
+    if (fault in THROWN_AFTER) throw new StoreError(THROWN_AFTER[fault], `test: ${fault} ${call.op} ${call.key}`);
+    return result;
+  }
+
+  async function logged(op, key, bytes, real) {
+    const call = record(op, key, bytes);
+    try {
+      const result = await faulted(call, take(op, key, bytes), real);
+      call.outcome = result.status;
+      return result;
+    } catch (error) {
+      call.outcome = error instanceof StoreError ? error.kind : 'error';
+      throw error;
+    }
+  }
+
+  return {
+    kind: 'fault',
+    base,
+    log,
+    rules,
+    /** A point in the order of calls and applications: when an answer was delivered. */
+    mark: () => ++order,
+    get: (key) => logged('get', key, null, () => base.get(key)),
+    putCreateOnly: (key, bytes, type) => logged('putCreateOnly', key, bytes, () => base.putCreateOnly(key, bytes, type)),
+    putIfMatch: (key, bytes, token, type) =>
+      logged('putIfMatch', key, bytes, () => base.putIfMatch(key, bytes, token, type)),
+  };
+}
+
+function matches(rule, key, bytes) {
+  if (rule.key === undefined) return true;
+  if (rule.key instanceof RegExp) return rule.key.test(key);
+  return rule.key(key, bytes);
+}
+
+const left = (rule) => (rule.taken ?? 0) < (rule.times ?? 1);
+
+/** A promise and the function that opens it: a gate a schedule holds a call at. */
+export function gate() {
+  let open;
+  const promise = new Promise((resolve) => (open = resolve));
+  return { promise, open };
+}

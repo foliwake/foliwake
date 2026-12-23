@@ -119,9 +119,19 @@ export interface BoundedReadOptions {
 /** A conditional read's answer: what get() answers, or `not_modified` (the stored ETag is the one asked about; no bytes were sent). */
 export type ConditionalGetResult = GetResult | { status: 'not_modified' };
 
+/**
+ * What a call of get, putCreateOnly or putIfMatch takes beside its arguments. `signal` is the caller's deadline: a store
+ * that takes it starts no attempt after it aborts (StoreError 'unavailable': nothing was sent), and ends the attempt in
+ * flight, its response body included (a write ended so is 'ambiguous': it may still be applied). A store that does not
+ * take it answers as it would without it.
+ */
+export interface StoreCallOptions {
+  signal?: AbortSignal;
+}
+
 export interface Store {
   readonly kind: string;
-  get(key: string): Promise<GetResult>;
+  get(key: string, options?: StoreCallOptions): Promise<GetResult>;
   /**
    * Optional conditional read (If-None-Match: `etag`, a strong tag): `not_modified` without the
    * bytes when the stored object's ETag is `etag`, otherwise what get() answers. A caller treats a
@@ -148,7 +158,12 @@ export interface Store {
    */
   readBounded?(key: string, maxBytes: number, options?: BoundedReadOptions): Promise<BoundedReadResult>;
   /** Writes only when the key is absent (If-None-Match: *). */
-  putCreateOnly(key: string, bytes: Uint8Array, contentType?: string): Promise<PutCreateOnlyResult>;
+  putCreateOnly(
+    key: string,
+    bytes: Uint8Array,
+    contentType?: string,
+    options?: StoreCallOptions,
+  ): Promise<PutCreateOnlyResult>;
   /**
    * Optional: writes one object from a stream, only when the key is absent (streaming put contract, file-layer
    * §6.2). The store reads `body` with backpressure and never holds the whole of it; a body shorter or longer than
@@ -170,5 +185,11 @@ export interface Store {
    */
   throttleDelay?(attempt: number): number | null;
   /** Replaces the object only when its token is still `token` (If-Match). */
-  putIfMatch(key: string, bytes: Uint8Array, token: StoreToken, contentType?: string): Promise<PutIfMatchResult>;
+  putIfMatch(
+    key: string,
+    bytes: Uint8Array,
+    token: StoreToken,
+    contentType?: string,
+    options?: StoreCallOptions,
+  ): Promise<PutIfMatchResult>;
 }
