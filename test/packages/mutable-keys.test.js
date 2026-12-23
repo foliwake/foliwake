@@ -33,6 +33,8 @@ const CALL_SITES = [
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
   // The head of a catalog journal epoch is raised over the token read (src/catalog/journal/head.ts).
   ['src/catalog/journal/head.ts', 'key', [headKey(EPOCH)]],
+  // ...through the guarded store of the catalog, its only way to the store (src/catalog/journal/guarded-store.ts).
+  ['src/catalog/journal/guarded-store.ts', 'key', [headKey(EPOCH)]],
   // Upload sessions and claims are replaced over the token read (sessions.ts updateSession, writeClaim), and a
   // validation receipt gains a second checked format in place (receipts.ts); all through replaceRecord.
   ['src/files/upload/store-json.ts', 'key', [sessionKey(UPLOAD_ID), claimKey(UPLOADED), receiptKey(SHA)]],

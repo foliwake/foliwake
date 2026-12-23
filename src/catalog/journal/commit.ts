@@ -5,15 +5,15 @@
 import { CatalogError } from '../errors.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import { StoreError } from '../../store/errors.js';
-import type { Store } from '../../store/types.js';
 import { type AdmittedRequest, type CommitRequest, admit } from './admission.js';
 import { readEpoch } from './chain.js';
 import { prepareJournal, startJournal } from './first-epoch.js';
 import { raiseHead } from './head.js';
-import { entryKey } from './keys.js';
+import { EPOCH_KEY, entryKey } from './keys.js';
+import type { GuardedStore } from './guarded-store.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
-import { JSON_TYPE, getChecked, recordBytes } from './stored.js';
+import { recordBytes } from './stored.js';
 import type { CatalogEntry, CatalogScope, VoidReason } from './types.js';
 import type { JournalReader, LiveJournal } from './view.js';
 
@@ -24,8 +24,8 @@ export type CommitAnswer = { result: 'applied'; seq: number } | { result: 'void'
 export type Lease = <T>(work: () => Promise<T>) => Promise<T>;
 
 export interface CommitContext {
-  store: Store;
   scope: CatalogScope;
+  /** The reader: its queue runs the whole commit, and its guarded store is the only way to the store. */
   reader: JournalReader;
   now: () => Date;
   lease: Lease;
@@ -38,18 +38,6 @@ const MAX_RESENDS = 5;
 
 /** One step of a commit, decided on the replay: the answer, or the entry to write next. */
 type Step = { answer: CommitAnswer; seq: number; epoch: string } | { entry: CatalogEntry };
-
-/** Stops the reader with a failure found outside it, and the caller's error for it. */
-function stopWith(context: CommitContext, error: CatalogIntegrityError, details: Record<string, unknown> = {}) {
-  const failure = context.reader.fail(error);
-  return new CatalogError('CATALOG_INTEGRITY', failure.message, details);
-}
-
-/** Refused before a write to the store: a reader stopped by any operation stops every writer. */
-function requireRunning(context: CommitContext): void {
-  const { failure } = context.reader;
-  if (failure) throw new CatalogError('CATALOG_INTEGRITY', `The catalog journal is damaged: ${failure.message}`);
-}
 
 function integrity(failure: CatalogIntegrityError, seq: number): CatalogError {
   const message = `The catalog journal cannot be read past entry ${seq}: ${failure.message}`;
@@ -101,38 +89,27 @@ function stepOn(live: LiveJournal, context: CommitContext, admitted: AdmittedReq
  * missing. A missing entry is not sent again from here: the commit goes back through the reader, and so through its
  * trust interval, and writes the same entry again only if it is still the next one.
  */
-async function writeEntry(context: CommitContext, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
+async function writeEntry(store: GuardedStore, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
   const key = entryKey(entry.epoch, entry.seq);
-  requireRunning(context);
   try {
-    await context.store.putCreateOnly(key, recordBytes(entry), JSON_TYPE);
+    await store.putCreateOnly(key, recordBytes(entry));
     return 'written';
   } catch (error) {
     if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-    return (await settledRead(context, key)).status === 'ok' ? 'written' : 'unsettled';
+    return (await store.get(key)).status === 'ok' ? 'written' : 'unsettled';
   }
 }
 
-/** The read that settles a write without an answer; damaged bytes there stop the reader. */
-async function settledRead(context: CommitContext, key: string) {
-  try {
-    return await getChecked(context.store, key);
-  } catch (error) {
-    if (error instanceof CatalogIntegrityError) throw stopWith(context, error, { key });
-    throw error;
-  }
-}
-
-/** Step 6: still inside the lease, the journal must still live where this writer wrote it. */
+/**
+ * Step 6: still inside the lease, the journal must still live where this writer wrote it. Another valid epoch means
+ * the storage moved; no `epoch.json` at all, after this reader read one, is damage.
+ */
 async function requireSameEpoch(context: CommitContext, epoch: string): Promise<void> {
-  let current;
-  try {
-    current = (await readEpoch(context.store, context.scope))?.epoch.epoch;
-  } catch (error) {
-    if (!(error instanceof CatalogIntegrityError)) throw error;
-    throw stopWith(context, error);
+  const found = await readEpoch(context.reader.store, context.scope);
+  if (found === null) {
+    throw context.reader.fail(new CatalogIntegrityError(`${EPOCH_KEY} is missing at the last check of a commit`));
   }
-  if (current !== epoch) {
+  if (found.epoch.epoch !== epoch) {
     throw new CatalogError('STORAGE_MOVED', "The catalog's storage moved. Send the request again, with the same id.");
   }
 }
@@ -152,18 +129,15 @@ async function startFor(context: CommitContext, admitted: AdmittedRequest): Prom
     throw error;
   }
   nextEntry(prepared.replay, prepared.opening.epoch, admitted);
-  // Right before each write of the new journal: a stopped reader refuses it, and a reader that has seen a journal
-  // meanwhile (another request of this process started one) makes this one follow that journal instead.
-  const mayWrite = () => {
-    requireRunning(context);
-    return !context.reader.sawMarker;
-  };
-  try {
-    await startJournal(context.store, prepared, mayWrite);
-  } catch (error) {
-    if (error instanceof CatalogIntegrityError) throw stopWith(context, error);
-    throw error;
-  }
+  // A reader that knows of a journal (it read or wrote an `epoch.json`) never starts another; a stopped one refuses
+  // in the guarded store before any write.
+  const { reader } = context;
+  await startJournal(
+    reader.store,
+    prepared,
+    () => !reader.sawMarker,
+    () => reader.noteMarker(),
+  );
 }
 
 /** A writer that wrote under one epoch and now finds another: the journal's storage moved meanwhile. */
@@ -171,31 +145,44 @@ function requireUnmoved(wrote: string | null, now: string): void {
   if (wrote !== null && wrote !== now) throw new CatalogError('STORAGE_MOVED', "The catalog's storage moved.");
 }
 
-async function commitLeased(context: CommitContext, admitted: AdmittedRequest): Promise<CommitAnswer> {
-  const empty = await context.reader.inspect((live) => {
-    if (live.failure) throw integrity(live.failure, live.replay.seq);
-    return live.epoch === null;
-  });
-  if (empty) await startFor(context, admitted);
+/** The steps of a commit, all inside the reader's queue: nothing else of this reader runs meanwhile. */
+async function commitAlone(context: CommitContext, admitted: AdmittedRequest): Promise<CommitAnswer> {
+  const { reader } = context;
+  const first = await reader.current();
+  if (first.failure) throw integrity(first.failure, first.replay.seq);
+  if (first.epoch === null) await startFor(context, admitted);
   let epoch: string | null = null;
   let unsettled = 0;
   for (let lost = 0; ;) {
     // Every attempt, a resend after a write without an answer included, goes through the reader's trust interval.
-    const step = await context.reader.inspect((live) => stepOn(live, context, admitted, lost));
+    const step = stepOn(await reader.current(), context, admitted, lost);
     if ('answer' in step) {
       requireUnmoved(epoch, step.epoch);
       await requireSameEpoch(context, step.epoch);
-      await raiseHead(context.store, step.epoch, step.seq, () => context.reader.failure === null);
+      // Best effort: a lost head write loses nothing; damage found at the head has stopped the reader for good,
+      // but the request is in the journal, so its answer stands.
+      await raiseHead(reader.store, step.epoch, step.seq);
       return step.answer;
     }
     requireUnmoved(epoch, step.entry.epoch);
     epoch = step.entry.epoch;
-    if ((await writeEntry(context, step.entry)) === 'written') {
+    if ((await writeEntry(reader.store, step.entry)) === 'written') {
       lost += 1;
       unsettled = 0;
     } else if (++unsettled > MAX_RESENDS) {
       throw new StoreError('ambiguous', `${entryKey(step.entry.epoch, step.entry.seq)}: written without an answer`);
     }
+  }
+}
+
+/** A commit's integrity failures as the caller's error; the guarded store or `fail` has stopped the reader. */
+async function commitLeased(context: CommitContext, admitted: AdmittedRequest): Promise<CommitAnswer> {
+  try {
+    return await context.reader.exclusive(() => commitAlone(context, admitted));
+  } catch (error) {
+    if (!(error instanceof CatalogIntegrityError)) throw error;
+    const failure = context.reader.fail(error);
+    throw new CatalogError('CATALOG_INTEGRITY', `The catalog journal is damaged: ${failure.message}`);
   }
 }
 

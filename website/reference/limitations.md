@@ -396,13 +396,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     for good, not only for 48 hours. Restore a data backup with every process that reads or writes the catalog stopped,
     and restart them all before service resumes: a running process that read a longer journal refuses the restored one
     as an integrity failure, and after any integrity failure a process refuses writes until it is restarted. Restoring a
-    backup does not start a new journal epoch yet. A replay reads the journal one entry at a time. A process trusts the
-    entries it read for 60 seconds: an entry removed or damaged by something other than the catalog can go unseen for
-    that long, by reads and by commits, and after it every entry is read again (cost growing with the journal's length).
-    A process that starts on a store whose `epoch.json` was lost cannot tell it from a new store and starts a new
-    journal there; one that starts on a journal that lost an entry of its current epoch, with no head that says how far
-    it went, takes the gap for the end and writes into it. A request is limited to 2,000 changes but not yet in bytes
-    (long titles, tags or alternative texts).
+    backup does not start a new journal epoch yet. Within one process the commits of a catalog run one at a time. A
+    replay reads the journal one entry at a time. A process trusts the entries it read for 60 seconds: an entry removed
+    or damaged by something other than the catalog can go unseen for that long, by reads and by commits, and after it
+    every entry is read again (cost growing with the journal's length). A process that starts on a store whose
+    `epoch.json` was lost cannot tell it from a new store and starts a new journal there; one that starts on a journal
+    that lost an entry of its current epoch, with no head that says how far it went, takes the gap for the end and
+    writes into it. A request is limited to 2,000 changes but not yet in bytes (long titles, tags or alternative texts).
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.

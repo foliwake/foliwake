@@ -8,7 +8,6 @@ import { digestRecord } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
 import { EPOCH_KEY, headKey, newRequestId, openCatalog, requestTime } from '../../dist/catalog/index.js';
-import { raiseHead } from '../../dist/catalog/journal/head.js';
 import {
   ENTRY_KEY,
   addPicture,
@@ -157,13 +156,13 @@ export function defineJournalEdges(fresh, { timeout = 120_000 } = {}) {
     await assert.rejects(catalog.commit(request([addPicture(item, 1)])), codeOf('CATALOG_INTEGRITY'));
   });
 
-  test('a writer never replaces a head that is not a head, even one with a lower seq', T, async () => {
+  test('a head that is not a head stops a writer, and is never replaced, even with a lower seq', T, async () => {
     const { store } = fresh();
-    await withPicture(store);
+    const { scope, item } = await withPicture(store);
     const { epoch } = await recordAt(store, EPOCH_KEY);
     const odd = JSON.stringify({ schema: 'other/1', epoch, seq: 1, snapshot: null });
     await setHeadBytes(store, epoch, odd);
-    await raiseHead(store, epoch, 2);
+    await assert.rejects(catalogOf(store, scope).commit(request([addPicture(item, 1)])), codeOf('CATALOG_INTEGRITY'));
     assert.equal((await store.get(headKey(epoch))).body.toString('utf8'), odd);
   });
 

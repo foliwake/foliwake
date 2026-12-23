@@ -5,11 +5,11 @@
 // itself has accepted.
 import { digestRecord } from '../../shared/canonical.js';
 import { StoreError } from '../../store/errors.js';
-import type { Store } from '../../store/types.js';
 import { EPOCH_KEY, entryKey } from './keys.js';
 import { newEpochId, newRequestId } from './ids.js';
 import { Replay } from './replay.js';
-import { JSON_TYPE, getChecked, recordBytes } from './stored.js';
+import type { GuardedStore } from './guarded-store.js';
+import { recordBytes } from './stored.js';
 import type { CatalogChange, CatalogEntry, CatalogScope, EpochRecord } from './types.js';
 
 /** How often a create-only write without an answer, whose key a read then finds missing, is sent again. */
@@ -52,18 +52,18 @@ export function prepareJournal(scope: CatalogScope, at: string, by: string): Pre
 
 /**
  * A create-only write whose lost answer is settled by reading the key, and sent again, identical, while the key is
- * missing. `mayWrite` is asked right before every send: it throws to refuse, or says no to stop quietly (`skipped`).
- * `created`: the key holds these bytes; `exists`: it holds others. A key still missing after the resends is a
- * retryable store failure.
+ * missing. `mayWrite` is asked right before every send and says no to stop quietly (`skipped`); a stopped reader is
+ * refused in the guarded store. `created`: the key holds these bytes; `exists`: it holds others. A key still
+ * missing after the resends is a retryable store failure.
  */
-async function createSettled(store: Store, key: string, bytes: Buffer, mayWrite: () => boolean) {
+async function createSettled(store: GuardedStore, key: string, bytes: Buffer, mayWrite: () => boolean) {
   for (let resend = 0; resend <= RESENDS; resend += 1) {
     if (!mayWrite()) return 'skipped';
     try {
-      return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status;
+      return (await store.putCreateOnly(key, bytes)).status;
     } catch (error) {
       if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      const found = await getChecked(store, key);
+      const found = await store.get(key);
       if (found.status === 'ok') return found.body.equals(bytes) ? 'created' : 'exists';
     }
   }
@@ -71,16 +71,21 @@ async function createSettled(store: Store, key: string, bytes: Buffer, mayWrite:
 }
 
 /**
- * Writes a prepared journal: the opening, then `epoch.json`, each send allowed by `mayWrite` first. Resolves when
- * `epoch.json` exists, whoever wrote it, or when `mayWrite` stopped the start; the caller reads the journal again and
- * follows the one it finds.
+ * Writes a prepared journal: the opening, then `epoch.json`, each send allowed by `mayWrite` first. Once an
+ * `epoch.json` is known to exist (this one, or another writer's), `onMarker` records it at once. Resolves when
+ * `epoch.json` exists or `mayWrite` stopped the start; the caller reads the journal again and follows it.
  */
-export async function startJournal(store: Store, prepared: PreparedJournal, mayWrite: () => boolean): Promise<void> {
+export async function startJournal(
+  store: GuardedStore,
+  prepared: PreparedJournal,
+  mayWrite: () => boolean,
+  onMarker: () => void,
+): Promise<void> {
   const { opening, activation } = prepared;
   const key = entryKey(opening.epoch, opening.seq);
   const written = await createSettled(store, key, recordBytes(opening), mayWrite);
   if (written === 'skipped') return;
   if (written !== 'created')
     throw new StoreError('unavailable', `${key}: the opening of a new epoch holds other bytes`);
-  await createSettled(store, EPOCH_KEY, recordBytes(activation), mayWrite);
+  if ((await createSettled(store, EPOCH_KEY, recordBytes(activation), mayWrite)) !== 'skipped') onMarker();
 }

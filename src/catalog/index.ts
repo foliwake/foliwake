@@ -72,7 +72,7 @@ export function openCatalog(options: CatalogOptions): Catalog {
   const scope = ownScope(options.scope);
   const elapsed = options.elapsed ?? (() => performance.now());
   const reader = new JournalReader(store, scope, { verifyAfterMs: ownInterval(options.verifyAfterMs), elapsed });
-  const context = { store, scope, reader, now, lease, maxLost };
+  const context = { scope, reader, now, lease, maxLost };
   return {
     async read() {
       const view = await reader.read();

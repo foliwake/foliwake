@@ -90,6 +90,7 @@ const WRITERS = {
   'src/catalog/journal/commit.ts': 'catalog',
   'src/catalog/journal/first-epoch.ts': 'catalog',
   'src/catalog/journal/head.ts': 'catalog',
+  'src/catalog/journal/guarded-store.ts': 'catalog',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];

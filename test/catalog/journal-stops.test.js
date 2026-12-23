@@ -19,7 +19,8 @@ const codeOf = (code) => (error) => error?.code === code;
 
 /**
  * A view of a memory store with per-key overrides: `hide(key)` makes a key missing (a later create writes into the
- * overlay), `replace(key, bytes)` changes what it holds, and `failGet(key, error, nth)` fails its nth read from now.
+ * overlay), `replace(key, bytes)` changes what it holds, and `failGet(key, error, nth)` fails its nth read from now
+ * (`'missing'` answers that read as missing).
  */
 function overlay() {
   const store = createMemoryStore();
@@ -37,6 +38,7 @@ function overlay() {
     failGet: (key, error, nth = 1) => failures.push({ key, error, nth }),
     get: async (key) => {
       const error = takeFailure(key);
+      if (error === 'missing') return { status: 'missing' };
       if (error) throw error;
       if (!overrides.has(key)) return store.get(key);
       const body = overrides.get(key);
@@ -164,7 +166,7 @@ test('a check of the kept prefix that meets damage and a store error at once kee
 });
 
 test(
-  'a journal start overtaken by another request of the process never replaces a vanished epoch.json',
+  'two requests of one process run one after the other: the second writes nothing while the first is held',
   T,
   async () => {
     const view = overlay();
@@ -172,7 +174,7 @@ test(
     const catalog = catalogOf(view, scope);
     let release;
     let reached;
-    const suspended = new Promise((resolve) => (reached = resolve));
+    const held = new Promise((resolve) => (reached = resolve));
     view.beforePut = async (key, put) => {
       if (key !== EPOCH_KEY) return put();
       view.beforePut = (_k, p) => p();
@@ -181,14 +183,122 @@ test(
       throw new StoreError('ambiguous', 'test: the reply was lost before the write landed');
     };
     const first = catalog.commit(request([createPicture(scope, 'a/first')]));
-    await suspended;
-    assert.deepEqual(await catalog.commit(request([createPicture(scope, 'b/second')])), { result: 'applied', seq: 2 });
-    view.hide(EPOCH_KEY);
-    assert.match((await catalog.read()).failure, /epoch\.json is missing/);
+    await held;
     const writes = view.writes.length;
+    const second = catalog.commit(request([createPicture(scope, 'b/second')]));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(view.writes.length, writes, 'the second request waits for the first');
     release();
-    await assert.rejects(first, codeOf('CATALOG_INTEGRITY'));
-    assert.equal((await view.get(EPOCH_KEY)).status, 'missing', 'no new epoch.json');
-    assert.equal(view.writes.length, writes, 'no write after the reader stopped');
+    assert.deepEqual(await first, { result: 'applied', seq: 2 });
+    assert.deepEqual(await second, { result: 'applied', seq: 3 });
   },
 );
+
+test('an epoch.json confirmed by the read that settles its write is known: losing it later is damage', T, async () => {
+  const view = overlay();
+  const scope = freshScope();
+  const catalog = catalogOf(view, scope);
+  view.beforePut = async (key, put) => {
+    if (key !== EPOCH_KEY) return put();
+    view.beforePut = (_k, p) => p();
+    await put();
+    view.failGet(EPOCH_KEY, 'missing', 2); // the settling read finds it; the next read of the commit does not
+    throw new StoreError('ambiguous', 'test: the reply was lost');
+  };
+  await assert.rejects(catalog.commit(request([createPicture(scope, 'a/first')])), codeOf('CATALOG_INTEGRITY'));
+  assert.match((await catalog.read()).failure, /epoch\.json is missing/);
+  assert.equal(view.writes.filter((key) => key === EPOCH_KEY).length, 1, 'no second journal was started');
+});
+
+test('damaged bytes at the head while the head is raised stop the reader; the applied answer stands', T, async () => {
+  const view = overlay();
+  const { catalog, item, epoch } = await journal(view);
+  const head = `catalog/v1/journal/${epoch}/head.json`;
+  view.beforePut = async (key, put) => {
+    if (key !== entryKey(epoch, 4)) return put();
+    view.beforePut = (_k, p) => p();
+    view.failGet(head, damaged(head), 2); // the catch-up reads it first, the raise of the head next
+    return put();
+  };
+  assert.deepEqual(await catalog.commit(request([addPicture(item, 2, 3)])), { result: 'applied', seq: 4 });
+  assert.match((await catalog.read()).failure, /damaged bytes/);
+  await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
+});
+
+test('epoch.json missing at the last check of a commit is damage, not a storage move', T, async () => {
+  const view = overlay();
+  const { catalog, item, epoch } = await journal(view);
+  view.beforePut = async (key, put) => {
+    if (key !== entryKey(epoch, 4)) return put();
+    view.beforePut = (_k, p) => p();
+    view.failGet(EPOCH_KEY, 'missing', 2);
+    return put();
+  };
+  await assert.rejects(catalog.commit(request([addPicture(item, 2, 3)])), codeOf('CATALOG_INTEGRITY'));
+  assert.match((await catalog.read()).failure, /epoch\.json is missing at the last check/);
+});
+
+test(
+  'damaged bytes at the head, then a store error in the same read: the reader is stopped all the same',
+  T,
+  async () => {
+    const view = overlay();
+    const { catalog, item, epoch } = await journal(view);
+    view.failGet(`catalog/v1/journal/${epoch}/head.json`, damaged('head'));
+    view.failGet(entryKey(epoch, 4), new StoreError('unavailable', 'test: unavailable'));
+    await assert.rejects(catalog.read(), (error) => error instanceof StoreError && error.kind === 'unavailable');
+    assert.match((await catalog.read()).failure, /damaged bytes/);
+    await assert.rejects(catalog.commit(request([addPicture(item, 2, 3)])), codeOf('CATALOG_INTEGRITY'));
+  },
+);
+
+test(
+  'a read queued behind a commit that finds damage gives the state before it, never the damaged entry',
+  T,
+  async () => {
+    const view = overlay();
+    const { catalog, item, epoch } = await journal(view);
+    const key = entryKey(epoch, 4);
+    let queued;
+    view.beforePut = async (putKey, put) => {
+      if (putKey !== key) return put();
+      view.beforePut = (_k, p) => p();
+      await put();
+      queued = catalog.read(); // waits in the reader's queue until the commit ends
+      view.failGet(key, damaged(key));
+      throw new StoreError('ambiguous', 'test: the reply was lost');
+    };
+    await assert.rejects(catalog.commit(request([addPicture(item, 2, 3)])), codeOf('CATALOG_INTEGRITY'));
+    const read = await queued;
+    assert.match(read.failure, /damaged bytes/);
+    assert.equal(read.state.seq, 3, 'the state before the damaged entry');
+  },
+);
+
+test('an entry replaced after a replay was cut short is not the entry the reader authenticated', T, async () => {
+  const view = overlay();
+  const { scope, epoch } = await journal(view);
+  const reader = catalogOf(view, scope);
+  view.failGet(entryKey(epoch, 3), new StoreError('unavailable', 'test: unavailable'));
+  await assert.rejects(reader.read(), (error) => error instanceof StoreError);
+  const key = entryKey(epoch, 2);
+  const original = await recordAt(view, key);
+  const changes = [createPicture(scope, 'other/picture')];
+  view.replace(
+    key,
+    canonicalBytes({ ...original, changes, request: { ...original.request, payload: digestRecord(changes) } }),
+  );
+  assert.match((await reader.read()).failure, /000000000002\.json is not the entry this reader authenticated/);
+});
+
+test('damaged bytes the store reports for a write stop the reader too', T, async () => {
+  const view = overlay();
+  const { catalog, item, epoch } = await journal(view);
+  view.beforePut = async (key, put) => {
+    if (key !== entryKey(epoch, 4)) return put();
+    view.beforePut = (_k, p) => p();
+    throw damaged(key);
+  };
+  await assert.rejects(catalog.commit(request([addPicture(item, 2, 3)])), codeOf('CATALOG_INTEGRITY'));
+  assert.match((await catalog.read()).failure, /damaged bytes/);
+});

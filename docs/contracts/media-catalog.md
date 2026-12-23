@@ -398,6 +398,9 @@ recorded, before its next read and before each commit attempt; an interval of ze
 - An integrity failure stops the process for good: from then on its reads give the state after the last entry that
   still holds (§4.3), and every write is refused, until the process is restarted or opens the catalog again.
 - Every write attempt goes through the same check, a write sent again after an unknown outcome included.
+- Within one process, the reads, checks and commits of a catalog run one after the other, so nothing in flight can
+  extend the state or write after the process stopped; damage reported by any operation on the store stops it at
+  once. Concurrency comes from several processes, each deciding its commits by the create-only write.
 - A restore, a repair or any other change to the stored journal by an administrator is made with every process
   that reads or writes the catalog stopped, and those processes are restarted afterwards: one that kept a longer
   journal refuses the restored one.
