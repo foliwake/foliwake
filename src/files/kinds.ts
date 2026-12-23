@@ -26,7 +26,7 @@ export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
-  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED';
+  code: 'CONTENT_DATA_INVALID' | 'CONTENT_DATA_TOO_LARGE' | 'CONTENT_DATA_UNCHECKED' | 'FILE_ORIGINAL_ANIMATED';
   message: string;
   fix: string;
 }

@@ -64,3 +64,33 @@ export function withAnimationChunk(png) {
   const afterHeader = 8 + 25; // the signature, then IHDR (13 bytes of data)
   return Buffer.concat([png.subarray(0, afterHeader), chunk, png.subarray(afterHeader)]);
 }
+
+// A box of an ISO file: its size, its type and its data.
+function box(type, data = Buffer.alloc(0)) {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(8 + data.length, 0);
+  head.write(type, 4, 'latin1');
+  return Buffer.concat([head, data]);
+}
+
+/** A still AVIF with one compatible brand of its file type box replaced. */
+function withBrand(avif, from, to) {
+  const changed = Buffer.from(avif);
+  const at = changed.indexOf(from, 16, 'latin1');
+  if (at < 0 || at > 32) throw new Error(`no compatible brand ${from}`);
+  changed.write(to, at, 'latin1');
+  return changed;
+}
+
+/** Each animated form an original may come in, by name: the bytes and their extension. */
+export async function animatedForms() {
+  const avif = await solid(16, 9).avif().toBuffer();
+  return {
+    'animated GIF': [await animated('gif', 12, 10), 'gif'],
+    'animated WebP': [await animated('webp', 12, 10), 'webp'],
+    'AVIF with the sequence brand avis': [withBrand(avif, 'miaf', 'avis'), 'avif'],
+    'AVIF with the sequence brand msf1': [withBrand(avif, 'mif1', 'msf1'), 'avif'],
+    'AVIF with a track (moov) beside its still image': [Buffer.concat([avif, box('moov')]), 'avif'],
+    APNG: [withAnimationChunk(await solid(8, 8).png().toBuffer()), 'png'],
+  };
+}

@@ -209,8 +209,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not configurable yet.
   - A site without the `files` setting still takes originals from members who may upload files; no storage quota
     bounds them yet.
-  - An animated PNG is refused as an original (the decoder reads only its first frame).
-  - Facts are an image's width, height and frames only: no duration of audio, no perceptual hash.
+  - Animated originals come later: an animated GIF, WebP or AVIF and an APNG are refused
+    (`FILE_ORIGINAL_ANIMATED`); upload one frame as a still image.
+  - Facts are an image's width and height only (`frames` is always 1): no duration of audio, no perceptual hash.
   - The pixel budget of the check is the image pipeline's default (40 million pixels); a site cannot change it.
   - A storage move copies originals but not their receipts and facts (no receipt is moved yet); they are made again
     when the original is checked again on the new storage.

@@ -1,5 +1,6 @@
 // Image originals over the files API (src/files/upload/originals.ts): one whole PUT, a real check (the type's
-// signature, then every frame of the image decoded on a check thread within the pixel budget), stored at
+// signature, then the whole still image decoded on a check thread within the pixel budget; animations are refused
+// by their container), stored at
 // `private/<sha256>.<ext>` and never at `media/`, with the image's facts in its receipt. Refused formats store
 // nothing. The batch check and downloads by hash never name an original (docs/contracts/media-catalog.md §8).
 // Limits, the budget of bodies, rights and create-only writes: originals-limits.test.js.
@@ -9,7 +10,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { decoderFindsType } from '../../dist/files/image-decode.js';
-import { animated, factsOf, noisy, put, receiptOf, solid, withAnimationChunk } from './originals-helpers.js';
+import { animated, animatedForms, factsOf, noisy, put, receiptOf, solid } from './originals-helpers.js';
 import { batch, request, sha256Of, startUploadApi, writesOf } from './upload-helpers.js';
 
 describe('image originals over the files API', { timeout: 120_000 }, () => {
@@ -35,58 +36,43 @@ describe('image originals over the files API', { timeout: 120_000 }, () => {
     assert.deepEqual((await put(t, png, 'png')).body, { status: 'present', created: false });
   });
 
-  test('every image type: JPEG (also as .jpeg), WebP, GIF frames, AVIF; facts as the image is shown', async () => {
+  test('every still image type: JPEG (also as .jpeg), PNG, WebP, GIF, AVIF; facts as the image is shown', async () => {
     const turned = await solid(40, 30).jpeg().withMetadata({ orientation: 6 }).toBuffer();
     assert.equal((await put(t, turned, 'jpeg')).status, 200);
     assert.ok(store.keys().includes(`private/${sha256Of(turned)}.jpg`), '.jpeg is stored under .jpg');
     assert.deepEqual(await factsOf(store, turned, 'jpg'), { width: 30, height: 40, frames: 1 }, 'orientation 6');
-    const webp = await solid(16, 9).webp().toBuffer();
-    const avif = await solid(16, 9).avif().toBuffer();
-    const gif = await animated('gif', 10, 8);
-    for (const [bytes, ext] of [
-      [webp, 'webp'],
-      [avif, 'avif'],
-      [gif, 'gif'],
-    ]) {
+    const stills = {
+      png: await solid(16, 9).png().toBuffer(),
+      webp: await solid(16, 9).webp().toBuffer(),
+      gif: await solid(16, 9).gif().toBuffer(),
+      avif: await solid(16, 9).avif().toBuffer(),
+    };
+    for (const [ext, bytes] of Object.entries(stills)) {
       assert.equal((await put(t, bytes, ext)).status, 200, ext);
+      assert.deepEqual(await factsOf(store, bytes, ext), { width: 16, height: 9, frames: 1 }, ext);
     }
-    assert.deepEqual(await factsOf(store, webp, 'webp'), { width: 16, height: 9, frames: 1 });
-    assert.deepEqual(await factsOf(store, avif, 'avif'), { width: 16, height: 9, frames: 1 });
-    assert.deepEqual(await factsOf(store, gif, 'gif'), { width: 10, height: 8, frames: 2 });
   });
 
-  test('an animated WebP: every frame counted in its facts', async () => {
-    const webp = await animated('webp', 12, 10, ['#ff0000', '#00ff00', '#0000ff']);
-    assert.equal((await put(t, webp, 'webp')).status, 200);
-    assert.deepEqual(await factsOf(store, webp, 'webp'), { width: 12, height: 10, frames: 3 });
-  });
-
-  test('the pixel budget counts every frame: an animation over it is refused, each frame under it', async () => {
-    const webp = await animated('webp', 5000, 4200); // 21 MP a frame, 42 MP in all
-    const { status, body } = await put(t, webp, 'webp');
-    assert.equal(status, 422);
-    assert.equal(body.error.code, 'CONTENT_DATA_TOO_LARGE');
-    assert.match(body.error.message, /42\.0 MP; the limit is 40\.0 MP/);
+  test('animated originals are refused by their container, each form; nothing is stored', async () => {
+    const forms = await animatedForms();
+    for (const [name, [bytes, ext]] of Object.entries(forms)) {
+      const { status, body } = await put(t, bytes, ext);
+      assert.equal(status, 422, name);
+      assert.equal(body.error.code, 'FILE_ORIGINAL_ANIMATED', name);
+    }
     assert.deepEqual(writesOf(store), []);
   });
 
-  test('a damaged later frame of an animation refuses the image', async () => {
-    const webp = await animated('webp', 12, 10);
-    const second = webp.indexOf('ANMF', webp.indexOf('ANMF') + 4);
-    const damaged = Buffer.from(webp);
-    damaged.fill(0, second + 8 + 16 + 8, second + 8 + 16 + 30); // the second frame's image data
-    const { status, body } = await put(t, damaged, 'webp');
-    assert.equal(status, 422);
-    assert.equal(body.error.code, 'CONTENT_DATA_INVALID');
-    assert.deepEqual(writesOf(store), []);
-  });
-
-  test('an animated PNG is refused: its frames after the first cannot be checked', async () => {
-    const apng = withAnimationChunk(await solid(8, 8).png().toBuffer());
-    const { status, body } = await put(t, apng, 'png');
-    assert.equal(status, 422);
-    assert.equal(body.error.code, 'CONTENT_DATA_INVALID');
-    assert.match(body.error.message, /animated PNG/);
+  test('a truncated animated GIF is refused, wherever it is cut; nothing is stored', async () => {
+    const gif = await animated('gif', 12, 10);
+    for (const cut of [1, Math.floor(gif.length / 3), Math.floor(gif.length / 2)]) {
+      const { status, body } = await put(t, gif.subarray(0, gif.length - cut), 'gif');
+      assert.equal(status, 422, `cut ${cut}`);
+      assert.match(body.error.code, /^(FILE_ORIGINAL_ANIMATED|CONTENT_DATA_INVALID)$/, `cut ${cut}`);
+    }
+    const still = await solid(12, 10).gif().toBuffer();
+    const { body } = await put(t, still.subarray(0, still.length - 1), 'gif');
+    assert.equal(body.error.code, 'CONTENT_DATA_INVALID', 'a still GIF without its trailer is cut short');
     assert.deepEqual(writesOf(store), []);
   });
 

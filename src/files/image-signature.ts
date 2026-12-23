@@ -56,17 +56,3 @@ export function signatureCheck(ext: string): (read: ByteReader, label: string) =
   if (!signature) throw new Error(`${ext} has no image signature`);
   return (read, label) => (signature.test(read.read(0, IMAGE_HEAD_BYTES)) ? { ok: true } : notThisImage(ext, label));
 }
-
-const PNG_SIGNATURE_BYTES = 8;
-
-/** Whether a PNG is animated (APNG): an `acTL` chunk comes before its first image data. */
-export function isAnimatedPng(bytes: Uint8Array): boolean {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let at = PNG_SIGNATURE_BYTES; at + 8 <= bytes.byteLength;) {
-    const type = ascii(bytes, at + 4, 4);
-    if (type === 'acTL') return true;
-    if (type === 'IDAT' || type === 'IEND') return false;
-    at += 12 + view.getUint32(at); // length, type, data, CRC
-  }
-  return false;
-}
