@@ -209,3 +209,15 @@ test('AVIF: a brand list of partial brands is damaged, also with a sequence bran
     assert.equal(signatureOf('.avif', partial), false, `major ${major ?? 'avif'}`);
   }
 });
+
+test('AVIF: exactly one ftyp, first: a later ftyp is damaged, with a sequence brand or as a plain duplicate', async () => {
+  const avif = (await stills()).avif;
+  const ftyp = avif.subarray(0, avif.readUInt32BE(0));
+  const sequenceFtyp = Buffer.from(ftyp);
+  sequenceFtyp.write('avis', 8, 'latin1');
+  for (const [name, later] of Object.entries({ 'with avis': sequenceFtyp, 'a plain duplicate': ftyp })) {
+    const bytes = Buffer.concat([ftyp, later, avif.subarray(ftyp.length)]);
+    assert.equal(framesOf('.avif', bytes), 'damaged', name);
+    assert.equal(framesOf('.avif', Buffer.concat([avif, later])), 'damaged', `${name} at the end`);
+  }
+});

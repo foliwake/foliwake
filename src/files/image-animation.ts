@@ -8,8 +8,9 @@
 //   PNG    every chunk, its length and CRC, from IHDR to an empty IEND that is the last chunk; `acTL` is an APNG
 //   WebP   the RIFF size is the file's, every chunk fits to the end, a `VP8X` is first, ten bytes, its reserved bits
 //          0; its animation flag, `ANIM` or `ANMF` is an animation
-//   AVIF   every top-level box to the end of the file, `ftyp` first, `meta` and `mdat` present, sizes and 64-bit
-//          sizes checked; an image-sequence brand (`avis`, `msf1`) or a `moov` box (a track) is an animation
+//   AVIF   every top-level box to the end of the file, exactly one `ftyp` and it first, `meta` and `mdat` present,
+//          sizes and 64-bit sizes checked; an image-sequence brand (`avis`, `msf1`) or a `moov` box (a track) is an
+//          animation
 //
 // A JPEG is left to the decoder: it has no animation, and the strict decode refuses one cut short.
 import { crc32 } from 'node:zlib';
@@ -170,6 +171,7 @@ export function avifFrames(bytes: Uint8Array): Frames {
   for (let at = 0; at < bytes.byteLength;) {
     const header = boxHeaderAt(bytes, at);
     if (header === null) return 'damaged';
+    if (header.type === 'ftyp' && at !== 0) return 'damaged'; // one file type box, and only first
     seen.add(header.type);
     if (header.type === 'moov') isAnimated = true;
     at += header.size;
