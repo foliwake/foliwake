@@ -38,21 +38,31 @@ async function problemOf(store: Pick<Store, 'get'>, { key, digest }: KeptEntry):
   }
 }
 
-/** Checks every kept entry; throws PrefixDamage for the first one (by place) that is not stored as it was. */
+/**
+ * Checks every kept entry; throws PrefixDamage for the first one (by place) that is not stored as it was. Damage that
+ * one read found wins over a store error another read met at the same time: the evidence is never lost.
+ */
 export async function verifyPrefix(store: Pick<Store, 'get'>, kept: readonly KeptEntry[]): Promise<void> {
   let next = 0;
   const damaged: { index: number; problem: string }[] = [];
+  const failed: unknown[] = [];
   const worker = async () => {
-    while (next < kept.length && damaged.length === 0) {
+    while (next < kept.length && damaged.length === 0 && failed.length === 0) {
       const index = next++;
-      const problem = await problemOf(store, kept[index]!);
-      if (problem) damaged.push({ index, problem });
+      try {
+        const problem = await problemOf(store, kept[index]!);
+        if (problem) damaged.push({ index, problem });
+      } catch (error) {
+        failed.push(error);
+      }
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-  if (damaged.length === 0) return;
-  const first = damaged.reduce((a, b) => (b.index < a.index ? b : a));
-  throw new PrefixDamage(first.index, first.problem);
+  if (damaged.length > 0) {
+    const first = damaged.reduce((a, b) => (b.index < a.index ? b : a));
+    throw new PrefixDamage(first.index, first.problem);
+  }
+  if (failed.length > 0) throw failed[0];
 }
 
 /**

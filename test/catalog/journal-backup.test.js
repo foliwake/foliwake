@@ -95,10 +95,8 @@ test(
       // A reader that read the whole journal before the restore does not take the shorter one for the journal:
       // a restore is made with the writers stopped, and the processes are started again (contract §5).
       const again = await before.read();
-      assert.match(
-        again.failure,
-        new RegExp(`ends at entry ${seq}, but this reader authenticated entry ${COMMITS + 1}`),
-      );
+      // Its kept prefix ends at an entry the restored store no longer holds.
+      assert.match(again.failure, new RegExp(`${String(COMMITS + 1).padStart(12, '0')}\\.json is missing`));
       await assert.rejects(before.commit(request([createPicture(scope, 'refused')])), { code: 'CATALOG_INTEGRITY' });
       const next = await catalogOf(swappable, scope).commit(request([createPicture(scope, 'after/restore')]));
       assert.deepEqual(next, { result: 'applied', seq: seq + 1 });

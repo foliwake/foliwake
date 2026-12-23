@@ -39,6 +39,18 @@ const MAX_RESENDS = 5;
 /** One step of a commit, decided on the replay: the answer, or the entry to write next. */
 type Step = { answer: CommitAnswer; seq: number; epoch: string } | { entry: CatalogEntry };
 
+/** Stops the reader with a failure found outside it, and the caller's error for it. */
+function stopWith(context: CommitContext, error: CatalogIntegrityError, details: Record<string, unknown> = {}) {
+  const failure = context.reader.fail(error);
+  return new CatalogError('CATALOG_INTEGRITY', failure.message, details);
+}
+
+/** Refused before a write to the store: a reader stopped by any operation stops every writer. */
+function requireRunning(context: CommitContext): void {
+  const { failure } = context.reader;
+  if (failure) throw new CatalogError('CATALOG_INTEGRITY', `The catalog journal is damaged: ${failure.message}`);
+}
+
 function integrity(failure: CatalogIntegrityError, seq: number): CatalogError {
   const message = `The catalog journal cannot be read past entry ${seq}: ${failure.message}`;
   return new CatalogError('CATALOG_INTEGRITY', message, { seq });
@@ -89,23 +101,24 @@ function stepOn(live: LiveJournal, context: CommitContext, admitted: AdmittedReq
  * missing. A missing entry is not sent again from here: the commit goes back through the reader, and so through its
  * trust interval, and writes the same entry again only if it is still the next one.
  */
-async function writeEntry(store: Store, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
+async function writeEntry(context: CommitContext, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
   const key = entryKey(entry.epoch, entry.seq);
+  requireRunning(context);
   try {
-    await store.putCreateOnly(key, recordBytes(entry), JSON_TYPE);
+    await context.store.putCreateOnly(key, recordBytes(entry), JSON_TYPE);
     return 'written';
   } catch (error) {
     if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-    return (await settledRead(store, key)).status === 'ok' ? 'written' : 'unsettled';
+    return (await settledRead(context, key)).status === 'ok' ? 'written' : 'unsettled';
   }
 }
 
-/** The read that settles a write without an answer; damaged bytes there are the journal's integrity failure. */
-async function settledRead(store: Store, key: string) {
+/** The read that settles a write without an answer; damaged bytes there stop the reader. */
+async function settledRead(context: CommitContext, key: string) {
   try {
-    return await getChecked(store, key);
+    return await getChecked(context.store, key);
   } catch (error) {
-    if (error instanceof CatalogIntegrityError) throw new CatalogError('CATALOG_INTEGRITY', error.message, { key });
+    if (error instanceof CatalogIntegrityError) throw stopWith(context, error, { key });
     throw error;
   }
 }
@@ -117,7 +130,7 @@ async function requireSameEpoch(context: CommitContext, epoch: string): Promise<
     current = (await readEpoch(context.store, context.scope))?.epoch.epoch;
   } catch (error) {
     if (!(error instanceof CatalogIntegrityError)) throw error;
-    throw new CatalogError('CATALOG_INTEGRITY', error.message);
+    throw stopWith(context, error);
   }
   if (current !== epoch) {
     throw new CatalogError('STORAGE_MOVED', "The catalog's storage moved. Send the request again, with the same id.");
@@ -139,10 +152,16 @@ async function startFor(context: CommitContext, admitted: AdmittedRequest): Prom
     throw error;
   }
   nextEntry(prepared.replay, prepared.opening.epoch, admitted);
+  // Right before each write of the new journal: a stopped reader refuses it, and a reader that has seen a journal
+  // meanwhile (another request of this process started one) makes this one follow that journal instead.
+  const mayWrite = () => {
+    requireRunning(context);
+    return !context.reader.sawMarker;
+  };
   try {
-    await startJournal(context.store, prepared);
+    await startJournal(context.store, prepared, mayWrite);
   } catch (error) {
-    if (error instanceof CatalogIntegrityError) throw new CatalogError('CATALOG_INTEGRITY', error.message);
+    if (error instanceof CatalogIntegrityError) throw stopWith(context, error);
     throw error;
   }
 }
@@ -166,12 +185,12 @@ async function commitLeased(context: CommitContext, admitted: AdmittedRequest): 
     if ('answer' in step) {
       requireUnmoved(epoch, step.epoch);
       await requireSameEpoch(context, step.epoch);
-      await raiseHead(context.store, step.epoch, step.seq);
+      await raiseHead(context.store, step.epoch, step.seq, () => context.reader.failure === null);
       return step.answer;
     }
     requireUnmoved(epoch, step.entry.epoch);
     epoch = step.entry.epoch;
-    if ((await writeEntry(context.store, step.entry)) === 'written') {
+    if ((await writeEntry(context, step.entry)) === 'written') {
       lost += 1;
       unsettled = 0;
     } else if (++unsettled > MAX_RESENDS) {

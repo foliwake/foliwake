@@ -401,8 +401,9 @@ recorded, before its next read and before each commit attempt; an interval of ze
 - A restore, a repair or any other change to the stored journal by an administrator is made with every process
   that reads or writes the catalog stopped, and those processes are restarted afterwards: one that kept a longer
   journal refuses the restored one.
-- A process that starts on a store without `epoch.json` cannot tell a new store from one whose marker was lost; that
-  is settled with the storage binding (**open**).
+- A process that starts with no memory of the journal cannot tell a new store from one whose `epoch.json` was lost,
+  nor a journal that ends from one that lost an entry of its current epoch (a gap) when no head says how far it went;
+  it may take either for a valid journal and write to it. That is settled with the storage binding (**open**).
 
 A snapshot contract, when it is written, must at least keep these properties:
 

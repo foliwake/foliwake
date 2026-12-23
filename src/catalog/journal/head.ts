@@ -23,20 +23,21 @@ function isHead(record: unknown, epoch: string): record is HeadRecord {
 }
 
 /** One attempt: true when the head is at `seq` or above afterwards, false when another writer moved it first. */
-async function raiseOnce(store: Store, epoch: string, seq: number): Promise<boolean> {
+async function raiseOnce(store: Store, epoch: string, seq: number, mayWrite: () => boolean): Promise<boolean> {
   const key = headKey(epoch);
   const bytes = recordBytes(headRecord(epoch, seq));
   const current = await readStored(store, key);
+  if (!mayWrite()) return true;
   if (current === null) return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status === 'created';
   const { record } = current;
   if (!isHead(record, epoch) || record.seq >= seq) return true;
   return (await store.putIfMatch(key, bytes, current.token, JSON_TYPE)).status === 'ok';
 }
 
-/** Raises the head of `epoch` to `seq` unless it is there already; best effort. */
-export async function raiseHead(store: Store, epoch: string, seq: number): Promise<void> {
+/** Raises the head of `epoch` to `seq` unless it is there already; best effort, and never once `mayWrite` says no. */
+export async function raiseHead(store: Store, epoch: string, seq: number, mayWrite = () => true): Promise<void> {
   try {
-    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) if (await raiseOnce(store, epoch, seq)) return;
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) if (await raiseOnce(store, epoch, seq, mayWrite)) return;
   } catch (error) {
     if (!(error instanceof StoreError) && !(error instanceof CatalogIntegrityError)) throw error;
   }

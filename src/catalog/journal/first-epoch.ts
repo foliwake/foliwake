@@ -52,11 +52,13 @@ export function prepareJournal(scope: CatalogScope, at: string, by: string): Pre
 
 /**
  * A create-only write whose lost answer is settled by reading the key, and sent again, identical, while the key is
- * missing. `created`: the key holds these bytes; `exists`: it holds others. A key still missing after the resends
- * is a retryable store failure.
+ * missing. `mayWrite` is asked right before every send: it throws to refuse, or says no to stop quietly (`skipped`).
+ * `created`: the key holds these bytes; `exists`: it holds others. A key still missing after the resends is a
+ * retryable store failure.
  */
-async function createSettled(store: Store, key: string, bytes: Buffer): Promise<'created' | 'exists'> {
+async function createSettled(store: Store, key: string, bytes: Buffer, mayWrite: () => boolean) {
   for (let resend = 0; resend <= RESENDS; resend += 1) {
+    if (!mayWrite()) return 'skipped';
     try {
       return (await store.putCreateOnly(key, bytes, JSON_TYPE)).status;
     } catch (error) {
@@ -69,14 +71,16 @@ async function createSettled(store: Store, key: string, bytes: Buffer): Promise<
 }
 
 /**
- * Writes a prepared journal: the opening, then `epoch.json`. Resolves when `epoch.json` exists, whoever wrote it;
- * the caller reads the journal again and follows the one it names.
+ * Writes a prepared journal: the opening, then `epoch.json`, each send allowed by `mayWrite` first. Resolves when
+ * `epoch.json` exists, whoever wrote it, or when `mayWrite` stopped the start; the caller reads the journal again and
+ * follows the one it finds.
  */
-export async function startJournal(store: Store, prepared: PreparedJournal): Promise<void> {
+export async function startJournal(store: Store, prepared: PreparedJournal, mayWrite: () => boolean): Promise<void> {
   const { opening, activation } = prepared;
   const key = entryKey(opening.epoch, opening.seq);
-  if ((await createSettled(store, key, recordBytes(opening))) !== 'created') {
+  const written = await createSettled(store, key, recordBytes(opening), mayWrite);
+  if (written === 'skipped') return;
+  if (written !== 'created')
     throw new StoreError('unavailable', `${key}: the opening of a new epoch holds other bytes`);
-  }
-  await createSettled(store, EPOCH_KEY, recordBytes(activation));
+  await createSettled(store, EPOCH_KEY, recordBytes(activation), mayWrite);
 }
