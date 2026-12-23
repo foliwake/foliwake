@@ -210,7 +210,7 @@ test('AVIF: a brand list of partial brands is damaged, also with a sequence bran
   }
 });
 
-test('AVIF: exactly one ftyp, first: a later ftyp is damaged, with a sequence brand or as a plain duplicate', async () => {
+test('AVIF: exactly one ftyp, first: a later ftyp is damaged, with a sequence brand or as a duplicate', async () => {
   const avif = (await stills()).avif;
   const ftyp = avif.subarray(0, avif.readUInt32BE(0));
   const sequenceFtyp = Buffer.from(ftyp);
