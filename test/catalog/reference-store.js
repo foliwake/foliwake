@@ -1,6 +1,6 @@
 // Reading a catalog journal from a store, by the reference rules (docs/contracts/media-catalog.md §2): which entries
-// are the journal (epochs and their boundaries, the head hint). The chain is always walked to entry 1; snapshots are
-// reserved (contract §5), so nothing stands in for a full replay.
+// are the journal (epochs and their boundaries). The chain is always walked to entry 1; the head and snapshots are
+// reserved (contract §2, §5): nothing reads a head, and nothing stands in for a full replay.
 // A store here is a Map from key to record; the engine's readers replace this, the vectors hold both to one result.
 import { IntegrityError, digestOf, isEpochId, isOpening, shown } from './reference-entry.js';
 
@@ -9,6 +9,7 @@ export const EPOCH_KEY = 'catalog/v1/epoch.json';
 const sequenceKey = (seq) => String(seq).padStart(12, '0');
 
 export const entryKey = (epoch, seq) => `catalog/v1/journal/${epoch}/${sequenceKey(seq)}.json`;
+/** The reserved key of the head of an epoch: nothing reads it. */
 export const headKey = (epoch) => `catalog/v1/journal/${epoch}/head.json`;
 
 const sameRecord = (a, b, what) => digestOf(a, what) === digestOf(b, what);
@@ -41,7 +42,6 @@ function entryAt(store, epoch, seq, digest) {
 const isEpochOrNull = (value) => value === null || isEpochId(value);
 const sameKeys = (value, keys) => isObject(value) && Object.keys(value).sort().join() === [...keys].sort().join();
 const EPOCH_RECORD_KEYS = ['epoch', 'generation', 'opening', 'previous', 'schema', 'scope'];
-const HEAD_KEYS = ['epoch', 'schema', 'seq', 'snapshot'];
 
 /** `catalog/v1/epoch.json`: the one epoch that is the truth, and where its opening entry is (contract §2.2). */
 function readEpochRecord(store, scope) {
@@ -109,23 +109,6 @@ function currentAfter(store, opening) {
   return newer;
 }
 
-/**
- * The head of the current epoch is a hint, but a hint of this epoch: its schema and epoch are its own, and it names
- * an entry the walk found, between the epoch's opening and its last entry (contract §2.2).
- */
-function requireHeadWithin(store, epoch, first, last) {
-  const key = headKey(epoch);
-  const head = store.get(key);
-  if (head === undefined) return;
-  if (!isObject(head) || head.schema !== 'catalog-head/1') fail(`${key}: unknown schema`);
-  if (!sameKeys(head, HEAD_KEYS)) fail(`${key}: other fields than those of catalog-head/1`);
-  if (head.epoch !== epoch) fail(`${key} names the epoch ${shown(head.epoch)}`);
-  if (!isSeq(head.seq)) fail(`${key}: seq is not a sequence`);
-  if (head.seq > last) fail(`${key} names entry ${head.seq}, after the last`);
-  if (head.seq < first) fail(`${key} names entry ${head.seq}, before the opening of its epoch`);
-  if (head.snapshot !== null) fail(`${key}: snapshot is reserved and must be null`);
-}
-
 /** The authoritative journal of a store, in order, from entry 1 (contract §2.2). */
 export function readJournal(store, scope) {
   const record = readEpochRecord(store, scope);
@@ -134,7 +117,5 @@ export function readJournal(store, scope) {
   if (opening.changes[0].previous !== record.previous) fail(`${EPOCH_KEY}: previous is not the opening's`);
   const older = ancestryBefore(store, opening, new Set([record.epoch]));
   const newer = currentAfter(store, opening);
-  const entries = [...older, opening, ...newer];
-  requireHeadWithin(store, record.epoch, opening.seq, entries.at(-1).seq);
-  return entries;
+  return [...older, opening, ...newer];
 }

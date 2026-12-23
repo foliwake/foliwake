@@ -119,11 +119,3 @@ export interface EpochRecord {
   previous: string | null;
   opening: { seq: number; entry: Digest };
 }
-
-/** `catalog/v1/journal/<epoch>/head.json`: a hint of its own epoch (contract §2). */
-export interface HeadRecord {
-  schema: 'catalog-head/1';
-  epoch: string;
-  seq: number;
-  snapshot: null;
-}

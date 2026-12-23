@@ -3,7 +3,7 @@
 // each write an opening under an epoch of their own; one `epoch.json` is created, and the other epoch is outside
 // every reader's path. Only `epoch.json` activates an epoch, and it is written only for an opening that replay
 // itself has accepted.
-import { digestRecord } from '../../shared/canonical.js';
+import { type Digest, digestBytes, digestRecord } from '../../shared/canonical.js';
 import { StoreError } from '../../store/errors.js';
 import { EPOCH_KEY, entryKey } from './keys.js';
 import { newEpochId, newRequestId } from './ids.js';
@@ -51,29 +51,36 @@ export function prepareJournal(scope: CatalogScope, at: string, by: string): Pre
 }
 
 /**
- * A create-only write whose lost answer is settled by reading the key, and sent again, identical, while the key is
- * missing. `mayWrite` is asked right before every send and says no to stop quietly (`skipped`); a stopped reader is
- * refused in the guarded store. `created`: the key holds these bytes; `exists`: it holds others. A key still
- * missing after the resends is a retryable store failure.
+ * A create-only write whose lost answer is settled by reading the key through `settle`, and sent again, identical,
+ * while the key is missing. `mayWrite` is asked right before every send and says no to stop quietly (`skipped`); a
+ * stopped reader is refused in the guarded store. `created`: the key holds these bytes; `exists`: it holds another
+ * valid record (`settle` refuses one that is not). A key still missing after the resends is a retryable failure.
  */
-async function createSettled(store: GuardedStore, key: string, bytes: Buffer, mayWrite: () => boolean) {
+async function createSettled(
+  store: GuardedStore,
+  key: string,
+  bytes: Buffer,
+  mayWrite: () => boolean,
+  settle: () => Promise<Digest | null>,
+) {
   for (let resend = 0; resend <= RESENDS; resend += 1) {
     if (!mayWrite()) return 'skipped';
     try {
       return (await store.putCreateOnly(key, bytes)).status;
     } catch (error) {
       if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-      const found = await store.get(key);
-      if (found.status === 'ok') return found.body.equals(bytes) ? 'created' : 'exists';
+      const found = await settle();
+      if (found !== null) return found === digestBytes(bytes) ? 'created' : 'exists';
     }
   }
   throw new StoreError('unavailable', `${key}: written ${RESENDS + 1} times without an answer, and still missing`);
 }
 
 /**
- * Writes a prepared journal: the opening, then `epoch.json`, each send allowed by `mayWrite` first. Once an
- * `epoch.json` is known to exist (this one, or another writer's), `onMarker` records it at once. Resolves when
- * `epoch.json` exists or `mayWrite` stopped the start; the caller reads the journal again and follows it.
+ * Writes a prepared journal: the opening, then `epoch.json`, each send allowed by `mayWrite` first; what the reads
+ * that settle a lost answer find goes through the one parser of each record. Once an `epoch.json` is known to exist
+ * (this one, or another writer's valid one), `onMarker` records it at once. Resolves when `epoch.json` exists or
+ * `mayWrite` stopped the start; the caller reads the journal again and follows it.
  */
 export async function startJournal(
   store: GuardedStore,
@@ -83,9 +90,12 @@ export async function startJournal(
 ): Promise<void> {
   const { opening, activation } = prepared;
   const key = entryKey(opening.epoch, opening.seq);
-  const written = await createSettled(store, key, recordBytes(opening), mayWrite);
+  const settleOpening = async () => (await store.entry(opening.epoch, opening.seq))?.digest ?? null;
+  const written = await createSettled(store, key, recordBytes(opening), mayWrite, settleOpening);
   if (written === 'skipped') return;
   if (written !== 'created')
     throw new StoreError('unavailable', `${key}: the opening of a new epoch holds other bytes`);
-  if ((await createSettled(store, EPOCH_KEY, recordBytes(activation), mayWrite)) !== 'skipped') onMarker();
+  const settleMarker = async () => (await store.marker(activation.scope))?.digest ?? null;
+  const marked = await createSettled(store, EPOCH_KEY, recordBytes(activation), mayWrite, settleMarker);
+  if (marked !== 'skipped') onMarker();
 }

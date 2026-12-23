@@ -92,17 +92,6 @@ export async function writeRaw(store, scope, changes, { at = requestTime(new Dat
   return entry;
 }
 
-/** Writes the head of `epoch` at `seq`, over whatever is there. */
-export async function setHead(store, epoch, seq) {
-  const bytes = canonicalBytes({ schema: 'catalog-head/1', epoch, seq, snapshot: null });
-  const current = await store.get(headKey(epoch));
-  const written =
-    current.status === 'ok'
-      ? await store.putIfMatch(headKey(epoch), bytes, current.token)
-      : await store.putCreateOnly(headKey(epoch), bytes);
-  if (written.status !== 'ok' && written.status !== 'created') throw new Error(`test: head not written`);
-}
-
 /** The stored record at `key`. */
 export async function recordAt(store, key) {
   const found = await store.get(key);

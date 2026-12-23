@@ -54,7 +54,7 @@ test('the engine finds the chain of the store with two epochs and replays it to 
   assert.equal(digestRecord(read.state), EPOCHS.state.digest);
 });
 
-test('the engine keys are the keys of the vectors; the epoch record and heads are mutable keys', T, () => {
+test('the engine keys are the keys of the vectors; the epoch record and the reserved heads are mutable keys', T, () => {
   for (const { key, record } of JOURNAL.entries) {
     assert.equal(entryKey(record.epoch, record.seq), key);
     assert.equal(isMutableKey(key), false, key);
@@ -120,7 +120,7 @@ test(
 /** Every key of a memory store, found through the catalog's own key scheme. */
 async function keysOf(store) {
   const epoch = JSON.parse((await store.get(EPOCH_KEY)).body.toString('utf8'));
-  const keys = [EPOCH_KEY, headKey(epoch.epoch)];
+  const keys = [EPOCH_KEY];
   for (let seq = 1; (await store.get(entryKey(epoch.epoch, seq))).status === 'ok'; seq += 1) {
     keys.push(entryKey(epoch.epoch, seq));
   }

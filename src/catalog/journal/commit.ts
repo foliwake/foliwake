@@ -6,14 +6,12 @@ import { CatalogError } from '../errors.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import { StoreError } from '../../store/errors.js';
 import { type AdmittedRequest, type CommitRequest, admit } from './admission.js';
-import { readEpoch } from './chain.js';
 import { prepareJournal, startJournal } from './first-epoch.js';
-import { raiseHead } from './head.js';
 import { EPOCH_KEY, entryKey } from './keys.js';
-import type { GuardedStore } from './guarded-store.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
 import { recordBytes } from './stored.js';
+import { digestBytes } from '../../shared/canonical.js';
 import type { CatalogEntry, CatalogScope, VoidReason } from './types.js';
 import type { JournalReader, LiveJournal } from './view.js';
 
@@ -85,33 +83,50 @@ function stepOn(live: LiveJournal, context: CommitContext, admitted: AdmittedReq
 }
 
 /**
- * Step 4: one create-only write of the entry. Without an answer the key is read: present (whoever wrote it) or
- * missing. A missing entry is not sent again from here: the commit goes back through the reader, and so through its
- * trust interval, and writes the same entry again only if it is still the next one.
+ * Step 4: one create-only write of the entry, never at a sequence this reader confirmed. What the store answers is
+ * recorded with the reader: `created`, these bytes are at that sequence; `exists`, or no answer and a read finds an
+ * entry, that entry (read through the one parser of stored entries). A missing entry after no answer is not sent
+ * again from here: the commit goes back through the reader, and so through its trust interval.
  */
-async function writeEntry(store: GuardedStore, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
-  const key = entryKey(entry.epoch, entry.seq);
+async function writeEntry(reader: JournalReader, entry: CatalogEntry): Promise<'written' | 'unsettled'> {
+  const { epoch, seq } = entry;
+  if (reader.isConfirmed(seq)) {
+    throw reader.fail(
+      new CatalogIntegrityError(`${entryKey(epoch, seq)} was confirmed before; it is not written again`),
+    );
+  }
+  const bytes = recordBytes(entry);
   try {
-    await store.putCreateOnly(key, recordBytes(entry));
-    return 'written';
+    const written = await reader.store.putCreateOnly(entryKey(epoch, seq), bytes);
+    if (written.status === 'created') {
+      reader.confirm(epoch, seq, digestBytes(bytes));
+      return 'written';
+    }
   } catch (error) {
     if (!(error instanceof StoreError) || error.kind !== 'ambiguous') throw error;
-    return (await store.get(key)).status === 'ok' ? 'written' : 'unsettled';
   }
+  const found = await reader.store.entry(epoch, seq);
+  if (found === null) return 'unsettled';
+  reader.confirm(epoch, seq, found.digest);
+  return 'written';
 }
 
 /**
- * Step 6: still inside the lease, the journal must still live where this writer wrote it. Another valid epoch means
- * the storage moved; no `epoch.json` at all, after this reader read one, is damage.
+ * Step 6: still inside the lease, the journal must still live where this writer read it: `epoch.json` byte for byte
+ * as the reader read it. Another valid epoch means the storage moved; the same epoch with another record, or no
+ * `epoch.json` at all, is damage.
  */
 async function requireSameEpoch(context: CommitContext, epoch: string): Promise<void> {
-  const found = await readEpoch(context.reader.store, context.scope);
+  const { reader } = context;
+  const found = await reader.store.marker(context.scope);
   if (found === null) {
-    throw context.reader.fail(new CatalogIntegrityError(`${EPOCH_KEY} is missing at the last check of a commit`));
+    throw reader.fail(new CatalogIntegrityError(`${EPOCH_KEY} is missing at the last check of a commit`));
   }
-  if (found.epoch.epoch !== epoch) {
-    throw new CatalogError('STORAGE_MOVED', "The catalog's storage moved. Send the request again, with the same id.");
+  if (found.digest === reader.markerDigest) return;
+  if (found.epoch.epoch === epoch) {
+    throw reader.fail(new CatalogIntegrityError(`${EPOCH_KEY} names epoch ${epoch} with another record than it did`));
   }
+  throw new CatalogError('STORAGE_MOVED', "The catalog's storage moved. Send the request again, with the same id.");
 }
 
 /**
@@ -159,14 +174,11 @@ async function commitAlone(context: CommitContext, admitted: AdmittedRequest): P
     if ('answer' in step) {
       requireUnmoved(epoch, step.epoch);
       await requireSameEpoch(context, step.epoch);
-      // Best effort: a lost head write loses nothing; damage found at the head has stopped the reader for good,
-      // but the request is in the journal, so its answer stands.
-      await raiseHead(reader.store, step.epoch, step.seq);
       return step.answer;
     }
     requireUnmoved(epoch, step.entry.epoch);
     epoch = step.entry.epoch;
-    if ((await writeEntry(reader.store, step.entry)) === 'written') {
+    if ((await writeEntry(reader, step.entry)) === 'written') {
       lost += 1;
       unsettled = 0;
     } else if (++unsettled > MAX_RESENDS) {

@@ -1,13 +1,13 @@
 // Edge cases of the catalog journal that every store must hold, beside the conformance suite
 // (journal-conformance.js): reads are copies, the scope and the first request are checked before the store is
-// touched, lost replies while a journal starts, damaged heads, the 2,000-change limit and the retry budget.
+// touched, lost replies while a journal starts, a deeply nested record, the 2,000-change limit and the retry budget.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
-import { EPOCH_KEY, headKey, newRequestId, openCatalog, requestTime } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, newRequestId, openCatalog, requestTime } from '../../dist/catalog/index.js';
 import {
   ENTRY_KEY,
   addPicture,
@@ -17,7 +17,6 @@ import {
   losingReplies,
   recordAt,
   request,
-  setHeadBytes,
 } from './journal-helpers.js';
 
 const codeOf = (code) => (error) => error?.code === code;
@@ -124,47 +123,21 @@ export function defineJournalEdges(fresh, { timeout = 120_000 } = {}) {
     assert.deepEqual(await catalogOf(store, scope).commit(first), { result: 'applied', seq: 2 });
   });
 
-  test('a stored null head is a damaged head, not an absent one', T, async () => {
-    const { store } = fresh();
-    const { scope } = await withPicture(store);
-    const { epoch } = await recordAt(store, EPOCH_KEY);
-    await setHeadBytes(store, epoch, 'null');
-    const read = await catalogOf(store, scope).read();
-    assert.match(read.failure, /unknown schema/);
-    assert.equal(read.state.seq, 2, 'the entries are still read');
-  });
-
-  test('a head nested thousands of levels deep is an integrity failure, not a crash of the reader', T, async () => {
-    const { store } = fresh();
-    const { scope } = await withPicture(store);
-    const { epoch } = await recordAt(store, EPOCH_KEY);
-    await setHeadBytes(store, epoch, `${'['.repeat(5000)}${']'.repeat(5000)}`);
-    const read = await catalogOf(store, scope).read();
-    assert.match(read.failure, /nests deeper than/);
-    assert.equal(read.state.seq, 2);
-  });
-
-  test('a head that does not parse stops writes and keeps every entry that could be read', T, async () => {
-    const { store } = fresh();
-    const { scope, item } = await withPicture(store);
-    const { epoch } = await recordAt(store, EPOCH_KEY);
-    await setHeadBytes(store, epoch, '{');
-    const catalog = catalogOf(store, scope);
-    const read = await catalog.read();
-    assert.match(read.failure, /does not parse/);
-    assert.equal(read.state.seq, 2);
-    await assert.rejects(catalog.commit(request([addPicture(item, 1)])), codeOf('CATALOG_INTEGRITY'));
-  });
-
-  test('a head that is not a head stops a writer, and is never replaced, even with a lower seq', T, async () => {
-    const { store } = fresh();
-    const { scope, item } = await withPicture(store);
-    const { epoch } = await recordAt(store, EPOCH_KEY);
-    const odd = JSON.stringify({ schema: 'other/1', epoch, seq: 1, snapshot: null });
-    await setHeadBytes(store, epoch, odd);
-    await assert.rejects(catalogOf(store, scope).commit(request([addPicture(item, 1)])), codeOf('CATALOG_INTEGRITY'));
-    assert.equal((await store.get(headKey(epoch))).body.toString('utf8'), odd);
-  });
+  test(
+    'an epoch.json nested thousands of levels deep is an integrity failure, not a crash of the reader',
+    T,
+    async () => {
+      const { store } = fresh();
+      const { scope } = await withPicture(store);
+      const catalog = catalogOf(store, scope);
+      await catalog.read();
+      const current = await store.get(EPOCH_KEY);
+      await store.putIfMatch(EPOCH_KEY, Buffer.from(`${'['.repeat(5000)}${']'.repeat(5000)}`), current.token);
+      const read = await catalog.read();
+      assert.match(read.failure, /nests deeper than/);
+      assert.equal(read.state.seq, 2);
+    },
+  );
 
   test('a request holds 1 to 2,000 changes: 0 and 2,001 are refused before anything is written', T, async () => {
     const { store } = fresh();

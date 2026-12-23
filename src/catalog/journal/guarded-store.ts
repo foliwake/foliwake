@@ -1,12 +1,17 @@
 // The only way the catalog reaches its store (docs/contracts/media-catalog.md §5). Every operation goes through
 // here: damaged bytes the store reports (StoreError 'integrity', from any operation, a write included) and every
-// record that does not hold (it does not parse, is not canonical, or is not the record it must be) stop the reader
-// at once, through its `fail`; and once the reader is stopped, every write is refused before it reaches the store.
-// So no path of the catalog can see damage without stopping, or write after a stop.
+// record that does not hold (it does not parse, is not canonical, or is not the entry or `epoch.json` it must be:
+// `entry` and `marker` run the one parser of each) stop the reader at once, through its `fail`; and once the reader
+// is stopped, every write is refused before it reaches the store. The catalog writes create-only only.
 import { StoreError } from '../../store/errors.js';
-import type { GetResult, Store, StoreToken } from '../../store/types.js';
+import type { Digest } from '../../shared/canonical.js';
+import type { GetResult, Store } from '../../store/types.js';
 import { CatalogIntegrityError } from '../rules/values.js';
+import { checkStoredEntry } from './chain.js';
+import { EPOCH_KEY, entryKey } from './keys.js';
+import { checkEpochRecord } from './markers.js';
 import { JSON_TYPE, type StoredRecord, getChecked, readStored } from './stored.js';
+import type { CatalogEntry, CatalogScope, EpochRecord } from './types.js';
 
 /** What the guard needs of the reader: the stop, and whether it happened. */
 export interface Stopper {
@@ -66,8 +71,24 @@ export class GuardedStore {
     return this.#guarded(() => this.#raw.putCreateOnly(key, bytes, JSON_TYPE));
   }
 
-  putIfMatch(key: string, bytes: Uint8Array, token: StoreToken) {
-    this.#requireRunning();
-    return this.#guarded(() => this.#raw.putIfMatch(key, bytes, token, JSON_TYPE));
+  /**
+   * The entry stored at `epoch` and `seq`, through the one parser of stored entries (chain.ts checkStoredEntry), with
+   * the digest of its bytes; null when missing. A record that is not that entry stops the reader.
+   */
+  entry(epoch: string, seq: number): Promise<{ entry: CatalogEntry; digest: Digest } | null> {
+    return this.#guarded(async () => {
+      const stored = await readStored(this.#raw, entryKey(epoch, seq));
+      if (stored === null) return null;
+      checkStoredEntry(stored.record, epoch, seq);
+      return { entry: stored.record, digest: stored.digest };
+    });
+  }
+
+  /** `epoch.json`, through its one parser (markers.ts checkEpochRecord), with its digest; null when missing. */
+  marker(scope: CatalogScope): Promise<{ epoch: EpochRecord; digest: Digest } | null> {
+    return this.#guarded(async () => {
+      const stored = await readStored(this.#raw, EPOCH_KEY);
+      return stored === null ? null : { epoch: checkEpochRecord(stored.record, scope), digest: stored.digest };
+    });
   }
 }

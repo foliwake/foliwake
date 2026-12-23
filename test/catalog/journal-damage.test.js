@@ -16,17 +16,8 @@ import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { EPOCH_KEY, entryKey, headKey } from '../../dist/catalog/index.js';
-import {
-  addPicture,
-  catalogOf,
-  createPicture,
-  freshScope,
-  recordAt,
-  request,
-  setHead,
-  setHeadBytes,
-} from './journal-helpers.js';
+import { EPOCH_KEY, entryKey } from '../../dist/catalog/index.js';
+import { addPicture, catalogOf, createPicture, freshScope, recordAt, request } from './journal-helpers.js';
 
 const T = { timeout: 60_000 };
 const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-catalog-damage-'));
@@ -76,7 +67,6 @@ const codeOf = (code) => (error) => error?.code === code;
 for (const [where, keyOf, seq] of [
   ['the last entry', (epoch) => entryKey(epoch, 4), 3],
   ['the opening', (epoch) => entryKey(epoch, 1), 0],
-  ['the head', (epoch) => headKey(epoch), 4],
 ]) {
   test(
     `bytes the store finds damaged at ${where}: a failure with the last good state, not a rejected read`,
@@ -143,23 +133,19 @@ test('a writer past its trust interval finds an entry removed from the middle of
   await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
 });
 
-for (const head of ['absent', 'stale']) {
-  test(`a gap found once is never filled by a retry (head ${head})`, T, async () => {
-    const { root, store, scope, item, epoch } = await journal();
-    const { catalog, clock } = trustingCatalog(store, scope);
-    await catalog.read();
-    remove(root, entryKey(epoch, 2));
-    remove(root, headKey(epoch));
-    if (head === 'stale') await setHead(store, epoch, 1);
-    clock.ms += 61_000;
-    const same = request([addPicture(item, 3, 4)]);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await assert.rejects(catalog.commit(same), codeOf('CATALOG_INTEGRITY'));
-    }
-    assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing', 'the missing entry stays missing');
-    assert.match((await catalog.read()).failure, /000000000002\.json is missing/);
-  });
-}
+test('a gap found once is never filled by a retry', T, async () => {
+  const { root, store, scope, item, epoch } = await journal();
+  const { catalog, clock } = trustingCatalog(store, scope);
+  await catalog.read();
+  remove(root, entryKey(epoch, 2));
+  clock.ms += 61_000;
+  const same = request([addPicture(item, 3, 4)]);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await assert.rejects(catalog.commit(same), codeOf('CATALOG_INTEGRITY'));
+  }
+  assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing', 'the missing entry stays missing');
+  assert.match((await catalog.read()).failure, /000000000002\.json is missing/);
+});
 
 test('a writer that loses a race checks its trust interval again before the next attempt', T, async () => {
   const { root, store, scope, item, epoch } = await journal();
@@ -227,41 +213,21 @@ test(
   'a failure is not cleared by a repair the same reader sees; a reopened catalog reads the repaired journal',
   T,
   async () => {
-    const { store, scope, item, epoch } = await journal();
+    const { root, store, scope, item, epoch } = await journal();
     const catalog = catalogOf(store, scope);
-    await setHeadBytes(store, epoch, '{');
-    assert.match((await catalog.read()).failure, /does not parse/);
-    await setHead(store, epoch, 4);
-    assert.match((await catalog.read()).failure, /does not parse/);
+    const key = entryKey(epoch, 4);
+    const original = (await store.get(key)).body;
+    garble(root, key);
+    assert.match((await catalog.read()).failure, /damaged bytes/);
+    sql(root, 'UPDATE objects SET bytes = ? WHERE key = ?', original, key);
+    assert.match((await catalog.read()).failure, /damaged bytes/);
     await assert.rejects(catalog.commit(request([addPicture(item, 3, 4)])), codeOf('CATALOG_INTEGRITY'));
     const reopened = catalogOf(store, scope);
     assert.deepEqual(await reopened.commit(request([addPicture(item, 3, 4)])), { result: 'applied', seq: 5 });
   },
 );
 
-test(
-  'entries authenticated in a replay that failed on its head are remembered: their gap is never filled',
-  T,
-  async () => {
-    const { root, store, scope, epoch } = await journal();
-    await setHeadBytes(store, epoch, '{');
-    const catalog = catalogOf(store, scope);
-    const read = await catalog.read();
-    assert.deepEqual([read.state.seq, /does not parse/.test(read.failure)], [4, true]);
-    remove(root, headKey(epoch));
-    remove(root, entryKey(epoch, 2));
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      await assert.rejects(
-        catalog.commit(request([createPicture(scope, `new/p${attempt}`)])),
-        codeOf('CATALOG_INTEGRITY'),
-      );
-    }
-    assert.equal((await store.get(entryKey(epoch, 2))).status, 'missing');
-  },
-);
-
 for (const [what, damage] of [
-  ['a head that does not parse', ({ store, epoch }) => setHeadBytes(store, epoch, '{')],
   ['an opening that cannot be read', ({ root, epoch }) => garble(root, entryKey(epoch, 1))],
 ]) {
   test(`epoch.json that vanishes after a replay that failed on ${what} is never replaced`, T, async () => {

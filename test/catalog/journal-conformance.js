@@ -1,7 +1,7 @@
 // The conformance suite of the catalog journal (docs/contracts/media-catalog.md §2–§4), shared by every store:
-// races, lost replies, one request in two processes, void entries, integrity stops, clocks, the head, epochs and a
-// rebuild from an empty cache. `fresh()` gives `{store, second}` over a part of the store no other test uses:
-// `second` is an independent client of the same data (a second process).
+// races, lost replies, one request in two processes, void entries, integrity stops, clocks, the reserved head,
+// epochs and a rebuild from an empty cache. `fresh()` gives `{store, second}` over a part of the store no other
+// test uses: `second` is an independent client of the same data (a second process).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -17,7 +17,7 @@ import {
   losingReplies,
   recordAt,
   request,
-  setHead,
+  setHeadBytes,
   writeRaw,
 } from './journal-helpers.js';
 
@@ -54,12 +54,7 @@ export function defineJournalConformance(fresh, { timeout = 120_000, races = 100
     assert.deepEqual(opening.entry.changes, [{ op: 'epoch.open', previous: null, last_seq: 0, last_entry: null }]);
     assert.equal(created.entry.epoch, epoch.epoch);
     assert.ok((await store.get(entryKey(epoch.epoch, 2))).status === 'ok', 'catalog/v1/journal/<epoch>/<seq>');
-    assert.deepEqual(await recordAt(store, headKey(epoch.epoch)), {
-      schema: 'catalog-head/1',
-      epoch: epoch.epoch,
-      seq: 2,
-      snapshot: null,
-    });
+    assert.equal(await recordAt(store, headKey(epoch.epoch)), null, 'the head is reserved: nothing writes it');
   });
 
   test('create, version, edit and move: the state the contract gives; a move back onto an alias swaps', T, async () => {
@@ -209,17 +204,19 @@ export function defineJournalConformance(fresh, { timeout = 120_000, races = 100
     await assert.rejects(fast.commit(request([addPicture(item, 2)], { at: old })), codeOf('CATALOG_REQUEST_EXPIRED'));
   });
 
-  test('a head behind is a hint the next commit raises; a head ahead is an integrity failure', T, async () => {
+  test('whatever is stored at the reserved head, ahead, behind or malformed, changes nothing', T, async () => {
     const { store } = fresh();
     const { scope, catalog, item } = await withPicture(store);
     const { epoch } = await recordAt(store, EPOCH_KEY);
-    await setHead(store, epoch, 1);
-    assert.equal((await catalogOf(store, scope).read()).failure, null);
-    await catalog.commit(request([addPicture(item, 1)]));
-    assert.equal((await recordAt(store, headKey(epoch))).seq, 3);
-    await setHead(store, epoch, 9);
-    assert.match((await catalogOf(store, scope).read()).failure, /after the last/);
-    await assert.rejects(catalog.commit(request([addPicture(item, 2)])), codeOf('CATALOG_INTEGRITY'));
+    for (const [n, bytes] of [
+      '{',
+      'null',
+      JSON.stringify({ schema: 'catalog-head/1', epoch, seq: 99, snapshot: null }),
+    ].entries()) {
+      await setHeadBytes(store, epoch, bytes);
+      assert.equal((await catalogOf(store, scope).read()).failure, null);
+      assert.equal((await catalog.commit(request([addPicture(item, n + 1, n + 2)]))).result, 'applied');
+    }
   });
 
   test('a reader with an empty cache rebuilds the same state from the store', T, async () => {

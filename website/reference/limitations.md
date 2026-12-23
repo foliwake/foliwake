@@ -401,8 +401,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     or damaged by something other than the catalog can go unseen for that long, by reads and by commits, and after it
     every entry is read again (cost growing with the journal's length). A process that starts on a store whose
     `epoch.json` was lost cannot tell it from a new store and starts a new journal there; one that starts on a journal
-    that lost an entry of its current epoch, with no head that says how far it went, takes the gap for the end and
-    writes into it. A request is limited to 2,000 changes but not yet in bytes (long titles, tags or alternative texts).
+    that lost an entry of its current epoch takes the gap for the end and writes into it. The head of a journal epoch is
+    reserved: nothing writes it, and a reader finds the end by reading entries until one is missing. A request is
+    limited to 2,000 changes but not yet in bytes (long titles, tags or alternative texts).
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.

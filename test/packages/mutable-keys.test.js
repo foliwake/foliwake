@@ -31,10 +31,6 @@ const CALL_SITES = [
   ['src/branches/deletion.ts', 'branchRefKey(label)', [branchRefKey(LABEL)]],
   ['src/branches/deletion.ts', 'branchHostKey(name)', [branchHostKey('feature')]],
   ['src/history/names.ts', 'NAMES_KEY', [NAMES_KEY]],
-  // The head of a catalog journal epoch is raised over the token read (src/catalog/journal/head.ts).
-  ['src/catalog/journal/head.ts', 'key', [headKey(EPOCH)]],
-  // ...through the guarded store of the catalog, its only way to the store (src/catalog/journal/guarded-store.ts).
-  ['src/catalog/journal/guarded-store.ts', 'key', [headKey(EPOCH)]],
   // Upload sessions and claims are replaced over the token read (sessions.ts updateSession, writeClaim), and a
   // validation receipt gains a second checked format in place (receipts.ts); all through replaceRecord.
   ['src/files/upload/store-json.ts', 'key', [sessionKey(UPLOAD_ID), claimKey(UPLOADED), receiptKey(SHA)]],
@@ -87,6 +83,10 @@ test('the named-versions key is the one the history module writes', () => {
 
 test('the catalog epoch record is mutable: it is replaced when a storage switch activates a new epoch', () => {
   assert.equal(isMutableKey(EPOCH_KEY), true);
+});
+
+test('the head of a catalog epoch stays registered as mutable, though nothing writes it yet', () => {
+  assert.equal(isMutableKey(headKey(EPOCH)), true);
 });
 
 test('every write-once key is immutable', () => {

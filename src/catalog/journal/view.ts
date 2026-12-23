@@ -12,18 +12,19 @@
 // - One store: the reader reaches the store only through its GuardedStore, which stops the reader at the first sign
 //   of damage from any operation and refuses every write once it is stopped; every check of a record that fails in
 //   the reader goes through `fail` too. The first failure wins and is never cleared, for the life of the reader.
-// - Knowledge only grows: that the reader saw `epoch.json` (also by writing it), and the longest chain it
-//   authenticated with the digest of its last entry. A journal that ends earlier, holds another entry there, or
-//   whose `epoch.json` is gone is an integrity failure, never a shorter, other or new journal.
+// - Knowledge only grows: that the reader saw `epoch.json` (also by writing it) and the digest it had, and the
+//   digest of every entry it confirmed (authenticated by replay, written by it, or found by the read that settles a
+//   write). A journal that ends before a confirmed entry, holds another entry where one was confirmed, or whose
+//   `epoch.json` is gone is an integrity failure, never a shorter, other or new journal; and a writer never writes
+//   at a confirmed sequence. The head of an epoch is reserved: the end is the first missing entry.
 // A stopped reader gives the state after the last entry that still held; nothing outside this module sees the
 // cached objects: reads get copies.
 import type { Digest } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
 import { CatalogIntegrityError } from '../rules/values.js';
-import { type ChainEntry, type StoredHead, readEpoch, readHead, readPrefix, readTail } from './chain.js';
+import { type ChainEntry, readEpoch, readPrefix, readTail } from './chain.js';
 import { GuardedStore } from './guarded-store.js';
 import { EPOCH_KEY, entryKey } from './keys.js';
-import { checkHead } from './markers.js';
 import { Replay } from './replay.js';
 import { type KeptEntry, PrefixDamage, replayKept, verifyPrefix } from './trust.js';
 import type { CatalogScope, CatalogState, EpochRecord } from './types.js';
@@ -82,7 +83,11 @@ export class JournalReader {
   #lastEpoch: EpochRecord | null = null;
   #pending: PendingPrefix | null = null;
   #sawMarker = false;
-  #seen: { epoch: string; seq: number; digest: Digest } | null = null;
+  /** The digest of the `epoch.json` this reader last read; a commit's last check holds it to the same bytes. */
+  #markerDigest: Digest | null = null;
+  /** The digest of every entry this reader confirmed, by sequence; and the highest such sequence. */
+  readonly #confirmed = new Map<number, { epoch: string; digest: Digest }>();
+  #highest = 0;
   #queue: Promise<unknown> = Promise.resolve();
   readonly #scope: CatalogScope;
   readonly #options: ReaderOptions;
@@ -106,6 +111,30 @@ export class JournalReader {
   /** Records that a valid `epoch.json` exists (a journal start that confirmed its own activation). */
   noteMarker(): void {
     this.#sawMarker = true;
+  }
+
+  /** The digest of the `epoch.json` this reader last read. */
+  get markerDigest(): Digest | null {
+    return this.#markerDigest;
+  }
+
+  /** Whether an entry at `seq` was confirmed: no writer of this reader may write there. */
+  isConfirmed(seq: number): boolean {
+    return this.#confirmed.has(seq);
+  }
+
+  /**
+   * Records that the entry at `seq` exists with `digest` (written by this process, or found by the read that settles
+   * a write). One confirmed before with another digest is damage, and stops the reader.
+   */
+  confirm(epoch: string, seq: number, digest: Digest): void {
+    const known = this.#confirmed.get(seq);
+    if (known && known.digest !== digest) {
+      this.fail(new CatalogIntegrityError(`${entryKey(epoch, seq)} is not the entry this reader confirmed there`));
+      return;
+    }
+    if (!known) this.#confirmed.set(seq, { epoch, digest });
+    this.#highest = Math.max(this.#highest, seq);
   }
 
   /**
@@ -174,6 +203,7 @@ export class JournalReader {
     }
     if (found === null) return this.#withoutMarker();
     this.#sawMarker = true;
+    this.#markerDigest = found.digest;
     this.#lastEpoch = found.epoch;
     let cached = this.#cached?.epochDigest === found.digest ? this.#cached : null;
     if (cached && !(await this.#tipHolds(cached))) return;
@@ -192,27 +222,28 @@ export class JournalReader {
       this.#lastEpoch = null;
       return;
     }
-    const read = this.#seen ? `, up to entry ${this.#seen.seq} of epoch ${this.#seen.epoch}` : '';
+    const read = this.#highest > 0 ? `, up to entry ${this.#highest}` : '';
     this.fail(new CatalogIntegrityError(`${EPOCH_KEY} is missing, but this reader read the journal${read}`));
   }
 
-  /** A journal that ends before the longest chain this reader authenticated has lost entries. */
+  /** A journal that ends before an entry this reader confirmed has lost entries. */
   #shorter(run: Cached): CatalogIntegrityError | null {
-    if (this.#seen === null || run.replay.seq >= this.#seen.seq) return null;
+    if (run.replay.seq >= this.#highest) return null;
     const { seq } = run.replay;
     return new CatalogIntegrityError(
-      `the journal ends at entry ${seq}, but this reader authenticated entry ${this.#seen.seq}`,
+      `the journal ends at entry ${seq}, but this reader confirmed entry ${this.#highest}`,
     );
   }
 
-  /** Notes an authenticated entry; one at the place of the longest chain must be the entry authenticated there. */
+  /** Notes an authenticated entry; one where an entry was confirmed must be that entry. */
   #note(found: ChainEntry): CatalogIntegrityError | null {
     const { epoch, seq } = found.entry;
-    const seen = this.#seen;
-    if (seen && seq === seen.seq && found.digest !== seen.digest) {
-      return new CatalogIntegrityError(`${entryKey(epoch, seq)} is not the entry this reader authenticated there`);
+    const known = this.#confirmed.get(seq);
+    if (known && found.digest !== known.digest) {
+      return new CatalogIntegrityError(`${entryKey(epoch, seq)} is not the entry this reader confirmed there`);
     }
-    if (seen === null || seq > seen.seq) this.#seen = { epoch, seq, digest: found.digest };
+    if (!known) this.#confirmed.set(seq, { epoch, digest: found.digest });
+    this.#highest = Math.max(this.#highest, seq);
     return null;
   }
 
@@ -236,12 +267,9 @@ export class JournalReader {
     return false;
   }
 
-  /**
-   * Applies one authenticated entry, unless the reader is stopped by anything but the damaged head of this same
-   * pass (whose entries are still read for the last good state).
-   */
-  #take(run: Cached, found: ChainEntry, head: unknown): CatalogIntegrityError | 'taken' | 'stopped' {
-    if (this.#failure && this.#failure !== head) return 'stopped';
+  /** Applies one authenticated entry, unless the reader stopped meanwhile. */
+  #take(run: Cached, found: ChainEntry): CatalogIntegrityError | 'taken' | 'stopped' {
+    if (this.#failure) return 'stopped';
     const changed = this.#note(found);
     if (changed) return changed;
     try {
@@ -253,16 +281,11 @@ export class JournalReader {
     return 'taken';
   }
 
-  /**
-   * Reads the head, then the chain (from entry 1 for a new run, after the cached tip otherwise) into `run`. The
-   * head is read before the entries, so a head another writer raised meanwhile is never ahead of them; a damaged
-   * head stops the reader at once (the guard), and the entries after it are still read for the last good state.
-   */
+  /** Reads the chain into `run` (from entry 1, or after the cached tip) until an entry is missing. */
   async #extend(run: Cached, epoch: EpochRecord, warm: boolean, started: number) {
     let failure: CatalogIntegrityError | null = null;
-    const head = await this.#headOf(epoch.epoch);
     const take = (found: ChainEntry): boolean => {
-      const taken = this.#take(run, found, head);
+      const taken = this.#take(run, found);
       if (taken instanceof CatalogIntegrityError) failure = taken;
       return taken === 'taken';
     };
@@ -273,7 +296,7 @@ export class JournalReader {
     } catch (error) {
       failure ??= asFailure(error);
     }
-    return failure ?? this.#headFailure(head, epoch, run.replay.seq);
+    return failure;
   }
 
   /** Checks every kept entry; the first damage found stops the reader at once, the earliest one sets its state. */
@@ -287,24 +310,5 @@ export class JournalReader {
   #stale(run: Cached, now: number): boolean {
     const { verifyAfterMs } = this.#options;
     return verifyAfterMs === 0 || now - run.verifiedAt >= verifyAfterMs;
-  }
-
-  /** The stored head; damage there has already stopped the reader (the guard) and is returned as the failure. */
-  async #headOf(epoch: string): Promise<StoredHead | CatalogIntegrityError> {
-    try {
-      return await readHead(this.store, epoch);
-    } catch (error) {
-      return this.fail(asFailure(error));
-    }
-  }
-
-  #headFailure(head: StoredHead | CatalogIntegrityError, epoch: EpochRecord, last: number) {
-    if (head instanceof CatalogIntegrityError) return head;
-    try {
-      checkHead(head, epoch.epoch, epoch.opening.seq, last);
-      return null;
-    } catch (error) {
-      return asFailure(error);
-    }
   }
 }

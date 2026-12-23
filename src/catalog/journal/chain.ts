@@ -4,10 +4,10 @@
 // is what proves that every epoch appears once; no shortcut skips it (snapshots are reserved, contract §5).
 import type { Digest } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
-import { isOpening } from '../rules/entry-shape.js';
+import { checkEntryShape, isOpening } from '../rules/entry-shape.js';
 import { CatalogIntegrityError, isEpochId, isObject, shown } from '../rules/values.js';
-import { EPOCH_KEY, entryKey, headKey } from './keys.js';
-import { checkEpochRecord, checkHead } from './markers.js';
+import { EPOCH_KEY, entryKey } from './keys.js';
+import { checkEpochRecord } from './markers.js';
 import { readStored } from './stored.js';
 import type { CatalogEntry, CatalogScope, EpochRecord } from './types.js';
 
@@ -19,7 +19,7 @@ export interface ChainEntry {
   digest: Digest;
 }
 
-/** What a reader found: the epoch record, the head it read, and the entries in order, each authenticated. */
+/** What a reader found: the epoch record and the entries in order, each authenticated. */
 export interface Chain {
   epoch: EpochRecord;
   epochDigest: Digest;
@@ -28,6 +28,16 @@ export interface Chain {
 
 function fail(problem: string): never {
   throw new CatalogIntegrityError(problem);
+}
+
+/**
+ * The one parser of a stored entry: a record read at the key of `epoch` and `seq` must be a well-formed entry
+ * (rules/entry-shape.ts) that says that epoch and that sequence (contract §2.2). Every entry the catalog reads goes
+ * through it: by the chain readers, and by the read that settles a write without an answer.
+ */
+export function checkStoredEntry(record: unknown, epoch: string, seq: number): asserts record is CatalogEntry {
+  requireStoredAt(record, epoch, seq);
+  checkEntryShape(record);
 }
 
 /** An entry read at the key of `epoch` and `seq` must say that epoch and that sequence (contract §2.2). */
@@ -110,15 +120,6 @@ export async function readEpoch(store: Reader, scope: CatalogScope) {
   return { epoch: checkEpochRecord(stored.record, scope), digest: stored.digest, token: stored.token };
 }
 
-/** A head as stored: absent, or present with whatever record it holds (a stored `null` is present). */
-export type StoredHead = { present: false } | { present: true; record: unknown };
-
-/** The head of `epoch` as stored, unchecked. Read before the tail, so it never runs ahead of it. */
-export async function readHead(store: Reader, epoch: string): Promise<StoredHead> {
-  const stored = await readStored(store, headKey(epoch));
-  return stored === null ? { present: false } : { present: true, record: stored.record };
-}
-
 /** The opening `epoch.json` names, and the chain before it, back to entry 1. */
 export async function readPrefix(store: Reader, epoch: EpochRecord): Promise<ChainEntry[]> {
   const opening = await entryAt(store, epoch.epoch, epoch.opening.seq, epoch.opening.entry);
@@ -139,11 +140,9 @@ export function lastOf(entries: ChainEntry[]): { seq: number; digest: Digest } {
 export async function readJournal(store: Reader, scope: CatalogScope): Promise<Chain> {
   const found = await readEpoch(store, scope);
   if (found === null) fail(`${EPOCH_KEY} is missing`);
-  const head = await readHead(store, found.epoch.epoch);
   const entries = await readPrefix(store, found.epoch);
   await readTail(store, found.epoch.epoch, lastOf(entries), (next) => {
     entries.push(next);
   });
-  checkHead(head, found.epoch.epoch, found.epoch.opening.seq, entries.at(-1)!.entry.seq);
   return { epoch: found.epoch, epochDigest: found.digest, entries };
 }

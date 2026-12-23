@@ -49,19 +49,16 @@ Records are JSON. Keys of this document are relative to a store, as in
 | --- | --- | --- |
 | `catalog/v1/epoch.json` | over the token read, by a fenced activation | which epoch is the truth (§2.2) |
 | `catalog/v1/journal/<epoch>/<seq>.json` | create-only | one entry (§3): the commit point of its changes |
-| `catalog/v1/journal/<epoch>/head.json` | over the token read, upward only | `{schema, epoch, seq, snapshot}`: a hint |
+| `catalog/v1/journal/<epoch>/head.json` | — | **reserved** for a hint of the newest entry; unwritten, unread |
 | `catalog/v1/snapshots/…` | — | **reserved** for snapshots (§5); nothing writes or reads it yet |
 | `catalog/v1/quarantine/<seq>-<sha256>.json` | create-only | a late entry a storage move found (§2.3) |
 
-`<seq>` is the sequence number in 12 decimal digits, zero-padded. Only `epoch.json` and `head.json` are ever
-replaced in place; both are mutable keys of the store, and every other catalog key is write-once.
+`<seq>` is the sequence number in 12 decimal digits, zero-padded. Only `epoch.json` is replaced in place; it and the
+reserved `head.json` are mutable keys of the store, and every other catalog key is write-once.
 
-`head.json` is `{"schema": "catalog-head/1", "epoch", "seq", "snapshot"}`: the newest entry a writer knew of, and
-`snapshot`, **reserved** for snapshots (§5) and always `null`. It only says where to start reading: a reader goes on
-from it until an entry is missing. It moves upward only. It is a hint of its own epoch only: a head whose schema is
-not `catalog-head/1`, whose `epoch` is not the epoch of its key, whose `seq` is not between that epoch's opening and
-the last entry the reader found under it, or whose `snapshot` is not `null`, is an integrity failure (§4.3). A head
-behind the journal inside that range is not.
+`head.json` is **reserved**: a later version may keep there a hint of the newest entry, so that a reader need not
+start from the opening of the epoch. Until then no writer writes it and no reader reads it: a reader finds the end of
+the current epoch by reading its entries until one is missing, and whatever is stored at the key changes nothing.
 
 ### 2.1 Canonical bytes and digests
 
@@ -172,8 +169,8 @@ from step 1 to step 6, the reconciliation of an unknown outcome included, so a s
 and the check of its result.
 
 1. Take the lease. Read `epoch.json`; the epoch it names must be the epoch the writer's binding names, else the
-   writer is refused (`STORAGE_MOVED`). Bring the state to the newest entry `N` of that epoch (from `head.json` on,
-   until an entry is missing).
+   writer is refused (`STORAGE_MOVED`). Bring the state to the newest entry `N` of that epoch (until an entry is
+   missing).
 2. If the request id is in the state already, go to step 5.
 3. Check every change against the state at `N`, at the time of §3.2. A request that would be void is refused here
    and nothing is written.
@@ -187,8 +184,6 @@ and the check of its result.
 6. Still inside the lease, check the binding and `epoch.json` again. If the storage was switched meanwhile, answer
    `STORAGE_MOVED`: the caller retries with the same request id on the new storage, where the new journal decides.
    An entry that landed late in the old storage is handled by §2.3.
-
-`head.json` is moved afterwards, under the token read, and only upward. Losing that write loses nothing.
 
 ### 3.2 Request times
 
@@ -316,8 +311,8 @@ These are not void. They mean the entry is not part of this journal, or that thi
 
 - the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than
   those of §3, or its `schema` is not `catalog-entry/1`; the same holds for `epoch.json` (exactly the fields of
-  §2.2, `opening` exactly `{seq, entry}`) and a head (exactly the fields of §2), whose fields are checked before they
-  are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or
+  §2.2, `opening` exactly `{seq, entry}`), whose fields are checked before they are compared, digested or used to
+  build a key; and an opening on the chain whose `previous` is not an epoch id, or
   is `null` anywhere but entry 1, stops the walk before any key is built from it;
 - its scope is not the journal's;
 - its `seq` is not the next one, or its `prev` is not the digest of the entry before it;
@@ -332,8 +327,7 @@ These are not void. They mean the entry is not part of this journal, or that thi
 - a field the contract gives as a text, a number or a map holds another JSON type: a reader never converts a value
   (an id given as a list of one text is not that text);
 - an entry the chain of §2.2 needs is missing, is not the one the chain names, or says another epoch or sequence
-  than its key; an opening is on the reader's path that `epoch.json` does not activate; or the head is not one of
-  §2.
+  than its key; an opening is on the reader's path that `epoch.json` does not activate.
 
 Because every entry is checked completely before it is judged, an entry that would also be void for its request or
 its expectations is still an integrity failure.
@@ -376,7 +370,7 @@ in §5.
 
 The state of a scope is **only** the replay of its authenticated chain (§2.2) from entry 1 (§4). This contract defines
 no snapshot: no manifest, no shard and no way for a reader to take a state it did not replay itself. The keys
-`catalog/v1/snapshots/…` and the `snapshot` field of a head are reserved for it.
+`catalog/v1/snapshots/…` is reserved for it.
 
 A process may keep what it replayed (in memory, or in an index on its own disk), but only as a cache of the replay:
 it is made by replaying, and it is thrown away and replayed again whenever there is any doubt.
@@ -405,8 +399,8 @@ recorded, before its next read and before each commit attempt; an interval of ze
   that reads or writes the catalog stopped, and those processes are restarted afterwards: one that kept a longer
   journal refuses the restored one.
 - A process that starts with no memory of the journal cannot tell a new store from one whose `epoch.json` was lost,
-  nor a journal that ends from one that lost an entry of its current epoch (a gap) when no head says how far it went;
-  it may take either for a valid journal and write to it. That is settled with the storage binding (**open**).
+  nor a journal that ends from one that lost an entry of its current epoch (a gap): nothing records how far it went.
+  It may take either for a valid journal and write to it. That is settled with the storage binding (**open**).
 
 A snapshot contract, when it is written, must at least keep these properties:
 
@@ -640,19 +634,19 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   id with another payload (`request-reused`); an entry of two changes whose second names no item
   (`unknown-item`), so neither applies.
 - `state.json`: the state after entry 9, with its digest, the reused id's `later` row included.
-- `epochs.json`: the store after a move. `epoch.json`, the head, the opening of a second epoch at entry 10 and
-  entry 11 under it, and a late entry 10 under the closed epoch; the chain a reader finds, and the digest of the
-  state after it.
+- `epochs.json`: the store after a move. `epoch.json`, a head (reserved: a reader ignores it), the opening of a second
+  epoch at entry 10 and entry 11 under it, and a late entry 10 under the closed epoch; the chain a reader finds, and the
+  digest of the state after it.
 - `binding.json`: two pages. A picture shown twice (private: not in `media`) and a linked recording
   (deliverable: in `media` and `metadata.files`). For each, its `metadata`, the vector of its uses record at its
   key, and its bindings digest.
 
-`test/catalog/vectors.test.js` checks the vectors, and `engine-vectors.test.js` holds the engine's journal to
-them. `replay-rules.test.js` and `store-rules.test.js` check the rules around them, against the reference readers
-and the engine's alike: what stops a replay, each void reason, request times and the 24-hour boundary, key classes
-of versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
-another key, an epoch opened twice) and the head. The journal's conformance suite (`journal-conformance.js`) runs
-the commit protocol of §3.1 on the memory store, the filesystem store, S3 and R2.
+`test/catalog/vectors.test.js` checks the vectors, and `engine-vectors.test.js` holds the engine's journal to them.
+`replay-rules.test.js` and `store-rules.test.js` check the rules around them, against the reference readers and the
+engine's alike: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of versions,
+values that are not of their JSON type, epochs (activation, openings that would be void, entries at another key, an
+epoch opened twice), and that a stored head changes nothing. The journal's conformance suite (`journal-conformance.js`)
+runs the commit protocol of §3.1 on the memory store, the filesystem store, S3 and R2.
 
 An implementation is held to these files: it serializes each record to the listed size and digest, finds the
 listed chain in the store of `epochs.json`, replays the journal to the listed state, and gives each page binding

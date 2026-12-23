@@ -1,6 +1,6 @@
-// Reading a catalog journal from a store (docs/contracts/media-catalog.md §2.2): epochs and the head hint. A journal
-// is read only along its authoritative epochs, always back to entry 1; each case below breaks one rule of that walk,
-// against both readers (implementations.js): the reference store reader and the engine's.
+// Reading a catalog journal from a store (docs/contracts/media-catalog.md §2.2): epochs; the head is reserved. A
+// journal is read only along its authoritative epochs, always back to entry 1; each case below breaks one rule of that
+// walk, against both readers (implementations.js): the reference store reader and the engine's.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -58,15 +58,6 @@ function rules({ readJournal, IntegrityError }) {
     );
   });
 
-  test('a head that names an entry after the last one is an integrity failure; one behind is a hint', T, async () => {
-    const store = twoEpochs();
-    const head = store.get(headKey('ep_5n8d2f6h9k3m7q1t4v0x'));
-    store.set(headKey(head.epoch), { ...head, seq: head.seq + 1 });
-    await unreadable(store, /after the last/);
-    store.set(headKey(head.epoch), { ...head, seq: head.seq - 1 });
-    assert.equal((await readJournal(store, SCOPE)).at(-1).seq, head.seq);
-  });
-
   test('a gap in an earlier epoch stops the reader', T, async () => {
     const store = twoEpochs();
     store.delete(entryKey(ENTRIES[0].epoch, 4));
@@ -95,12 +86,6 @@ function rules({ readJournal, IntegrityError }) {
     },
   );
 
-  test('a head stored as JSON null is a head of no schema, not an absent head', T, async () => {
-    const store = twoEpochs();
-    store.set(headKey(NEXT_EPOCH), null);
-    await unreadable(store, /unknown schema/);
-  });
-
   test('an entry of the chain stored under a key of another epoch or sequence is an integrity failure', T, async () => {
     const misplaced = rechained(4, (entry) => ({ ...entry, epoch: 'ep_7h1k4m8q2t6v9x3z5b0d' }));
     const { opening, activation } = openingAfter(misplaced);
@@ -115,23 +100,6 @@ function rules({ readJournal, IntegrityError }) {
     await unreadable(storeWith([...ENTRIES, opening], wrongSeq, keyOf), /stored under another key/);
   });
 
-  test(
-    'a head before its epoch opening, of another epoch or of another schema is an integrity failure',
-    T,
-    async () => {
-      const store = twoEpochs();
-      const head = store.get(headKey(NEXT_EPOCH));
-      store.set(headKey(NEXT_EPOCH), { ...head, seq: ENTRIES.length });
-      await unreadable(store, /before the opening of its epoch/);
-      store.set(headKey(NEXT_EPOCH), { ...head, epoch: ENTRIES[0].epoch });
-      await unreadable(store, /names the epoch/);
-      store.set(headKey(NEXT_EPOCH), { ...head, schema: 'catalog-head/2' });
-      await unreadable(store, /unknown schema/);
-      store.set(headKey(NEXT_EPOCH), { ...head, snapshot: ENTRIES.length });
-      await unreadable(store, /snapshot is reserved/);
-    },
-  );
-
   test('a chain that opens an epoch it already closed (A, B, A) is refused by the store reader', T, async () => {
     const toB = openingAfter(ENTRIES);
     const backToA = openingAfter([...ENTRIES, toB.opening], { epoch: ENTRIES[0].epoch, at: '2026-01-07T10:00:00Z' });
@@ -144,9 +112,6 @@ function rules({ readJournal, IntegrityError }) {
     const { scope: _scope, ...withoutScope } = noScope.get(EPOCH_KEY);
     noScope.set(EPOCH_KEY, withoutScope);
     await unreadable(noScope, /other fields than those of catalog-epoch\/1/);
-    const badHead = twoEpochs();
-    badHead.set(headKey(NEXT_EPOCH), { ...badHead.get(headKey(NEXT_EPOCH)), epoch: { toString: null } });
-    await unreadable(badHead, /names the epoch \{"toString":null\}/);
     const fraction = twoEpochs();
     const key = entryKey(ENTRIES[0].epoch, 5);
     const entry = structuredClone(fraction.get(key));
@@ -155,7 +120,7 @@ function rules({ readJournal, IntegrityError }) {
     await unreadable(fraction, /is not canonical JSON/);
   });
 
-  test('epoch.json and a head with fields of no schema are integrity failures', T, async () => {
+  test('epoch.json with fields of no schema is an integrity failure', T, async () => {
     const extended = twoEpochs();
     extended.set(EPOCH_KEY, { ...extended.get(EPOCH_KEY), note: 'x' });
     await unreadable(extended, /other fields than those of catalog-epoch\/1/);
@@ -166,9 +131,18 @@ function rules({ readJournal, IntegrityError }) {
     const badEpoch = twoEpochs();
     badEpoch.set(EPOCH_KEY, { ...badEpoch.get(EPOCH_KEY), previous: 'ep_bad' });
     await unreadable(badEpoch, /bad fields/);
-    const head = twoEpochs();
-    head.set(headKey(NEXT_EPOCH), { ...head.get(headKey(NEXT_EPOCH)), note: 'x' });
-    await unreadable(head, /other fields than those of catalog-head\/1/);
+  });
+
+  test('a head is reserved: whatever is stored there, ahead, behind, malformed or null, is not read', T, async () => {
+    const expected = (await readJournal(twoEpochs(), SCOPE)).map((entry) => entry.seq);
+    for (const head of [null, { seq: 99 }, { schema: 'catalog-head/2' }, 'x']) {
+      const store = twoEpochs();
+      store.set(headKey(NEXT_EPOCH), head);
+      assert.deepEqual(
+        (await readJournal(store, SCOPE)).map((entry) => entry.seq),
+        expected,
+      );
+    }
   });
 
   test(
