@@ -10,7 +10,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { decoderFindsType } from '../../dist/files/image-decode.js';
-import { animated, animatedForms, factsOf, noisy, put, receiptOf, solid } from './originals-helpers.js';
+import { animatedForms, factsOf, noisy, put, receiptOf, solid } from './originals-helpers.js';
 import { batch, request, sha256Of, startUploadApi, writesOf } from './upload-helpers.js';
 
 describe('image originals over the files API', { timeout: 120_000 }, () => {
@@ -60,6 +60,18 @@ describe('image originals over the files API', { timeout: 120_000 }, () => {
       assert.equal(status, 422, name);
       assert.equal(body.error.code, 'FILE_ORIGINAL_ANIMATED', name);
     }
+    assert.deepEqual(writesOf(store), []);
+  });
+
+  test('a WebP with an empty VP8X chunk is damaged: CONTENT_DATA_INVALID, nothing stored', async () => {
+    const webp = await solid(16, 9).webp().toBuffer();
+    const empty = Buffer.alloc(8);
+    empty.write('VP8X', 0, 'latin1');
+    const bytes = Buffer.concat([webp, empty]);
+    bytes.writeUInt32LE(bytes.length - 8, 4);
+    const { status, body } = await put(t, bytes, 'webp');
+    assert.equal(status, 422);
+    assert.equal(body.error.code, 'CONTENT_DATA_INVALID');
     assert.deepEqual(writesOf(store), []);
   });
 

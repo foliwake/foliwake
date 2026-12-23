@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { crc32 } from 'node:zlib';
 import { test } from 'node:test';
 
+import { bytesReader } from '../../dist/files/byte-reader.js';
 import { framesOf } from '../../dist/files/image-animation.js';
+import { signatureCheck } from '../../dist/files/image-signature.js';
 import { animatedForms, solid } from './originals-helpers.js';
 
 const WALKED = ['png', 'webp', 'gif', 'avif'];
@@ -107,4 +109,103 @@ test('GIF: data after the trailer, a GIF with no image', async () => {
   assert.equal(framesOf('.gif', Buffer.concat([gif, Buffer.from([0x3b])])), 'damaged');
   const header = gif.subarray(0, 13 + (gif[10] & 0x80 ? 3 * 2 ** ((gif[10] & 7) + 1) : 0));
   assert.equal(framesOf('.gif', Buffer.concat([header, Buffer.from([0x3b])])), 'damaged');
+});
+
+/** A PNG chunk of a type and data, with its length and CRC. */
+function pngChunkOf(type, data) {
+  const typed = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  typed.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(typed), 8 + data.length);
+  return chunk;
+}
+
+test('PNG: an IEND that holds data is damaged', async () => {
+  const png = (await stills()).png;
+  const iend = pngChunk(png, 'IEND');
+  const withData = Buffer.concat([png.subarray(0, iend), pngChunkOf('IEND', Buffer.from('data'))]);
+  assert.equal(framesOf('.png', withData), 'damaged');
+  assert.equal(framesOf('.png', Buffer.concat([png.subarray(0, iend), pngChunkOf('IEND', Buffer.alloc(0))])), 'still');
+});
+
+/** A WebP with `chunks` after its own, the RIFF size kept right. */
+function webpWith(webp, ...chunks) {
+  const bytes = Buffer.concat([webp, ...chunks]);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  return bytes;
+}
+
+function webpChunkOf(type, data) {
+  const head = Buffer.alloc(8);
+  head.write(type, 0, 'latin1');
+  head.writeUInt32LE(data.length, 4);
+  return Buffer.concat([head, data, Buffer.alloc(data.length % 2)]);
+}
+
+test('WebP: a VP8X empty, of another size, not first, twice or with reserved bits set is damaged', async () => {
+  const still = (await stills()).webp;
+  const [animatedWebp] = (await animatedForms())['animated WebP'];
+  assert.equal(animatedWebp.toString('latin1', 12, 16), 'VP8X', 'the fixture starts with VP8X');
+  const flagged = (offset, value) => {
+    const bytes = Buffer.from(animatedWebp);
+    bytes[20 + offset] |= value;
+    return bytes;
+  };
+  const cases = {
+    'an empty VP8X after the image': webpWith(still, webpChunkOf('VP8X', Buffer.alloc(0))),
+    'a ten-byte VP8X that is not first': webpWith(still, webpChunkOf('VP8X', Buffer.alloc(10))),
+    'a VP8X twice': webpWith(animatedWebp, webpChunkOf('VP8X', animatedWebp.subarray(20, 30))),
+    'a reserved high bit': flagged(0, 0x80),
+    'the reserved low bit': flagged(0, 0x01),
+    'a reserved byte': flagged(2, 0x01),
+  };
+  for (const [name, bytes] of Object.entries(cases)) assert.equal(framesOf('.webp', bytes), 'damaged', name);
+  const twelve = Buffer.concat([still.subarray(0, 12), webpChunkOf('VP8X', Buffer.alloc(12)), still.subarray(12)]);
+  twelve.writeUInt32LE(twelve.length - 8, 4);
+  assert.equal(framesOf('.webp', twelve), 'damaged', 'a first VP8X of twelve bytes');
+});
+
+/** The still AVIF with its `ftyp` given a 64-bit size, and `minor` as its minor version when given. */
+function withExtendedFtyp(avif, minor) {
+  const size = avif.readUInt32BE(0);
+  const payload = Buffer.from(avif.subarray(8, size));
+  if (minor) payload.write(minor, 4, 'latin1');
+  const head = Buffer.alloc(16);
+  head.writeUInt32BE(1, 0);
+  head.write('ftyp', 4, 'latin1');
+  head.writeBigUInt64BE(BigInt(16 + payload.length), 8);
+  return Buffer.concat([head, payload, avif.subarray(size)]);
+}
+
+/** The still AVIF with `extra` bytes of a brand list that is not whole 4-byte brands. */
+function withPartialBrand(avif, major) {
+  const size = avif.readUInt32BE(0);
+  const ftyp = Buffer.concat([avif.subarray(0, size), Buffer.from('av')]);
+  ftyp.writeUInt32BE(ftyp.length, 0);
+  if (major) ftyp.write(major, 8, 'latin1');
+  return Buffer.concat([ftyp, avif.subarray(size)]);
+}
+
+const signatureOf = (ext, bytes) => signatureCheck(ext)(bytesReader(bytes.subarray(0, 64), bytes.length), 'f').ok;
+
+test('AVIF: an ftyp with a 64-bit size is read at its own offsets, by the walk and the signature alike', async () => {
+  const avif = (await stills()).avif;
+  const extended = withExtendedFtyp(avif);
+  assert.equal(framesOf('.avif', extended), 'still');
+  assert.equal(signatureOf('.avif', extended), true);
+  const minorLikeSequence = withExtendedFtyp(avif, 'avis');
+  assert.equal(framesOf('.avif', minorLikeSequence), 'still', 'the minor version is no brand');
+  const ordinaryMinor = Buffer.from(avif);
+  ordinaryMinor.write('avis', 12, 'latin1');
+  assert.equal(framesOf('.avif', ordinaryMinor), 'still', 'nor in an ordinary ftyp');
+});
+
+test('AVIF: a brand list of partial brands is damaged, also with a sequence brand; the signature refuses it', async () => {
+  const avif = (await stills()).avif;
+  for (const major of [undefined, 'avis']) {
+    const partial = withPartialBrand(avif, major);
+    assert.equal(framesOf('.avif', partial), 'damaged', `major ${major ?? 'avif'}`);
+    assert.equal(signatureOf('.avif', partial), false, `major ${major ?? 'avif'}`);
+  }
 });

@@ -2,6 +2,7 @@
 // type is the content's and never the name's. The decode of the whole image follows on a check thread
 // (image-decode.ts); this check only refuses early, before a thread is asked.
 import type { ByteReader } from './byte-reader.js';
+import { boxHeaderAt, ftypBrands } from './iso-boxes.js';
 import type { FileCheck } from './kinds.js';
 
 /** The bytes the signature check reads: an AVIF file type box lists its brands within them. */
@@ -18,26 +19,23 @@ const isPng = (head: Uint8Array) => startsWith(head, [0x89, 0x50, 0x4e, 0x47, 0x
 const isGif = (head: Uint8Array) => ['GIF87a', 'GIF89a'].includes(ascii(head, 0, 6));
 const isWebp = (head: Uint8Array) => ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 4) === 'WEBP';
 
-/** The brands of an ISO file type box at the start (`ftyp`): the major brand, then the compatible ones it holds. */
-function brandsOf(head: Uint8Array): string[] {
-  if (ascii(head, 4, 4) !== 'ftyp') return [];
-  const boxBytes = Math.min(new DataView(head.buffer, head.byteOffset, 4).getUint32(0), head.byteLength);
-  const brands = [ascii(head, 8, 4)];
-  for (let at = 16; at + 4 <= boxBytes; at += 4) brands.push(ascii(head, at, 4));
-  return brands;
+/** Whether the first box is a well-formed file type box naming AVIF (`avif`, or `avis` for a sequence). */
+function isAvif(head: Uint8Array, fileBytes: number): boolean {
+  const header = boxHeaderAt(head, 0, fileBytes);
+  const brands = header && ftypBrands(head, 0, header);
+  return brands?.some((brand) => /^avi[fs]$/.test(brand)) ?? false;
 }
 
-const isAvif = (head: Uint8Array) => head.byteLength >= 12 && brandsOf(head).some((brand) => /^avi[fs]$/.test(brand));
-
 /** The signature test and the name of each type, by the canonical extension. */
-const SIGNATURES: Readonly<Record<string, { test: (head: Uint8Array) => boolean; name: string; a: string }>> =
-  Object.freeze({
-    '.jpg': { test: isJpeg, name: 'JPEG', a: 'a' },
-    '.png': { test: isPng, name: 'PNG', a: 'a' },
-    '.gif': { test: isGif, name: 'GIF', a: 'a' },
-    '.webp': { test: isWebp, name: 'WebP', a: 'a' },
-    '.avif': { test: isAvif, name: 'AVIF', a: 'an' },
-  });
+type SignatureTest = (head: Uint8Array, fileBytes: number) => boolean;
+
+const SIGNATURES: Readonly<Record<string, { test: SignatureTest; name: string; a: string }>> = Object.freeze({
+  '.jpg': { test: isJpeg, name: 'JPEG', a: 'a' },
+  '.png': { test: isPng, name: 'PNG', a: 'a' },
+  '.gif': { test: isGif, name: 'GIF', a: 'a' },
+  '.webp': { test: isWebp, name: 'WebP', a: 'a' },
+  '.avif': { test: isAvif, name: 'AVIF', a: 'an' },
+});
 
 /** The name of the image type of a canonical extension: `PNG`. */
 export const imageTypeName = (ext: string): string => SIGNATURES[ext]?.name ?? ext;
@@ -54,5 +52,6 @@ export function notThisImage(ext: string, label: string, why = 'its bytes are of
 export function signatureCheck(ext: string): (read: ByteReader, label: string) => FileCheck {
   const signature = SIGNATURES[ext];
   if (!signature) throw new Error(`${ext} has no image signature`);
-  return (read, label) => (signature.test(read.read(0, IMAGE_HEAD_BYTES)) ? { ok: true } : notThisImage(ext, label));
+  return (read, label) =>
+    signature.test(read.read(0, IMAGE_HEAD_BYTES), read.size) ? { ok: true } : notThisImage(ext, label);
 }
