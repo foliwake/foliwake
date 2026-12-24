@@ -176,6 +176,7 @@ function checkCreatesAboveTip(oracle) {
 export function checkHealthyRun(store, scope, outcomes, others = []) {
   const oracle = new Oracle(store, scope);
   const history = [...outcomes, ...others];
+  oracle.history = history;
   for (const outcome of outcomes) {
     const found = outcome.error?.details?.found;
     assert.notEqual(outcome.error?.code, 'CATALOG_INTEGRITY', `${outcome.invocation}: ${found}`);

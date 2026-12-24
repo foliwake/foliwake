@@ -477,3 +477,14 @@ test('a cold commit whose opening read failed knew nothing: a committed answer f
   const applied = { ...blind, error: undefined, answer: { result: 'applied', seq: 3 } };
   rejects(scene, [elsewhere, applied], /could not know/);
 });
+
+test('a cold commit delivered before it asked for genesis, never checked by its process, knew nothing', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  scene.fault({ op: 'get', key: /genesis\.json$/, fault: 'unavailable', times: Infinity, invocation: 'fresh' });
+  const real = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'fresh'));
+  assert.equal(real.error?.code, 'STORE_UNAVAILABLE', 'readiness could not read genesis');
+  checkHealthyRun(scene.store, scene.scope, [elsewhere, real]);
+  const genesis = scene.calls('fresh').find((call) => call.op === 'get' && /genesis\.json$/.test(call.key));
+  const early = { ...real, error: undefined, answer: { result: 'applied', seq: 3 }, deliveredAt: genesis.invokedAt };
+  rejects(scene, [elsewhere, early], /could not know/);
+});

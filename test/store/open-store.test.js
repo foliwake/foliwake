@@ -77,11 +77,14 @@ describe('storage configuration rules', () => {
     }
   });
   test('an http(s) endpoint the S3 adapter refuses is refused by the settings too: one rule', () => {
+    const valid = { endpoint: 'https://s3.example', bucket: 'abc', accessKeyId: 'k', secretAccessKey: 's' };
+    assert.ok(createS3Store(valid), 'a plain endpoint with keys makes a store');
     const tails = ['/a/..', '/./', '/%2e/', '/a/%2E%2E', '/a%20'];
     const refused = [...tails.map((tail) => `https://s3.example${tail}`), 'https://%73.example'];
     for (const endpoint of refused) {
       assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
-      assert.throws(() => createS3Store({ endpoint, bucket: 'abc' }), TypeError, endpoint);
+      const store = () => createS3Store({ endpoint, bucket: 'abc', accessKeyId: 'k', secretAccessKey: 's' });
+      assert.throws(store, /^TypeError: createS3Store: endpoint /, endpoint);
     }
   });
   test('the storage target of a local folder', () => {

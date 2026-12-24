@@ -149,19 +149,44 @@ function lowestAsked(sent, root) {
   return Math.min(...seqs.map((m) => Number(m[2])));
 }
 
+/** The invocations of the outcome's process that ran before it (from `oracle.history`, when the run gives one). */
+function invocationsBefore(oracle, outcome) {
+  const same = (op) => op !== outcome && op.process !== undefined && op.process === outcome.process;
+  const earlier = (oracle.history ?? []).filter((op) => same(op) && op.deliveredAt < outcome.deliveredAt);
+  return new Set([outcome.invocation, ...earlier.map((op) => op.invocation)]);
+}
+
+/** Whether a call checked genesis for its process: a genesis get answered ok, or a founding root it created. */
+const checksGenesis = (call) =>
+  seen(call) &&
+  ((call.op === 'get' && call.key === GENESIS_KEY && call.outcome === 'ok') ||
+    (call.op === 'putCreateOnly' && call.key === EPOCH_KEY && call.outcome === 'created'));
+
+/**
+ * Whether the outcome's process had checked genesis before `call`: by its own earlier calls, or those of the
+ * operations of its process that ran before it. Without such evidence a cold walk that asked for no genesis cannot
+ * have authenticated its chain.
+ */
+function genesisCheckedBefore(oracle, outcome, call) {
+  const names = invocationsBefore(oracle, outcome);
+  const before = (earlier) => names.has(earlier.invocation) && earlier.answeredAt < call.invokedAt;
+  return oracle.store.log.some((earlier) => before(earlier) && checksGenesis(earlier));
+}
+
 /**
  * Whether the work authenticated the chain the replay applies, before applying any of it. Work that asked for the
  * root's opening is a cold walk: every entry from the opening to the tip was delivered, and the last genesis get it
- * sent was answered (none was sent when the process had checked genesis before; a walk sent again reads it again).
- * Other work is a catch-up of the suffix it asked for: every entry of it was delivered, and `seq` is in it.
+ * sent was answered; one that sent none needs evidence that its process checked genesis before (`checkedBefore`). A
+ * walk sent again reads genesis again. Other work is a catch-up of the suffix it asked for: every entry of it was
+ * delivered, and `seq` is in it.
  */
-function chainAuthenticated(sent, root, seq, deliveredAt) {
+function chainAuthenticated(sent, root, seq, deliveredAt, checkedBefore) {
   const keys = keysSeen(sent, deliveredAt);
   const lowest = lowestAsked(sent, root);
   if (lowest > root.opening.seq) return seq >= lowest && holdsRange(keys, root.epoch, lowest, root.tip.seq);
   const genesis = sent.filter((call) => call.key === GENESIS_KEY).at(-1);
-  if (genesis !== undefined && !bytesSeen(genesis, deliveredAt)) return false;
-  return holdsRange(keys, root.epoch, root.opening.seq, root.tip.seq);
+  const genesisChecked = genesis === undefined ? checkedBefore() : bytesSeen(genesis, deliveredAt) !== null;
+  return genesisChecked && holdsRange(keys, root.epoch, root.opening.seq, root.tip.seq);
 }
 
 /**
@@ -178,7 +203,8 @@ function authenticatedFrom(oracle, outcome, read, seq) {
   const work = sent.filter((call) => seen(call, deliveredAt));
   if (work.some((call) => call.outcome !== 'ok' && call.outcome !== 'missing')) return false;
   if (work.some((call) => !(call.doneAtMs < cutoff))) return false;
-  return chainAuthenticated(sent, read.root, seq, deliveredAt);
+  const checkedBefore = () => genesisCheckedBefore(oracle, outcome, read.call);
+  return chainAuthenticated(sent, read.root, seq, deliveredAt, checkedBefore);
 }
 
 /**
@@ -189,7 +215,8 @@ function authenticatedFrom(oracle, outcome, read, seq) {
  */
 function knowableFrom(oracle, outcome, read, seq) {
   const sent = workOn(oracle, outcome.invocation, read.call, outcome.deliveredAt).filter((call) => call.op === 'get');
-  return chainAuthenticated(sent, read.root, seq, outcome.deliveredAt);
+  const checkedBefore = () => genesisCheckedBefore(oracle, outcome, read.call);
+  return chainAuthenticated(sent, read.root, seq, outcome.deliveredAt, checkedBefore);
 }
 
 /**
