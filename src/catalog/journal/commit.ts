@@ -32,7 +32,7 @@ import { type RootClass, nextRoot } from './root.js';
 import type { ObservedRoot } from './scope.js';
 import { type Classified, entryCheck, recordBytes } from './stored.js';
 import type { CatalogEntry, RootRecord } from './types.js';
-import { type CommitAnswer, answerOf, answerOfRecord } from './answers.js';
+import type { CommitAnswer } from './answers.js';
 
 export type { CommitAnswer } from './answers.js';
 
@@ -76,7 +76,7 @@ export class Invocation extends Ordinary {
     readonly admitted: AdmittedRequest,
   ) {
     super(context, deadlines);
-    this.ledger = new Ledger(admitted.request);
+    this.ledger = new Ledger(admitted, context.state.replayed);
   }
 
   get attempts(): Attempts {
@@ -121,23 +121,22 @@ export class Invocation extends Ordinary {
   }
 
   /**
-   * The caller's first record, once this call or this process has authenticated it: a committed fact, answered
-   * before any other store call.
+   * The caller's first record, once this call or this process has authenticated it (the ledger): a committed fact,
+   * answered before any other store call.
    */
   knownAnswer(): CommitAnswer | null {
-    const record = this.ledger.record ?? this.context.state.replayed?.request(this.admitted.request.id) ?? null;
-    return record === null ? null : answerOfRecord(record, this.admitted);
+    return this.ledger.answer();
   }
 
   /**
    * The one exit of a call that did not end with an answer (a busy reconciliation, a halt, a refusal, readiness): a
-   * first record already established is the answer, as it comes first; a halt that latches still latches.
+   * first record already established is the answer, as it comes first; a halt that latches still latches, also when
+   * that answer is CATALOG_REQUEST_REUSED.
    */
   #exit(error: unknown): CommitAnswer {
-    const known = this.knownAnswer();
-    if (known === null) throw error;
+    if (!this.ledger.established) throw error;
     if (error instanceof Halt && error.kind !== 'unknown') this.context.state.latch ??= latchedError(error);
-    return known;
+    return this.knownAnswer()!;
   }
 
   async #backoff(attempt: number): Promise<boolean> {
@@ -158,7 +157,7 @@ export class Invocation extends Ordinary {
       return null;
     }
     const replay = await this.readOp(() => syncTo(this.context, seen.root, this.deadline));
-    const answer = answerOf(replay, this.admitted);
+    const answer = this.knownAnswer();
     if (answer !== null) return answer;
     const { root } = seen.root;
     requireRoom(root);
@@ -275,7 +274,7 @@ export class Invocation extends Ordinary {
     } catch {
       throw new RetryRound();
     }
-    const answer = answerOf(state.replayed!, this.admitted);
+    const answer = this.knownAnswer();
     if (answer !== null) return answer;
     throw new RetryRound(true);
   }

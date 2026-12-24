@@ -4,7 +4,7 @@
 // on the way is the answer; otherwise CATALOG_BUSY says whether this call may itself have submitted the request.
 import { CatalogError } from '../errors.js';
 import { adoptionProblem, carriesRequest } from './candidate.js';
-import { type CommitAnswer, answerOf } from './answers.js';
+import type { CommitAnswer } from './answers.js';
 import type { Invocation } from './commit.js';
 import { Halt, evidence, storeUnsupported, unknownRead } from './halt.js';
 import { getWithin } from './io.js';
@@ -63,7 +63,7 @@ async function rows(invocation: Invocation, until: number): Promise<CommitAnswer
   const root = await rootToReconcile(invocation, until);
   if (root === null) throw busy(invocation);
   const replay = await syncTo(context, root, until);
-  const answer = answerOf(replay, invocation.admitted);
+  const answer = invocation.knownAnswer();
   if (answer !== null) return answer;
   throw busy(invocation, await pendingOf(invocation, replay, root.root, until));
 }
