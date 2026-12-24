@@ -1,6 +1,7 @@
 // What a commit answers when it has seen more than the store answers later (docs/contracts/media-catalog.md §3.4):
 // a first record found by readiness is the answer; a committed reuse comes only from a committed chain; a root
-// observation that halts is never replaced by a later read; a root is judged before a write is sent again; a read of
+// observation that halts is never replaced by a later read; other root bytes under the accepted validator are
+// STORE_UNSUPPORTED on every path; a root is judged before a write is sent again; a read of
 // other bytes resolves a create attempt; reconciliation reads a store without a root by its table; and admission
 // failures say that nothing was written.
 import '../isolate-ledger.js';
@@ -174,6 +175,52 @@ describe('root observations that halt', () => {
       await assert.rejects(process.read(), (error) => error.code === 'STORE_UNSUPPORTED', 'latched');
     },
   );
+});
+
+describe('one rule of validators on every path: other root bytes under the accepted validator', () => {
+  /** The bodies served: a root of a later schema (unsupported), and bytes that are no root (damage). */
+  const BODIES = {
+    'an unsupported root': (root) => Buffer.from(canonicalBytes({ ...root, schema: 'catalog-epoch/3' })),
+    'damaged bytes': () => Buffer.from('{"x":1}'),
+  };
+
+  /** What a read or a status answered, as a commit outcome is: the answer or the error. */
+  const outcomeOf = (promise) => promise.then((answer) => ({ answer }), (error) => ({ error }));
+
+  /** Each path: the call, and when its root get is the one that is served the other bytes. */
+  const PATHS = {
+    read: { call: (scene, process) => outcomeOf(process.read()) },
+    status: { call: (scene, process) => outcomeOf(scene.status(process, scene.version(1))) },
+    commit: { call: (scene, process) => scene.commit(process, scene.version(1)) },
+    reconciliation: {
+      // The round's root write loses: at the lost-round bound the reconciliation reads the root.
+      prepare: (scene) => [{ op: 'putIfMatch', key: ROOT, fault: 'answer', result: { status: 'precondition_failed' } }],
+      after: (rules) => rules[0].taken === 1,
+      budgets: { lostRounds: 1 },
+      call: (scene, process) => scene.commit(process, scene.version(1)),
+    },
+  };
+
+  for (const [path, how] of Object.entries(PATHS)) {
+    for (const [name, bodyOf] of Object.entries(BODIES)) {
+      test(`${path}: ${name} under the accepted validator is STORE_UNSUPPORTED, latched`, T, async () => {
+        const scene = new Scenario();
+        await scene.withPicture();
+        const process = scene.process({ ...QUICK, ...how.budgets });
+        await process.read();
+        const { token } = await scene.base.get(EPOCH_KEY);
+        const result = { status: 'ok', body: bodyOf(await scene.root()), token };
+        const before = how.prepare?.(scene) ?? [];
+        const key = (value) => ROOT.test(value) && (how.after?.(before) ?? true);
+        const served = { op: 'get', fault: 'answer', result, key };
+        scene.fault(...before, served);
+        const outcome = await how.call(scene, process);
+        assertError(outcome, 'STORE_UNSUPPORTED');
+        assert.equal(served.taken, 1, 'the root get was served the other bytes');
+        await assert.rejects(process.read(), (error) => error.code === 'STORE_UNSUPPORTED', 'latched');
+      });
+    }
+  }
 });
 
 describe('attempts resolved by what a catch-up reads', () => {

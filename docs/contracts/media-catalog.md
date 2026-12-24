@@ -289,7 +289,13 @@ answer without an ETag) stays.
   does.
 - A candidate of the request seen at the tip without an attempt of this call is an observation, `pending`, not an
   attempt.
-- Once a call has seen the first record of its request id, that record is its answer, whatever happens later.
+- Once a call has seen the first record of its request id, that record is its answer, whatever happens later. The
+  call keeps it, with what settled its attempts, in one ledger of its own: taken from the state the process had
+  authenticated when the call took the queue, or from an entry applied as committed while the call runs (by
+  readiness, a catch-up, a cold replay as it applies, a bootstrap that follows another writer, the reconciliation or
+  its own root write). A dropped replay, a deadline, a halt or the reconciliation never removes it, and every way the
+  call ends (its answer, `CATALOG_BUSY`, a halt, readiness) reads it there. A halt that latches the scope still
+  latches it.
 
 The answers:
 
@@ -314,7 +320,8 @@ answers `CATALOG_BUSY` with `submitted: false`.
 A replay checks its deadline every 1,024 entries it applies, and stops there. A read waits for a turn of the scope's
 read limit no longer than its own deadline, and a walk or catch-up that stops abandons its reads in flight, so their
 turns go to the next reader at once. What a commit learns of its own request while it applies entries (its first
-record) it keeps, also when the state it applied them to is dropped later. A store whose calls block the process
+record, and which of its attempts the committed chain settled) it keeps in its ledger, also when the state it applied
+them to is dropped later. A store whose calls block the process
 (the filesystem store runs SQLite synchronously) can overrun a deadline by the length of one call; a deadline of the
 engine bounds the calls it waits for, not the store's own work.
 
@@ -559,10 +566,12 @@ no snapshot: no manifest, no shard and no way for a reader to take a state it di
 A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
 scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
 root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
-them: two clients of one bucket of one endpoint (an endpoint compared as its effective URL: scheme and host in lower
-case, a default port and trailing slashes dropped), two views of a store with one prefix, two handles of one folder
-(compared by its real path). A prefix with a `.` or `..` segment is refused: it would name another place than it
-says. Reads,
+them: two S3 handles whose objects have one URL (compared as the endpoint's origin, scheme and host in lower case and a
+default port dropped, and one path of the endpoint's own path, the bucket and the prefixes of views over it, each
+segment percent-encoded as a request carries it; so an endpoint that names the bucket and a bucket that names the
+prefix are one place, and a `/` encoded inside a bucket name is not a segment break), two views of a store with one
+prefix, two handles of one folder (compared by its real path; a folder not made yet by the real path of its nearest
+existing parent). A prefix with a `.` or `..` segment is refused: it would name another place than it says. Reads,
 statuses and commits of one place and scope run one after the other in the process (one queue), and callers get
 copies of the state. Any number of processes, on any number of machines, may serve one
 catalog: each commit is decided by the conditional write of the root.
@@ -578,10 +587,17 @@ catalog: each commit is decided by the conditional write of the root.
   `prev` the entry before it, the last the tip), and only then applies it. A read that fails leaves the state as it
   was; an application that fails drops it, and the next call replays from entry 1. A state ahead of the tip, or at
   the tip with another digest, is an integrity failure.
+- **One rule of validators.** A root read, or acknowledged as written, whose token is the token of the root the
+  process accepted but whose bytes are other is `STORE_UNSUPPORTED`: the store broke strong validators and can no
+  longer be trusted to refuse a write over an older root. It is checked before anything else is judged of that root
+  (damage, its schema, its consistency, its lineage, whether it is the root a write proposed), on every path that
+  reads one: a read, a status, a commit's rounds, the recheck after a root write without an answer and the
+  reconciliation. A first record the call already holds still comes first (§3.4).
 - **What a read gives.** The state at the tip of the root just read, never a state partly caught up. A read whose
   store does not answer a read it needs is `STORE_UNAVAILABLE`.
 - **Readiness.** A process with no state replays a journal from entry 1 before a commit's own work, within 120
-  seconds that do not count against the commit; its failures keep their class, and an unanswered read is
+  seconds that do not count against the commit; it runs inside the commit's call, so a first record it applies is the
+  commit's answer even when readiness then fails. Its other failures keep their class, and an unanswered read is
   `STORE_UNAVAILABLE` with `submitted: false`.
 - **The latch** (§4.3) holds until the process restarts.
 
