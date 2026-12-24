@@ -1,4 +1,6 @@
 // Which screen a route opens, and its name for the document title.
+import { Suspense, lazy } from 'react';
+
 import type { SiteView } from './api/types';
 import { ACTIVITY_TAB, SECTIONS, SETTINGS_TABS, type Route } from './routes';
 import { ActivityScreen } from './screens/Activity';
@@ -7,6 +9,9 @@ import { HistoryScreen } from './screens/history/HistoryScreen';
 import { PagesScreen } from './screens/pages/PagesScreen';
 import { SettingsScreen } from './screens/Settings';
 import { SourcesScreen } from './screens/sources';
+
+/** Loaded when it is opened: the graph library stays out of the dashboard's first load. */
+const StorageGraphScreen = lazy(() => import('./screens/graph/StorageGraphScreen'));
 
 type SiteRoute = Extract<Route, { kind: 'site' }>;
 
@@ -20,6 +25,7 @@ const INSTALLATION_LABELS: Partial<Record<Route['kind'], string>> = {
 /** The name of the open screen, for the document title ('' when there is none). */
 export function screenLabel(route: Route): string {
   if (route.kind !== 'site') return INSTALLATION_LABELS[route.kind] ?? '';
+  if (route.graph) return 'Storage graph';
   if (route.section === 'history' && route.sub === ACTIVITY_TAB) return 'Activity';
   if (route.section === 'settings' && route.sub && route.sub in SETTINGS_TABS) {
     return SETTINGS_TABS[route.sub as keyof typeof SETTINGS_TABS];
@@ -30,6 +36,13 @@ export function screenLabel(route: Route): string {
 export function SiteScreen({ route, site }: { route: SiteRoute; site: SiteView }) {
   switch (route.section) {
     case 'pages':
+      if (route.graph) {
+        return (
+          <Suspense fallback={<p role="status">Opening the storage graph…</p>}>
+            <StorageGraphScreen siteId={site.id} graph={route.graph} />
+          </Suspense>
+        );
+      }
       return <PagesScreen site={site} pageId={route.sub} />;
     case 'sources':
       return <SourcesScreen site={site} focus={route.sub} />;

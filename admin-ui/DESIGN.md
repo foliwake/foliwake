@@ -188,8 +188,8 @@ Both are SIL OFL 1.1 and self-hosted in `src/assets/fonts/` with their licences.
 
 A rail of 15rem (the five site screens, and Installation closed at its foot) beside a column of the topbar
 (site switcher, running work, account menu) and the content. The content is centred in the area right of the
-rail, at most as wide as its screen needs: 75rem for Pages, 68rem for History's two panes, 60rem for the
-others; below that width it fills the area, with 32 px gutters (16 px on a phone). At 767 px and below the
+rail, at most as wide as its screen needs: 96rem for the storage graph, 75rem for Pages, 68rem for
+History's two panes, 60rem for the others; below that width it fills the area, with 32 px gutters (16 px on a phone). At 767 px and below the
 rail is a sheet opened from the topbar's menu button, and a screen may put its main action into the sticky
 action bar at the bottom (`PhoneActionBar`). Spacing comes from a 4 px base: 8 inside a group, 16 between
 groups, 24 between sections, 32 around the page. A page header has more space below the description than
@@ -259,6 +259,14 @@ cards and dialogs. Pills only for avatars and the running-operations chip.
 
 One ruled sheet in three columns, not three cards. A numbered register line runs across its top: each step
 has a serif numeral; the step that holds work waiting carries the vermilion mark, a failing one crimson.
+
+### The storage graph
+
+Cards in three columns on the paper, joined by quiet lines (`--input`); the lines and cards a selected card belongs
+to turn leaf green, the rest dims. A card says its state with an icon and a word: a missing file has a crimson rule
+on crimson wash. In a comparison, added and changed carry the vermilion badge; removed is a dashed card with a
+neutral one. Cards open at a size where text keeps the 12 px floor, or as near it as the canvas allows; the drawing
+library (`@xyflow/react`) is loaded with this screen only.
 
 ## Do's and Don'ts
 

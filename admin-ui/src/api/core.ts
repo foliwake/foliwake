@@ -3,6 +3,7 @@
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
+import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
 import type { Trace } from './types';
@@ -188,7 +189,7 @@ function fieldsOf(error: TrpcError | undefined): Record<string, string> {
 export class CoreClient {
   constructor(private readonly api: AdminApi) {}
 
-  private async call<T>(kind: 'query' | 'mutation', path: string, input?: unknown): Promise<T> {
+  private async call<T>(kind: 'query' | 'mutation', path: string, input?: unknown, signal?: AbortSignal): Promise<T> {
     const query = kind === 'query' && input !== undefined ? `?input=${encodeURIComponent(JSON.stringify(input))}` : '';
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (kind === 'mutation') headers['Content-Type'] = 'application/json';
@@ -200,6 +201,7 @@ export class CoreClient {
         headers,
         credentials: 'same-origin',
         cache: 'no-store',
+        ...(signal ? { signal } : {}),
         ...(kind === 'mutation' ? { body: JSON.stringify(input ?? null) } : {}),
       });
     } catch {
@@ -299,6 +301,11 @@ export class CoreClient {
   /** Runs a stopped or failed move again from where it was. Answers the operation. */
   resumeStorageMove = (site: string, move: string) =>
     this.call<CoreOperation>('mutation', 'sites.resumeStorageMove', { site, move });
+  /** What a few pages use in storage. `signal` aborted: the server stops reading too. */
+  storageGraph = ({ pages, at, ...query }: StorageGraphQuery, signal: AbortSignal) => {
+    const input = { ...query, pages: pages.map((id) => ({ id })), ...(at === null ? {} : { at }) };
+    return this.call<StorageGraph>('query', 'sites.storageGraph', input, signal);
+  };
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

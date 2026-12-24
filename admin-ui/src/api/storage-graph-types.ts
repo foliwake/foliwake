@@ -1,0 +1,141 @@
+// The storage graph of a few pages (`sites.storageGraph`, src/inspect/graph-json.ts): the document
+// `foliwake.storage-graph/1`. The dashboard draws it and computes no storage facts of its own.
+
+/** The most pages one request may name (src/core/sites/storage-graph-schema.ts). */
+export const MAX_GRAPH_PAGES = 5;
+
+export type GraphChannel = 'live' | 'preview';
+
+export type StopReason =
+  | 'checks'
+  | 'records'
+  | 'record-bytes'
+  | 'graph-size'
+  | 'output-size'
+  | 'database'
+  | 'phase-time'
+  | 'time'
+  | 'lanes-busy'
+  | 'store-failed'
+  | 'client-gone';
+
+export type ObjectRole = 'body' | 'markdown' | 'data-file' | 'companion' | 'reference-image' | 'image-copy' | 'uses';
+
+export type Presence = 'present' | 'missing' | 'failed' | 'unsupported' | 'unchecked' | 'not-applicable';
+
+export type ProblemCode =
+  | 'OBJECT_MISSING'
+  | 'OBJECT_CHECK_FAILED'
+  | 'RECORD_MISSING'
+  | 'RECORD_TOO_LARGE'
+  | 'RECORD_INVALID'
+  | 'RECORD_INCONSISTENT'
+  | 'MERGE_CONFLICT'
+  | 'PAGE_NOT_IN_RELEASE';
+
+export interface RetentionReason {
+  reason: 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
+  siteRelease?: string;
+  operation?: string;
+  generation?: number;
+}
+
+export interface GraphNode {
+  id: string;
+  kind: 'page' | 'entry' | 'record' | 'object';
+  column: number;
+  label?: string;
+  path?: string;
+  inRelease?: boolean;
+  facts?: Record<string, string>;
+  roles?: ObjectRole[];
+  names?: string[];
+  key?: string;
+  presence: Presence;
+  size?: number | null;
+  contentType?: string;
+  referencedBy?: { reasons: RetentionReason[]; reasonCount: number };
+  problems?: { code: ProblemCode }[];
+}
+
+export interface GraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind: 'record' | 'in-record' | 'body' | 'markdown' | 'lists' | 'companion' | 'uses';
+}
+
+export type ChangedField = 'rendering' | 'source' | 'markdown' | 'path' | 'title' | 'inRelease' | 'roles';
+
+export interface GraphDiff {
+  state: 'complete' | 'incomplete' | 'unavailable' | 'not-requested';
+  base: string | null;
+  target: string;
+  nodes: { added: string[]; removed: string[]; changed: { id: string; fields: ChangedField[] }[] };
+  baseNodes: GraphNode[];
+  baseEdges: GraphEdge[];
+}
+
+export type Covered = 'covered' | 'incomplete' | 'unknown';
+
+export interface GraphCoverage {
+  graph: {
+    state: 'complete' | 'truncated' | 'incomplete';
+    nodes: number;
+    problems: number;
+    stoppedBy: StopReason | null;
+  };
+  presence: {
+    state: 'complete' | 'partial' | 'unsupported';
+    checkable: number;
+    completed: number;
+    missing: number;
+    failed: number;
+    stoppedBy: StopReason | null;
+  };
+  retention: {
+    state: 'complete' | 'partial';
+    live: Covered;
+    preview: Covered;
+    operations: Covered;
+    history: {
+      state: 'complete' | 'partial';
+      releasesScanned: number;
+      checkedTo: string | null;
+      stoppedBy: StopReason | null;
+    };
+  };
+  release: 'current' | 'proven' | 'unverified' | 'beyond-capacity' | 'broken';
+}
+
+export interface GraphRelease {
+  siteRelease: string;
+  kind: string | null;
+  createdAt: string | null;
+  committedAt: string | null;
+  current: boolean;
+}
+
+export interface StorageGraph {
+  site: string;
+  channel: GraphChannel;
+  release: GraphRelease | null;
+  history: { parent: string | null; child: string | null };
+  selectors: { pageId: string | null; status: 'resolved' | 'not-in-release' | 'unresolved' | 'unknown' }[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  diff?: GraphDiff;
+  coverage: GraphCoverage;
+  budget: { limits: Record<string, number>; used: { records: number; checks: number; timeMs: number } };
+  observedAt: string;
+  cached: boolean;
+}
+
+export interface StorageGraphQuery {
+  site: string;
+  pages: string[];
+  channel: GraphChannel;
+  at: string | null;
+  diff: boolean;
+  refresh: boolean;
+}

@@ -32,6 +32,7 @@ import { AttemptFailed, PublishBanners, SiteNotices } from './PublishBanners';
 import { BlockedReasonList, StaleSources } from './PublishBlocks';
 import { PublishConfirm } from './PublishConfirm';
 import { liveSegment, sourcesSegment, stripAction } from './strip-state';
+import { useGraphPick } from './use-graph-pick';
 import { usePagesData } from './use-pages-data';
 import { usePagesQuery } from './use-pages-query';
 import { type PageRules, usePageRules } from './use-page-rules';
@@ -112,6 +113,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const { reasons, blocked, staleSources } = usePublishBlocked(site, path, rules);
   const openConfirm = usePublishFlow(core, site, path, rules, blocked);
   const route = usePageRoute(site, view, pageId);
+  const graphPick = useGraphPick(site.id, view?.live ? 'live' : 'preview');
   const label = sourceLabel(path.strip.sources);
   const startPreview = () => {
     rules.setCleared(false);
@@ -181,6 +183,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           query={query}
           setQuery={setQuery}
           selection={rules}
+          graphPick={graphPick}
           canPick={!site.problem && Boolean(view.expect)}
           sources={sources}
           pending={new Set(pendingPages.keys())}

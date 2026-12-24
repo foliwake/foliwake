@@ -3,13 +3,15 @@
 import type { FolderSummary, PageAnswer } from '../../api/pages-types';
 import { ListFilters } from './ListFilters';
 import { FolderRowView } from './FolderRow';
-import { PageRowView } from './PageRows';
+import { GraphPickBar, GraphPickStart } from './GraphPickBar';
+import { PageRowView, type RowPick } from './PageRows';
 import { ErrorRow, MoreRow, SkeletonRow } from './PlaceholderRows';
 import type { Columns } from './row-parts';
 import { CountLine, NextPage, NoRows, TreeTools } from './SheetParts';
 import { ROOT, isWithin } from './select-rules';
 import { sheetRows } from './sheet-rows';
 import type { Row } from './tree-model';
+import type { GraphPick } from './use-graph-pick';
 import type { PagesData, PagesQuery } from './use-pages-data';
 import { type RowActions, useRowsKeys } from './use-rows-keys';
 
@@ -31,6 +33,8 @@ export interface PagesSheetProps {
   query: PagesQuery;
   setQuery: (next: Partial<PagesQuery>) => void;
   selection: SheetSelection;
+  /** Choosing pages for the storage graph; null: not offered. While it is on, the ticks are its own. */
+  graphPick: GraphPick | null;
   /** Ticking is offered (a preview to publish from, nothing blocks the screen). */
   canPick: boolean;
   sources: { id: string; name: string }[];
@@ -63,6 +67,10 @@ function rowActions(props: PagesSheetProps, rows: readonly Row[], searching: boo
     showAll: (path) => data.tree.loadFolder(path),
     openPage: props.onOpen,
     tick: (row) => {
+      if (props.graphPick?.on) {
+        if (row.kind === 'page') props.graphPick.toggle(row.page.id);
+        return;
+      }
       if (!props.canPick) return;
       if (row.kind === 'page' && row.page.publishable) selection.setPages([row.page], !selection.isChecked(row.page));
       if (row.kind === 'folder' && row.summary.toPublish) tickFolder(row.path);
@@ -70,9 +78,23 @@ function rowActions(props: PagesSheetProps, rows: readonly Row[], searching: boo
   };
 }
 
+/** The tick of a page row: the storage graph's while pages are chosen for it, else publishing's. */
+function pickOf({ graphPick, selection }: PagesSheetProps, page: PageAnswer): RowPick | null {
+  const label = `Select ${page.title ?? page.path}`;
+  if (graphPick?.on) {
+    const checked = graphPick.pages.includes(page.id);
+    const onChange = () => graphPick.toggle(page.id);
+    return { label: `${label} for the storage graph`, checked, disabled: graphPick.full && !checked, onChange };
+  }
+  if (!page.publishable) return null;
+  const checked = selection.isChecked(page);
+  return { label, checked, disabled: false, onChange: (on) => selection.setPages([page], on) };
+}
+
 function columnsOf(props: PagesSheetProps, root: FolderSummary | undefined): Columns {
-  const pick = props.canPick && (root?.toPublish ?? 0) > 0;
-  const mark = pick || (root?.edited ?? 0) > 0 || (root?.dataUpdated ?? 0) > 0 || props.pending.size > 0;
+  const publishing = props.canPick && (root?.toPublish ?? 0) > 0;
+  const pick = publishing || Boolean(props.graphPick?.on);
+  const mark = publishing || (root?.edited ?? 0) > 0 || (root?.dataUpdated ?? 0) > 0 || props.pending.size > 0;
   return { pick, mark, source: props.sources.length > 1 };
 }
 
@@ -105,8 +127,7 @@ export function PagesSheet(props: PagesSheetProps) {
           top={row.top}
           inTree={inTree}
           columns={columns}
-          checked={selection.isChecked(row.page)}
-          onCheck={(on) => selection.setPages([row.page], on)}
+          pick={pickOf(props, row.page)}
           pending={props.pending.has(row.page.id)}
           sourceName={sourceName(row.page.source)}
           query={searching ? query.query.trim() : ''}
@@ -118,7 +139,8 @@ export function PagesSheet(props: PagesSheetProps) {
     if (row.kind === 'folder') {
       const matches = searching ? matchesIn(rows, row.path) : [];
       const state = searching ? searchFolderState(selection, matches) : selection.folderState(row.path);
-      const pickable = columns.pick && (searching ? matches.length > 0 : row.summary.toPublish > 0);
+      const pickable =
+        columns.pick && !props.graphPick?.on && (searching ? matches.length > 0 : row.summary.toPublish > 0);
       return (
         <FolderRowView
           key={row.key}
@@ -181,8 +203,17 @@ export function PagesSheet(props: PagesSheetProps) {
         sources={props.sources}
       />
       <div className="bg-card sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-4 py-2 md:px-5">
-        <CountLine root={root} props={props} searching={searching} />
-        {showTools ? <TreeTools props={props} root={root} /> : null}
+        {props.graphPick?.on ? (
+          <GraphPickBar pick={props.graphPick} />
+        ) : (
+          <>
+            <CountLine root={root} props={props} searching={searching} />
+            <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+              {props.graphPick ? <GraphPickStart pick={props.graphPick} /> : null}
+              {showTools ? <TreeTools props={props} root={root} /> : null}
+            </span>
+          </>
+        )}
       </div>
       {rows.length ? (
         <table

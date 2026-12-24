@@ -1022,28 +1022,35 @@ The bench in `tools/bench` (measurement only) has a first baseline. Not yet cove
   design's media cardinality cannot be built; the `issue-102` profile matches depth and head size, not media.
 - The `deep` profile (5,000 and 10,000 releases) and paired build comparison are not there yet.
 
-## Storage inspection (in progress)
+## Storage graph {#storage-graph}
 
-A read-only storage inspector is being built in steps: for a few pages, it will show what they use in storage and
-whether each object is there. Only its internal parts exist so far: the read-only boundary, the request budget,
-the scheduler of store calls, the bounded walk of the live history, and the enumeration of retained channels that
-it shares with the retention of bindings. Not yet there:
+What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.storageGraph`, the dashboard's
+**Storage graph…** on Pages) does not show or say:
 
-- No query, permission, command or dashboard view: there is no way to run an inspection yet. The graph sources,
-  selectors, the diff, the retention scan, the answer cache, the CLI command, the dashboard view and the catalog
-  layer (asset items and their private originals) come in later steps.
-- The history walk keeps nothing between requests: each request walks from the live head, at most 32 releases
-  (1,000 for the server's local operator), and a deeper release is answered as "beyond capacity". Stepping back or
-  forward is a new walk.
-- The website history (`SiteHistory`) shares the walk's checks of each step but keeps its own cache, which holds
-  every release it has proven, without a bound.
-- A store call that never ends keeps that site's inspection slot until the process restarts (it is reported as
-  draining). Slots, lanes and caches are per process: several instances multiply the bounds. Reads take the
-  inspection's signal; a `head` check does not (the store interface has no signal for it) and runs until the store
-  answers.
-- Budgets count logical calls: a store adapter may make more requests for one of them within its own retry policy.
-  Heap use is estimated, not enforced; what is enforced is bytes, counts, rows and time.
+- It draws what the records name, never what the bucket holds: a store cannot list objects for it, so files that
+  nothing names are not found.
+- It checks that a file is there and its size, never that its bytes are right.
+- The records do not say which stored copies were made from one image. Copies used by the same pages share one card,
+  and a raster image of the site code (a reference image) counts as a copy. With `media.resize: "cdn"` only stored
+  files are shown, not the sizes a CDN makes.
+- Not drawn: code releases and their files, query indexes, sitemaps, the versions of collection entries (their
+  private uses records are), and media catalog items with their private originals.
+- «Kept by» is an explanation from references, not the verdict of a clean-up. It looks at the live version, the
+  preview, open operations (unknown without a state database) and earlier versions, nearest first, until a limit
+  ends it; the answer says how far it got.
+- One request reads at most 64 records (64 MiB), checks at most 300 files, draws at most 2,000 nodes and takes at
+  most 10 seconds, for at most 5 pages. What a limit left out is said, never guessed. Only the CLI on the server
+  itself may raise these limits. Heap use is estimated, not enforced: one record is parsed at a time, and parsing a
+  large one is not interrupted.
+- The history is walked anew by each request, at most 32 versions from the live one (1,000 for the CLI on the
+  server); an older version is answered as beyond capacity. The preview has no older versions. The website history
+  (`SiteHistory`) shares the checks of each step but keeps its own cache, without a bound.
+- One graph per site and two per server process at a time; another request is answered as busy (the dashboard waits a
+  few seconds and asks again). A store call that never ends keeps that site's place until the process restarts.
+  Places, limits and the 30 second cache are per process: several instances multiply them. Reads take the request's
+  signal; a `head` check does not (the store interface has none for it) and runs until the store answers.
+- Limits count logical calls: a store adapter may make more requests for one of them within its own retry policy.
 - Reading the publisher database or a local store read-only may still let SQLite create its `-shm` file beside a
-  WAL database. The query of open operations stops at the deadline on any row it scans or returns, and its work
-  after the scan is bounded by the row limit; its lock wait is bounded by the busy timeout, and opening the database
-  file itself is not interruptible.
+  WAL database. The query of open operations stops at the deadline on any row it scans or returns, its lock wait is
+  bounded by the busy timeout, and opening the database file itself is not interruptible.
+- The dashboard remembers the pages chosen for the graph only until it is reloaded.

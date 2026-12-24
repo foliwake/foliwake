@@ -54,14 +54,22 @@ function pathTail(page: PageAnswer, inTree: boolean, top: boolean): string {
   return page.path.slice(page.path.lastIndexOf('/') + 1);
 }
 
+/** The tick of a page row: for publishing, or for the storage graph (PagesSheet.tsx). */
+export interface RowPick {
+  label: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+}
+
 export interface PageRowViewProps {
   page: PageAnswer;
   depth: number;
   top: boolean;
   inTree: boolean;
   columns: Columns;
-  checked: boolean;
-  onCheck: (on: boolean) => void;
+  /** The row's tick; null: none is offered (nothing to publish on it). */
+  pick: RowPick | null;
   /** An edit waits in the source for this page (the pending check). */
   pending: boolean;
   sourceName: string | null;
@@ -83,17 +91,18 @@ export function PageRowView(props: PageRowViewProps) {
       data-page={page.id}
       data-path={page.path}
       data-status={page.status}
-      data-selected={props.checked || undefined}
+      data-selected={props.pick?.checked || undefined}
       aria-describedby={kind ? tipId : undefined}
     >
       {columns.pick ? (
         <td className={cn(CELL, 'w-10 pl-4')}>
-          {page.publishable ? (
+          {props.pick ? (
             <Checkbox
               tabIndex={-1}
-              aria-label={`Select ${name}`}
-              checked={props.checked}
-              onChange={(e) => props.onCheck(e.target.checked)}
+              aria-label={props.pick.label}
+              checked={props.pick.checked}
+              disabled={props.pick.disabled}
+              onChange={(e) => props.pick?.onChange(e.target.checked)}
             />
           ) : null}
         </td>
