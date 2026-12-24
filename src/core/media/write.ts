@@ -57,7 +57,9 @@ async function run(media: Media, { request, outcome, file, plan }: Work): Promis
 
 /** The id of the item a request creates: the same on every retry, and never of another request. */
 function itemIdOf({ site }: Media, request: string): string {
-  const digest = createHash('sha256').update(JSON.stringify(['catalog-item/1', site.id, request])).digest();
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['catalog-item/1', site.id, request]))
+    .digest();
   return `as_${crockford(digest, 20)}`;
 }
 

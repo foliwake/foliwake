@@ -22,7 +22,9 @@ export const newRequest = () => newRequestId(requestTime(new Date()));
 
 /** A PNG of its own colour, so that every one has other bytes. */
 export const png = (width, height, background) =>
-  sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
+  sharp({ create: { width, height, channels: 3, background } })
+    .png()
+    .toBuffer();
 
 /** A file as `media.create` names it. */
 export const fileOf = (bytes, ext = 'png') => ({

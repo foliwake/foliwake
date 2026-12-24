@@ -40,7 +40,12 @@ const REFUSED = [
 
 test('every procedure of the router is in the table', () => {
   const names = Object.keys(coreRouter._def.procedures).filter((name) => name.startsWith('media.'));
-  assert.deepEqual(names.sort(), Object.keys(CALLS).map((name) => `media.${name}`).sort());
+  assert.deepEqual(
+    names.sort(),
+    Object.keys(CALLS)
+      .map((name) => `media.${name}`)
+      .sort(),
+  );
 });
 
 for (const [who, grant, code] of REFUSED) {
