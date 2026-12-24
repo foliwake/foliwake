@@ -63,6 +63,12 @@ const ERRORS = [
     message: 'The new storage did not pass its check; check it again to see which step fails. Nothing was changed.',
   },
   {
+    code: 'STORAGE_MOVE_CATALOG',
+    category: 'refused',
+    message:
+      "This site's storage holds a media catalog, and a storage move does not support one yet. Nothing was changed.",
+  },
+  {
     code: 'STORAGE_MOVE_CONFIRMATION_MISMATCH',
     category: 'invalid',
     message: "The confirmation is not this site's id; nothing was changed. Type the site id exactly to move.",

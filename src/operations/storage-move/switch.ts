@@ -11,6 +11,7 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { holdsCatalog } from '../../catalog/journal/presence.js';
 import { forgetStoreArtifacts } from '../../publish/code-artifact.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { StateLockedError } from '../../shared/state-lock.js';
@@ -21,7 +22,7 @@ import type { S3StoreOptions } from '../../store/s3.js';
 import { copyPass } from './copy.js';
 import { listSource } from './listing.js';
 import { markRun, setRunState } from './move-runs.js';
-import { MOVE_CLAIM_LOST, MOVE_INCOMPLETE, MoveError, SWITCH_BUSY } from './records.js';
+import { MOVE_CATALOG, MOVE_CLAIM_LOST, MOVE_INCOMPLETE, MoveError, SWITCH_BUSY } from './records.js';
 import { type MoveContext, phaseReached } from './run-types.js';
 import { dropStaleRefs } from './target-refs.js';
 import { verifyPass } from './verify.js';
@@ -99,12 +100,25 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
   const boundary = ports.commitBoundary(db);
   if (boundary === 'cancelled') return 'stopped';
   if (boundary === 'claim-lost') throw new MoveError(MOVE_CLAIM_LOST, 'The move lost its operation to recovery.');
+  await refuseCatalogAtSwitch(context);
   ports.progress('switch', 'switch: copying the last changes');
   await finalPass(context);
   await phaseReached('final');
   await fence(context);
   await commit(context);
   return 'switched';
+}
+
+/**
+ * Under the locks, before the last pass: a current storage that holds a media catalog now is not switched (its writer
+ * takes no part in the switch); the move fails and the site stays where it is. A run resumed after its fence goes on.
+ */
+async function refuseCatalogAtSwitch(context: MoveContext): Promise<void> {
+  const { run } = context;
+  if (run.fencedAt || run.committedAt) return;
+  if (!(await holdsCatalog(openStore(context.ports.fromConfig)))) return;
+  const message = 'The current storage holds a media catalog, which a storage move does not support yet.';
+  throw new MoveError(MOVE_CATALOG, message);
 }
 
 /** Every object of the source now, refs too, copied and checked; refs the source no longer has removed. */

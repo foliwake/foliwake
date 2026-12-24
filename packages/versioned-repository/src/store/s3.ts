@@ -12,7 +12,8 @@ import { performance } from 'node:perf_hooks';
 import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
-import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
+import { s3Address } from './s3-address.js';
+import { requestSigner } from './s3-signing.js';
 import { objectReads } from './s3-object-reads.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
@@ -22,7 +23,9 @@ import { probeRequests } from './s3-multipart-probe.js';
 import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
-import type { GetResult, HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamResult } from './types.js';
+import type { HeadResult, PutCreateOnlyResult, Store, StreamResult } from './types.js';
+import { abortReason, attemptSignal, dispatcherOf, sendUntilNotThrottled } from './s3-deadline.js';
+import { objectCalls } from './s3-object-calls.js';
 import type { MultipartStore, StreamPutOptions } from './types.js';
 
 const SIGNING = Symbol('s3.internals');
@@ -38,6 +41,8 @@ interface SendOptions {
   headers?: Record<string, string>;
   body?: Uint8Array | undefined;
   write: boolean;
+  /** The caller's deadline (StoreCallOptions): no attempt starts after it, and the one in flight ends at it. */
+  deadline?: AbortSignal | undefined;
 }
 
 // Bucket-level requests, reachable only through ensureBucket(), and the
@@ -114,48 +119,35 @@ export function createS3Store({
 }: S3StoreOptions): S3Store {
   if (!endpoint) throw new TypeError('createS3Store: endpoint is required');
   if (!bucket) throw new TypeError('createS3Store: bucket is required');
-  const base = String(endpoint).replace(/\/+$/, '');
+  const { base, bucketUrl, objectUrl } = s3Address(endpoint, bucket);
   // retries: 0 — aws4fetch's own fetch() retries 5xx, but we only use sign().
   const client = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region, retries: 0 });
 
   // The exact effective configuration (capability probe reuse, ./capability-cache.ts).
   const identity = configIdentity({ endpoint: base, bucket, region, accessKeyId, secretAccessKey, timeoutMs, throttleRetries, throttleDelayMs, fetchId: fetchIdentity(fetchImpl) });
-  const bucketUrl = `${base}/${encodeURIComponent(bucket)}`;
-  const objectUrl = (key: string): string => `${bucketUrl}/${encodeKey(key)}`;
 
   // Sends one signed request. Returns {status, headers, body: Buffer}.
   // `write` decides how a transport failure is classified.
-  async function send(op: string, key: string, url: string, { method, headers = {}, body, write }: SendOptions): Promise<RawResponse> {
-    // A ref'd timer (unlike AbortSignal.timeout) so a pending request always
-    // settles, even when nothing else keeps the event loop alive.
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException(`timed out after ${timeoutMs} ms`, 'TimeoutError')),
-      timeoutMs,
-    );
-    const { signal } = controller;
+  async function send(op: string, key: string, url: string, options: SendOptions): Promise<RawResponse> {
+    const { method, headers = {}, body, write, deadline } = options;
+    const { signal, release } = attemptSignal(timeoutMs, deadline);
     try {
       return await sendWithSignal(op, key, url, { method, headers, body, write, signal });
     } finally {
-      clearTimeout(timer);
+      release();
     }
   }
 
   // 429 is a throttling rejection: the request was not applied (Cloudflare R2
   // answers it to concurrent writes on one key). Retry the identical request
-  // with backoff; any other status is returned to the caller unchanged.
+  // with backoff (./s3-deadline.ts); any other status is returned unchanged.
+  const throttle = { throttleRetries, throttleDelayMs, onBackoff: (delay: number) => recordBackoff(delay, metrics) };
   async function sendThrottled(op: string, key: string, url: string, options: SendOptions): Promise<RawResponse> {
     const start = performance.now();
     let attempts = 0;
     try {
-      for (let attempt = 0; ; attempt++) {
-        attempts += 1;
-        const res = await send(op, key, url, options);
-        if (res.status !== 429 || attempt >= throttleRetries) return res;
-        const delay = throttleDelayMs * 2 ** attempt * (1 + Math.random());
-        recordBackoff(delay, metrics);
-        await new Promise((resolve) => setTimeout(resolve, delay));
-      }
+      const what = { op, key, deadline: options.deadline };
+      return await sendUntilNotThrottled(throttle, what, () => send(op, key, url, options), () => attempts++);
     } finally {
       recordLogical({ op, key, ms: performance.now() - start, attempts }, metrics);
     }
@@ -171,20 +163,17 @@ export function createS3Store({
     }
   }
 
-  async function signedRequest(op: string, key: string, url: string, parts: RequestParts): Promise<Request> {
-    try {
-      return await signS3Request(client, url, parts);
-    } catch (error) {
-      const message = `${op} ${key}: could not build request: ${describeError(error)}`;
-      throw new StoreError('unavailable', message, { cause: error });
-    }
-  }
+  const signedRequest = requestSigner(client);
+  const dispatch = dispatcherOf(fetchImpl);
 
   async function sendWithSignal(
     op: string,
     key: string,
     url: string,
-    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body'>> & { body: Uint8Array | undefined; signal: AbortSignal },
+    { method, headers, body, write, signal }: Required<Omit<SendOptions, 'body' | 'deadline'>> & {
+      body: Uint8Array | undefined;
+      signal: AbortSignal;
+    },
   ): Promise<RawResponse> {
     const request = await signedRequest(op, key, url, { method, headers, body, signal });
     let response: Response | undefined;
@@ -192,7 +181,7 @@ export function createS3Store({
     const sentAt = performance.now();
     const metricKey = op === 'headBucket' || op === 'createBucket' ? null : key;
     try {
-      response = await fetchImpl(request);
+      response = await dispatch(request);
       responseBody = Buffer.from(await response.arrayBuffer());
       const ms = performance.now() - sentAt;
       recordPhysical({ op, key: metricKey, status: response.status, ms, up: body?.byteLength ?? 0, down: responseBody.byteLength }, metrics);
@@ -209,7 +198,8 @@ export function createS3Store({
       recordPhysical({ op, key: metricKey, status: null, ms, up: body?.byteLength ?? 0, down: 0 }, metrics);
       storeRequest(STORE_OPS.has(op) ? op.toLowerCase() : 'other', ms, null, 0);
       const notSent = errorCodes(error).some((code) => NOT_SENT_CODES.has(code));
-      const how = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted ? `timed out after ${timeoutMs} ms` : describeError(error);
+      const timedOut = asErrorLike(error)?.name === 'TimeoutError' || signal.aborted;
+      const how = timedOut ? abortReason(signal, timeoutMs) : describeError(error);
       if (write && !notSent) {
         throw new StoreError('ambiguous', `${op} ${key}: outcome unknown (${how})`, {
           cause: error,
@@ -234,46 +224,18 @@ export function createS3Store({
   const readContext = { timeoutMs, throttleRetries, throttleDelayMs, metrics, objectUrl, fetch: fetchImpl };
   const answers = { unexpected, tokenOf, request: sendThrottled, get: (key: string) => store.get(key) };
   const reads = objectReads({ ...readContext, ...answers, sign: signedRequest });
+  const calls = objectCalls({ request: sendThrottled, objectUrl, tokenOf, unexpected });
 
   const store: S3Store = {
     kind: 's3',
     bucket,
     endpoint: base,
 
-    async get(key): Promise<GetResult> {
-      const res = await sendThrottled('get', key, objectUrl(key), { method: 'GET', write: false });
-      if (res.status === 200) {
-        return {
-          status: 'ok',
-          body: res.body,
-          token: tokenOf(res, 'get', key),
-          contentType: res.headers.get('content-type'),
-        };
-      }
-      if (res.status === 404) {
-        const code = s3ErrorCode(res.body.toString('utf8'));
-        // A missing bucket is a misconfiguration, never "the key is absent".
-        if (code === 'NoSuchBucket') throw unexpected('get', key, res, false);
-        return { status: 'missing' };
-      }
-      throw unexpected('get', key, res, false);
-    },
+    ...calls,
 
     getIfNoneMatch: (key, etag) => reads.getIfNoneMatch(key, etag),
     head: (key) => reads.head(key),
     getStream: (key, options) => reads.getStream(key, options),
-
-    async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
-      const res = await sendThrottled('putCreateOnly', key, objectUrl(key), {
-        method: 'PUT',
-        headers: { 'If-None-Match': '*', 'Content-Type': contentType },
-        body: Buffer.from(bytes),
-        write: true,
-      });
-      if (res.status === 200) return { status: 'created', token: tokenOf(res, 'putCreateOnly', key) };
-      if (res.status === 412) return { status: 'exists' };
-      throw unexpected('putCreateOnly', key, res, true);
-    },
 
     throttleDelay: throttleDelayOf({ throttleRetries, throttleDelayMs, metrics }),
     putStreamCreateOnly: streamedPut({
@@ -286,25 +248,6 @@ export function createS3Store({
     }),
     ...s3Multipart({ ...streaming, request: sendThrottled, sign: signedRequest, tokenOf, unexpected }, completionProbe),
 
-    async putIfMatch(key, bytes, token, contentType = 'application/json'): Promise<PutIfMatchResult> {
-      if (typeof token !== 'string' || token === '') {
-        throw new TypeError(`putIfMatch ${key}: token must be a non-empty string`);
-      }
-      const res = await sendThrottled('putIfMatch', key, objectUrl(key), {
-        method: 'PUT',
-        headers: { 'If-Match': token, 'Content-Type': contentType },
-        body: Buffer.from(bytes),
-        write: true,
-      });
-      if (res.status === 200) return { status: 'ok', token: tokenOf(res, 'putIfMatch', key) };
-      if (res.status === 412) return { status: 'precondition_failed' };
-      if (res.status === 404) {
-        const code = s3ErrorCode(res.body.toString('utf8'));
-        if (code === 'NoSuchBucket') throw unexpected('putIfMatch', key, res, false);
-        return { status: 'missing' };
-      }
-      throw unexpected('putIfMatch', key, res, true);
-    },
   };
 
   const internals: S3Internals = {

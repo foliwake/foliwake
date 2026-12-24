@@ -1,15 +1,18 @@
 // The keys of a Foliwake site that change in place (conditional writes, `putIfMatch`): the channel refs,
-// branch refs, branch host claims, the named-versions record, and the records of uploads (sessions, claims and
-// validation receipts, src/files/upload). Every other key is written once and never changes, so a copy of it made
-// while the site is in use stays right; a mutable key must be copied last, while no writer runs (a storage move
-// copies no upload record at all: src/operations/storage-move/records.ts isMovedKey). A test pins this rule to every
-// `putIfMatch` call of the engine.
+// branch refs, branch host claims, the named-versions record, the records of uploads (sessions, claims and
+// validation receipts, src/files/upload), and the root of the media catalog journal (src/catalog). Every other key
+// is written once and never changes, so a copy of it made while the site is in use stays right; a mutable key must
+// be copied last, while no writer runs (a storage move copies no upload record at all:
+// src/operations/storage-move/records.ts isMovedKey). A test pins this rule to every `putIfMatch` call of the engine.
 import { LIVE_KEY, PREVIEW_KEY } from './records.js';
 
 /** The named-versions record of the site's history (src/history/names.ts). */
 export const NAMED_VERSIONS_KEY = 'history/named-versions.json';
 
-const FIXED_MUTABLE_KEYS: ReadonlySet<string> = new Set([LIVE_KEY, PREVIEW_KEY, NAMED_VERSIONS_KEY]);
+/** The root of the media catalog journal: its tip moves by one conditional write per commit (media-catalog.md §2). */
+const CATALOG_ROOT_KEY = 'catalog/v1/epoch.json';
+
+const FIXED_MUTABLE_KEYS: ReadonlySet<string> = new Set([LIVE_KEY, PREVIEW_KEY, NAMED_VERSIONS_KEY, CATALOG_ROOT_KEY]);
 /** `branches/<label>/ref.json`: a branch's ref (release-formats `branchRefKey`). */
 const BRANCH_REF = /^branches\/[^/]+\/ref\.json$/;
 /** `branch-hosts/<name>.json`: who holds a readable branch host name (release-formats `branchHostKey`). */

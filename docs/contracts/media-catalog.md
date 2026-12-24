@@ -1,18 +1,19 @@
 # Media catalog: journal, release bindings, delivery authorization
 
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
-`private/` by the files API, [files-api.md](files-api.md), "Originals"); nothing else yet. It is written first so
-that the parts that follow are built against one text and one set of golden vectors (§10). A part marked
-**reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
-**open** is a question that must be settled before the part that needs it is built.
+`private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
+`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with no API yet. It is
+written first so that the parts that follow are built against one text and one set of golden vectors (§10). A part
+marked **reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part
+marked **open** is a question that must be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
 §8, once. Three contracts make it up:
 
-- **A. The catalog journal** (§2–§4; snapshots are reserved, §5): an append-only list of changes in the store.
-  One create-only write commits a change. The state is what a replay of the journal gives; any index or database
-  is a cache of it.
+- **A. The catalog journal** (§2–§5; snapshots are reserved): an append-only list of changes in the store. An
+  entry is created at the next sequence, and one conditional write of the root, which names the last committed
+  entry, commits it. The state is what a replay of the journal gives; any index or database is a cache of it.
 - **B. Release bindings** (§6–§7): content names an item; a release records the exact version it was built with
   and the values the page took from it. Delivery never reads the catalog.
 - **C. Delivery authorization** (§8–§9): which stored bytes an origin may ever send, and the one access check
@@ -25,9 +26,9 @@ Records are JSON. Keys of this document are relative to a store, as in
 
 - **Scope**: the owner of a catalog. `{"org": "<org>", "site": "<site>"}` is the files of one site;
   `{"org": "<org>", "library": true}` is the organisation library (**reserved**: its rights and its store are not
-  fixed yet). Records stored on their own (entries, `epoch.json`) name their scope; a record held in another takes
-  the scope of the one that holds it (an item or a request record that of its state), and a head that of its
-  store. A reader refuses a record of another scope.
+  fixed yet). Records stored on their own (entries, the root, genesis) name their scope; a record held in another
+  takes the scope of the one that holds it (an item or a request record that of its state). A reader refuses a
+  record of another scope.
 - **Item**: one named thing, with a permanent id, a kind, a path and versions.
 - **Id**: `as_` (site files) or `ao_` (library) and 20 characters of lower-case Crockford base32
   (`0-9 a-h j k m n p-t v-z`). An id is never used again, also after its item is gone.
@@ -41,26 +42,26 @@ Records are JSON. Keys of this document are relative to a store, as in
 - **Class**: `media` (bytes an origin may send once a live release lists them) or `private` (§8).
 - **Epoch**: one lifetime of a store as the home of a journal (§2.2). Its id is `ep_` and 20 characters of the
   alphabet above, made once and never used again.
+- **Root**: `catalog/v1/epoch.json`, the one record of a journal that changes in place (§2.2). Its **tip** names the
+  last committed entry by sequence and digest.
+- **Candidate**: an entry stored at the sequence after the tip. It is committed when a write of the root names it
+  as the tip; until then it is outside the journal (§3.1).
+- **Genesis**: `catalog/v1/genesis.json`, written once: the epoch and the digest of entry 1 of the journal (§2.2).
 
 ## 2. Store layout
 
 | Key | Written | Holds |
 | --- | --- | --- |
-| `catalog/v1/epoch.json` | over the token read, by a fenced activation | which epoch is the truth (§2.2) |
-| `catalog/v1/journal/<epoch>/<seq>.json` | create-only | one entry (§3): the commit point of its changes |
-| `catalog/v1/journal/<epoch>/head.json` | over the token read, upward only | `{schema, epoch, seq, snapshot}`: a hint |
+| `catalog/v1/epoch.json` | create-only once, then over the token read | the root (§2.2): epoch, opening, tip |
+| `catalog/v1/genesis.json` | create-only, once | the founding identity of the journal (§2.2) |
+| `catalog/v1/journal/<epoch>/<seq>.json` | create-only | one entry (§3); committed once the root names it |
 | `catalog/v1/snapshots/…` | — | **reserved** for snapshots (§5); nothing writes or reads it yet |
-| `catalog/v1/quarantine/<seq>-<sha256>.json` | create-only | a late entry a storage move found (§2.3) |
+| `catalog/v1/quarantine/…` | — | **reserved** for storage moves (§2.4); nothing writes or reads it yet |
 
-`<seq>` is the sequence number in 12 decimal digits, zero-padded. Only `epoch.json` and `head.json` are ever
-replaced in place; both are mutable keys of the store, and every other catalog key is write-once.
-
-`head.json` is `{"schema": "catalog-head/1", "epoch", "seq", "snapshot"}`: the newest entry a writer knew of, and
-`snapshot`, **reserved** for snapshots (§5) and always `null`. It only says where to start reading: a reader goes on
-from it until an entry is missing. It moves upward only. It is a hint of its own epoch only: a head whose schema is
-not `catalog-head/1`, whose `epoch` is not the epoch of its key, whose `seq` is not between that epoch's opening and
-the last entry the reader found under it, or whose `snapshot` is not `null`, is an integrity failure (§4.3). A head
-behind the journal inside that range is not.
+`<seq>` is the sequence number in 12 decimal digits, zero-padded, from 1 to 999,999,999,999; no key is ever built for
+a sequence outside that range. Only the root is replaced in place; it is a mutable key of the store, and every other
+catalog key is write-once. The key `catalog/v1/journal/<epoch>/head.json` of earlier drafts is gone: nothing writes
+it, and a reader ignores whatever is stored there.
 
 ### 2.1 Canonical bytes and digests
 
@@ -72,54 +73,109 @@ behind the journal inside that range is not.
   the number of those bytes, not of characters.
 - Times are UTC in the form `2026-01-05T09:00:00Z`, to the second: no fraction, no offset.
 
-### 2.2 Epochs
+### 2.2 Epochs, the root and genesis
 
 A late write must never extend a journal. A request that a process sent before it died can still arrive after the
-site moved to other storage, or moved back to an earlier copy. So a journal lives under an epoch, and every
-storage switch, and the first use of a store, mints a new one.
+site moved to other storage, or moved back to an earlier copy. So a journal lives under an epoch, and the first use
+of a store mints one.
 
-- `epoch.json` is `{"schema": "catalog-epoch/1", "scope", "epoch", "generation", "previous", "opening"}`. It names
-  the one epoch that is the truth (the **current** epoch), the epoch before it (`null` for the first) and
-  `opening`, `{seq, entry}`: the sequence and the digest of that epoch's opening entry. `generation` grows by one
-  each time the record is written. It is written last when a store becomes the home of the journal, by the writer
-  that holds the switch, under the switch's lease, after the opening entry exists.
 - The **opening** entry of an epoch is the first entry under it. It holds one change, `epoch.open` (§4.1), which
   names the epoch before it (`previous`) and that epoch's last entry (`last_seq`, `last_entry`): they equal the
   opening's own `seq - 1` and `prev`. The first opening of a journal is entry 1, with `previous: null`,
   `last_seq: 0` and `last_entry: null`. Sequence numbers go on across epochs.
-- **Only `epoch.json` activates an epoch.** An opening is read only where `epoch.json` or the walk below names it.
-  An opening found anywhere else on the reader's path (after the current epoch's opening, under the current epoch's
-  keys) is an integrity failure, whatever epoch it names.
 - **An opening is never void.** It is structural: its request must be fresh (no record of its id) and admissible
   (not expired, §3.2), and the state after it is in the epoch it opens. An opening whose request would be void is
-  an integrity failure, so a store and its replay can never disagree on the current epoch. The writer of a switch
-  makes a new request id for the opening.
+  an integrity failure, so a store and its replay can never disagree on the current epoch.
 - **Every entry is read at its own key.** An entry read at `catalog/v1/journal/<epoch>/<seq>.json` says that epoch
-  and that sequence; one that says another, or that is not an entry, is an integrity failure. So `opening.seq` of
-  `epoch.json` is the opening's own `seq`.
-- The **authoritative chain** is found backwards from `epoch.json`: the current epoch's opening, at the key and
-  with the digest `opening` names; then, under the opening's `previous` epoch, entry `last_seq` with the digest
-  `last_entry`; then each entry before it under the same epoch, each with the digest the `prev` of the entry after
-  it names, until an opening moves the walk to its own `previous`, down to entry 1. After the current epoch's
-  opening, entries are read under the current epoch until one is missing.
-- So a closed epoch is read **only up to the last entry its successor's opening names**, and only by the walk. A key
-  that lands under a closed epoch later, and an epoch that `epoch.json` and the chain do not name (a switch that
-  was interrupted before activation, or cancelled), are outside every reader's path, whatever they hold.
+  and that sequence; one that says another, or that is not an entry, is an integrity failure.
+
+**The root** is `{"schema": "catalog-epoch/2", "scope", "epoch", "previous", "opening", "generation", "state",
+"tip", "admin"}`, exactly these nine fields:
+
+- `scope` as §1, the reader's scope; `epoch` an epoch id, the current epoch; `previous` an epoch id, or `null`
+  exactly when `opening.seq` is 1;
+- `opening` and `tip`, each `{seq, entry}`: a sequence of §2 and `sha256:` with 64 lower-case hex. `opening` names
+  the current epoch's opening, `tip` the last committed entry; `opening.seq` is at most `tip.seq`;
+- `generation` an integer from 1 to 2^53 − 1: every write of the root adds one;
+- `state` a text, and `admin` `null` or an object.
+
+A root is classified by these rules, in order; the first that holds decides:
+
+1. it is not an object, or its `schema` is not a text: **damaged**;
+2. its `schema` is `catalog-epoch/1`, or `catalog-epoch/<n>` with `n` above 2: **unsupported**
+   (`CATALOG_ROOT_UNSUPPORTED`; the first version was never written by a released engine and is not migrated);
+3. its `schema` is another text than `catalog-epoch/2`: **damaged**;
+4. its fields or their types break the grammar above: **damaged**;
+5. `state` is `active` and `admin` is `null`: **supported**;
+6. `state` is `active` and `admin` is not `null`: **damaged**;
+7. `state` is any other text and `admin` is an object: **unsupported**. The states `stopped`, `closing`, `moved` and
+   `prepared` are **reserved** for administrative work on a journal;
+8. `state` is another text and `admin` is `null`: **damaged**.
+
+A reader does not read the chain of an unsupported root and does not write to it; that is no integrity failure.
+Only engines that understand a scope's root schema may run against it.
+
+A supported root keeps these **consistency rules**; a root that breaks one is an integrity failure:
+
+- `tip.seq` equal to `opening.seq` means `tip.entry` equal to `opening.entry`;
+- the entry at `opening` is an `epoch.open` whose `previous` is the root's, whose `last_seq` is `opening.seq − 1`
+  and whose `last_entry` is the opening's own `prev`;
+- `generation` is at least `tip.seq − opening.seq + 1` (every commit of the epoch added one);
+- when `previous` is `null`, `generation` is at least `tip.seq`; a first-epoch root of generation 1 is the
+  **founding root**, whose tip is its opening.
+
+The history of administrative writes of the root (the reserved states) is not provable from it; a reader relies on
+the root changing only by the catalog's own writes.
+
+**Exhaustion.** A journal whose tip is at 999,999,999,999, or whose root is at generation 2^53 − 1, takes no more
+commits: the request is refused before any entry is written (`CATALOG_JOURNAL_FULL`).
+
+**Genesis** is `{"schema": "catalog-genesis/1", "scope", "epoch", "opening"}`, exactly these four fields: the scope of
+§1, the epoch id of entry 1 and the digest of entry 1. It is written once, create-only, before the founding root
+(§3.5). Beside a root, genesis must name entry 1 of the chain the root leads to; a root without genesis, or with
+genesis of another scope, epoch or entry, is an integrity failure.
+
+### 2.3 The chain
+
+- The **authoritative chain** is found backwards from the root: the entry at the root's tip, with the digest
+  `tip.entry`; then each entry before it under the same epoch, each with the digest the `prev` of the entry after it
+  names, down to the opening the root names; under the opening's `previous` epoch, entry `last_seq` with the digest
+  `last_entry`; and so on, each opening moving the walk to its own `previous`, down to entry 1.
+- A key that the walk does not reach is outside every reader's path, whatever it holds: a candidate after the tip, an
+  entry under a closed epoch above the last entry its successor's opening names, an epoch the chain does not name.
 - An epoch appears once in a chain. An entry the walk needs that is missing, or whose digest is not the one the
   chain names, is an integrity failure.
-- A reader always walks the chain back to entry 1. That walk is what proves that every epoch appears once; no
-  shortcut may skip it.
+- A reader always walks the chain back to entry 1 when it first reads a journal. That walk is what proves that every
+  epoch appears once; no shortcut may skip it.
 
-### 2.3 Storage moves
+**A store without a root.** A reader that finds no root reads genesis, and reads the root again whenever it finds
+another key present, before it decides:
 
-- A storage move treats `catalog/v1/journal/…` as a **protected class**: it never removes or replaces such a key in
-  the target. The same digest at the same key is done. A different entry is copied to
-  `catalog/v1/quarantine/<seq>-<hex of its digest>.json` and the move reports `STORAGE_MOVE_LATE_JOURNAL_ENTRY`;
-  the new journal is the truth, and a request found there is answered from it.
-- Before the switch, the target's copied history must equal the source's (same keys, same digests); a difference
-  refuses the move (`STORAGE_MOVE_JOURNAL_DIVERGED`).
-- The switch writes the new epoch's opening entry, then `epoch.json` (the activation). Mutable catalog keys are found
-  by listing the `catalog/` prefix; `head.json` is copied as a mutable key.
+| Found | Result |
+| --- | --- |
+| no root, no genesis | no journal yet: the empty state |
+| no root; genesis valid; its opening valid in context (below); no entry 2 | a bootstrap that stopped: empty state |
+| no root; genesis damaged, or its opening missing, damaged or not accepted in context | integrity failure |
+| no root; genesis valid; entry 2 of its epoch present | integrity failure (a root that existed is gone) |
+| no root, after this process read one | integrity failure |
+
+The opening is valid in context when it has genesis's digest and replay on the empty state accepts it as entry 1. A
+read never writes, so neither a read nor a status (§3.6) finishes a bootstrap.
+
+### 2.4 Storage moves
+
+A storage move of a site whose store holds a catalog is **not supported yet**: its rules (the journal keys as a
+protected class, the epoch a switch opens, what a late entry in the old storage means) come with a later amendment.
+Until then a move is refused (`STORAGE_MOVE_CATALOG`) when the site's current storage holds a root or genesis: the
+plan names the problem; acceptance checks before its slow checks and again right before the move is recorded; a retry
+of the move's request or a resume of a move whose switch could still happen checks again; and the run itself checks
+under the site's locks right before its last pass and its fence, and fails the move there. Whether the switch happened
+is read from the site itself, not from the move's state: a move whose state binding names the new storage (fenced) or
+whose site entry does (committed), its checkpoint recorded or not, and a move that failed after its switch (in its
+sweep, say) go on to their recovery whatever the storage holds. No
+API writes a catalog yet; one that does must write under the site's state lease and its binding check, as every other
+writer of a site's storage does, so that no catalog is founded between the last check and the switch. The binding
+guard of storage moves stays as it is.
 
 ## 3. Entries
 
@@ -162,51 +218,184 @@ storage switch, and the first use of a store, mints a new one.
 
 ### 3.1 Committing
 
-A writer commits a request under the scope's **guarded state lease**: the state lock whose every run first checks
-the site's storage binding, and which a storage switch needs too for its final pass and fence. The lease is held
-from step 1 to step 6, the reconciliation of an unknown outcome included, so a switch cannot fall between the write
-and the check of its result.
+Entries are created create-only, and the root, the one mutable record, decides which of them are committed. A writer
+writes only at the sequence after the tip of a root it read; the committed journal is the chain walked back from the
+tip (§2.3). A commit runs in the process's queue of the scope (§5), under the deadlines of §3.4:
 
-1. Take the lease. Read `epoch.json`; the epoch it names must be the epoch the writer's binding names, else the
-   writer is refused (`STORAGE_MOVED`). Bring the state to the newest entry `N` of that epoch (from `head.json` on,
-   until an entry is missing).
-2. If the request id is in the state already, go to step 5.
-3. Check every change against the state at `N`, at the time of §3.2. A request that would be void is refused here
-   and nothing is written.
-4. Write entry `N+1` under the current epoch, create-only. The store answers created, already there, or no answer.
-   **None of the three is the answer to the caller.** With no answer, read the key; when it is missing, write the
-   same entry again.
-5. **One answer path.** Replay up to the entry that now sits at `N+1` (or further) and look the request id up in the
-   replayed state (§4.2). The first record of the id has this payload → answer its result: `applied`, or `void`
-   with its reason. The id is there with another payload → `CATALOG_REQUEST_REUSED`, also when the two requests
-   raced. The id is not there (another writer took `N+1`) → go to step 3.
-6. Still inside the lease, check the binding and `epoch.json` again. If the storage was switched meanwhile, answer
-   `STORAGE_MOVED`: the caller retries with the same request id on the new storage, where the new journal decides.
-   An entry that landed late in the old storage is handled by §2.3.
+1. **Root.** Read the root and judge it (§2.2, §5): no root starts a bootstrap (§3.5). Keep its token, its epoch `E`
+   and its tip `(T, d)`.
+2. **Catch up.** Bring the state to entry `T` of the chain (§5).
+3. **Record.** When the state holds a first record of the request id: with the request's payload, answer it; with
+   another payload, `CATALOG_REQUEST_REUSED`.
+4. **Room.** A journal at its last sequence or generation refuses the request (§2.2).
+5. **Preflight.** Judge the request as the next entry, on the state at `T` and at the time of §3.2. A request that
+   would be void is refused here, and nothing is written.
+6. **Candidate.** Build the entry `C` at `(E, T + 1)` with `prev = d`: its bytes are a function of the request, the
+   scope, `E`, `T + 1` and `d` only. Write it create-only.
+7. **Commit.** Write the root over the token of step 1, with the tip `(T + 1, digest of the candidate)` and the
+   generation plus one. Only a write over the token of the root the decision was made on can succeed.
+8. **Answer.** After every root write that succeeded: the new root is the one the process accepted, the committed
+   entry is applied, and the request id is looked up before any other store call. Its first record answers; with no
+   record (another request took the tip) the commit goes back to step 1.
 
-`head.json` is moved afterwards, under the token read, and only upward. Losing that write loses nothing.
+**Adoption.** When the candidate write finds the key taken, the writer reads it. Its own bytes are committed in step
+7. Another entry at `(E, T + 1)` is a candidate another writer left: it is committed in step 7 when it is a valid
+entry of the root's scope with `prev = d`, within the writer limits (§3.3), and full replay on the state at `T`
+accepts it (it applies or is void). Anything else there is an integrity failure. So a writer that died between its
+two writes is completed by the next one, with the result its own writer computed; a candidate is never cancelled.
+The final reconciliation of §3.4 never adopts.
 
 ### 3.2 Request times
 
 - **Journal time** is the latest `request.at` of the entries replayed so far, whatever their result.
-- An entry is judged at the later of the journal time before it and its own `request.at`, in the check of step 3
+- An entry is judged at the later of the journal time before it and its own `request.at`, in the preflight of §3.1
   and in replay alike. So an entry written to an idle journal moves time by being written.
 - An entry whose `request.at` is **more than** 24 hours behind that time is void (`request-expired`). Exactly 24
   hours behind is not.
-- The API refuses, before step 1, a request whose id time is more than 24 hours before or more than 5 minutes after
-  the accepting server's clock. A far-future time would otherwise move journal time and expire everyone else's
-  requests; an old id refused this way can never be run a second time after its record was dropped (§4.2).
+- Admission refuses, before §3.1 begins, a request whose id time is more than 24 hours before or more than 5
+  minutes after the accepting server's clock (§3.3). A far-future time would otherwise move journal time and expire
+  everyone else's requests; an old id refused this way can never be run a second time after its record was dropped
+  (§4.2).
 - Replay itself reads no clock.
+
+### 3.3 Admission and the writer limits
+
+A request is admitted before any store call and before it waits for its turn, in this order:
+
+1. **Shape.** It is `{id, by, changes}`: an id of §3, a principal (a non-empty text), and a list of **1 to 2,000**
+   changes, each with exactly the fields of its `op` (§4.1); `epoch.open` and the reserved changes are refused. It
+   nests at most 32 levels deep. Failures: `CATALOG_REQUEST_INVALID`, or `CATALOG_TOO_MANY_CHANGES` above 2,000.
+2. **Copy.** The engine keeps its own canonical copy; a caller that changes its request object later changes nothing.
+3. **Time.** §3.2: `CATALOG_REQUEST_EXPIRED`, `CATALOG_REQUEST_AHEAD`.
+4. **Payload.** The digest of the canonical changes.
+5. **Size.** The entry with the real scope, request and changes, and the longest epoch id, sequence and digest
+   (`ep_` and 20 characters, 999,999,999,999, `sha256:` and 64 characters), is at most **1,048,576** canonical bytes;
+   so is every entry of the request, wherever it lands. Otherwise `CATALOG_REQUEST_TOO_LARGE`.
+
+Admission failures are the caller's: nothing was written, and they say nothing about the store. A refusal is judged
+again when the request is sent again. A candidate another
+writer left is adopted only within the same limits (2,000 changes, 32 levels, the same size computed from its own
+fields). A reader still replays a committed entry of any length.
+
+### 3.4 Outcomes
+
+A commit call tells the caller what it may **itself** have done. It counts its own attempts: each create of a
+candidate, and each root write that would commit a candidate of the caller's request (its id and payload, whoever
+the principal), from just before it is sent. An attempt stays until something proves it installed or committed
+nothing: a create answered `exists` or certainly not applied; a root write answered `precondition_failed` or certainly
+not applied; the committed chain at its sequence known to hold another entry, or a read of its key finding other
+bytes. A write abandoned at its deadline, answered ambiguously, or answered by a store that broke its capability (an S3
+answer without an ETag) stays.
+
+- `submitted: maybe`: an attempt of this call is left; it may have installed or committed an entry of the request.
+- `submitted: false`: no attempt is left. It says nothing about other calls with the same request; its status (§3.6)
+  does.
+- A candidate of the request seen at the tip without an attempt of this call is an observation, `pending`, not an
+  attempt.
+- Once a call has seen the first record of its request id, that record is its answer, whatever happens later. The
+  call keeps it, with what settled its attempts, in one ledger of its own: taken from the state the process had
+  authenticated when the call took the queue, or from an entry applied as committed while the call runs (by
+  readiness, a catch-up, a cold replay as it applies, a bootstrap that follows another writer, the reconciliation or
+  its own root write). A dropped replay, a deadline, a halt or the reconciliation never removes it, and every way the
+  call ends (its answer, `CATALOG_BUSY`, a halt, readiness) reads it there. A halt that latches the scope still
+  latches it.
+
+The answers:
+
+| Answer | Meaning |
+| --- | --- |
+| `applied`, `void` (with its reason) | the first record of the request id, committed; a retry gives the same |
+| `CATALOG_REQUEST_REUSED` | the first record of the id has another payload: committed |
+| refusals (`CATALOG_ITEM_CHANGED`, …), `CATALOG_JOURNAL_FULL`, admission failures | not committed |
+| `STORE_UNAVAILABLE`, `STORE_UNSUPPORTED`, `CATALOG_INTEGRITY` | unknown, with `submitted` |
+| `CATALOG_ROOT_UNSUPPORTED`, `CATALOG_ROOT_CHANGED` | unknown, with `submitted` |
+| `CATALOG_BUSY` | no definite answer in time; `submitted`, and `pending` when it saw its candidate |
+
+**Retries and deadlines.** Time is kept on a monotonic clock, which never decides what is committed. A commit has an
+absolute deadline 30 seconds after it was queued, and an ordinary deadline 3 seconds before it. Ordinary work (rounds,
+adoption, bootstrap, retries, waits) runs only before the ordinary deadline, and each store call and wait in it ends
+by then; a call still running is abandoned, and a write abandoned so may still land. An unknown read, a lost reply or
+an unchanged root after a lost reply is sent again at most 3 times; then the round starts again, after a full-jitter
+backoff from 50 ms doubling to 2 s. A round lost to another writer (the root moved) counts against a bound of 100. A
+commit that does not reach the front of the queue by its ordinary deadline is removed from it: it never runs, and
+answers `CATALOG_BUSY` with `submitted: false`.
+
+A replay checks its deadline every 1,024 entries it applies, and stops there. A read waits for a turn of the scope's
+read limit no longer than its own deadline, and a walk or catch-up that stops abandons its reads in flight, so their
+turns go to the next reader at once. What a commit learns of its own request while it applies entries (its first
+record, and which of its attempts the committed chain settled) it keeps in its ledger, also when the state it applied
+them to is dropped later. A store whose calls block the process
+(the filesystem store runs SQLite synchronously) can overrun a deadline by the length of one call; a deadline of the
+engine bounds the calls it waits for, not the store's own work.
+
+**No fairness between writers.** Writers of one scope are not served in turn: one that keeps committing can make
+another lose its rounds until that one answers `CATALOG_BUSY`. A busy answer is no outcome; sending the same request
+again, with its id, applies it at most once.
+
+**Final reconciliation.** At the ordinary deadline, or at once when the lost-round bound is reached, a commit still
+holding the queue reconciles, read-only, until 3 seconds later and never past its absolute deadline: it reads the
+root, catches up, looks the id up, and reads the keys of its own unresolved attempts. The first row that holds
+answers:
+
+1. a first record of the id: its answer, or `CATALOG_REQUEST_REUSED`;
+2. an integrity failure, or a store that broke its capability: that error, with `submitted`;
+3. an unsupported root, or a root of another epoch than the process read: that error, with `submitted`;
+4. a candidate of the request at the tip, in a key of its own attempts: `CATALOG_BUSY`, `submitted: maybe`, `pending`;
+5. otherwise `CATALOG_BUSY`, with `submitted` as the attempts give it; also with no root, or when a read is not
+   answered or the time runs out.
+
+Errors take precedence in this order: a known first record, then a store that broke its capability, then an
+integrity failure, then an unsupported or changed root, then an unavailable store. Reaching a deadline or the
+lost-round bound redirects only unfinished work to the reconciliation; it never replaces an answer already found.
+
+### 3.5 Bootstrap
+
+Only a commit founds a journal, for a request that preflight on the empty state does not refuse; a read, a status
+or a reconciliation never does. With no root and no genesis:
+
+1. A new random epoch `E1` and its opening at `(E1, 1)`, with a fresh request id at the time of the triggering
+   request and its principal, checked by replay on the empty state, written create-only. Other bytes there are an
+   integrity failure (the epoch is new).
+2. Genesis `{scope, E1, digest of the opening}`, create-only. When another writer created genesis first, its identity
+   holds and the commit goes on with it; the opening of the loser is outside every path.
+3. The opening genesis names is read and checked as the table of §2.3 says.
+4. The founding root, create-only: generation 1, `active`, `previous: null`, opening and tip `(1, digest)`, `admin:
+   null`; its bytes are a function of genesis. Equal bytes already there count as written; other bytes are read as a
+   root (another writer founded it and went on).
+
+With genesis and no root (a bootstrap that stopped), the commit goes on at step 3, then reads entry 2 of genesis's
+epoch: a present entry 2 with no root after reading the root again is an integrity failure; otherwise step 4. A
+bootstrap never writes the request's own entry, so a failed bootstrap answers `submitted: false`; the request is
+committed by the round after it.
+
+### 3.6 Request status
+
+The status of a request id and payload digest is read-only, never bootstraps, and is not bound by the 24-hour
+window. It observes two things in one call: the committed prefix at a root it reads (the answer names that root's
+epoch, tip and generation), and, only when that prefix holds no first record of the id and a sequence is left after
+its tip, the key after the tip.
+
+| Status | When |
+| --- | --- |
+| `applied`, `void` (seq) | the first record of the id at the root has this payload |
+| `reused` (seq) | the first record of the id at the root has another payload |
+| `pending` (seq) | no record; after the tip, a candidate of this id and payload that a writer would adopt |
+| `unknown` | no record; that key is missing or holds another request's candidate, or no sequence is left |
+| `uninitialized` | no root; `bootstrap: none` or `incomplete` (§2.3) |
+
+`pending` and `unknown` are observations, not promises: a pending candidate commits when any writer adopts it, also
+after its caller gave up. A candidate there that a writer would not adopt (damaged, over the writer limits, not
+accepted on the state at the tip) is an integrity failure. An unanswered read is `STORE_UNAVAILABLE`.
 
 ## 4. Replay
 
-The state of a scope is the result of applying the entries of its authoritative chain (§2.2) in order to the empty
+The state of a scope is the result of applying the entries of its authoritative chain (§2.3) in order to the empty
 state. Replay uses the entries and nothing else: no clock, no setting of the machine it runs on. Each entry is
 first checked on its own, **completely** (§4.3): its fields, its request, its job and every change, before any
 request record, expectation or path is looked at. Only then is it applied or found void.
 
-Replay takes a chain that the store reader of §2.2 has already authenticated: found from `epoch.json`, each entry at
-its own key, every epoch once. Replay itself checks each entry against the one before it (sequence, `prev`, scope,
+Replay takes a chain that the store reader of §2.3 has already authenticated: found from the root, each entry at its
+own key, every epoch once. Replay itself checks each entry against the one before it (sequence, `prev`, scope,
 and an opening against the epoch it closes), not against the whole history of epochs: that an epoch is never
 opened twice is a rule of the chain, which the reader checks when it walks it.
 
@@ -247,8 +436,9 @@ Rules of all changes:
 - `set` holds at least one of `title` (a text), `tags` (a list of texts) and `fields`. `fields` holds only `alt`:
   one text, or a map from language to text. Other fields (`focus`, `credit`, `licence`, `dataset`) are
   **reserved**; a reader that meets one stops (§4.3).
-- `tags` and `aliases` are kept sorted. A move onto one of the item's own aliases makes that alias the path and the
-  old path an alias.
+- `tags` are kept sorted, duplicates included: an edit with `["winter", "road", "winter"]` gives
+  `["road", "winter", "winter"]`. `aliases` are a set, kept sorted. A move onto one of the item's own aliases makes
+  that alias the path and the old path an alias.
 - A `version` in a change is `{sha256, ext, bytes, class}`: 64 lower-case hex, an extension without its dot, the
   size in bytes. Replay adds `n`, and `at` and `by` of the request.
 - Reserved changes, with rules still to be written: `item.trash`, `item.restore`, `folder.move`, `origin.bind`,
@@ -303,18 +493,19 @@ the changes before it survives.
   not change otherwise. `later` is absent while there is none.
 - A record has no scope of its own: the records are part of the state of one scope, and an entry of another scope
   is never replayed (§4.3).
-- A state keeps the records of the last 48 hours of journal time at least. A
-  request older than that is refused at admission anyway (§3.2).
+- A state keeps the records of the last 48 hours of journal time at least. A request older than that is refused at
+  admission anyway (§3.2). A journal of `catalog-epoch/2` keeps every record for its whole life; 48 hours stays the
+  minimum for later formats.
 
 ### 4.3 Integrity failures
 
 These are not void. They mean the entry is not part of this journal, or that this reader cannot read it:
 
 - the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than
-  those of §3, or its `schema` is not `catalog-entry/1`; the same holds for `epoch.json` (exactly the fields of
-  §2.2, `opening` exactly `{seq, entry}`) and a head (exactly the fields of §2), whose fields are checked before they
-  are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or
-  is `null` anywhere but entry 1, stops the walk before any key is built from it;
+  those of §3, or its `schema` is not `catalog-entry/1`; it nests deeper than 32 levels, or is not stored as its
+  canonical bytes; the same holds for the root and genesis (§2.2), whose fields are checked before they are compared,
+  digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or is `null`
+  anywhere but entry 1, stops the walk before any key is built from it;
 - its scope is not the journal's;
 - its `seq` is not the next one, or its `prev` is not the digest of the entry before it;
 - `request.id` does not follow §3, `request.at` is not a time of §2.1, or it is not the time in the id;
@@ -327,16 +518,19 @@ These are not void. They mean the entry is not part of this journal, or that thi
   entry of the journal is not an opening; or its epoch is not the state's and it is no opening;
 - a field the contract gives as a text, a number or a map holds another JSON type: a reader never converts a value
   (an id given as a list of one text is not that text);
-- an entry the chain of §2.2 needs is missing, is not the one the chain names, or says another epoch or sequence
-  than its key; an opening is on the reader's path that `epoch.json` does not activate; or the head is not one of
-  §2.
+- an entry the chain of §2.3 needs is missing, is not the one the chain names, or says another epoch or sequence
+  than its key; a root that breaks a consistency rule of §2.2; genesis that does not name entry 1; a store without a
+  root that the table of §2.3 calls an integrity failure; a candidate after the tip that a writer must adopt and
+  cannot (§3.1); or a store that reports damage of its own bytes.
 
 Because every entry is checked completely before it is judged, an entry that would also be void for its request or
 its expectations is still an integrity failure.
 
-**What stops.** Replay stops at the damaged entry; it is never skipped. Writes of the scope are refused until a
-person has looked. Reads go on from the last good state, the state after the entry before it, and say so. Releases
-are not affected: delivery never reads the catalog (§7).
+**What stops.** Replay stops at the damaged entry; it is never skipped. A process that finds an integrity failure
+answers `CATALOG_INTEGRITY` and refuses every read, status and commit of the scope until it is restarted (§5); so does
+a process that finds an unsupported root, a root of another epoch than it read, or a store that broke its capability,
+each with its own error. Nothing is recorded in the store: a durable stop that every process obeys, and reads that go
+on from the last good state, are **reserved**. Releases are not affected: delivery never reads the catalog (§7).
 
 ### 4.4 Items
 
@@ -366,15 +560,65 @@ are not affected: delivery never reads the catalog (§7).
 - Facts that the bytes fix (dimensions, duration, the validation receipt) are not item fields. They stay with the
   bytes ([files-api.md](files-api.md), "Records in the site's store").
 
-## 5. Snapshots (reserved)
+## 5. What a process keeps, and snapshots (reserved)
 
-The state of a scope is **only** the replay of its authenticated chain (§2.2) from entry 1 (§4). This contract defines
+The state of a scope is **only** the replay of its authenticated chain (§2.3) from entry 1 (§4). This contract defines
 no snapshot: no manifest, no shard and no way for a reader to take a state it did not replay itself. The keys
-`catalog/v1/snapshots/…` and the `snapshot` field of a head are reserved for it.
+`catalog/v1/snapshots/…` are reserved for it.
 
-A process may keep what it replayed (in memory, or in an index on its own disk), but only as a cache of the replay:
-it is made by replaying, it is thrown away and replayed again whenever there is any doubt, and it never decides a
-commit that the journal would decide otherwise.
+A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
+scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
+root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
+them: two S3 handles whose objects have one URL (the place is computed from the very URL the transport builds: the
+endpoint's origin, scheme and host in lower case and a default port dropped, then the path of the bucket's URL and the
+prefixes of views over it, each segment percent-encoded as a request carries it; so an endpoint that names the bucket
+and a bucket that names the prefix are one place, and a `/` encoded inside a bucket name is not a segment break; an
+endpoint with more than one spelling, such as a space, an escape, an empty or dot segment, a query or a fragment, is
+refused when the store is made), two views of a store with one
+prefix, two handles of one folder (compared by its real path; a folder not made yet by the real path of its nearest
+existing parent). A prefix with a `.` or `..` segment is refused: it would name another place than it says. Reads,
+statuses and commits of one place and scope run one after the other in the process (one queue), and callers get
+copies of the state. Any number of processes, on any number of machines, may serve one
+catalog: each commit is decided by the conditional write of the root.
+
+- **Accepting a root.** A root the process wrote, or one that continues the last it accepted, is accepted at once,
+  before the next store call. A process with no root accepts one only once its walk (§2.3) has authenticated its
+  chain.
+- **Continuing a root.** A newly read root continues the last accepted one when its scope, previous epoch, opening and
+  state are the same, its generation moved by as many as its tip, never back, and an equal generation has identical
+  bytes. A root of another epoch is `CATALOG_ROOT_CHANGED`; anything else is an integrity failure. This is exact for
+  the commits of active roots; administrative writes (the reserved states) are not judged by it.
+- **Catching up.** A state behind the root's tip reads the entries after it, authenticates the whole suffix (each
+  `prev` the entry before it, the last the tip), and only then applies it. A read that fails leaves the state as it
+  was; an application that fails drops it, and the next call replays from entry 1. A state ahead of the tip, or at
+  the tip with another digest, is an integrity failure.
+- **One rule of validators.** A root read, or acknowledged as written, whose token is the token of the root the
+  process accepted but whose bytes are other is `STORE_UNSUPPORTED`: the store broke strong validators and can no
+  longer be trusted to refuse a write over an older root. It is checked before anything else is judged of that root
+  (damage, its schema, its consistency, its lineage, whether it is the root a write proposed), on every path that
+  reads one: a read, a status, a commit's rounds, the recheck after a root write without an answer and the
+  reconciliation. A first record the call already holds still comes first (§3.4).
+- **What a read gives.** The state at the tip of the root just read, never a state partly caught up. A read whose
+  store does not answer a read it needs is `STORE_UNAVAILABLE`.
+- **Readiness.** A process with no state replays a journal from entry 1 before a commit's own work, within 120
+  seconds that do not count against the commit; it runs inside the commit's call, so a first record it applies is the
+  commit's answer even when readiness then fails. Its other failures keep their class, and an unanswered read is
+  `STORE_UNAVAILABLE` with `submitted: false`.
+- **The latch** (§4.3) holds until the process restarts.
+
+Limits of this version:
+
+- It relies on the store: create-only writes apply at most once and only to an absent key; a conditional write is
+  compared atomically with the key's token, and a read gives the bytes and the token of one version and every write
+  applied before it; the root changes only by the catalog's writes, and is never rolled back, replaced or deleted
+  by anything else; a write applied stays applied; and two different roots have different tokens (the filesystem
+  store makes a random token per write; on S3 and R2 the ETag of a single-part write changes with its bytes).
+- Under any other fault it refuses on the evidence it reads, and promises no detection: damage that no read touches
+  stays unseen until a cold replay reads it; a cold process cannot tell a root that was rolled back, replaced or lost;
+  a bootstrap after such a loss can found a journal again; and a candidate's provenance is not authenticated.
+- On R2, one write per second per object means a scope commits at most about once a second.
+- A process holds the whole chain and state in memory while it replays: this version serves catalogs whose journal
+  fits in memory.
 
 A snapshot contract, when it is written, must at least keep these properties:
 
@@ -608,18 +852,23 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   id with another payload (`request-reused`); an entry of two changes whose second names no item
   (`unknown-item`), so neither applies.
 - `state.json`: the state after entry 9, with its digest, the reused id's `later` row included.
-- `epochs.json`: the store after a move. `epoch.json`, the head, the opening of a second epoch at entry 10 and
-  entry 11 under it, and a late entry 10 under the closed epoch; the chain a reader finds, and the digest of the
-  state after it.
+- `epochs.json`: a store after a reopen in place. The root (`catalog-epoch/2`, its generation counted from the list
+  of root writes in the vector), genesis naming entry 1, the opening of a second epoch at entry 10 and entry 11 under
+  it, a candidate at entry 12 that no root names yet, and a late entry 10 under the closed epoch; the chain a reader
+  finds from the tip, the keys off it, the digest of the state after it, and two roots at the last sequences (one
+  successor key left, then none).
 - `binding.json`: two pages. A picture shown twice (private: not in `media`) and a linked recording
   (deliverable: in `media` and `metadata.files`). For each, its `metadata`, the vector of its uses record at its
   key, and its bindings digest.
 
-`test/catalog/vectors.test.js` checks the vectors. `replay-rules.test.js` and `store-rules.test.js` check the rules
-around them: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of
-versions, values that are not of their JSON type, epochs (activation, openings that would be void, entries at
-another key, an epoch opened twice) and the head.
+`test/catalog/vectors.test.js` checks the vectors, and `engine-vectors.test.js` holds the engine's journal to them.
+`replay-rules.test.js` and `store-rules.test.js` check the rules around them, against the reference readers and the
+engine's alike: what stops a replay, each void reason, request times and the 24-hour boundary, key classes of versions,
+values that are not of their JSON type, tags with duplicates, the root's classification and consistency rules,
+genesis, a store without a root, and keys off the chain. The journal's conformance suite (`journal-conformance.js`)
+runs the commit protocol of §3 on the memory store, the filesystem store, S3 and R2; the history oracle and the
+deterministic schedules (`journal-oracle.test.js`, `journal-schedules.test.js`) hold its answers to §3.4.
 
-An implementation is held to these files: it serializes each record to the listed size and digest, finds the
-listed chain in the store of `epochs.json`, replays the journal to the listed state, and gives each page binding
+An implementation is held to these files: it serializes each record to the listed size and digest, finds the listed
+chain in the store of `epochs.json` from its root, replays the journal to the listed state, and gives each page binding
 its uses record key and its bindings digest.

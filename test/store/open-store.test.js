@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { closeLocalStores, ensureBucket, isLocalStore, openStore } from '../../dist/store/index.js';
+import { closeLocalStores, createS3Store, ensureBucket, isLocalStore, openStore } from '../../dist/store/index.js';
 import { StoreError } from '../../dist/store/errors.js';
 import { checkStoreCapabilities as probeStore } from '@foliwake/versioned-repository/store';
 import { normalizeEndpoint, storageProblems, storageTarget } from '../../dist/sites/storage-config.js';
@@ -69,6 +69,23 @@ describe('storage configuration rules', () => {
     assert.match(storageProblems({ endpoint: 'file:///data', bucket: 'abc', accessKeyEnv: 'A', secretKeyEnv: 'B' }, 's').join(), /needs no/);
     assert.match(storageProblems({ endpoint: 'ftp://x', bucket: 'abc' }, 's').join(), /http\(s\) URL/);
     assert.deepEqual(storageProblems({ endpoint: 'https://s3.example', bucket: 'abc', accessKeyEnv: 'A', secretKeyEnv: 'B' }, 's'), []);
+  });
+  test('an http(s) endpoint with a space, a query or a fragment is refused: its request URLs would differ', () => {
+    const endpoints = ['/ ', '/?x=1', '/?', '#f'].map((tail) => `https://s3.example${tail}`);
+    for (const endpoint of endpoints) {
+      assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
+    }
+  });
+  test('an http(s) endpoint the S3 adapter refuses is refused by the settings too: one rule', () => {
+    const valid = { endpoint: 'https://s3.example', bucket: 'abc', accessKeyId: 'k', secretAccessKey: 's' };
+    assert.ok(createS3Store(valid), 'a plain endpoint with keys makes a store');
+    const tails = ['/a/..', '/./', '/%2e/', '/a/%2E%2E', '/a%20'];
+    const refused = [...tails.map((tail) => `https://s3.example${tail}`), 'https://%73.example'];
+    for (const endpoint of refused) {
+      assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
+      const store = () => createS3Store({ endpoint, bucket: 'abc', accessKeyId: 'k', secretAccessKey: 's' });
+      assert.throws(store, /^TypeError: createS3Store: endpoint /, endpoint);
+    }
   });
   test('the storage target of a local folder', () => {
     assert.equal(normalizeEndpoint('file:///data/storage/'), 'file:///data/storage');

@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { branchHostKey, branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
 import { NAMED_VERSIONS_KEY, isMutableKey, refKey } from '@foliwake/versioned-repository/foliwake-records';
 
+import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
 import { receiptKey } from '../../dist/files/upload/receipts.js';
 import { claimKey, sessionKey } from '../../dist/files/upload/sessions.js';
 import { NAMES_KEY } from '../../dist/history/names.js';
@@ -19,6 +20,7 @@ const LABEL = branchLabel('feature');
 const SHA = 'ab'.repeat(32);
 const UPLOAD_ID = `up_${'0f'.repeat(16)}`;
 const UPLOADED = { sha256: SHA, format: { ext: '.mp3' } };
+const EPOCH = 'ep_0v3k8m2q7x1c5b9n4d6f';
 
 // Each `putIfMatch` call outside the store adapters: its file, the key expression it writes, and a key of
 // that form. The store adapters (they implement `putIfMatch`) are not call sites.
@@ -36,6 +38,8 @@ const CALL_SITES = [
   ['src/operations/storage-move/transfer.ts', 'object.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
   // A cancelled move back puts the old copy's refs back: only the keys refKeysOf lists (mutable ones).
   ['src/operations/storage-move/saved-refs.ts', 'ref.key', [refKey('live'), branchRefKey(LABEL), NAMES_KEY]],
+  // The media catalog commits by a conditional write of its root, the one key it replaces (src/catalog/journal).
+  ['src/catalog/journal/io.ts', 'key', [EPOCH_KEY]],
 ];
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
 
@@ -77,6 +81,13 @@ test('every putIfMatch call writes a key the rule calls mutable', async () => {
 
 test('the named-versions key is the one the history module writes', () => {
   assert.equal(NAMED_VERSIONS_KEY, NAMES_KEY);
+});
+
+test('the catalog root is mutable; its entries and genesis are written once', () => {
+  assert.equal(isMutableKey(EPOCH_KEY), true);
+  assert.equal(isMutableKey(GENESIS_KEY), false);
+  assert.equal(isMutableKey(entryKey(EPOCH, 1)), false);
+  assert.equal(isMutableKey(`catalog/v1/journal/${EPOCH}/head.json`), false, 'the head is gone');
 });
 
 test('every write-once key is immutable', () => {

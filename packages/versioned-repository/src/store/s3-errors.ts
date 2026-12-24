@@ -6,6 +6,7 @@ import { StoreError } from './errors.js';
 
 // Error codes that prove the request never left this process (no write applied).
 export const NOT_SENT_CODES = new Set([
+  'FOLIWAKE_NOT_DISPATCHED',
   'ECONNREFUSED',
   'ENOTFOUND',
   'EAI_AGAIN',

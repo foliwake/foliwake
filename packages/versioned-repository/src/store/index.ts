@@ -58,7 +58,9 @@ export {
   type StoreOp,
 } from './metrics.js';
 export { createMemoryStore, type Fault, type MemoryStore } from './memory.js';
-export { createPrefixedStore, type PrefixedStore } from './prefixed.js';
+export { createPrefixedStore, prefixedPlace, type PrefixedStore } from './prefixed.js';
+export { storePlace, type StorePlace } from './store-place.js';
+export { s3EndpointProblem } from './s3-address.js';
 export { hasMultipart } from './types.js';
 export type {
   BoundedReadResult,
@@ -70,6 +72,7 @@ export type {
   PutCreateOnlyResult,
   PutIfMatchResult,
   Store,
+  StoreCallOptions,
   StoreToken,
   StreamPutOptions,
   StreamResult,

@@ -406,6 +406,45 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
+  - The media catalog ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) has
+    its journal in the engine (one root record per scope, commit, adoption of a candidate another writer left, request
+    status, replay; create, version, edit and move of items), but no API, command or page uses it yet. Not yet:
+    - Damage is not recorded in the store. A process that reads an integrity failure, an unsupported root, a root of
+      another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
+      on until they read it themselves. Reads do not go on from the last good state; they are refused too.
+    - Nothing probes beyond its own reads, and nothing verifies a journal at start or daily: damage of history that no
+      read touches stays unseen until a cold replay reads it.
+    - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and
+      restart them after), no repair, and no storage move of a site with a catalog: such a move is refused
+      (`STORAGE_MOVE_CATALOG`) at its plan, its acceptance, a retry, a resume and its switch, as long as its switch
+      could still happen. The last check is under the site's locks, before the move's last pass and its fence; the
+      catalog writer of this version takes neither the site's state lease nor its binding check, so a direct caller of
+      the engine could still found a catalog in the site's storage between that check and the switch. No API writes a
+      catalog yet; the one that will must write under the lease and the binding check, as every other writer of a
+      site's storage does, before catalog writes are offered.
+    - Writers of one catalog are not served in turn: under sustained contention one writer can lose every round until
+      it answers `CATALOG_BUSY`, and its caller sends the request again with the same id.
+    - A deadline bounds the calls the engine waits for, not a store that blocks the process: a filesystem store call
+      can overrun it by its own length.
+    - A process keeps each catalog it served (one per store place and scope) until it restarts.
+    - A process that starts with no memory of a journal cannot tell a root that was rolled back, replaced or lost:
+      after a lost root it may found the journal again. A candidate that no root names yet is not authenticated by
+      who wrote it.
+    - No snapshots: a process replays the journal from entry 1 when it first reads it and keeps the whole state in
+      memory, so a catalog's journal must fit in memory. Measured on one laptop, from a local folder store, each cold
+      read in a fresh process (the high-water mark of resident memory the kernel reports, 57 MiB before the read):
+      100,000 one-change entries in 7 to 9 seconds, at 466 to 495 MiB; 64 MiB of large entries in 1.3 seconds, at
+      232 MiB; 2,000 short epochs in 1.1 to 1.8 seconds, at 120 to 148 MiB, the batches of older epochs reading up to
+      12 times as many keys as the chain holds.
+    - No jobs, folder moves, trash or restore of items. Request records are kept for good, not only for 48 hours.
+    - Stored bytes that nothing names are never collected: an upload that never reached a commit, one whose process
+      crashed between the upload and the commit, versions replaced past retention. Their objects stay in the
+      storage, unnamed and invisible to sites; collection (contract §7) is not built yet.
+    - On R2 a catalog commits at most about once a second (one write per second per object), and interactive commits
+      wait behind bulk work on the same catalog; the time to an answer under load is not measured yet, nor is the
+      reserve of a commit for its last reconciliation (3 seconds). The read settings stay at 32 keys of an older epoch
+      and 16 reads in flight: on short epochs 16 keys and 8 reads read fewer keys and ran faster, which is not tuned
+      yet. Memory and times were measured on a local folder store only, not on S3 or R2.
   - The history viewer and `foliwake dev --remote` show images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
