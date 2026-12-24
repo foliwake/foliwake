@@ -8,7 +8,12 @@ const KIB = 1024;
 const MIB = 1024 * KIB;
 const GIB = 1024 * MIB;
 
-/** The limits of one request. Bytes, counts, rows and milliseconds are enforced; nothing here is an estimate. */
+/**
+ * The limits of one request: bytes, counts, rows and milliseconds, none of them an estimate. The boundary, the
+ * lanes, the sinks and the walk enforce records, record bytes, local reads, intent rows and bytes, the busy timeout,
+ * checks, the history share, nodes, edges, yields, time and concurrency. `reasons`, `baseNodes`, `uncheckedIds`,
+ * `outputBytes` and `presenceShare` are declared here for the graph builder and its projection, which enforce them.
+ */
 export interface InspectLimits {
   /** Logical record reads (ok, missing, failed or refused). */
   records: number;
@@ -108,8 +113,12 @@ function refuse(name: string, message: string): never {
   throw new InspectError('INSPECT_LIMIT', `limit ${name}: ${message}`, { limit: name });
 }
 
+/** The limits that are a share, not a count: a fraction in (0, ceiling]. Every other limit is a whole number. */
+const SHARES: ReadonlySet<LimitName> = new Set(['presenceShare']);
+
 function checkedValue(name: LimitName, value: unknown, ceiling: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) refuse(name, 'must be a positive number');
+  if (!SHARES.has(name) && !Number.isSafeInteger(value)) refuse(name, 'must be a whole number');
   if (value > ceiling) refuse(name, `at most ${ceiling}`);
   return value;
 }
@@ -127,9 +136,10 @@ export function resolveLimits(requested: Partial<Record<string, unknown>>, autho
   const limits: InspectLimits = { ...DEFAULT_LIMITS, recordMaxBytes: siteRecordMax(authority) };
   const ceilings: InspectLimits = { ...LOCAL_OPERATOR_CEILINGS, recordMaxBytes: siteRecordMax(authority) };
   const names = Object.keys(requested).filter((name) => requested[name] !== undefined);
+  // Own names of the table only: an inherited name (`toString`) is no limit.
   if (names.length > 0 && !authority.localOperator) refuse(names[0]!, 'raised limits need the local operator');
   for (const name of names) {
-    if (!(name in DEFAULT_LIMITS)) refuse(name, 'unknown limit');
+    if (!Object.hasOwn(DEFAULT_LIMITS, name)) refuse(name, 'unknown limit');
     const key = name as LimitName;
     limits[key] = checkedValue(key, requested[name], ceilings[key]);
   }

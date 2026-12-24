@@ -36,7 +36,6 @@ const LARGE_FILES = {
   'packages/release-formats/src/catalog-nav.ts': 463,
   'packages/release-formats/src/query.ts': 476,
   'packages/versioned-repository/src/foliwake-records/records.ts': 404,
-  'packages/versioned-repository/src/store/filesystem.ts': 327,
   'packages/versioned-repository/src/store/s3.ts': 325,
   'src/admin/operations.ts': 480,
   'src/admin/server.ts': 416,

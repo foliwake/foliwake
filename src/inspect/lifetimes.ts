@@ -15,7 +15,12 @@ import type { InspectClock } from './clock.js';
 import type { Lanes } from './lanes.js';
 import { InspectError, type StopReason } from './stop.js';
 
-/** The build's state is writable until the answer seals it. */
+/**
+ * The one rule for state a build writes: it is writable until the answer seals it, and only through write(). Once
+ * sealed, nothing a late result carries reaches it. State that outlives the request (a cache, anything shared
+ * between requests) may be published only through it; in this slice no part of a build keeps any, and the history
+ * walk is request-scoped. After sealing, the lanes are closed too, so a late step cannot start a store call.
+ */
 export class Latch {
   #sealed = false;
 
@@ -120,6 +125,7 @@ type RaceEnd = { kind: 'built' } | { kind: 'failed'; error: unknown } | { kind: 
 
 /**
  * Answers when the build ends or the build stops, whichever is first, then holds the slot until the lanes drain.
+ * A build that ends after its deadline by the clock (its timer had not run yet) is answered as stopped by `time`.
  * A build that fails before the stop fails the answer. The slot is released once the lanes drained, also then.
  */
 export async function answerWithin<T>({ build, lanes, latch, slot, clock, snapshot }: Answering<T>): Promise<T> {
@@ -131,12 +137,13 @@ export async function answerWithin<T>({ build, lanes, latch, slot, clock, snapsh
     ),
     lanes.stopped().then((reason) => ({ kind: 'stopped', reason })),
   ]);
+  const late = end.kind === 'built' ? lanes.checkDeadline() : null;
   latch.seal();
   lanes.close();
   void lanes.drained().then(() => slot.release());
   build.catch(() => {}); // a build that fails after the answer changes nothing
   if (end.kind === 'failed') throw end.error;
-  const answer = snapshot(end.kind === 'stopped' ? end.reason : null);
+  const answer = snapshot(end.kind === 'stopped' ? end.reason : late);
   slot.answered(clock.now());
   return answer;
 }

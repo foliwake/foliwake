@@ -6,15 +6,9 @@
 // Opening is read-only: no bucket is created, no store is probed, no publisher is opened, nothing is adopted,
 // recovered or replayed. A local folder without a store database is refused (STORE_UNAVAILABLE) and never
 // initialised.
-import { existsSync } from 'node:fs';
-import path from 'node:path';
-
-import { DATABASE_FILE } from '@foliwake/versioned-repository/store/filesystem';
 
 import { type Channel, type ContentReleaseId, type SiteReleaseId, channelPrefix } from '../publish/records.js';
 import type { BindingReads } from '../sites/binding-checks.js';
-import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
-import { openStore } from '../store/open.js';
 import type { S3StoreOptions } from '../store/s3.js';
 import type { RequestBudget } from './budget.js';
 import {
@@ -28,6 +22,7 @@ import {
 import type { PhaseQueue } from './lanes.js';
 import { type IntentsRead, readOpenIntents, readStateBindingWithin } from './local-reads.js';
 import { type RecordRead, type RecordReadContext, meteredGet, readRecord } from './record-reads.js';
+import { openReadOnlyStore } from './open-store.js';
 import { InspectError, InspectStop } from './stop.js';
 import { type ReadPrimitives, trackedStore } from './tracked-store.js';
 
@@ -69,20 +64,10 @@ export interface InspectionOptions {
   store?: ReadPrimitives;
 }
 
-/** An open inspection: the boundary for each phase. */
+/** An open inspection: the boundary for each phase. close() lets the store go once the lanes have drained. */
 export interface Inspection {
   forPhase(queue: PhaseQueue): InspectStorage;
-}
-
-/** The site's store, opened read-only. */
-function readOnlyStore(config: S3StoreOptions): ReadPrimitives {
-  if (isFileEndpoint(config.endpoint)) {
-    const root = fileBucketRoot(config.endpoint, config.bucket);
-    if (!existsSync(path.join(root, DATABASE_FILE))) {
-      throw new InspectError('STORE_UNAVAILABLE', 'The storage folder holds no store; nothing was created.');
-    }
-  }
-  return openStore(config);
+  close(): void;
 }
 
 const KEY_REFUSED = (what: string) => new InspectError('INSPECT_KEY_REFUSED', `not a valid ${what}`);
@@ -136,8 +121,8 @@ function phaseStorage(context: RecordReadContext, site: InspectSite): InspectSto
     usesRecord: (domain, digest) => read(usesTarget(domain, digest)?.key ?? null, 'uses record'),
     evidence: (id) => read(KEYS.evidence(id), 'evidence record'),
     records,
-    bindingReads: { records, stateBinding: () => readStateBindingWithin(context.budget, site.stateDir) },
-    openIntents: () => readOpenIntents(context.budget, site.dbPath),
+    bindingReads: { records, stateBinding: () => readStateBindingWithin(context, site.stateDir) },
+    openIntents: () => readOpenIntents(context, site.dbPath),
     head: async (probe) => {
       const key = probeKey(context.budget, probe);
       return context.store.head ? headOf(context, key) : { status: 'unsupported' };
@@ -150,6 +135,9 @@ function phaseStorage(context: RecordReadContext, site: InspectSite): InspectSto
  * InspectError('STORE_UNAVAILABLE') when the store cannot be opened read-only.
  */
 export function openInspection({ site, budget, store }: InspectionOptions): Inspection {
-  const primitives = store ?? readOnlyStore(site.store);
-  return { forPhase: (queue) => phaseStorage({ store: primitives, budget, queue }, site) };
+  const opened = store ? { store, close: () => {} } : openReadOnlyStore(site.store, budget);
+  return {
+    forPhase: (queue) => phaseStorage({ store: opened.store, budget, queue }, site),
+    close: () => opened.close(),
+  };
 }

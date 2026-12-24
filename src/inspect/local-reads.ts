@@ -1,7 +1,13 @@
 // The local reads of an inspection (boundary.ts): the state directory's binding record, at most a few KiB, and the
-// open operations of the publisher database, through one bounded query. Both are charged to the request budget.
+// open operations of the publisher database. Both pass the build's dispatch gate (lanes.ts) and are charged to the
+// request budget.
+//
+// The open operations come from one SQL statement, so from one snapshot of the database: it numbers the open rows,
+// sums their intent lengths, and returns an intent's text only for the rows within the row and byte limits. The
+// limits are decided by SQLite before any intent is handed over. A function of the statement checks the deadline
+// on every row it scans and ends the statement when it has passed, and the parsing of each intent checks it too.
 // The database is opened read-only, with a busy timeout that never passes the deadline; it is never created or
-// migrated, and a database that is missing, busy, unreadable or over its limits is an answer, not a failure.
+// migrated, and a database that is missing, busy, unreadable, late or over its limits is an answer, not a failure.
 import { existsSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +17,7 @@ import type { PublishIntent } from '../publish/db.js';
 import { parseIntentBody } from '../publish/db-intents.js';
 import { type StateBindingRecord, stateBindingOf, stateBindingPath } from '../sites/binding-records.js';
 import type { RequestBudget } from './budget.js';
+import type { PhaseQueue } from './lanes.js';
 import { InspectStop, type StopReason } from './stop.js';
 
 /** The open operations as far as they could be read. `unknown`: there is no state database. */
@@ -37,78 +44,105 @@ async function boundedFile(file: string, limit: number): Promise<{ bytes: Buffer
   }
 }
 
+/** What a local read needs: the budget, and the queue whose gate it passes. */
+export interface LocalReadContext {
+  budget: RequestBudget;
+  queue: PhaseQueue;
+}
+
 /**
  * The state binding record, read within the local read limit. A file over it cannot be a binding record: it is
  * refused as any other file that is not one (SITE_STATE_CONFLICT), and its bytes past the limit are never read.
  */
 export async function readStateBindingWithin(
-  budget: RequestBudget,
+  { budget, queue }: LocalReadContext,
   stateDir: string,
 ): Promise<StateBindingRecord | null> {
-  if (!budget.take('localReads')) throw new InspectStop(budget.stopOf('localReads'));
+  const refused = queue.gate(() => (budget.take('localReads') ? null : budget.stopOf('localReads')));
+  if (refused !== null) throw new InspectStop(refused);
   const read = await boundedFile(stateBindingPath(stateDir), budget.limits.localReadBytes);
   if (read === null) return null;
   return stateBindingOf(read.over ? Buffer.from('{}') : read.bytes, stateDir);
 }
 
-interface OperationRow {
-  operation_id: string;
+interface OpenRow {
+  rn: number;
   state: string;
   created_at: string;
   message: string | null;
   bytes: number;
+  /** Null for a row past the row or byte limit. */
+  intent: string | null;
 }
 
 const MARKS = OPEN_STATES.map(() => '?').join(', ');
-const ROWS_SQL =
-  'SELECT operation_id, state, created_at, message, octet_length(intent) AS bytes FROM operations ' +
-  `WHERE state IN (${MARKS}) ORDER BY created_at, rowid LIMIT ?`;
-const INTENT_SQL = 'SELECT intent FROM operations WHERE operation_id = ?';
+const OPEN_ROWS_SQL = `
+  SELECT rn, state, created_at, message, bytes,
+         CASE WHEN rn <= :rows AND running <= :bytes
+              THEN (SELECT intent FROM operations AS body WHERE body.rowid = numbered.id) END AS intent
+  FROM (
+    SELECT rowid AS id, state, created_at, message, octet_length(intent) AS bytes,
+           ROW_NUMBER() OVER ordered AS rn, SUM(octet_length(intent)) OVER ordered AS running
+    FROM operations
+    WHERE inspect_in_time() AND state IN (${MARKS})
+    WINDOW ordered AS (ORDER BY created_at, rowid)
+  ) AS numbered
+  WHERE rn <= :rows + 1
+  ORDER BY rn`;
 const HAS_TABLE = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'";
 
-/** The rows within the row limit, and whether there were more. */
-function openRows(db: DatabaseSync, budget: RequestBudget): { rows: OperationRow[]; more: boolean } {
-  const limit = budget.limits.intentRows;
-  const rows = db.prepare(ROWS_SQL).all(...OPEN_STATES, limit + 1) as unknown as OperationRow[];
-  return { rows: rows.slice(0, limit), more: rows.length > limit };
+/** Thrown inside the statement when the deadline has passed. */
+class Late extends Error {}
+
+/** One statement, one snapshot: the open rows, with the intents the limits admit. */
+function openRows(db: DatabaseSync, budget: RequestBudget): OpenRow[] {
+  const statement = db.prepare(OPEN_ROWS_SQL);
+  const bytes = budget.limits.intentBytes - budget.used('intentBytes');
+  const rows = budget.limits.intentRows - budget.used('intentRows');
+  return statement.all({ rows, bytes }, ...OPEN_STATES) as unknown as OpenRow[];
 }
 
-/** Each row's intent, while the byte limit admits its length; checked before the intent is read or parsed. */
-function intentsOf(db: DatabaseSync, budget: RequestBudget, rows: OperationRow[]) {
+/** The admitted rows' intents, charged and parsed in order; whether every open row was admitted. */
+function intentsOf(budget: RequestBudget, rows: OpenRow[]) {
   const intents: PublishIntent[] = [];
   for (const row of rows) {
-    if (!budget.admit('intentRows', 1) || !budget.admit('intentBytes', Number(row.bytes))) {
-      return { intents, complete: false };
-    }
-    const text = (db.prepare(INTENT_SQL).get(row.operation_id) as { intent: string } | undefined)?.intent;
-    if (text === undefined) continue;
-    const intent = parseIntentBody(text);
+    if (row.intent === null || budget.expired()) return { intents, stoppedBy: budget.expired() ? 'time' : 'database' };
+    budget.admit('intentRows', 1);
+    budget.admit('intentBytes', Number(row.bytes));
+    const intent = parseIntentBody(row.intent);
     Object.assign(intent, { state: row.state, created_at: row.created_at, message: row.message });
     intents.push(intent);
   }
-  return { intents, complete: true };
+  return { intents, stoppedBy: null };
 }
 
 function queryIntents(db: DatabaseSync, budget: RequestBudget): IntentsRead {
   if (!db.prepare(HAS_TABLE).get()) return { status: 'complete', intents: [] };
-  const { rows, more } = openRows(db, budget);
-  const { intents, complete } = intentsOf(db, budget, rows);
-  if (more || !complete) return { status: 'incomplete', intents, stoppedBy: 'database' };
+  const { intents, stoppedBy } = intentsOf(budget, openRows(db, budget));
+  if (stoppedBy !== null) return { status: 'incomplete', intents, stoppedBy: stoppedBy as StopReason };
   return { status: 'complete', intents };
 }
 
+function inTime(budget: RequestBudget): () => number {
+  return () => {
+    if (budget.expired()) throw new Late('the deadline passed');
+    return 1;
+  };
+}
+
 /** The open operations of the publisher database at `dbPath`, within the row, byte and time limits. */
-export function readOpenIntents(budget: RequestBudget, dbPath: string): IntentsRead {
+export function readOpenIntents({ budget, queue }: LocalReadContext, dbPath: string): IntentsRead {
+  const refused = queue.gate(() => null);
+  if (refused !== null) return { status: 'incomplete', intents: [], stoppedBy: refused };
   if (!existsSync(dbPath)) return { status: 'unknown' };
-  const busyMs = budget.databaseBusyMs();
-  if (busyMs <= 0) return { status: 'incomplete', intents: [], stoppedBy: 'time' };
   let db: DatabaseSync | null = null;
   try {
     db = new DatabaseSync(dbPath, { readOnly: true });
-    db.exec(`PRAGMA busy_timeout = ${busyMs}`);
+    db.exec(`PRAGMA busy_timeout = ${budget.databaseBusyMs()}`);
+    db.function('inspect_in_time', { deterministic: false }, inTime(budget));
     return queryIntents(db, budget);
   } catch {
-    return { status: 'incomplete', intents: [], stoppedBy: 'database' };
+    return { status: 'incomplete', intents: [], stoppedBy: budget.expired() ? 'time' : 'database' };
   } finally {
     db?.close();
   }

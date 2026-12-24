@@ -4,6 +4,10 @@
 // it opened have settled (LaneScope.track: the opening of a stream, its body, a cancellation). So `concurrency`
 // lanes mean at most that many logical calls with store work still alive.
 //
+// One dispatch gate (PhaseQueue.gate) decides before every store call and every local read: the build stop and the
+// queue's own stop, then the build deadline and the phase deadline by the clock's current time (a timer that has
+// not run yet cannot let a call through), then the caller's budget. Timers only wake a build that waits.
+//
 // Each phase has its own queue. A phase stop (its time share, a refused budget) ends that queue only: nothing more of
 // it is dispatched, and its calls in flight keep their lanes until they settle. The build stop (the deadline, the
 // client gone) ends every queue and aborts the build signal. A call that is still waiting for a lane when the build
@@ -68,6 +72,8 @@ export class Lanes {
   readonly #queues = new Set<PhaseQueue>();
   readonly #drained: Array<() => void> = [];
   readonly #cancelDeadline: () => void;
+  /** The build deadline on the clock. */
+  readonly deadline: number;
   #held = 0;
   #strays = 0;
   #stoppedBy: StopReason | null = null;
@@ -78,6 +84,7 @@ export class Lanes {
   constructor({ concurrency, clock, deadline, signal }: LanesOptions) {
     this.#concurrency = concurrency;
     this.#clock = clock;
+    this.deadline = deadline;
     this.#stopped = new Promise((resolve) => (this.#onStop = resolve));
     this.#cancelDeadline = clock.after(deadline - clock.now(), () => this.stop('time'));
     if (signal?.aborted) this.stop('client-gone');
@@ -100,6 +107,17 @@ export class Lanes {
   /** Resolves with the reason when the build stops. */
   stopped(): Promise<StopReason> {
     return this.#stopped;
+  }
+
+  /** The build stop, also when the deadline has passed and its timer has not run yet. */
+  checkDeadline(): StopReason | null {
+    if (this.#stoppedBy === null && this.#clock.now() >= this.deadline) this.stop('time');
+    return this.#stoppedBy;
+  }
+
+  /** @internal */
+  get clock(): InspectClock {
+    return this.#clock;
   }
 
   /** A queue for one phase; `deadline` (on the clock) stops it with `phase-time`. */
@@ -198,6 +216,7 @@ export class PhaseQueue {
   #closed = false;
   #dispatched = false;
   #cancelTimer: () => void = () => {};
+  #deadline = Infinity;
   readonly #stopped: Promise<StopReason>;
   #onStop!: (reason: StopReason) => void;
 
@@ -224,6 +243,7 @@ export class PhaseQueue {
 
   /** @internal */
   stopAt(clock: InspectClock, deadline: number): void {
+    this.#deadline = deadline;
     this.#cancelTimer = clock.after(deadline - clock.now(), () => this.stop('phase-time'));
   }
 
@@ -243,17 +263,38 @@ export class PhaseQueue {
     this.lanes.refuseWaiting(this, 'time');
   }
 
+  /** Why a call of this queue may not start now, without `admit`: a stop, or a deadline passed by the clock. */
+  #blocked(): StopReason | null {
+    if (this.#closed) return 'time';
+    const build = this.lanes.checkDeadline();
+    if (build !== null) return this.#stoppedBy ?? build;
+    if (this.#stoppedBy === null && this.lanes.clock.now() >= this.#deadline) this.stop('phase-time');
+    return this.#stoppedBy;
+  }
+
   /**
-   * Runs one logical call under a lane. Waits for the lane; then `admit` (and this queue, and the build) decide
-   * whether it may still start. A refusal stops this queue and throws InspectStop; nothing behind it is
-   * dispatched. The answer is the call's own; the lane stays held until everything the call tracked settled.
+   * The dispatch gate: the stops and deadlines, then `admit` (the caller's budget). Null: the work may start. A
+   * refusal by `admit` stops this queue. Every store call (run) and every local read of a build passes it.
+   */
+  gate(admit: Admission): StopReason | null {
+    const blocked = this.#blocked();
+    if (blocked !== null) return blocked;
+    const refused = admit();
+    if (refused !== null && !this.#closed) this.stop(refused);
+    return refused;
+  }
+
+  /**
+   * Runs one logical call under a lane. The gate is passed before waiting for the lane and again once the lane is
+   * free; a refusal throws InspectStop, and nothing behind it in this queue is dispatched. The answer is the call's
+   * own; the lane stays held until everything the call tracked settled.
    */
   async run<T>(admit: Admission, call: (scope: LaneScope) => Promise<T>): Promise<T> {
-    if (this.#stoppedBy !== null) throw new InspectStop(this.#stoppedBy);
-    if (this.#closed) throw new InspectStop('time');
+    const early = this.#blocked();
+    if (early !== null) throw new InspectStop(early);
     await this.lanes.acquire(this);
     const holder = this.lanes.holder();
-    const refusal = this.#stoppedBy ?? this.lanes.stoppedBy ?? (this.#closed ? 'time' : admit());
+    const refusal = this.gate(admit);
     if (refusal !== null) return this.#refuse(holder, refusal);
     this.#dispatched = true;
     const scope: LaneScope = { signal: this.lanes.signal, track: (work) => holder.track(work) };
@@ -264,7 +305,6 @@ export class PhaseQueue {
 
   #refuse(holder: Holder, reason: StopReason): never {
     holder.track(Promise.resolve());
-    if (!this.#closed) this.stop(reason);
     throw new InspectStop(reason);
   }
 }

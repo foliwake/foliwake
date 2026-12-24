@@ -1,8 +1,8 @@
 // A fake clock for the inspector's deadlines (src/inspect/clock.ts) and for store calls that take time. Time moves
 // only in advance(). Timers due at the same instant run in the order they were set, and all work that follows one
 // settles before the next runs: a deadline set at admission fires, and is answered, before a store call that settles
-// at that instant (the deadline wins). A real-time watchdog, independent of
-// this clock, fails a test that hangs.
+// at that instant (the deadline wins). jump() moves time without running timers. A real-time watchdog,
+// independent of this clock, fails a test that hangs.
 import { setImmediate as tick } from 'node:timers/promises';
 
 export function createFakeClock() {
@@ -34,7 +34,11 @@ export function createFakeClock() {
     now = end;
     await settle();
   }
-  return { clock, advance, pending: () => timers.length };
+  /** Moves the clock without running any timer: as when the event loop is busy and a deadline timer is late. */
+  function jump(ms) {
+    now += ms;
+  }
+  return { clock, advance, jump, pending: () => timers.length };
 }
 
 /** Lets promise chains and immediates run. */

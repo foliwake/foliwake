@@ -64,7 +64,7 @@ test('budget: time, the phase share and the database busy timeout come from the 
   assert.equal(budget.databaseBusyMs(), 400, 'never past the deadline');
   await advance(1000);
   assert.equal(budget.expired(), true);
-  assert.equal(budget.use().timeMs, 10_000);
+  assert.equal(budget.use().timeMs, 10_600, 'an overrun is reported as it is');
 });
 
 test('limits: every limit has a default and a ceiling at or above it', () => {
@@ -95,4 +95,20 @@ test("limits: the record ceiling is the site's own, never above 32 MiB", () => {
   assert.equal(resolveLimits({}, { localOperator: false, siteRecordMax: 1e12 }).recordMaxBytes, RECORD_MAX_CEILING);
   const local = { localOperator: true, siteRecordMax: 1024 };
   assert.throws(() => resolveLimits({ recordMaxBytes: 2048 }, local), { code: 'INSPECT_LIMIT' });
+});
+
+test('limits: counts are whole numbers; only the presence share is a fraction', () => {
+  const local = { localOperator: true };
+  for (const name of ['records', 'checks', 'intentRows', 'concurrency', 'timeMs']) {
+    assert.throws(() => resolveLimits({ [name]: 1.1 }, local), { code: 'INSPECT_LIMIT' }, name);
+  }
+  assert.equal(resolveLimits({ presenceShare: 0.5 }, local).presenceShare, 0.5);
+});
+
+test('limits: an inherited name is no limit', () => {
+  for (const name of ['toString', 'constructor', 'hasOwnProperty', '__proto__']) {
+    assert.throws(() => resolveLimits(JSON.parse(`{"${name}": 42}`), { localOperator: true }), {
+      code: 'INSPECT_LIMIT',
+    });
+  }
 });

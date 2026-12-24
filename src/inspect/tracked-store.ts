@@ -22,35 +22,42 @@ function settledWhenDone(resolve: () => void) {
 
 /**
  * A stream that reports when its body has settled: read to its end, failed, or its cancellation settled. Once a
- * cancellation is asked for, only its own settlement counts: a read that ends because of it does not.
+ * cancellation is asked for, only its own settlement counts: a read that ends because of it does not. It reads
+ * from the store's stream only on demand, so an object refused by its size is cancelled with nothing pulled.
  */
 function trackedStream(inner: ReadableStream<Uint8Array>, scope: LaneScope): ReadableStream<Uint8Array> {
   const reader = inner.getReader();
   let settle!: () => void;
   let cancelling = false;
   scope.track(new Promise<void>((resolve) => (settle = settledWhenDone(resolve))));
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const { done, value } = await reader.read();
-        if (cancelling) return;
-        if (!done) return controller.enqueue(value);
-        settle();
-        controller.close();
-      } catch (error) {
-        if (cancelling) return;
-        settle();
-        controller.error(error);
-      }
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (cancelling) return;
+          if (!done) return controller.enqueue(value);
+          settle();
+          controller.close();
+        } catch (error) {
+          if (cancelling) return;
+          settle();
+          controller.error(error);
+        }
+      },
+      cancel(reason) {
+        cancelling = true;
+        const cancelled = reader.cancel(reason);
+        cancelled.then(settle, settle);
+        return cancelled;
+      },
     },
-    cancel(reason) {
-      cancelling = true;
-      const cancelled = reader.cancel(reason);
-      cancelled.then(settle, settle);
-      return cancelled;
-    },
-  });
+    DEMAND_ONLY,
+  );
 }
+
+/** No queue of its own: the wrapper pulls a byte only when its reader asks, never before the read admits it. */
+const DEMAND_ONLY = { highWaterMark: 0 };
 
 function trackedOpening(opening: Promise<StreamResult>, scope: LaneScope): Promise<StreamResult> {
   const wrapped = opening.then((result) =>

@@ -309,3 +309,41 @@ test('a busy database: the query waits at most its busy timeout, and answers inc
     holder.close();
   }
 });
+
+/** A stream store whose bodies count every pull the wrapper makes of them (no queue of their own). */
+function countedBodies(sizeOf) {
+  const pulls = {};
+  const store = {
+    get: async () => ({ status: 'missing' }),
+    getStream(key) {
+      pulls[key] = 0;
+      const size = sizeOf(key);
+      const pull = (controller) => {
+        pulls[key] += 1;
+        controller.enqueue(new Uint8Array(size).fill(32));
+        controller.close();
+      };
+      const stream = new ReadableStream({ pull }, { highWaterMark: 0 });
+      return Promise.resolve({ status: 'ok', stream, size, token: '"t"', contentRange: null, contentType: null });
+    },
+  };
+  return { store, pulls };
+}
+
+test('a record refused by its own size is cancelled with nothing pulled from its body', async () => {
+  const counted = countedBodies(() => 2048);
+  const { storage, budget } = await open(counted.store, { recordMaxBytes: 1024 });
+  assert.equal((await storage.contentRelease('live', CR(1))).status, 'too-large');
+  assert.deepEqual(Object.values(counted.pulls), [0]);
+  assert.equal(budget.used('recordBytes'), 0);
+});
+
+test('records refused by the byte total, opened at the same time, are cancelled with nothing pulled', async () => {
+  const counted = countedBodies(() => 600);
+  const { storage, budget } = await open(counted.store, { recordBytes: 1000 });
+  const reads = await Promise.allSettled([1, 2, 3].map((i) => storage.contentRelease('live', CR(i))));
+  assert.equal(reads.filter((r) => r.status === 'fulfilled').length, 1);
+  const pulled = Object.values(counted.pulls).sort();
+  assert.deepEqual(pulled, [0, 0, 1], 'only the admitted body was read');
+  assert.equal(budget.used('recordBytes'), 600);
+});

@@ -114,7 +114,7 @@ export class RequestBudget {
 
   use(): BudgetUse {
     const used = this.#used;
-    const timeMs = Math.round(Math.min(this.clock.now(), this.deadline) - this.startedAt);
+    const timeMs = Math.round(this.clock.now() - this.startedAt); // an overrun is reported, not hidden
     const counts = { records: used.records, recordBytes: used.recordBytes, checks: used.checks };
     return { ...counts, nodes: used.nodes, edges: used.edges, refusedKeys: this.#refusedKeys, timeMs };
   }
