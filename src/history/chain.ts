@@ -17,14 +17,28 @@ import { type RawReader, type RawRecordResult, createRawReader } from '@foliwake
 
 import { LIVE_KEY, type SiteReleaseId, type SiteReleaseRecord, siteReleaseKey } from '../publish/records.js';
 import type { Store } from '../store/types.js';
-import { HistoryUnavailable, SITE_RELEASE_PATTERN, checkChainLink, chainRecordOf, readChainJson } from './chain-record.js';
+import {
+  HistoryUnavailable,
+  SITE_RELEASE_PATTERN,
+  checkChainLink,
+  chainRecordOf,
+  readChainJson,
+} from './chain-record.js';
 import type { OperationFacts, OperationLookup } from './state-lookup.js';
 
 export { HistoryUnavailable, SITE_RELEASE_PATTERN } from './chain-record.js';
 export { type OperationFacts, type OperationLookup, stateDatabaseLookup } from './state-lookup.js';
 export const MAX_PAGE = 50;
 
-export type HistoryEvent = 'init' | 'content_publish' | 'unpublish' | 'code_release' | 'rollback_full' | 'rollback_code' | 'site_migration' | 'unknown';
+export type HistoryEvent =
+  | 'init'
+  | 'content_publish'
+  | 'unpublish'
+  | 'code_release'
+  | 'rollback_full'
+  | 'rollback_code'
+  | 'site_migration'
+  | 'unknown';
 
 /** One published version (a committed live site release). */
 export interface HistoryEntry {
@@ -96,7 +110,8 @@ export class SiteHistory {
     const ref = await this.#json(LIVE_KEY, () => this.#reader.readRefRecord('live'));
     if (ref === undefined) return null;
     const r = ref as Partial<Ref> | null;
-    if (!r || typeof r.site_release !== 'string' || !SITE_RELEASE_PATTERN.test(r.site_release)) throw new HistoryUnavailable('refs/live.json does not name a site release', 'bad-record');
+    if (!r || typeof r.site_release !== 'string' || !SITE_RELEASE_PATTERN.test(r.site_release))
+      throw new HistoryUnavailable('refs/live.json does not name a site release', 'bad-record');
     return r as Ref;
   }
 
@@ -104,7 +119,9 @@ export class SiteHistory {
   async #record(id: string): Promise<SiteReleaseRecord> {
     const known = this.#records.get(id) ?? this.#seen.get(id);
     if (known) return known;
-    const value = await this.#json(siteReleaseKey(id as SiteReleaseId), () => this.#reader.readSiteReleaseRecord('live', id as SiteReleaseId));
+    const value = await this.#json(siteReleaseKey(id as SiteReleaseId), () =>
+      this.#reader.readSiteReleaseRecord('live', id as SiteReleaseId),
+    );
     const sr = chainRecordOf(id, value, this.site);
     this.#seen.set(id, sr);
     return sr;
@@ -144,7 +161,8 @@ export class SiteHistory {
         id = sr.parent;
       } catch (error) {
         // The head itself must be readable; below it, a bad record is a break, not a denial.
-        if (!(error instanceof HistoryUnavailable) || error.problem === 'store-unreachable' || fresh.length === 0) throw error;
+        if (!(error instanceof HistoryUnavailable) || error.problem === 'store-unreachable' || fresh.length === 0)
+          throw error;
         broken = { below: fresh[fresh.length - 1] as string, message: error.message, problem: error.problem };
         break;
       }
@@ -207,11 +225,23 @@ export class SiteHistory {
       throw error;
     }
     const bound = Date.parse(own.created_at);
-    await this.#extend(Number.MAX_SAFE_INTEGER, (sr, id) => id === release || (Number.isFinite(bound) && Date.parse(sr.created_at) < bound));
+    await this.#extend(
+      Number.MAX_SAFE_INTEGER,
+      (sr, id) => id === release || (Number.isFinite(bound) && Date.parse(sr.created_at) < bound),
+    );
     const found = this.#chain.indexOf(release);
     if (found >= 0) return { index: found, head };
-    if (this.#broken && !(Number.isFinite(bound) && this.#chain.some((id) => Date.parse((this.#records.get(id) as SiteReleaseRecord).created_at) < bound))) {
-      throw new HistoryUnavailable(`cannot prove whether ${release} was published: ${this.#broken.message}`, this.#broken.problem === 'bad-record' ? 'bad-record' : 'missing-record');
+    if (
+      this.#broken &&
+      !(
+        Number.isFinite(bound) &&
+        this.#chain.some((id) => Date.parse((this.#records.get(id) as SiteReleaseRecord).created_at) < bound)
+      )
+    ) {
+      throw new HistoryUnavailable(
+        `cannot prove whether ${release} was published: ${this.#broken.message}`,
+        this.#broken.problem === 'bad-record' ? 'bad-record' : 'missing-record',
+      );
     }
     return { index: -1, head };
   }
@@ -222,7 +252,9 @@ export class SiteHistory {
   }
 
   async #factsFor(ids: string[]): Promise<void> {
-    const ops = ids.map((id): string | undefined => this.#records.get(id)?.operation?.id).filter((op): op is string => typeof op === 'string' && !this.#facts.has(op));
+    const ops = ids
+      .map((id): string | undefined => this.#records.get(id)?.operation?.id)
+      .filter((op): op is string => typeof op === 'string' && !this.#facts.has(op));
     if (ops.length === 0) return;
     const found = await this.#lookup(ops);
     for (const [op, facts] of found) if (facts.committedAt) this.#facts.set(op, facts);
@@ -230,7 +262,8 @@ export class SiteHistory {
 
   #liveFrom(id: string, head: Ref | null): { at: string; quality: 'exact' | 'approximate' } {
     const sr = this.#records.get(id) as SiteReleaseRecord;
-    if (head && head.site_release === id && typeof head.committed_at === 'string') return { at: head.committed_at, quality: 'exact' };
+    if (head && head.site_release === id && typeof head.committed_at === 'string')
+      return { at: head.committed_at, quality: 'exact' };
     const facts = this.#facts.get(sr.operation?.id ?? '');
     if (facts?.committedAt) return { at: facts.committedAt, quality: 'exact' };
     return { at: sr.created_at, quality: 'approximate' };
@@ -244,7 +277,17 @@ export class SiteHistory {
     const until = child ? this.#liveFrom(child, head) : null;
     const facts = this.#facts.get(sr.operation?.id ?? '');
     const kind = sr.operation?.kind;
-    const event: HistoryEvent = sr.parent === null ? 'init' : kind === 'content_publish' || kind === 'unpublish' || kind === 'code_release' || kind === 'rollback_full' || kind === 'rollback_code' || kind === 'site_migration' ? kind : 'unknown';
+    const event: HistoryEvent =
+      sr.parent === null
+        ? 'init'
+        : kind === 'content_publish' ||
+            kind === 'unpublish' ||
+            kind === 'code_release' ||
+            kind === 'rollback_full' ||
+            kind === 'rollback_code' ||
+            kind === 'site_migration'
+          ? kind
+          : 'unknown';
     return {
       release: id,
       site: sr.site,
@@ -268,7 +311,12 @@ export class SiteHistory {
    * and `incomplete` when older history could not be read (missing or corrupt
    * record): the entries above it are still returned.
    */
-  async page({ cursor = null, limit = 20 }: { cursor?: string | null; limit?: number } = {}): Promise<{ entries: HistoryEntry[]; next: string | null; head: string | null; incomplete: string | null }> {
+  async page({ cursor = null, limit = 20 }: { cursor?: string | null; limit?: number } = {}): Promise<{
+    entries: HistoryEntry[];
+    next: string | null;
+    head: string | null;
+    incomplete: string | null;
+  }> {
     const size = Math.max(1, Math.min(MAX_PAGE, Math.floor(limit) || 20));
     const head = await this.head();
     await this.#sync(head, size + 1);
@@ -327,7 +375,15 @@ export class SiteHistory {
         if (Date.parse(entry.liveFrom) <= t) return { entry, approximate, reason: null };
       }
       if (incomplete) throw new HistoryUnavailable(incomplete, 'missing-record');
-      if (!next) return { entry: null, approximate, reason: entries.length || cursor ? 'No version of this site was published at that time.' : 'This site has not been published yet.' };
+      if (!next)
+        return {
+          entry: null,
+          approximate,
+          reason:
+            entries.length || cursor
+              ? 'No version of this site was published at that time.'
+              : 'This site has not been published yet.',
+        };
       cursor = next;
     }
   }
