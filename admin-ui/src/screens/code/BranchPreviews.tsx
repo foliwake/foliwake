@@ -1,5 +1,5 @@
 // Code › Developers › Branch previews: every pushed branch gets its own preview; live never changes.
-// Read on their own (one store read per branch), each time the Developers section opens: the Live and
+// Read on their own (up to three store reads per branch), each time the Developers section opens: the Live and
 // Next release stations never wait for them, and polling the rollout does not read them again.
 import { useEffect, useState } from 'react';
 

@@ -104,7 +104,7 @@ export interface CodeRolloutReady {
 
 /**
  * The branch previews the engine knows, newest first (GET /api/sites/:id/code-rollout/branches): read apart
- * from the code rollout view, one store read per branch.
+ * from the code rollout view: up to three store reads per branch.
  */
 export type CodeRolloutBranches =
   | {

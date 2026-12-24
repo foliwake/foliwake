@@ -1,10 +1,19 @@
 // `branches.list()` reads its branches from the store a bounded number at a time: rows stay in name
 // order, a branch whose label is not its own is left out, and any other failure is that of the first
-// failing branch by name, as when they were read one after another.
+// failing branch by name, as when they were read one after another. Within a branch, the selection's
+// failure wins over the host's, and a database failure rejects the list instead of throwing.
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
 
-import { branchLabel, branchRefKey, createBranchManager } from '../../dist/branches/index.js';
+import {
+  BranchError,
+  branchHostKey,
+  branchLabel,
+  branchRefKey,
+  createBranchManager,
+  readableHostName,
+  selectionKey,
+} from '../../dist/branches/index.js';
 import { canonicalBytes } from '../../dist/shared/canonical.js';
 import { cleanup, fakeCode, readJson, setup, sha } from './helpers.js';
 
@@ -24,9 +33,22 @@ async function selectedSite() {
     const result = await manager.select({ branch, codeRelease: code, sourceRevision: sha(), requestedBy: 'test' });
     assert.equal(result.state, 'done', JSON.stringify(result));
   }
-  const sequential = await manager.list();
+  const sequential = await resolvedOneByOne(manager);
   manager.close();
   return { store, dbPath, sequential };
+}
+
+/** The list as reading the branches one after another gives it: each `resolve()` awaited in name order. */
+async function resolvedOneByOne(manager) {
+  const rows = [];
+  for (const branch of [manager.defaultBranch, ...names].sort()) {
+    const resolved = await manager.resolve(branch).catch((error) => {
+      if (error instanceof BranchError) return null;
+      throw error;
+    });
+    if (resolved) rows.push({ ...resolved, isDefault: branch === manager.defaultBranch });
+  }
+  return rows;
 }
 
 /**
@@ -104,5 +126,32 @@ describe('branch list: bounded concurrent reads', () => {
     // feature-03 fails last in time: its read is slow, feature-17's starts and fails before it ends.
     const slowOn = new Map([[refKey('feature-03'), 80]]);
     await assert.rejects(listThrough(site, { failOn, slowOn }), (error) => error === early);
+  });
+
+  test('a branch whose selection and host reads both fail: the selection error wins', async () => {
+    const site = await selectedSite();
+    const branch = 'feature-04';
+    const ref = await readJson(site.store, refKey(branch));
+    const selectionFailed = new Error('selection read failed');
+    const hostFailed = new Error('host read failed');
+    const failOn = new Map([
+      [selectionKey(branchLabel(branch), ref.selection), selectionFailed],
+      [branchHostKey(readableHostName(branch)), hostFailed],
+    ]);
+    // The host read fails first in time; the selection read is slow.
+    const slowOn = new Map([[selectionKey(branchLabel(branch), ref.selection), 60]]);
+    await assert.rejects(listThrough(site, { failOn, slowOn }), (error) => error === selectionFailed);
+  });
+
+  test('a database failure rejects the list; it never throws synchronously', async () => {
+    const site = await selectedSite();
+    const manager = await createBranchManager({ store: site.store, dbPath: site.dbPath });
+    manager.close(); // its database is closed: reading the known branches fails
+    let listed;
+    assert.doesNotThrow(() => {
+      listed = manager.list();
+    });
+    assert.ok(listed instanceof Promise);
+    await assert.rejects(listed, (error) => !(error instanceof BranchError));
   });
 });

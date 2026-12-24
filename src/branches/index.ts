@@ -150,7 +150,7 @@ export interface BranchResolved extends BranchCurrent {
 /** A row of `list()`: the branch's committed state, and whether it is the site's default branch. */
 export type ListedBranch = BranchResolved & { isDefault: boolean };
 
-/** How many branches `list()` reads from the store at once (each read is 2 to 3 store requests). */
+/** How many branches `list()` reads from the store at once (each is 1 to 3 store requests). */
 const LIST_READS_AT_ONCE = 8;
 
 export interface BranchHistory {
@@ -227,7 +227,7 @@ async function settledInOrder<A, B>(first: Promise<A>, second: Promise<B>): Prom
 // LIST_READS_AT_ONCE at a time, rows in name order; a failure is that of the
 // first failing branch by name, as if they were read one after another.
 async function listBranches(
-  known: string[],
+  known: () => string[],
   defaultBranch: string,
   resolve: BranchManager['resolve'],
 ): Promise<ListedBranch[]> {
@@ -239,7 +239,8 @@ async function listBranches(
     });
     return resolved && { ...resolved, isDefault: name === defaultBranch };
   };
-  const names = [...new Set(known)].sort();
+  // Read inside the async function: a database failure rejects the list, it never throws synchronously.
+  const names = [...new Set(known())].sort();
   const rows = await mapBounded(names, LIST_READS_AT_ONCE, listedRow);
   return rows.filter((row): row is ListedBranch => row !== null);
 }
@@ -326,7 +327,7 @@ export async function createBranchManager({
     recover: locked('branch recover', recover),
     resolve,
     history,
-    list: () => listBranches([defaultBranch, ...db.knownBranches()], defaultBranch, resolve),
+    list: () => listBranches(() => [defaultBranch, ...db.knownBranches()], defaultBranch, resolve),
     operations: () => db.operations(),
     operationHistory: (operationId: string) => db.history(operationId),
     close: () => {

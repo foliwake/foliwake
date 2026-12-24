@@ -261,7 +261,7 @@ export interface PublisherDatabase {
   /** Whether one exists; its body is not read. */
   hasCommittedPreview(siteRelease: string): boolean;
   allOperations(): OperationRow[];
-  /** The newest operation whose intent has `preview_mode: migration`, or null; no other body is parsed. */
+  /** The newest operation whose intent has `preview_mode: migration`, or null: one row, through an index. */
   newestMigrationOperation(): OperationRow | null;
   history(operationId: string): HistoryRow[];
   enqueueInvalidation(request: { operationId: OperationId; phase: InvalidationPhase; urls: readonly string[]; allHtml: boolean; allMutable?: boolean; dueAt: number; target: string | null }): void;

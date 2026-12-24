@@ -205,7 +205,7 @@ export class CodeRollout {
   async api({ method, rest, site, grant }: { method: string; rest: string; site: Site; grant: Grant }, body: unknown): Promise<[number, unknown]> {
     const core = this.callerOf(this.runtime, { grant });
     if (rest === '/code-rollout' && method === 'GET') return [200, await this.#view(core, site)];
-    // Read apart from the view: one store read per branch, so the stations never wait for them.
+    // Read apart from the view (up to three store reads per branch), so the stations never wait for them.
     if (rest === '/code-rollout/branches' && method === 'GET') return [200, await branchesOf(core, site.id)];
     if (rest === '/code-rollout/release' && method === 'POST') {
       this.#refuseBusy(site.id);

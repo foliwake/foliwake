@@ -181,7 +181,7 @@ export class AdminApi {
     return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout`);
   }
 
-  /** The branch previews the engine knows (reads the bucket once per branch; apart from the view above). */
+  /** The branch previews the engine knows (up to three bucket reads per branch; apart from the view above). */
   codeRolloutBranches(siteId: string): Promise<CodeRolloutBranches> {
     return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout/branches`);
   }
