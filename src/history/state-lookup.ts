@@ -25,11 +25,11 @@ export function stateDatabaseLookup(dbPath: string | null | undefined): Operatio
       db = new DatabaseSync(dbPath, { readOnly: true });
       db.exec('PRAGMA busy_timeout = 5000;');
       if (!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'").get()) return out;
-      const rows = db
-        .prepare(
-          `SELECT operation_id, intent FROM operations WHERE operation_id IN (${ids.map(() => '?').join(',')}) AND state IN ('committed', 'invalidation_pending', 'done')`,
-        )
-        .all(...ids);
+      const marks = ids.map(() => '?').join(',');
+      const sql =
+        `SELECT operation_id, intent FROM operations WHERE operation_id IN (${marks}) ` +
+        "AND state IN ('committed', 'invalidation_pending', 'done')";
+      const rows = db.prepare(sql).all(...ids);
       for (const row of rows as Array<{ operation_id: unknown; intent: unknown }>) {
         let intent: Record<string, unknown> | null = null;
         try {
