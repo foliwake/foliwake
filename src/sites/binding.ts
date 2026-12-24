@@ -31,7 +31,6 @@ import {
   type StoreBindingRecord,
   SITE_BINDING_KEY,
   SiteBindingError,
-  bucketHasLive,
   readSiteBinding,
   readStateBinding,
   stateBindingPath,
@@ -39,6 +38,8 @@ import {
   storeBindingRecord,
 } from './binding-records.js';
 import { type DatabaseReport, inspectDatabase } from './binding-database.js';
+import { type BindingReport, checkStateRecord, checkStoreRecord, readBindings, storeReads } from './binding-checks.js';
+import { checkUseBinding } from './binding-use.js';
 
 export {
   type BindingIntent,
@@ -58,37 +59,14 @@ export {
   storeBindingRecord,
 } from './binding-records.js';
 export { type AdoptResult, adoptSite } from './binding-adopt.js';
+export { type BindingReads, type BindingReport } from './binding-checks.js';
+export { checkUseBinding } from './binding-use.js';
 export {
   type DatabaseBranchOperation,
   type DatabaseOperation,
   type DatabaseReport,
   inspectDatabase,
 } from './binding-database.js';
-
-const describe = (record: { site: string; storage_target: string }): string =>
-  `site "${record.site}" (${record.storage_target})`;
-
-function checkStoreRecord(record: StoreBindingRecord, site: BindingSite): void {
-  if (record.site !== site.id || record.storage_target !== site.storageTarget) {
-    throw new SiteBindingError(
-      'SITE_BINDING_CONFLICT',
-      `Bucket ${site.store.bucket} is bound to ${describe(record)}, not to site "${site.id}" (${site.storageTarget}). ` +
-        'Check "storage" for this site in the project configuration; every site needs its own bucket. Nothing was changed.',
-      { store: record },
-    );
-  }
-}
-
-function checkStateRecord(record: StateBindingRecord, site: BindingSite): void {
-  if (record.site !== site.id || record.storage_target !== site.storageTarget) {
-    throw new SiteBindingError(
-      'SITE_STATE_CONFLICT',
-      `State directory ${site.stateDir} belongs to ${describe(record)}, not to site "${site.id}" (${site.storageTarget}). ` +
-        'Every site needs its own stateDir; never reuse another site\'s database. Fix "stateDir" or "storage" in the project configuration. Nothing was changed.',
-      { state: record },
-    );
-  }
-}
 
 // Throws SITE_STATE_CONFLICT when an unbound state directory already holds
 // publisher history (it belongs to some other installation).
@@ -101,16 +79,6 @@ function refuseUnboundHistory(site: BindingSite, database: DatabaseReport | null
         `${action} Nothing was changed.`,
     );
   }
-}
-
-/** inspectBinding()/checkBinding() result: `create` says which bindings an `init` must write. */
-export interface BindingReport {
-  intent: BindingIntent;
-  store: StoreBindingRecord | null;
-  state: StateBindingRecord | null;
-  database: DatabaseReport | null;
-  live: boolean;
-  create: { store: boolean; state: boolean };
 }
 
 /** Bucket and site for a binding check (`intent` is validated at run time). */
@@ -128,22 +96,8 @@ export interface BindingCheck {
 export async function inspectBinding({ store, site, intent }: BindingCheck): Promise<BindingReport> {
   if (!['init', 'use', 'adopt'].includes(intent))
     throw new TypeError(`checkBinding: unknown intent ${JSON.stringify(intent)}`);
-  // W2: the three reads are independent point-in-time reads (nothing here writes); they run
-  // concurrently and all settle before anything is decided, then the checks run in their old
-  // order, so the same inputs give the same report or the same first error.
-  const [storeRead, stateRead, liveRead] = await Promise.allSettled([
-    phase('binding.store-record', () => readSiteBinding(store)),
-    phase('binding.state-record', () => readStateBinding(site.stateDir)),
-    phase('binding.live-ref', () => bucketHasLive(store)),
-  ]);
-  if (storeRead.status === 'rejected') throw storeRead.reason;
-  if (stateRead.status === 'rejected') throw stateRead.reason;
-  const storeRecord = storeRead.value;
-  const stateRecord = stateRead.value;
-  if (storeRecord) checkStoreRecord(storeRecord, site);
-  if (stateRecord) checkStateRecord(stateRecord, site);
-  if (liveRead.status === 'rejected') throw liveRead.reason;
-  const hasLive = liveRead.value;
+  if (intent === 'use') return checkUseBinding(storeReads(store, site), site);
+  const { storeRecord, stateRecord, hasLive } = await readBindings(storeReads(store, site), site);
   const database = stateRecord ? null : await phase('binding.database', () => inspectDatabase(site.dbPath));
   const report: BindingReport = {
     intent,
@@ -172,25 +126,6 @@ export async function inspectBinding({ store, site, intent }: BindingCheck): Pro
       );
     }
     report.create = { store: !storeRecord, state: !stateRecord };
-    return report;
-  }
-
-  if (intent === 'use') {
-    if (!storeRecord) {
-      throw new SiteBindingError(
-        'SITE_NOT_ADOPTED',
-        hasLive
-          ? `Bucket ${site.store.bucket} holds a published site but is not bound to site "${site.id}". Run \`foliwake site adopt --site ${site.id}\` to adopt it. Nothing was changed.`
-          : `Site "${site.id}" is not initialized in bucket ${site.store.bucket} (no ${SITE_BINDING_KEY}). Run \`foliwake code prepare --site ${site.id}\` first (it makes release 1). Nothing was changed.`,
-      );
-    }
-    if (!stateRecord) {
-      throw new SiteBindingError(
-        'SITE_NOT_ADOPTED',
-        `State directory ${site.stateDir} is not bound to site "${site.id}" although its bucket is. ` +
-          `If this is the site's state directory (for example a new machine or a restored backup), run \`foliwake site adopt --site ${site.id}\` to attach it; otherwise fix "stateDir". Nothing was changed.`,
-      );
-    }
     return report;
   }
 
