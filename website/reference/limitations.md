@@ -437,6 +437,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       232 MiB; 2,000 short epochs in 1.1 to 1.8 seconds, at 120 to 148 MiB, the batches of older epochs reading up to
       12 times as many keys as the chain holds.
     - No jobs, folder moves, trash or restore of items. Request records are kept for good, not only for 48 hours.
+    - Stored bytes that nothing names are never collected: an upload that never reached a commit, one whose process
+      crashed between the upload and the commit, versions replaced past retention. Their objects stay in the
+      storage, unnamed and invisible to sites; collection (contract §7) is not built yet.
     - On R2 a catalog commits at most about once a second (one write per second per object), and interactive commits
       wait behind bulk work on the same catalog; the time to an answer under load is not measured yet, nor is the
       reserve of a commit for its last reconciliation (3 seconds). The read settings stay at 32 keys of an older epoch
