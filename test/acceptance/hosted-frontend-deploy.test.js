@@ -21,10 +21,12 @@ import { after, before, describe, test } from 'node:test';
 
 import { PROJECT_ROOT } from '../integration/helpers.js';
 import { deleteTestBucket } from '../store/helpers.js';
+import { deployScript } from '../deploy/deploy-scripts.js';
 
 const CLI = path.join(PROJECT_ROOT, 'src/cli/foliwake.js');
 const BRANCH_SCRIPT = path.join(PROJECT_ROOT, 'deploy/branch-previews/branch-preview-deploy.py');
-const PROD_SCRIPT = path.join(PROJECT_ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
+const PROD = deployScript(PROJECT_ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
+const PROD_SCRIPT = PROD.file;
 const DOMAIN = 'foliwake.test';
 const TOKEN = `hosted-deploy-preview-${randomBytes(12).toString('hex')}`;
 const PURGE = `hosted-deploy-purge-${randomBytes(12).toString('hex')}`;
@@ -331,7 +333,7 @@ describe('hosted frontend deployment, local end to end', { skip }, () => {
   // Code rollout through preview: with codeRelease manual a main push rebuilds every page in preview; only a release changes live.
   const release = (record) => cli('migration', 'commit', '--expect', record.expect, '--json');
 
-  test('a simulated main merge prepares exactly its commit in preview; live is untouched until the release', async () => {
+  test('a simulated main merge prepares exactly its commit in preview; live is untouched until the release', { skip: PROD.skip }, async () => {
     git(work, 'checkout', '-q', 'main');
     git(work, 'merge', '-q', '--ff-only', 'origin/berry-demo');
     git(work, 'push', '-q', 'origin', 'main');
@@ -367,7 +369,7 @@ describe('hosted frontend deployment, local end to end', { skip }, () => {
     cds.mainSha = mainSha;
   });
 
-  test('stale runs and incompatible code leave live unchanged', async () => {
+  test('stale runs and incompatible code leave live unchanged', { skip: PROD.skip }, async () => {
     const liveNow = (await livePage()).text;
     // A run of an older main commit: superseded by the tip check.
     const older = git(remote, 'rev-parse', 'refs/heads/main~1');
@@ -394,7 +396,7 @@ describe('hosted frontend deployment, local end to end', { skip }, () => {
     git(work, 'push', '-q', 'origin', 'main');
   });
 
-  test('a release while the cache fails is not delivered until recovered; rollback goes one step back, code and pages', async () => {
+  test('a release while the cache fails is not delivered until recovered; rollback goes one step back, code and pages', { skip: PROD.skip }, async () => {
     const fixSha = push('main', appendCss('a fix after the revert'), 'fix');
     const before = cli('site', 'status', '--json').json.live.site_release;
     const prepared = script(PROD_SCRIPT, { action: 'deploy', revision: fixSha, sequence: next() });
@@ -446,7 +448,7 @@ describe('hosted frontend deployment, local end to end', { skip }, () => {
     assert.ok(cache.bans() > 0, 'the cache was purged');
   });
 
-  test('codeRelease auto: a main merge is released by the deploy itself after its checks, exactly its own prepare', async () => {
+  test('codeRelease auto: a main merge is released by the deploy itself after its checks, exactly its own prepare', { skip: PROD.skip }, async () => {
     const file = path.join(dir, 'foliwake.config.json');
     const config = JSON.parse(readFileSync(file, 'utf8'));
     delete config.sites[0].codeRelease; // absent = auto

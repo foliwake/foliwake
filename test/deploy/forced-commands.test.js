@@ -16,10 +16,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
+import { deployScript } from './deploy-scripts.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BRANCH_SCRIPT = path.join(ROOT, 'deploy/branch-previews/branch-preview-deploy.py');
-const PROD_SCRIPT = path.join(ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
+const PROD = deployScript(ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
+const PROD_SCRIPT = PROD.file;
 const CD = (c) => `cd_${c.repeat(64)}`;
 // A core operation as `--json` prints it: the engine's outcome in `result`, a failure also in `error`.
 const op = (kind, result) => ({ id: `co_${'2'.repeat(32)}`, kind, state: result.state === 'failed' ? 'failed' : 'succeeded', result, ...(result.state === 'failed' ? { error: { code: result.code, message: result.message ?? 'refused', category: 'conflict', retryable: false } } : {}) });
@@ -247,7 +249,7 @@ describe('branch-preview key (branch-preview-deploy.py)', { skip: NO_PYTHON }, (
   });
 });
 
-describe('production key (frontend-production-deploy.py)', { skip: NO_PYTHON }, () => {
+describe('production key (frontend-production-deploy.py)', { skip: NO_PYTHON || PROD.skip }, () => {
   const SR = (c) => `sr_${c.repeat(32)}`;
   const gates = (failed = null) => ['prepared', 'pages', 'problems', 'contract', 'live'].map((gate) => ({ gate, ok: gate !== failed, detail: gate === failed ? `${gate} failed` : `${gate} ok` }));
   const rebuild = { state: 'done', operationId: 'op_1', siteRelease: SR('2'), generation: 5, codeRelease: CD('c'), diagnostics: [], warnings: [], delivery: null };
