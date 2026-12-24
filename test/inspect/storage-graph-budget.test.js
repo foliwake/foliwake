@@ -53,6 +53,16 @@ async function setup({ delay = () => 0, ...options }) {
   return { ...made, clock, advance, inspector, ask, spy, release: slow.release };
 }
 
+/**
+ * Waits, in real time, until the build has asked the store for a key that starts with `key`. A build reads its state
+ * folder from the real disk first; the fake clock may only move on once that is over.
+ */
+async function reached(site, name, key = '') {
+  const asked = () => site.spy.calls.some(([called, of]) => called === name && of.startsWith(key));
+  while (!asked()) await new Promise((resolve) => setTimeout(resolve, 1));
+  await settle();
+}
+
 /** Runs `work` under a real-time watchdog; hung calls are let go at the end. */
 async function guarded(site, work) {
   const dog = watchdog(20_000);
@@ -70,6 +80,7 @@ test('slow checks: presence stops at its share of the time, retention still runs
   const site = await setup({ releases, delay: (name) => (name === 'head' ? 2000 : 0) });
   await guarded(site, async () => {
     const answered = site.ask(['start']);
+    await reached(site, 'head');
     await site.advance(10_000);
     const { coverage } = storageGraphSchema.parse(await answered);
     assert.equal(coverage.presence.state, 'partial');
@@ -87,6 +98,7 @@ test('checks that hang: the answer comes at the deadline, the slot stays held, l
   const site = await setup({ releases: [earlier, ...releases], delay: (name) => (name === 'head' ? 'hang' : 0) });
   await guarded(site, async () => {
     const answered = site.ask(['start']);
+    await reached(site, 'head');
     await site.advance(9_999);
     assert.equal(site.spy.count('head'), 8, 'never more calls at once than lanes');
     await site.advance(1);
@@ -121,6 +133,7 @@ test('records that hang: an answer without a graph, at the deadline', async () =
     const site = await setup({ releases, delay });
     await guarded(site, async () => {
       const answered = site.ask(['start']);
+      await reached(site, 'readBounded', stuck);
       await site.advance(10_000);
       const answer = storageGraphSchema.parse(await answered);
       assert.equal(answer.coverage.graph.state, 'incomplete', stuck);
@@ -152,6 +165,7 @@ test('the client goes away: the build stops at once and starts no further call',
   await guarded(site, async () => {
     const gone = new AbortController();
     const answered = site.ask(['start'], { signal: gone.signal });
+    await reached(site, 'head');
     await site.advance(150);
     const started = site.spy.count('head');
     gone.abort();
