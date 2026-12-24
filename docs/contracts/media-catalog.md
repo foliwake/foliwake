@@ -168,8 +168,11 @@ A storage move of a site whose store holds a catalog is **not supported yet**: i
 protected class, the epoch a switch opens, what a late entry in the old storage means) come with a later amendment.
 Until then a move is refused (`STORAGE_MOVE_CATALOG`) when the site's current storage holds a root or genesis: the
 plan names the problem; acceptance checks before its slow checks and again right before the move is recorded; a retry
-or a resume of a move that has not reached its switch checks again; and the run itself checks under the site's locks
-right before its switch, and fails the move there. A move that switched, or may have, is left to its recovery. No
+of the move's request or a resume of a move whose switch could still happen checks again; and the run itself checks
+under the site's locks right before its last pass and its fence, and fails the move there. Whether the switch happened
+is read from the site itself, not from the move's state: a move whose state binding names the new storage (fenced) or
+whose site entry does (committed), its checkpoint recorded or not, and a move that failed after its switch (in its
+sweep, say) go on to their recovery whatever the storage holds. No
 API writes a catalog yet; one that does must write under the site's state lease and its binding check, as every other
 writer of a site's storage does, so that no catalog is founded between the last check and the switch. The binding
 guard of storage moves stays as it is.

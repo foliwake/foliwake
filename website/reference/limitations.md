@@ -416,7 +416,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       read touches stays unseen until a cold replay reads it.
     - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and
       restart them after), no repair, and no storage move of a site with a catalog: such a move is refused
-      (`STORAGE_MOVE_CATALOG`).
+      (`STORAGE_MOVE_CATALOG`) at its plan, its acceptance, a retry, a resume and its switch, as long as its switch
+      could still happen. The last check is under the site's locks, before the move's last pass and its fence; the
+      catalog writer of this version takes neither the site's state lease nor its binding check, so a direct caller of
+      the engine could still found a catalog in the site's storage between that check and the switch. No API writes a
+      catalog yet; the one that will must write under the lease and the binding check, as every other writer of a
+      site's storage does, before catalog writes are offered.
     - Writers of one catalog are not served in turn: under sustained contention one writer can lose every round until
       it answers `CATALOG_BUSY`, and its caller sends the request again with the same id.
     - A deadline bounds the calls the engine waits for, not a store that blocks the process: a filesystem store call
