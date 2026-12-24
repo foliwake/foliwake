@@ -324,3 +324,37 @@ test('distinct locations of one process keep their own latch', T, async () => {
   await assert.rejects(first.read(), codeOf('CATALOG_INTEGRITY'));
   assert.equal((await second.read()).state.seq, 2, 'the other location is not latched');
 });
+
+/** An S3 store over `fake`, or null when the adapter refuses its endpoint or bucket. */
+function s3StoreOrNull(fake, endpoint, bucket) {
+  try {
+    return createS3Store({ ...fake.options, endpoint, bucket });
+  } catch (error) {
+    if (error instanceof TypeError) return null;
+    throw error;
+  }
+}
+
+test('a bucket named as a dot segment is refused: its objects are another bucket objects', T, async () => {
+  const dotted = [
+    ['http://fake-s3.test/fake-bucket', '.'],
+    ['http://fake-s3.test/fake-bucket/foo', '..'],
+  ];
+  for (const [endpoint, bucket] of dotted) {
+    const fake = fakeS3();
+    const process = newCatalogProcess();
+    const scope = freshScope();
+    const plain = openCatalog({ store: createS3Store(fake.options), scope }, { process });
+    const other = s3StoreOrNull(fake, endpoint, bucket);
+    if (other === null) continue;
+    const dot = openCatalog({ store: other, scope }, { process });
+    assert.equal((await plain.commit(request([createPicture(scope, 'a')]))).result, 'applied');
+    const restore = damageObject(fake, 'catalog/v1/epoch.json', '{"x":1}');
+    await assert.rejects(plain.read(), codeOf('CATALOG_INTEGRITY'));
+    restore();
+    await assert.rejects(dot.read(), codeOf('CATALOG_INTEGRITY'), `the latch holds for bucket ${bucket}`);
+  }
+  for (const [endpoint, bucket] of dotted) {
+    assert.equal(s3StoreOrNull(fakeS3(), endpoint, bucket), null, `bucket ${JSON.stringify(bucket)} is refused`);
+  }
+});

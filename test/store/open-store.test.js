@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
-import { closeLocalStores, ensureBucket, isLocalStore, openStore } from '../../dist/store/index.js';
+import { closeLocalStores, createS3Store, ensureBucket, isLocalStore, openStore } from '../../dist/store/index.js';
 import { StoreError } from '../../dist/store/errors.js';
 import { checkStoreCapabilities as probeStore } from '@foliwake/versioned-repository/store';
 import { normalizeEndpoint, storageProblems, storageTarget } from '../../dist/sites/storage-config.js';
@@ -74,6 +74,14 @@ describe('storage configuration rules', () => {
     const endpoints = ['/ ', '/?x=1', '/?', '#f'].map((tail) => `https://s3.example${tail}`);
     for (const endpoint of endpoints) {
       assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
+    }
+  });
+  test('an http(s) endpoint the S3 adapter refuses is refused by the settings too: one rule', () => {
+    const tails = ['/a/..', '/./', '/%2e/', '/a/%2E%2E', '/a%20'];
+    const refused = [...tails.map((tail) => `https://s3.example${tail}`), 'https://%73.example'];
+    for (const endpoint of refused) {
+      assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
+      assert.throws(() => createS3Store({ endpoint, bucket: 'abc' }), TypeError, endpoint);
     }
   });
   test('the storage target of a local folder', () => {

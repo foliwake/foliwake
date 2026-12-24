@@ -151,16 +151,16 @@ function lowestAsked(sent, root) {
 
 /**
  * Whether the work authenticated the chain the replay applies, before applying any of it. Work that asked for the
- * root's opening is a cold walk: every entry from the opening to the tip was delivered, and every genesis get it sent
- * was answered (none was sent when the process had checked genesis before). Other work is a catch-up of the suffix it
- * asked for: every entry of it was delivered, and `seq` is in it.
+ * root's opening is a cold walk: every entry from the opening to the tip was delivered, and the last genesis get it
+ * sent was answered (none was sent when the process had checked genesis before; a walk sent again reads it again).
+ * Other work is a catch-up of the suffix it asked for: every entry of it was delivered, and `seq` is in it.
  */
 function chainAuthenticated(sent, root, seq, deliveredAt) {
   const keys = keysSeen(sent, deliveredAt);
   const lowest = lowestAsked(sent, root);
   if (lowest > root.opening.seq) return seq >= lowest && holdsRange(keys, root.epoch, lowest, root.tip.seq);
-  const genesis = sent.filter((call) => call.key === GENESIS_KEY);
-  if (genesis.some((call) => !bytesSeen(call, deliveredAt))) return false;
+  const genesis = sent.filter((call) => call.key === GENESIS_KEY).at(-1);
+  if (genesis !== undefined && !bytesSeen(genesis, deliveredAt)) return false;
   return holdsRange(keys, root.epoch, root.opening.seq, root.tip.seq);
 }
 
@@ -182,13 +182,14 @@ function authenticatedFrom(oracle, outcome, read, seq) {
 }
 
 /**
- * Whether the invocation could know the record at `seq` of `read`'s root by its delivery: every entry from `seq` to
- * the tip was delivered to it after that root read. A necessary condition for an answer it gives, never a proof that
- * it applied the record.
+ * Whether the invocation could know the record at `seq` of `read`'s root by its delivery: the chain its replay needs
+ * was delivered after that root read (chainAuthenticated: a cold walk needs the opening onwards and genesis; a
+ * catch-up its suffix), whatever the deadline. A necessary condition for an answer it gives, never a proof that it
+ * applied the record: bytes of the record's entry alone say neither that it is the first record nor how it replays.
  */
 function knowableFrom(oracle, outcome, read, seq) {
-  const sent = workOn(oracle, outcome.invocation, read.call, outcome.deliveredAt);
-  return holdsRange(keysSeen(sent, outcome.deliveredAt), read.root.epoch, seq, read.root.tip.seq);
+  const sent = workOn(oracle, outcome.invocation, read.call, outcome.deliveredAt).filter((call) => call.op === 'get');
+  return chainAuthenticated(sent, read.root, seq, outcome.deliveredAt);
 }
 
 /**

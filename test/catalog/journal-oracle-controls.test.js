@@ -413,13 +413,15 @@ test('busy from a process whose failed status had authenticated the record is re
   assert.throws(() => check(forged(again, 'CATALOG_BUSY', { submitted: false })), /from its process/);
 });
 
-test('a cold commit whose genesis read never answered established nothing; with genesis it did', T, async () => {
+test('a cold commit whose genesis read never answered knew nothing; with genesis it established it', T, async () => {
   const { scene, mine, elsewhere } = await committedElsewhere();
   scene.fault({ op: 'get', key: /genesis\.json$/, fault: 'hang', invocation: 'cold' });
   const started = performance.now();
   const cold = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'cold'), { started });
   assert.equal(cold.error?.code, 'STORE_UNAVAILABLE', 'readiness ran out of time at genesis');
   checkHealthyRun(scene.store, scene.scope, [elsewhere, cold]);
+  const applied = { ...cold, error: undefined, answer: { result: 'applied', seq: 3 } };
+  rejects(scene, [elsewhere, applied], /could not know/);
   const warm = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'genesis'));
   assert.deepEqual(warm.answer, { result: 'applied', seq: 3 });
   rejects(scene, [elsewhere, forged(warm, 'CATALOG_BUSY', { submitted: false })], /established/);
@@ -464,4 +466,14 @@ test('a committed answer delivered before the invocation observed anything is re
   assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
   checkHealthyRun(scene.store, scene.scope, [elsewhere, real]);
   rejects(scene, [elsewhere, { ...real, deliveredAt: early }], /could not know/);
+});
+
+test('a cold commit whose opening read failed knew nothing: a committed answer from it is rejected', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  scene.fault({ op: 'get', key: entryAt(1), fault: 'unavailable', times: Infinity, invocation: 'blind' });
+  const blind = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'blind'));
+  assert.equal(blind.error?.code, 'STORE_UNAVAILABLE', 'readiness could not read the opening');
+  checkHealthyRun(scene.store, scene.scope, [elsewhere, blind]);
+  const applied = { ...blind, error: undefined, answer: { result: 'applied', seq: 3 } };
+  rejects(scene, [elsewhere, applied], /could not know/);
 });

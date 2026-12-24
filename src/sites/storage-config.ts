@@ -8,6 +8,7 @@
 import { fileURLToPath } from 'node:url';
 
 import { isLoopbackHost } from '@foliwake/release-formats/hosts';
+import { s3EndpointProblem } from '@foliwake/versioned-repository/store';
 
 const BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 const STORAGE_KEYS = ['endpoint', 'bucket', 'region', 'accessKeyEnv', 'secretKeyEnv'];
@@ -34,8 +35,14 @@ export function storageTarget(store: { endpoint: string; bucket: string }): stri
   return `${normalizeEndpoint(store.endpoint)}/${store.bucket}`;
 }
 
-/** What an http(s) endpoint of a site may be: its request URLs are then built on it as it is written. */
-const HTTP_ENDPOINT_RULE = 'an http(s) URL without credentials, path, query or spaces';
+/**
+ * What an http(s) endpoint of a site may be: one the S3 adapter takes (s3EndpointProblem, the same rule), with no
+ * path at all.
+ */
+const HTTP_ENDPOINT_RULE = 'an http(s) URL without credentials, path, query, escapes or spaces';
+
+/** Whether an endpoint is its origin alone (a site's bucket is never in its path). */
+const originOnly = (url: URL): boolean => url.pathname === '/' || url.pathname === '';
 
 /** Problems of one `storage` object (already known to be an object), each prefixed with `where`. */
 export function storageProblems(storage: Record<string, unknown>, where: string): string[] {
@@ -47,9 +54,7 @@ export function storageProblems(storage: Record<string, unknown>, where: string)
     const url = new URL(String(storage.endpoint));
     if (local) {
       if (url.host || !url.pathname.startsWith('/') || url.pathname === '/' || url.search || url.hash) throw new Error();
-    } else if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || (url.pathname !== '/' && url.pathname !== '')) throw new Error();
-    // A space, a control, a query or a fragment: the parser drops or keeps them, the request URL keeps them.
-    else if (/[^\x21-\x7e]|[?#]/.test(String(storage.endpoint))) throw new Error();
+    } else if (s3EndpointProblem(String(storage.endpoint)) !== null || !originOnly(url)) throw new Error();
   } catch {
     problems.push(
       local

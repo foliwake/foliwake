@@ -1,8 +1,9 @@
 // A storage move of a site whose store holds a media catalog is refused (docs/contracts/media-catalog.md §2.4): at
 // the plan, at acceptance (also when the catalog appears during the slow checks), at the resume of a stopped move,
 // and by the run itself at the switch when the catalog appeared during the copy. The site stays on its storage each
-// time. A move whose switch already happened (it failed in its sweep, or stopped right after its site entry was
-// committed, before that checkpoint) is resumed and retried to its end, though its new storage holds a catalog now.
+// time. A move whose switch already happened is resumed and retried to its end, though its new storage holds a
+// catalog now: one that failed right after its committed checkpoint was recorded, before its sweep began, and one
+// that stopped right after its site entry was committed, before that checkpoint. (No test fails a sweep half done.)
 // Local SeaweedFS and a local folder, as the other move tests; each fixture has two live sites.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -168,7 +169,10 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     [2, 'committed'],
     [3, 'entry-committed'],
   ]) {
-    const what = phase === 'committed' ? 'failed in its sweep' : 'stopped after its site entry was committed';
+    const what =
+      phase === 'committed'
+        ? 'failed after its committed checkpoint, before its sweep,'
+        : 'stopped after its site entry was committed';
     test(`a move that ${what} is resumed, though its new storage holds a catalog`, async () => {
       const { file } = fixtures[index].project;
       const { input, move } = await failedAfterSwitch(file, 'a', phase);
