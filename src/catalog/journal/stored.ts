@@ -13,7 +13,7 @@ import type { CatalogEntry, CatalogScope } from './types.js';
 export type Classified<T> =
   | { kind: 'missing' }
   | { kind: 'valid'; value: T; digest: Digest; token: StoreToken; bytes: Buffer }
-  | { kind: 'damaged'; reason: string }
+  | { kind: 'damaged'; reason: string; answered?: { bytes: Buffer; token: StoreToken } }
   | { kind: 'unknown'; reason: string }
   | { kind: 'unsupported'; reason: string };
 
@@ -52,10 +52,11 @@ export function classify<T>(outcome: GetOutcome, key: string, check: (record: un
     case 'integrity':
       return { kind: 'damaged', reason: `${key}: the store holds damaged bytes (${reasonOf(outcome.error)})` };
   }
+  const answered = { bytes: outcome.body, token: outcome.token };
   const parsed = parseCanonical(outcome.body);
-  if ('problem' in parsed) return { kind: 'damaged', reason: `${key} ${parsed.problem}` };
+  if ('problem' in parsed) return { kind: 'damaged', reason: `${key} ${parsed.problem}`, answered };
   const checked = check(parsed.ok);
-  if ('problem' in checked) return { kind: 'damaged', reason: `${key}: ${checked.problem}` };
+  if ('problem' in checked) return { kind: 'damaged', reason: `${key}: ${checked.problem}`, answered };
   const { body: bytes, token } = outcome;
   return { kind: 'valid', value: checked.ok, digest: digestBytes(bytes), token, bytes };
 }

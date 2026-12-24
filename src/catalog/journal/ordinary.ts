@@ -30,10 +30,24 @@ export interface CommitContext extends ReadContext {
 }
 
 export class Ordinary {
+  #deadlines: CommitDeadlines;
+
   constructor(
     readonly context: CommitContext,
-    readonly deadlines: CommitDeadlines,
-  ) {}
+    deadlines: CommitDeadlines,
+  ) {
+    this.#deadlines = deadlines;
+  }
+
+  get deadlines(): CommitDeadlines {
+    return this.#deadlines;
+  }
+
+  /** Moves both deadlines by `ms`: readiness does not count against the commit's own budget. */
+  shift(ms: number): void {
+    const { absolute, ordinary } = this.#deadlines;
+    this.#deadlines = { absolute: absolute + ms, ordinary: ordinary + ms };
+  }
 
   get clock(): Clock {
     return this.context.clock;

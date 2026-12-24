@@ -166,7 +166,7 @@ export async function acceptMoveStorage(
   // A retry of an accepted request: the same move, the same operation.
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
   if (retried) {
-    await refuseCatalogBeforeSwitch(current, retried.state);
+    await refuseCatalogBeforeSwitch(ctx.runtime, current, retried);
     return admitMove(ctx, site, id);
   }
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');

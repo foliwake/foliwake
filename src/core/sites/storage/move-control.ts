@@ -133,6 +133,6 @@ export async function resumeStorageMove(ctx: CoreContext, input: z.output<typeof
   if (!neverStarted && !resumable) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   refuseChanged(current, run);
   await checkTargetAgain(ctx, run);
-  await refuseCatalogBeforeSwitch(current, run.state);
+  await refuseCatalogBeforeSwitch(ctx.runtime, current, run);
   return admitMove(ctx, site, run.id);
 }

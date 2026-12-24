@@ -16,12 +16,12 @@ export interface ObservedRoot {
 }
 
 /**
- * Told what the process learns of entry keys: `applied`, the committed chain at that sequence is known; `read`, the
- * key holds an entry with that digest (a create-only key holds one object, whether or not the chain names it yet).
+ * Told what the process learns of entry keys: `committed`, an entry authenticated as committed was applied to `replay`
+ * (the process's own state, or the private replay of a cold read); `read`, the key holds an entry with that digest (a
+ * create-only key holds one object, whether or not the chain names it yet).
  */
 export interface EntryListener {
-  /** `replay` has applied `entry`: its first record of the entry's request id is a committed fact from now on. */
-  applied(epoch: string, seq: number, digest: Digest, entry: CatalogEntry, replay: Replay): void;
+  committed(entry: CatalogEntry, replay: Replay): void;
   read(epoch: string, seq: number, digest: Digest): void;
 }
 
@@ -44,13 +44,17 @@ export class ScopeState {
       this.replayed = null;
       throw error;
     }
-    this.#listener?.applied(replay.epoch!, replay.seq, digest, entry, replay);
+    this.noteCommitted(entry, replay);
   }
 
-  /** Installs a replay built from entry 1, telling the listener of the entries of the current epoch. */
-  install(replay: Replay, applied: readonly { entry: CatalogEntry; digest: Digest }[]): void {
+  /** An entry authenticated as committed was applied to `replay`. */
+  noteCommitted(entry: CatalogEntry, replay: Replay): void {
+    this.#listener?.committed(entry, replay);
+  }
+
+  /** Installs a replay built from entry 1; its entries were told to the listener as they were applied. */
+  install(replay: Replay): void {
     this.replayed = replay;
-    for (const { entry, digest } of applied) this.#listener?.applied(entry.epoch, entry.seq, digest, entry, replay);
   }
 
   /** A valid entry with `digest` was read at the key of `epoch`, `seq`. */

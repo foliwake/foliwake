@@ -108,7 +108,9 @@ async function createRoot(ordinary: Ordinary, genesis: GenesisRecord, opening: C
   if (written.kind === 'other') return followFound(ordinary, written.found as Classified<RootClass>);
   state.observed = { root, bytes, token: written.token };
   state.genesisChecked = true;
-  state.install(stateAfter(scope, opening.entry), [opening]);
+  const replay = stateAfter(scope, opening.entry);
+  state.install(replay);
+  state.noteCommitted(opening.entry, replay);
 }
 
 /**

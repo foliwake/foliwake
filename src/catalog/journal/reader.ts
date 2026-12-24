@@ -64,6 +64,7 @@ export async function readRoot(context: ReadContext, deadline: number): Promise<
 export function judgeRoot(context: ReadContext, found: Classified<RootClass>): RootSeen {
   const read = requireAnswered(found);
   if (read.kind === 'missing') return { kind: 'missing' };
+  requireConsistentValidator(context.state.observed, read);
   if (read.kind === 'damaged') throw evidence(read.reason);
   const classified = read.value;
   if (classified.kind === 'unsupported') throw new Halt('root-unsupported', `${EPOCH_KEY}: ${classified.reason}`);
@@ -77,17 +78,24 @@ export function judgeRoot(context: ReadContext, found: Classified<RootClass>): R
 }
 
 /**
- * Two roots of one store with one validator but other bytes break strong validators (contract §5): the store can no
- * longer be trusted to refuse a write over an older root.
+ * The one rule of validators (contract §5): a root read or written whose validator is the one of the root this
+ * process accepted, with other bytes, means the store broke strong validators: it can no longer be trusted to refuse
+ * a write over an older root. Checked before anything else is decided of that root (its schema, its consistency, its
+ * lineage, whether it is the root a write proposed), on every path that has both: STORE_UNSUPPORTED comes first.
  */
-export function requireValidatorMoved(seen: ObservedRoot, next: { token: string; bytes: Buffer }): void {
-  if (next.token === seen.token && !next.bytes.equals(seen.bytes)) {
+export function requireValidatorMoved(seen: ObservedRoot | null, next: { token: string; bytes: Buffer }): void {
+  if (seen !== null && next.token === seen.token && !next.bytes.equals(seen.bytes)) {
     throw storeUnsupported(`${EPOCH_KEY}: one validator names two roots`);
   }
 }
 
+/** The rule of validators for a root read: its bytes and token, whether it parses or not. */
+export function requireConsistentValidator(seen: ObservedRoot | null, read: Classified<RootClass>): void {
+  if (read.kind === 'valid') requireValidatorMoved(seen, read);
+  if (read.kind === 'damaged' && read.answered) requireValidatorMoved(seen, read.answered);
+}
+
 function requireLineage(context: ReadContext, seen: ObservedRoot, next: ObservedRoot): void {
-  requireValidatorMoved(seen, next);
   const lineage = lineageOf(seen, next);
   if (lineage.kind === 'changed') {
     throw new Halt('root-changed', `${EPOCH_KEY} names ${next.root.epoch}; this process read ${seen.root.epoch}`);
@@ -184,13 +192,18 @@ export function genesisCheck(scope: CatalogScope) {
   };
 }
 
-/** A replay of `chain` from entry 1; an entry replay refuses is evidence. */
-function replayOf(context: ReadContext, chain: readonly ChainEntry[], deadline = Infinity): Replay {
+/**
+ * A replay of `chain` from entry 1; an entry replay refuses is evidence. When the chain is `committed` (authenticated
+ * from an accepted root, genesis checked), each applied entry is told to the process state as it is applied, so what a
+ * commit learns of its request survives a replay that stops later; an opening checked before any root is not.
+ */
+function replayOf(context: ReadContext, chain: readonly ChainEntry[], deadline = Infinity, committed = false): Replay {
   const replay = new Replay(context.scope);
   try {
     for (const [index, { entry, digest }] of chain.entries()) {
       requireBefore(context, deadline, index);
       replay.apply(entry, digest);
+      if (committed) context.state.noteCommitted(entry, replay);
     }
   } catch (error) {
     if (error instanceof CatalogIntegrityError) throw evidence(error.message);
@@ -207,9 +220,7 @@ async function coldReplay(context: ReadContext, seen: ObservedRoot, deadline: nu
   const chain = await walkChain(walkContext(context, deadline), seen.root);
   context.state.observed = seen;
   await requireGenesis(context, chain[0]!, deadline);
-  const replay = replayOf(context, chain, deadline);
-  const current = chain.filter(({ entry }) => entry.epoch === seen.root.epoch);
-  context.state.install(replay, current);
+  context.state.install(replayOf(context, chain, deadline, true));
 }
 
 /**

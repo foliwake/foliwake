@@ -162,20 +162,17 @@ async function statusOf(context: Context, id: string, payload: Digest): Promise<
 }
 
 /**
- * Readiness: a cold replay before a commit's own work, with a budget of its own. Its failures keep their class; an
- * unknown read is STORE_UNAVAILABLE. A store without a root has nothing to replay: the commit's bootstrap reads it.
- * Returns the time it took, by which the commit's deadlines move.
+ * Readiness: a cold replay before a commit's own work, with a budget of its own; it runs inside the commit's call,
+ * so what it applies reaches the call's ledger. Its failures keep their class; an unknown read is STORE_UNAVAILABLE.
+ * A store without a root has nothing to replay: the commit's bootstrap reads it. Returns the time it took, by which
+ * the commit's deadlines move.
  */
 async function readiness(context: Context): Promise<number> {
   if (context.state.replayed !== null) return 0;
   const started = context.clock.now();
   const deadline = started + context.budgets.readinessMs;
-  try {
-    const seen = await observeRoot(context, deadline);
-    if (seen.kind === 'root') await syncTo(context, seen.root, deadline);
-  } catch (error) {
-    throw commitFailure(context.state, error, false);
-  }
+  const seen = await observeRoot(context, deadline);
+  if (seen.kind === 'root') await syncTo(context, seen.root, deadline);
   return context.clock.now() - started;
 }
 
@@ -200,11 +197,9 @@ async function commitRequest(context: Context, request: CommitRequest): Promise<
   const expiry = { at: deadlines.ordinary, clock: context.clock, answer: expiredInQueue };
   return context.queue.run(async () => {
     if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
-    const moved = await readiness(context);
-    const shifted = { absolute: deadlines.absolute + moved, ordinary: deadlines.ordinary + moved };
-    const invocation = new Invocation(context, shifted, admission);
+    const invocation = new Invocation(context, deadlines, admission);
     try {
-      return await invocation.run();
+      return await invocation.run(() => readiness(context));
     } catch (error) {
       throw commitFailure(context.state, error, invocation.attempts.submitted());
     }

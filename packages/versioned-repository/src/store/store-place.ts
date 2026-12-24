@@ -1,7 +1,10 @@
 // Where a store handle keeps its objects, as one name for every handle that reaches them (the catalog keys its
-// process state by it): an S3 bucket by its endpoint's effective URL (scheme and host in lower case, a default port
-// dropped, trailing slashes dropped) and its bucket; a folder by its real path; a prefixed view by the place of its
-// base and the prefixes below it. Any other handle is its own place (its object identity).
+// process state by it). An S3 store is named by the effective URL of its objects: the origin of its endpoint (scheme
+// and host in lower case, a default port dropped) as the anchor, and the endpoint's path segments, the bucket and the
+// prefixes of views over it as one path, so an endpoint that carries a bucket in its path and a bucket that carries a
+// prefix name one place when their object URLs are one. A folder is named by its real path (a folder that does not
+// exist yet by the real path of its nearest existing parent and the rest). A prefixed view adds its prefix to the
+// place of its base. Any other handle is its own place (its object identity).
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
@@ -15,29 +18,40 @@ export interface StorePlace {
   prefix: string;
 }
 
-/** The effective address of an S3 endpoint: what a request URL is built on. */
-function endpointAddress(endpoint: string): string {
+/** The path segments of a URL path, decoded, without empty ones. */
+const segmentsOf = (pathname: string): string[] =>
+  pathname
+    .split('/')
+    .filter((segment) => segment !== '')
+    .map((segment) => decodeURIComponent(segment));
+
+/** The place of an S3 bucket: the endpoint's origin, and the endpoint's path with the bucket as a prefix. */
+function bucketPlace(endpoint: string, bucket: string): StorePlace {
   const url = new URL(endpoint);
-  const pathname = url.pathname.replace(/\/+$/, '');
-  return `${url.protocol}//${url.host}${pathname}`;
+  return { anchor: `s3:${url.origin}`, prefix: `${[...segmentsOf(url.pathname), bucket].join('/')}/` };
 }
 
-/** The real path of a folder; its resolved path while it does not exist yet. */
+/** The real path of a folder; for one that does not exist yet, the real path of its nearest existing parent. */
 function folderAddress(root: string): string {
-  try {
-    return realpathSync(root);
-  } catch {
-    return path.resolve(root);
+  const missing: string[] = [];
+  for (let at = path.resolve(root); ; at = path.dirname(at)) {
+    try {
+      return path.join(realpathSync(at), ...missing);
+    } catch {
+      if (path.dirname(at) === at) return path.resolve(root);
+      missing.unshift(path.basename(at));
+    }
   }
 }
 
-/** The name of the objects a handle reaches, when it has one. */
-function nameOf(store: Store): string | null {
+/** The place of a handle that is no view: a bucket, a folder, or the handle itself. */
+function basePlace(store: Store): StorePlace {
   const fields = store as Partial<{ endpoint: unknown; bucket: unknown; root: unknown }>;
   if (store.kind === 's3' && typeof fields.endpoint === 'string' && typeof fields.bucket === 'string') {
-    return `s3:${endpointAddress(fields.endpoint)}#${fields.bucket}`;
+    return bucketPlace(fields.endpoint, fields.bucket);
   }
-  return typeof fields.root === 'string' ? `folder:${folderAddress(fields.root)}` : null;
+  if (typeof fields.root === 'string') return { anchor: `folder:${folderAddress(fields.root)}`, prefix: '' };
+  return { anchor: store, prefix: '' };
 }
 
 /** The place of a handle: through every prefixed view down to the store it was made over. */
@@ -47,5 +61,5 @@ export function storePlace(store: Store): StorePlace {
     const below = storePlace(view.base);
     return { anchor: below.anchor, prefix: below.prefix + view.prefix };
   }
-  return { anchor: nameOf(store) ?? store, prefix: '' };
+  return basePlace(store);
 }

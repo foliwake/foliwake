@@ -8,7 +8,8 @@ import { type Digest, digestBytes } from '../../shared/canonical.js';
 import { CatalogError } from '../errors.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import type { AdmittedRequest } from './admission.js';
-import { Attempts } from './attempts.js';
+import type { Attempts } from './attempts.js';
+import { Ledger } from './ledger.js';
 import { bootstrap } from './bootstrap.js';
 import { type Candidate, adoptionProblem, buildCandidate, carriesRequest } from './candidate.js';
 import type { CommitDeadlines } from './clock.js';
@@ -16,14 +17,21 @@ import { Halt, evidence, latchedError, storeUnsupported, unknownRead } from './h
 import { createWithin, swapWithin } from './io.js';
 import { EPOCH_KEY, MAX_GENERATION, MAX_SEQ, entryKey } from './keys.js';
 import { type CommitContext, Ordinary, Reconcile, RetryRound } from './ordinary.js';
-import { judgeRoot, observeRoot, readRoot, requireValidatorMoved, syncTo } from './reader.js';
+import {
+  judgeRoot,
+  observeRoot,
+  readRoot,
+  requireConsistentValidator,
+  requireValidatorMoved,
+  syncTo,
+} from './reader.js';
 import { reconcile } from './reconcile.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
 import { type RootClass, nextRoot } from './root.js';
 import type { ObservedRoot } from './scope.js';
 import { type Classified, entryCheck, recordBytes } from './stored.js';
-import type { CatalogEntry, RequestRecord, RootRecord } from './types.js';
+import type { CatalogEntry, RootRecord } from './types.js';
 import { type CommitAnswer, answerOf, answerOfRecord } from './answers.js';
 
 export type { CommitAnswer } from './answers.js';
@@ -60,8 +68,7 @@ function unchangedRoot(context: CommitContext, found: Classified<RootClass>, see
 
 /** One commit call, holding the scope's queue: its rounds, its attempts and its reconciliation. */
 export class Invocation extends Ordinary {
-  readonly attempts = new Attempts();
-  #record: RequestRecord | null = null;
+  readonly ledger: Ledger;
 
   constructor(
     context: CommitContext,
@@ -69,26 +76,31 @@ export class Invocation extends Ordinary {
     readonly admitted: AdmittedRequest,
   ) {
     super(context, deadlines);
+    this.ledger = new Ledger(admitted.request);
   }
 
-  /** The commit: rounds until an answer, reconciling what is unfinished at the deadline or the lost-round bound. */
-  run(): Promise<CommitAnswer> {
-    const listener = {
-      applied: (epoch: string, seq: number, _digest: Digest, entry: CatalogEntry, replay: Replay) =>
-        this.#settled(epoch, seq, entry, replay),
-      read: (epoch: string, seq: number, digest: Digest) => this.attempts.otherBytesAt(epoch, seq, digest),
-    };
-    return this.context.state.observing(listener, () => this.#rounds());
+  get attempts(): Attempts {
+    return this.ledger.attempts;
   }
 
   /**
-   * An authenticated entry was applied: a first record of the caller's id it makes is kept by this call before its
-   * attempts there are settled, so a replay dropped later forgets neither (contract §3.4).
+   * The commit, `prelude` (readiness, returning the time it took) included: rounds until an answer, reconciling what
+   * is unfinished at the deadline or the lost-round bound. The ledger hears every committed entry applied meanwhile,
+   * on every path, and every exit reads it (#exit).
    */
-  #settled(epoch: string, seq: number, entry: CatalogEntry, replay: Replay): void {
-    const { id } = this.admitted.request;
-    if (entry.request.id === id) this.#record ??= replay.request(id) ?? null;
-    this.attempts.committed(epoch, seq);
+  run(prelude: () => Promise<number>): Promise<CommitAnswer> {
+    const listener = {
+      committed: (entry: CatalogEntry, replay: Replay) => this.ledger.committed(entry, replay),
+      read: (epoch: string, seq: number, digest: Digest) => this.ledger.read(epoch, seq, digest),
+    };
+    return this.context.state.observing(listener, async () => {
+      try {
+        this.shift(await prelude());
+        return await this.#rounds();
+      } catch (error) {
+        return this.#exit(error);
+      }
+    });
   }
 
   async #rounds(): Promise<CommitAnswer> {
@@ -100,8 +112,6 @@ export class Invocation extends Ordinary {
         const answer = await this.#round();
         if (answer !== null) return answer;
       } catch (error) {
-        const kept = this.#keptOver(error);
-        if (kept !== null) return kept;
         if (error instanceof Reconcile) return reconcile(this);
         if (!(error instanceof RetryRound)) throw error;
         if (error.lost && ++lost >= this.context.budgets.lostRounds) return reconcile(this);
@@ -111,29 +121,23 @@ export class Invocation extends Ordinary {
   }
 
   /**
-   * The caller's first record, once this call or this process has authenticated it (by readiness, a bootstrap that
-   * followed another writer, a catch-up, or before): a committed fact, answered before any other store call.
+   * The caller's first record, once this call or this process has authenticated it: a committed fact, answered
+   * before any other store call.
    */
   knownAnswer(): CommitAnswer | null {
-    if (this.#record !== null) return answerOfRecord(this.#record, this.admitted);
-    const { replayed } = this.context.state;
-    return replayed === null ? null : answerOf(replayed, this.admitted);
-  }
-
-  /** Whether the caller's first record is known to this call or this process. */
-  #hasRecord(): boolean {
-    const { id } = this.admitted.request;
-    return this.#record !== null || this.context.state.replayed?.request(id) !== undefined;
+    const record = this.ledger.record ?? this.context.state.replayed?.request(this.admitted.request.id) ?? null;
+    return record === null ? null : answerOfRecord(record, this.admitted);
   }
 
   /**
-   * A halt after the caller's first record was established keeps that answer (it comes first); the scope is latched
-   * all the same. Null when there is no such record, or the error is no halt that latches.
+   * The one exit of a call that did not end with an answer (a busy reconciliation, a halt, a refusal, readiness): a
+   * first record already established is the answer, as it comes first; a halt that latches still latches.
    */
-  #keptOver(error: unknown): CommitAnswer | null {
-    if (!(error instanceof Halt) || error.kind === 'unknown' || !this.#hasRecord()) return null;
-    this.context.state.latch ??= latchedError(error);
-    return this.knownAnswer();
+  #exit(error: unknown): CommitAnswer {
+    const known = this.knownAnswer();
+    if (known === null) throw error;
+    if (error instanceof Halt && error.kind !== 'unknown') this.context.state.latch ??= latchedError(error);
+    return known;
   }
 
   async #backoff(attempt: number): Promise<boolean> {
@@ -248,7 +252,7 @@ export class Invocation extends Ordinary {
       if (written.status === 'unsupported') throw storeUnsupported(`${EPOCH_KEY}: ${String(written.error)}`);
       if (written.status === 'integrity') throw evidence(`${EPOCH_KEY}: ${String(written.error)}`);
       const found = await this.#rereadRoot();
-      if (found.kind === 'valid') requireValidatorMoved(seen, found);
+      requireConsistentValidator(seen, found);
       if (found.kind === 'valid' && found.bytes.equals(bytes)) {
         return this.#committed({ root: next, bytes, token: found.token }, candidate);
       }

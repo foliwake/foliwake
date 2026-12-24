@@ -111,9 +111,11 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
 
 /**
  * Under the locks, before the last pass: a current storage that holds a media catalog now is not switched (its writer
- * takes no part in the switch); the move fails and the site stays where it is.
+ * takes no part in the switch); the move fails and the site stays where it is. A run resumed after its fence goes on.
  */
 async function refuseCatalogAtSwitch(context: MoveContext): Promise<void> {
+  const { run } = context;
+  if (run.fencedAt || run.committedAt) return;
   if (!(await holdsCatalog(openStore(context.ports.fromConfig)))) return;
   const message = 'The current storage holds a media catalog, which a storage move does not support yet.';
   throw new MoveError(MOVE_CATALOG, message);
