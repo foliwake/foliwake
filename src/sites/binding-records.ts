@@ -130,11 +130,17 @@ export async function readStateBinding(stateDir: string): Promise<StateBindingRe
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; // fs/promises rejects with a system error
     throw error;
   }
+  return stateBindingOf(text, stateDir);
+}
+
+/** The state binding record in `text`, the bytes of `<stateDir>/site-binding.json`; SITE_STATE_CONFLICT if not one. */
+export function stateBindingOf(text: Uint8Array, stateDir: string): StateBindingRecord {
   const record = parse(text);
   if (!isBindingRecord(record, STATE_BINDING_SCHEMA)) {
     throw new SiteBindingError(
       'SITE_STATE_CONFLICT',
-      `${stateBindingPath(stateDir)} is not a ${STATE_BINDING_SCHEMA} record. Inspect or move the state directory; nothing was changed.`,
+      `${stateBindingPath(stateDir)} is not a ${STATE_BINDING_SCHEMA} record. ` +
+        'Inspect or move the state directory; nothing was changed.',
     );
   }
   // schema, site and storage_target checked above; the rest is trusted, as before.

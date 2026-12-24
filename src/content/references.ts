@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { ALLOWED_LINK_SCHEMES, PAGE_FIELD_NAME_PATTERN } from '@foliwake/release-formats/constants';
 import { canonicalJson } from './pack.js';
+import { REFERENCE_IMAGE_EXTENSIONS as IMAGE_EXTENSIONS } from './reference-images.js';
 import { type ProblemText, TABLE_PROBLEMS } from './reference-messages.js';
 import { checkLinkUrl } from './urls.js';
 
@@ -36,7 +37,6 @@ const SET_NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
 /** The one set of a table without `by`. */
 export const DEFAULT_SET = '*';
 const LANG_PATTERN = /^[a-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/;
-const IMAGE_EXTENSIONS: readonly string[] = Object.freeze(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif']);
 const TABLE_KEYS: readonly string[] = Object.freeze(['schema', 'render', 'pattern', 'by', 'sets']);
 const ENTRY_KEYS: Readonly<Record<ReferenceRender, readonly string[]>> = Object.freeze({
   image: ['image', 'name', 'width', 'height'],

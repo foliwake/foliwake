@@ -1021,3 +1021,29 @@ The bench in `tools/bench` (measurement only) has a first baseline. Not yet cove
 - Pages go through the `cli-push` source (2,000 files, about 500 KB a push): heads of 10,000 pages and the
   design's media cardinality cannot be built; the `issue-102` profile matches depth and head size, not media.
 - The `deep` profile (5,000 and 10,000 releases) and paired build comparison are not there yet.
+
+## Storage inspection (in progress)
+
+A read-only storage inspector is being built in steps: for a few pages, it will show what they use in storage and
+whether each object is there. Only its internal parts exist so far: the read-only boundary, the request budget,
+the scheduler of store calls, the bounded walk of the live history, and the enumeration of retained channels that
+it shares with the retention of bindings. Not yet there:
+
+- No query, permission, command or dashboard view: there is no way to run an inspection yet. The graph sources,
+  selectors, the diff, the retention scan, the answer cache, the CLI command, the dashboard view and the catalog
+  layer (asset items and their private originals) come in later steps.
+- The history walk keeps nothing between requests: each request walks from the live head, at most 32 releases
+  (1,000 for the server's local operator), and a deeper release is answered as "beyond capacity". Stepping back or
+  forward is a new walk.
+- The website history (`SiteHistory`) shares the walk's checks of each step but keeps its own cache, which holds
+  every release it has proven, without a bound.
+- A store call that never ends keeps that site's inspection slot until the process restarts (it is reported as
+  draining). Slots, lanes and caches are per process: several instances multiply the bounds. Reads take the
+  inspection's signal; a `head` check does not (the store interface has no signal for it) and runs until the store
+  answers.
+- Budgets count logical calls: a store adapter may make more requests for one of them within its own retry policy.
+  Heap use is estimated, not enforced; what is enforced is bytes, counts, rows and time.
+- Reading the publisher database or a local store read-only may still let SQLite create its `-shm` file beside a
+  WAL database. The query of open operations stops at the deadline on any row it scans or returns, and its work
+  after the scan is bounded by the row limit; its lock wait is bounded by the busy timeout, and opening the database
+  file itself is not interruptible.

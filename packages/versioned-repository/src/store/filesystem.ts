@@ -29,12 +29,13 @@
 // Durability: a process crash loses no committed write (synchronous=FULL, WAL); power-loss
 // durability is only what SQLite provides on a local APFS/ext4 volume and is not tested.
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, constants, fchmodSync, lstatSync, mkdirSync, openSync, realpathSync, statSync, type Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { StoreError, type StoreErrorKind } from './errors.js';
 import { chunkTables } from './filesystem-chunks.js';
+import { checkSidecars, privateDatabase, privateFile, privateRoot, sameFile } from './filesystem-files.js';
+import { type ReadOnlyFilesystemStore, type ReadOnlyOpening, openReadOnly } from './filesystem-readonly.js';
 import { type ReadOp, createReads, sqliteMessage } from './filesystem-reads.js';
 import { FilesystemStoreError, initialise } from './filesystem-schema.js';
 import { type StreamPutContext, streamPut } from './filesystem-stream-put.js';
@@ -42,9 +43,9 @@ import type { HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamRe
 import type { StreamPutOptions } from './types.js';
 
 export { FilesystemStoreError, type FilesystemStoreProblem } from './filesystem-schema.js';
+export type { ReadOnlyFilesystemStore } from './filesystem-readonly.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
-const SIDECARS = ['-wal', '-shm', '-journal'];
 type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putStreamCreateOnly' | 'putIfMatch';
 
 /**
@@ -93,70 +94,6 @@ export interface FilesystemStore extends Store {
   close(): void;
 }
 
-const uid = (): number | null => (typeof process.getuid === 'function' ? process.getuid() : null);
-
-function privateRoot(root: string): string {
-  try {
-    mkdirSync(root, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
-  const resolved = realpathSync(root);
-  const stats = statSync(resolved);
-  if (!stats.isDirectory()) throw new FilesystemStoreError('root_not_directory', `Store root ${resolved} is not a directory`);
-  if (uid() !== null && stats.uid !== uid()) throw new FilesystemStoreError('foreign_owner', `Store root ${resolved} is owned by uid ${stats.uid}, not by this user`);
-  if ((stats.mode & 0o077) !== 0) {
-    throw new FilesystemStoreError('root_not_private', `Store root ${resolved} has mode ${(stats.mode & 0o777).toString(8)}; it must be private to its owner (700)`);
-  }
-  return resolved;
-}
-
-/** lstat of a store file that must be private; null when absent. */
-function privateFile(file: string): Stats | null {
-  let stats: Stats;
-  try {
-    stats = lstatSync(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-  if (!stats.isFile()) throw new FilesystemStoreError('not_regular_file', `${file} is not a regular file (a symbolic link or another type)`);
-  // No link left: SQLite removed the file (a rollback -journal during a first open) between the lookup and
-  // the stat, which APFS can report as nlink 0. Absent, like ENOENT; only extra links (nlink > 1) are refused.
-  if (stats.nlink === 0) return null;
-  if (uid() !== null && stats.uid !== uid()) throw new FilesystemStoreError('foreign_owner', `${file} is owned by uid ${stats.uid}, not by this user`);
-  if (stats.nlink !== 1) throw new FilesystemStoreError('hard_linked', `${file} has ${stats.nlink} links; a store file must have exactly one`);
-  if ((stats.mode & 0o077) !== 0) {
-    throw new FilesystemStoreError('file_not_private', `${file} has mode ${(stats.mode & 0o777).toString(8)}; it must be private to its owner (600)`);
-  }
-  return stats;
-}
-
-function checkSidecars(database: string): void {
-  for (const suffix of SIDECARS) privateFile(database + suffix);
-}
-
-/** The database file, created exclusively (0600) when absent; its lstat after the checks. */
-function privateDatabase(database: string): Stats {
-  const existing = privateFile(database);
-  if (existing) return existing;
-  try {
-    const fd = openSync(database, constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW | constants.O_WRONLY, 0o600);
-    try {
-      fchmodSync(fd, 0o600); // exactly 0600 whatever the umask
-    } finally {
-      closeSync(fd);
-    }
-  } catch (error) {
-    // Another process created it first: it is an existing file and every check applies.
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
-  const stats = privateFile(database);
-  if (!stats) throw new FilesystemStoreError('identity_changed', `${database} disappeared while the store was opened`);
-  return stats;
-}
-
-const sameFile = (a: Stats, b: Stats): boolean => a.dev === b.dev && a.ino === b.ino;
 
 const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -324,4 +261,9 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
       db.close();
     },
   };
+}
+
+/** Opens an existing store read-only (filesystem-readonly.ts): nothing is created, initialised or migrated. */
+export function openFilesystemStoreReadOnly(opening: ReadOnlyOpening): ReadOnlyFilesystemStore {
+  return openReadOnly(opening, (database) => new DatabaseSync(database, { readOnly: true }));
 }

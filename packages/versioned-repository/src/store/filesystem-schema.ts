@@ -90,6 +90,21 @@ export function initialise(
   }
 }
 
+/**
+ * The root id of an existing store, checked by reading only (exact schema, one meta row, the same root): never
+ * created, migrated or switched to another journal mode. An empty or foreign database is refused.
+ */
+export function existingStore(db: DatabaseSync, database: string, resolved: string): string {
+  try {
+    return inReadTransaction(db, () => checkedStore(db, database, resolved));
+  } catch (error) {
+    if ((error as { errcode?: number }).errcode === 26) {
+      throw new FilesystemStoreError('not_a_store', `${database} is not an SQLite database`, { cause: error });
+    }
+    throw error;
+  }
+}
+
 // Every schema object counts, except the statistics tables SQLite itself creates for ANALYZE
 // (exact names, tables only; a user object named like them is not hidden).
 function schemaEntries(db: DatabaseSync): SchemaEntry[] {
