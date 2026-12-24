@@ -10,6 +10,9 @@
 // never signed by aws4fetch, so a ranged request signs only what fetch leaves alone.
 import { createHash } from 'node:crypto';
 
+import { StoreError } from './errors.js';
+import { describeError } from './s3-errors.js';
+
 /** What signing needs of aws4fetch's client: only s3.ts imports aws4fetch, so it is described here. */
 export interface RequestSigner {
   sign(url: string, init: RequestInit): Promise<Request>;
@@ -53,4 +56,19 @@ export function encodeKey(key: string): string {
     throw new TypeError(`Invalid store key: ${JSON.stringify(key)}`);
   }
   return key.split('/').map(encodeURIComponent).join('/');
+}
+
+/**
+ * The adapter's signer: signs one request, and reports a request that cannot be built (or whose caller gave up while
+ * it was signed) as certainly not sent.
+ */
+export function requestSigner(client: RequestSigner) {
+  return async function signedRequest(op: string, key: string, url: string, parts: RequestParts): Promise<Request> {
+    try {
+      return await signS3Request(client, url, parts);
+    } catch (error) {
+      const message = `${op} ${key}: could not build request: ${describeError(error)}`;
+      throw new StoreError('unavailable', message, { cause: error });
+    }
+  };
 }

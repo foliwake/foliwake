@@ -1,19 +1,22 @@
 // Measurements of cold reads (docs/contracts/media-catalog.md §5), run with FOLIWAKE_CATALOG_SCALE=1 and skipped
-// otherwise: a fixed volume of large entries with the peak memory of its read; many short epochs, with the gets the
-// walk made beyond the chain (its speculative overshoot), for each batch and in-flight setting; and 10,000 versions,
-// moves and reuses of one request id on one item. Each prints its numbers; only the budgets of the contract are
-// asserted, the rest is published.
+// otherwise. Each cold read runs in a fresh process of its own (journal-measure-child.mjs), the fixture written and
+// closed first, and reports the kernel's high-water mark of resident memory before and after the read: a fixed volume
+// of large entries; many short epochs, with the gets the walk made beyond the chain (its speculative overshoot), for
+// each batch and in-flight setting; 100,000 entries for each in-flight setting; and, in this process, the replay of
+// 10,000 versions, moves and reuses of one request id on one item. Only the budgets of the contract are asserted.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { EPOCH_KEY, GENESIS_KEY, entryKey, newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
 import { firstOpening } from '../../dist/catalog/journal/bootstrap.js';
 import { newEpochId, newRequestId } from '../../dist/catalog/journal/ids.js';
 import { Replay } from '../../dist/catalog/journal/replay.js';
@@ -32,9 +35,10 @@ function entryAfter(last, changes, epoch = last.epoch) {
   return { ...last, epoch, seq: last.seq + 1, prev: digestRecord(last), request, changes };
 }
 
-/** A journal written straight into a filesystem store: its entries, its root and genesis. */
+/** A journal written straight into a filesystem store, then closed: its folder. */
 async function storeOf(scope, entries) {
-  const store = createFilesystemStore({ root: path.join(base, `r${++roots}`) });
+  const folder = path.join(base, `r${++roots}`);
+  const store = createFilesystemStore({ root: folder });
   for (const entry of entries) await store.putCreateOnly(entryKey(entry.epoch, entry.seq), canonicalBytes(entry));
   const [first, last] = [entries[0], entries.at(-1)];
   const opening = entries.findLast((entry) => entry.changes[0].op === 'epoch.open');
@@ -46,37 +50,22 @@ async function storeOf(scope, entries) {
   await store.putCreateOnly(EPOCH_KEY, canonicalBytes({ ...root, state: 'active', tip, admin: null }));
   const genesis = { schema: 'catalog-genesis/1', scope, epoch: first.epoch, opening: digestRecord(first) };
   await store.putCreateOnly(GENESIS_KEY, canonicalBytes(genesis));
-  return store;
+  store.close();
+  return folder;
 }
 
-/** Peak resident and heap memory, sampled every 5 ms while `work` runs. */
-async function peakOf(work) {
-  global.gc?.();
-  const peak = { rssMiB: 0, heapMiB: 0 };
-  const sample = () => {
-    const { rss, heapUsed } = process.memoryUsage();
-    peak.rssMiB = Math.max(peak.rssMiB, rss / 2 ** 20);
-    peak.heapMiB = Math.max(peak.heapMiB, heapUsed / 2 ** 20);
-  };
-  const timer = setInterval(sample, 5);
-  try {
-    const started = performance.now();
-    const result = await work();
-    sample();
-    return { ...peak, ms: performance.now() - started, result };
-  } finally {
-    clearInterval(timer);
-  }
-}
+const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'journal-measure-child.mjs');
 
-/** A cold read in a process of its own, with gets counted; `walk` sets the batch and the reads in flight. */
-async function coldRead(store, scope, walk = {}) {
-  let gets = 0;
-  const counted = { ...store, get: (key, options) => (gets++, store.get(key, options)) };
-  const process = newCatalogProcess(walk.inFlight);
-  const read = () => openCatalog({ store: counted, scope }, { process, olderBatch: walk.batch }).read();
-  const measured = await peakOf(read);
-  return { ...measured, gets };
+/**
+ * A cold read of `root` in a fresh process (journal-measure-child.mjs): its time, its gets, and the kernel's
+ * high-water mark of resident memory before and after the read, the fixture kept out of the measured process. The
+ * folder was just written, so the OS file cache is warm.
+ */
+function coldRead(root, scope, walk = {}) {
+  const args = [CHILD, root, JSON.stringify(scope), String(walk.batch ?? '-'), String(walk.inFlight ?? '-')];
+  const run = spawnSync(process.execPath, ['--no-warnings', ...args], { encoding: 'utf8', timeout: 600_000 });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout.trim().split('\n').at(-1));
 }
 
 const shown = (label, values) =>
@@ -93,14 +82,10 @@ test('a fixed volume of large entries: 128 entries of about 512 KiB, 64 MiB in a
     const create = { ...createPicture(scope, `large/p${n}`, n), title: String(n % 10).repeat(512 * 1024) };
     entries.push(entryAfter(entries.at(-1), [create]));
   }
-  const store = await storeOf(scope, entries);
-  try {
-    const { result, ...measured } = await coldRead(store, scope);
-    assert.equal(result.state.seq, entries.length);
-    shown('large entries, 64 MiB', measured);
-  } finally {
-    store.close();
-  }
+  const root = await storeOf(scope, entries);
+  const measured = coldRead(root, scope);
+  assert.equal(measured.seq, entries.length);
+  shown('large entries, 64 MiB', measured);
 });
 
 /** A journal of `epochs` epochs of `each` entries, every epoch after the first opened in place. */
@@ -121,23 +106,17 @@ function shortEpochs(scope, epochs, each) {
 test('many short epochs, for each batch and in-flight setting: time and overshoot', T, async () => {
   const scope = freshScope();
   const entries = shortEpochs(scope, 2_000, 5);
-  const store = await storeOf(scope, entries);
-  try {
-    for (const [batch, inFlight] of [
-      [16, 8],
-      [32, 16],
-      [64, 16],
-      [64, 32],
-    ]) {
-      const { result, ...measured } = await coldRead(store, scope, { batch, inFlight });
-      assert.equal(result.state.seq, entries.length);
-      shown(`2,000 epochs of 5, batch ${batch}, in flight ${inFlight}`, {
-        ...measured,
-        overshoot: measured.gets - entries.length - 2,
-      });
-    }
-  } finally {
-    store.close();
+  const root = await storeOf(scope, entries);
+  for (const [batch, inFlight] of [
+    [16, 8],
+    [32, 16],
+    [64, 16],
+    [64, 32],
+  ]) {
+    const measured = coldRead(root, scope, { batch, inFlight });
+    assert.equal(measured.seq, entries.length);
+    const overshoot = measured.gets - entries.length - 2;
+    shown(`2,000 epochs of 5, batch ${batch}, in flight ${inFlight}`, { ...measured, overshoot });
   }
 });
 
@@ -145,16 +124,13 @@ test('100,000 single-change entries in one epoch, for each in-flight setting, wi
   const scope = freshScope();
   const entries = [firstOpening(scope, 'ep_0v3k8m2q7x1c5b9n4d6f', AT, BY)];
   for (let n = 0; n < 100_000; n += 1) entries.push(entryAfter(entries.at(-1), [createPicture(scope, `s/p${n}`, n)]));
-  const store = await storeOf(scope, entries);
-  try {
-    for (const inFlight of [8, 16, 32]) {
-      const { result, ...measured } = await coldRead(store, scope, { inFlight });
-      assert.equal(result.state.seq, entries.length);
-      assert.ok(measured.ms < 60_000, `${measured.ms} ms`);
-      shown(`100,000 entries, in flight ${inFlight}`, measured);
-    }
-  } finally {
-    store.close();
+  const root = await storeOf(scope, entries);
+  entries.length = 0;
+  for (const inFlight of [8, 16, 32]) {
+    const measured = coldRead(root, scope, { inFlight });
+    assert.equal(measured.seq, 100_001);
+    assert.ok(measured.ms < 60_000, `${measured.ms} ms`);
+    shown(`100,000 entries, in flight ${inFlight}`, measured);
   }
 });
 

@@ -4,7 +4,7 @@
 // holds for every handle until the process restarts. Tests that stand for several processes in one make a process
 // each (`newCatalogProcess`).
 import { canonicalJson } from '../../shared/canonical.js';
-import { prefixedPlace } from '../../store/prefixed.js';
+import { storePlace } from '@foliwake/versioned-repository/store';
 import type { Store } from '../../store/types.js';
 import { Queue } from './queue.js';
 import { Limiter, ScopeState } from './scope.js';
@@ -17,31 +17,6 @@ export interface ScopeShare {
   queue: Queue;
 }
 
-/** Where a store keeps its objects: a name for a store reached by configuration, else the handle itself. */
-interface Place {
-  anchor: string | object;
-  prefix: string;
-}
-
-/** The name of the objects a handle reaches, when it has one: a bucket of an endpoint, or a folder. */
-function nameOf(store: Store): string | null {
-  const fields = store as Partial<{ endpoint: unknown; bucket: unknown; root: unknown }>;
-  if (store.kind === 's3' && typeof fields.endpoint === 'string' && typeof fields.bucket === 'string') {
-    return `s3:${fields.endpoint}/${fields.bucket}`;
-  }
-  return typeof fields.root === 'string' ? `folder:${fields.root}` : null;
-}
-
-/** The place of a handle: through every prefixed view down to the store it was made over. */
-function placeOf(store: Store): Place {
-  const view = prefixedPlace(store);
-  if (view !== null) {
-    const below = placeOf(view.base);
-    return { anchor: below.anchor, prefix: below.prefix + view.prefix };
-  }
-  return { anchor: nameOf(store) ?? store, prefix: '' };
-}
-
 export class CatalogProcess {
   readonly #named = new Map<string, Map<string, ScopeShare>>();
   readonly #handles = new WeakMap<object, Map<string, ScopeShare>>();
@@ -50,7 +25,7 @@ export class CatalogProcess {
 
   /** The share of `scope` at the place `store` reaches; made at its first use. */
   shareOf(store: Store, scope: CatalogScope): ScopeShare {
-    const place = placeOf(store);
+    const place = storePlace(store);
     const shares = this.#sharesAt(place.anchor);
     const key = `${place.prefix}\n${canonicalJson(scope)}`;
     let share = shares.get(key);

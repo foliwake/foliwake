@@ -12,19 +12,19 @@ import { Attempts } from './attempts.js';
 import { bootstrap } from './bootstrap.js';
 import { type Candidate, adoptionProblem, buildCandidate, carriesRequest } from './candidate.js';
 import type { CommitDeadlines } from './clock.js';
-import { evidence, storeUnsupported, unknownRead } from './halt.js';
+import { Halt, evidence, latchedError, storeUnsupported, unknownRead } from './halt.js';
 import { createWithin, swapWithin } from './io.js';
 import { EPOCH_KEY, MAX_GENERATION, MAX_SEQ, entryKey } from './keys.js';
 import { type CommitContext, Ordinary, Reconcile, RetryRound } from './ordinary.js';
-import { judgeRoot, observeRoot, readRoot, syncTo } from './reader.js';
+import { judgeRoot, observeRoot, readRoot, requireValidatorMoved, syncTo } from './reader.js';
 import { reconcile } from './reconcile.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
 import { type RootClass, nextRoot } from './root.js';
 import type { ObservedRoot } from './scope.js';
 import { type Classified, entryCheck, recordBytes } from './stored.js';
-import type { CatalogEntry, RootRecord } from './types.js';
-import { type CommitAnswer, answerOf } from './answers.js';
+import type { CatalogEntry, RequestRecord, RootRecord } from './types.js';
+import { type CommitAnswer, answerOf, answerOfRecord } from './answers.js';
 
 export type { CommitAnswer } from './answers.js';
 
@@ -55,14 +55,13 @@ function requireRoom(root: RootRecord): void {
 function unchangedRoot(context: CommitContext, found: Classified<RootClass>, seen: ObservedRoot): boolean {
   const now = judgeRoot(context, found);
   if (now.kind === 'missing') throw evidence(`${EPOCH_KEY} is missing after a write`);
-  if (now.root.token !== seen.token) return false;
-  if (!now.root.bytes.equals(seen.bytes)) throw storeUnsupported(`${EPOCH_KEY}: one token names two roots`);
-  return true;
+  return now.root.token === seen.token;
 }
 
 /** One commit call, holding the scope's queue: its rounds, its attempts and its reconciliation. */
 export class Invocation extends Ordinary {
   readonly attempts = new Attempts();
+  #record: RequestRecord | null = null;
 
   constructor(
     context: CommitContext,
@@ -75,21 +74,34 @@ export class Invocation extends Ordinary {
   /** The commit: rounds until an answer, reconciling what is unfinished at the deadline or the lost-round bound. */
   run(): Promise<CommitAnswer> {
     const listener = {
-      applied: (epoch: string, seq: number) => this.attempts.committed(epoch, seq),
+      applied: (epoch: string, seq: number, _digest: Digest, entry: CatalogEntry, replay: Replay) =>
+        this.#settled(epoch, seq, entry, replay),
       read: (epoch: string, seq: number, digest: Digest) => this.attempts.otherBytesAt(epoch, seq, digest),
     };
     return this.context.state.observing(listener, () => this.#rounds());
   }
 
+  /**
+   * An authenticated entry was applied: a first record of the caller's id it makes is kept by this call before its
+   * attempts there are settled, so a replay dropped later forgets neither (contract §3.4).
+   */
+  #settled(epoch: string, seq: number, entry: CatalogEntry, replay: Replay): void {
+    const { id } = this.admitted.request;
+    if (entry.request.id === id) this.#record ??= replay.request(id) ?? null;
+    this.attempts.committed(epoch, seq);
+  }
+
   async #rounds(): Promise<CommitAnswer> {
-    const known = this.#knownAnswer();
-    if (known !== null) return known;
     let lost = 0;
     for (let retry = 0; ;) {
       try {
+        const known = this.knownAnswer();
+        if (known !== null) return known;
         const answer = await this.#round();
         if (answer !== null) return answer;
       } catch (error) {
+        const kept = this.#keptOver(error);
+        if (kept !== null) return kept;
         if (error instanceof Reconcile) return reconcile(this);
         if (!(error instanceof RetryRound)) throw error;
         if (error.lost && ++lost >= this.context.budgets.lostRounds) return reconcile(this);
@@ -99,12 +111,29 @@ export class Invocation extends Ordinary {
   }
 
   /**
-   * The caller's first record in a state this process already authenticated (by readiness, or before): a committed
-   * fact, answered before any other store call.
+   * The caller's first record, once this call or this process has authenticated it (by readiness, a bootstrap that
+   * followed another writer, a catch-up, or before): a committed fact, answered before any other store call.
    */
-  #knownAnswer(): CommitAnswer | null {
+  knownAnswer(): CommitAnswer | null {
+    if (this.#record !== null) return answerOfRecord(this.#record, this.admitted);
     const { replayed } = this.context.state;
     return replayed === null ? null : answerOf(replayed, this.admitted);
+  }
+
+  /** Whether the caller's first record is known to this call or this process. */
+  #hasRecord(): boolean {
+    const { id } = this.admitted.request;
+    return this.#record !== null || this.context.state.replayed?.request(id) !== undefined;
+  }
+
+  /**
+   * A halt after the caller's first record was established keeps that answer (it comes first); the scope is latched
+   * all the same. Null when there is no such record, or the error is no halt that latches.
+   */
+  #keptOver(error: unknown): CommitAnswer | null {
+    if (!(error instanceof Halt) || error.kind === 'unknown' || !this.#hasRecord()) return null;
+    this.context.state.latch ??= latchedError(error);
+    return this.knownAnswer();
   }
 
   async #backoff(attempt: number): Promise<boolean> {
@@ -207,7 +236,10 @@ export class Invocation extends Ordinary {
       this.requireTime();
       const tracked = ours ? this.attempts.addRoot(next.epoch, next.tip.seq, candidate.digest) : null;
       const written = await swapWithin(this.store, this.clock, this.deadline, EPOCH_KEY, bytes, seen.token);
-      if (written.status === 'ok') return this.#committed({ root: next, bytes, token: written.token }, candidate);
+      if (written.status === 'ok') {
+        requireValidatorMoved(seen, { token: written.token, bytes });
+        return this.#committed({ root: next, bytes, token: written.token }, candidate);
+      }
       if (written.status === 'precondition_failed' || written.status === 'unavailable') {
         this.attempts.drop(tracked);
         throw new RetryRound(written.status === 'precondition_failed');
@@ -216,6 +248,7 @@ export class Invocation extends Ordinary {
       if (written.status === 'unsupported') throw storeUnsupported(`${EPOCH_KEY}: ${String(written.error)}`);
       if (written.status === 'integrity') throw evidence(`${EPOCH_KEY}: ${String(written.error)}`);
       const found = await this.#rereadRoot();
+      if (found.kind === 'valid') requireValidatorMoved(seen, found);
       if (found.kind === 'valid' && found.bytes.equals(bytes)) {
         return this.#committed({ root: next, bytes, token: found.token }, candidate);
       }

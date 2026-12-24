@@ -132,3 +132,46 @@ test('a deadline that passes while the request is signed sends nothing: unavaila
   await assert.rejects(writing, kindOf('unavailable'));
   assert.equal(fake.state.requests, 0, 'the fetch was never called');
 });
+
+test(
+  'a deadline that passes between signing and dispatch sends nothing, at every point of that interval',
+  T,
+  async () => {
+    const { AwsClient } = await import('aws4fetch');
+    const original = AwsClient.prototype.sign;
+    try {
+      for (let depth = 0; depth < 40; depth += 1) {
+        const fake = fakeS3();
+        // A transport that refuses a request already aborted, as the platform's fetch does.
+        const dispatched = { aborted: 0 };
+        const fetch = (request) => {
+          if (!request.signal.aborted) return fake.fetch(request);
+          dispatched.aborted += 1;
+          return Promise.reject(new DOMException('This operation was aborted', 'AbortError'));
+        };
+        const store = createS3Store({ ...fake.options, fetch });
+        const controller = new AbortController();
+        AwsClient.prototype.sign = async function sign(...args) {
+          const signed = await original.apply(this, args);
+          let later = Promise.resolve();
+          for (let hop = 0; hop < depth; hop += 1) later = later.then(() => undefined);
+          void later.then(() => controller.abort());
+          return signed;
+        };
+        const writing = store.putCreateOnly('k', Buffer.from('x'), 'text/plain', { signal: controller.signal });
+        const outcome = await writing.then(
+          (result) => result.status,
+          (error) => error.kind,
+        );
+        assert.equal(
+          dispatched.aborted,
+          0,
+          `abort after ${depth} hops: an aborted request was handed to the transport`,
+        );
+        assert.notEqual(outcome, 'ambiguous', `abort after ${depth} hops: never sent, so never ambiguous`);
+      }
+    } finally {
+      AwsClient.prototype.sign = original;
+    }
+  },
+);

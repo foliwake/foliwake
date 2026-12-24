@@ -29,19 +29,28 @@ function failureOf(error: unknown, write: boolean): Failure {
 const ABANDONED = Symbol('abandoned');
 
 /**
- * Runs `call` until `deadline` (a time of `clock`). A deadline already passed starts nothing (`notSent`); a call still
- * running at it is abandoned, and its late result or failure is dropped.
+ * Runs `call` until `deadline` (a time of `clock`), or until `stop` aborts (the walk it serves stopped). A deadline
+ * already passed starts nothing (`notSent`); a call still running at either is abandoned, its signal aborted, and its
+ * late result or failure dropped.
  */
-async function within<T>(clock: Clock, deadline: number, call: (signal: AbortSignal) => Promise<T>) {
+async function within<T>(
+  clock: Clock,
+  deadline: number,
+  call: (signal: AbortSignal) => Promise<T>,
+  stop?: AbortSignal,
+) {
   const remaining = deadline - clock.now();
-  if (remaining <= 0) return { notSent: true as const };
+  if (remaining <= 0 || stop?.aborted) return { notSent: true as const };
   const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
+  let abandon = () => {};
   const expiry = new Promise<typeof ABANDONED>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort(new DOMException('the deadline of the catalog call passed', 'TimeoutError'));
+    abandon = () => {
+      controller.abort(new DOMException('the catalog call was abandoned', 'TimeoutError'));
       resolve(ABANDONED);
-    }, remaining);
+    };
+    timer = setTimeout(abandon, remaining);
+    stop?.addEventListener('abort', abandon, { once: true });
   });
   const running = call(controller.signal);
   running.catch(() => undefined);
@@ -50,15 +59,22 @@ async function within<T>(clock: Clock, deadline: number, call: (signal: AbortSig
     return value === ABANDONED ? { abandoned: true as const } : { value: value as T };
   } finally {
     clearTimeout(timer);
+    stop?.removeEventListener('abort', abandon);
   }
 }
 
 const deadlineError = (what: string) => new StoreError('ambiguous', `${what}: abandoned at its deadline`);
 
-/** One get, by `deadline`. */
-export async function getWithin(store: Store, clock: Clock, deadline: number, key: string): Promise<GetOutcome> {
+/** One get, by `deadline`; `stop` abandons it earlier. */
+export async function getWithin(
+  store: Store,
+  clock: Clock,
+  deadline: number,
+  key: string,
+  stop?: AbortSignal,
+): Promise<GetOutcome> {
   try {
-    const ran = await within(clock, deadline, (signal) => store.get(key, { signal }));
+    const ran = await within(clock, deadline, (signal) => store.get(key, { signal }), stop);
     if ('notSent' in ran || 'abandoned' in ran) return { status: 'unavailable', error: deadlineError(`get ${key}`) };
     const found = ran.value;
     return found.status === 'ok' ? { status: 'ok', body: found.body, token: found.token } : { status: 'missing' };

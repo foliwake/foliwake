@@ -4,16 +4,14 @@
 import { CatalogError } from '../errors.js';
 import type { AdmittedRequest } from './admission.js';
 import type { Replay } from './replay.js';
-import type { VoidReason } from './types.js';
+import type { RequestRecord, VoidReason } from './types.js';
 
 /** The answer to a committed request: its first record in the journal. */
 export type CommitAnswer = { result: 'applied'; seq: number } | { result: 'void'; reason: VoidReason; seq: number };
 
-/** The caller's first record at `replay`: its answer, CATALOG_REQUEST_REUSED for another payload, or null. */
-export function answerOf(replay: Replay, admitted: AdmittedRequest): CommitAnswer | null {
+/** The answer a first record of the caller's id gives: its result, or CATALOG_REQUEST_REUSED for another payload. */
+export function answerOfRecord(record: RequestRecord, admitted: AdmittedRequest): CommitAnswer {
   const { request } = admitted;
-  const record = replay.request(request.id);
-  if (!record) return null;
   if (record.payload !== request.payload) {
     const details = { request: request.id, seq: record.seq };
     throw new CatalogError('CATALOG_REQUEST_REUSED', 'This request id was used by another request.', details);
@@ -21,4 +19,10 @@ export function answerOf(replay: Replay, admitted: AdmittedRequest): CommitAnswe
   return record.result === 'applied'
     ? { result: 'applied', seq: record.seq }
     : { result: 'void', reason: record.reason!, seq: record.seq };
+}
+
+/** The caller's first record at `replay`: its answer, CATALOG_REQUEST_REUSED for another payload, or null. */
+export function answerOf(replay: Replay, admitted: AdmittedRequest): CommitAnswer | null {
+  const record = replay.request(admitted.request.id);
+  return record ? answerOfRecord(record, admitted) : null;
 }

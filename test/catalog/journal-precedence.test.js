@@ -121,7 +121,8 @@ describe('root observations that halt', () => {
       );
       scene.rules[1].key = (key) => ROOT.test(key) && scene.rules[0].taken === 1;
       const outcome = await scene.commit(process, scene.version(1));
-      assertError(outcome, 'CATALOG_ROOT_UNSUPPORTED', 'maybe');
+      // Other bytes under the validator the write was sent over: the broken store comes before the unsupported root.
+      assertError(outcome, 'STORE_UNSUPPORTED', 'maybe');
       assert.equal(scene.calls(outcome.name).filter((call) => call.op === 'putIfMatch').length, 1, 'never sent again');
     },
   );
@@ -136,14 +137,41 @@ describe('root observations that halt', () => {
       await process.read();
       const root = await scene.root();
       const { token } = await scene.base.get(EPOCH_KEY);
-      const body = Buffer.from(canonicalBytes({ ...root, generation: root.generation + 1, tip: { ...root.tip } }));
+      // A structurally valid successor (one more entry, one more generation) that carries its predecessor's validator.
+      const tip = { seq: root.tip.seq + 1, entry: `sha256:${'c'.repeat(64)}` };
+      const body = Buffer.from(canonicalBytes({ ...root, generation: root.generation + 1, tip }));
       scene.fault(
         { op: 'putIfMatch', key: ROOT, fault: 'ambiguous-before' },
         { op: 'get', key: ROOT, fault: 'answer', result: { status: 'ok', body, token }, times: 1 },
       );
       scene.rules[1].key = (key) => ROOT.test(key) && scene.rules[0].taken === 1;
       const outcome = await scene.commit(process, scene.version(1));
-      assert.ok(['STORE_UNSUPPORTED', 'CATALOG_INTEGRITY'].includes(outcome.error?.code), outcome.error?.code);
+      assertError(outcome, 'STORE_UNSUPPORTED', 'maybe');
+      await assert.rejects(process.read(), (error) => error.code === 'STORE_UNSUPPORTED', 'latched');
+    },
+  );
+
+  test(
+    'after a root write without an answer, its own proposed root under the old validator: not taken',
+    T,
+    async () => {
+      const scene = new Scenario();
+      await scene.withPicture();
+      const process = scene.process();
+      await process.read();
+      const { token } = await scene.base.get(EPOCH_KEY);
+      const served = { op: 'get', key: ROOT, fault: 'answer', result: null, times: 1 };
+      const write = {
+        op: 'putIfMatch',
+        key: ROOT,
+        fault: 'ambiguous-after',
+        onCall: (call) => (served.result = { status: 'ok', body: Buffer.from(call.bytes), token }),
+      };
+      served.key = (key) => ROOT.test(key) && write.taken === 1;
+      scene.fault(write, served);
+      const outcome = await scene.commit(process, scene.version(1));
+      assertError(outcome, 'STORE_UNSUPPORTED', 'maybe');
+      await assert.rejects(process.read(), (error) => error.code === 'STORE_UNSUPPORTED', 'latched');
     },
   );
 });
@@ -237,5 +265,79 @@ describe('admission failures', () => {
     }
     assert.deepEqual(scene.calls(), [], 'no store call');
     assert.equal((await process.read()).root, null, 'no latch: the catalog still reads');
+  });
+});
+
+describe('answers established before a failure', () => {
+  test('a catch-up stopped by its deadline after it applied our committed candidate: applied', T, async () => {
+    const scene = new Scenario();
+    await scene.withPicture();
+    // Armed by the read of the last suffix entry: the first look at the clock after it (before the first entry is
+    // applied) is in time, every later one an hour late, so the deadline comes after 1,024 applied entries.
+    let armed = false;
+    let looks = 0;
+    const late = () => armed && ++looks > 1;
+    const clock = { now: () => performance.now() + (late() ? 3_600_000 : 0) };
+    const process = scene.process({ ...QUICK, commitMs: 30_000, reserveMs: 3_000 }, { clock });
+    await process.read();
+    const other = scene.clean();
+    const last = 3 + 1_025;
+    scene.fault(
+      {
+        op: 'putIfMatch',
+        key: ROOT,
+        fault: 'ambiguous-before',
+        invocation: 'A',
+        onCall: async () => {
+          for (let n = 0; n < 1_025; n += 1) await other.commit(request([createPicture(scene.scope, `bulk/${n}`, n)]));
+        },
+      },
+      { op: 'get', key: entryAt(last), invocation: 'A', onCall: () => (armed = true) },
+    );
+    const outcome = await scene.commit(process, scene.version(1), 'A');
+    assert.ok(armed, 'the deadline came while the suffix was applied');
+    assert.deepEqual(outcome.answer, { result: 'applied', seq: 3 });
+  });
+
+  /** A bootstrap that loses the founding root to a writer that founds it and commits what `then` commits. */
+  async function racedBootstrap(scene, mine, then) {
+    let reads = 0;
+    scene.fault(
+      { op: 'putCreateOnly', key: ROOT, invocation: 'A', onCall: () => then(scene.clean()) },
+      {
+        op: 'get',
+        key: (key) => ROOT.test(key) && ++reads > 3,
+        fault: 'unavailable',
+        times: Infinity,
+        invocation: 'A',
+      },
+    );
+    return scene.commit(scene.process(), mine, 'A');
+  }
+
+  test('a bootstrap that follows another writer to our applied record answers it', T, async () => {
+    const scene = new Scenario();
+    const mine = request([createPicture(scene.scope, 'first/a')]);
+    const outcome = await racedBootstrap(scene, mine, (other) => other.commit(mine));
+    assert.deepEqual(outcome.answer, { result: 'applied', seq: 2 });
+  });
+
+  test('a bootstrap that follows another writer to our void record answers it', T, async () => {
+    const scene = new Scenario();
+    const mine = request([createPicture(scene.scope, 'first/taken')]);
+    const outcome = await racedBootstrap(scene, mine, async (other) => {
+      await other.commit(request([createPicture(scene.scope, 'first/taken')]));
+      await writeCandidate(scene.base, scene.scope, mine.changes, { id: mine.id });
+      await other.commit(request([createPicture(scene.scope, 'first/c')]));
+    });
+    assert.deepEqual(outcome.answer, { result: 'void', reason: 'name-taken', seq: 3 });
+  });
+
+  test('a bootstrap that follows another writer to a reuse of our id answers the reuse', T, async () => {
+    const scene = new Scenario();
+    const mine = request([createPicture(scene.scope, 'first/a')]);
+    const twin = { ...mine, changes: [createPicture(scene.scope, 'first/twin')] };
+    const outcome = await racedBootstrap(scene, mine, (other) => other.commit(twin));
+    assertError(outcome, 'CATALOG_REQUEST_REUSED');
   });
 });

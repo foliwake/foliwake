@@ -166,9 +166,13 @@ read never writes, so neither a read nor a status (§3.6) finishes a bootstrap.
 
 A storage move of a site whose store holds a catalog is **not supported yet**: its rules (the journal keys as a
 protected class, the epoch a switch opens, what a late entry in the old storage means) come with a later amendment.
-Until then the plan of a move names the problem and the move is refused before anything is recorded
-(`STORAGE_MOVE_CATALOG`) when the site's storage holds a root or genesis. The binding guard of storage moves stays as
-it is.
+Until then a move is refused (`STORAGE_MOVE_CATALOG`) when the site's current storage holds a root or genesis: the
+plan names the problem; acceptance checks before its slow checks and again right before the move is recorded; a retry
+or a resume of a move that has not reached its switch checks again; and the run itself checks under the site's locks
+right before its switch, and fails the move there. A move that switched, or may have, is left to its recovery. No
+API writes a catalog yet; one that does must write under the site's state lease and its binding check, as every other
+writer of a site's storage does, so that no catalog is founded between the last check and the switch. The binding
+guard of storage moves stays as it is.
 
 ## 3. Entries
 
@@ -307,7 +311,10 @@ backoff from 50 ms doubling to 2 s. A round lost to another writer (the root mov
 commit that does not reach the front of the queue by its ordinary deadline is removed from it: it never runs, and
 answers `CATALOG_BUSY` with `submitted: false`.
 
-A replay checks its deadline every 1,024 entries it applies, and stops there. A store whose calls block the process
+A replay checks its deadline every 1,024 entries it applies, and stops there. A read waits for a turn of the scope's
+read limit no longer than its own deadline, and a walk or catch-up that stops abandons its reads in flight, so their
+turns go to the next reader at once. What a commit learns of its own request while it applies entries (its first
+record) it keeps, also when the state it applied them to is dropped later. A store whose calls block the process
 (the filesystem store runs SQLite synchronously) can overrun a deadline by the length of one call; a deadline of the
 engine bounds the calls it waits for, not the store's own work.
 
@@ -552,7 +559,10 @@ no snapshot: no manifest, no shard and no way for a reader to take a state it di
 A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
 scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
 root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
-them: two clients of one bucket of one endpoint, two views of a store with one prefix, two handles of one folder. Reads,
+them: two clients of one bucket of one endpoint (an endpoint compared as its effective URL: scheme and host in lower
+case, a default port and trailing slashes dropped), two views of a store with one prefix, two handles of one folder
+(compared by its real path). A prefix with a `.` or `..` segment is refused: it would name another place than it
+says. Reads,
 statuses and commits of one place and scope run one after the other in the process (one queue), and callers get
 copies of the state. Any number of processes, on any number of machines, may serve one
 catalog: each commit is decided by the conditional write of the root.

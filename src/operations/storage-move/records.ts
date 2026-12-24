@@ -182,7 +182,11 @@ export const MOVE_INCOMPLETE = 'STORAGE_MOVE_INCOMPLETE';
 /** Recovery took the move's operation (its process stalled); this run stops. */
 export const MOVE_CLAIM_LOST = 'STORAGE_MOVE_CLAIM_LOST';
 
+/** The current storage holds a media catalog: a move of it is not supported yet (media-catalog.md §2.4). */
+export const MOVE_CATALOG = 'STORAGE_MOVE_CATALOG';
+
 export type MoveErrorCode =
+  | typeof MOVE_CATALOG
   | typeof OBJECT_TOO_LARGE
   | typeof VERIFY_FAILED
   | typeof TARGET_CONFLICT

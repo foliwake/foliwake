@@ -23,7 +23,7 @@ import type { Operation } from '../../operations/schemas.js';
 import { readSiteEntry } from '../../sources/site-entry.js';
 import { requireOwner } from '../reset-storage.js';
 import { refuseWhileKept, refuseWhileMoving } from './moving.js';
-import { refuseCatalog } from './catalog-guard.js';
+import { refuseCatalog, refuseCatalogBeforeSwitch } from './catalog-guard.js';
 import { probeTarget } from './check-target.js';
 import { admitMove } from './move-admission.js';
 import { settleSideWork } from './side-work.js';
@@ -165,7 +165,10 @@ export async function acceptMoveStorage(
   const id = moveIdFor(site.id, input.idempotencyKey);
   // A retry of an accepted request: the same move, the same operation.
   const retried = await withMoveStore(current.dbPath, ({ db }) => readRun(db, id));
-  if (retried) return admitMove(ctx, site, id);
+  if (retried) {
+    await refuseCatalogBeforeSwitch(current, retried.state);
+    return admitMove(ctx, site, id);
+  }
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
   await refuseCatalog(current);
@@ -178,6 +181,7 @@ export async function acceptMoveStorage(
   const principal = requireGrant(ctx.grant).principal;
   const pausePublishing = input.pausePublishing === true;
   await moveAcceptTestHooks.beforeRecord?.();
+  await refuseCatalog(confirmed);
   await insertRun({ id, current: confirmed, entry, resolved, principal, pausePublishing });
   await moveAcceptTestHooks.afterRecord?.();
   return admitMove(ctx, site, id);

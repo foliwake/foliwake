@@ -49,8 +49,8 @@ export function prefixedPlace(store: Store): { base: Store; prefix: string } | n
 }
 
 export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
-  if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix)) {
-    throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
+  if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix) || /(^|\/)\.\.?\//.test(prefix)) {
+    throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/", no . or ..`);
   }
   const conditional = store.getIfNoneMatch;
   const head = store.head;

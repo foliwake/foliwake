@@ -10,7 +10,7 @@ import type { Clock } from './clock.js';
 import { evidence, storeUnsupported, unknownRead } from './halt.js';
 import { getWithin } from './io.js';
 import { entryKey } from './keys.js';
-import type { Limiter } from './scope.js';
+import { type Limiter, NO_TURN } from './scope.js';
 import { type Classified, classify, entryCheck } from './stored.js';
 import type { CatalogEntry, CatalogScope, RootRecord } from './types.js';
 
@@ -39,24 +39,43 @@ export interface ChainEntry {
 
 type EntryRead = Classified<CatalogEntry>;
 
-/** One walk: once it stopped, reads still waiting for their turn are dropped unsent. */
-interface Run {
-  context: WalkContext;
-  stopped: boolean;
+/**
+ * One walk: once it stopped, reads still waiting for their turn are dropped unsent, and reads in flight are
+ * abandoned, so their turns go to the next reader at once.
+ */
+class Run {
+  readonly #stop = new AbortController();
+
+  constructor(readonly context: WalkContext) {}
+
+  get stopped(): boolean {
+    return this.#stop.signal.aborted;
+  }
+
+  get signal(): AbortSignal {
+    return this.#stop.signal;
+  }
+
+  stop(): void {
+    this.#stop.abort();
+  }
 }
 
 const DROPPED: EntryRead = { kind: 'unknown', reason: 'dropped: the walk stopped' };
+const NO_SLOT: EntryRead = { kind: 'unknown', reason: 'no read of the scope was free before the deadline' };
 
 /** Reads and classifies the entry at `epoch`, `seq`, through the scope's limit; never rejects. */
 export async function readEntry(context: WalkContext, epoch: string, seq: number, run?: Run): Promise<EntryRead> {
   const key = entryKey(epoch, seq);
-  return context.limiter.run(async () => {
+  const read = async (): Promise<EntryRead> => {
     if (run?.stopped) return DROPPED;
-    const outcome = await getWithin(context.store, context.clock, context.deadline, key);
+    const outcome = await getWithin(context.store, context.clock, context.deadline, key, run?.signal);
     const found = classify(outcome, key, entryCheck(context.scope, epoch, seq));
     if (found.kind === 'valid') context.onRead?.(epoch, seq, found.digest);
     return found;
-  });
+  };
+  const found = await context.limiter.run(read, context.clock, context.deadline);
+  return found === NO_TURN ? NO_SLOT : found;
 }
 
 /**
@@ -89,9 +108,9 @@ export class Prefetch {
     return read;
   }
 
-  /** Drops the reads not yet sent. */
+  /** Drops the reads not yet sent, and abandons those in flight. */
   stop(): void {
-    this.run.stopped = true;
+    this.run.stop();
   }
 
   #fill(): void {
@@ -105,7 +124,7 @@ export class Prefetch {
 
 /** The reads of `count` keys under `epoch` upwards from `first`, for a catch-up. */
 export function readUpwards(context: WalkContext, epoch: string, first: number, count: number): Prefetch {
-  return new Prefetch({ context, stopped: false }, epoch, first, 1, count);
+  return new Prefetch(new Run(context), epoch, first, 1, count);
 }
 
 /** The entry a walk needs at `epoch`, `seq`, with the digest the chain names; anything else stops the walk. */
@@ -163,7 +182,7 @@ interface Position {
  */
 async function olderBatch(run: Run, at: Position, seen: Set<string>, out: ChainEntry[]): Promise<Position | null> {
   const size = Math.min(run.context.olderBatch ?? OLDER_BATCH, at.seq);
-  const batch = { context: run.context, stopped: false };
+  const batch = new Run(run.context);
   const reads = new Prefetch(batch, at.epoch, at.seq, -1, size, size);
   let expected = at.expected;
   try {
@@ -178,7 +197,7 @@ async function olderBatch(run: Run, at: Position, seen: Set<string>, out: ChainE
       return previous === null ? null : { epoch: previous, seq: seq - 1, expected };
     }
   } finally {
-    batch.stopped = true;
+    batch.stop();
   }
   const next = at.seq - size;
   return next >= 1 ? { epoch: at.epoch, seq: next, expected } : null;
@@ -196,7 +215,7 @@ function belowOpening(root: RootRecord, opening: ChainEntry): Position | null {
  * store stop it (halt.ts); reads not yet sent are dropped.
  */
 export async function walkChain(context: WalkContext, root: RootRecord): Promise<ChainEntry[]> {
-  const run: Run = { context, stopped: false };
+  const run = new Run(context);
   const newestFirst: ChainEntry[] = [];
   try {
     await currentEpoch(run, root, newestFirst);
@@ -206,7 +225,7 @@ export async function walkChain(context: WalkContext, root: RootRecord): Promise
     let at = belowOpening(root, opening);
     while (at !== null) at = await olderBatch(run, at, seen, newestFirst);
   } finally {
-    run.stopped = true;
+    run.stop();
   }
   if (newestFirst.at(-1)!.entry.seq !== 1) throw evidence('the chain does not reach entry 1');
   return newestFirst.reverse();

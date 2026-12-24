@@ -83,3 +83,20 @@ export async function sendUntilNotThrottled<T extends { status: number }>(
     if (!(await pauseUntil(delay, what.deadline))) throw deadlineBeforeSend(what.op, what.key);
   }
 }
+
+/** The code of a request the adapter never handed to its transport (s3-errors.ts NOT_SENT_CODES). */
+export const NOT_DISPATCHED = 'FOLIWAKE_NOT_DISPATCHED';
+
+/**
+ * The transport call of the adapter: a request whose signal aborted before it is handed over (after signing, in the
+ * same turn as the call) is never sent, and fails with NOT_DISPATCHED, which the adapter reports as not sent.
+ */
+export function dispatcherOf(fetchImpl: typeof globalThis.fetch) {
+  return (request: Request): Promise<Response> => {
+    if (request.signal.aborted) {
+      const error = new Error('the request was aborted before it was sent', { cause: request.signal.reason });
+      return Promise.reject(Object.assign(error, { code: NOT_DISPATCHED }));
+    }
+    return fetchImpl(request);
+  };
+}

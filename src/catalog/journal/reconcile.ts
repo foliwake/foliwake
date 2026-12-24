@@ -57,6 +57,8 @@ async function rootToReconcile(invocation: Invocation, until: number): Promise<O
 
 /** The rows of the reconciliation table in order; an unknown read or the end of the reserve is CATALOG_BUSY. */
 async function rows(invocation: Invocation, until: number): Promise<CommitAnswer> {
+  const known = invocation.knownAnswer();
+  if (known !== null) return known;
   const { context } = invocation;
   const root = await rootToReconcile(invocation, until);
   if (root === null) throw busy(invocation);

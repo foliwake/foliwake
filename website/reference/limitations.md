@@ -426,9 +426,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       after a lost root it may found the journal again. A candidate that no root names yet is not authenticated by
       who wrote it.
     - No snapshots: a process replays the journal from entry 1 when it first reads it and keeps the whole state in
-      memory, so a catalog's journal must fit in memory. Measured on one laptop, from a local folder store: 100,000
-      one-change entries read in 15 to 24 seconds at a peak of 0.5 to 0.9 GiB resident; 64 MiB of large entries in
-      under a second at 0.3 GiB; 2,000 short epochs in 0.8 to 2 seconds, the batches of older epochs reading up to
+      memory, so a catalog's journal must fit in memory. Measured on one laptop, from a local folder store, each cold
+      read in a fresh process (the high-water mark of resident memory the kernel reports, 57 MiB before the read):
+      100,000 one-change entries in 7 to 9 seconds, at 466 to 495 MiB; 64 MiB of large entries in 1.3 seconds, at
+      232 MiB; 2,000 short epochs in 1.1 to 1.8 seconds, at 120 to 148 MiB, the batches of older epochs reading up to
       12 times as many keys as the chain holds.
     - No jobs, folder moves, trash or restore of items. Request records are kept for good, not only for 48 hours.
     - On R2 a catalog commits at most about once a second (one write per second per object), and interactive commits

@@ -3,15 +3,21 @@
 // with one prefix); other places, other scopes and other processes do not.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
+
+import { storePlace } from '@foliwake/versioned-repository/store';
+import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
 import { createMemoryStore, createS3Store } from '../../dist/store/index.js';
 import { createPrefixedStore } from '../../dist/store/prefixed.js';
 import { fakeS3 } from '../store/fake-s3.js';
 import { createPicture, freshScope, request } from './journal-helpers.js';
-import { gate } from './fault-store.js';
-import { ENTRY, Scenario } from './scenario.js';
+import { as, gate } from './fault-store.js';
+import { ENTRY, Scenario, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
 const codeOf = (code) => (error) => error?.code === code;
@@ -82,4 +88,64 @@ test('handles of one store and scope share one queue: their calls run one after 
   assert.equal(secondDone, false);
   held.open();
   await Promise.all([first, second]);
+});
+
+test(
+  'equivalent spellings of one place share the state: endpoint case, default port, a symlinked folder',
+  T,
+  async () => {
+    const fake = fakeS3();
+    const spellings = ['http://fake-s3.test', 'HTTP://FAKE-S3.test:80/', 'http://fake-s3.TEST//'];
+    const process = newCatalogProcess();
+    const scope = freshScope();
+    const handles = spellings.map((endpoint) =>
+      openCatalog({ store: createS3Store({ ...fake.options, endpoint }), scope }, { process }),
+    );
+    assert.equal((await handles[0].commit(request([createPicture(scope, 'a')]))).result, 'applied');
+    for (const handle of handles.slice(1)) {
+      const before = fake.state.requests;
+      assert.equal((await handle.read()).state.seq, 2);
+      assert.equal(fake.state.requests - before, 1, 'one root read: the state of one place');
+    }
+    const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-catalog-place-'));
+    try {
+      mkdirSync(path.join(base, 'real'), { mode: 0o700 });
+      symlinkSync(path.join(base, 'real'), path.join(base, 'link'));
+      const stores = ['real', 'link'].map((name) => createFilesystemStore({ root: path.join(base, name) }));
+      assert.deepEqual(storePlace(stores[0]), storePlace(stores[1]));
+      stores.forEach((store) => store.close());
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+);
+
+test('a prefix with a . or .. segment is refused: it would name another place than it says', T, () => {
+  for (const prefix of ['./a/', 'a/../', 'a/./b/', '../']) {
+    assert.throws(() => createPrefixedStore(createMemoryStore(), prefix), TypeError, prefix);
+  }
+  assert.ok(createPrefixedStore(createMemoryStore(), 'a.b/.c/'), 'dots inside a segment are fine');
+});
+
+test('a read waiting for a turn ends at its own deadline, not at another handle reads', T, async () => {
+  const scene = new Scenario();
+  const create = createPicture(scene.scope, 'scene/a');
+  await scene.clean().commit(request([create]));
+  for (let n = 0; n < 40; n += 1) await scene.clean().commit(request([createPicture(scene.scope, `more/${n}`, n)]));
+  const process = newCatalogProcess();
+  const slow = openCatalog({ store: scene.store, scope: scene.scope, budgets: { readinessMs: 500 } }, { process });
+  const quick = openCatalog({ store: scene.store, scope: scene.scope, budgets: { readinessMs: 35 } }, { process });
+  scene.fault(
+    { op: 'get', key: entryAt(42), fault: 'unavailable', invocation: 'slow' },
+    { op: 'get', key: ENTRY, fault: 'hang', times: Infinity, invocation: 'slow' },
+  );
+  await assert.rejects(
+    as('slow', null, () => slow.read()),
+    (error) => error.code === 'STORE_UNAVAILABLE',
+  );
+  const started = Date.now();
+  const read = await quick.read().catch((error) => error);
+  const took = Date.now() - started;
+  assert.ok(took < 250, `${took} ms: the abandoned reads of the other handle hold no turn`);
+  assert.equal(read.state?.seq, 42, read.message);
 });

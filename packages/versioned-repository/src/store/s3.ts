@@ -12,7 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
-import { type RequestParts, encodeKey, signS3Request } from './s3-signing.js';
+import { encodeKey, requestSigner } from './s3-signing.js';
 import { objectReads } from './s3-object-reads.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
@@ -23,7 +23,7 @@ import { streamedPut, throttleDelayOf } from './s3-stream-put.js';
 import { fetchTransport, nodeTransport } from './s3-stream-transport.js';
 import { type StoreMetrics, recordBackoff, recordLogical, recordPhysical } from './metrics.js';
 import type { HeadResult, PutCreateOnlyResult, Store, StreamResult } from './types.js';
-import { abortReason, attemptSignal, sendUntilNotThrottled } from './s3-deadline.js';
+import { abortReason, attemptSignal, dispatcherOf, sendUntilNotThrottled } from './s3-deadline.js';
 import { objectCalls } from './s3-object-calls.js';
 import type { MultipartStore, StreamPutOptions } from './types.js';
 
@@ -164,14 +164,8 @@ export function createS3Store({
     }
   }
 
-  async function signedRequest(op: string, key: string, url: string, parts: RequestParts): Promise<Request> {
-    try {
-      return await signS3Request(client, url, parts);
-    } catch (error) {
-      const message = `${op} ${key}: could not build request: ${describeError(error)}`;
-      throw new StoreError('unavailable', message, { cause: error });
-    }
-  }
+  const signedRequest = requestSigner(client);
+  const dispatch = dispatcherOf(fetchImpl);
 
   async function sendWithSignal(
     op: string,
@@ -188,7 +182,7 @@ export function createS3Store({
     const sentAt = performance.now();
     const metricKey = op === 'headBucket' || op === 'createBucket' ? null : key;
     try {
-      response = await fetchImpl(request);
+      response = await dispatch(request);
       responseBody = Buffer.from(await response.arrayBuffer());
       const ms = performance.now() - sentAt;
       recordPhysical({ op, key: metricKey, status: response.status, ms, up: body?.byteLength ?? 0, down: responseBody.byteLength }, metrics);

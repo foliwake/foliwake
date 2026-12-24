@@ -76,7 +76,18 @@ export function judgeRoot(context: ReadContext, found: Classified<RootClass>): R
   return { kind: 'root', root: next };
 }
 
+/**
+ * Two roots of one store with one validator but other bytes break strong validators (contract §5): the store can no
+ * longer be trusted to refuse a write over an older root.
+ */
+export function requireValidatorMoved(seen: ObservedRoot, next: { token: string; bytes: Buffer }): void {
+  if (next.token === seen.token && !next.bytes.equals(seen.bytes)) {
+    throw storeUnsupported(`${EPOCH_KEY}: one validator names two roots`);
+  }
+}
+
 function requireLineage(context: ReadContext, seen: ObservedRoot, next: ObservedRoot): void {
+  requireValidatorMoved(seen, next);
   const lineage = lineageOf(seen, next);
   if (lineage.kind === 'changed') {
     throw new Halt('root-changed', `${EPOCH_KEY} names ${next.root.epoch}; this process read ${seen.root.epoch}`);
@@ -198,10 +209,7 @@ async function coldReplay(context: ReadContext, seen: ObservedRoot, deadline: nu
   await requireGenesis(context, chain[0]!, deadline);
   const replay = replayOf(context, chain, deadline);
   const current = chain.filter(({ entry }) => entry.epoch === seen.root.epoch);
-  context.state.install(
-    replay,
-    current.map(({ entry, digest }) => ({ seq: entry.seq, digest })),
-  );
+  context.state.install(replay, current);
 }
 
 /**

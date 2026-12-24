@@ -23,8 +23,17 @@ const SEEDS = 24;
 const PROCESSES = 3;
 const REQUESTS = 10;
 const BUDGETS = { commitMs: 900, reserveMs: 250, readinessMs: 900, backoffMs: 2, backoffMaxMs: 20 };
-/** The earliest deadline of a commit's work, with a margin: what its reads established before it is certain. */
-const EARLIEST_DEADLINE_MS = Math.min(BUDGETS.commitMs - BUDGETS.reserveMs, BUDGETS.readinessMs) - 50;
+/** A margin under each deadline: a read that ended later may have been the last one sent before it. */
+const MARGIN_MS = 50;
+
+/**
+ * The deadlines of a commit started at `started`, with the margin: its ordinary work, readiness included, ends by the
+ * first; its reconciliation by the second.
+ */
+function deadlinesFrom(started) {
+  const ordinary = Math.min(BUDGETS.commitMs - BUDGETS.reserveMs, BUDGETS.readinessMs);
+  return { ordinaryAtMs: started + ordinary - MARGIN_MS, absoluteAtMs: started + BUDGETS.commitMs - MARGIN_MS };
+}
 
 /** A small seeded generator (mulberry32): one run per seed, the same each time. */
 function random(seed) {
@@ -91,7 +100,7 @@ async function runProcess(store, scope, rng, p, requests, record) {
   for (const [n, request] of requests.entries()) {
     const invocation = `p${p}-c${n}`;
     const asked = { ...logical(request), changes: request.changes, by: request.by };
-    const outcome = { invocation, request: asked, cutoffMs: performance.now() + EARLIEST_DEADLINE_MS };
+    const outcome = { invocation, process: `p${p}`, request: asked, ...deadlinesFrom(performance.now()) };
     try {
       outcome.answer = await as(invocation, outcome.request, () => catalog.commit(request));
     } catch (error) {
@@ -100,23 +109,24 @@ async function runProcess(store, scope, rng, p, requests, record) {
     }
     outcome.deliveredAt = store.mark();
     record.commits.push(outcome);
-    if (rng() < 0.3) await askStatus(catalog, `p${p}-s${n}`, outcome.request, record);
-    if (rng() < 0.2) await readOnce(catalog, record);
+    if (rng() < 0.3) await askStatus(store, catalog, `p${p}-s${n}`, outcome.request, record);
+    if (rng() < 0.2) await readOnce(store, catalog, `p${p}-r${n}`, record);
   }
 }
 
-async function askStatus(catalog, invocation, request, record) {
+async function askStatus(store, catalog, invocation, request, record) {
   try {
     const status = await as(invocation, request, () => catalog.status(request.id, request.payload));
-    record.statuses.push({ invocation, request, status });
+    record.statuses.push({ invocation, request, status, deliveredAt: store.mark() });
   } catch (error) {
     assert.ok(['STORE_UNAVAILABLE'].includes(error?.code), `${invocation}: ${error?.code} ${error?.message}`);
   }
 }
 
-async function readOnce(catalog, record) {
+async function readOnce(store, catalog, invocation, record) {
   try {
-    record.reads.push(await catalog.read());
+    const read = await as(invocation, null, () => catalog.read());
+    record.reads.push({ invocation, read, deliveredAt: store.mark() });
   } catch (error) {
     assert.equal(error?.code, 'STORE_UNAVAILABLE', error?.message);
   }
