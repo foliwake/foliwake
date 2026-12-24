@@ -65,7 +65,8 @@ export {
   inspectDatabase,
 } from './binding-database.js';
 
-const describe = (record: { site: string; storage_target: string }): string => `site "${record.site}" (${record.storage_target})`;
+const describe = (record: { site: string; storage_target: string }): string =>
+  `site "${record.site}" (${record.storage_target})`;
 
 function checkStoreRecord(record: StoreBindingRecord, site: BindingSite): void {
   if (record.site !== site.id || record.storage_target !== site.storageTarget) {
@@ -125,11 +126,16 @@ export interface BindingCheck {
  * `create` says which bindings an `init` must write.
  */
 export async function inspectBinding({ store, site, intent }: BindingCheck): Promise<BindingReport> {
-  if (!['init', 'use', 'adopt'].includes(intent)) throw new TypeError(`checkBinding: unknown intent ${JSON.stringify(intent)}`);
+  if (!['init', 'use', 'adopt'].includes(intent))
+    throw new TypeError(`checkBinding: unknown intent ${JSON.stringify(intent)}`);
   // W2: the three reads are independent point-in-time reads (nothing here writes); they run
   // concurrently and all settle before anything is decided, then the checks run in their old
   // order, so the same inputs give the same report or the same first error.
-  const [storeRead, stateRead, liveRead] = await Promise.allSettled([phase('binding.store-record', () => readSiteBinding(store)), phase('binding.state-record', () => readStateBinding(site.stateDir)), phase('binding.live-ref', () => bucketHasLive(store))]);
+  const [storeRead, stateRead, liveRead] = await Promise.allSettled([
+    phase('binding.store-record', () => readSiteBinding(store)),
+    phase('binding.state-record', () => readStateBinding(site.stateDir)),
+    phase('binding.live-ref', () => bucketHasLive(store)),
+  ]);
   if (storeRead.status === 'rejected') throw storeRead.reason;
   if (stateRead.status === 'rejected') throw stateRead.reason;
   const storeRecord = storeRead.value;
@@ -139,7 +145,14 @@ export async function inspectBinding({ store, site, intent }: BindingCheck): Pro
   if (liveRead.status === 'rejected') throw liveRead.reason;
   const hasLive = liveRead.value;
   const database = stateRecord ? null : await phase('binding.database', () => inspectDatabase(site.dbPath));
-  const report: BindingReport = { intent, store: storeRecord, state: stateRecord, database, live: hasLive, create: { store: false, state: false } };
+  const report: BindingReport = {
+    intent,
+    store: storeRecord,
+    state: stateRecord,
+    database,
+    live: hasLive,
+    create: { store: false, state: false },
+  };
 
   if (intent === 'init') {
     if (!storeRecord && hasLive) {
@@ -150,9 +163,13 @@ export async function inspectBinding({ store, site, intent }: BindingCheck): Pro
       );
     }
     if (!stateRecord) {
-      refuseUnboundHistory(site, database, storeRecord
-        ? `Run \`foliwake site adopt --site ${site.id}\` if that database belongs to this site, or point "stateDir" at a fresh directory.`
-        : 'Point "stateDir" at a fresh directory for this site.');
+      refuseUnboundHistory(
+        site,
+        database,
+        storeRecord
+          ? `Run \`foliwake site adopt --site ${site.id}\` if that database belongs to this site, or point "stateDir" at a fresh directory.`
+          : 'Point "stateDir" at a fresh directory for this site.',
+      );
     }
     report.create = { store: !storeRecord, state: !stateRecord };
     return report;
@@ -205,17 +222,25 @@ async function createFileOnce(file: string, bytes: Uint8Array): Promise<boolean>
 
 // Create-only store binding. A concurrent writer for the same site/target is
 // fine; anything else is a conflict.
-export async function writeStoreBinding(store: Pick<Store, 'get' | 'putCreateOnly'>, site: BindingSite, { createdAt, adopted }: { createdAt: string; adopted: boolean }): Promise<StoreBindingRecord> {
+export async function writeStoreBinding(
+  store: Pick<Store, 'get' | 'putCreateOnly'>,
+  site: BindingSite,
+  { createdAt, adopted }: { createdAt: string; adopted: boolean },
+): Promise<StoreBindingRecord> {
   const record = storeBindingRecord({ site: site.id, storageTarget: site.storageTarget, createdAt, adopted });
   const result = await store.putCreateOnly(SITE_BINDING_KEY, canonicalBytes(record), 'application/json');
   if (result.status === 'created') return record;
   const existing = await readSiteBinding(store);
-  if (!existing) throw new SiteBindingError('SITE_BINDING_CONFLICT', `${SITE_BINDING_KEY} reported as existing but cannot be read.`);
+  if (!existing)
+    throw new SiteBindingError('SITE_BINDING_CONFLICT', `${SITE_BINDING_KEY} reported as existing but cannot be read.`);
   checkStoreRecord(existing, site);
   return existing;
 }
 
-export async function writeStateBinding(site: BindingSite, { createdAt, adopted }: { createdAt: string; adopted: boolean }): Promise<StateBindingRecord> {
+export async function writeStateBinding(
+  site: BindingSite,
+  { createdAt, adopted }: { createdAt: string; adopted: boolean },
+): Promise<StateBindingRecord> {
   const record = stateBindingRecord({ site: site.id, storageTarget: site.storageTarget, createdAt, adopted });
   const created = await createFileOnce(stateBindingPath(site.stateDir), canonicalBytes(record));
   if (created) return record;
@@ -233,7 +258,17 @@ export async function writeStateBinding(site: BindingSite, { createdAt, adopted 
  * every check passed (store first: the bucket's create-only write decides a
  * race between two configurations).
  */
-export async function checkBinding({ store, site, intent, now = () => new Date() }: { store: Pick<Store, 'get' | 'putCreateOnly'>; site: BindingSite; intent: BindingIntent; now?: () => Date }): Promise<BindingReport> {
+export async function checkBinding({
+  store,
+  site,
+  intent,
+  now = () => new Date(),
+}: {
+  store: Pick<Store, 'get' | 'putCreateOnly'>;
+  site: BindingSite;
+  intent: BindingIntent;
+  now?: () => Date;
+}): Promise<BindingReport> {
   const report = await inspectBinding({ store, site, intent });
   if (intent === 'init') {
     const createdAt = now().toISOString();
@@ -255,7 +290,13 @@ export interface BindingSummary {
  * Non-throwing summary for read-only commands (`site list`, `status`):
  * { store, state, ok, problem: { code, message } | null }.
  */
-export async function describeBinding({ store, site }: { store: Pick<Store, 'get'>; site: BindingSite }): Promise<BindingSummary> {
+export async function describeBinding({
+  store,
+  site,
+}: {
+  store: Pick<Store, 'get'>;
+  site: BindingSite;
+}): Promise<BindingSummary> {
   const out: BindingSummary = { store: null, state: null, ok: false, problem: null };
   try {
     const report = await inspectBinding({ store, site, intent: 'use' });
