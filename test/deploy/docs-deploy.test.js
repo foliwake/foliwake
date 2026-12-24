@@ -13,9 +13,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, beforeEach, describe, test } from 'node:test';
 import YAML from 'yaml';
+import { deployScript } from './deploy-scripts.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const SCRIPT = path.join(ROOT, 'deploy/docs/docs-deploy.py');
+const DOCS = deployScript(ROOT, 'deploy/docs/docs-deploy.py');
+const SCRIPT = DOCS.file;
 const NO_PYTHON = spawnSync('python3', ['--version']).status !== 0 && 'python3 is not available';
 
 // Writes a tar.gz to stdout from a JSON list of entries on stdin:
@@ -169,7 +171,7 @@ beforeEach(() => {
   writeFileSync(path.join(docs, 'stale.html'), 'stale');
 });
 
-describe('docs-deploy.py: deploy, replace and rollback', { skip: NO_PYTHON }, () => {
+describe('docs-deploy.py: deploy, replace and rollback', { skip: NO_PYTHON || DOCS.skip }, () => {
   test('deploy replaces the contents, keeps the directory itself (bind mount), records the revision', () => {
     const inode = statSync(docs).ino;
     const sha = 'a'.repeat(40);
@@ -479,7 +481,7 @@ describe('docs-deploy.py: deploy, replace and rollback', { skip: NO_PYTHON }, ()
   });
 });
 
-describe('docs-deploy.py: the archive is checked before anything changes', { skip: NO_PYTHON }, () => {
+describe('docs-deploy.py: the archive is checked before anything changes', { skip: NO_PYTHON || DOCS.skip }, () => {
   const refused = (input, pattern, env = {}) => {
     const res = run(input, env);
     assert.equal(res.status, 1, JSON.stringify(res.output));

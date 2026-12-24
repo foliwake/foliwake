@@ -17,10 +17,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
+import { deployScript } from './deploy-scripts.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const SCRIPT = path.join(ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
-const WRAPPER = path.join(ROOT, 'deploy/frontend-production/foliwake-cli.sh');
+const PROD = deployScript(ROOT, 'deploy/frontend-production/frontend-production-deploy.py');
+const WRAP = deployScript(ROOT, 'deploy/frontend-production/foliwake-cli.sh');
+const SCRIPT = PROD.file;
+const WRAPPER = WRAP.file;
 const NO_PYTHON = spawnSync('python3', ['--version']).status !== 0 && 'python3 is not available';
 const SR = (c) => `sr_${c.repeat(32)}`;
 const CD = (c) => `cd_${c.repeat(64)}`;
@@ -218,7 +221,7 @@ const marker = () => path.join(dir, `published-${unique()}`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const NAME = /^foliwake-deploy-ultra-\d+-[0-9a-f]{8}$/;
 
-describe('the engine\'s stderr', { skip: NO_PYTHON }, () => {
+describe('the engine\'s stderr', { skip: NO_PYTHON || PROD.skip }, () => {
   test('bytes that are not UTF-8 are passed on as replacement characters; the deploy is unaffected', { timeout: 30_000 }, async () => {
     const bad = Buffer.concat([Buffer.from('before '), Buffer.from([0xff, 0xfe, 0xc3]), Buffer.from(' after\n')]);
     const res = await deploy(released({ stderrBase64: bad.toString('base64'), stderr: ['next line'] }));
@@ -234,7 +237,7 @@ describe('the engine\'s stderr', { skip: NO_PYTHON }, () => {
   });
 });
 
-describe('the request\'s budget', { skip: NO_PYTHON }, () => {
+describe('the request\'s budget', { skip: NO_PYTHON || PROD.skip }, () => {
   test('a plain CLI past the budget is killed with its process group; the deploy is failed', { timeout: 30_000 }, async () => {
     const published = marker();
     const res = await deploy(released({ sleepMs: 8000, publishMarker: published }), { budget: 4 });
@@ -273,7 +276,7 @@ describe('the request\'s budget', { skip: NO_PYTHON }, () => {
   });
 });
 
-describe('docker compose run', { skip: NO_PYTHON }, () => {
+describe('docker compose run', { skip: NO_PYTHON || PROD.skip }, () => {
   test('within the budget the container is named and the deploy answers as before', { timeout: 30_000 }, async () => {
     const res = await deploy(released(), { cli: COMPOSE() });
     assert.equal(res.status, 0, res.stdout + res.stderr);
@@ -317,7 +320,7 @@ describe('docker compose run', { skip: NO_PYTHON }, () => {
   });
 });
 
-describe('the hosted wrapper behind sudo', { skip: NO_PYTHON }, () => {
+describe('the hosted wrapper behind sudo', { skip: NO_PYTHON || PROD.skip || WRAP.skip }, () => {
   const hosted = () => ['sudo', installWrapper()];
 
   test('within the budget the wrapper names the container; the engine answers through sudo', { timeout: 30_000 }, async () => {
@@ -361,7 +364,7 @@ describe('the hosted wrapper behind sudo', { skip: NO_PYTHON }, () => {
   });
 });
 
-describe('the wrapper (foliwake-cli.sh)', () => {
+describe('the wrapper (foliwake-cli.sh)', { skip: WRAP.skip }, () => {
   const own = `foliwake-deploy-ultra-${process.pid}-0123abcd`;
   /** The wrapper run directly (no sudo) with an empty environment; the fake docker in `mode`. */
   const call = (wrapper, args, mode = 'ok') => {
