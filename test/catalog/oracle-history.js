@@ -1,7 +1,9 @@
 // The history the oracle of the catalog journal reconstructs from the log of a fault store (fault-store.js): every
-// root the store held and when, every entry created, and for each invocation what it observed and wrote up to the
-// moment its answer was delivered, in order. From that it says which first record an invocation established and which
-// of its own writes it had not seen settled. oracle.js holds the assertions.
+// root the store held and when, every entry created, and for each invocation what it sent and what it was answered up
+// to the moment its own answer was delivered, in order. A call sent before delivery may still apply (it counts for
+// `submitted: false`); only an answer the invocation had before delivery, and before it abandoned the call, counts for
+// what it knew. From that it says which first record an invocation established and which of its own writes it had
+// not seen settled. oracle.js holds the assertions.
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 
 import { replay } from './reference-replay.js';
@@ -74,11 +76,28 @@ export class Oracle {
     return this.stateOf(this.roots.at(-1)?.root ?? null).requests[id];
   }
 
-  /** The calls of one invocation sent before `deliveredAt` (later ones are abandoned work that answered nothing). */
+  /** The calls of one invocation sent before `deliveredAt`: what it may have done (a write sent may still land). */
   callsOf(invocation, deliveredAt = Infinity) {
     return this.store.log.filter((call) => call.invocation === invocation && call.invokedAt < deliveredAt);
   }
+
+  /** The calls of one invocation whose answers it had before `deliveredAt`: what it knew. */
+  seenBy(invocation, deliveredAt = Infinity) {
+    return this.callsOf(invocation, deliveredAt).filter((call) => seen(call, deliveredAt));
+  }
 }
+
+/**
+ * Whether the caller had the answer of `call` before `deliveredAt`: it came back before then, and before the caller
+ * gave the call up (an abandoned call's later answer reaches no one).
+ */
+export function seen(call, deliveredAt = Infinity) {
+  if (call.answeredAt === undefined || !(call.answeredAt < deliveredAt)) return false;
+  return call.abandonedAt === undefined || call.answeredAt < call.abandonedAt;
+}
+
+/** The outcome of `call` as its caller knew it by `deliveredAt`: null while it had no answer (unknown). */
+export const seenOutcome = (call, deliveredAt) => (seen(call, deliveredAt) ? call.outcome : null);
 
 /** The candidate a logged write would install or commit: the entry itself, or the entry a root write names. */
 export function candidateOf(oracle, call) {
@@ -92,10 +111,10 @@ export function candidateOf(oracle, call) {
   return entry === undefined ? null : { key, digest: root.tip.entry, entry };
 }
 
-/** The roots an invocation read with their bytes, in order: the root, and the call that read it. */
+/** The roots an invocation was answered by reads, with their bytes, in order: the root, and the call that read it. */
 export function rootsRead(oracle, invocation, deliveredAt) {
   return oracle
-    .callsOf(invocation, deliveredAt)
+    .seenBy(invocation, deliveredAt)
     .filter((call) => call.op === 'get' && call.key === EPOCH_KEY && call.returned)
     .map((call) => ({ call, root: parse(call.returned) }));
 }
@@ -108,15 +127,17 @@ function workOn(oracle, invocation, from, deliveredAt) {
 }
 
 /**
- * Whether the work on a root authenticated its entries from `seq` to the tip: every one read, no read of that work
- * failed (a failed read stops a walk or a catch-up before anything of it is applied), and every read ended before
- * the deadline of that work (a read the engine did not send at its deadline leaves no call in the log). Work begun
- * before the ordinary deadline ends at it; the reconciliation's ends at the absolute one.
+ * Whether the work on a root authenticated its entries from `seq` to the tip: every one read and answered to the
+ * invocation, no read of that work answered as failed (a failed read stops a walk or a catch-up before anything of it
+ * is applied), and every answered read ended before the deadline of that work (a read the engine did not send at its
+ * deadline leaves no call in the log). Work begun before the ordinary deadline ends at it; the reconciliation's ends
+ * at the absolute one.
  */
 function authenticatedFrom(oracle, outcome, read, seq) {
-  const { ordinaryAtMs = Infinity, absoluteAtMs = Infinity } = outcome;
+  const { ordinaryAtMs = Infinity, absoluteAtMs = Infinity, deliveredAt } = outcome;
   const cutoff = read.call.doneAtMs < ordinaryAtMs ? ordinaryAtMs : absoluteAtMs;
-  const work = workOn(oracle, outcome.invocation, read.call, outcome.deliveredAt).filter((call) => call.op === 'get');
+  const sent = workOn(oracle, outcome.invocation, read.call, deliveredAt).filter((call) => call.op === 'get');
+  const work = sent.filter((call) => seen(call, deliveredAt));
   if (work.some((call) => call.outcome !== 'ok' && call.outcome !== 'missing')) return false;
   if (work.some((call) => !(call.doneAtMs < cutoff))) return false;
   const keys = new Set(work.filter((call) => call.returned).map((call) => call.key));
@@ -124,18 +145,25 @@ function authenticatedFrom(oracle, outcome, read, seq) {
   return true;
 }
 
-/** The roots an invocation committed or saw committed: its root writes the store applied, or that it read back. */
+/**
+ * The roots an invocation committed or saw committed: its root writes answered ok to it, or sent and then read back
+ * by a read answered to it.
+ */
 function rootsWritten(oracle, outcome) {
-  const calls = oracle.callsOf(outcome.invocation, outcome.deliveredAt);
-  const writes = calls.filter((call) => call.op === 'putIfMatch' && call.key === EPOCH_KEY);
-  const readBack = (write) =>
-    calls.some((call) => call.op === 'get' && call.returned && Buffer.from(call.returned).equals(write.bytes));
-  return writes.filter((write) => write.outcome === 'ok' || readBack(write)).map((write) => parse(write.bytes));
+  const { invocation, deliveredAt } = outcome;
+  const rootWrite = (call) => call.op === 'putIfMatch' && call.key === EPOCH_KEY;
+  const writes = oracle.callsOf(invocation, deliveredAt).filter(rootWrite);
+  const reads = oracle.seenBy(invocation, deliveredAt).filter((call) => call.op === 'get' && call.returned);
+  const readBack = (write) => reads.some((call) => Buffer.from(call.returned).equals(write.bytes));
+  const committed = (write) => seenOutcome(write, deliveredAt) === 'ok' || readBack(write);
+  return writes.filter(committed).map((write) => parse(write.bytes));
 }
 
-/** The first record of the request that the invocation's own observations established, if they did. */
-export function establishedRecord(oracle, outcome) {
-  const { id } = outcome.request;
+/**
+ * The first record of request id `id` (the outcome's own by default) that the invocation's own observations
+ * established, if they did: committing its own request, or another one whose replay applied that record.
+ */
+export function establishedRecord(oracle, outcome, id = outcome.request.id) {
   for (const root of rootsWritten(oracle, outcome)) {
     const record = oracle.held(root) ? oracle.stateOf(root).requests[id] : undefined;
     if (record !== undefined) return record;
@@ -153,7 +181,7 @@ const UNSETTLED = new Set(['created', 'ambiguous', 'unsupported', null]);
 
 /** Whether the invocation later read the key of `attempt` and found other bytes there (create-only: one object). */
 function disproved(oracle, attempt, call, deliveredAt) {
-  const later = oracle.callsOf(call.invocation, deliveredAt).filter((next) => next.invokedAt > call.invokedAt);
+  const later = oracle.seenBy(call.invocation, deliveredAt).filter((next) => next.invokedAt > call.invokedAt);
   return later.some(
     (next) =>
       next.op === 'get' && next.key === attempt.key && next.returned && digestBytes(next.returned) !== attempt.digest,
@@ -164,7 +192,7 @@ function disproved(oracle, attempt, call, deliveredAt) {
 export function unresolvedAttempts(oracle, outcome) {
   const open = [];
   for (const call of oracle.callsOf(outcome.invocation, outcome.deliveredAt)) {
-    if (call.op === 'get' || !UNSETTLED.has(call.outcome)) continue;
+    if (call.op === 'get' || !UNSETTLED.has(seenOutcome(call, outcome.deliveredAt))) continue;
     const attempt = candidateOf(oracle, call);
     if (attempt === null || !carriesRequest(attempt.entry, outcome.request)) continue;
     if (!disproved(oracle, attempt, call, outcome.deliveredAt)) open.push(call);

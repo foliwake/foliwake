@@ -1,6 +1,7 @@
 // A store for the history oracle and the deterministic schedules of the catalog journal (docs/contracts/media-
-// catalog.md §3.4): it logs every call with the invocation and the logical request it belongs to, when it was invoked
-// and when (if ever) it was applied, and it injects the faults a rule names. The invocation is the one `as(...)` runs.
+// catalog.md §3.4): it logs every call with the invocation and the logical request it belongs to, when it was invoked,
+// when (if ever) it was applied, when its answer reached the caller and when the caller abandoned it, and it injects
+// the faults a rule names. The invocation is the one `as(...)` runs.
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { StoreError } from '@foliwake/versioned-repository/store';
@@ -91,8 +92,20 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     return result;
   }
 
-  async function logged(op, key, bytes, real) {
+  /** Stamps when the caller's signal gave the call up, if it did so before the call answered. */
+  function watchAbandon(call, signal) {
+    if (signal === undefined) return;
+    const abandon = () => {
+      if (call.answeredAt === undefined) call.abandonedAt = ++order;
+    };
+    if (signal.aborted) abandon();
+    else signal.addEventListener('abort', abandon, { once: true });
+  }
+
+  /** Runs one call; its answer, a result or a failure, is stamped with the order it reached the caller in. */
+  async function logged(op, key, bytes, real, signal) {
     const call = record(op, key, bytes);
+    watchAbandon(call, signal);
     try {
       const result = await faulted(call, take(op, key, bytes), real);
       call.outcome = result.status;
@@ -100,6 +113,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     } catch (error) {
       call.outcome = error instanceof StoreError ? error.kind : 'error';
       throw error;
+    } finally {
+      call.answeredAt = ++order;
     }
   }
 
@@ -110,11 +125,11 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     rules,
     /** A point in the order of calls and applications: when an answer was delivered. */
     mark: () => ++order,
-    get: (key) => logged('get', key, null, () => base.get(key)),
-    putCreateOnly: (key, bytes, type) =>
-      logged('putCreateOnly', key, bytes, () => base.putCreateOnly(key, bytes, type)),
-    putIfMatch: (key, bytes, token, type) =>
-      logged('putIfMatch', key, bytes, () => base.putIfMatch(key, bytes, token, type)),
+    get: (key, options) => logged('get', key, null, () => base.get(key), options?.signal),
+    putCreateOnly: (key, bytes, type, options) =>
+      logged('putCreateOnly', key, bytes, () => base.putCreateOnly(key, bytes, type), options?.signal),
+    putIfMatch: (key, bytes, token, type, options) =>
+      logged('putIfMatch', key, bytes, () => base.putIfMatch(key, bytes, token, type), options?.signal),
   };
 }
 

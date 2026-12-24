@@ -100,7 +100,8 @@ async function runProcess(store, scope, rng, p, requests, record) {
   for (const [n, request] of requests.entries()) {
     const invocation = `p${p}-c${n}`;
     const asked = { ...logical(request), changes: request.changes, by: request.by };
-    const outcome = { invocation, process: `p${p}`, request: asked, ...deadlinesFrom(performance.now()) };
+    const started = { startedAt: store.mark(), ...deadlinesFrom(performance.now()) };
+    const outcome = { invocation, process: `p${p}`, request: asked, ...started };
     try {
       outcome.answer = await as(invocation, outcome.request, () => catalog.commit(request));
     } catch (error) {
@@ -109,24 +110,29 @@ async function runProcess(store, scope, rng, p, requests, record) {
     }
     outcome.deliveredAt = store.mark();
     record.commits.push(outcome);
-    if (rng() < 0.3) await askStatus(store, catalog, `p${p}-s${n}`, outcome.request, record);
-    if (rng() < 0.2) await readOnce(store, catalog, `p${p}-r${n}`, record);
+    const of = (kind) => ({ invocation: `p${p}-${kind}${n}`, process: `p${p}` });
+    if (rng() < 0.3) await askStatus(store, catalog, of('s'), outcome.request, record);
+    if (rng() < 0.2) await readOnce(store, catalog, of('r'), record);
   }
 }
 
-async function askStatus(store, catalog, invocation, request, record) {
+/** A status of `request` as one invocation of a process; what it authenticated its process holds after it. */
+async function askStatus(store, catalog, { invocation, process }, request, record) {
+  const startedAt = store.mark();
   try {
     const status = await as(invocation, request, () => catalog.status(request.id, request.payload));
-    record.statuses.push({ invocation, request, status, deliveredAt: store.mark() });
+    record.statuses.push({ invocation, process, request, status, startedAt, deliveredAt: store.mark() });
   } catch (error) {
     assert.ok(['STORE_UNAVAILABLE'].includes(error?.code), `${invocation}: ${error?.code} ${error?.message}`);
   }
 }
 
-async function readOnce(store, catalog, invocation, record) {
+/** A read as one invocation of a process; the state it read its process holds after it. */
+async function readOnce(store, catalog, { invocation, process }, record) {
+  const startedAt = store.mark();
   try {
     const read = await as(invocation, null, () => catalog.read());
-    record.reads.push({ invocation, read, deliveredAt: store.mark() });
+    record.reads.push({ invocation, process, request: null, read, startedAt, deliveredAt: store.mark() });
   } catch (error) {
     assert.equal(error?.code, 'STORE_UNAVAILABLE', error?.message);
   }
@@ -143,7 +149,7 @@ for (let seed = 1; seed <= SEEDS; seed += 1) {
     const shares = Array.from({ length: PROCESSES }, (_, p) => requests.filter((_, n) => n % PROCESSES === p));
     await Promise.all(shares.map((share, p) => runProcess(store, scope, rng, p, share, record)));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const oracle = checkHealthyRun(store, scope, record.commits);
+    const oracle = checkHealthyRun(store, scope, record.commits, [...record.reads, ...record.statuses]);
     for (const status of record.statuses) checkStatus(oracle, status);
     for (const read of record.reads) checkRead(oracle, read);
     const answered = record.commits.filter((outcome) => outcome.answer).length;
