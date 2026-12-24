@@ -17,6 +17,7 @@ import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat, checkWhole, isLargeStream, uncheckableProblem } from '../check-format.js';
+import type { FileFacts } from '../facts.js';
 import type { FileCheck } from '../kinds.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
@@ -155,24 +156,32 @@ async function checkObject(
   return checkWhole(named, storedSource(store, file), run, before);
 }
 
-/** The stored object hashed whole, then the format's check over what it reads: null when both pass. */
-export async function checkStored(store: Store, file: DeclaredFile, run: CheckRun = {}): Promise<StoredProblem | null> {
+/** What a check of a stored object found: why it is refused, or the facts its bytes fix (none for most formats). */
+type StoredCheck = { problem: StoredProblem } | { problem: null; facts: FileFacts | undefined };
+
+/** The stored object hashed whole, then the format's check over what it reads. */
+async function checkNow(store: Store, file: DeclaredFile, run: CheckRun = {}): Promise<StoredCheck> {
   const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
-  if (uncheckable) return uncheckable; // before the object is read
-  return problemIn(checkObject(store, file, run));
+  if (uncheckable) return { problem: uncheckable }; // before the object is read
+  return outcomeOf(checkObject(store, file, run));
 }
+
+/** The same: null when the bytes and the format's check pass. */
+export const checkStored = async (store: Store, file: DeclaredFile, run?: CheckRun): Promise<StoredProblem | null> =>
+  (await checkNow(store, file, run)).problem;
 
 /** The same for a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
-export function checkLarge(store: Store, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
-  return problemIn(checkObject(store, file, run, bytes));
+export async function checkLarge(store: Store, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
+  return (await outcomeOf(checkObject(store, file, run, bytes))).problem;
 }
 
-async function problemIn(checking: Promise<FileCheck>): Promise<StoredProblem | null> {
+async function outcomeOf(checking: Promise<FileCheck>): Promise<StoredCheck> {
   try {
     const checked = await checking;
-    return checked.ok ? null : { code: checked.code, message: checked.message, fix: checked.fix };
+    if (checked.ok) return { problem: null, facts: checked.facts };
+    return { problem: { code: checked.code, message: checked.message, fix: checked.fix } };
   } catch (error) {
-    if (error instanceof StoredDifferent) return DIFFERENT;
+    if (error instanceof StoredDifferent) return { problem: DIFFERENT };
     throw error;
   }
 }
@@ -190,11 +199,11 @@ export async function storedState(
   const isLarge = isLargeStream(file.format, file.bytes, run?.largeOver);
   if ((isLarge || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
   if (isLarge) return { status: 'unverified' };
-  const problem = await checkStored(store, file, run);
-  if (problem) {
-    const { code, message, fix } = problem;
+  const checked = await checkNow(store, file, run);
+  if (checked.problem) {
+    const { code, message, fix } = checked.problem;
     return { status: 'refused', refusal: { code, message }, fix };
   }
-  await writeReceipt(store, file);
+  await writeReceipt(store, file, checked.facts);
   return { status: 'present' };
 }

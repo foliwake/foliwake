@@ -1,7 +1,7 @@
 // The media catalog of a site, and the one way the engine writes it (docs/contracts/media-catalog.md §2.4). A write
 // runs inside the site's state lease with the site's binding checked there, like every other writer of the site's
 // storage, so it and the switch of a storage move exclude each other:
-//   the write first   the move's guard, under the same lease, finds the journal and the move fails (STORAGE_MOVE_CATALOG);
+//   the write first   the move's guard, under the same lease, finds the journal: the move fails (STORAGE_MOVE_CATALOG);
 //   the switch first  the state binding names the new storage, and the write is refused (STORAGE_MOVED).
 // `commit` exists only for the writer that `write` hands to its work, and only while that work runs: the journal's own
 // `openCatalog` is not exported by this module's index, and test/catalog/write-fence.test.js holds every other source
@@ -9,7 +9,7 @@
 //
 // A write the store has not answered may still land after the lease is given back. The journal makes that harmless: a
 // root is only ever written after genesis is known to be stored, and the guard sees genesis; an opening or genesis that
-// lands late belongs to no journal, since a move never copies a key of the catalog (operations/storage-move/records.ts).
+// lands late belongs to no journal, since a move copies no key of the catalog (operations/storage-move/records.ts).
 import { SiteBindingError, readStateBinding } from '../sites/binding-records.js';
 import { guardStateBinding } from '../sites/binding-guard.js';
 import { withStateLease } from '../sources/snapshots.js';

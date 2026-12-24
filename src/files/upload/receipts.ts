@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
-import type { FileFacts } from '../facts.js';
+import type { FileFacts, ImageFacts } from '../facts.js';
 import type { DeclaredFile } from './declared.js';
 import { createRecord, readRecord, replaceRecord } from './store-json.js';
 
@@ -58,6 +58,13 @@ const covers = (receipt: Receipt, file: DeclaredFile, facts?: FileFacts): boolea
 export async function hasReceipt(store: Store, file: DeclaredFile): Promise<boolean> {
   const found = await readRecord<Receipt>(store, receiptKey(file.sha256));
   return found !== null && covers(found.value, file);
+}
+
+/** The dimensions the check of a stored image found, as its receipt keeps them; null without a receipt of its format. */
+export async function imageFactsOf(store: Store, file: { sha256: string; ext: string }): Promise<ImageFacts | null> {
+  const found = await readRecord<Receipt>(store, receiptKey(file.sha256));
+  const checked = Array.isArray(found?.value.checked) ? found.value.checked : [];
+  return checked.find((entry) => entry.format === file.ext)?.facts?.image ?? null;
 }
 
 const checkedNow = (file: DeclaredFile, facts?: FileFacts): CheckedAs => ({

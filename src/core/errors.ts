@@ -4,6 +4,7 @@
 import { TRPCError } from '@trpc/server';
 import { ZodError } from 'zod';
 
+import { CatalogError } from '../catalog/index.js';
 import { isBusyError } from '../operations/busy.js';
 import { MoveError } from '../operations/storage-move/records.js';
 import { PublishingHeldError } from '../operations/storage-move/publishing-hold.js';
@@ -19,6 +20,7 @@ import { RepositoryError, type RepositoryErrorCode } from '../sites/repository.j
 import { SourceError } from '../sources/config.js';
 import { StoreError, type StoreErrorKind } from '../store/errors.js';
 import { engineError } from './operations/engine-errors.js';
+import { catalogFailure } from './media/errors.js';
 import { isStorageErrorCode, storageRefusal } from './sites/storage/errors.js';
 
 const TRPC_CODE_BY_CATEGORY = {
@@ -296,6 +298,7 @@ function sitePartFailure(cause: unknown): CoreFailure | null {
     const message = SITE_BINDING_TEXTS[cause.code];
     return fail({ code: cause.code, category: 'conflict', retryable: false, message }, cause);
   }
+  if (cause instanceof CatalogError) return catalogFailure(cause);
   if (cause instanceof SourceError) {
     const refused = 'The content sources of this site refused this operation.';
     const message = cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? refused;

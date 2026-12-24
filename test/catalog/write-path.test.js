@@ -26,7 +26,10 @@ test('no source file outside the catalog reaches past its index', async () => {
     if (!entry.isFile() || !/\.tsx?$/.test(file) || file.startsWith(`catalog${path.sep}`)) continue;
     const text = await readFile(path.join(SRC, file), 'utf8');
     for (const [, target] of text.matchAll(/(?:from|import\()\s*'(\.[^']*)'/g)) {
-      const imported = path.relative(SRC, path.resolve(SRC, path.dirname(file), target)).split(path.sep).join('/');
+      const imported = path
+        .relative(SRC, path.resolve(SRC, path.dirname(file), target))
+        .split(path.sep)
+        .join('/');
       if (imported.startsWith('catalog/') && !OPEN.includes(imported)) past.push(`${file} imports ${imported}`);
     }
   }

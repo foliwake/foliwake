@@ -152,7 +152,8 @@ async function readState(context: Context): Promise<CatalogRead> {
 
 function requireStatusRequest(id: unknown, payload: unknown): void {
   if (timeOfRequestId(id) === null) throw new CatalogError('CATALOG_REQUEST_INVALID', 'That is no request id.');
-  if (payload !== null && !isDigest(payload)) throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
+  if (payload !== null && !isDigest(payload))
+    throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
 }
 
 async function statusOf(context: Context, id: string, payload: Digest | null): Promise<RequestStatus> {
