@@ -41,7 +41,7 @@ export function CodeScreen({ site }: { site: SiteView }) {
       <Problems problem={rollout.problem} operations={rollout.operationsProblem} />
       {site.problem ? null : <CodeStrip site={site} rollout={rollout} />}
       {site.problem ? null : <ReleasePolicy site={site} />}
-      <Developers site={site} rollout={rollout} />
+      <Developers site={site} />
     </>
   );
 }

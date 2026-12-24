@@ -151,7 +151,14 @@ const fileLimits = z.object({
   limits: z.record(z.string(), kindLimit),
 });
 
-export const siteStatusInput = z.strictObject({ site: z.string().min(1) });
+export const siteStatusInput = z.strictObject({
+  site: z.string().min(1),
+  /**
+   * `all` (the default): every operation of the site's state database. `none`: `operations` is an empty
+   * list, for a caller that does not show them (the rest of the answer, `codeRollout` included, is the same).
+   */
+  operations: z.enum(['all', 'none']).optional(),
+});
 
 export const siteStatusSchema = z.object({
   site: z.string(),

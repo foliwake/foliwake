@@ -1,12 +1,12 @@
 // Recovery and status, moved from index.ts: recover() resolves the intents a crash left open and
 // reconciles the store with this state database (§6.5, §6.6, §11); status() reports live, preview,
 // the operations and the invalidations still pending per cache.
-import type { PublishIntent } from './db.js';
+import type { OperationRow, PublishIntent } from './db.js';
 import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
 import { COMMITTED_STATES } from './intent-lifecycle.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { InvalidationRun, PublishResult, PublisherStatus } from './publisher-types.js';
+import type { InvalidationRun, PublishResult, PublisherStatus, StatusOptions } from './publisher-types.js';
 import type { PendingForCache, Purger } from './purge-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
 import type { PublisherSteps } from './step-types.js';
@@ -122,11 +122,41 @@ export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
     activeTarget: string | null;
   };
 
-/** `status`: live, preview, every operation and the pending invalidations. */
+/** One operation as `status` lists it. */
+function statusOperation(row: OperationRow): PublisherStatus['operations'][number] {
+  const intent = parseIntentBody(row.intent);
+  // The target itself when committed (so `committed.x` is `intent.target.x`).
+  const committed = COMMITTED_STATES.has(row.state) && intent.target;
+  return {
+    operation_id: row.operation_id,
+    kind: row.kind,
+    state: row.state,
+    pages: intent.pages ?? [],
+    created_at: row.created_at,
+    message: row.message,
+    site_release: committed ? committed.site_release : null,
+    generation: committed ? committed.generation : null,
+    rollback_to: intent.rollback_to ?? null,
+    code_release: intent.code_release ?? (committed ? committed.code_release : null),
+    source_revision: intent.source_revision ?? null,
+    source_repository: intent.source_repository ?? null,
+    block_warnings: intent.block_warnings ?? [],
+    preview_mode: intent.preview_mode ?? null,
+  };
+}
+
+/** `status`: live, preview, the operations asked for (every one by default) and the pending invalidations. */
 export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) {
   const { loadLive, readRef, pendingByCache, activePurger, activeTarget } = steps;
 
-  async function status(): Promise<PublisherStatus> {
+  // Every operation, or only the newest migration (its body is the only one parsed).
+  function listedRows(which: NonNullable<StatusOptions['operations']>): OperationRow[] {
+    if (which === 'all') return db.allOperations();
+    const newest = db.newestMigrationOperation();
+    return newest ? [newest] : [];
+  }
+
+  async function status(options: StatusOptions = {}): Promise<PublisherStatus> {
     let live: PublisherStatus['live'] = null;
     const loaded = await loadLive();
     if (loaded) {
@@ -155,27 +185,7 @@ export function statusOp({ db, readRecord }: PublisherCore, steps: StatusSteps) 
         committed_at: previewRef.ref.committed_at,
       };
     }
-    const operations = db.allOperations().map((row) => {
-      const intent = parseIntentBody(row.intent);
-      // The target itself when committed (so `committed.x` is `intent.target.x`).
-      const committed = COMMITTED_STATES.has(row.state) && intent.target;
-      return {
-        operation_id: row.operation_id,
-        kind: row.kind,
-        state: row.state,
-        pages: intent.pages ?? [],
-        created_at: row.created_at,
-        message: row.message,
-        site_release: committed ? committed.site_release : null,
-        generation: committed ? committed.generation : null,
-        rollback_to: intent.rollback_to ?? null,
-        code_release: intent.code_release ?? (committed ? committed.code_release : null),
-        source_revision: intent.source_revision ?? null,
-        source_repository: intent.source_repository ?? null,
-        block_warnings: intent.block_warnings ?? [],
-        preview_mode: intent.preview_mode ?? null,
-      };
-    });
+    const operations = listedRows(options.operations ?? 'all').map(statusOperation);
     return {
       live,
       preview: previewState,

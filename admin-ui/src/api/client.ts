@@ -10,6 +10,7 @@ import type {
   ApiErrorBody,
   CdnProvidersView,
   CheckResult,
+  CodeRolloutBranches,
   CodeRolloutView,
   ExpectedVersion,
   HistoryAt,
@@ -197,6 +198,11 @@ export class AdminApi {
   /** New code waiting in preview, what it changes, and the last Release or Roll back (reads the bucket). */
   codeRollout(siteId: string): Promise<CodeRolloutView> {
     return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout`);
+  }
+
+  /** The branch previews the engine knows (reads the bucket once per branch; apart from the view above). */
+  codeRolloutBranches(siteId: string): Promise<CodeRolloutBranches> {
+    return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout/branches`);
   }
 
   /** Releases the reviewed preview of new code: code and pages go live as one site release. */

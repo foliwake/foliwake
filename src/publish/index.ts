@@ -121,6 +121,7 @@ export type {
   RecoverResult,
   RepositoryOption,
   SnapshotObservation,
+  StatusOptions,
 } from './publisher-types.js';
 
 export type {

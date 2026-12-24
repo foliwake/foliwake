@@ -30,7 +30,7 @@ export const sitesRouter = router({
     .output(siteStatusSchema)
     .query(async ({ ctx, input }) => {
       const site = await requireSiteAccess(ctx, input.site, 'read');
-      return readSiteStatus(ctx.runtime, site);
+      return readSiteStatus(ctx.runtime, site, { operations: input.operations ?? 'all' });
     }),
   /** Binds the site's existing bucket and state to its configuration; publishes nothing. */
   adopt: procedure

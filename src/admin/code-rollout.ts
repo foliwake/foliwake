@@ -149,6 +149,21 @@ async function branchesOf(core: CoreCaller, siteId: string) {
   }
 }
 
+type ViewStatus = Awaited<ReturnType<CoreCaller['sites']['status']>>;
+
+// What the view reads after status, all at once: the commit live's code came from (also under content
+// publications), where one step back goes, and what the pending release changes besides the code.
+async function statusReads(site: Site, status: ViewStatus) {
+  const store = await storeOf(site);
+  const { rollbackTo, pending } = status.codeRollout;
+  const [liveCode, back, pages] = await Promise.all([
+    status.live && store ? releaseCode(store, status.live.site_release) : null,
+    rollbackTo && store ? releaseCode(store, rollbackTo) : null,
+    pending ? pagesOf(site).catch(() => null) : null,
+  ]);
+  return { liveCode, back, pages };
+}
+
 function releaseInput(siteId: string, body: unknown) {
   const expect = isObject(body) && isObject(body.expect) ? body.expect : null;
   const valid = expect && typeof expect.preview === 'string' && SITE_RELEASE.test(expect.preview) && typeof expect.code === 'string' && CODE_RELEASE.test(expect.code) && typeof expect.live === 'string' && SITE_RELEASE.test(expect.live);
@@ -180,12 +195,18 @@ function rollbackInput(siteId: string, body: unknown) {
 export class CodeRollout {
   readonly #runs = new Map<string, Run>();
 
-  constructor(private readonly runtime: CoreRuntime) {}
+  /** `callerOf`: how a request gets its core caller (tests give one that answers what they need). */
+  constructor(
+    private readonly runtime: CoreRuntime,
+    private readonly callerOf: typeof createCaller = createCaller,
+  ) {}
 
   /** `grant`: the signed-in account's; it is the actor of the operations it starts. */
   async api({ method, rest, site, grant }: { method: string; rest: string; site: Site; grant: Grant }, body: unknown): Promise<[number, unknown]> {
-    const core = createCaller(this.runtime, { grant });
+    const core = this.callerOf(this.runtime, { grant });
     if (rest === '/code-rollout' && method === 'GET') return [200, await this.#view(core, site)];
+    // Read apart from the view: one store read per branch, so the stations never wait for them.
+    if (rest === '/code-rollout/branches' && method === 'GET') return [200, await branchesOf(core, site.id)];
     if (rest === '/code-rollout/release' && method === 'POST') {
       this.#refuseBusy(site.id);
       const input = await reviewedRelease(site, body);
@@ -205,23 +226,20 @@ export class CodeRollout {
   // Like `/status`: a site whose state cannot be read answers why, not an error.
   // The run is read FIRST, as a copy: a run shown as finished then always comes with live and
   // preview read after it finished (reading it last could pair a finished run with older state).
+  // Branch previews are not part of it: `/code-rollout/branches` reads them.
   async #view(core: CoreCaller, site: Site) {
     const current = this.#runs.get(site.id);
     const run = current ? { ...current } : null;
     let status;
     try {
-      status = await core.sites.status({ site: site.id });
+      // The view shows no operation list: core reads only the one `codeRollout` needs.
+      status = await core.sites.status({ site: site.id, operations: 'none' });
     } catch (error) {
       const { coreError } = toCoreFailure(error);
       return { available: false, code: coreError.code, reason: coreError.message, run };
     }
+    const { liveCode, back, pages } = await statusReads(site, status);
     const { pending } = status.codeRollout;
-    const store = await storeOf(site);
-    // The commit live's code came from (also under content publications), and where one step back goes.
-    const [liveCode, back] = await Promise.all([
-      status.live && store ? releaseCode(store, status.live.site_release) : null,
-      status.codeRollout.rollbackTo && store ? releaseCode(store, status.codeRollout.rollbackTo) : null,
-    ]);
     const version = status.previewVersion;
     return {
       available: true,
@@ -236,8 +254,7 @@ export class CodeRollout {
       rollbackTarget: back,
       // The content preview: on other code than live (not new code waiting: that is `pending`).
       previewOnOtherCode: Boolean(version && !pending && version.live_code_release && version.code_release !== version.live_code_release),
-      pages: pending ? await pagesOf(site).catch(() => null) : null,
-      branches: await branchesOf(core, site.id),
+      pages,
       run,
     };
   }

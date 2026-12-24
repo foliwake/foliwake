@@ -49,20 +49,6 @@ export interface CodeRolloutReady {
   } | null;
   /** The content preview was prepared with other code than live (not new code waiting: that is `pending`). */
   previewOnOtherCode?: boolean;
-  /** The branch previews the engine knows (newest first). */
-  branches?:
-    | {
-        available: true;
-        items: {
-          branch: string;
-          isDefault: boolean;
-          codeRelease: string;
-          sourceRevision: string | null;
-          updatedAt: string;
-          url: string | null;
-        }[];
-      }
-    | { available: false; reason: string };
   /** New code waiting in preview with every page rebuilt against it. */
   pending: {
     codeRelease: string;
@@ -115,6 +101,24 @@ export interface CodeRolloutReady {
     error?: { code: string; message: string };
   } | null;
 }
+
+/**
+ * The branch previews the engine knows, newest first (GET /api/sites/:id/code-rollout/branches): read apart
+ * from the code rollout view, one store read per branch.
+ */
+export type CodeRolloutBranches =
+  | {
+      available: true;
+      items: {
+        branch: string;
+        isDefault: boolean;
+        codeRelease: string;
+        sourceRevision: string | null;
+        updatedAt: string;
+        url: string | null;
+      }[];
+    }
+  | { available: false; reason: string };
 
 /** A preview job's structured result (`result.changes`, design 2026-11-13 §8.2). */
 export interface PreviewChanges {
