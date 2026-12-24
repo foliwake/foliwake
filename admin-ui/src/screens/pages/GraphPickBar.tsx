@@ -1,5 +1,5 @@
 // The bar over the page rows while pages are chosen for the storage graph: how many of five, Clear, Cancel and
-// "Show storage graph". Before that, the button that starts choosing.
+// "Show storage graph"; and the button that starts choosing.
 import { MAX_GRAPH_PAGES } from '../../api/storage-graph-types';
 import type { GraphPick } from './use-graph-pick';
 
@@ -7,11 +7,17 @@ import { ICON } from '@/components/icons';
 import { Button } from '@/components/ui/button';
 import { textButtonClass } from '@/lib/classes';
 
+/** In the screen's header: starts choosing, and brings the list into view. */
 export function GraphPickStart({ pick }: { pick: GraphPick }) {
+  const start = () => {
+    pick.start();
+    document.getElementById('pages-list')?.scrollIntoView({ block: 'start' });
+  };
   return (
-    <button type="button" className={textButtonClass} onClick={pick.start} data-testid="graph-pick-start">
+    <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={start} data-testid="graph-pick-start">
+      <ICON.storage aria-hidden="true" />
       Storage graph…
-    </button>
+    </Button>
   );
 }
 

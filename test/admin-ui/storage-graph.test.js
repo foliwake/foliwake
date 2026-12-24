@@ -79,6 +79,8 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
   });
 
   test('choose pages: up to five, Clear, and the graph library is not loaded yet', async () => {
+    await page.getByTestId('graph-pick-start').waitFor();
+    await shot('00-pages-light');
     await page.getByTestId('graph-pick-start').click();
     const list = page.getByTestId('pages-panel');
     await list.getByTestId('view-toggle').getByRole('button', { name: 'List' }).click();

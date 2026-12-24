@@ -22,6 +22,7 @@ import { type SitePath, useSitePath } from '../path/use-site-path';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { EmptyPages } from './EmptyPages';
 import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
+import { GraphPickStart } from './GraphPickBar';
 import { NeedsAttention, useRollout } from './NeedsAttention';
 import { PagesActivity } from './PagesActivity';
 import { PagesDrawer } from './PagesDrawer';
@@ -129,7 +130,10 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
 
   return (
     <>
-      <PageHeader title="Pages" />
+      <PageHeader
+        title="Pages"
+        actions={graphPick && !graphPick.on && view?.preview ? <GraphPickStart pick={graphPick} /> : null}
+      />
       <NeedsAttention site={site} view={view} rollout={code.rollout} failed={failed} />
       <ReadError
         error={path.loadError}

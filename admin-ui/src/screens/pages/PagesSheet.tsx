@@ -3,7 +3,7 @@
 import type { FolderSummary, PageAnswer } from '../../api/pages-types';
 import { ListFilters } from './ListFilters';
 import { FolderRowView } from './FolderRow';
-import { GraphPickBar, GraphPickStart } from './GraphPickBar';
+import { GraphPickBar } from './GraphPickBar';
 import { PageRowView, type RowPick } from './PageRows';
 import { ErrorRow, MoreRow, SkeletonRow } from './PlaceholderRows';
 import type { Columns } from './row-parts';
@@ -208,10 +208,7 @@ export function PagesSheet(props: PagesSheetProps) {
         ) : (
           <>
             <CountLine root={root} props={props} searching={searching} />
-            <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              {props.graphPick ? <GraphPickStart pick={props.graphPick} /> : null}
-              {showTools ? <TreeTools props={props} root={root} /> : null}
-            </span>
+            {showTools ? <TreeTools props={props} root={root} /> : null}
           </>
         )}
       </div>

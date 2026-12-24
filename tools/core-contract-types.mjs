@@ -58,9 +58,12 @@ function singleType(schema, type, depth) {
 
 const alternatives = (schema) => (schema && typeof schema === 'object' ? (schema.anyOf ?? schema.oneOf) : undefined);
 
-/** The members of a union, nested unions flattened: `A | (B | C)` is `A | B | C`. */
+/** The members of a union, nested unions and enums flattened: `A | (B | C)` is `A | B | C`. */
 function members(schema) {
-  return alternatives(schema).flatMap((member) => (alternatives(member) ? members(member) : [member]));
+  return alternatives(schema).flatMap((member) => {
+    if (Array.isArray(member?.enum)) return member.enum.map((value) => ({ const: value }));
+    return alternatives(member) ? members(member) : [member];
+  });
 }
 
 /** The TypeScript type of one JSON Schema, indented for `depth`. */

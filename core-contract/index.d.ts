@@ -4095,18 +4095,17 @@ export interface CoreProcedures {
           edges: number;
           problems: number;
           stoppedBy: 
-            | 
-              | "checks"
-              | "records"
-              | "record-bytes"
-              | "graph-size"
-              | "output-size"
-              | "database"
-              | "phase-time"
-              | "time"
-              | "lanes-busy"
-              | "store-failed"
-              | "client-gone"
+            | "checks"
+            | "records"
+            | "record-bytes"
+            | "graph-size"
+            | "output-size"
+            | "database"
+            | "phase-time"
+            | "time"
+            | "lanes-busy"
+            | "store-failed"
+            | "client-gone"
             | null;
         };
         presence: {
@@ -4121,18 +4120,17 @@ export interface CoreProcedures {
           inFlightAtAnswer: number;
           unchecked: number;
           stoppedBy: 
-            | 
-              | "checks"
-              | "records"
-              | "record-bytes"
-              | "graph-size"
-              | "output-size"
-              | "database"
-              | "phase-time"
-              | "time"
-              | "lanes-busy"
-              | "store-failed"
-              | "client-gone"
+            | "checks"
+            | "records"
+            | "record-bytes"
+            | "graph-size"
+            | "output-size"
+            | "database"
+            | "phase-time"
+            | "time"
+            | "lanes-busy"
+            | "store-failed"
+            | "client-gone"
             | null;
         };
         retention: {
@@ -4145,18 +4143,17 @@ export interface CoreProcedures {
             releasesScanned: number;
             checkedTo: string | null;
             stoppedBy: 
-              | 
-                | "checks"
-                | "records"
-                | "record-bytes"
-                | "graph-size"
-                | "output-size"
-                | "database"
-                | "phase-time"
-                | "time"
-                | "lanes-busy"
-                | "store-failed"
-                | "client-gone"
+              | "checks"
+              | "records"
+              | "record-bytes"
+              | "graph-size"
+              | "output-size"
+              | "database"
+              | "phase-time"
+              | "time"
+              | "lanes-busy"
+              | "store-failed"
+              | "client-gone"
               | null;
           };
           problems: string[];

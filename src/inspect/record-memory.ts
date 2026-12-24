@@ -1,10 +1,10 @@
-// The small records one request has read (the refs, site releases, the binding), kept for that request: every part of
+// The small records one request has read (the refs and site releases), kept for that request: every part of
 // a build then sees the same refs, and a site release the history walk proved is not read again by the retention
 // scan. Content releases are never kept here: they are large, and each is read once and let go.
 import type { GetResult, Store } from '../store/types.js';
 import type { RecordRead } from './record-reads.js';
 
-const KEPT = /^(site\.json|refs\/(live|preview)\.json|(preview\/)?site-releases\/sr_[0-9a-f]{32}\.json)$/;
+const KEPT = /^(refs\/(live|preview)\.json|(preview\/)?site-releases\/sr_[0-9a-f]{32}\.json)$/;
 const MAX_KEPT_BYTES = 256 * 1024;
 
 export class RecordMemory {

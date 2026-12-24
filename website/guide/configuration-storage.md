@@ -81,7 +81,7 @@ An admin of the site can look at what a few pages use in the bucket: their recor
 copy and data file, whether each one is there, and what keeps it. It changes nothing and reads no file: only names,
 sizes and the release records.
 
-1. In the dashboard, open **Pages** and press **Storage graph…** above the list.
+1. In the dashboard, open **Pages** and press **Storage graph…** beside the title.
 2. Tick up to five pages and press **Show storage graph**.
 3. The pages stand on the left, their records and bodies in the middle, images and other files on the right. A file
    that several pages use is drawn once, with a line from each of them. A missing file is red and says **Missing**.
