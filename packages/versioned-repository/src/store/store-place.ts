@@ -1,10 +1,12 @@
 // Where a store handle keeps its objects, as one name for every handle that reaches them (the catalog keys its
-// process state by it). An S3 store is named by the effective URL of its objects: the origin of its endpoint (scheme
-// and host in lower case, a default port dropped) as the anchor, and the endpoint's path segments, the bucket and the
-// prefixes of views over it as one path, so an endpoint that carries a bucket in its path and a bucket that carries a
-// prefix name one place when their object URLs are one. A folder is named by its real path (a folder that does not
-// exist yet by the real path of its nearest existing parent and the rest). A prefixed view adds its prefix to the
-// place of its base. Any other handle is its own place (its object identity).
+// process state by it). An S3 store is named by the effective URL of its objects, as the adapter builds it: the
+// origin of its endpoint (scheme and host in lower case, a default port dropped) as the anchor, and one path below
+// it of the endpoint's path, the bucket and the prefixes of views over it, each segment percent-encoded the way a
+// request URL carries it. An endpoint that carries a bucket in its path and a bucket that carries a prefix are one
+// place when their object URLs are one; a `/` encoded inside a segment stays another place than a segment break. A
+// folder is named by its real path (one that does not exist yet by the real path of its nearest existing parent and
+// the rest). A prefixed view adds its prefix to the place of its base. Any other handle is its own place (its object
+// identity).
 import { realpathSync } from 'node:fs';
 import path from 'node:path';
 
@@ -18,17 +20,26 @@ export interface StorePlace {
   prefix: string;
 }
 
-/** The path segments of a URL path, decoded, without empty ones. */
-const segmentsOf = (pathname: string): string[] =>
-  pathname
-    .split('/')
-    .filter((segment) => segment !== '')
-    .map((segment) => decodeURIComponent(segment));
+/** A segment of a URL path in one spelling: decoded, then encoded as a request URL carries it. */
+function canonicalSegment(segment: string): string {
+  try {
+    return encodeURIComponent(decodeURIComponent(segment));
+  } catch {
+    return segment;
+  }
+}
 
-/** The place of an S3 bucket: the endpoint's origin, and the endpoint's path with the bucket as a prefix. */
+/** The segments of an endpoint's path, as the adapter joins them (trailing slashes dropped, inner ones kept). */
+const endpointSegments = (pathname: string): string[] => pathname.replace(/\/+$/, '').split('/').slice(1);
+
+/** A key prefix as a request URL carries it: each segment percent-encoded, as the adapter encodes keys. */
+const encodedPrefix = (prefix: string): string => prefix.split('/').map(encodeURIComponent).join('/');
+
+/** The place of an S3 bucket: the endpoint's origin, and the endpoint's path with the bucket, encoded. */
 function bucketPlace(endpoint: string, bucket: string): StorePlace {
   const url = new URL(endpoint);
-  return { anchor: `s3:${url.origin}`, prefix: `${[...segmentsOf(url.pathname), bucket].join('/')}/` };
+  const segments = [...endpointSegments(url.pathname).map(canonicalSegment), encodeURIComponent(bucket)];
+  return { anchor: `s3:${url.origin}`, prefix: `${segments.join('/')}/` };
 }
 
 /** The real path of a folder; for one that does not exist yet, the real path of its nearest existing parent. */
@@ -59,7 +70,8 @@ export function storePlace(store: Store): StorePlace {
   const view = prefixedPlace(store);
   if (view !== null) {
     const below = storePlace(view.base);
-    return { anchor: below.anchor, prefix: below.prefix + view.prefix };
+    const encoded = typeof below.anchor === 'string' && below.anchor.startsWith('s3:');
+    return { anchor: below.anchor, prefix: below.prefix + (encoded ? encodedPrefix(view.prefix) : view.prefix) };
   }
   return basePlace(store);
 }

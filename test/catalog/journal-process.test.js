@@ -149,3 +149,80 @@ test('a read waiting for a turn ends at its own deadline, not at another handle 
   assert.ok(took < 250, `${took} ms: the abandoned reads of the other handle hold no turn`);
   assert.equal(read.state?.seq, 42, read.message);
 });
+
+/** Two handles over one fake service whose object URLs are one: the bucket in the endpoint, or in the prefix. */
+function splitHandles(fake, fetchOfA = fake.fetch) {
+  const viaPrefix = createPrefixedStore(createS3Store({ ...fake.options, fetch: fetchOfA }), 'site-a/');
+  const viaEndpoint = createS3Store({ ...fake.options, endpoint: 'http://fake-s3.test/fake-bucket', bucket: 'site-a' });
+  return [viaPrefix, viaEndpoint];
+}
+
+/** The stored object at `key` of the fake service, replaced by `body` (damage), with the old one to put back. */
+function damageObject(fake, key, body) {
+  const kept = fake.objects.get(key);
+  fake.objects.set(key, { ...kept, body: Buffer.from(body), etag: '"damaged"' });
+  return () => fake.objects.set(key, kept);
+}
+
+test('an endpoint that names the bucket and a bucket that names the prefix are one place: one latch', T, async () => {
+  const fake = fakeS3();
+  const process = newCatalogProcess();
+  const scope = freshScope();
+  const [first, second] = splitHandles(fake).map((store) => openCatalog({ store, scope }, { process }));
+  assert.equal((await first.commit(request([createPicture(scope, 'a')]))).result, 'applied');
+  const restore = damageObject(fake, 'site-a/catalog/v1/epoch.json', '{"x":1}');
+  await assert.rejects(first.read(), codeOf('CATALOG_INTEGRITY'));
+  restore();
+  await assert.rejects(second.read(), codeOf('CATALOG_INTEGRITY'), 'the latch holds for the other spelling');
+  const elsewhere = openCatalog({ store: splitHandles(fake)[1], scope }, { process: newCatalogProcess() });
+  assert.equal((await elsewhere.read()).state.seq, 2, 'another process reads: the store itself is fine');
+});
+
+test('an endpoint that names the bucket and a bucket that names the prefix are one place: one queue', T, async () => {
+  const fake = fakeS3();
+  const held = gate();
+  let holding = false;
+  const gated = async (call) => {
+    if (holding && call.url.endsWith('/epoch.json')) await held.promise;
+    return fake.fetch(call);
+  };
+  const process = newCatalogProcess();
+  const scope = freshScope();
+  const [first, second] = splitHandles(fake, gated).map((store) => openCatalog({ store, scope }, { process }));
+  assert.equal((await first.commit(request([createPicture(scope, 'a')]))).result, 'applied');
+  holding = true;
+  const reading = first.read();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const before = fake.state.requests;
+  let secondDone = false;
+  const next = second.read().then(() => (secondDone = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(fake.state.requests, before, 'the other spelling waits in the same queue');
+  assert.equal(secondDone, false);
+  held.open();
+  await Promise.all([reading, next]);
+});
+
+test('a slash encoded inside a bucket name is another place than a segment break', T, () => {
+  const fake = fakeS3();
+  const split = storePlace(splitHandles(fake)[1]);
+  const joined = storePlace(createS3Store({ ...fake.options, bucket: 'fake-bucket/site-a' }));
+  assert.equal(split.prefix, 'fake-bucket/site-a/');
+  assert.equal(joined.prefix, 'fake-bucket%2Fsite-a/');
+  assert.equal(split.anchor, joined.anchor);
+});
+
+test('a folder not made yet, under a symlinked parent, keeps its place once it is made', T, () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'foliwake-catalog-place-'));
+  try {
+    mkdirSync(path.join(base, 'real'), { mode: 0o700 });
+    symlinkSync(path.join(base, 'real'), path.join(base, 'link'));
+    const placeOf = (name) => storePlace({ kind: 'filesystem', root: path.join(base, name, 'site') });
+    const before = placeOf('link');
+    mkdirSync(path.join(base, 'real', 'site'), { mode: 0o700 });
+    assert.deepEqual(placeOf('link'), before, 'the same place before and after the folder is made');
+    assert.deepEqual(placeOf('real'), before);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
