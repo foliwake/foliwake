@@ -205,7 +205,6 @@ function rolloutView(at) {
     },
     rollbackTarget: null,
     previewOnOtherCode: false,
-    branches: { available: true, items: [] },
     rollbackTo: null,
     liveIsRollback: false,
     mode: 'auto',

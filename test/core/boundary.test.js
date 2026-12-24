@@ -79,7 +79,7 @@ const LONGEST_FUNCTIONS = {
   'src/auth/builtin.ts': 101,
   'src/branches/db.ts': 103,
   'src/branches/deletion.ts': 103,
-  'src/branches/index.ts': 103,
+  'src/branches/index.ts': 91,
   'src/cli/core-runtime.ts': 101,
   'src/content/blocks.ts': 96,
   'src/content/frontmatter.ts': 222,

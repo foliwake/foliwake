@@ -14,6 +14,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { type CodeReleaseId, type OperationId } from '../publish/records.js';
 import { type Env, setting } from '@foliwake/release-formats/brand';
 import { createStateLock } from '../shared/state-lock.js';
+import { mapBounded } from '../shared/bounded.js';
 import { guardedLock } from '../sites/binding-guard.js';
 import type { Store } from '../store/types.js';
 import { type BranchHistoryRow, type BranchIntent, type BranchOperationState, openBranchDatabase } from './db.js';
@@ -146,6 +147,12 @@ export interface BranchResolved extends BranchCurrent {
   sequenceLog: SequenceLogEntry[]; // which deletions recorded a newer sequence (BranchRefRecord.sequence_log)
 }
 
+/** A row of `list()`: the branch's committed state, and whether it is the site's default branch. */
+export type ListedBranch = BranchResolved & { isDefault: boolean };
+
+/** How many branches `list()` reads from the store at once (each is 1 to 3 store requests). */
+const LIST_READS_AT_ONCE = 8;
+
 export interface BranchHistory {
   branch: string;
   label: BranchLabel;
@@ -190,7 +197,7 @@ export interface BranchManager {
   recover(): Promise<BranchResult[]>;
   resolve(branch: unknown): Promise<BranchResolved | null>;
   history(branch: string): Promise<BranchHistory>;
-  list(): Promise<Array<BranchResolved & { isDefault: boolean }>>;
+  list(): Promise<ListedBranch[]>;
   operations(): BranchIntent[];
   operationHistory(operationId: string): BranchHistoryRow[];
   close(): void;
@@ -204,6 +211,38 @@ function requiredOptions(store: Store | undefined, dbPath: string | undefined, d
   const named = JSON.stringify(defaultBranch);
   if (problem) throw new TypeError(`createBranchManager: invalid default branch ${named}: ${problem}`);
   return { store, path: dbPath };
+}
+
+// Two reads that run at once; when both fail, the first one's error is the one thrown.
+async function settledInOrder<A, B>(first: Promise<A>, second: Promise<B>): Promise<[A, B]> {
+  const [a, b] = await Promise.allSettled([first, second]);
+  if (a.status === 'rejected') throw a.reason;
+  if (b.status === 'rejected') throw b.reason;
+  return [a.value, b.value];
+}
+
+// Branches known to the publisher database (plus the default branch), with
+// their committed state from the store. The store has no listing operation;
+// listing is a convenience, never delivery authority. Branches are read
+// LIST_READS_AT_ONCE at a time, rows in name order; a failure is that of the
+// first failing branch by name, as if they were read one after another.
+async function listBranches(
+  known: () => string[],
+  defaultBranch: string,
+  resolve: BranchManager['resolve'],
+): Promise<ListedBranch[]> {
+  // A listed branch, or null when its name or label is not one (BranchError); any other error propagates.
+  const listedRow = async (name: string): Promise<ListedBranch | null> => {
+    const resolved = await resolve(name).catch((error) => {
+      if (error instanceof BranchError) return null;
+      throw error;
+    });
+    return resolved && { ...resolved, isDefault: name === defaultBranch };
+  };
+  // Read inside the async function: a database failure rejects the list, it never throws synchronously.
+  const names = [...new Set(known())].sort();
+  const rows = await mapBounded(names, LIST_READS_AT_ONCE, listedRow);
+  return rows.filter((row): row is ListedBranch => row !== null);
 }
 
 export async function createBranchManager({
@@ -242,7 +281,11 @@ export async function createBranchManager({
     if (found.ref.branch !== branch) {
       throw new BranchError('BRANCH_LABEL_COLLISION', `Label ${label} already belongs to branch ${JSON.stringify(found.ref.branch)}.`);
     }
-    const head = await readSelection(store, label, found.ref.selection);
+    // Both depend on the ref only: read at once; a failure of the selection is reported first.
+    const [head, host] = await settledInOrder(
+      readSelection(store, label, found.ref.selection),
+      found.ref.retired ? Promise.resolve(null) : ownedHost(branch),
+    );
     return {
       branch,
       label,
@@ -250,7 +293,7 @@ export async function createBranchManager({
       committedAt: found.ref.committed_at,
       operation: found.ref.operation,
       retired: found.ref.retired ?? null,
-      host: found.ref.retired ? null : await ownedHost(branch),
+      host,
       sequence: typeof found.ref.sequence === 'number' ? found.ref.sequence : null, sequenceLog: found.ref.sequence_log ?? [],
     };
   }
@@ -276,22 +319,6 @@ export async function createBranchManager({
     };
   }
 
-  // Branches known to this publisher database (plus the default branch), with
-  // their committed state from the store. The store has no listing operation;
-  // listing is a convenience, never delivery authority.
-  async function list(): Promise<Array<BranchResolved & { isDefault: boolean }>> {
-    const names = new Set([defaultBranch, ...db.knownBranches()]);
-    const out: Array<BranchResolved & { isDefault: boolean }> = [];
-    for (const name of [...names].sort()) {
-      const resolved = await resolve(name).catch((error) => {
-        if (error instanceof BranchError) return null;
-        throw error;
-      });
-      if (resolved) out.push({ ...resolved, isDefault: name === defaultBranch });
-    }
-    return out;
-  }
-
   return {
     defaultBranch,
     select: locked('branch update', select),
@@ -300,7 +327,7 @@ export async function createBranchManager({
     recover: locked('branch recover', recover),
     resolve,
     history,
-    list,
+    list: () => listBranches(() => [defaultBranch, ...db.knownBranches()], defaultBranch, resolve),
     operations: () => db.operations(),
     operationHistory: (operationId: string) => db.history(operationId),
     close: () => {

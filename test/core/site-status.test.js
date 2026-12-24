@@ -191,3 +191,82 @@ test('files: each kind limit, the ceilings and the Worker delivery ceiling; null
   assert.equal(answer.files.releaseCeilingBytes, 1024 * MB);
   assert.equal(answer.files.workerMaxBytes, 100 * MB);
 });
+
+// Operation rows as the publisher stores them; `preview_mode` lives in the intent body only.
+const INSERT_OPERATION = `INSERT INTO operations (operation_id, kind, state, intent, created_at, updated_at, message)
+  VALUES (?, ?, ?, ?, ?, ?, ?)`;
+
+function insertOperations(dbPath, rows) {
+  const db = new DatabaseSync(dbPath);
+  try {
+    const insert = db.prepare(INSERT_OPERATION);
+    for (const { id, mode, at, state = 'done' } of rows) {
+      const intent = { operation_id: id, kind: 'preview', pages: ['help'], ...(mode ? { preview_mode: mode } : {}) };
+      insert.run(id, 'preview', state, JSON.stringify(intent), at, at, null);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+const STATUS_ROWS = [
+  { id: 'op_m1', mode: 'migration', at: '2026-12-01T10:00:00.000Z', state: 'failed' },
+  { id: 'op_m2', mode: 'migration', at: '2026-12-02T10:00:00.000Z' },
+  { id: 'op_m3', mode: 'migration', at: '2026-12-02T10:00:00.000Z' }, // the same time: the later row is newer
+  { id: 'op_s1', mode: 'selected', at: '2026-12-03T10:00:00.000Z' },
+  { id: 'op_p1', at: '2026-12-04T10:00:00.000Z' },
+];
+
+/**
+ * A real publisher database holding `rows`, and core over it. Core closes its status reader after each
+ * answer, so every call opens a publisher on the same database.
+ */
+async function withStatusSite(rows, run) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-core-'));
+  const dbPath = path.join(dir, 'publisher.sqlite');
+  const store = { get: async () => ({ status: 'missing' }) };
+  const open = () => createPublisher({ store, dbPath, cwd: dir, site: 'acme', purger: null });
+  const publisher = await open();
+  try {
+    insertOperations(dbPath, rows);
+    const site = { id: 'acme', privateValues: { stateDir: dir, words: [] } };
+    const core = createOperatorCaller({ sites: async () => [site], openStatusReader: open });
+    await run({ publisher, core });
+  } finally {
+    publisher.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const withoutOperations = (status) => ({ ...status, operations: null });
+
+test('publisher status, last-migration: only the newest migration operation; the rest is the same', async () => {
+  await withStatusSite(STATUS_ROWS, async ({ publisher }) => {
+    const all = await publisher.status();
+    assert.deepEqual(all.operations.map((row) => row.operation_id), ['op_m1', 'op_m2', 'op_m3', 'op_s1', 'op_p1']);
+    const last = await publisher.status({ operations: 'last-migration' });
+    assert.deepEqual(last.operations, all.operations.filter((row) => row.operation_id === 'op_m3'));
+    assert.deepEqual(withoutOperations(last), withoutOperations(all));
+  });
+});
+
+test('sites.status operations: none lists no operation; codeRollout and the rest are the same', async () => {
+  await withStatusSite(STATUS_ROWS, async ({ core }) => {
+    const full = await core.sites.status({ site: 'acme' });
+    assert.equal(full.operations.length, 5, 'the default lists every operation');
+    assert.deepEqual(await core.sites.status({ site: 'acme', operations: 'all' }), full);
+    const lean = await core.sites.status({ site: 'acme', operations: 'none' });
+    assert.deepEqual(lean.operations, []);
+    assert.equal(lean.codeRollout.lastAttempt.operationId, 'op_m3');
+    assert.deepEqual(withoutOperations(lean), withoutOperations(full));
+  });
+});
+
+test('operations: none with no migration recorded: no last attempt; another value is refused', async () => {
+  await withStatusSite(STATUS_ROWS.filter((row) => row.mode !== 'migration'), async ({ publisher, core }) => {
+    assert.deepEqual((await publisher.status({ operations: 'last-migration' })).operations, []);
+    assert.equal((await core.sites.status({ site: 'acme', operations: 'none' })).codeRollout.lastAttempt, null);
+    const refused = core.sites.status({ site: 'acme', operations: 'some' });
+    await assert.rejects(refused, (error) => error.coreError?.code === 'INVALID_INPUT');
+  });
+});

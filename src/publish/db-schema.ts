@@ -77,6 +77,7 @@ export function createSchema(db: DatabaseSync): void {
   // Query index all-mutable scope (query-index.md §5), forward-only: existing rows get 0 (not all-mutable).
   if (!columnsOf('invalidations').includes('all_mutable')) db.exec('ALTER TABLE invalidations ADD COLUMN all_mutable INTEGER NOT NULL DEFAULT 0');
   createPreviewIndex(db);
+  createMigrationIndex(db);
 }
 
 /**
@@ -92,6 +93,17 @@ export const PREVIEW_BY_RELEASE_INDEX = 'operations_preview_by_site_release';
 function createPreviewIndex(db: DatabaseSync): void {
   const name = PREVIEW_BY_RELEASE_INDEX;
   db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON operations (${PREVIEW_TARGET_RELEASE}) WHERE kind = 'preview'`);
+}
+
+/** An operation's preview mode; the newest-migration lookup must use this exact expression to use the index. */
+export const OPERATION_PREVIEW_MODE = "json_extract(intent, '$.preview_mode')";
+export const MIGRATION_BY_TIME_INDEX = 'operations_by_preview_mode_and_time';
+
+// The newest-migration lookup (sites.status without its operation list) reads one row through this index
+// instead of every intent. Forward-only, like the preview index: creating it indexes the rows already stored.
+function createMigrationIndex(db: DatabaseSync): void {
+  const name = MIGRATION_BY_TIME_INDEX;
+  db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON operations (${OPERATION_PREVIEW_MODE}, created_at)`);
 }
 
 export const REFRESH_ROW_PER_CACHE_INDEX = 'invalidations_one_per_cache';

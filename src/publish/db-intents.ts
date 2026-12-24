@@ -12,7 +12,7 @@ import {
   isOperationRow,
   isTextOrNull,
 } from './db-rows.js';
-import { PREVIEW_TARGET_RELEASE } from './db-schema.js';
+import { OPERATION_PREVIEW_MODE, PREVIEW_TARGET_RELEASE } from './db-schema.js';
 
 /**
  * The stored intent JSON. Written only by this module from a PublishIntent;
@@ -133,6 +133,12 @@ const COMMITTED_PREVIEW = `SELECT * FROM operations
 const HAS_COMMITTED_PREVIEW = `SELECT 1 AS found FROM operations
   WHERE kind = 'preview' AND ${PREVIEW_TARGET_RELEASE} = ? AND state IN (${COMMITTED_MARKS}) LIMIT 1`;
 
+// The last of allOperations() (created_at, rowid) whose intent rebuilt every page against prepared code,
+// one row read through the preview-mode index (db-schema.ts).
+const NEWEST_MIGRATION = `SELECT * FROM operations
+  WHERE ${OPERATION_PREVIEW_MODE} = 'migration'
+  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+
 /** The committed preview operation of a site release, found by the preview index. */
 export function previewReads({ q }: Statements): Pick<PublisherDatabase, 'committedPreview' | 'hasCommittedPreview'> {
   return {
@@ -149,7 +155,10 @@ export function previewReads({ q }: Statements): Pick<PublisherDatabase, 'commit
 export function operationReads(
   db: DatabaseSync,
   { q }: Statements,
-): Pick<PublisherDatabase, 'loadIntent' | 'intentsInStates' | 'allOperations' | 'history'> {
+): Pick<
+  PublisherDatabase,
+  'loadIntent' | 'intentsInStates' | 'allOperations' | 'newestMigrationOperation' | 'history'
+> {
   return {
     loadIntent(operationId) {
       const row = checkedOne(
@@ -169,6 +178,9 @@ export function operationReads(
     },
     allOperations() {
       return checked(q('SELECT * FROM operations ORDER BY created_at, rowid').all(), isOperationRow, 'operations');
+    },
+    newestMigrationOperation() {
+      return checkedOne(q(NEWEST_MIGRATION).get(), isOperationRow, 'operations') ?? null;
     },
     history(operationId) {
       return checked(

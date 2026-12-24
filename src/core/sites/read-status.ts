@@ -79,12 +79,20 @@ async function deploySettings(runtime: CoreRuntime, siteId: string) {
   }
 }
 
-export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite) {
+/** `none`: the answer lists no operation; the reader is asked only for the one `codeRollout` reads. */
+export interface SiteStatusOptions {
+  operations: 'all' | 'none';
+}
+
+const ALL_OPERATIONS: SiteStatusOptions = { operations: 'all' };
+
+export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite, options = ALL_OPERATIONS) {
   const deploy = await deploySettings(runtime, site.id);
   const files = await fileLimitsStatus(runtime, site.id);
   const reader = await runtime.openStatusReader(site.id);
+  const listed = options.operations === 'all';
   try {
-    const status = await reader.status();
+    const status = await reader.status({ operations: listed ? 'all' : 'last-migration' });
     const previewVersion = await reader.previewVersion();
     const scrub = scrubberFor(site.privateValues);
     return {
@@ -93,7 +101,7 @@ export async function readSiteStatus(runtime: CoreRuntime, site: CoreSite) {
       org: organizationOf(site),
       live: status.live && { ...status.live, source_revision: scrubOptional(status.live.source_revision, scrub), source_repository: safeRepository(status.live.source_repository, scrub) },
       previewVersion: previewVersion && safePreviewVersion(previewVersion, scrub),
-      operations: status.operations.map((operation) => safeOperation(operation, scrub)),
+      operations: listed ? status.operations.map((operation) => safeOperation(operation, scrub)) : [],
       pendingByCache: status.pendingByCache.map((owed) => ({
         ...owed,
         target: scrubOptional(owed.target, scrub),

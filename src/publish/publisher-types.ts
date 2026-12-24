@@ -281,6 +281,14 @@ export interface PublisherStatus {
   pendingByCache: PendingForCache[];
 }
 
+/**
+ * Which operations `status` lists: `all` (the default), or `last-migration`, at most one: the newest
+ * operation that rebuilt every page against prepared code, for a caller that shows only that.
+ */
+export interface StatusOptions {
+  operations?: 'all' | 'last-migration';
+}
+
 /** The current preview as a reviewable version (`publish --expect`). */
 export interface PreviewVersion {
   site_release: SiteReleaseId;
@@ -318,7 +326,8 @@ export interface Publisher {
   commitMigration(request?: CommitMigrationRequest): Promise<PublishResult>;
   /** Reads what an automatic release of a prepared migration checks; changes nothing. */
   reviewMigration(preview: string): Promise<MigrationReview>;
-  status(): Promise<PublisherStatus>;
+  /** `operations` (default `all`): which operations the answer lists (StatusOptions). */
+  status(options?: StatusOptions): Promise<PublisherStatus>;
   recover(): Promise<RecoverResult>;
   runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
   /**

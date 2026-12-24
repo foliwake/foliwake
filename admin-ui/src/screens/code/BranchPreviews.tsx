@@ -1,12 +1,39 @@
 // Code › Developers › Branch previews: every pushed branch gets its own preview; live never changes.
+// Read on their own (up to three store reads per branch), each time the Developers section opens: the Live and
+// Next release stations never wait for them, and polling the rollout does not read them again.
+import { useEffect, useState } from 'react';
+
+import { useApp } from '../../app-context';
+import type { CodeRolloutBranches } from '../../api/types';
+
 import { ICON } from '@/components/icons';
 import { linkClass } from '@/lib/classes';
 
 import { when } from '@/lib/time';
-import type { CodeRollout } from './use-code-rollout';
 
-type Branches = NonNullable<Extract<NonNullable<CodeRollout['view']>, { available: true }>['branches']>;
+type Branches = CodeRolloutBranches;
 type Branch = Extract<Branches, { available: true }>['items'][number];
+
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The branch previews, read when `open` turns true; null until the first answer. */
+function useBranchPreviews(siteId: string, open: boolean): Branches | null {
+  const app = useApp();
+  const [branches, setBranches] = useState<Branches | null>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    let current = true;
+    const answer = (next: Branches) => {
+      if (current) setBranches(next);
+    };
+    const failed = (error: unknown) => answer({ available: false, reason: reasonOf(error) });
+    app.api.codeRolloutBranches(siteId).then(answer, failed);
+    return () => {
+      current = false;
+    };
+  }, [app.api, siteId, open]);
+  return branches;
+}
 
 function BranchRow({ branch }: { branch: Branch }) {
   const name = <span className="font-mono text-sm">{branch.branch}</span>;
@@ -55,15 +82,15 @@ function BranchList({ branches }: { branches: Branches | null }) {
   );
 }
 
-export function BranchPreviews({ rollout }: { rollout: CodeRollout }) {
-  const ready = rollout.view?.available ? rollout.view : null;
+export function BranchPreviews({ siteId, open }: { siteId: string; open: boolean }) {
+  const branches = useBranchPreviews(siteId, open);
   return (
     <section className="grid gap-1 border-t pt-4" aria-labelledby="branch-heading" data-testid="branch-previews">
       <h3 id="branch-heading" data-testid="branch-heading">
         Branch previews
       </h3>
       <p className="text-muted-foreground">Every pushed branch gets its own preview; live never changes.</p>
-      <BranchList branches={ready?.branches ?? null} />
+      <BranchList branches={branches} />
     </section>
   );
 }

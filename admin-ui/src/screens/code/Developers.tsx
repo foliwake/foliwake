@@ -10,7 +10,6 @@ import { siteFieldErrors } from '../../validation';
 import { checkKey, useDisclosure } from '../shared';
 import { useSiteForm } from '../useSiteForm';
 import { BranchPreviews } from './BranchPreviews';
-import type { CodeRollout } from './use-code-rollout';
 
 import { TextField } from '@/components/fields';
 import { ICON } from '@/components/icons';
@@ -122,7 +121,7 @@ function RepositoryCheck({ site }: { site: SiteView }) {
   );
 }
 
-export function Developers({ site, rollout }: { site: SiteView; rollout: CodeRollout }) {
+export function Developers({ site }: { site: SiteView }) {
   const form = useSiteForm(
     site,
     'Frontend settings',
@@ -146,7 +145,7 @@ export function Developers({ site, rollout }: { site: SiteView; rollout: CodeRol
       <div className="grid gap-5 px-5 pb-5">
         <RepositoryForm site={site} form={form} />
         <RepositoryCheck site={site} />
-        <BranchPreviews rollout={rollout} />
+        <BranchPreviews siteId={site.id} open={open} />
         <section className="grid gap-1 border-t pt-4">
           <h3>Work locally</h3>
           <p className="text-muted-foreground">

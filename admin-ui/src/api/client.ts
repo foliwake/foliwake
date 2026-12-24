@@ -10,6 +10,7 @@ import type {
   ApiErrorBody,
   CdnProvidersView,
   CheckResult,
+  CodeRolloutBranches,
   CodeRolloutView,
   ExpectedVersion,
   HistoryAt,
@@ -19,7 +20,6 @@ import type {
   Job,
   // ---- named versions
   HistoryEntry,
-  NamedVersion,
   NamedVersionsPage,
   NameResult,
   // ---- end named versions
@@ -50,29 +50,11 @@ import type {
   // ---- end Worker B
 } from './types';
 
+import { ApiError } from './api-error';
+
+export { ApiError };
+
 export const CSRF_HEADER = 'X-Foliwake-CSRF';
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly fields: Record<string, string>;
-  readonly currentRevision: string | undefined;
-  /** 409 PREVIEW_CHANGED (compare): the preview release the server sees now. */
-  readonly currentRelease: string | null | undefined;
-  /** 409 NAME_CONFLICT: the version's name the server sees now (null: no name now; undefined: not sent). */
-  readonly currentName: NamedVersion | null | undefined;
-
-  constructor(status: number, body: ApiErrorBody['error'] | undefined) {
-    super(body?.message ?? `Request failed (${status}).`);
-    this.name = 'ApiError';
-    this.status = status;
-    this.code = body?.code ?? (status === 0 ? 'NETWORK' : `HTTP_${status}`);
-    this.fields = body?.fields ?? {};
-    this.currentRevision = body?.currentRevision;
-    this.currentRelease = (body as { currentRelease?: string | null } | undefined)?.currentRelease;
-    this.currentName = this.code === 'NAME_CONFLICT' ? (body as { current?: NamedVersion | null } | undefined)?.current : undefined;
-  }
-}
 
 type Method = 'GET' | 'POST' | 'PUT';
 
@@ -197,6 +179,11 @@ export class AdminApi {
   /** New code waiting in preview, what it changes, and the last Release or Roll back (reads the bucket). */
   codeRollout(siteId: string): Promise<CodeRolloutView> {
     return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout`);
+  }
+
+  /** The branch previews the engine knows (up to three bucket reads per branch; apart from the view above). */
+  codeRolloutBranches(siteId: string): Promise<CodeRolloutBranches> {
+    return this.request('GET', `/api/sites/${enc(siteId)}/code-rollout/branches`);
   }
 
   /** Releases the reviewed preview of new code: code and pages go live as one site release. */
