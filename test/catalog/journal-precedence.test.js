@@ -185,7 +185,11 @@ describe('one rule of validators on every path: other root bytes under the accep
   };
 
   /** What a read or a status answered, as a commit outcome is: the answer or the error. */
-  const outcomeOf = (promise) => promise.then((answer) => ({ answer }), (error) => ({ error }));
+  const outcomeOf = (promise) =>
+    promise.then(
+      (answer) => ({ answer }),
+      (error) => ({ error }),
+    );
 
   /** Each path: the call, and when its root get is the one that is served the other bytes. */
   const PATHS = {
