@@ -34,6 +34,9 @@ export function storageTarget(store: { endpoint: string; bucket: string }): stri
   return `${normalizeEndpoint(store.endpoint)}/${store.bucket}`;
 }
 
+/** What an http(s) endpoint of a site may be: its request URLs are then built on it as it is written. */
+const HTTP_ENDPOINT_RULE = 'an http(s) URL without credentials, path, query or spaces';
+
 /** Problems of one `storage` object (already known to be an object), each prefixed with `where`. */
 export function storageProblems(storage: Record<string, unknown>, where: string): string[] {
   const problems: string[] = [];
@@ -45,11 +48,13 @@ export function storageProblems(storage: Record<string, unknown>, where: string)
     if (local) {
       if (url.host || !url.pathname.startsWith('/') || url.pathname === '/' || url.search || url.hash) throw new Error();
     } else if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || (url.pathname !== '/' && url.pathname !== '')) throw new Error();
+    // A space, a control, a query or a fragment: the parser drops or keeps them, the request URL keeps them.
+    else if (/[^\x21-\x7e]|[?#]/.test(String(storage.endpoint))) throw new Error();
   } catch {
     problems.push(
       local
         ? `${where}: a local "storage.endpoint" must be an absolute folder URL such as file:///data/storage`
-        : `${where}: "storage.endpoint" must be an http(s) URL without credentials or path, or a local folder (file:///…)`,
+        : `${where}: "storage.endpoint" must be ${HTTP_ENDPOINT_RULE}, or a local folder (file:///…)`,
     );
   }
   if (typeof storage.bucket !== 'string' || !BUCKET.test(storage.bucket)) problems.push(`${where}: "storage.bucket" is not a valid bucket name`);

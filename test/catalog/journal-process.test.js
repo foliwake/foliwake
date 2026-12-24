@@ -226,3 +226,101 @@ test('a folder not made yet, under a symlinked parent, keeps its place once it i
     rmSync(base, { recursive: true, force: true });
   }
 });
+
+/** The place a request of `store` for `key` goes to: its origin, and the path below it without the key. */
+async function requestedPlace(store, key) {
+  let requested = null;
+  const capture = async (call) => {
+    requested ??= new URL(call.url);
+    return new Response(null, { status: 404 });
+  };
+  await createS3Store({ ...store, fetch: capture }).get(key);
+  const path = requested.pathname.slice(1);
+  assert.ok(path.endsWith(key), path);
+  return { anchor: `s3:${requested.origin}`, prefix: path.slice(0, path.length - key.length) };
+}
+
+test('the place of an S3 store is the URL its requests go to, for every spelling it takes', T, async () => {
+  const fake = fakeS3();
+  const spellings = [
+    ['http://fake-s3.test', 'fake-bucket'],
+    ['HTTP://FAKE-S3.test:80/', 'fake-bucket'],
+    ['http://fake-s3.TEST//', 'fake-bucket'],
+    ['http://fake-s3.test/fake-bucket', 'site-a'],
+    ['http://fake-s3.test/fake-bucket/site', 'media'],
+    ['https://fake-s3.test:443/x~y/', 'b'],
+    ['http://fake-s3.test', 'fake-bucket/site-a'],
+  ];
+  const key = 'catalog/v1/epoch.json';
+  for (const [endpoint, bucket] of spellings) {
+    const store = { ...fake.options, endpoint, bucket };
+    assert.deepEqual(storePlace(createS3Store(store)), await requestedPlace(store, key), `${endpoint} ${bucket}`);
+  }
+});
+
+test('an endpoint that a parser or a service could read another way is refused when the store is made', T, () => {
+  const fake = fakeS3();
+  const refused = [
+    'http://fake-s3.test/fake-bucket/site ',
+    'http://fake-s3.test/fake-bucket/site%20',
+    'http://fake-s3.test/fake-bucket/site//.',
+    'http://fake-s3.test/fake-bucket/./site',
+    'http://fake-s3.test/a//b',
+    'http://fake-s3.test/?x=1',
+    'http://fake-s3.test/ ',
+    'http://fake-s3.test/#f',
+    'http://key:secret@fake-s3.test',
+    'http://fake-s3.test/site\t',
+    'ftp://fake-s3.test',
+  ];
+  for (const endpoint of refused) {
+    assert.throws(() => createS3Store({ ...fake.options, endpoint }), TypeError, JSON.stringify(endpoint));
+  }
+});
+
+/** A catalog at `endpoint` (bucket `media`) of `process`, or null when the store refuses the endpoint. */
+function catalogAt(fake, endpoint, scope, process) {
+  try {
+    const store = createS3Store({ ...fake.options, endpoint, bucket: 'media' });
+    return openCatalog({ store, scope }, { process });
+  } catch (error) {
+    if (error instanceof TypeError) return null;
+    throw error;
+  }
+}
+
+test('a commit through an empty location never answers from another location of the process', T, async () => {
+  const pairs = [
+    ['http://fake-s3.test/fake-bucket/site', 'http://fake-s3.test/fake-bucket/site '],
+    ['http://fake-s3.test/fake-bucket/site', 'http://fake-s3.test/fake-bucket/site//.'],
+    ['http://fake-s3.test/fake-bucket/site', 'http://fake-s3.test/fake-bucket/site2'],
+  ];
+  for (const [first, second] of pairs) {
+    const fake = fakeS3();
+    const process = newCatalogProcess();
+    const scope = freshScope();
+    const mine = request([createPicture(scope, 'a')]);
+    assert.equal((await catalogAt(fake, first, scope, process).commit(mine)).result, 'applied');
+    const other = catalogAt(fake, second, scope, process);
+    if (other === null) continue;
+    const before = fake.state.requests;
+    assert.equal((await other.commit(mine)).result, 'applied');
+    assert.ok(fake.state.requests > before, `${JSON.stringify(second)}: answered from the memory of another location`);
+    const fresh = catalogAt(fake, second, scope, newCatalogProcess());
+    assert.equal((await fresh.read()).state.seq, 2, `${JSON.stringify(second)} holds its own journal`);
+  }
+});
+
+test('distinct locations of one process keep their own latch', T, async () => {
+  const fake = fakeS3();
+  const process = newCatalogProcess();
+  const scope = freshScope();
+  const at = (name) => catalogAt(fake, `http://fake-s3.test/fake-bucket/${name}`, scope, process);
+  const [first, second] = ['site', 'site2'].map(at);
+  for (const catalog of [first, second]) {
+    assert.equal((await catalog.commit(request([createPicture(scope, 'a')]))).result, 'applied');
+  }
+  damageObject(fake, 'site/media/catalog/v1/epoch.json', '{"x":1}');
+  await assert.rejects(first.read(), codeOf('CATALOG_INTEGRITY'));
+  assert.equal((await second.read()).state.seq, 2, 'the other location is not latched');
+});

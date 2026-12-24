@@ -70,6 +70,12 @@ describe('storage configuration rules', () => {
     assert.match(storageProblems({ endpoint: 'ftp://x', bucket: 'abc' }, 's').join(), /http\(s\) URL/);
     assert.deepEqual(storageProblems({ endpoint: 'https://s3.example', bucket: 'abc', accessKeyEnv: 'A', secretKeyEnv: 'B' }, 's'), []);
   });
+  test('an http(s) endpoint with a space, a query or a fragment is refused: its request URLs would differ', () => {
+    const endpoints = ['/ ', '/?x=1', '/?', '#f'].map((tail) => `https://s3.example${tail}`);
+    for (const endpoint of endpoints) {
+      assert.match(storageProblems({ endpoint, bucket: 'abc' }, 's').join(), /http\(s\) URL/, endpoint);
+    }
+  });
   test('the storage target of a local folder', () => {
     assert.equal(normalizeEndpoint('file:///data/storage/'), 'file:///data/storage');
     assert.equal(storageTarget({ endpoint: 'file:///data/storage', bucket: 'b' }), 'file:///data/storage/b');

@@ -569,10 +569,12 @@ no snapshot: no manifest, no shard and no way for a reader to take a state it di
 A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
 scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
 root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
-them: two S3 handles whose objects have one URL (compared as the endpoint's origin, scheme and host in lower case and a
-default port dropped, and one path of the endpoint's own path, the bucket and the prefixes of views over it, each
-segment percent-encoded as a request carries it; so an endpoint that names the bucket and a bucket that names the
-prefix are one place, and a `/` encoded inside a bucket name is not a segment break), two views of a store with one
+them: two S3 handles whose objects have one URL (the place is computed from the very URL the transport builds: the
+endpoint's origin, scheme and host in lower case and a default port dropped, then the path of the bucket's URL and the
+prefixes of views over it, each segment percent-encoded as a request carries it; so an endpoint that names the bucket
+and a bucket that names the prefix are one place, and a `/` encoded inside a bucket name is not a segment break; an
+endpoint with more than one spelling, such as a space, an escape, an empty or dot segment, a query or a fragment, is
+refused when the store is made), two views of a store with one
 prefix, two handles of one folder (compared by its real path; a folder not made yet by the real path of its nearest
 existing parent). A prefix with a `.` or `..` segment is refused: it would name another place than it says. Reads,
 statuses and commits of one place and scope run one after the other in the process (one queue), and callers get

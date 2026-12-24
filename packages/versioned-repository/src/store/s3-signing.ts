@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 
 import { StoreError } from './errors.js';
 import { describeError } from './s3-errors.js';
+import { encodeSegments } from './s3-address.js';
 
 /** What signing needs of aws4fetch's client: only s3.ts imports aws4fetch, so it is described here. */
 export interface RequestSigner {
@@ -55,7 +56,7 @@ export function encodeKey(key: string): string {
   if (typeof key !== 'string' || key === '' || key.startsWith('/')) {
     throw new TypeError(`Invalid store key: ${JSON.stringify(key)}`);
   }
-  return key.split('/').map(encodeURIComponent).join('/');
+  return encodeSegments(key);
 }
 
 /**
