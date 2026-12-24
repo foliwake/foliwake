@@ -1,6 +1,5 @@
-// The inspector's bounded walk of the live chain and its cache (src/inspect/walk-chain.ts, chain-cache.ts), with a
-// small cache (segment 50, frontier 10) over a chain of 200 releases. Depth 0 is the head. Each request has its own
-// budget, and so its own history share (32 record reads).
+// The inspector's walk of the live chain (src/inspect/walk-chain.ts): one request, one walk from the pinned head,
+// within the request's history share; nothing is kept between requests. Depth 0 is the head.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -9,49 +8,44 @@ import { putRecordAt } from '@foliwake/versioned-repository/foliwake-records';
 
 import { openInspection } from '../../dist/inspect/boundary.js';
 import { RequestBudget } from '../../dist/inspect/budget.js';
-import { ChainCache, ChainCaches } from '../../dist/inspect/chain-cache.js';
 import { Lanes } from '../../dist/inspect/lanes.js';
+import { Latch, InspectSlots, answerWithin } from '../../dist/inspect/lifetimes.js';
 import { DEFAULT_LIMITS } from '../../dist/inspect/limits.js';
 import { walkChain } from '../../dist/inspect/walk-chain.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
-import { createFakeClock } from '../helpers/fake-clock.js';
+import { createFakeClock, deferred, settle, watchdog } from '../helpers/fake-clock.js';
 
 const SITE = 's';
-const CAPACITY = { segment: 50, frontier: 10 };
 const id = (n) => `sr_${n.toString(16).padStart(32, '0')}`;
+const release = (n, parent) => ({ site: SITE, content_release: `cr_${n}`, code_release: 'cd_x', parent });
+const CONFIG = { store: { endpoint: 'https://s3.example.com', bucket: 'b' }, stateDir: '/x', dbPath: '/x/db' };
 
-/** A chain of `length` releases, numbered from 1 (the first) up; returns the ID at each depth. */
-async function chain(store, length, { from = 1, skip = [] } = {}) {
+/** Releases `from` … `from + length - 1`, each the parent of the next; `parentOf` overrides a parent. */
+async function chain(store, length, { from = 1, skip = [], parentOf = {} } = {}) {
   for (let n = from; n < from + length; n += 1) {
     if (skip.includes(n)) continue;
-    const record = { site: SITE, content_release: `cr_${n}`, code_release: 'cd_x', parent: n > 1 ? id(n - 1) : null };
-    await putRecordAt(store, `site-releases/${id(n)}.json`, record);
+    const parent = n in parentOf ? parentOf[n] : n > 1 ? id(n - 1) : null;
+    await putRecordAt(store, `site-releases/${id(n)}.json`, release(n, parent));
   }
 }
 
 function counting(store) {
   const counts = { reads: 0 };
-  return {
-    counts,
-    store: {
-      get: (key, options) => store.get(key, options),
-      readBounded: (key, ...rest) => {
-        counts.reads += 1;
-        return store.readBounded(key, ...rest);
-      },
-    },
+  const readBounded = (key, ...rest) => {
+    counts.reads += 1;
+    return store.readBounded(key, ...rest);
   };
+  return { counts, store: { get: (key, options) => store.get(key, options), readBounded } };
 }
 
-/** One request: its own budget and lanes, the shared cache. */
-async function ask(spy, cache, head, target, limits = {}) {
+/** One request: its own budget and lanes. */
+async function ask(spy, head, target, limits = {}) {
   const { clock } = createFakeClock();
   const budget = new RequestBudget({ ...DEFAULT_LIMITS, ...limits }, clock);
   const lanes = new Lanes({ concurrency: 8, clock, deadline: budget.deadline });
-  const site = { store: { endpoint: 'https://s3.example.com', bucket: 'b' }, stateDir: '/x', dbPath: '/x/db' };
-  const reads = openInspection({ site, budget, store: spy.store }).forPhase(lanes.queue('history'));
+  const reads = openInspection({ site: CONFIG, budget, store: spy.store }).forPhase(lanes.queue('history'));
   const before = spy.counts.reads;
-  const answer = await walkChain(reads, { site: SITE, head, target, budget, cache });
+  const answer = await walkChain(reads, { site: SITE, head, target, budget });
   lanes.close();
   return { ...answer, reads: spy.counts.reads - before };
 }
@@ -59,130 +53,127 @@ async function ask(spy, cache, head, target, limits = {}) {
 async function longChain() {
   const memory = createMemoryStore();
   await chain(memory, 200);
-  const head = id(200);
-  const depth = (d) => id(200 - d);
-  return { spy: counting(memory), head, depth, memory };
+  return { spy: counting(memory), head: id(200), depth: (d) => id(200 - d), memory };
 }
 
-test('a cold proof works down to the segment through Continue, one share per request', async () => {
+test('within the share: proven with its parent and child; deeper: beyond capacity, never absent', async () => {
   const { spy, head, depth } = await longChain();
-  const cache = new ChainCache(CAPACITY);
-  const first = await ask(spy, cache, head, depth(49));
-  assert.deepEqual([first.status, first.reachedTo, first.reads], ['unverified', depth(31), 32]);
-  const second = await ask(spy, cache, head, depth(49));
-  assert.deepEqual([second.status, second.child, second.reads], ['proven', depth(48), 18]);
-  const deeper = await ask(spy, cache, head, depth(60));
-  assert.deepEqual([deeper.status, deeper.reads], ['beyond-capacity', 0]);
-  const current = await ask(spy, cache, head, head);
-  assert.deepEqual([current.status, current.parent, current.reads], ['current', depth(1), 0]);
+  const near = await ask(spy, head, depth(31));
+  assert.deepEqual([near.status, near.child, near.parent, near.reads], ['proven', depth(30), depth(32), 32]);
+  const deep = await ask(spy, head, depth(40));
+  assert.deepEqual([deep.status, deep.reachedTo, deep.reads], ['beyond-capacity', depth(31), 32]);
+  const operator = await ask(spy, head, depth(150), { historyRecords: 1000, records: 2000 });
+  assert.deepEqual([operator.status, operator.child], ['proven', depth(149)]);
+  const current = await ask(spy, head, head);
+  assert.deepEqual([current.status, current.parent, current.reads], ['current', depth(1), 1]);
 });
 
-/** Steps back from depth `from` to depth `to`, one request per step; returns the reads of each step. */
-async function stepBack(spy, cache, head, depth, from, to) {
-  const reads = [];
-  for (let d = from + 1; d <= to; d += 1) {
-    const step = await ask(spy, cache, head, depth(d));
-    assert.equal(step.status, 'proven', `depth ${d}`);
-    assert.equal(step.child, depth(d - 1));
-    reads.push(step.reads);
-  }
-  return reads;
-}
-
-test('back, then forward across the frontier eviction boundary', async () => {
-  const { spy, head, depth } = await longChain();
-  const cache = new ChainCache(CAPACITY);
-  await ask(spy, cache, head, depth(49));
-  await ask(spy, cache, head, depth(49));
-  const back = await stepBack(spy, cache, head, depth, 49, 120);
-  assert.ok(
-    back.every((reads) => reads === 1),
-    'one read per step back',
-  );
-  assert.equal(cache.size, 50 + 10, 'the segment and the frontier, nothing else');
-  for (let d = 119; d >= 111; d -= 1) {
-    const forward = await ask(spy, cache, head, depth(d));
-    assert.deepEqual([forward.status, forward.child, forward.reads], ['proven', depth(d - 1), 0], `depth ${d}`);
-  }
-  const restored = await ask(spy, cache, head, depth(110));
-  assert.deepEqual([restored.status, restored.child, restored.reads], ['proven', 'unknown', 1], 'evicted: one read');
-  assert.equal(restored.parent, depth(111));
-  const lost = await ask(spy, cache, head, depth(109));
-  assert.deepEqual([lost.status, lost.reads], ['beyond-capacity', 0], 'never absent');
-  const evicted = await ask(spy, cache, head, depth(100));
-  assert.equal(evicted.status, 'beyond-capacity');
-  const again = await ask(spy, cache, head, depth(111));
-  assert.deepEqual([again.status, again.child, again.reads], ['proven', depth(110), 0], 'links outlive eviction');
-});
-
-test('a new head prepends to the segment; the oldest move to the frontier; navigation still works', async () => {
-  const { spy, head, depth, memory } = await longChain();
-  const cache = new ChainCache(CAPACITY);
-  await ask(spy, cache, head, depth(49));
-  await ask(spy, cache, head, depth(49));
-  await chain(memory, 5, { from: 201 });
-  const newHead = id(205);
-  const moved = await ask(spy, cache, newHead, depth(49));
-  assert.deepEqual([moved.status, moved.reads], ['proven', 5], 'only the five new releases are read');
-  assert.equal(cache.segment[0], newHead);
-  assert.equal(cache.segment.length, 50);
-  const oldHead = await ask(spy, cache, newHead, head);
-  assert.deepEqual([oldHead.status, oldHead.child, oldHead.reads], ['proven', id(201), 0], 'the old head has a child');
-  const back = await ask(spy, cache, newHead, depth(50));
-  assert.deepEqual([back.status, back.reads], ['proven', 1]);
-});
-
-test('a new head that does not connect within the share: the old segment is detached, then joined free', async () => {
-  const { spy, head, depth, memory } = await longChain();
-  const cache = new ChainCache(CAPACITY);
-  await ask(spy, cache, head, depth(3));
-  await chain(memory, 40, { from: 201 });
-  const newHead = id(240);
-  const first = await ask(spy, cache, newHead, id(194));
-  assert.deepEqual([first.status, first.reads], ['unverified', 32]);
-  assert.deepEqual([cache.detached[0], cache.detached.length], [head, 4]);
-  const second = await ask(spy, cache, newHead, id(194));
-  assert.deepEqual([second.status, second.reads], ['proven', 11], 'eight new releases, the old run joined, three more');
-  assert.equal(cache.detached.length, 0);
-  assert.equal(cache.segment.length, 47);
-  const inDetached = await ask(spy, cache, newHead, depth(1));
-  assert.deepEqual([inDetached.status, inDetached.reads], ['proven', 0]);
-});
-
-test('absent only when the walk reached the first release; exhaustion is never absent', async () => {
+test('absent only when the walk reached the first release; a stopped request is unverified', async () => {
   const memory = createMemoryStore();
   await chain(memory, 5);
   const spy = counting(memory);
-  const stranger = id(999);
-  const absent = await ask(spy, new ChainCache(CAPACITY), id(5), stranger);
-  assert.equal(absent.status, 'absent');
-  const tight = await ask(spy, new ChainCache(CAPACITY), id(5), stranger, { historyRecords: 2 });
-  assert.deepEqual([tight.status, tight.stoppedBy], ['unverified', 'records']);
-  const noRecords = await ask(spy, new ChainCache(CAPACITY), id(5), stranger, { records: 1 });
-  assert.equal(noRecords.status, 'unverified');
-  assert.equal((await ask(spy, new ChainCache(CAPACITY), id(5), 'not-an-id')).status, 'absent');
+  assert.equal((await ask(spy, id(5), id(999))).status, 'absent');
+  assert.equal((await ask(spy, id(5), 'not-an-id')).status, 'absent');
+  const tight = await ask(spy, id(5), id(999), { historyRecords: 2 });
+  assert.equal(tight.status, 'beyond-capacity');
+  const noRecords = await ask(spy, id(5), id(999), { records: 1 });
+  assert.deepEqual([noRecords.status, noRecords.stoppedBy, noRecords.reachedTo], ['unverified', 'records', id(5)]);
 });
 
-test('a missing record below the head is broken, and stays broken without new reads', async () => {
+test('cycles are broken: a self-cycle, a two-release cycle, and one longer than a share', async () => {
+  const self = createMemoryStore();
+  await chain(self, 3, { parentOf: { 3: id(3) } });
+  assert.equal((await ask(counting(self), id(3), id(1))).status, 'broken');
+  const two = createMemoryStore();
+  await chain(two, 2, { parentOf: { 1: id(2) } });
+  const twice = [await ask(counting(two), id(2), id(9)), await ask(counting(two), id(2), id(9))];
+  assert.deepEqual(
+    twice.map((a) => a.status),
+    ['broken', 'broken'],
+    'every request finds the cycle',
+  );
+  assert.match(twice[1].problem, /cycle/);
+  const long = createMemoryStore();
+  await chain(long, 40, { parentOf: { 1: id(40) } });
+  const local = { historyRecords: 1000, records: 2000 };
+  assert.equal((await ask(counting(long), id(40), id(999), local)).status, 'broken');
+});
+
+test('a malformed parent link is broken there', async () => {
+  const memory = createMemoryStore();
+  await chain(memory, 4, { parentOf: { 3: 'sr_bad' } });
+  const answer = await ask(counting(memory), id(4), id(1));
+  assert.deepEqual([answer.status, answer.at], ['broken', 'sr_bad']);
+  assert.match(answer.problem, /invalid site release id/);
+});
+
+test('a missing record is broken in every request; what is above it is still proven', async () => {
   const memory = createMemoryStore();
   await chain(memory, 10, { skip: [6] });
   const spy = counting(memory);
-  const cache = new ChainCache(CAPACITY);
-  const broken = await ask(spy, cache, id(10), id(2));
-  assert.equal(broken.status, 'broken');
-  assert.match(broken.problem, /missing/);
-  const proven = await ask(spy, cache, id(10), id(8));
-  assert.equal(proven.status, 'proven', 'what was proven above the break stays usable');
-  const again = await ask(spy, cache, id(10), id(2));
-  assert.deepEqual([again.status, again.reads], ['broken', 0]);
+  const broken = await ask(spy, id(10), id(2));
+  assert.deepEqual([broken.status, broken.at], ['broken', id(6)]);
+  assert.equal((await ask(spy, id(10), id(8))).status, 'proven');
 });
 
-test('a new storage identity drops the cache; a restart is a cold cache', async () => {
-  const caches = new ChainCaches(CAPACITY);
-  const one = caches.cacheFor('s', 'target-a@2026-01-01');
-  assert.equal(caches.cacheFor('s', 'target-a@2026-01-01'), one);
-  assert.notEqual(caches.cacheFor('s', 'target-b@2026-02-01'), one);
-  const { spy, head, depth } = await longChain();
-  const cold = await ask(spy, new ChainCache(CAPACITY), head, depth(100));
-  assert.equal(cold.status, 'unverified');
+test("a request's own record ceiling is unverified, and the next request with room proves the release", async () => {
+  const memory = createMemoryStore();
+  await chain(memory, 5);
+  const spy = counting(memory);
+  const small = await ask(spy, id(5), id(2), { recordMaxBytes: 10 });
+  assert.deepEqual([small.status, small.stoppedBy], ['unverified', 'record-bytes']);
+  const normal = await ask(spy, id(5), id(2));
+  assert.equal(normal.status, 'proven');
+});
+
+test('a former head that is no longer current has its newer neighbour as its child', async () => {
+  const memory = createMemoryStore();
+  await chain(memory, 4);
+  const spy = counting(memory);
+  assert.equal((await ask(spy, id(4), id(4))).status, 'current');
+  await chain(memory, 2, { from: 5 });
+  assert.equal((await ask(spy, id(6), id(6))).status, 'current');
+  const former = await ask(spy, id(6), id(4));
+  assert.deepEqual([former.status, former.child, former.parent], ['proven', id(5), id(3)]);
+});
+
+test('a history read that settles after the answer changes nothing and starts no store call', async () => {
+  const dog = watchdog(10_000);
+  const memory = createMemoryStore();
+  await chain(memory, 3);
+  const pending = deferred();
+  const calls = [];
+  const store = {
+    get: (key) => memory.get(key),
+    readBounded: (key, ...rest) => {
+      calls.push(key);
+      return calls.length === 1
+        ? pending.promise.then(() => memory.readBounded(key, ...rest))
+        : memory.readBounded(key, ...rest);
+    },
+  };
+  const { clock, advance } = createFakeClock();
+  const budget = new RequestBudget(DEFAULT_LIMITS, clock);
+  const lanes = new Lanes({ concurrency: 8, clock, deadline: budget.deadline });
+  const reads = openInspection({ site: CONFIG, budget, store }).forPhase(lanes.queue('history'));
+  const latch = new Latch();
+  const state = { answer: null };
+  const build = walkChain(reads, { site: SITE, head: id(3), target: id(1), budget }).then((answer) => {
+    latch.write(() => (state.answer = answer));
+  });
+  const snapshot = () => ({ answer: state.answer });
+  const answered = answerWithin({ build, lanes, latch, slot: new InspectSlots().acquire('s'), clock, snapshot });
+  try {
+    await advance(10_000);
+    const sent = await Promise.race([answered, dog.fired]);
+    assert.deepEqual(sent, { answer: null });
+    pending.resolve();
+    await settle();
+    await build.catch(() => {}); // the late step sees its read refused: aborted by the build stop
+    assert.equal(state.answer, null, 'the late result was not published');
+    assert.deepEqual(calls, [`site-releases/${id(3)}.json`], 'no store call started after the answer');
+  } finally {
+    pending.resolve();
+    dog.cancel();
+  }
 });

@@ -1032,17 +1032,17 @@ it shares with the retention of bindings. Not yet there:
 - No query, permission, command or dashboard view: there is no way to run an inspection yet. The graph sources,
   selectors, the diff, the retention scan, the answer cache, the CLI command, the dashboard view and the catalog
   layer (asset items and their private originals) come in later steps.
-- The bounded history walk proves releases from a cold cache only down to 10,000 below the live head; deeper ones
-  are reached by stepping back from a proven release. Up to 1,000 such deep releases are kept, and a restart loses
-  them. Stepping forward from a release always works for one step; a release restored that way after it was
-  dropped from the cache has no known newer neighbour, and the next step forward answers "beyond capacity" (finding
-  it again would need a walk down from the head, which is not done).
-- The website history (`SiteHistory`) shares the walk's checks of each step but keeps its own cache, which still
-  holds every release it has proven, without a bound.
+- The history walk keeps nothing between requests: each request walks from the live head, at most 32 releases
+  (1,000 for the server's local operator), and a deeper release is answered as "beyond capacity". Stepping back or
+  forward is a new walk.
+- The website history (`SiteHistory`) shares the walk's checks of each step but keeps its own cache, which holds
+  every release it has proven, without a bound.
 - A store call that never ends keeps that site's inspection slot until the process restarts (it is reported as
   draining). Slots, lanes and caches are per process: several instances multiply the bounds. Reads take the
   inspection's signal; a `head` check does not (the store interface has no signal for it) and runs until the store
   answers.
 - Budgets count logical calls: a store adapter may make more requests for one of them within its own retry policy.
   Heap use is estimated, not enforced; what is enforced is bytes, counts, rows and time.
-- Reading the publisher database read-only may still let SQLite create its `-shm` file beside a WAL database.
+- Reading the publisher database or a local store read-only may still let SQLite create its `-shm` file beside a
+  WAL database. The query of open operations stops at the deadline on any row it scans; its lock wait is bounded by
+  the busy timeout, and opening the database file itself is not interruptible.
