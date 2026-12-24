@@ -270,7 +270,7 @@ test('busy from a process whose read authenticated the record is rejected', T, a
   const catalog = scene.process();
   const startedAt = scene.store.mark();
   const read = await as('reader', null, () => catalog.read());
-  const reader = { invocation: 'reader', process: 'P', request: null, read, startedAt };
+  const reader = { kind: 'read', invocation: 'reader', process: 'P', request: null, read, startedAt };
   reader.deliveredAt = scene.store.mark();
   const again = await againFromMemory(scene, mine, catalog);
   const check = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome], [reader]);
@@ -285,7 +285,7 @@ test('busy from a process whose status authenticated the record is rejected', T,
   const asked = await scene.status(catalog, mine);
   assert.equal(asked.status.status, 'applied');
   const logical = { id: mine.id, payload: payloadOf(mine.changes) };
-  const status = { ...asked, process: 'P', request: logical, invocation: asked.name, startedAt };
+  const status = { ...asked, kind: 'status', process: 'P', request: logical, invocation: asked.name, startedAt };
   status.deliveredAt = scene.store.mark();
   const again = await againFromMemory(scene, mine, catalog);
   const check = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome], [status]);
@@ -305,7 +305,7 @@ test('busy of a commit that expired in the queue behind an operation is accepted
   const expired = await processCommit(scene, catalog, mine, 'expired', 'P');
   held.open();
   const read = await holding;
-  const holder = { invocation: 'holder', process: 'P', request: null, read, startedAt };
+  const holder = { kind: 'read', invocation: 'holder', process: 'P', request: null, read, startedAt };
   holder.deliveredAt = scene.store.mark();
   assert.equal(expired.error?.code, 'CATALOG_BUSY', 'it waited for its turn until its deadline');
   assert.equal(scene.calls('expired').length, 0, 'it never ran');
@@ -366,4 +366,102 @@ test('a record read only after the delivery does not have to be the answer; read
   await gets;
   checkHealthyRun(scene.store, scene.scope, [before]);
   rejects(scene, [{ ...busy, deliveredAt: scene.store.mark() }], /established/);
+});
+
+/** An operation of process P as the oracle's history takes it: a read or a status, delivered or failed. */
+async function observing(scene, kind, invocation, request, run) {
+  const op = { kind, invocation, process: 'P', request, startedAt: scene.store.mark() };
+  try {
+    op[kind] = await as(invocation, request, run);
+  } catch (error) {
+    op.error = error;
+  }
+  op.deliveredAt = scene.store.mark();
+  return op;
+}
+
+test('busy from a commit that took the queue after a read authenticated the record is rejected', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  const catalog = scene.process();
+  const held = gate();
+  scene.fault({ op: 'get', key: ROOT, fault: 'gate', gate: held.promise, invocation: 'holder' });
+  const holding = observing(scene, 'read', 'holder', null, () => catalog.read());
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const queued = processCommit(scene, catalog, mine, 'queued', 'P');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  held.open();
+  const holder = await holding;
+  const commit = await queued;
+  assert.deepEqual(commit.answer, { result: 'applied', seq: 3 });
+  assert.equal(scene.calls('queued').length, 0, 'answered from what the read applied');
+  const check = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome], [holder]);
+  check(commit);
+  assert.throws(() => check(forged(commit, 'CATALOG_BUSY', { submitted: false })), /from its process/);
+});
+
+test('busy from a process whose failed status had authenticated the record is rejected', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  const catalog = scene.process();
+  const other = request([createPicture(scene.scope, 'scene/y')]);
+  const asked = { id: other.id, payload: payloadOf(other.changes) };
+  scene.fault({ op: 'get', key: entryAt(4), fault: 'unavailable', times: Infinity, invocation: 'failing' });
+  const status = await observing(scene, 'status', 'failing', asked, () => catalog.status(asked.id, asked.payload));
+  assert.equal(status.error?.code, 'STORE_UNAVAILABLE', 'the successor read failed');
+  const again = await againFromMemory(scene, mine, catalog);
+  const check = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome], [status]);
+  check(again);
+  assert.throws(() => check(forged(again, 'CATALOG_BUSY', { submitted: false })), /from its process/);
+});
+
+test('a cold commit whose genesis read never answered established nothing; with genesis it did', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  scene.fault({ op: 'get', key: /genesis\.json$/, fault: 'hang', invocation: 'cold' });
+  const started = performance.now();
+  const cold = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'cold'), { started });
+  assert.equal(cold.error?.code, 'STORE_UNAVAILABLE', 'readiness ran out of time at genesis');
+  checkHealthyRun(scene.store, scene.scope, [elsewhere, cold]);
+  const warm = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'genesis'));
+  assert.deepEqual(warm.answer, { result: 'applied', seq: 3 });
+  rejects(scene, [elsewhere, forged(warm, 'CATALOG_BUSY', { submitted: false })], /established/);
+});
+
+/** A warm commit whose root write and the read that confirms it both lose their replies (`confirmation` fault). */
+async function confirmationLost(scene, confirmation) {
+  const process = scene.process();
+  await process.read();
+  let writes = 0;
+  const afterWrite = (key) => ROOT.test(key) && writes > 0;
+  scene.fault(
+    { op: 'putIfMatch', key: ROOT, fault: 'ambiguous-after', invocation: 'z', onCall: () => (writes += 1) },
+    ...(confirmation ? [{ op: 'get', key: afterWrite, fault: confirmation, invocation: 'z' }] : []),
+    { op: 'get', key: afterWrite, fault: 'unavailable', times: confirmation ? Infinity : 0, invocation: 'z' },
+  );
+  const mine = scene.version(1);
+  return outcomeOf(scene, mine, await scene.commit(process, mine, 'z'));
+}
+
+test('bytes a failed get retrieved confirm no root write; a delivered confirmation does', T, async () => {
+  const lost = await loggedPicture();
+  const busy = await confirmationLost(lost, 'ambiguous-after');
+  assert.equal(busy.error?.code, 'CATALOG_BUSY');
+  assert.equal(busy.error.details.submitted, 'maybe');
+  checkHealthyRun(lost.store, lost.scope, [busy]);
+  const confirmed = await loggedPicture();
+  const applied = await confirmationLost(confirmed, null);
+  assert.deepEqual(applied.answer, { result: 'applied', seq: 3 });
+  rejects(confirmed, [forged(applied, 'CATALOG_BUSY', { submitted: 'maybe' })], /established/);
+});
+
+test('a committed answer delivered before the invocation observed anything is rejected', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  const held = gate();
+  scene.fault({ op: 'get', key: ROOT, fault: 'gate', gate: held.promise, invocation: 'early' });
+  const running = scene.commit(scene.process(), mine, 'early');
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const early = scene.store.mark();
+  held.open();
+  const real = outcomeOf(scene, mine, await running);
+  assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+  checkHealthyRun(scene.store, scene.scope, [elsewhere, real]);
+  rejects(scene, [elsewhere, { ...real, deliveredAt: early }], /could not know/);
 });

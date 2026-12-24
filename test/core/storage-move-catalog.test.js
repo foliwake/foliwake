@@ -1,7 +1,9 @@
 // A storage move of a site whose store holds a media catalog is refused (docs/contracts/media-catalog.md §2.4): at
 // the plan, at acceptance (also when the catalog appears during the slow checks), at the resume of a stopped move,
 // and by the run itself at the switch when the catalog appeared during the copy. The site stays on its storage each
-// time. Local SeaweedFS and a local folder, as the other move tests; each fixture has two live sites.
+// time. A move whose switch already happened (it failed in its sweep, or stopped right after its site entry was
+// committed, before that checkpoint) is resumed and retried to its end, though its new storage holds a catalog now.
+// Local SeaweedFS and a local folder, as the other move tests; each fixture has two live sites.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -20,6 +22,7 @@ import {
   seaweed,
   skipStore,
   startMove,
+  ok,
   storeOf,
   twoLiveSites,
   withCore,
@@ -30,7 +33,7 @@ const fixtures = [];
 
 before(async () => {
   if (skipStore) return;
-  fixtures.push(await twoLiveSites(made), await twoLiveSites(made));
+  for (let n = 0; n < 4; n += 1) fixtures.push(await twoLiveSites(made));
 });
 after(async () => {
   moveAcceptTestHooks.beforeRecord = undefined;
@@ -125,4 +128,60 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     assert.match(JSON.stringify(run.error), /STORAGE_MOVE_CATALOG/);
     assert.deepEqual(await storeOf(file, 'a'), from, 'nothing was switched');
   });
+
+  /**
+   * A move of `site` whose run fails once it reaches `phase` (after its switch), with a catalog founded in its new
+   * storage then: the request, so that it can be sent again, and the move.
+   */
+  async function failedAfterSwitch(file, site, phase) {
+    const target = s3Target(await freshBucket(made));
+    const input = await withCore(file, async (core) => {
+      const plan = await core.sites.moveStoragePlan({ site, target });
+      return { site, target, confirm: site, expect: plan.expect, idempotencyKey: `post-switch-${site}-${phase}` };
+    });
+    let failed = false;
+    moveTestHooks.atPhase = (reached) => {
+      if (reached !== phase || failed) return;
+      failed = true;
+      throw new Error(`test: the run fails at ${phase}`);
+    };
+    try {
+      await withCore(file, async (core) => finished(core, await core.sites.moveStorage(input)));
+    } finally {
+      moveTestHooks.atPhase = undefined;
+    }
+    assert.ok(failed, `the run reached ${phase}`);
+    const { move } = await withCore(file, (core) => core.sites.storageMove({ site }));
+    assert.equal(move.state, 'failed', JSON.stringify(move));
+    await plantCatalog(file, site);
+    return { input, move };
+  }
+
+  /** The move ended, and the site is on its new storage. */
+  async function requireDone(file, site, input) {
+    const { move } = await withCore(file, (core) => core.sites.storageMove({ site }));
+    assert.equal(move.state, 'done', JSON.stringify(move));
+    assert.equal((await storeOf(file, site)).bucket, input.target.bucket, 'the site is on its new storage');
+  }
+
+  for (const [index, phase] of [
+    [2, 'committed'],
+    [3, 'entry-committed'],
+  ]) {
+    const what = phase === 'committed' ? 'failed in its sweep' : 'stopped after its site entry was committed';
+    test(`a move that ${what} is resumed, though its new storage holds a catalog`, async () => {
+      const { file } = fixtures[index].project;
+      const { input, move } = await failedAfterSwitch(file, 'a', phase);
+      const resume = (core) => core.sites.resumeStorageMove({ site: 'a', move: move.id });
+      ok(await withCore(file, async (core) => finished(core, await resume(core))), 'resume');
+      await requireDone(file, 'a', input);
+    });
+
+    test(`a move that ${what} is retried by its request, though its new storage holds a catalog`, async () => {
+      const { file } = fixtures[index].project;
+      const { input } = await failedAfterSwitch(file, 'b', phase);
+      ok(await withCore(file, async (core) => finished(core, await core.sites.moveStorage(input))), 'retry');
+      await requireDone(file, 'b', input);
+    });
+  }
 });

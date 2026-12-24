@@ -116,26 +116,33 @@ async function runProcess(store, scope, rng, p, requests, record) {
   }
 }
 
-/** A status of `request` as one invocation of a process; what it authenticated its process holds after it. */
+/**
+ * A status of `request` as one invocation of a process; what it authenticated its process holds after it, also when
+ * the status failed after its replay (the history keeps failed statuses for that).
+ */
 async function askStatus(store, catalog, { invocation, process }, request, record) {
-  const startedAt = store.mark();
+  const op = { kind: 'status', invocation, process, request, startedAt: store.mark() };
   try {
-    const status = await as(invocation, request, () => catalog.status(request.id, request.payload));
-    record.statuses.push({ invocation, process, request, status, startedAt, deliveredAt: store.mark() });
+    op.status = await as(invocation, request, () => catalog.status(request.id, request.payload));
   } catch (error) {
     assert.ok(['STORE_UNAVAILABLE'].includes(error?.code), `${invocation}: ${error?.code} ${error?.message}`);
+    op.error = error;
   }
+  op.deliveredAt = store.mark();
+  (op.error ? record.failed : record.statuses).push(op);
 }
 
-/** A read as one invocation of a process; the state it read its process holds after it. */
+/** A read as one invocation of a process; the state it read its process holds after it. Failed reads are kept. */
 async function readOnce(store, catalog, { invocation, process }, record) {
-  const startedAt = store.mark();
+  const op = { kind: 'read', invocation, process, request: null, startedAt: store.mark() };
   try {
-    const read = await as(invocation, null, () => catalog.read());
-    record.reads.push({ invocation, process, request: null, read, startedAt, deliveredAt: store.mark() });
+    op.read = await as(invocation, null, () => catalog.read());
   } catch (error) {
     assert.equal(error?.code, 'STORE_UNAVAILABLE', error?.message);
+    op.error = error;
   }
+  op.deliveredAt = store.mark();
+  (op.error ? record.failed : record.reads).push(op);
 }
 
 for (let seed = 1; seed <= SEEDS; seed += 1) {
@@ -145,11 +152,12 @@ for (let seed = 1; seed <= SEEDS; seed += 1) {
     const scope = freshScope();
     const store = faultStore({ rules: healthyRules(rng, rate) });
     const requests = workload(rng, scope);
-    const record = { commits: [], statuses: [], reads: [] };
+    const record = { commits: [], statuses: [], reads: [], failed: [] };
     const shares = Array.from({ length: PROCESSES }, (_, p) => requests.filter((_, n) => n % PROCESSES === p));
     await Promise.all(shares.map((share, p) => runProcess(store, scope, rng, p, share, record)));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    const oracle = checkHealthyRun(store, scope, record.commits, [...record.reads, ...record.statuses]);
+    const others = [...record.reads, ...record.statuses, ...record.failed];
+    const oracle = checkHealthyRun(store, scope, record.commits, others);
     for (const status of record.statuses) checkStatus(oracle, status);
     for (const read of record.reads) checkRead(oracle, read);
     const answered = record.commits.filter((outcome) => outcome.answer).length;

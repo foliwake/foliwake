@@ -13,6 +13,7 @@ import {
   candidateOf,
   carriesRequest,
   establishedRecord,
+  knowableRecord,
   keyOf,
   parse,
   rootsRead,
@@ -21,6 +22,7 @@ import {
   summaryOf,
   unresolvedAttempts,
 } from './oracle-history.js';
+import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
 import { timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
@@ -44,75 +46,12 @@ function checkSubmitted(oracle, outcome) {
   }
 }
 
-/** The answer a first record gives: applied or void with its sequence, or the reuse of the id. */
-function answerOfRecord(record, request) {
-  if (record.payload !== request.payload) return 'CATALOG_REQUEST_REUSED';
-  const answer = record.result === 'applied' ? { result: 'applied' } : { result: 'void', reason: record.reason };
-  return JSON.stringify({ ...answer, seq: record.seq });
-}
-
 const answerOfOutcome = (outcome) => (outcome.answer ? JSON.stringify(outcome.answer) : outcome.error.code);
-
-/** What an earlier answer of the same id says: the record it named, or only that the record has another payload. */
-function answeredBefore(other, outcome) {
-  if (other.request?.id !== outcome.request.id) return undefined;
-  if (other.answer) {
-    const { result, reason, seq } = other.answer;
-    return answerOfRecord({ result, reason, seq, payload: other.request.payload }, outcome.request);
-  }
-  const reused = other.error?.code === 'CATALOG_REQUEST_REUSED';
-  return reused && other.request.payload === outcome.request.payload ? 'CATALOG_REQUEST_REUSED' : undefined;
-}
-
-/** The first record of `id` at the root a delivered read or status of the process had brought its state to. */
-function recordAtObservedRoot(oracle, other, id) {
-  if (other.read === undefined && other.status?.root === undefined) return undefined;
-  const root = observedRoot(oracle, other.invocation, other.deliveredAt);
-  return root === null ? undefined : oracle.stateOf(root).requests[id];
-}
-
-/**
- * What one earlier operation of the process taught it of the outcome's request id: an answer of that id; a record its
- * commit of any request established (a replay applies every entry, not only its own); or the state at the root a
- * read or a status brought the process to.
- */
-function learnedFrom(oracle, other, outcome) {
-  const { id } = outcome.request;
-  const observing = other.read !== undefined || other.status !== undefined;
-  if (!observing) {
-    const answered = answeredBefore(other, outcome);
-    if (answered !== undefined) return answered;
-  }
-  const record = observing ? recordAtObservedRoot(oracle, other, id) : establishedRecord(oracle, other, id);
-  return record === undefined ? undefined : answerOfRecord(record, outcome.request);
-}
-
-/** Whether another operation of the process ran while the outcome waited: it may have expired in the queue. */
-function waitedInQueue(outcome, history) {
-  if (outcome.startedAt === undefined) return false;
-  const overlaps = (other) => other.startedAt < outcome.deliveredAt && other.deliveredAt > outcome.startedAt;
-  return history.some((other) => other !== outcome && other.process === outcome.process && overlaps(other));
-}
-
-/**
- * What the process of an outcome held authenticated when the outcome started: a committed fact it keeps in memory,
- * from any of its operations delivered before (commits of any request, reads and statuses).
- */
-function processAnswer(oracle, history, outcome) {
-  const sameProcess = (other) => other.process !== undefined && other.process === outcome.process;
-  const started = outcome.startedAt ?? outcome.deliveredAt;
-  const earlier = history.filter((other) => sameProcess(other) && other.deliveredAt < started);
-  for (const other of earlier) {
-    const known = learnedFrom(oracle, other, outcome);
-    if (known !== undefined) return known;
-  }
-  return undefined;
-}
 
 /**
  * The answer an invocation established itself must be its answer. One that made no store call took its answer from
- * its process's memory, unless it expired in the queue behind another operation of the process: then a record the
- * process had authenticated before is its answer.
+ * its process's memory, unless it expired in the queue behind an operation ahead of it: then a record the process had
+ * authenticated before it took the queue is its answer.
  */
 function checkEstablished(oracle, outcome, history) {
   const record = establishedRecord(oracle, outcome);
@@ -122,6 +61,19 @@ function checkEstablished(oracle, outcome, history) {
   if (waitedInQueue(outcome, history)) return;
   const known = processAnswer(oracle, history, outcome);
   if (known !== undefined) assert.equal(answerOfOutcome(outcome), known, `${outcome.invocation}: from its process`);
+}
+
+/**
+ * The converse: a committed answer (applied, void, a reuse) is one the invocation could know by its delivery, from
+ * what was delivered to it or from what its process could hold. A right guess is no answer.
+ */
+function checkKnown(oracle, outcome, history) {
+  const committed = outcome.answer !== undefined || outcome.error?.code === 'CATALOG_REQUEST_REUSED';
+  if (!committed) return;
+  const own = knowableRecord(oracle, outcome);
+  if (own !== undefined) return;
+  const held = processAnswer(oracle, history, outcome, true);
+  assert.ok(held !== undefined, `${outcome.invocation}: answered a record it could not know by its delivery`);
 }
 
 function checkCommitted(oracle, outcome) {
@@ -228,6 +180,7 @@ export function checkHealthyRun(store, scope, outcomes, others = []) {
     const found = outcome.error?.details?.found;
     assert.notEqual(outcome.error?.code, 'CATALOG_INTEGRITY', `${outcome.invocation}: ${found}`);
     checkEstablished(oracle, outcome, history);
+    checkKnown(oracle, outcome, history);
     checkCommitted(oracle, outcome);
     checkSubmitted(oracle, outcome);
     checkUnavailable(oracle, outcome);
