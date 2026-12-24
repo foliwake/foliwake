@@ -1040,7 +1040,9 @@ it shares with the retention of bindings. Not yet there:
 - The website history (`SiteHistory`) shares the walk's checks of each step but keeps its own cache, which still
   holds every release it has proven, without a bound.
 - A store call that never ends keeps that site's inspection slot until the process restarts (it is reported as
-  draining). Slots, lanes and caches are per process: several instances multiply the bounds.
+  draining). Slots, lanes and caches are per process: several instances multiply the bounds. Reads take the
+  inspection's signal; a `head` check does not (the store interface has no signal for it) and runs until the store
+  answers.
 - Budgets count logical calls: a store adapter may make more requests for one of them within its own retry policy.
   Heap use is estimated, not enforced; what is enforced is bytes, counts, rows and time.
 - Reading the publisher database read-only may still let SQLite create its `-shm` file beside a WAL database.
