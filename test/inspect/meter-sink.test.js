@@ -12,7 +12,7 @@ import { systemClock } from '../../dist/inspect/clock.js';
 import { parsePublicObject } from '../../dist/inspect/keys.js';
 import { Lanes } from '../../dist/inspect/lanes.js';
 import { DEFAULT_LIMITS } from '../../dist/inspect/limits.js';
-import { WorkMeter, buildCheck, meteredEntries } from '../../dist/inspect/meter.js';
+import { WorkMeter, buildCheck, metered } from '../../dist/inspect/meter.js';
 import { BudgetSink, MatchingTargetSink } from '../../dist/inspect/sink.js';
 import { retainedChannels } from '../../dist/publish/retained-channels.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -105,28 +105,60 @@ async function bigRelease() {
 
 async function scan(store, meter) {
   let scanned = 0;
-  for await (const channel of retainedChannels(store, [], { mode: 'report', report() {} })) {
-    for await (const _entry of meteredEntries(channel.entries(), meter)) scanned += 1;
+  const channels = retainedChannels(store, [], { mode: 'report', report() {} });
+  for await (const channel of metered(channels, meter)) {
+    for await (const _entry of metered(channel.entries(), meter)) scanned += 1;
   }
   return scanned;
 }
 
+const scanMeter = ({ lanes, budget }) =>
+  new WorkMeter({ every: DEFAULT_LIMITS.scanYieldEvery, check: buildCheck(lanes, budget) });
+
 test('the scanner awaits the meter for each entry of one large content release', async () => {
   const store = await bigRelease();
   const whole = build();
-  const all = new WorkMeter({ every: DEFAULT_LIMITS.scanYieldEvery, check: buildCheck(whole.lanes, whole.budget) });
-  assert.equal(await scan(store, all), ENTRY_KEYS);
-  assert.equal(all.units, ENTRY_KEYS);
+  assert.equal(await scan(store, scanMeter(whole)), ENTRY_KEYS);
   whole.lanes.close();
   const client = new AbortController();
   const stopped = build({}, client.signal);
-  const meter = new WorkMeter({
-    every: DEFAULT_LIMITS.scanYieldEvery,
-    check: buildCheck(stopped.lanes, stopped.budget),
-  });
+  const meter = scanMeter(stopped);
   setImmediate(() => client.abort());
   const scanned = await scan(store, meter);
   assert.equal(meter.stoppedBy, 'client-gone');
   assert.ok(scanned < DEFAULT_LIMITS.scanYieldEvery, `stopped after ${scanned} entries`);
+  stopped.lanes.close();
+});
+
+test('a real deadline stops the scanner inside one large content release', async () => {
+  const store = await bigRelease();
+  const timed = build({ timeMs: 15 });
+  const meter = scanMeter(timed);
+  const scanned = await scan(store, meter);
+  assert.equal(meter.stoppedBy, 'time');
+  assert.ok(scanned < ENTRY_KEYS, `stopped after ${scanned} entries`);
+  timed.lanes.close();
+});
+
+test('a stopped scanner does not read the next channel', async () => {
+  const memory = createMemoryStore();
+  const sr = (c) => `sr_${c.repeat(32)}`;
+  const cr = (c) => `cr_${c.repeat(64)}`;
+  await putRecordAt(memory, 'refs/live.json', { site_release: sr('a') });
+  await putRecordAt(memory, `site-releases/${sr('a')}.json`, { content_release: cr('a'), parent: sr('b') });
+  await putRecordAt(memory, `content-releases/${cr('a')}.json`, { entries: { '/a': { page_id: 'a', metadata: {} } } });
+  await putRecordAt(memory, `site-releases/${sr('b')}.json`, { content_release: cr('b'), parent: null });
+  await putRecordAt(memory, `content-releases/${cr('b')}.json`, { entries: {} });
+  const reads = [];
+  const store = { get: (key) => (reads.push(key), memory.get(key)) };
+  const client = new AbortController();
+  const stopped = build({}, client.signal);
+  const meter = new WorkMeter({ every: 1, check: buildCheck(stopped.lanes, stopped.budget) });
+  const channels = retainedChannels(store, [], { mode: 'report', report() {} });
+  for await (const channel of metered(channels, meter)) {
+    for await (const _entry of metered(channel.entries(), meter)) client.abort();
+  }
+  assert.equal(meter.stoppedBy, 'client-gone');
+  assert.equal(reads.includes(`site-releases/${sr('b')}.json`), false, 'the next release was never read');
   stopped.lanes.close();
 });

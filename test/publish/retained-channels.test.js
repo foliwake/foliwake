@@ -13,8 +13,10 @@ import { retainedChannels } from '../../dist/publish/retained-channels.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { oracleBindingRoots } from '../helpers/retention-oracle.js';
 
-const SR = (c) => `sr_${c.repeat(32)}`;
-const CR = (c) => `cr_${c.repeat(64)}`;
+/** Valid IDs named by one letter (its character code in hex, repeated). */
+const hexOf = (c) => c.charCodeAt(0).toString(16);
+const SR = (c) => `sr_${hexOf(c).repeat(16)}`;
+const CR = (c) => `cr_${hexOf(c).repeat(32)}`;
 const USES = (c) => `sha256:${c.repeat(64)}`;
 const VERSION = `cv_${'9'.repeat(64)}`;
 
@@ -272,4 +274,22 @@ test('channels are read one at a time: the next release is read only when it is 
   await iterator.next();
   assert.deepEqual(spy.reads, ['refs/live.json', `site-releases/${SR('a')}.json`, `content-releases/${CR('a')}.json`]);
   await iterator.return();
+});
+
+test('report: structurally invalid records are reported and skipped; fail-closed still throws as before', async () => {
+  const store = createMemoryStore();
+  await put(store, 'refs/live.json', { site_release: SR('a') });
+  await put(store, `site-releases/${SR('a')}.json`, release(SR('b'), CR('a')));
+  await put(store, `content-releases/${CR('a')}.json`, { entries: null });
+  await put(store, 'refs/preview.json', { site_release: SR('p') });
+  await put(store, `preview/site-releases/${SR('p')}.json`, release(null, 'cr_not-an-id'));
+  const open = [op('op_1', { state: 'requested', target: { ...target('t'), site_release: '../x' } })];
+  const problems = [];
+  const channels = await channelsOf(store, open, { mode: 'report', report: (p) => problems.push(p.code) });
+  assert.deepEqual(
+    channels.map((c) => c.reason),
+    ['operation'],
+  );
+  assert.deepEqual(problems, ['RECORD_INVALID', 'HISTORY_BROKEN', 'RECORD_INVALID', 'RECORD_INVALID']);
+  await assert.rejects(retainedBindingRoots(store, open), TypeError, 'the collector fails as it always did');
 });

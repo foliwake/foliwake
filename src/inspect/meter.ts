@@ -61,10 +61,20 @@ export function buildCheck(lanes: Lanes, budget: RequestBudget, queue?: PhaseQue
   return () => lanes.stoppedBy ?? queue?.stoppedBy ?? (budget.expired() ? 'time' : null);
 }
 
-/** `entries`, one at a time, while the meter allows: a scanner reads them through this. */
-export async function* meteredEntries<T>(entries: AsyncIterable<T>, meter: WorkMeter): AsyncIterable<T> {
-  for await (const entry of entries) {
-    if (!(await meter.step())) return;
-    yield entry;
+/**
+ * `items`, one at a time, while the meter allows. The meter is asked before each next item is pulled, so a stopped
+ * scanner never makes its source read on: neither the next entry nor the next channel's records. A scanner reads
+ * channels and their entries through this.
+ */
+export async function* metered<T>(items: AsyncIterable<T>, meter: WorkMeter): AsyncIterable<T> {
+  const iterator = items[Symbol.asyncIterator]();
+  try {
+    while (await meter.step()) {
+      const next = await iterator.next();
+      if (next.done) return;
+      yield next.value;
+    }
+  } finally {
+    await iterator.return?.();
   }
 }

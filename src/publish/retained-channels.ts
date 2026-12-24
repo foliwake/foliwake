@@ -103,7 +103,28 @@ async function* entriesOf(list: Iterable<ContentEntry>): AsyncIterable<ContentEn
   for (const entry of list) yield entry;
 }
 
-const valuesOf = (record: Json): ContentEntry[] => Object.values(record.entries as Record<string, ContentEntry>);
+const ID_PATTERNS = { site: /^sr_[0-9a-f]{32}$/, content: /^cr_[0-9a-f]{64}$/ } as const;
+
+/**
+ * Under `report`, an ID that is not one is reported as RECORD_INVALID of the record that named it, and false is
+ * returned: the channel is skipped. Fail-closed reads every ID as before.
+ */
+function validId(scan: Scan, id: unknown, kind: keyof typeof ID_PATTERNS, named: string): boolean {
+  if (scan.policy.mode === 'fail-closed') return true;
+  if (typeof id === 'string' && ID_PATTERNS[kind].test(id)) return true;
+  scan.policy.report({ code: 'RECORD_INVALID', key: named, message: `${named} names an invalid ${kind} release ID` });
+  return false;
+}
+
+/** A content release's entries. Under `report`, a record without an entries object is RECORD_INVALID. */
+function valuesOf(scan: Scan, record: Json, key: string): ContentEntry[] {
+  const entries = record.entries;
+  const isObject = typeof entries === 'object' && entries !== null && !Array.isArray(entries);
+  if (scan.policy.mode === 'report' && !isObject) {
+    refuse(scan, { code: 'RECORD_INVALID', key, message: `${key} has no entries` }, new Error(key));
+  }
+  return Object.values(entries as Record<string, ContentEntry>);
+}
 
 /** What a release channel is beside its ID and prefix. */
 interface ReleaseRole {
@@ -115,10 +136,14 @@ interface ReleaseRole {
 
 /** A site release and its content release, both read before the channel is given. */
 async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: ReleaseRole) {
-  const sr = await required(scan, siteReleaseKey(id as SiteReleaseId, prefix), role.why);
+  if (!validId(scan, id, 'site', role.why)) throw new Skip(role.why);
+  const srKey = siteReleaseKey(id as SiteReleaseId, prefix);
+  const sr = await required(scan, srKey, role.why);
   const contentRelease = sr.content_release as ContentReleaseId;
+  if (!validId(scan, contentRelease, 'content', srKey)) throw new Skip(srKey);
   const why = 'the content release of a retained site release';
-  const cr = await required(scan, contentReleaseKey(contentRelease as never, prefix), why);
+  const crKey = contentReleaseKey(contentRelease as never, prefix);
+  const cr = await required(scan, crKey, why);
   const facts: ChannelFacts = {
     reason: role.reason,
     siteRelease: id as SiteReleaseId,
@@ -128,7 +153,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
     operation: role.operation ?? null,
     generation: role.generation ?? null,
   };
-  return { sr, channel: channel(facts, valuesOf(cr)) };
+  return { sr, channel: channel(facts, valuesOf(scan, cr, crKey)) };
 }
 
 /** A release channel under `report`: null when it was skipped. */
@@ -180,6 +205,15 @@ async function chainRelease(scan: Scan, id: string, role: ReleaseRole) {
   return null;
 }
 
+function entriesOrSkip(scan: Scan, record: Json, key: string): ContentEntry[] | null {
+  try {
+    return valuesOf(scan, record, key);
+  } catch (error) {
+    if (error instanceof Skip) return null;
+    throw error;
+  }
+}
+
 async function jsonOrSkip(scan: Scan, key: string): Promise<Json | null> {
   try {
     return await json(scan, key);
@@ -213,14 +247,19 @@ async function* openTarget(scan: Scan, intent: PublishIntent): AsyncIterable<Ret
   const operation = intent.operation_id;
   const role: ReleaseRole = { reason: 'operation', why: 'the target of an open operation', operation };
   role.generation = target.generation ?? null;
+  if (!validId(scan, target.site_release, 'site', role.why)) return;
+  if (!validId(scan, target.content_release, 'content', role.why)) return;
   const written = (await jsonOrSkip(scan, siteReleaseKey(target.site_release, prefix))) !== null;
   if (written || TARGET_WRITTEN.has(intent.state)) {
     const read = await releaseOrSkip(scan, target.site_release, prefix, role);
     if (read !== null) yield read.channel;
     return;
   }
-  const record = await jsonOrSkip(scan, contentReleaseKey(target.content_release, prefix));
+  const crKey = contentReleaseKey(target.content_release, prefix);
+  const record = await jsonOrSkip(scan, crKey);
   if (record === null) return;
+  const entries = entriesOrSkip(scan, record, crKey);
+  if (entries === null) return;
   const facts: ChannelFacts = {
     reason: 'operation',
     siteRelease: null,
@@ -230,7 +269,7 @@ async function* openTarget(scan: Scan, intent: PublishIntent): AsyncIterable<Ret
     operation,
     generation: role.generation,
   };
-  yield channel(facts, valuesOf(record));
+  yield channel(facts, entries);
 }
 
 /** The entries an open operation prepared (its snapshot). */

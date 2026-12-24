@@ -121,7 +121,8 @@ export async function inspectBinding({ store, site, intent }: BindingCheck): Pro
         site,
         database,
         storeRecord
-          ? `Run \`foliwake site adopt --site ${site.id}\` if that database belongs to this site, or point "stateDir" at a fresh directory.`
+          ? `Run \`foliwake site adopt --site ${site.id}\` if that database belongs to this site, ` +
+              'or point "stateDir" at a fresh directory.'
           : 'Point "stateDir" at a fresh directory for this site.',
       );
     }
