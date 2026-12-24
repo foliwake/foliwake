@@ -25,7 +25,6 @@ import {
   losingReplies,
   recordAt,
   request,
-  tipOf,
   writeCandidate,
 } from './journal-helpers.js';
 
@@ -41,6 +40,22 @@ async function withPicture(store, path = 'signals/arm-left') {
 }
 
 const codeOf = (code) => (error) => error?.code === code;
+
+/**
+ * Commits `value`, sending it again with its id while the answer is CATALOG_BUSY, as a client does. The protocol
+ * gives no fairness between writers: one that keeps committing can make another lose every round until it answers
+ * busy. A busy answer is no outcome; sending the same request again must still apply it once.
+ */
+async function commitUntilAnswered(catalog, value, busy) {
+  for (;;) {
+    try {
+      return await catalog.commit(value);
+    } catch (error) {
+      if (error?.code !== 'CATALOG_BUSY') throw error;
+      busy.count += 1;
+    }
+  }
+}
 
 /** A conditional write over a token, as the root is written: its new token. */
 async function swap(store, key, bytes, token) {
@@ -115,14 +130,16 @@ export function defineJournalConformance(fresh, { timeout = 120_000, races = 100
     const { store, second } = fresh();
     const scope = freshScope();
     const writers = [catalogOf(store, scope), catalogOf(second, scope)];
+    const busy = { count: 0 };
     const run = async (catalog, w) => {
       const answers = [];
       for (let n = 0; n < races / 2; n += 1) {
-        answers.push(await catalog.commit(request([createPicture(scope, `race/w${w}-${n}`, n)])));
+        answers.push(await commitUntilAnswered(catalog, request([createPicture(scope, `race/w${w}-${n}`, n)]), busy));
       }
       return answers;
     };
     const answers = (await Promise.all(writers.map(run))).flat();
+    if (busy.count > 0) console.log(`racing: ${busy.count} busy answer(s), each sent again with its id`);
     assert.ok(answers.every((answer) => answer.result === 'applied'));
     assert.equal(new Set(answers.map((answer) => answer.seq)).size, races, 'one entry per commit');
     const { state, root } = await catalogOf(store, scope).read();
@@ -303,21 +320,27 @@ export function defineJournalConformance(fresh, { timeout = 120_000, races = 100
     assert.equal(digestRecord(rebuilt.state), digestRecord((await catalog.read()).state));
   });
 
-  test('validators of the root key: two roots give two validators; A, B, A gives no stale match', T, async () => {
-    const { store } = fresh();
-    const { catalog, item } = await withPicture(store);
-    await catalog.commit(request([addPicture(item, 1)]));
-    const key = `catalog/v1/a5-${Date.now()}.json`;
-    const a = Buffer.from('{"a":1}');
-    const b = Buffer.from('{"b":2}');
-    const first = await store.putCreateOnly(key, a);
-    const afterB = await swap(store, key, b, first.token);
-    assert.notEqual(afterB, first.token, 'different bytes, different validators');
-    const afterA = await swap(store, key, a, afterB);
-    assert.notEqual(afterA, afterB);
-    assert.equal((await store.putIfMatch(key, b, afterB)).status, 'precondition_failed', 'B no longer matches');
-    const root = (await tipOf(store)).root;
-    const read = await store.get(EPOCH_KEY);
-    assert.equal(JSON.parse(read.body.toString('utf8')).generation, root.generation);
-  });
+  test(
+    'validators of the root: each committed root has its own; a root written back matches no stale one',
+    T,
+    async () => {
+      const { store } = fresh();
+      const { catalog, item } = await withPicture(store);
+      const first = await store.get(EPOCH_KEY);
+      await catalog.commit(request([addPicture(item, 1)]));
+      const second = await store.get(EPOCH_KEY);
+      assert.notEqual(second.token, first.token, 'two roots of one journal, two validators');
+      assert.ok(!second.body.equals(first.body));
+      const rolledBack = await swap(store, EPOCH_KEY, first.body, second.token);
+      assert.notEqual(rolledBack, second.token, 'the earlier root written back has another validator than the later');
+      assert.equal(
+        (await store.putIfMatch(EPOCH_KEY, second.body, second.token)).status,
+        'precondition_failed',
+        'the later root no longer matches',
+      );
+      const again = await store.get(EPOCH_KEY);
+      assert.ok(again.body.equals(first.body));
+      assert.equal(again.token, rolledBack, 'a read gives the bytes and the validator of one version');
+    },
+  );
 }

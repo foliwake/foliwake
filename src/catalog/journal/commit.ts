@@ -4,7 +4,7 @@
 // replay. The caller is answered only from the replayed journal: the first record of its request id, looked up after
 // every root write that succeeded and after every catch-up. Each store answer maps to one action of the dispatcher:
 // an answer, the same operation again, the round again, the final reconciliation, or a halt.
-import { digestBytes } from '../../shared/canonical.js';
+import { type Digest, digestBytes } from '../../shared/canonical.js';
 import { CatalogError } from '../errors.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import type { AdmittedRequest } from './admission.js';
@@ -20,7 +20,7 @@ import { judgeRoot, observeRoot, readRoot, syncTo } from './reader.js';
 import { reconcile } from './reconcile.js';
 import { refusal } from './refusals.js';
 import type { Replay } from './replay.js';
-import { nextRoot } from './root.js';
+import { type RootClass, nextRoot } from './root.js';
 import type { ObservedRoot } from './scope.js';
 import { type Classified, entryCheck, recordBytes } from './stored.js';
 import type { CatalogEntry, RootRecord } from './types.js';
@@ -47,6 +47,19 @@ function requireRoom(root: RootRecord): void {
   throw new CatalogError('CATALOG_JOURNAL_FULL', 'The catalog journal has no sequence or generation left.', details);
 }
 
+/**
+ * Whether the root read after a root write without an answer is still the one the write was decided on, so that the
+ * same write may be sent again. The read is judged as any root first (damage, an unsupported or changed root and a
+ * broken lineage halt); a root that kept its token but not its bytes is a store that broke its validators.
+ */
+function unchangedRoot(context: CommitContext, found: Classified<RootClass>, seen: ObservedRoot): boolean {
+  const now = judgeRoot(context, found);
+  if (now.kind === 'missing') throw evidence(`${EPOCH_KEY} is missing after a write`);
+  if (now.root.token !== seen.token) return false;
+  if (!now.root.bytes.equals(seen.bytes)) throw storeUnsupported(`${EPOCH_KEY}: one token names two roots`);
+  return true;
+}
+
 /** One commit call, holding the scope's queue: its rounds, its attempts and its reconciliation. */
 export class Invocation extends Ordinary {
   readonly attempts = new Attempts();
@@ -61,11 +74,16 @@ export class Invocation extends Ordinary {
 
   /** The commit: rounds until an answer, reconciling what is unfinished at the deadline or the lost-round bound. */
   run(): Promise<CommitAnswer> {
-    const listener = (epoch: string, seq: number) => this.attempts.committed(epoch, seq);
+    const listener = {
+      applied: (epoch: string, seq: number) => this.attempts.committed(epoch, seq),
+      read: (epoch: string, seq: number, digest: Digest) => this.attempts.otherBytesAt(epoch, seq, digest),
+    };
     return this.context.state.observing(listener, () => this.#rounds());
   }
 
   async #rounds(): Promise<CommitAnswer> {
+    const known = this.#knownAnswer();
+    if (known !== null) return known;
     let lost = 0;
     for (let retry = 0; ;) {
       try {
@@ -78,6 +96,15 @@ export class Invocation extends Ordinary {
         if (!(await this.#backoff(retry++))) return reconcile(this);
       }
     }
+  }
+
+  /**
+   * The caller's first record in a state this process already authenticated (by readiness, or before): a committed
+   * fact, answered before any other store call.
+   */
+  #knownAnswer(): CommitAnswer | null {
+    const { replayed } = this.context.state;
+    return replayed === null ? null : answerOf(replayed, this.admitted);
   }
 
   async #backoff(attempt: number): Promise<boolean> {
@@ -110,7 +137,10 @@ export class Invocation extends Ordinary {
 
   /** Preflight on the state after the opening of a journal not yet founded. */
   #preflightFirst(afterOpening: Replay): void {
-    preflight(afterOpening, buildCandidate(afterOpening, this.admitted));
+    const entry = buildCandidate(afterOpening, this.admitted);
+    // The opening is not committed before its root: a request of its id is answered by the round after the root.
+    if (afterOpening.request(entry.request.id) !== undefined) return;
+    preflight(afterOpening, entry);
   }
 
   /** Reads the entry at `tip + 1`, sending the read again while it is unknown. */
@@ -189,20 +219,16 @@ export class Invocation extends Ordinary {
       if (found.kind === 'valid' && found.bytes.equals(bytes)) {
         return this.#committed({ root: next, bytes, token: found.token }, candidate);
       }
-      if (found.kind === 'valid' && found.token === seen.token) {
-        if (attempt >= this.context.budgets.retries) throw new RetryRound();
-        await this.pause(attempt);
-        continue;
-      }
-      if (judgeRoot(this.context, found).kind === 'missing') throw evidence(`${EPOCH_KEY} is missing after a write`);
-      throw new RetryRound();
+      if (!unchangedRoot(this.context, found, seen)) throw new RetryRound();
+      if (attempt >= this.context.budgets.retries) throw new RetryRound();
+      await this.pause(attempt);
     }
   }
 
   /**
-   * Step 9, after every successful root write: the root is the accepted one, the committed entry is applied, and the
-   * caller's id is looked up before any other store call. No record: the round starts again (another request took
-   * the tip). A failure to apply drops the state; the next round replays it and answers from it.
+   * Step 8 of contract §3.1, after every successful root write: the root is the accepted one, the committed entry is
+   * applied, and the caller's id is looked up before any other store call. No record: the round starts again
+   * (another request took the tip). A failure to apply drops the state; the next round replays it and answers from it.
    */
   #committed(observed: ObservedRoot, candidate: Candidate): CommitAnswer | null {
     const { state } = this.context;

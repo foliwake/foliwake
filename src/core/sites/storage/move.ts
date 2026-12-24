@@ -23,6 +23,7 @@ import type { Operation } from '../../operations/schemas.js';
 import { readSiteEntry } from '../../sources/site-entry.js';
 import { requireOwner } from '../reset-storage.js';
 import { refuseWhileKept, refuseWhileMoving } from './moving.js';
+import { refuseCatalog } from './catalog-guard.js';
 import { probeTarget } from './check-target.js';
 import { admitMove } from './move-admission.js';
 import { settleSideWork } from './side-work.js';
@@ -167,6 +168,7 @@ export async function acceptMoveStorage(
   if (retried) return admitMove(ctx, site, id);
   if (fingerprintOf(current) !== input.expect.from) throw storageRefusal('STORAGE_CHANGED');
   const resolved = await resolveTarget(ctx.runtime, current, input.target);
+  await refuseCatalog(current);
   await refuseDraining(current, resolved.candidate.storageTarget);
   await refuseBusy(current, input.target.kind === 'previous');
   const report = await probeTarget(ctx.runtime, current, resolved);

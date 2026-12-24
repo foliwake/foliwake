@@ -142,6 +142,7 @@
     "STORAGE_KEYS_MISSING": "refused",
     "STORAGE_LOCAL_UNAVAILABLE": "refused",
     "STORAGE_MOVE_BUSY": "busy",
+    "STORAGE_MOVE_CATALOG": "refused",
     "STORAGE_MOVE_CLAIM_LOST": "conflict",
     "STORAGE_MOVE_CONFIRMATION_MISMATCH": "invalid",
     "STORAGE_MOVE_INCOMPLETE": "conflict",

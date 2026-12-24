@@ -11,9 +11,9 @@ import { newEpochId, newRequestId } from './ids.js';
 import { createWithin } from './io.js';
 import { EPOCH_KEY, GENESIS_KEY, entryKey } from './keys.js';
 import { type Ordinary, RetryRound } from './ordinary.js';
-import { genesisCheck, namedOpening, observeAbsent } from './reader.js';
+import { genesisCheck, judgeRoot, namedOpening, observeAbsent, syncTo } from './reader.js';
 import { Replay } from './replay.js';
-import { GENESIS_SCHEMA, classifyRoot, foundingRoot } from './root.js';
+import { GENESIS_SCHEMA, type RootClass, classifyRoot, foundingRoot } from './root.js';
 import { type Checked, type Classified, entryCheck, recordBytes } from './stored.js';
 import type { CatalogChange, CatalogEntry, CatalogScope, GenesisRecord } from './types.js';
 import type { ChainEntry } from './walk.js';
@@ -88,6 +88,16 @@ async function createGenesis(ordinary: Ordinary, opening: CatalogEntry): Promise
   return written.found.value as GenesisRecord;
 }
 
+/**
+ * Other bytes at the founding root's key: that observation is judged as a root at once (damage and an unsupported
+ * root keep their answer), and a supported root of another writer is authenticated cold before the round goes on.
+ */
+async function followFound(ordinary: Ordinary, found: Classified<RootClass>): Promise<void> {
+  const seen = judgeRoot(ordinary.context, found);
+  if (seen.kind === 'missing') throw evidence(`${EPOCH_KEY} was answered as existing, but is missing`);
+  await ordinary.readOp(() => syncTo(ordinary.context, seen.root, ordinary.deadline));
+}
+
 /** Step 4: the founding root; once written it is the accepted root and the opening the replayed state. */
 async function createRoot(ordinary: Ordinary, genesis: GenesisRecord, opening: ChainEntry): Promise<void> {
   const { scope, state } = ordinary.context;
@@ -95,7 +105,7 @@ async function createRoot(ordinary: Ordinary, genesis: GenesisRecord, opening: C
   const bytes = recordBytes(root);
   const check = (record: unknown): Checked<unknown> => ({ ok: classifyRoot(record, scope) });
   const written = await createFounding(ordinary, EPOCH_KEY, bytes, check);
-  if (written.kind === 'other') return;
+  if (written.kind === 'other') return followFound(ordinary, written.found as Classified<RootClass>);
   state.observed = { root, bytes, token: written.token };
   state.genesisChecked = true;
   state.install(stateAfter(scope, opening.entry), [{ seq: 1, digest: opening.digest }]);

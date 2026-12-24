@@ -16,6 +16,8 @@ import type { CatalogEntry, CatalogScope, RootRecord } from './types.js';
 
 /** How many keys of an older epoch are read at once, below the entry the walk needs next. */
 export const OLDER_BATCH = 32;
+/** How many reads of a known range are scheduled ahead of the one the walk needs next. */
+const READ_AHEAD = 64;
 
 export interface WalkContext {
   store: Store;
@@ -23,6 +25,10 @@ export interface WalkContext {
   clock: Clock;
   limiter: Limiter;
   deadline: number;
+  /** Told of every valid entry read, before the walk decides whether it is on the chain. */
+  onRead?: (epoch: string, seq: number, digest: Digest) => void;
+  /** The batch size of an older epoch; OLDER_BATCH by default (measurements compare others). */
+  olderBatch?: number;
 }
 
 /** An entry of the chain as it was read: the record and the digest of its bytes. */
@@ -47,19 +53,59 @@ export async function readEntry(context: WalkContext, epoch: string, seq: number
   return context.limiter.run(async () => {
     if (run?.stopped) return DROPPED;
     const outcome = await getWithin(context.store, context.clock, context.deadline, key);
-    return classify(outcome, key, entryCheck(context.scope, epoch, seq));
+    const found = classify(outcome, key, entryCheck(context.scope, epoch, seq));
+    if (found.kind === 'valid') context.onRead?.(epoch, seq, found.digest);
+    return found;
   });
 }
 
-/** Starts the reads of `seqs` under `epoch` at once. */
-function readAll(run: Run, epoch: string, seqs: number[]): Promise<EntryRead>[] {
-  return seqs.map((seq) => readEntry(run.context, epoch, seq, run));
+/**
+ * The reads of `count` keys under `epoch`, from `first` in steps of `step`, taken in that order. At most `ahead`
+ * are scheduled beyond the one taken last, so a range of any length costs a bounded number of pending reads, and a
+ * walk that stops early leaves almost nothing unsent behind it.
+ */
+export class Prefetch {
+  readonly #pending: Promise<EntryRead>[] = [];
+  #next: number;
+  #left: number;
+
+  constructor(
+    private readonly run: Run,
+    private readonly epoch: string,
+    first: number,
+    private readonly step: 1 | -1,
+    count: number,
+    private readonly ahead = READ_AHEAD,
+  ) {
+    this.#next = first;
+    this.#left = count;
+    this.#fill();
+  }
+
+  /** The next read in order, scheduling another behind it. */
+  take(): Promise<EntryRead> {
+    const read = this.#pending.shift() ?? Promise.resolve(DROPPED);
+    this.#fill();
+    return read;
+  }
+
+  /** Drops the reads not yet sent. */
+  stop(): void {
+    this.run.stopped = true;
+  }
+
+  #fill(): void {
+    while (this.#pending.length < this.ahead && this.#left > 0 && !this.run.stopped) {
+      this.#pending.push(readEntry(this.run.context, this.epoch, this.#next, this.run));
+      this.#next += this.step;
+      this.#left -= 1;
+    }
+  }
 }
 
-/** Starts the reads of `seqs` under `epoch` at once; `stop()` drops those not yet sent. */
-export function readRange(context: WalkContext, epoch: string, seqs: number[]) {
-  const run: Run = { context, stopped: false };
-  return { reads: readAll(run, epoch, seqs), stop: () => (run.stopped = true) };
+/** The reads of `count` keys under `epoch` upwards from `first`, for a catch-up. */
+export function readUpwards(context: WalkContext, epoch: string, first: number, count: number): Prefetch {
+  return new Prefetch({ context, stopped: false }, epoch, first, 1, count);
 }
 
 /** The entry a walk needs at `epoch`, `seq`, with the digest the chain names; anything else stops the walk. */
@@ -84,12 +130,10 @@ function previousOf(opening: CatalogEntry): string | null {
 
 /** The current epoch's entries, tip to opening, each the one the entry after it names. */
 async function currentEpoch(run: Run, root: RootRecord, out: ChainEntry[]): Promise<void> {
-  const seqs: number[] = [];
-  for (let seq = root.tip.seq; seq >= root.opening.seq; seq -= 1) seqs.push(seq);
-  const reads = readAll(run, root.epoch, seqs);
+  const reads = new Prefetch(run, root.epoch, root.tip.seq, -1, root.tip.seq - root.opening.seq + 1);
   let expected: unknown = root.tip.entry;
-  for (const [index, seq] of seqs.entries()) {
-    const found = requireNeeded(await reads[index]!, root.epoch, seq, expected);
+  for (let seq = root.tip.seq; seq >= root.opening.seq; seq -= 1) {
+    const found = requireNeeded(await reads.take(), root.epoch, seq, expected);
     out.push(found);
     expected = found.entry.prev;
   }
@@ -113,32 +157,30 @@ interface Position {
   expected: unknown;
 }
 
-/** The sequences of one batch: `from` and the ones below it, never below 1. */
-function batchBelow(from: number): number[] {
-  const seqs: number[] = [];
-  for (let seq = from; seq >= Math.max(1, from - OLDER_BATCH + 1); seq -= 1) seqs.push(seq);
-  return seqs;
-}
-
 /**
  * One batch of an older epoch, read at once and walked newest first. An opening moves the walk to its previous
  * epoch, and what the batch read below it is off the chain and dropped. Returns where the walk goes on.
  */
 async function olderBatch(run: Run, at: Position, seen: Set<string>, out: ChainEntry[]): Promise<Position | null> {
-  const seqs = batchBelow(at.seq);
-  const reads = readAll(run, at.epoch, seqs);
+  const size = Math.min(run.context.olderBatch ?? OLDER_BATCH, at.seq);
+  const batch = { context: run.context, stopped: false };
+  const reads = new Prefetch(batch, at.epoch, at.seq, -1, size, size);
   let expected = at.expected;
-  for (const [index, seq] of seqs.entries()) {
-    const found = requireNeeded(await reads[index]!, at.epoch, seq, expected);
-    out.push(found);
-    expected = found.entry.prev;
-    if (!isOpening(found.entry)) continue;
-    if (seen.has(found.entry.epoch)) throw evidence(`epoch ${shown(found.entry.epoch)} opens twice in one chain`);
-    seen.add(found.entry.epoch);
-    const previous = previousOf(found.entry);
-    return previous === null ? null : { epoch: previous, seq: seq - 1, expected };
+  try {
+    for (let seq = at.seq; seq > at.seq - size; seq -= 1) {
+      const found = requireNeeded(await reads.take(), at.epoch, seq, expected);
+      out.push(found);
+      expected = found.entry.prev;
+      if (!isOpening(found.entry)) continue;
+      if (seen.has(found.entry.epoch)) throw evidence(`epoch ${shown(found.entry.epoch)} opens twice in one chain`);
+      seen.add(found.entry.epoch);
+      const previous = previousOf(found.entry);
+      return previous === null ? null : { epoch: previous, seq: seq - 1, expected };
+    }
+  } finally {
+    batch.stopped = true;
   }
-  const next = seqs.at(-1)! - 1;
+  const next = at.seq - size;
   return next >= 1 ? { epoch: at.epoch, seq: next, expected } : null;
 }
 

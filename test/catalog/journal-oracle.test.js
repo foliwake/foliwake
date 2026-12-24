@@ -6,7 +6,14 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { newItemId, newRequestId, openCatalog, payloadOf, requestTime } from '../../dist/catalog/index.js';
+import {
+  newCatalogProcess,
+  newItemId,
+  newRequestId,
+  openCatalog,
+  payloadOf,
+  requestTime,
+} from '../../dist/catalog/index.js';
 import { as, faultStore } from './fault-store.js';
 import { BY, createPicture, freshScope } from './journal-helpers.js';
 import { checkHealthyRun, checkRead, checkStatus } from './oracle.js';
@@ -16,6 +23,8 @@ const SEEDS = 24;
 const PROCESSES = 3;
 const REQUESTS = 10;
 const BUDGETS = { commitMs: 900, reserveMs: 250, readinessMs: 900, backoffMs: 2, backoffMaxMs: 20 };
+/** The earliest deadline of a commit's work, with a margin: what its reads established before it is certain. */
+const EARLIEST_DEADLINE_MS = Math.min(BUDGETS.commitMs - BUDGETS.reserveMs, BUDGETS.readinessMs) - 50;
 
 /** A small seeded generator (mulberry32): one run per seed, the same each time. */
 function random(seed) {
@@ -78,10 +87,11 @@ const logical = (request) => ({ id: request.id, payload: payloadOf(request.chang
 
 /** One process: its requests in turn, each a commit, sometimes followed by a status or a read. */
 async function runProcess(store, scope, rng, p, requests, record) {
-  const catalog = openCatalog({ store, scope, budgets: BUDGETS });
+  const catalog = openCatalog({ store, scope, budgets: BUDGETS }, { process: newCatalogProcess() });
   for (const [n, request] of requests.entries()) {
     const invocation = `p${p}-c${n}`;
-    const outcome = { invocation, request: { ...logical(request), changes: request.changes } };
+    const asked = { ...logical(request), changes: request.changes, by: request.by };
+    const outcome = { invocation, request: asked, cutoffMs: performance.now() + EARLIEST_DEADLINE_MS };
     try {
       outcome.answer = await as(invocation, outcome.request, () => catalog.commit(request));
     } catch (error) {

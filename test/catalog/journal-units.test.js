@@ -148,6 +148,8 @@ test('root classification, rules 1 to 8, in order', T, () => {
   assert.equal(kind({ ...ROOT, schema: 'catalog-epoch/1' }), 'unsupported', 'rule 2: v1');
   assert.equal(kind({ ...ROOT, schema: 'catalog-epoch/3', extra: 'anything' }), 'unsupported', 'rule 2: v3');
   assert.equal(kind({ ...ROOT, schema: 'catalog-epoch/02' }), 'damaged', 'rule 3');
+  assert.equal(kind({ ...ROOT, schema: 'catalog-epoch/1000000000' }), 'unsupported', 'rule 2: no digit ceiling');
+  assert.equal(kind({ ...ROOT, schema: `catalog-epoch/${'7'.repeat(60)}` }), 'unsupported', 'rule 2: never a number');
   assert.equal(kind({ ...ROOT, generation: 0 }), 'damaged', 'rule 4');
   assert.equal(kind({ ...ROOT, admin: {} }), 'damaged', 'rule 6: active with administrative data');
   assert.equal(kind({ ...ROOT, state: 'future', admin: {} }), 'unsupported', 'rule 7');

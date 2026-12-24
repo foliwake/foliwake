@@ -53,7 +53,7 @@ function grammarProblem(root, scope) {
 /** The root, classified by rules 1 to 8 of contract §2.2, in order; then its consistency rules. */
 function checkRoot(root, scope) {
   if (!isObject(root) || !isString(root.schema)) fail(`${EPOCH_KEY}: not a record with a schema`);
-  const version = /^catalog-epoch\/([1-9][0-9]{0,8})$/.exec(root.schema)?.[1];
+  const version = /^catalog-epoch\/([1-9][0-9]*)$/.exec(root.schema)?.[1];
   if (version !== undefined && version !== '2') throw new UnsupportedRootError(`${EPOCH_KEY}: ${root.schema}`);
   if (root.schema !== 'catalog-epoch/2') fail(`${EPOCH_KEY}: unknown schema`);
   const problem = grammarProblem(root, scope);

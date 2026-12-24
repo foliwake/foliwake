@@ -52,10 +52,25 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     return call;
   }
 
-  /** Runs the real call; a write that took effect is stamped with the order it was applied in. */
+  /**
+   * Runs the real call. A write that took effect is stamped with the order it was applied in; a get with the order
+   * it answered in and the bytes it returned (its observation of the store).
+   */
   async function perform(call, real) {
     const result = await real();
-    if (call.op !== 'get' && (result.status === 'created' || result.status === 'ok')) call.appliedAt = ++order;
+    call.doneAtMs = performance.now();
+    if (call.op === 'get') {
+      call.observedAt = ++order;
+      call.returned = result.status === 'ok' ? result.body : null;
+    } else if (result.status === 'created' || result.status === 'ok') call.appliedAt = ++order;
+    return result;
+  }
+
+  /** A get answered by a rule instead of the store: what it returned, as an observation. */
+  function observed(call, result) {
+    call.doneAtMs = performance.now();
+    call.observedAt = ++order;
+    call.returned = result.status === 'ok' ? result.body : null;
     return result;
   }
 
@@ -64,9 +79,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     const fault = rule?.fault;
     if (rule?.gate) await rule.gate;
     if (fault in THROWN_BEFORE) throw new StoreError(THROWN_BEFORE[fault], `test: ${fault} ${call.op} ${call.key}`);
-    if (fault === 'damaged')
-      return { status: 'ok', body: Buffer.from(rule.body), token: '"damaged"', contentType: null };
-    if (fault === 'answer') return rule.result;
+    if (fault === 'damaged') return observed(call, { status: 'ok', body: Buffer.from(rule.body), token: '"d"' });
+    if (fault === 'answer') return call.op === 'get' ? observed(call, rule.result) : rule.result;
     if (fault === 'hang') {
       if (rule.landAfterMs !== undefined) setTimeout(() => void perform(call, real).catch(() => {}), rule.landAfterMs);
       return new Promise(() => {});

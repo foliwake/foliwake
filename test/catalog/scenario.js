@@ -4,7 +4,14 @@ import assert from 'node:assert/strict';
 
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
-import { EPOCH_KEY, GENESIS_KEY, entryKey, openCatalog, payloadOf } from '../../dist/catalog/index.js';
+import {
+  EPOCH_KEY,
+  GENESIS_KEY,
+  entryKey,
+  newCatalogProcess,
+  openCatalog,
+  payloadOf,
+} from '../../dist/catalog/index.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import { as, faultStore } from './fault-store.js';
 import { addPicture, createPicture, freshScope, recordAt, request } from './journal-helpers.js';
@@ -30,14 +37,15 @@ export class Scenario {
     this.rules = this.store.rules;
   }
 
-  /** A process: a catalog over the fault store with its own state. */
-  process(budgets = QUICK, internals) {
-    return openCatalog({ store: this.store, scope: this.scope, budgets }, internals);
+  /** A process: a catalog over the fault store, in a process of its own. */
+  process(budgets = QUICK, internals = {}) {
+    const options = { store: this.store, scope: this.scope, budgets };
+    return openCatalog(options, { process: newCatalogProcess(), ...internals });
   }
 
   /** A process over the plain store, outside every fault and every log. */
   clean() {
-    return openCatalog({ store: this.base, scope: this.scope });
+    return openCatalog({ store: this.base, scope: this.scope }, { process: newCatalogProcess() });
   }
 
   /** Adds fault rules, first match first. */

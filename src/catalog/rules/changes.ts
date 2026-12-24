@@ -5,15 +5,21 @@ import type { CatalogChange, CatalogEntry, Stamp, VoidReason } from '../journal/
 import { CATALOG_KINDS } from './kinds.js';
 import { type ItemDraft, type Working, materializeItem } from './working.js';
 
-/** A change that does not hold: the whole entry is void (contract §4.2). `details` are for a refused writer. */
+/** What a refused writer is told about a change that does not hold; made only when a writer is refused. */
+export type VoidDetails = () => Record<string, unknown>;
+
+/**
+ * A change that does not hold: the whole entry is void (contract §4.2). Its details are made on demand: replay and
+ * adoption need only the reason, so a void entry never copies an item's history.
+ */
 export class ChangeVoid extends Error {
   readonly reason: VoidReason;
-  readonly details: Record<string, unknown>;
+  readonly details: VoidDetails;
 
-  constructor(reason: VoidReason, details: Record<string, unknown> = {}) {
+  constructor(reason: VoidReason, details: Record<string, unknown> | VoidDetails = {}) {
     super(reason);
     this.reason = reason;
-    this.details = details;
+    this.details = typeof details === 'function' ? details : () => details;
   }
 }
 
@@ -43,7 +49,9 @@ function changedDetails(working: Working, id: string, seen: ItemDraft): Record<s
 function itemAt(working: Working, change: { item: string; expect: { rev: number } }): ItemDraft {
   const item = working.item(change.item);
   if (!item) throw new ChangeVoid('unknown-item', { item: change.item });
-  if (item.rev !== change.expect.rev) throw new ChangeVoid('item-changed', changedDetails(working, change.item, item));
+  if (item.rev !== change.expect.rev) {
+    throw new ChangeVoid('item-changed', () => changedDetails(working, change.item, item));
+  }
   return item;
 }
 

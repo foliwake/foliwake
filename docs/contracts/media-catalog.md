@@ -166,7 +166,9 @@ read never writes, so neither a read nor a status (§3.6) finishes a bootstrap.
 
 A storage move of a site whose store holds a catalog is **not supported yet**: its rules (the journal keys as a
 protected class, the epoch a switch opens, what a late entry in the old storage means) come with a later amendment.
-The binding guard of storage moves stays as it is.
+Until then the plan of a move names the problem and the move is refused before anything is recorded
+(`STORAGE_MOVE_CATALOG`) when the site's storage holds a root or genesis. The binding guard of storage moves stays as
+it is.
 
 ## 3. Entries
 
@@ -304,6 +306,14 @@ an unchanged root after a lost reply is sent again at most 3 times; then the rou
 backoff from 50 ms doubling to 2 s. A round lost to another writer (the root moved) counts against a bound of 100. A
 commit that does not reach the front of the queue by its ordinary deadline is removed from it: it never runs, and
 answers `CATALOG_BUSY` with `submitted: false`.
+
+A replay checks its deadline every 1,024 entries it applies, and stops there. A store whose calls block the process
+(the filesystem store runs SQLite synchronously) can overrun a deadline by the length of one call; a deadline of the
+engine bounds the calls it waits for, not the store's own work.
+
+**No fairness between writers.** Writers of one scope are not served in turn: one that keeps committing can make
+another lose its rounds until that one answers `CATALOG_BUSY`. A busy answer is no outcome; sending the same request
+again, with its id, applies it at most once.
 
 **Final reconciliation.** At the ordinary deadline, or at once when the lost-round bound is reached, a commit still
 holding the queue reconciles, read-only, until 3 seconds later and never past its absolute deadline: it reads the
@@ -539,10 +549,12 @@ The state of a scope is **only** the replay of its authenticated chain (§2.3) f
 no snapshot: no manifest, no shard and no way for a reader to take a state it did not replay itself. The keys
 `catalog/v1/snapshots/…` are reserved for it.
 
-A process may keep what it replayed, but only as a cache of the replay. It keeps, for each scope it serves: the last
-root it accepted (its bytes and token), the state it authenticated and applied through that root's tip, whether it
-checked genesis, and a latch. Reads, statuses and commits of one scope run one after the other in the process (one
-queue), and callers get copies of the state. Any number of processes, on any number of machines, may serve one
+A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
+scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
+root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
+them: two clients of one bucket of one endpoint, two views of a store with one prefix, two handles of one folder. Reads,
+statuses and commits of one place and scope run one after the other in the process (one queue), and callers get
+copies of the state. Any number of processes, on any number of machines, may serve one
 catalog: each commit is decided by the conditional write of the root.
 
 - **Accepting a root.** A root the process wrote, or one that continues the last it accepted, is accepted at once,

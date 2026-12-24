@@ -40,6 +40,9 @@ export async function signS3Request(client: RequestSigner, url: string, parts: R
   const init: RequestInit = { method, headers: signableHeaders(headers, body), signal };
   if (body !== undefined) init.body = body;
   const request = await client.sign(url, init);
+  // Signing is asynchronous: a caller that gave up meanwhile sends nothing (the caller reports it as not sent).
+  if (signal?.aborted)
+    throw new Error(`aborted before it was sent (${String(signal.reason?.message ?? signal.reason)})`);
   if (isRanged(headers)) request.headers.set('Accept-Encoding', IDENTITY);
   return request;
 }

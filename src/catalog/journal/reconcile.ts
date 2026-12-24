@@ -8,8 +8,8 @@ import { type CommitAnswer, answerOf } from './answers.js';
 import type { Invocation } from './commit.js';
 import { Halt, evidence, storeUnsupported, unknownRead } from './halt.js';
 import { getWithin } from './io.js';
-import { EPOCH_KEY } from './keys.js';
-import { observeRoot, syncTo } from './reader.js';
+import { observeAbsent, observeRoot, syncTo } from './reader.js';
+import type { ObservedRoot } from './scope.js';
 import type { Replay } from './replay.js';
 import { classify, entryCheck } from './stored.js';
 import type { RootRecord } from './types.js';
@@ -43,18 +43,27 @@ async function pendingOf(invocation: Invocation, replay: Replay, root: RootRecor
   return pending;
 }
 
+/**
+ * The root to reconcile against, read-only: a missing root goes through the table of a store without one (evidence
+ * halts; a root confirmed on the second read is followed); null when the store has no journal yet, or a bootstrap
+ * that stopped before its founding root.
+ */
+async function rootToReconcile(invocation: Invocation, until: number): Promise<ObservedRoot | null> {
+  const seen = await observeRoot(invocation.context, until);
+  if (seen.kind === 'root') return seen.root;
+  const absent = await observeAbsent(invocation.context, until);
+  return absent.kind === 'present' ? absent.root : null;
+}
+
 /** The rows of the reconciliation table in order; an unknown read or the end of the reserve is CATALOG_BUSY. */
 async function rows(invocation: Invocation, until: number): Promise<CommitAnswer> {
   const { context } = invocation;
-  const seen = await observeRoot(context, until);
-  if (seen.kind === 'missing') {
-    if (context.state.observed !== null) throw evidence(`${EPOCH_KEY} is missing; this process read one before`);
-    throw busy(invocation);
-  }
-  const replay = await syncTo(context, seen.root, until);
+  const root = await rootToReconcile(invocation, until);
+  if (root === null) throw busy(invocation);
+  const replay = await syncTo(context, root, until);
   const answer = answerOf(replay, invocation.admitted);
   if (answer !== null) return answer;
-  throw busy(invocation, await pendingOf(invocation, replay, seen.root.root, until));
+  throw busy(invocation, await pendingOf(invocation, replay, root.root, until));
 }
 
 export async function reconcile(invocation: Invocation): Promise<CommitAnswer> {

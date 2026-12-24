@@ -140,3 +140,13 @@ test('many moves of one item: four times the moves cost well under sixteen times
   }));
   assert.ok(ratio < 8, `${smallMs.toFixed(0)} ms for 1,000 moves, ${largeMs.toFixed(0)} ms for 4,000: ${ratio}`);
 });
+
+test('a growing history with a stale revision after each version: the voids copy no history', T, () => {
+  const version = (n) => ({ sha256: (n % 16).toString(16).repeat(64), ext: 'png', bytes: n + 1, class: 'private' });
+  const { ratio, smallMs, largeMs } = ratioOf((item, n) => {
+    const stale = n % 2 === 1;
+    const rev = stale ? 1 : n / 2 + 1;
+    return { changes: [{ op: 'version.add', item, expect: { rev }, version: version(n) }] };
+  });
+  assert.ok(ratio < 8, `${smallMs.toFixed(0)} ms for 1,000 entries, ${largeMs.toFixed(0)} ms for 4,000: ${ratio}`);
+});

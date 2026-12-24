@@ -40,6 +40,14 @@ function multipartUnder(prefix: string, store: Store): Partial<MultipartStore> {
   };
 }
 
+/** The store and prefix of each view this module made: one place in a store, whatever handle names it. */
+const views = new WeakMap<Store, { base: Store; prefix: string }>();
+
+/** The store a view was made over and its prefix; null for a store that is no view of this module. */
+export function prefixedPlace(store: Store): { base: Store; prefix: string } | null {
+  return views.get(store) ?? null;
+}
+
 export function createPrefixedStore(store: Store, prefix: string): PrefixedStore {
   if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\/$/.test(prefix)) {
     throw new TypeError(`Invalid store prefix ${JSON.stringify(prefix)}; use segments like "runs/abc/"`);
@@ -50,7 +58,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const bounded = store.readBounded;
   const putStream = store.putStreamCreateOnly;
   const throttleDelay = store.throttleDelay;
-  return {
+  const view: PrefixedStore = {
     kind: store.kind,
     prefix,
     get: (key, options) => store.get(prefix + key, options),
@@ -67,4 +75,6 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
       store.putIfMatch(prefix + key, bytes, token, contentType, options),
     ...multipartUnder(prefix, store),
   };
+  views.set(view, { base: store, prefix });
+  return view;
 }

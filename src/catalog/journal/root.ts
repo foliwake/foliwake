@@ -34,10 +34,13 @@ function isEntryRef(value: unknown): value is EntryRef {
   return sameKeys(value, ['entry', 'seq']) && isSeqOfJournal(value.seq) && isDigest(value.entry);
 }
 
-/** The version a `catalog-epoch/<n>` schema names, or null for any other text. */
-function epochSchemaVersion(schema: string): number | null {
-  const match = /^catalog-epoch\/([1-9][0-9]{0,8})$/.exec(schema);
-  return match ? Number(match[1]) : null;
+/**
+ * The version a `catalog-epoch/<n>` schema names, as its decimal digits (no leading zero, any length: it is never
+ * converted to a number), or null for any other text.
+ */
+function epochSchemaVersion(schema: string): string | null {
+  const match = /^catalog-epoch\/([1-9][0-9]*)$/.exec(schema);
+  return match ? match[1]! : null;
 }
 
 /** The fields of a `catalog-epoch/2` record (rule 4), whatever its state; a reason when one breaks the grammar. */
@@ -59,7 +62,7 @@ function grammarProblem(record: Record<string, unknown>, scope: CatalogScope): s
 export function classifyRoot(record: unknown, scope: CatalogScope): RootClass {
   if (!isObject(record) || !isString(record.schema)) return damaged('not a record with a schema');
   const version = epochSchemaVersion(record.schema);
-  if (version !== null && version !== 2) return unsupported(`schema ${record.schema}`);
+  if (version !== null && version !== '2') return unsupported(`schema ${record.schema}`);
   if (record.schema !== ROOT_SCHEMA) return damaged(`unknown schema ${shown(record.schema)}`);
   const problem = grammarProblem(record, scope);
   if (problem !== null) return damaged(problem);

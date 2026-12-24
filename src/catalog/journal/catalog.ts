@@ -14,6 +14,7 @@ import { Halt, latchedError, unavailableError } from './halt.js';
 import { Queue } from './queue.js';
 import { type ReadContext, observeAbsent, observeRoot, syncTo } from './reader.js';
 import { Replay } from './replay.js';
+import { CatalogProcess, type ScopeShare } from './process.js';
 import { Limiter, type ObservedRoot, ScopeState } from './scope.js';
 import { type RequestStatus, type RootSummary, statusAt, summaryOf } from './status.js';
 import type { CatalogScope, CatalogState } from './types.js';
@@ -43,10 +44,28 @@ export interface Catalog {
   status(id: string, payload: Digest): Promise<RequestStatus>;
 }
 
-/** What a test or another engine module may give a catalog beside its options: a clock and a prepared state. */
+/**
+ * What a test or a measurement may give a catalog beside its options: a clock; the process it belongs to (one of
+ * `newCatalogProcess`, to stand for another process); a prepared state, which makes the catalog a process of its
+ * own; and the batch size of older epochs.
+ */
 export interface CatalogInternals {
   clock?: Clock;
+  process?: CatalogProcess;
   state?: ScopeState;
+  olderBatch?: number;
+}
+
+/** The catalogs of this process: one share of state, queue and read limit per place in a store and scope. */
+const THIS_PROCESS = new CatalogProcess(READS_IN_FLIGHT);
+
+/** A process of its own, as a test or a measurement stands for one; `readsInFlight` per scope. */
+export const newCatalogProcess = (readsInFlight = READS_IN_FLIGHT): CatalogProcess => new CatalogProcess(readsInFlight);
+
+/** The share a catalog uses: its process's, or one of its own around a prepared state. */
+function shareFor(store: Store, scope: CatalogScope, internals: CatalogInternals): ScopeShare {
+  if (internals.state === undefined) return (internals.process ?? THIS_PROCESS).shareOf(store, scope);
+  return { state: internals.state, limiter: new Limiter(READS_IN_FLIGHT), queue: new Queue() };
 }
 
 interface Context extends ReadContext {
@@ -165,8 +184,17 @@ function expiredInQueue(): CatalogError {
   return new CatalogError('CATALOG_BUSY', message, { submitted: false });
 }
 
+/** Admission (contract §3.3), whose failures say that this call wrote nothing. */
+function admitted(context: Context, request: CommitRequest) {
+  try {
+    return admit(context.scope, request, context.now());
+  } catch (error) {
+    throw error instanceof CatalogError ? error.withDetails({ submitted: false }) : error;
+  }
+}
+
 async function commitRequest(context: Context, request: CommitRequest): Promise<CommitAnswer> {
-  const admitted = admit(context.scope, request, context.now());
+  const admission = admitted(context, request);
   if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
   const deadlines = commitDeadlines(context.clock.now(), context.budgets);
   const expiry = { at: deadlines.ordinary, clock: context.clock, answer: expiredInQueue };
@@ -174,7 +202,7 @@ async function commitRequest(context: Context, request: CommitRequest): Promise<
     if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
     const moved = await readiness(context);
     const shifted = { absolute: deadlines.absolute + moved, ordinary: deadlines.ordinary + moved };
-    const invocation = new Invocation(context, shifted, admitted);
+    const invocation = new Invocation(context, shifted, admission);
     try {
       return await invocation.run();
     } catch (error) {
@@ -186,16 +214,11 @@ async function commitRequest(context: Context, request: CommitRequest): Promise<
 /** The catalog of `scope` in `store`. */
 export function openCatalog(options: CatalogOptions, internals: CatalogInternals = {}): Catalog {
   const { store, now = () => new Date() } = options;
-  const context: Context = {
-    store,
-    scope: ownScope(options.scope),
-    clock: internals.clock ?? monotonicClock,
-    limiter: new Limiter(READS_IN_FLIGHT),
-    state: internals.state ?? new ScopeState(),
-    budgets: ownBudgets(options.budgets),
-    now,
-    queue: new Queue(),
-  };
+  const scope = ownScope(options.scope);
+  const budgets = ownBudgets(options.budgets);
+  const share = shareFor(store, scope, internals);
+  const clock = internals.clock ?? monotonicClock;
+  const context: Context = { store, scope, clock, budgets, now, ...share, olderBatch: internals.olderBatch };
   return {
     read: () => context.queue.run(() => readState(context)),
     commit: (request) => commitRequest(context, request),

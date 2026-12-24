@@ -185,3 +185,19 @@ test('at the deadline, a record just established, unsupported or evidence just s
     else assertError(outcome, code);
   }
 });
+
+test(
+  'replay that runs past its deadline stops: the read answers STORE_UNAVAILABLE, and keeps no state',
+  T,
+  async () => {
+    const scene = new Scenario();
+    await scene.withPicture();
+    let offset = 0;
+    const clock = { now: () => performance.now() + offset };
+    scene.fault({ op: 'get', key: GENESIS, onCall: () => (offset += 10 * 60_000) });
+    const process = scene.process(QUICK, { clock });
+    await assert.rejects(process.read(), (error) => error.code === 'STORE_UNAVAILABLE');
+    offset = 0;
+    assert.equal((await process.read()).state.seq, 2, 'read again from entry 1');
+  },
+);

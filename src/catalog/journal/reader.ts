@@ -14,7 +14,7 @@ import { type RootClass, classifyRoot, genesisProblem, lineageOf, rootInconsiste
 import type { Limiter, ObservedRoot, ScopeState } from './scope.js';
 import { type Checked, type Classified, classify } from './stored.js';
 import type { CatalogEntry, CatalogScope, GenesisRecord, RootRecord } from './types.js';
-import { type ChainEntry, type WalkContext, readEntry, readRange, walkChain } from './walk.js';
+import { type ChainEntry, type WalkContext, readEntry, readUpwards, walkChain } from './walk.js';
 
 export interface ReadContext {
   store: Store;
@@ -22,6 +22,8 @@ export interface ReadContext {
   clock: Clock;
   limiter: Limiter;
   state: ScopeState;
+  /** The batch size of older epochs in a cold walk, when a measurement sets one. */
+  olderBatch?: number | undefined;
 }
 
 /** What a store without a root holds: nothing yet, or genesis and its opening without the founding root. */
@@ -33,7 +35,12 @@ export type Absent =
 /** A read of the root: a root this process may use, or none. */
 export type RootSeen = { kind: 'root'; root: ObservedRoot } | { kind: 'missing' };
 
-const walkContext = (context: ReadContext, deadline: number): WalkContext => ({ ...context, deadline });
+/** The walk of one read: its deadline, and the process state told of every entry it reads. */
+const walkContext = (context: ReadContext, deadline: number): WalkContext => ({
+  ...context,
+  deadline,
+  onRead: (epoch, seq, digest) => context.state.noteRead(epoch, seq, digest),
+});
 
 /** Stops a read the store did not answer, or answered against its capabilities. */
 function requireAnswered<T>(found: Classified<T>): Exclude<Classified<T>, { kind: 'unknown' | 'unsupported' }> {
@@ -96,28 +103,43 @@ function suffixEntry(found: Classified<CatalogEntry>, root: RootRecord, seq: num
 
 /** The entries of the current epoch after the replayed state, through the root's tip, read and authenticated. */
 async function authenticatedSuffix(context: ReadContext, replay: Replay, root: RootRecord, deadline: number) {
-  const seqs: number[] = [];
-  for (let seq = replay.seq + 1; seq <= root.tip.seq; seq += 1) seqs.push(seq);
-  const { reads, stop } = readRange(walkContext(context, deadline), root.epoch, seqs);
+  const count = root.tip.seq - replay.seq;
+  const reads = readUpwards(walkContext(context, deadline), root.epoch, replay.seq + 1, count);
   const suffix: ChainEntry[] = [];
   let previous = replay.last;
   try {
-    for (const [index, seq] of seqs.entries()) {
-      const entry = suffixEntry(await reads[index]!, root, seq, previous);
+    for (let seq = replay.seq + 1; seq <= root.tip.seq; seq += 1) {
+      const entry = suffixEntry(await reads.take(), root, seq, previous);
       suffix.push(entry);
       previous = entry.digest;
     }
   } finally {
-    stop();
+    reads.stop();
   }
   return suffix;
 }
 
-/** Applies authenticated entries; an entry replay refuses is evidence, and any failure drops the state. */
-function applyAll(context: ReadContext, entries: readonly ChainEntry[]): void {
+/** How many entries are applied between two looks at the deadline. */
+const APPLIED_PER_CHECK = 1024;
+
+/** Stops long journal work that ran past its deadline: replay is synchronous, so it looks at the clock itself. */
+function requireBefore(context: ReadContext, deadline: number, done: number): void {
+  if (done % APPLIED_PER_CHECK !== 0 || context.clock.now() < deadline) return;
+  throw unknownRead(`the deadline passed after ${done} entries were applied`);
+}
+
+/**
+ * Applies authenticated entries; an entry replay refuses is evidence, and any failure, the deadline included, drops
+ * the state, which the next call replays again.
+ */
+function applyAll(context: ReadContext, entries: readonly ChainEntry[], deadline: number): void {
   try {
-    for (const { entry, digest } of entries) context.state.apply(entry, digest);
+    for (const [index, { entry, digest }] of entries.entries()) {
+      requireBefore(context, deadline, index);
+      context.state.apply(entry, digest);
+    }
   } catch (error) {
+    context.state.replayed = null;
     if (error instanceof CatalogIntegrityError) throw evidence(error.message);
     throw error;
   }
@@ -126,7 +148,7 @@ function applyAll(context: ReadContext, entries: readonly ChainEntry[]): void {
 /** Catch-up in two phases (contract §5): the whole suffix is authenticated before any of it is applied. */
 async function catchUp(context: ReadContext, replay: Replay, root: RootRecord, deadline: number): Promise<void> {
   const suffix = await authenticatedSuffix(context, replay, root, deadline);
-  applyAll(context, suffix);
+  applyAll(context, suffix, deadline);
 }
 
 /** Genesis, once per process: it must name entry 1 of the walked chain (contract §2.2). */
@@ -152,10 +174,13 @@ export function genesisCheck(scope: CatalogScope) {
 }
 
 /** A replay of `chain` from entry 1; an entry replay refuses is evidence. */
-function replayOf(scope: CatalogScope, chain: readonly ChainEntry[]): Replay {
-  const replay = new Replay(scope);
+function replayOf(context: ReadContext, chain: readonly ChainEntry[], deadline = Infinity): Replay {
+  const replay = new Replay(context.scope);
   try {
-    for (const { entry, digest } of chain) replay.apply(entry, digest);
+    for (const [index, { entry, digest }] of chain.entries()) {
+      requireBefore(context, deadline, index);
+      replay.apply(entry, digest);
+    }
   } catch (error) {
     if (error instanceof CatalogIntegrityError) throw evidence(error.message);
     throw error;
@@ -171,7 +196,7 @@ async function coldReplay(context: ReadContext, seen: ObservedRoot, deadline: nu
   const chain = await walkChain(walkContext(context, deadline), seen.root);
   context.state.observed = seen;
   await requireGenesis(context, chain[0]!, deadline);
-  const replay = replayOf(context.scope, chain);
+  const replay = replayOf(context, chain, deadline);
   const current = chain.filter(({ entry }) => entry.epoch === seen.root.epoch);
   context.state.install(
     replay,
@@ -215,7 +240,7 @@ export async function namedOpening(context: ReadContext, genesis: GenesisRecord,
   if (found.kind === 'damaged') throw evidence(found.reason);
   if (found.digest !== genesis.opening) throw evidence(`${entryKey(genesis.epoch, 1)} is not the entry genesis names`);
   const opening: ChainEntry = { entry: found.value, digest: found.digest };
-  replayOf(context.scope, [opening]);
+  replayOf(context, [opening]);
   return opening;
 }
 

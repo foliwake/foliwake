@@ -8,7 +8,7 @@
 // touches (rules/working.ts), then applied in place, so it costs its changes and the bytes of the values it changes.
 // It is never handed out: `toState()` gives a copy. An entry that fails any check throws before anything changes.
 import type { Digest } from '../../shared/canonical.js';
-import { ChangeVoid, applyChange } from '../rules/changes.js';
+import { ChangeVoid, type VoidDetails, applyChange } from '../rules/changes.js';
 import { checkEntryShape, isOpening } from '../rules/entry-shape.js';
 import { CatalogIntegrityError, digestOf } from '../rules/values.js';
 import { type StoredItem, Working, materializeItem } from '../rules/working.js';
@@ -22,7 +22,7 @@ export interface Outcome {
   result: 'applied' | 'void';
   reason?: VoidReason;
   /** The change that did not hold, by index, and what a refused writer is told. */
-  failed?: { index: number; details: Record<string, unknown> };
+  failed?: { index: number; details: VoidDetails };
   working: Working | null;
 }
 

@@ -31,7 +31,7 @@ const MESSAGES: Record<VoidReason, string> = {
 export function refusal(entry: CatalogEntry, outcome: Outcome): CatalogError {
   const reason = outcome.reason!;
   if (!outcome.failed) return new CatalogError(CODES[reason], MESSAGES[reason], { request: entry.request.id });
-  const { alias, ...details } = outcome.failed.details;
+  const { alias, ...details } = outcome.failed.details();
   const withIndex = { change: outcome.failed.index, ...details };
   if (alias === true) {
     return new CatalogError('CATALOG_NAME_IS_ALIAS', 'The path is a former path of another item.', withIndex);

@@ -159,7 +159,13 @@ for (const { name, read } of IMPLEMENTATIONS) {
 
     test('root formats: v1 and future versions are unsupported, other schemas damage', T, async () => {
       const root = twoEpochs().get(EPOCH_KEY);
-      for (const schema of ['catalog-epoch/1', 'catalog-epoch/3', 'catalog-epoch/12']) {
+      const future = [
+        'catalog-epoch/3',
+        'catalog-epoch/12',
+        'catalog-epoch/1000000000',
+        `catalog-epoch/${'9'.repeat(40)}`,
+      ];
+      for (const schema of ['catalog-epoch/1', ...future]) {
         const store = twoEpochs();
         store.set(EPOCH_KEY, { ...root, schema });
         await unsupported(store, /catalog-epoch/);

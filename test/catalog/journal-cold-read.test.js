@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { EPOCH_KEY, GENESIS_KEY, entryKey, openCatalog } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY, entryKey, newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
 import { firstOpening } from '../../dist/catalog/journal/bootstrap.js';
 import { monotonicClock } from '../../dist/catalog/journal/clock.js';
 import { newRequestId } from '../../dist/catalog/journal/ids.js';
@@ -58,7 +58,13 @@ const msSince = (start) => Number(process.hrtime.bigint() - start) / 1e6;
 async function coldRead({ scope, store, root }) {
   let gets = 0;
   const counted = { ...store, get: (key, options) => (gets++, store.get(key, options)) };
-  const context = { store: counted, scope, clock: monotonicClock, limiter: new Limiter(16), deadline: Infinity };
+  const context = {
+    store: counted,
+    scope,
+    clock: monotonicClock,
+    limiter: new Limiter(16),
+    deadline: monotonicClock.now() + 600_000,
+  };
   let start = process.hrtime.bigint();
   const chain = await walkChain(context, root);
   const walkMs = msSince(start);
@@ -70,7 +76,7 @@ async function coldRead({ scope, store, root }) {
   const state = replay.toState();
   const materializeMs = msSince(start);
   start = process.hrtime.bigint();
-  const read = await openCatalog({ store, scope }).read();
+  const read = await openCatalog({ store, scope }, { process: newCatalogProcess() }).read();
   const readMs = msSince(start);
   assert.equal(read.state.seq, root.tip.seq);
   assert.equal(digestRecord(read.state), digestRecord(state));

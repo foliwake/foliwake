@@ -122,3 +122,13 @@ test(
     assert.ok(took < budgets.commitMs + 200, `${took} ms: done by the absolute deadline`);
   },
 );
+
+test('a deadline that passes while the request is signed sends nothing: unavailable', T, async () => {
+  const fake = fakeS3();
+  const store = createS3Store({ ...fake.options });
+  const controller = new AbortController();
+  const writing = store.putCreateOnly('k', Buffer.from('x'), 'text/plain', { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(writing, kindOf('unavailable'));
+  assert.equal(fake.state.requests, 0, 'the fetch was never called');
+});

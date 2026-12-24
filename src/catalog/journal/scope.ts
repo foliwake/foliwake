@@ -14,8 +14,14 @@ export interface ObservedRoot {
   token: StoreToken;
 }
 
-/** Told of every entry applied to the replayed state: the committed chain at that sequence is now known. */
-export type AppliedListener = (epoch: string, seq: number, digest: Digest) => void;
+/**
+ * Told what the process learns of entry keys: `applied`, the committed chain at that sequence is known; `read`, the
+ * key holds an entry with that digest (a create-only key holds one object, whether or not the chain names it yet).
+ */
+export interface EntryListener {
+  applied(epoch: string, seq: number, digest: Digest): void;
+  read(epoch: string, seq: number, digest: Digest): void;
+}
 
 export class ScopeState {
   /** The last root accepted; stored before the next store call, also when the replay after it fails. */
@@ -25,7 +31,7 @@ export class ScopeState {
   /** Set by evidence, an unsupported store or root, or a changed root: every call is refused until restart. */
   latch: CatalogError | null = null;
   genesisChecked = false;
-  #listener: AppliedListener | null = null;
+  #listener: EntryListener | null = null;
 
   /** Applies an authenticated entry, telling the listener; a failure drops the state (it is replayed again). */
   apply(entry: unknown, digest: Digest): void {
@@ -36,17 +42,22 @@ export class ScopeState {
       this.replayed = null;
       throw error;
     }
-    this.#listener?.(replay.epoch!, replay.seq, digest);
+    this.#listener?.applied(replay.epoch!, replay.seq, digest);
   }
 
   /** Installs a replay built from entry 1, telling the listener of the entries of the current epoch. */
   install(replay: Replay, applied: readonly { seq: number; digest: Digest }[]): void {
     this.replayed = replay;
-    for (const { seq, digest } of applied) this.#listener?.(replay.epoch!, seq, digest);
+    for (const { seq, digest } of applied) this.#listener?.applied(replay.epoch!, seq, digest);
   }
 
-  /** Runs `work` with `listener` told of applied entries; one invocation at a time holds the scope. */
-  async observing<T>(listener: AppliedListener, work: () => Promise<T>): Promise<T> {
+  /** A valid entry with `digest` was read at the key of `epoch`, `seq`. */
+  noteRead(epoch: string, seq: number, digest: Digest): void {
+    this.#listener?.read(epoch, seq, digest);
+  }
+
+  /** Runs `work` with `listener` told of entry keys; one invocation at a time holds the scope. */
+  async observing<T>(listener: EntryListener, work: () => Promise<T>): Promise<T> {
     this.#listener = listener;
     try {
       return await work();

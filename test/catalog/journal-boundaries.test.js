@@ -7,12 +7,21 @@ import { test } from 'node:test';
 
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { EPOCH_KEY, MAX_GENERATION, MAX_SEQ, entryKey, openCatalog, payloadOf } from '../../dist/catalog/index.js';
+import {
+  EPOCH_KEY,
+  MAX_GENERATION,
+  MAX_SEQ,
+  entryKey,
+  newCatalogProcess,
+  openCatalog,
+  payloadOf,
+} from '../../dist/catalog/index.js';
+import { firstOpening } from '../../dist/catalog/journal/bootstrap.js';
 import { Replay } from '../../dist/catalog/journal/replay.js';
 import { ScopeState } from '../../dist/catalog/journal/scope.js';
 import { as, faultStore } from './fault-store.js';
 import { BY, createPicture, freshScope, request } from './journal-helpers.js';
-import { QUICK } from './scenario.js';
+import { QUICK, Scenario } from './scenario.js';
 
 const T = { timeout: 30_000 };
 const EPOCH = 'ep_5n8d2f6h9k3m7q1t4v0x';
@@ -103,4 +112,42 @@ test('a root at the last generation is refused before any candidate', T, async (
     return true;
   });
   assert.deepEqual(putsOf(store, 'gen'), []);
+});
+
+/** A root that advertises `tip` entries of the first epoch over a journal of one entry. */
+async function advertised(tip) {
+  const scope = freshScope();
+  const store = faultStore();
+  const opening = firstOpening(scope, EPOCH, AT, BY);
+  await store.base.putCreateOnly(entryKey(EPOCH, 1), canonicalBytes(opening));
+  const ref = { seq: 1, entry: digestRecord(opening) };
+  const root = { schema: 'catalog-epoch/2', scope, epoch: EPOCH, previous: null, opening: ref, generation: tip };
+  const body = { ...root, state: 'active', tip: { seq: tip, entry: `sha256:${'a'.repeat(64)}` }, admin: null };
+  await store.base.putCreateOnly(EPOCH_KEY, canonicalBytes(body));
+  return { scope, store };
+}
+
+test('a root that advertises 999,999,999,999 entries of an absent journal: evidence, read by a window', T, async () => {
+  const { scope, store } = await advertised(MAX_SEQ);
+  const catalog = openCatalog({ store, scope, budgets: QUICK }, { process: newCatalogProcess() });
+  const started = Date.now();
+  await assert.rejects(catalog.read(), (error) => error.code === 'CATALOG_INTEGRITY');
+  assert.ok(Date.now() - started < 5_000, 'found at the tip, without scheduling the whole range');
+  assert.ok(store.log.length < 200, `${store.log.length} reads`);
+});
+
+test('a warm catch-up to an advertised jump reads a window, and finds the gap', T, async () => {
+  const scene = new Scenario();
+  await scene.withPicture();
+  const process = scene.process();
+  await process.read();
+  const root = await scene.root();
+  const jump = MAX_SEQ - root.tip.seq;
+  await scene.replaceRoot({
+    ...root,
+    generation: root.generation + jump,
+    tip: { seq: MAX_SEQ, entry: root.tip.entry },
+  });
+  await assert.rejects(process.read(), (error) => error.code === 'CATALOG_INTEGRITY');
+  assert.ok(scene.calls().length < 200, `${scene.calls().length} reads`);
 });
