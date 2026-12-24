@@ -311,3 +311,17 @@ test('report: refs that name no site release are RECORD_INVALID of the ref, neve
     ['RECORD_INVALID', 'refs/preview.json'],
   ]);
 });
+
+test('report: a ref holding JSON null is RECORD_INVALID of the ref; fail-closed reads it as no channel', async () => {
+  const store = createMemoryStore();
+  await putRaw(store, 'refs/live.json', 'null');
+  await putRaw(store, 'refs/preview.json', 'null');
+  const problems = [];
+  const channels = await channelsOf(store, [], { mode: 'report', report: (p) => problems.push([p.code, p.key]) });
+  assert.deepEqual(channels, []);
+  assert.deepEqual(problems, [
+    ['RECORD_INVALID', 'refs/live.json'],
+    ['RECORD_INVALID', 'refs/preview.json'],
+  ]);
+  assert.deepEqual(await retainedBindingRoots(store, []), await retainedBindingRoots(createMemoryStore(), []));
+});

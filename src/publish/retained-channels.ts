@@ -75,10 +75,20 @@ function refuse(scan: Scan, problem: RetentionProblem, error: Error): never {
 }
 
 async function json(scan: Scan, key: string): Promise<Json | null> {
+  return (await read(scan, key)).value;
+}
+
+/** A record and whether its key held anything: JSON `null` is present, a missing key is not. */
+interface Read {
+  present: boolean;
+  value: Json | null;
+}
+
+async function read(scan: Scan, key: string): Promise<Read> {
   const object = await scan.records.get(key);
-  if (object.status !== 'ok') return null;
+  if (object.status !== 'ok') return { present: false, value: null };
   try {
-    return JSON.parse(object.body.toString('utf8')) as Json;
+    return { present: true, value: JSON.parse(object.body.toString('utf8')) as Json | null };
   } catch (error) {
     return refuse(scan, { code: 'RECORD_INVALID', key, message: `${key} is not JSON` }, error as Error);
   }
@@ -117,12 +127,13 @@ function validId(scan: Scan, id: unknown, kind: keyof typeof ID_PATTERNS, named:
 }
 
 /**
- * Under `report`, a ref that was read must name a site release: one that does not (`{}`, a number) is RECORD_INVALID
- * of the ref, never an absent channel. Fail-closed reads it as before (a ref without a release is no channel).
+ * Under `report`, a ref that was read must name a site release: one that does not (`{}`, a number, JSON `null`) is
+ * RECORD_INVALID of the ref, never an absent channel. Fail-closed reads it as before (a ref without a release is no
+ * channel).
  */
-function validRef(scan: Scan, ref: Json | null, key: string): boolean {
-  if (scan.policy.mode === 'fail-closed' || ref === null) return true;
-  const id = ref.site_release;
+function validRef(scan: Scan, ref: Read, key: string): boolean {
+  if (scan.policy.mode === 'fail-closed' || !ref.present) return true;
+  const id = ref.value?.site_release;
   if (typeof id === 'string' && ID_PATTERNS.site.test(id)) return true;
   scan.policy.report({ code: 'RECORD_INVALID', key, message: `${key} names no site release` });
   return false;
@@ -188,10 +199,11 @@ const HISTORY_RELEASE = 'a release of the live history';
 
 /** Every release of the committed live chain, newest first; a missing release or a cycle stops the chain. */
 async function* liveChain(scan: Scan): AsyncIterable<RetainedChannel> {
-  const ref = await jsonOrSkip(scan, LIVE_KEY);
+  const head = await readOrSkip(scan, LIVE_KEY);
+  if (!validRef(scan, head, LIVE_KEY)) return;
+  const ref = head.value;
   const seen = new Set<string>();
   const generation = typeof ref?.generation === 'number' ? ref.generation : null;
-  if (!validRef(scan, ref, LIVE_KEY)) return;
   for (let id = (ref?.site_release as string | undefined) ?? null; id !== null;) {
     if (seen.has(id)) {
       const message = `the live history has a cycle at ${id}`;
@@ -228,18 +240,23 @@ function entriesOrSkip(scan: Scan, record: Json, key: string): ContentEntry[] | 
 }
 
 async function jsonOrSkip(scan: Scan, key: string): Promise<Json | null> {
+  return (await readOrSkip(scan, key)).value;
+}
+
+async function readOrSkip(scan: Scan, key: string): Promise<Read> {
   try {
-    return await json(scan, key);
+    return await read(scan, key);
   } catch (error) {
-    if (error instanceof Skip) return null;
+    if (error instanceof Skip) return { present: false, value: null };
     throw error;
   }
 }
 
 /** The current preview, with its evidence. */
 async function* currentPreview(scan: Scan): AsyncIterable<RetainedChannel> {
-  const preview = await jsonOrSkip(scan, PREVIEW_KEY);
-  if (!validRef(scan, preview, PREVIEW_KEY)) return;
+  const current = await readOrSkip(scan, PREVIEW_KEY);
+  if (!validRef(scan, current, PREVIEW_KEY)) return;
+  const preview = current.value;
   if (typeof preview?.site_release !== 'string') return;
   const role: ReleaseRole = { reason: 'preview', why: 'the current preview' };
   const read = await releaseOrSkip(scan, preview.site_release, PREVIEW_PREFIX, role);
