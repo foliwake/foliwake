@@ -10,11 +10,12 @@ import ts from 'typescript';
 import { ROOT } from '../core/code-shape.js';
 
 // Taken from the single types.ts before the split (after `Problem`/`SiteProblem` were told apart).
+// A type added since is listed too, so every new name is a deliberate one.
 const NAMES = [
   'AddressDefaults', 'AddressPreviewRequest', 'AddressPreviewResponse', 'ApiErrorBody', 'BlockedReason',
   'BranchPreview', 'CdnProvider', 'CdnProviderId', 'CdnProvidersView', 'CheckResult', 'CloudflareSiteInspection',
-  'CodeRolloutReady', 'CodeRolloutResult', 'CodeRolloutView', 'CompareSide', 'CredentialFieldSpec', 'CredentialRef',
-  'DisabledPlugin', 'DraftCheck', 'DraftCheckResponse', 'DraftFinalizeResponse', 'DraftLastOperation',
+  'CodeRolloutBranches', 'CodeRolloutReady', 'CodeRolloutResult', 'CodeRolloutView', 'CompareSide',
+  'CredentialFieldSpec', 'CredentialRef', 'DisabledPlugin', 'DraftCheck', 'DraftCheckResponse', 'DraftFinalizeResponse', 'DraftLastOperation',
   'DraftOperation', 'DraftStage', 'DraftSummary', 'DraftView', 'ExpectedVersion', 'HistoryAt', 'HistoryAvailability',
   'HistoryEntry', 'HistoryPage', 'HistoryPageEntry', 'HistoryPages', 'IdentitySummary', 'InitializeResult', 'Job',
   'JobStep', 'KnownErrorCode', 'LinkMode', 'Listeners', 'LiveDelivery', 'NameResult', 'NamedVersion',

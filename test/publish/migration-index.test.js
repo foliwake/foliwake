@@ -1,5 +1,6 @@
 // The newest-migration lookup (sites.status without its operation list) reads one row through the
 // preview-mode index: no scan of every intent, no sort. A database without the index gains it when opened.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
