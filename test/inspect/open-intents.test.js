@@ -69,3 +69,50 @@ test('a large operations table with a short deadline: the statement stops at the
   assert.deepEqual([read.status, read.stoppedBy], ['incomplete', 'time']);
   assert.ok(took < 1000, `answered after ${Math.round(took)} ms`);
 });
+
+/** A clock that moves one millisecond each time it is read: each deadline check is one step. */
+function steppingClock() {
+  let now = 0;
+  return { now: () => now++, after: () => () => {}, reads: () => now };
+}
+
+function steppedIntents(file, timeMs, rows = 5) {
+  const clock = steppingClock();
+  const budget = new RequestBudget({ ...DEFAULT_LIMITS, timeMs, intentRows: rows }, clock);
+  const lanes = new Lanes({ concurrency: 8, clock, deadline: budget.deadline });
+  const site = { store: { endpoint: 'https://s3.example.com', bucket: 'b' }, stateDir: ROOT, dbPath: file };
+  const read = openInspection({ site, budget, store: createMemoryStore() }).forPhase(lanes.queue('i')).openIntents();
+  return { read, reads: clock.reads() };
+}
+
+test('a deadline that passes after the scan, while rows are returned, ends the statement', async () => {
+  const empty = path.join(ROOT, 'empty.sqlite');
+  database(empty, 0);
+  const before = steppedIntents(empty, 1_000_000).reads; // clock reads outside the statement
+  const file = path.join(ROOT, 'stepped.sqlite');
+  database(file, 2000, () => '{}'); // every row is scanned once by the deadline check
+  const read = steppedIntents(file, before + 2000).read; // passes exactly when the scan is over
+  assert.deepEqual([read.status, read.stoppedBy, read.intents.length], ['incomplete', 'time', 0]);
+});
+
+/** The time of one statement that only scans the table with the same per-row function. */
+function scanOnly(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  db.function('inspect_in_time', { deterministic: false }, () => 1);
+  const started = performance.now();
+  db.prepare("SELECT count(*) FROM operations WHERE inspect_in_time() AND state IN ('prepared')").get();
+  const took = performance.now() - started;
+  db.close();
+  return took;
+}
+
+test('the work after the scan is bounded by the row limit, not by the number of open operations', async () => {
+  const file = path.join(ROOT, 'many-open.sqlite');
+  database(file, 400_000);
+  const scan = Math.min(scanOnly(file), scanOnly(file));
+  const started = performance.now();
+  const { read } = intents(file, { intentRows: 2, timeMs: 60_000 });
+  const took = performance.now() - started;
+  assert.deepEqual([read.status, read.intents.length], ['incomplete', 2]);
+  assert.ok(took < scan * 2.5 + 50, `${Math.round(took)} ms against a scan of ${Math.round(scan)} ms`);
+});

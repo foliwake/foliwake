@@ -1044,5 +1044,6 @@ it shares with the retention of bindings. Not yet there:
 - Budgets count logical calls: a store adapter may make more requests for one of them within its own retry policy.
   Heap use is estimated, not enforced; what is enforced is bytes, counts, rows and time.
 - Reading the publisher database or a local store read-only may still let SQLite create its `-shm` file beside a
-  WAL database. The query of open operations stops at the deadline on any row it scans; its lock wait is bounded by
-  the busy timeout, and opening the database file itself is not interruptible.
+  WAL database. The query of open operations stops at the deadline on any row it scans or returns, and its work
+  after the scan is bounded by the row limit; its lock wait is bounded by the busy timeout, and opening the database
+  file itself is not interruptible.

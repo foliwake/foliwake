@@ -2,6 +2,7 @@
 // root is never created, the database is never created, initialised, migrated or switched to another journal mode,
 // and SQLite opens it read-only. The checks of the files and of the schema are the store's own (filesystem-files.ts,
 // filesystem-schema.ts). It answers reads only, and its connection is closed by its caller.
+import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -25,6 +26,8 @@ export interface ReadOnlyOpening {
   databaseFile: string;
   /** How long the schema check waits for another connection's lock (ms). */
   busyTimeoutMs: number;
+  /** Test hook: called right after SQLite opened the database, before any check of the connection. */
+  afterOpen?(): void;
 }
 
 function replaced(database: string): FilesystemStoreError {
@@ -39,8 +42,9 @@ function existingDatabase(database: string) {
   return before;
 }
 
-function checkedConnection(db: DatabaseSync, opening: ReadOnlyOpening, resolved: string, database: string) {
-  const before = existingDatabase(database);
+/** The file is checked against `before`, its identity before SQLite opened it, after the open and after the check. */
+function checkedConnection(db: DatabaseSync, opening: ReadOnlyOpening, resolved: string, before: Stats) {
+  const database = path.join(resolved, opening.databaseFile);
   const after = privateFile(database);
   if (!after || !sameFile(before, after)) throw replaced(database);
   db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(opening.busyTimeoutMs))}`);
@@ -55,11 +59,12 @@ function checkedConnection(db: DatabaseSync, opening: ReadOnlyOpening, resolved:
 export function openFilesystemStoreReadOnly(opening: ReadOnlyOpening): ReadOnlyFilesystemStore {
   const resolved = checkedRoot(path.resolve(opening.root));
   const database = path.join(resolved, opening.databaseFile);
-  existingDatabase(database);
+  const before = existingDatabase(database);
   const db = new DatabaseSync(database, { readOnly: true });
   let rootId: string;
   try {
-    rootId = checkedConnection(db, opening, resolved, database);
+    opening.afterOpen?.();
+    rootId = checkedConnection(db, opening, resolved, before);
   } catch (error) {
     db.close();
     throw error;

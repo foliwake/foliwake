@@ -103,6 +103,11 @@ const CASES = {
     await put(store, 'refs/preview.json', { site_release: SR('q') });
     return [];
   },
+  'refs that name no site release': async (store) => {
+    await put(store, 'refs/live.json', {});
+    await put(store, 'refs/preview.json', { site_release: 42 });
+    return [];
+  },
   'a preview without evidence': async (store) => {
     await preview(store, { withEvidence: false });
     return [];
@@ -292,4 +297,17 @@ test('report: structurally invalid records are reported and skipped; fail-closed
   );
   assert.deepEqual(problems, ['RECORD_INVALID', 'HISTORY_BROKEN', 'RECORD_INVALID', 'RECORD_INVALID']);
   await assert.rejects(retainedBindingRoots(store, open), TypeError, 'the collector fails as it always did');
+});
+
+test('report: refs that name no site release are RECORD_INVALID of the ref, never absent channels', async () => {
+  const store = createMemoryStore();
+  await put(store, 'refs/live.json', {});
+  await put(store, 'refs/preview.json', { site_release: 42 });
+  const problems = [];
+  const channels = await channelsOf(store, [], { mode: 'report', report: (p) => problems.push([p.code, p.key]) });
+  assert.deepEqual(channels, []);
+  assert.deepEqual(problems, [
+    ['RECORD_INVALID', 'refs/live.json'],
+    ['RECORD_INVALID', 'refs/preview.json'],
+  ]);
 });

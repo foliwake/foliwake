@@ -116,6 +116,18 @@ function validId(scan: Scan, id: unknown, kind: keyof typeof ID_PATTERNS, named:
   return false;
 }
 
+/**
+ * Under `report`, a ref that was read must name a site release: one that does not (`{}`, a number) is RECORD_INVALID
+ * of the ref, never an absent channel. Fail-closed reads it as before (a ref without a release is no channel).
+ */
+function validRef(scan: Scan, ref: Json | null, key: string): boolean {
+  if (scan.policy.mode === 'fail-closed' || ref === null) return true;
+  const id = ref.site_release;
+  if (typeof id === 'string' && ID_PATTERNS.site.test(id)) return true;
+  scan.policy.report({ code: 'RECORD_INVALID', key, message: `${key} names no site release` });
+  return false;
+}
+
 /** A content release's entries. Under `report`, a record without an entries object is RECORD_INVALID. */
 function valuesOf(scan: Scan, record: Json, key: string): ContentEntry[] {
   const entries = record.entries;
@@ -179,6 +191,7 @@ async function* liveChain(scan: Scan): AsyncIterable<RetainedChannel> {
   const ref = await jsonOrSkip(scan, LIVE_KEY);
   const seen = new Set<string>();
   const generation = typeof ref?.generation === 'number' ? ref.generation : null;
+  if (!validRef(scan, ref, LIVE_KEY)) return;
   for (let id = (ref?.site_release as string | undefined) ?? null; id !== null;) {
     if (seen.has(id)) {
       const message = `the live history has a cycle at ${id}`;
@@ -226,6 +239,7 @@ async function jsonOrSkip(scan: Scan, key: string): Promise<Json | null> {
 /** The current preview, with its evidence. */
 async function* currentPreview(scan: Scan): AsyncIterable<RetainedChannel> {
   const preview = await jsonOrSkip(scan, PREVIEW_KEY);
+  if (!validRef(scan, preview, PREVIEW_KEY)) return;
   if (typeof preview?.site_release !== 'string') return;
   const role: ReleaseRole = { reason: 'preview', why: 'the current preview' };
   const read = await releaseOrSkip(scan, preview.site_release, PREVIEW_PREFIX, role);

@@ -56,3 +56,27 @@ test('a build that finishes after its deadline, before the timer ran, is answere
   const answer = await answerWithin({ build, lanes, latch: new Latch(), slot, clock, snapshot });
   assert.deepEqual(answer, { stoppedBy: 'time' });
 });
+
+test('a build that fails after its deadline, before the timer ran, is answered as stopped by time', async () => {
+  const { jump, clock, lanes } = setup();
+  const build = (async () => {
+    jump(10_500);
+    throw new Error('a late failure');
+  })();
+  const snapshot = (stoppedBy) => ({ stoppedBy });
+  const slot = new InspectSlots().acquire('s');
+  const answer = await answerWithin({ build, lanes, latch: new Latch(), slot, clock, snapshot });
+  assert.deepEqual(answer, { stoppedBy: 'time' });
+  assert.equal(lanes.signal.aborted, true);
+});
+
+test('a build that fails before its deadline still fails the answer', async () => {
+  const { jump, clock, lanes } = setup();
+  const build = (async () => {
+    jump(500);
+    throw new Error('an early failure');
+  })();
+  const slot = new InspectSlots().acquire('s');
+  const answering = answerWithin({ build, lanes, latch: new Latch(), slot, clock, snapshot: () => ({}) });
+  await assert.rejects(answering, /an early failure/);
+});

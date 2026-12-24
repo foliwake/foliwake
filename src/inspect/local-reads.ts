@@ -2,10 +2,12 @@
 // open operations of the publisher database. Both pass the build's dispatch gate (lanes.ts) and are charged to the
 // request budget.
 //
-// The open operations come from one SQL statement, so from one snapshot of the database: it numbers the open rows,
-// sums their intent lengths, and returns an intent's text only for the rows within the row and byte limits. The
-// limits are decided by SQLite before any intent is handed over. A function of the statement checks the deadline
-// on every row it scans and ends the statement when it has passed, and the parsing of each intent checks it too.
+// The open operations come from one SQL statement, so from one snapshot of the database: it keeps the first open
+// rows up to the row limit (plus one), numbers them, sums their intent lengths, and returns an intent's text only
+// for the rows within the row and byte limits. The limits are decided by SQLite before any intent is handed over.
+// The row limit is applied while the table is scanned, so the work after the scan (numbering, sums, order) is
+// bounded by it. A function of the statement checks the deadline on every row it scans and on every row it
+// returns, and ends the statement when it has passed; the parsing of each intent checks it too.
 // The database is opened read-only, with a busy timeout that never passes the deadline; it is never created or
 // migrated, and a database that is missing, busy, unreadable, late or over its limits is an answer, not a failure.
 import { existsSync } from 'node:fs';
@@ -78,16 +80,19 @@ interface OpenRow {
 const MARKS = OPEN_STATES.map(() => '?').join(', ');
 const OPEN_ROWS_SQL = `
   SELECT rn, state, created_at, message, bytes,
-         CASE WHEN rn <= :rows AND running <= :bytes
+         CASE WHEN inspect_in_time() AND rn <= :rows AND running <= :bytes
               THEN (SELECT intent FROM operations AS body WHERE body.rowid = numbered.id) END AS intent
   FROM (
-    SELECT rowid AS id, state, created_at, message, octet_length(intent) AS bytes,
-           ROW_NUMBER() OVER ordered AS rn, SUM(octet_length(intent)) OVER ordered AS running
-    FROM operations
-    WHERE inspect_in_time() AND state IN (${MARKS})
-    WINDOW ordered AS (ORDER BY created_at, rowid)
+    SELECT id, state, created_at, message, bytes,
+           ROW_NUMBER() OVER ordered AS rn, SUM(bytes) OVER ordered AS running
+    FROM (
+      SELECT rowid AS id, state, created_at, message, octet_length(intent) AS bytes FROM operations
+      WHERE inspect_in_time() AND state IN (${MARKS})
+      ORDER BY created_at, rowid
+      LIMIT :rows + 1
+    )
+    WINDOW ordered AS (ORDER BY created_at, id)
   ) AS numbered
-  WHERE rn <= :rows + 1
   ORDER BY rn`;
 const HAS_TABLE = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'";
 

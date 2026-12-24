@@ -3,15 +3,15 @@
 // else, a missing one or one that disappears is never created, initialised or migrated.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { existsSync, statSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { existsSync, renameSync, statSync } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 
-import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
+import { createFilesystemStore, openFilesystemStoreReadOnly } from '@foliwake/versioned-repository/store/filesystem';
 
 import { openInspection } from '../../dist/inspect/boundary.js';
 import { RequestBudget } from '../../dist/inspect/budget.js';
@@ -86,4 +86,17 @@ test('a valid store is read read-only; a database that disappears after opening 
   await Promise.allSettled([again.storage.ref('live')]);
   again.inspection.close();
   assert.equal(existsSync(db), false, 'the read did not create a new database');
+});
+
+test('a database replaced while SQLite opens it is refused: identity is taken before the open', async () => {
+  const { dir, db } = await bucket();
+  const store = createFilesystemStore({ root: dir });
+  await store.putCreateOnly('refs/live.json', Buffer.from('{}'), 'application/json');
+  store.close();
+  const copy = path.join(ROOT, `copy-${count}.sqlite`);
+  await copyFile(db, copy);
+  await chmod(copy, 0o600);
+  const afterOpen = () => renameSync(copy, db); // same bytes, another file
+  const opening = { root: dir, databaseFile: DB, busyTimeoutMs: 100, afterOpen };
+  assert.throws(() => openFilesystemStoreReadOnly(opening), { problem: 'identity_changed' });
 });

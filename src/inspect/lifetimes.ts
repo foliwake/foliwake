@@ -125,8 +125,9 @@ type RaceEnd = { kind: 'built' } | { kind: 'failed'; error: unknown } | { kind: 
 
 /**
  * Answers when the build ends or the build stops, whichever is first, then holds the slot until the lanes drain.
- * A build that ends after its deadline by the clock (its timer had not run yet) is answered as stopped by `time`.
- * A build that fails before the stop fails the answer. The slot is released once the lanes drained, also then.
+ * A build that ends or fails after its deadline by the clock (its timer had not run yet) is answered as stopped by
+ * `time`. A build that fails before its deadline and before the stop fails the answer. The slot is released once
+ * the lanes drained, also then.
  */
 export async function answerWithin<T>({ build, lanes, latch, slot, clock, snapshot }: Answering<T>): Promise<T> {
   slot.attach(lanes);
@@ -137,12 +138,12 @@ export async function answerWithin<T>({ build, lanes, latch, slot, clock, snapsh
     ),
     lanes.stopped().then((reason) => ({ kind: 'stopped', reason })),
   ]);
-  const late = end.kind === 'built' ? lanes.checkDeadline() : null;
+  const late = end.kind === 'stopped' ? null : lanes.checkDeadline();
   latch.seal();
   lanes.close();
   void lanes.drained().then(() => slot.release());
   build.catch(() => {}); // a build that fails after the answer changes nothing
-  if (end.kind === 'failed') throw end.error;
+  if (end.kind === 'failed' && late === null) throw end.error;
   const answer = snapshot(end.kind === 'stopped' ? end.reason : late);
   slot.answered(clock.now());
   return answer;
