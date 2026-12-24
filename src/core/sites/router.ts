@@ -15,6 +15,8 @@ import { acceptResetStorage, planResetStorage, requireOwner } from './reset-stor
 import { resetStorageInput, resetStorageOperationSchema, resetStoragePlanInput, resetStoragePlanSchema } from './reset-storage-schema.js';
 import { readSiteStatus } from './read-status.js';
 import { siteStatusInput, siteStatusSchema } from './status-schema.js';
+import { storageGraph } from './storage-graph.js';
+import { storageGraphInput, storageGraphSchema } from './storage-graph-schema.js';
 import { storageProcedures } from './storage/procedures.js';
 
 export const sitesRouter = router({
@@ -32,6 +34,14 @@ export const sitesRouter = router({
       const site = await requireSiteAccess(ctx, input.site, 'read');
       return readSiteStatus(ctx.runtime, site, { operations: input.operations ?? 'all' });
     }),
+  /**
+   * What up to five pages use in storage, whether it is there and why it is kept (admins only). Metadata only:
+   * bounded in checks, bytes and time, one at a time per site, and an honest partial answer when a limit ends it.
+   */
+  storageGraph: procedure
+    .input(storageGraphInput)
+    .output(storageGraphSchema)
+    .query(({ ctx, input, signal }) => storageGraph(ctx, input, signal)),
   /** Binds the site's existing bucket and state to its configuration; publishes nothing. */
   adopt: procedure
     .input(siteAdoptInput)

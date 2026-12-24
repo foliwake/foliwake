@@ -59,11 +59,18 @@ export const FAIL_CLOSED: ChannelPolicy = Object.freeze({ mode: 'fail-closed' })
 type Json = Record<string, unknown>;
 type Records = Pick<Store, 'get'>;
 
+/** Whether the reader has the entries of the content release at `key` already. */
+export type KnownContent = (key: string) => boolean;
+
 /** The reads of one enumeration and its policy. */
 interface Scan {
   records: Records;
   policy: ChannelPolicy;
+  /** A known content release is not read again: its channel is given without entries. */
+  known: KnownContent;
 }
+
+const NOTHING_KNOWN: KnownContent = () => false;
 
 /** A record a channel needs could not be used: the policy decides. Returns only under `report`. */
 class Skip extends Error {}
@@ -166,7 +173,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
   if (!validId(scan, contentRelease, 'content', srKey)) throw new Skip(srKey);
   const why = 'the content release of a retained site release';
   const crKey = contentReleaseKey(contentRelease as never, prefix);
-  const cr = await required(scan, crKey, why);
+  const entries = scan.known(crKey) ? [] : valuesOf(scan, await required(scan, crKey, why), crKey);
   const facts: ChannelFacts = {
     reason: role.reason,
     siteRelease: id as SiteReleaseId,
@@ -176,7 +183,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
     operation: role.operation ?? null,
     generation: role.generation ?? null,
   };
-  return { sr, channel: channel(facts, valuesOf(scan, cr, crKey)) };
+  return { sr, channel: channel(facts, entries) };
 }
 
 /** A release channel under `report`: null when it was skipped. */
@@ -335,6 +342,28 @@ async function* openOperation(scan: Scan, intent: PublishIntent): AsyncIterable<
   if (read !== null) yield read.channel;
 }
 
+/** The channels of a site by part, for a reader that chooses their order (an inspector reads the history last). */
+export interface RetainedParts {
+  /** The live release, then the releases before it. */
+  liveChain(): AsyncIterable<RetainedChannel>;
+  preview(): AsyncIterable<RetainedChannel>;
+  operation(intent: PublishIntent): AsyncIterable<RetainedChannel>;
+}
+
+/** `known`: content releases the reader has scanned already; their channels are given without entries. */
+export function retainedParts(
+  records: Records,
+  policy: ChannelPolicy,
+  known: KnownContent = NOTHING_KNOWN,
+): RetainedParts {
+  const scan: Scan = { records, policy, known };
+  return {
+    liveChain: () => liveChain(scan),
+    preview: () => currentPreview(scan),
+    operation: (intent) => openOperation(scan, intent),
+  };
+}
+
 /**
  * Every retained channel of a site, in order: the live chain from its head, the current preview, then each open
  * operation (`open`: the site's operations in OPEN_STATES, in their order).
@@ -344,8 +373,8 @@ export async function* retainedChannels(
   open: Iterable<PublishIntent>,
   policy: ChannelPolicy = FAIL_CLOSED,
 ): AsyncIterable<RetainedChannel> {
-  const scan: Scan = { records, policy };
-  yield* liveChain(scan);
-  yield* currentPreview(scan);
-  for (const intent of open) yield* openOperation(scan, intent);
+  const parts = retainedParts(records, policy);
+  yield* parts.liveChain();
+  yield* parts.preview();
+  for (const intent of open) yield* parts.operation(intent);
 }

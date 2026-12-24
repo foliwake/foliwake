@@ -31,6 +31,8 @@ export const ACTIONS = {
   'site.reset-storage': { roles: ['admin'] },
   /** Moves the site's storage elsewhere, and checks where it could go; also needs installation authority. */
   'site.move-storage': { roles: ['admin'] },
+  /** The storage graph of a site's pages: keys, sizes and what keeps them. Read only. */
+  'storage.inspect': { roles: ['admin'] },
   /** Members and invitations of an organisation. */
   'org.admin': { roles: ['admin'] },
   'org.members.read': { roles: ['admin', 'developer'] },

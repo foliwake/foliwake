@@ -10,6 +10,10 @@ import type { CoreRuntime } from './runtime.js';
 export interface CoreContext {
   runtime: CoreRuntime;
   grant: Grant | null;
+  /** Set only by createOperatorCaller: the CLI on the server itself, which may raise the limits of an inspection. */
+  localOperator?: boolean;
+  /** The procedure was called in a tRPC batch, with others in one request. */
+  batched?: boolean;
 }
 
 /**

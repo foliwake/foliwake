@@ -62,7 +62,11 @@ export function coreHandler({ runtime, basePath, grantOf }: { runtime: CoreRunti
       req: incomingMessageToRequest(req, res, { maxBodySize: MAX_BODY_BYTES }),
       path: createURL(req).pathname.slice(basePath.length),
       error: null,
-      createContext: async (): Promise<CoreContext> => ({ runtime, grant: grantOf(req) }),
+      createContext: async ({ info }): Promise<CoreContext> => ({
+        runtime,
+        grant: grantOf(req),
+        batched: info.isBatchCall,
+      }),
       onError: ({ error, path }) => {
         if (error.code === 'NOT_FOUND' && !(error instanceof CoreFailure)) clients.unknown(path, cli);
         if (error.code === 'INTERNAL_SERVER_ERROR') runtime.logDetail(`rpc ${path ?? '?'}: ${String((error.cause ?? error).stack ?? error)}`);

@@ -104,6 +104,11 @@ export class Lanes {
     return this.#stoppedBy;
   }
 
+  /** Whether the build is over (close). */
+  get closed(): boolean {
+    return this.#closed;
+  }
+
   /** Resolves with the reason when the build stops. */
   stopped(): Promise<StopReason> {
     return this.#stopped;

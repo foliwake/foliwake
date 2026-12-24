@@ -11,7 +11,7 @@ const GIB = 1024 * MIB;
 /**
  * The limits of one request: bytes, counts, rows and milliseconds, none of them an estimate. The boundary, the
  * lanes, the sinks and the walk enforce records, record bytes, local reads, intent rows and bytes, the busy timeout,
- * checks, the history share, nodes, edges, yields, time and concurrency. `reasons`, `baseNodes`, `uncheckedIds`,
+ * checks, the history share, nodes, edges, yields, time and concurrency. `reasons`, `baseNodes`,
  * `outputBytes` and `presenceShare` are declared here for the graph builder and its projection, which enforce them.
  */
 export interface InspectLimits {
@@ -38,7 +38,6 @@ export interface InspectLimits {
   /** Retention reasons kept per node (all are counted). */
   reasons: number;
   baseNodes: number;
-  uncheckedIds: number;
   outputBytes: number;
   /** Producer calls between two yields to the event loop. */
   sinkYieldEvery: number;
@@ -72,7 +71,6 @@ export const DEFAULT_LIMITS: Readonly<InspectLimits> = Object.freeze({
   edges: 5000,
   reasons: 16,
   baseNodes: 1000,
-  uncheckedIds: 1000,
   outputBytes: 4 * MIB,
   sinkYieldEvery: 256,
   scanYieldEvery: 1000,
@@ -96,7 +94,6 @@ export const LOCAL_OPERATOR_CEILINGS: Readonly<InspectLimits> = Object.freeze({
   edges: 50_000,
   reasons: 64,
   baseNodes: 10_000,
-  uncheckedIds: 10_000,
   outputBytes: 32 * MIB,
   timeMs: 300_000,
 });

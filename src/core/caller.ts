@@ -15,7 +15,7 @@ export function createCaller(runtime: CoreRuntime, { grant }: { grant: Grant | n
 
 /** The CLI on the server: whoever runs it runs the installation. */
 export function createOperatorCaller(runtime: CoreRuntime): CoreCaller {
-  return createCaller(runtime, { grant: OPERATOR_GRANT });
+  return createRouterCaller({ runtime, grant: OPERATOR_GRANT, localOperator: true });
 }
 
 /** The principal is required: a caller that did not have to say which it is would take the broadest there is. */
