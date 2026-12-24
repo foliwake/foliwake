@@ -12,8 +12,8 @@ import { performance } from 'node:perf_hooks';
 import { count, countAccess, storeRequest } from '../instrumentation.js';
 import { configIdentity, fetchIdentity, invalidateStoreCapabilities, setStoreIdentity } from './capability-cache.js';
 import { StoreError } from './errors.js';
-import { s3BucketUrl, s3EndpointBase } from './s3-address.js';
-import { encodeKey, requestSigner } from './s3-signing.js';
+import { s3Address } from './s3-address.js';
+import { requestSigner } from './s3-signing.js';
 import { objectReads } from './s3-object-reads.js';
 import { NOT_SENT_CODES, asErrorLike, describeError, errorCodes, s3ErrorCode } from './s3-errors.js';
 import { tokenOfAnswer, unexpectedAnswer } from './s3-errors.js';
@@ -119,14 +119,12 @@ export function createS3Store({
 }: S3StoreOptions): S3Store {
   if (!endpoint) throw new TypeError('createS3Store: endpoint is required');
   if (!bucket) throw new TypeError('createS3Store: bucket is required');
-  const base = s3EndpointBase(endpoint);
+  const { base, bucketUrl, objectUrl } = s3Address(endpoint, bucket);
   // retries: 0 — aws4fetch's own fetch() retries 5xx, but we only use sign().
   const client = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region, retries: 0 });
 
   // The exact effective configuration (capability probe reuse, ./capability-cache.ts).
   const identity = configIdentity({ endpoint: base, bucket, region, accessKeyId, secretAccessKey, timeoutMs, throttleRetries, throttleDelayMs, fetchId: fetchIdentity(fetchImpl) });
-  const bucketUrl = s3BucketUrl(base, bucket);
-  const objectUrl = (key: string): string => `${bucketUrl}/${encodeKey(key)}`;
 
   // Sends one signed request. Returns {status, headers, body: Buffer}.
   // `write` decides how a transport failure is classified.
