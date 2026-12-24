@@ -21,6 +21,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 
+import { forgetCatalogs } from '../catalog/index.js';
 import { forgetStoreArtifacts } from '../publish/code-artifact.js';
 import { CONTENT_ONLY } from '../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../publish/records.js';
@@ -302,6 +303,7 @@ export async function sweepStorage(site: CredentialedSite, prefix = STORAGE_PREF
   // Nothing this process verified or probed against the bucket holds any more.
   invalidateStoreCapabilities(store);
   forgetStoreArtifacts(store);
+  forgetCatalogs(store);
   const left = await countStorage(site, prefix);
   if (left.objects > 0) throw new StorageResetError('RESET_STORAGE_NOT_EMPTY', `${left.objects} object(s) appeared in bucket ${site.store.bucket} during the reset`);
   return deleted;

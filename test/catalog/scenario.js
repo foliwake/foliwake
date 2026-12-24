@@ -4,14 +4,8 @@ import assert from 'node:assert/strict';
 
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
-import {
-  EPOCH_KEY,
-  GENESIS_KEY,
-  entryKey,
-  newCatalogProcess,
-  openCatalog,
-  payloadOf,
-} from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY, entryKey, payloadOf } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import { as, faultStore } from './fault-store.js';
 import { addPicture, createPicture, freshScope, recordAt, request } from './journal-helpers.js';

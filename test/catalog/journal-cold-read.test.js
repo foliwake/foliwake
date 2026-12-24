@@ -12,7 +12,8 @@ import { after, test } from 'node:test';
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { EPOCH_KEY, GENESIS_KEY, entryKey, newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { firstOpening } from '../../dist/catalog/journal/bootstrap.js';
 import { monotonicClock } from '../../dist/catalog/journal/clock.js';
 import { newRequestId } from '../../dist/catalog/journal/ids.js';

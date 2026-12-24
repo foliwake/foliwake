@@ -16,6 +16,9 @@ const CODES: Record<VoidReason, CatalogErrorCode> = {
   'kind-differs': 'CATALOG_KIND_DIFFERS',
 };
 
+/** The error code of a void reason. */
+export const voidCodeOf = (reason: VoidReason): CatalogErrorCode => CODES[reason];
+
 const MESSAGES: Record<VoidReason, string> = {
   'request-reused': 'This request id was used by another request.',
   'request-expired': 'The request is more than 24 hours older than the journal. Make a new request.',

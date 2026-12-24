@@ -41,7 +41,8 @@ export interface CatalogOptions {
 export interface Catalog {
   read(): Promise<CatalogRead>;
   commit(request: CommitRequest): Promise<CommitAnswer>;
-  status(id: string, payload: Digest): Promise<RequestStatus>;
+  /** `payload` null: whatever payload the id was sent with. */
+  status(id: string, payload: Digest | null): Promise<RequestStatus>;
 }
 
 /**
@@ -61,6 +62,12 @@ const THIS_PROCESS = new CatalogProcess(READS_IN_FLIGHT);
 
 /** A process of its own, as a test or a measurement stands for one; `readsInFlight` per scope. */
 export const newCatalogProcess = (readsInFlight = READS_IN_FLIGHT): CatalogProcess => new CatalogProcess(readsInFlight);
+
+/**
+ * Forgets what this process keeps of the catalogs in `store`: for a storage reset, which deletes the journal with the
+ * rest of the site's storage and is the one legal way a root this process read is gone.
+ */
+export const forgetCatalogs = (store: Store): void => THIS_PROCESS.forget(store);
 
 /** The share a catalog uses: its process's, or one of its own around a prepared state. */
 function shareFor(store: Store, scope: CatalogScope, internals: CatalogInternals): ScopeShare {
@@ -145,10 +152,10 @@ async function readState(context: Context): Promise<CatalogRead> {
 
 function requireStatusRequest(id: unknown, payload: unknown): void {
   if (timeOfRequestId(id) === null) throw new CatalogError('CATALOG_REQUEST_INVALID', 'That is no request id.');
-  if (!isDigest(payload)) throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
+  if (payload !== null && !isDigest(payload)) throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
 }
 
-async function statusOf(context: Context, id: string, payload: Digest): Promise<RequestStatus> {
+async function statusOf(context: Context, id: string, payload: Digest | null): Promise<RequestStatus> {
   requireUnlatched(context.state);
   const deadline = context.clock.now() + context.budgets.readinessMs;
   try {

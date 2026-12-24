@@ -32,12 +32,21 @@ export const summaryOf = (root: RootRecord): RootSummary => ({
   generation: root.generation,
 });
 
-/** The committed answer at `replay`, from the first record of `id`; null when the prefix holds none. */
-function committedStatus(replay: Replay, root: RootRecord, id: string, payload: Digest): RequestStatus | null {
-  const record = replay.request(id);
+/** What a status asks about: a request id, and its payload; null for whatever payload the id was sent with. */
+export interface AskedRequest {
+  id: string;
+  payload: Digest | null;
+}
+
+const isPayload = (asked: AskedRequest, payload: Digest): boolean =>
+  asked.payload === null || asked.payload === payload;
+
+/** The committed answer at `replay`, from the first record of the id; null when the prefix holds none. */
+function committedStatus(replay: Replay, root: RootRecord, asked: AskedRequest): RequestStatus | null {
+  const record = replay.request(asked.id);
   if (!record) return null;
   const at = { seq: record.seq, root: summaryOf(root) };
-  if (record.payload !== payload) return { status: 'reused', ...at };
+  if (!isPayload(asked, record.payload)) return { status: 'reused', ...at };
   if (record.result === 'applied') return { status: 'applied', ...at };
   return { status: 'void', reason: record.reason!, ...at };
 }
@@ -47,7 +56,7 @@ async function successorStatus(
   context: ReadContext,
   replay: Replay,
   root: RootRecord,
-  request: { id: string; payload: Digest },
+  request: AskedRequest,
   deadline: number,
 ): Promise<RequestStatus> {
   const seq = root.tip.seq + 1;
@@ -61,7 +70,7 @@ async function successorStatus(
   const problem = adoptionProblem(replay, root, found.value);
   if (problem !== null) throw evidence(`${key} holds a candidate that cannot be adopted: ${problem}`);
   const { id, payload } = found.value.request;
-  if (id === request.id && payload === request.payload) return { status: 'pending', seq, root: summaryOf(root) };
+  if (id === request.id && isPayload(request, payload)) return { status: 'pending', seq, root: summaryOf(root) };
   return { status: 'unknown', root: summaryOf(root) };
 }
 
@@ -70,10 +79,10 @@ export async function statusAt(
   context: ReadContext,
   replay: Replay,
   root: RootRecord,
-  request: { id: string; payload: Digest },
+  request: AskedRequest,
   deadline: number,
 ): Promise<RequestStatus> {
-  const committed = committedStatus(replay, root, request.id, request.payload);
+  const committed = committedStatus(replay, root, request);
   if (committed !== null) return committed;
   if (root.tip.seq >= MAX_SEQ) return { status: 'unknown', root: summaryOf(root) };
   return successorStatus(context, replay, root, request, deadline);

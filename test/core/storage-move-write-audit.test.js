@@ -52,8 +52,9 @@ import {
  *            the media objects uploads write are write-once, copied by the passes and the sweep, and an answer that
  *            a file is stored is given only while the storage is still the site's (src/http/files-routes.ts
  *            requireSameStorage), so a write that missed the sweep is uploaded again;
- *   catalog  the media catalog journal (docs/contracts/media-catalog.md): nothing calls it yet, and a storage move of
- *            a site with a catalog is not supported yet (website/reference/limitations.md).
+ *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), and never
+ *            copied: a move of a site with a catalog is refused, so what a move could meet is a late write of a
+ *            bootstrap that lost its writer (catalog-write-fence.test.js, docs/contracts/media-catalog.md §2.4).
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.

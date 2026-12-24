@@ -110,8 +110,9 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
 }
 
 /**
- * Under the locks, before the last pass: a current storage that holds a media catalog now is not switched (its writer
- * takes no part in the switch); the move fails and the site stays where it is. A run resumed after its fence goes on.
+ * Under the locks, before the last pass: a current storage that holds a media catalog now is not switched; the move
+ * fails and the site stays where it is. Every catalog write runs under the same lease (src/catalog/site-catalog.ts), so
+ * none can found a catalog between this check and the fence. A run resumed after its fence goes on.
  */
 async function refuseCatalogAtSwitch(context: MoveContext): Promise<void> {
   const { run } = context;

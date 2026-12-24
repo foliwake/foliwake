@@ -6,14 +6,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import {
-  newCatalogProcess,
-  newItemId,
-  newRequestId,
-  openCatalog,
-  payloadOf,
-  requestTime,
-} from '../../dist/catalog/index.js';
+import { newItemId, newRequestId, payloadOf, requestTime } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { as, faultStore } from './fault-store.js';
 import { BY, createPicture, freshScope } from './journal-helpers.js';
 import { checkHealthyRun, checkRead, checkStatus } from './oracle.js';
