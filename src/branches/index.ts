@@ -221,6 +221,29 @@ async function settledInOrder<A, B>(first: Promise<A>, second: Promise<B>): Prom
   return [a.value, b.value];
 }
 
+// Branches known to the publisher database (plus the default branch), with
+// their committed state from the store. The store has no listing operation;
+// listing is a convenience, never delivery authority. Branches are read
+// LIST_READS_AT_ONCE at a time, rows in name order; a failure is that of the
+// first failing branch by name, as if they were read one after another.
+async function listBranches(
+  known: string[],
+  defaultBranch: string,
+  resolve: BranchManager['resolve'],
+): Promise<ListedBranch[]> {
+  // A listed branch, or null when its name or label is not one (BranchError); any other error propagates.
+  const listedRow = async (name: string): Promise<ListedBranch | null> => {
+    const resolved = await resolve(name).catch((error) => {
+      if (error instanceof BranchError) return null;
+      throw error;
+    });
+    return resolved && { ...resolved, isDefault: name === defaultBranch };
+  };
+  const names = [...new Set(known)].sort();
+  const rows = await mapBounded(names, LIST_READS_AT_ONCE, listedRow);
+  return rows.filter((row): row is ListedBranch => row !== null);
+}
+
 export async function createBranchManager({
   store: storeOption,
   dbPath,
@@ -295,26 +318,6 @@ export async function createBranchManager({
     };
   }
 
-  // A listed branch, or null when its name or label is not one (BranchError); any other error propagates.
-  async function listedRow(name: string): Promise<ListedBranch | null> {
-    const resolved = await resolve(name).catch((error) => {
-      if (error instanceof BranchError) return null;
-      throw error;
-    });
-    return resolved && { ...resolved, isDefault: name === defaultBranch };
-  }
-
-  // Branches known to this publisher database (plus the default branch), with
-  // their committed state from the store. The store has no listing operation;
-  // listing is a convenience, never delivery authority. Branches are read
-  // LIST_READS_AT_ONCE at a time, rows in name order; a failure is that of the
-  // first failing branch by name, as if they were read one after another.
-  async function list(): Promise<ListedBranch[]> {
-    const names = [...new Set([defaultBranch, ...db.knownBranches()])].sort();
-    const rows = await mapBounded(names, LIST_READS_AT_ONCE, listedRow);
-    return rows.filter((row): row is ListedBranch => row !== null);
-  }
-
   return {
     defaultBranch,
     select: locked('branch update', select),
@@ -323,7 +326,7 @@ export async function createBranchManager({
     recover: locked('branch recover', recover),
     resolve,
     history,
-    list,
+    list: () => listBranches([defaultBranch, ...db.knownBranches()], defaultBranch, resolve),
     operations: () => db.operations(),
     operationHistory: (operationId: string) => db.history(operationId),
     close: () => {
