@@ -1,10 +1,11 @@
 // A read-only opening of an existing filesystem store (filesystem.ts), for readers that must change nothing: the
 // root is never created, the database is never created, initialised, migrated or switched to another journal mode,
 // and SQLite opens it read-only. The checks of the files and of the schema are the store's own (filesystem-files.ts,
-// filesystem-schema.ts). It answers reads only, and its connection is closed by its caller.
+// filesystem-schema.ts). It answers reads only, and its connection is closed by its caller. SQLite is loaded by
+// filesystem.ts alone, which passes the opener in.
 import type { Stats } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 
 import { chunkTables } from './filesystem-chunks.js';
 import { checkSidecars, checkedRoot, privateFile, sameFile } from './filesystem-files.js';
@@ -29,6 +30,9 @@ export interface ReadOnlyOpening {
   /** Test hook: called right after SQLite opened the database, before any check of the connection. */
   afterOpen?(): void;
 }
+
+/** Opens the database file read-only; filesystem.ts, the one module that loads SQLite, passes it in. */
+export type OpenDatabase = (database: string) => DatabaseSync;
 
 function replaced(database: string): FilesystemStoreError {
   return new FilesystemStoreError('identity_changed', `${database} was replaced while the store was opened`);
@@ -56,11 +60,11 @@ function checkedConnection(db: DatabaseSync, opening: ReadOnlyOpening, resolved:
 }
 
 /** Opens an existing store read-only. Throws FilesystemStoreError (or StoreError when locked) and changes nothing. */
-export function openFilesystemStoreReadOnly(opening: ReadOnlyOpening): ReadOnlyFilesystemStore {
+export function openReadOnly(opening: ReadOnlyOpening, openDatabase: OpenDatabase): ReadOnlyFilesystemStore {
   const resolved = checkedRoot(path.resolve(opening.root));
   const database = path.join(resolved, opening.databaseFile);
   const before = existingDatabase(database);
-  const db = new DatabaseSync(database, { readOnly: true });
+  const db = openDatabase(database);
   let rootId: string;
   try {
     opening.afterOpen?.();

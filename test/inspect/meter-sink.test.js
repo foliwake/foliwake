@@ -117,7 +117,8 @@ const scanMeter = ({ lanes, budget }) =>
 
 test('the scanner awaits the meter for each entry of one large content release', async () => {
   const store = await bigRelease();
-  const whole = build();
+  // A whole scan is about the count, not the speed of the machine: the request's time budget must not end it.
+  const whole = build({ timeMs: 10 * 60 * 1000 });
   assert.equal(await scan(store, scanMeter(whole)), ENTRY_KEYS);
   whole.lanes.close();
   const client = new AbortController();

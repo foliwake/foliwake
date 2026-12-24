@@ -35,6 +35,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { StoreError, type StoreErrorKind } from './errors.js';
 import { chunkTables } from './filesystem-chunks.js';
 import { checkSidecars, privateDatabase, privateFile, privateRoot, sameFile } from './filesystem-files.js';
+import { type ReadOnlyFilesystemStore, type ReadOnlyOpening, openReadOnly } from './filesystem-readonly.js';
 import { type ReadOp, createReads, sqliteMessage } from './filesystem-reads.js';
 import { FilesystemStoreError, initialise } from './filesystem-schema.js';
 import { type StreamPutContext, streamPut } from './filesystem-stream-put.js';
@@ -42,7 +43,7 @@ import type { HeadResult, PutCreateOnlyResult, PutIfMatchResult, Store, StreamRe
 import type { StreamPutOptions } from './types.js';
 
 export { FilesystemStoreError, type FilesystemStoreProblem } from './filesystem-schema.js';
-export { type ReadOnlyFilesystemStore, openFilesystemStoreReadOnly } from './filesystem-readonly.js';
+export type { ReadOnlyFilesystemStore } from './filesystem-readonly.js';
 
 export const DATABASE_FILE = 'foliwake-store.sqlite';
 type Op = 'get' | 'head' | 'getStream' | 'putCreateOnly' | 'putStreamCreateOnly' | 'putIfMatch';
@@ -260,4 +261,9 @@ export function createFilesystemStore({ root, faults: initialFaults = [], busyTi
       db.close();
     },
   };
+}
+
+/** Opens an existing store read-only (filesystem-readonly.ts): nothing is created, initialised or migrated. */
+export function openFilesystemStoreReadOnly(opening: ReadOnlyOpening): ReadOnlyFilesystemStore {
+  return openReadOnly(opening, (database) => new DatabaseSync(database, { readOnly: true }));
 }
