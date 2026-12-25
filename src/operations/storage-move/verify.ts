@@ -4,7 +4,16 @@
 // once more and checked again. An object the target held before the move is never deleted or replaced: a
 // write-once one fails the check, a ref is a conflict unless the target is this site's own old copy.
 import { type Lease, runBounded } from './pool.js';
-import { type LedgerObject, type MoveLedger, MoveError, type Place, VERIFY_FAILED, OBJECT_LIMIT } from './records.js';
+import { isCatalogKey } from './protected-keys.js';
+import {
+  JOURNAL_DIVERGED,
+  type LedgerObject,
+  type MoveLedger,
+  MoveError,
+  type Place,
+  VERIFY_FAILED,
+  OBJECT_LIMIT,
+} from './records.js';
 import { type PassOptions, boundsOf, forEachChunk, progressReporter } from './copy.js';
 import {
   SOURCE_MISSING,
@@ -74,6 +83,12 @@ function verifyFailed(): MoveError {
   return new MoveError(VERIFY_FAILED, message, { retryable: true });
 }
 
+/** A key of the media catalog holds one content for good: other bytes are another journal's. */
+function journalDiverged(): MoveError {
+  const message = 'The new storage holds another record of a media catalog, and the move never replaces one.';
+  return new MoveError(JOURNAL_DIVERGED, message);
+}
+
 /** An object the target held before the move that differs now: never replaced (a ref of its own old copy is). */
 function refuseTargetOwn(object: LedgerObject, options: PassOptions): void {
   if (!object.mutable) throw verifyFailed();
@@ -87,6 +102,7 @@ function refuseTargetOwn(object: LedgerObject, options: PassOptions): void {
 async function recopy(check: Check, object: LedgerObject, lease: Lease) {
   const { ledger, moveId, from, to, options } = check;
   const present = await to.admin.exists(object.key);
+  if (present && isCatalogKey(object.key)) throw journalDiverged();
   if (present && !object.wrote) refuseTargetOwn(object, options);
   if (present && !object.mutable) await to.admin.remove([object.key]);
   const transfer = { ...options, limit: OBJECT_LIMIT };

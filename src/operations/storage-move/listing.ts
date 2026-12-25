@@ -9,18 +9,19 @@ import {
   OBJECT_LIMIT,
   OBJECT_TOO_LARGE,
   isMovedKey,
+  isWrittenKey,
 } from './records.js';
 
-async function* movedObjects(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
+async function* objectsOf(pages: AsyncIterable<BucketObject[]>, isWanted: (key: string) => boolean) {
   for await (const page of pages) {
-    const kept = page.filter((item) => isMovedKey(item.key));
+    const kept = page.filter((item) => isWanted(item.key));
     if (kept.length > 0) yield kept;
   }
 }
 
 /** One listing pass over the source, recorded in the ledger. */
 export function listSource(ledger: MoveLedger, moveId: string, source: BucketAdmin): Promise<ListingDelta> {
-  return ledger.recordListing(moveId, movedObjects(source.list()));
+  return ledger.recordListing(moveId, objectsOf(source.list(), isMovedKey));
 }
 
 /**
@@ -29,7 +30,7 @@ export function listSource(ledger: MoveLedger, moveId: string, source: BucketAdm
  * the target's own; a key recorded here stays the target's own whatever pass first lists it in the source.
  */
 export function listTargetOnce(ledger: MoveLedger, moveId: string, target: BucketAdmin): Promise<number> {
-  return ledger.recordTargetKeys(moveId, movedObjects(target.list()));
+  return ledger.recordTargetKeys(moveId, objectsOf(target.list(), isWrittenKey));
 }
 
 const TOO_LARGE_ADVICE =

@@ -4,14 +4,15 @@ import type { Store } from '../../store/types.js';
 import { CATALOG_PREFIX, EPOCH_KEY, GENESIS_KEY } from './keys.js';
 
 /**
- * Whether the store holds a catalog: its root, or genesis of a bootstrap that stopped before its root. What a storage
- * move refuses to move; the move reads it at its checks and again at its switch.
+ * Whether a storage that holds nothing but keys of a catalog may take the journal of `current` (contract §2.4, "Storage
+ * that was used before"): it was this journal's storage before, by its genesis, or an opening that lost its founder is
+ * all there is.
  */
-export async function holdsCatalog(store: Store): Promise<boolean> {
-  for (const key of [EPOCH_KEY, GENESIS_KEY]) {
-    if ((await store.get(key)).status === 'ok') return true;
-  }
-  return false;
+export async function isLeftoverOf(storage: Store, current: Store): Promise<boolean> {
+  const theirs = await storage.get(GENESIS_KEY);
+  if (theirs.status !== 'ok') return (await storage.get(EPOCH_KEY)).status !== 'ok';
+  const ours = await current.get(GENESIS_KEY);
+  return ours.status === 'ok' && ours.body.equals(theirs.body);
 }
 
 /** Whether the storage holds any key of a catalog, an opening without genesis included. */

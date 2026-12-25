@@ -63,10 +63,23 @@ const ERRORS = [
     message: 'The new storage did not pass its check; check it again to see which step fails. Nothing was changed.',
   },
   {
-    code: 'STORAGE_MOVE_CATALOG',
-    category: 'refused',
+    code: 'STORAGE_MOVE_JOURNAL_DIVERGED',
+    category: 'conflict',
     message:
-      "This site's storage holds a media catalog, and a storage move does not support one yet. Nothing was changed.",
+      'The new storage does not hold the history of the media catalog as it is: it held records of another one, or ' +
+      'the catalog is damaged. Nothing was switched. Cancel this move and choose other storage.',
+  },
+  {
+    code: 'STORAGE_MOVE_JOURNAL_FULL',
+    category: 'refused',
+    message: 'The media catalog takes no more changes, so its storage cannot move. Nothing was switched.',
+  },
+  {
+    code: 'STORAGE_MOVE_JOURNAL_NOT_READY',
+    category: 'conflict',
+    message:
+      'The media catalog changed while it was copied, or a storage did not answer about it in time. Resume the move.',
+    retryable: true,
   },
   {
     code: 'STORAGE_MOVE_CONFIRMATION_MISMATCH',

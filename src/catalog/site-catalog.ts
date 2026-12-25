@@ -1,7 +1,7 @@
 // The media catalog of a site, and the one way the engine writes it (docs/contracts/media-catalog.md §2.4). A write
 // runs inside the site's state lease with the site's binding checked there, like every other writer of the site's
 // storage, so it and the switch of a storage move exclude each other:
-//   the write first   the move's guard, under the same lease, finds the journal: the move fails (STORAGE_MOVE_CATALOG);
+//   the write first   it ends before the move's last pass, under the same lease, which carries it over;
 //   the switch first  the state binding names the new storage, and the write is refused (STORAGE_MOVED).
 // `commit` exists only for the writer that `write` hands to its work. The writer admits calls while the work runs;
 // then it takes no more, and the lease is given back only after every call it admitted has ended, awaited by the work
@@ -9,10 +9,12 @@
 // holds every other source file to it.
 //
 // A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
-// the journal makes that harmless: a root is only ever written after genesis is known to be stored, and the guard sees
-// genesis; an opening or genesis that lands late stays in the old storage, since no step of a move touches a key of the
-// catalog (operations/storage-move/protected-keys.ts). A reset would use the same keys again, so it is refused for a
-// storage a founding was ever begun in (./founding.ts).
+// the journal makes that harmless: the switch opens a new epoch in the new storage (./journal/reopen.ts), so what lands
+// late is under a closed epoch, in either storage. A reset would use the same keys again, so it is refused for a storage
+// a founding was ever begun in (./founding.ts).
+//
+// What the process keeps of the journal belongs to one lifetime of the storage as the site's, which the time of its state
+// binding names: a site that moved back starts from the store, not from the root it knew.
 import { SiteBindingError, readStateBinding } from '../sites/binding-records.js';
 import { type GuardedSite, guardStateBinding, hasStorageMoved } from '../sites/binding-guard.js';
 import { withStateLease } from '../sources/snapshots.js';
@@ -109,14 +111,23 @@ export interface SiteCatalogInternals extends CatalogInternals {
   budgets?: Partial<Budgets>;
 }
 
+/** Since when the storage of `site` is the site's; '' while its state is not bound to it. */
+async function lifetimeOf({ stateDir, storageTarget }: CatalogSite): Promise<string> {
+  const record = await readStateBinding(stateDir).catch(() => null);
+  return record?.storage_target === storageTarget ? record.created_at : '';
+}
+
 /** The catalog of `site`, in the store its settings name. */
 export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: SiteCatalogInternals = {}): SiteCatalog {
   const scope = { org: site.org, site: site.id };
-  const options = { store: site.store, scope, ...(budgets ? { budgets } : {}) };
-  const catalog = openCatalog(options, internals);
+  const optionsNow = async () => {
+    const lifetime = await lifetimeOf(site);
+    return { store: site.store, scope, lifetime, ...(budgets ? { budgets } : {}) };
+  };
+  const catalogNow = async () => openCatalog(await optionsNow(), internals);
   const leased = async <T>(founding: () => void, work: (writer: CatalogWriter) => Promise<T>): Promise<T> => {
     await requireBinding(site);
-    const { writer, end } = writerOf(openCatalog({ ...options, founding }, internals));
+    const { writer, end } = writerOf(openCatalog({ ...(await optionsNow()), founding }, internals));
     try {
       return await work(writer);
     } finally {
@@ -124,9 +135,9 @@ export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: Si
     }
   };
   return {
-    read: () => catalog.read(),
-    status: (id, payload) => catalog.status(id, payload),
-    itemAfter: (id, seq) => catalog.itemAfter(id, seq),
+    read: async () => (await catalogNow()).read(),
+    status: async (id, payload) => (await catalogNow()).status(id, payload),
+    itemAfter: async (id, seq) => (await catalogNow()).itemAfter(id, seq),
     write: (work) =>
       withStateLease(
         site,

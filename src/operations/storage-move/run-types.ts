@@ -4,6 +4,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { CredentialedSite } from '../../sites/config.js';
+import type { CatalogMove } from './catalog-move.js';
 import type { PassOptions } from './copy.js';
 import type { MoveRun } from './move-runs.js';
 import type { MoveStore } from './move-store.js';
@@ -17,7 +18,7 @@ export interface CacheResult {
 export interface RunPorts {
   /** The operation that works on the move. */
   operation: string;
-  site: { id: string; stateDir: string; dbPath: string; lockWaitMs?: number | undefined };
+  site: { org: string; id: string; stateDir: string; dbPath: string; lockWaitMs?: number | undefined };
   /** The site's deploy lock (a file): held with the state lease while the switch writes. */
   deployLock: string;
   from: Place;
@@ -47,14 +48,19 @@ export interface RunPorts {
   switchWaitMs?: number;
 }
 
-/** One run: the move's tables, its row as the run started, and the ports. */
-export interface MoveContext {
+/** What a run starts from: the move's tables, its row as the run started, and the ports. */
+export interface MoveInput {
   store: MoveStore;
   run: MoveRun;
   ports: RunPorts;
   from: Place;
   to: Place;
   pass: PassOptions;
+}
+
+/** One run, with its steps for the site's media catalog. */
+export interface MoveContext extends MoveInput {
+  catalog: CatalogMove;
 }
 
 export interface MoveTotals {
@@ -77,6 +83,8 @@ export type MovePhase =
   | 'final'
   | 'rebound'
   | 'fenced'
+  | 'opened'
+  | 'activated'
   | 'entry-committed'
   | 'committed'
   | 'swept';

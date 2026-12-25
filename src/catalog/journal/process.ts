@@ -12,6 +12,7 @@ import type { CatalogScope } from './types.js';
 
 /** What one process keeps for one place and scope. */
 export interface ScopeShare {
+  lifetime: string;
   state: ScopeState;
   limiter: Limiter;
   queue: Queue;
@@ -23,16 +24,19 @@ export class CatalogProcess {
 
   constructor(private readonly readsInFlight: number) {}
 
-  /** The share of `scope` at the place `store` reaches; made at its first use. */
-  shareOf(store: Store, scope: CatalogScope): ScopeShare {
+  /**
+   * The share of `scope` at the place `store` reaches, in one lifetime of that place as the scope's storage; made at its
+   * first use. A storage a site moved back to starts another lifetime: what was kept of the one before is let go.
+   */
+  shareOf(store: Store, scope: CatalogScope, lifetime = ''): ScopeShare {
     const place = storePlace(store);
     const shares = this.#sharesAt(place.anchor);
     const key = `${place.prefix}\n${canonicalJson(scope)}`;
-    let share = shares.get(key);
-    if (share === undefined) {
-      share = { state: new ScopeState(), limiter: new Limiter(this.readsInFlight), queue: new Queue() };
-      shares.set(key, share);
-    }
+    const kept = shares.get(key);
+    if (kept?.lifetime === lifetime) return kept;
+    const limiter = new Limiter(this.readsInFlight);
+    const share = { lifetime, state: new ScopeState(), limiter, queue: new Queue() };
+    shares.set(key, share);
     return share;
   }
 

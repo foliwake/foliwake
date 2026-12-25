@@ -14,7 +14,6 @@ import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { diagnosticOf } from '../../../operations/storage-move/provider-answer.js';
 import { storageRefusal } from './errors.js';
-import { refuseCatalogBeforeSwitch } from './catalog-guard.js';
 import { requireMovable } from './move.js';
 import { admissionKey, admitMove } from './move-admission.js';
 import { settingsAt, storeConfigOf } from './move-places.js';
@@ -133,6 +132,5 @@ export async function resumeStorageMove(ctx: CoreContext, input: z.output<typeof
   if (!neverStarted && !resumable) throw storageRefusal('STORAGE_MOVE_NOT_RESUMABLE');
   refuseChanged(current, run);
   await checkTargetAgain(ctx, run);
-  await refuseCatalogBeforeSwitch(ctx.runtime, current, run);
   return admitMove(ctx, site, run.id);
 }

@@ -2,6 +2,7 @@
 import type { StorageKind } from '../../shared/storage-kind.js';
 import type { StoreBindingRecord } from '../../sites/binding-records.js';
 import type { S3StoreOptions } from '../../store/s3.js';
+import type { Store } from '../../store/types.js';
 
 export const PROBE_STEPS = [
   'env',
@@ -52,6 +53,11 @@ export interface ProbeOptions {
    * be gone on from. Absent (no move records yet): such a bucket is refused as not empty.
    */
   ownCopyRecorded?: (binding: StoreBindingRecord) => Promise<boolean>;
+  /**
+   * Whether a storage that holds nothing but keys of a media catalog may take the one of this site. Absent: such a
+   * bucket is refused as not empty.
+   */
+  catalogLeftover?: (storage: Store) => Promise<boolean>;
 }
 
 export interface ProbeReport {

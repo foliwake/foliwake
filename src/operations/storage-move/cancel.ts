@@ -10,7 +10,7 @@ import { isLocalStore, openStore, removeLocalBucket } from '../../store/index.js
 import type { S3StoreOptions } from '../../store/s3.js';
 import type { Row } from './move-ledger-rows.js';
 import { mayRemoveFolder } from './protected-keys.js';
-import { type Place, isMovedKey } from './records.js';
+import { type Place, isWrittenKey } from './records.js';
 
 /**
  * Deletes sent at once: as many as the bucket admin sends together, so every request of a batch is sent
@@ -45,7 +45,7 @@ export async function removeAdded(
   const held = db.prepare(HELD_SQL);
   let removed = 0;
   for await (const page of target.admin.list()) {
-    const added = page.map((item) => item.key).filter((key) => isMovedKey(key) && !held.get(moveId, key));
+    const added = page.map((item) => item.key).filter((key) => isWrittenKey(key) && !held.get(moveId, key));
     for (let start = 0; start < added.length; start += DELETE_BATCH) {
       const batch = added.slice(start, start + DELETE_BATCH);
       await deleteTestHooks.beforeBatch?.('cancel');

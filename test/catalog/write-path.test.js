@@ -34,6 +34,7 @@ const PROTOCOL = {
     'src/catalog/journal/ordinary.ts',
     'src/catalog/journal/reader.ts',
     'src/catalog/journal/reconcile.ts',
+    'src/catalog/journal/reopen.ts',
     'src/catalog/journal/status.ts',
     'src/catalog/journal/stored.ts',
     'src/catalog/journal/walk.ts',

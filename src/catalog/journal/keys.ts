@@ -23,3 +23,9 @@ export function entryKey(epoch: string, seq: number): string {
   }
   return `${CATALOG_PREFIX}journal/${epoch}/${String(seq).padStart(SEQ_DIGITS, '0')}.json`;
 }
+
+/** Where a storage move keeps a late entry of the journal key `key`: by its sequence and the hash of its bytes. */
+export function quarantineKey(key: string, digest: string): string {
+  const seq = key.slice(key.lastIndexOf('/') + 1).replace(/\.json$/, '');
+  return `${CATALOG_PREFIX}quarantine/${seq}-${digest.replace(/^sha256:/, '')}.json`;
+}

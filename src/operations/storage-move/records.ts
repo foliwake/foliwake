@@ -5,7 +5,7 @@
 // The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
 import type { BucketAdmin } from '../../store/bucket-admin.js';
 import type { BoundedStore } from './bounded-read.js';
-import { isProtectedKey } from './protected-keys.js';
+import { isCatalogRoot } from './protected-keys.js';
 
 /** Where a move is (`storage_moves.state`). */
 export type MoveState =
@@ -154,16 +154,22 @@ export const OBJECT_LIMIT = IN_FLIGHT_BYTES;
 /** Tries of one object's transfer when the store is unavailable or a write's outcome is unknown. */
 export const TRANSFER_TRIES = 3;
 
+/** A validation receipt (src/files/upload/receipts.ts): merged into the new storage's, never copied (./receipts.ts). */
+export const isReceiptKey = (key: string): boolean => key.startsWith('file-facts/');
+
 /**
- * Keys a move never copies: probe objects, the bucket's own binding (the move writes the target's), and the records of
- * uploads (src/files/upload): sessions and claims name the old storage's multipart uploads and change while they run,
- * so an upload in flight starts again on the new storage; validation receipts are a cache, checked again there. And the
- * protected keys, which no step of a move touches at all (./protected-keys.ts).
+ * Keys a move never copies as objects: probe objects, the bucket's own binding (the move writes the target's), the
+ * sessions and claims of uploads (src/files/upload), which name the old storage's multipart uploads and change while
+ * they run, so an upload in flight starts again on the new storage; receipts; and the root of the media catalog, which
+ * the switch writes (./catalog-move.ts).
  */
 export function isMovedKey(key: string): boolean {
-  const isUploadRecord = key.startsWith('uploads/') || key.startsWith('file-facts/');
-  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord && !isProtectedKey(key);
+  if (key.startsWith('_probe/') || key.startsWith('uploads/') || key === 'site.json') return false;
+  return !isReceiptKey(key) && !isCatalogRoot(key);
 }
+
+/** Every key a move may have written: what it copies and the receipts it merges. */
+export const isWrittenKey = (key: string): boolean => isMovedKey(key) || isReceiptKey(key);
 
 // ---------------------------------------------------------------- errors
 
@@ -184,11 +190,17 @@ export const MOVE_INCOMPLETE = 'STORAGE_MOVE_INCOMPLETE';
 /** Recovery took the move's operation (its process stalled); this run stops. */
 export const MOVE_CLAIM_LOST = 'STORAGE_MOVE_CLAIM_LOST';
 
-/** The current storage holds a media catalog: a move of it is not supported yet (media-catalog.md §2.4). */
-export const MOVE_CATALOG = 'STORAGE_MOVE_CATALOG';
+/** The new storage does not hold the history of the media catalog's journal as it is (media-catalog.md §2.4). */
+export const JOURNAL_DIVERGED = 'STORAGE_MOVE_JOURNAL_DIVERGED';
+/** The media catalog's journal has no sequence left for the epoch a move opens. */
+export const JOURNAL_FULL = 'STORAGE_MOVE_JOURNAL_FULL';
+/** The catalog changed while it was copied, or a storage did not answer about it: the move goes on when resumed. */
+export const JOURNAL_NOT_READY = 'STORAGE_MOVE_JOURNAL_NOT_READY';
 
 export type MoveErrorCode =
-  | typeof MOVE_CATALOG
+  | typeof JOURNAL_DIVERGED
+  | typeof JOURNAL_FULL
+  | typeof JOURNAL_NOT_READY
   | typeof OBJECT_TOO_LARGE
   | typeof VERIFY_FAILED
   | typeof TARGET_CONFLICT

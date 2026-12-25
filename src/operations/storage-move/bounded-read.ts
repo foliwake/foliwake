@@ -15,7 +15,7 @@ import { StoreError } from '../../store/errors.js';
 import { openStore } from '../../store/open.js';
 import type { S3StoreOptions } from '../../store/s3.js';
 import type { Store, StoreToken } from '../../store/types.js';
-import { guardedPlace } from './protected-keys.js';
+import { type CatalogKeys, guardedPlace } from './protected-keys.js';
 import type { Place } from './records.js';
 
 export type BoundedRead =
@@ -29,15 +29,15 @@ export interface BoundedStore extends Store {
 }
 
 /**
- * The place a site's store configuration names: bounded reads, the store port, the bucket admin; its protected keys are
- * out of reach (./protected-keys.ts).
+ * The place a site's store configuration names: bounded reads, the store port, the bucket admin; the keys of its media
+ * catalog are out of reach unless a run copies them (./protected-keys.ts).
  */
-export function placeOf(config: S3StoreOptions): Place {
+export function placeOf(config: S3StoreOptions, catalogKeys: CatalogKeys = 'hidden'): Place {
   const store = openStore(config);
   const deadlineMs = config.timeoutMs ?? READ_DEADLINE_MS;
   const readWithin = (key: string, maxBytes: number) =>
     withDeadline(deadlineMs, async (signal) => asMoveRead(key, await readBounded(store, key, maxBytes, { signal })));
-  return guardedPlace({ store: { ...store, readWithin }, admin: bucketAdmin(config) });
+  return guardedPlace({ store: { ...store, readWithin }, admin: bucketAdmin(config) }, catalogKeys);
 }
 
 /** How long one bounded read may take, its body included, unless the store's configuration names a timeout. */

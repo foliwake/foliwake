@@ -15,7 +15,6 @@ import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { storageError } from './errors.js';
 import { fingerprintOf, requireMovable } from './move.js';
-import { siteHoldsCatalog } from './catalog-guard.js';
 import { storeConfigOf } from './move-places.js';
 import { keepsOldCopy } from './moving.js';
 import type { MoveStoragePlan, moveStoragePlanInput } from './move-schemas.js';
@@ -110,7 +109,6 @@ async function problemOf(ctx: CoreContext, siteId: string, resolved: ResolvedTar
     return toCoreFailure(error).coreError;
   }
   if (run) return storageError('STORAGE_MOVING');
-  if (await siteHoldsCatalog(await siteWithStorage(ctx.runtime, siteId))) return storageError('STORAGE_MOVE_CATALOG');
   // A move back goes onto the kept old copy (resolving it refused a site that keeps none).
   if (!resolved.ontoPrevious && (await keepsOldCopy(to.dbPath, siteId))) return storageError('STORAGE_PREVIOUS_KEPT');
   return to.missingCredentials.length > 0 ? storageError('STORAGE_KEYS_MISSING') : null;

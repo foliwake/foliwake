@@ -37,6 +37,8 @@ export interface CatalogOptions {
   now?: () => Date;
   /** Time budgets and retry bounds; each defaults to the contract's value. */
   budgets?: Partial<Budgets>;
+  /** Which lifetime of the store as the scope's storage this is (contract §2.4); default: the only one. */
+  lifetime?: string;
   /** Runs before the first write of a store that holds no catalog yet; a failure stops the commit unwritten. */
   founding?: () => void;
 }
@@ -71,9 +73,13 @@ const THIS_PROCESS = new CatalogProcess(READS_IN_FLIGHT);
 export const newCatalogProcess = (readsInFlight = READS_IN_FLIGHT): CatalogProcess => new CatalogProcess(readsInFlight);
 
 /** The share a catalog uses: its process's, or one of its own around a prepared state. */
-function shareFor(store: Store, scope: CatalogScope, internals: CatalogInternals): ScopeShare {
-  if (internals.state === undefined) return (internals.process ?? THIS_PROCESS).shareOf(store, scope);
-  return { state: internals.state, limiter: new Limiter(READS_IN_FLIGHT), queue: new Queue() };
+function shareFor(
+  { store, lifetime = '' }: CatalogOptions,
+  scope: CatalogScope,
+  internals: CatalogInternals,
+): ScopeShare {
+  if (internals.state === undefined) return (internals.process ?? THIS_PROCESS).shareOf(store, scope, lifetime);
+  return { lifetime, state: internals.state, limiter: new Limiter(READS_IN_FLIGHT), queue: new Queue() };
 }
 
 interface Context extends ReadContext {
@@ -237,7 +243,7 @@ export function openCatalog(options: CatalogOptions, internals: CatalogInternals
   const { store, now = () => new Date(), founding } = options;
   const scope = ownScope(options.scope);
   const budgets = ownBudgets(options.budgets);
-  const share = shareFor(store, scope, internals);
+  const share = shareFor(options, scope, internals);
   const clock = internals.clock ?? monotonicClock;
   const { olderBatch, onPhase } = internals;
   const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch, onPhase };

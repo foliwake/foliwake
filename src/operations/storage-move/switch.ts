@@ -1,9 +1,11 @@
 // The switch of a storage move: under the site's deploy lock and state lease (every writer of the site
-// holds one of them), the last changes are copied and checked, then two ordered writes point the site at
+// holds one of them), the last changes are copied and checked, then ordered writes point the site at
 // the new storage:
 //   1. the fence: the state binding names the new storage (../../sites/binding-rebind.ts). From here a
 //      process that still holds the old settings cannot write anywhere: its binding check fails.
-//   2. the commit: the site's entry names the new storage (the caller's port, revision-guarded).
+//   2. the activation: the journal of the site's media catalog goes on in the new storage, in an epoch of its own
+//      (./catalog-move.ts).
+//   3. the commit: the site's entry names the new storage (the caller's port, revision-guarded).
 // A crash between them leaves live on the complete old copy and every write refused until a resume runs
 // the switch again. After the commit, the sweep copies what a writer outside the locks still put into the
 // old storage.
@@ -11,7 +13,6 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-import { holdsCatalog } from '../../catalog/journal/presence.js';
 import { forgetStoreArtifacts } from '../../publish/code-artifact.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { StateLockedError } from '../../shared/state-lock.js';
@@ -22,7 +23,7 @@ import type { S3StoreOptions } from '../../store/s3.js';
 import { copyPass } from './copy.js';
 import { listSource } from './listing.js';
 import { markRun, setRunState } from './move-runs.js';
-import { MOVE_CATALOG, MOVE_CLAIM_LOST, MOVE_INCOMPLETE, MoveError, SWITCH_BUSY } from './records.js';
+import { MOVE_CLAIM_LOST, MOVE_INCOMPLETE, MoveError, SWITCH_BUSY } from './records.js';
 import { type MoveContext, phaseReached } from './run-types.js';
 import { dropStaleRefs } from './target-refs.js';
 import { verifyPass } from './verify.js';
@@ -100,31 +101,19 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
   const boundary = ports.commitBoundary(db);
   if (boundary === 'cancelled') return 'stopped';
   if (boundary === 'claim-lost') throw new MoveError(MOVE_CLAIM_LOST, 'The move lost its operation to recovery.');
-  await refuseCatalogAtSwitch(context);
   ports.progress('switch', 'switch: copying the last changes');
   await finalPass(context);
   await phaseReached('final');
   await fence(context);
+  await context.catalog.activate(db);
   await commit(context);
   return 'switched';
 }
 
-/**
- * Under the locks, before the last pass: a current storage that holds a media catalog now is not switched; the move
- * fails and the site stays where it is. Every catalog write runs under the same lease (src/catalog/site-catalog.ts), so
- * none can found a catalog between this check and the fence. A run resumed after its fence goes on.
- */
-async function refuseCatalogAtSwitch(context: MoveContext): Promise<void> {
-  const { run } = context;
-  if (run.fencedAt || run.committedAt) return;
-  if (!(await holdsCatalog(openStore(context.ports.fromConfig)))) return;
-  const message = 'The current storage holds a media catalog, which a storage move does not support yet.';
-  throw new MoveError(MOVE_CATALOG, message);
-}
-
 /** Every object of the source now, refs too, copied and checked; refs the source no longer has removed. */
 async function finalPass(context: MoveContext): Promise<void> {
-  const { store, run, from, to, pass } = context;
+  const { store, run, from, to, pass, catalog } = context;
+  await catalog.pin();
   await listSource(store.ledger, run.id, from.admin);
   const all = { ...pass, shouldStop: undefined };
   await copyPass(store.ledger, run.id, from, to, { ...all, mutable: 'copy' });
@@ -135,6 +124,8 @@ async function finalPass(context: MoveContext): Promise<void> {
     const message = 'A file of the current storage was not copied and checked before the switch; nothing was switched.';
     throw new MoveError(MOVE_INCOMPLETE, message, { retryable: true });
   }
+  await catalog.check();
+  await catalog.requireUnmoved();
 }
 
 async function fence(context: MoveContext): Promise<void> {

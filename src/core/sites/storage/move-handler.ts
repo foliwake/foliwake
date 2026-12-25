@@ -5,7 +5,7 @@ import { claimRun, endRun, type MoveRun, readRun } from '../../../operations/sto
 import { type MoveStore, withMoveStore } from '../../../operations/storage-move/move-store.js';
 import type { MoveState, MoveStep } from '../../../operations/storage-move/records.js';
 import { runMove } from '../../../operations/storage-move/run.js';
-import type { MoveContext, RunOutcome } from '../../../operations/storage-move/run-types.js';
+import type { MoveInput, RunOutcome } from '../../../operations/storage-move/run-types.js';
 import { CoreFailure, type CoreError, refusal, toCoreFailure } from '../../errors.js';
 
 const OWNER_ONLY = "Only the installation's owner may move a site's storage.";
@@ -83,8 +83,8 @@ async function runClaimed(work: WorkContext, store: MoveStore, run: MoveRun, res
   work.cancellable(!run.fencedAt);
   const places = await openPlaces(work.runtime, run.site, run.from, run.to);
   const ports = movePorts(work, store, run, places);
-  const context: MoveContext = { store, run, ports, from: places.from, to: places.to, pass: ports.passOptions };
-  const outcome = await runMove(context);
+  const input: MoveInput = { store, run, ports, from: places.from, to: places.to, pass: ports.passOptions };
+  const outcome = await runMove(input);
   const now = readRun(store.db, run.id) ?? run;
   if (outcome.stopped) {
     endRun(store.db, run.id, work.operation.id, 'stopped');
