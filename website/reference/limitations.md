@@ -220,6 +220,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   sources, `dev` serves the copy it made at the start until it is started again.
 - `foliwake dev` of the npm package runs in a container that sees the project folder only. A source whose folder is
   outside the project is missing there (`SOURCE_FOLDER_MISSING`), although the engine's own command can read it.
+- `foliwake dev --watch` keeps the built site in memory until a file it was built from changes; the first page after a
+  change builds the whole site again, which takes a few seconds with hundreds of pages. A credential value that changes
+  while the server runs is compared with collection tables only from the next build on.
 - `foliwake dev` trusts the working tree. It refuses links on the way to a collection picture and checks the opened
   file, but it cannot rule out a folder being swapped by another process while a request is answered, as its other
   code routes cannot. Do not run `dev` on a tree that someone else can change at the same time.

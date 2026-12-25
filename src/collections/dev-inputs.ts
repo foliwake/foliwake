@@ -7,7 +7,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { Site } from '../sites/config.js';
-import { isWorkingFolder } from '../sources/snapshots.js';
+import { isWorkingFolder, sourceDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
 import { workingTreePictureFiles } from './code-pictures.js';
 import { workingTreeEntities } from './local-entities.js';
@@ -20,6 +20,15 @@ export interface DevCollections {
   entities(): Promise<PageEntities | null>;
   /** The absolute files the entities come from: models, collections, code pictures and the tables read. */
   files(): Promise<string[]>;
+  /** Every file the entities depend on: `files()` and which snapshot of each synced source is selected. */
+  inputs(): Promise<string[]>;
+}
+
+/** The selection files of the sources whose tables come from a snapshot; `source sync` rewrites them. */
+function selectionFiles(site: Site): string[] {
+  if (typeof site.stateDir !== 'string') return [];
+  const synced = site.sources.filter((source) => !isWorkingFolder(source));
+  return synced.map((source) => path.join(sourceDir(site, source.id), 'selected.json'));
 }
 
 /**
@@ -39,7 +48,8 @@ export function devCollections(site: Site, contentFolder: string | null = null):
     const absolute = pictures.map((file) => path.join(site.codeRoot, ...file.split('/')));
     return [...configs, ...absolute, ...found.tables];
   };
-  return { entities: () => workingTreeEntities(site, contentFolder), files };
+  const inputs = async (): Promise<string[]> => [...(await files()), ...selectionFiles(site)];
+  return { entities: () => workingTreeEntities(site, contentFolder), files, inputs };
 }
 
 /** The collections and the tables they read, as of the model and collection files with this signature. */

@@ -1,21 +1,15 @@
-// Local development server: reads the working directory on
-// every request: no cache, no build step. Loopback only. With `liveReload`
-// (`foliwake dev --watch`) it also watches the local code and content and
-// reloads open pages (src/server/dev-reload.ts).
+// Local development server: serves the working directory as it is at every
+// request, with no build step. Loopback only. With `liveReload` (`foliwake dev
+// --watch`) it also watches the local code and content, reloads open pages
+// (src/server/dev-reload.ts) and keeps the built site until a file it was
+// built from changes (dev-site.ts).
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import {
-  buildSite,
-  formatDiagnostic,
-  normalizePathSuggestion,
-} from '../content/index.js';
+import { normalizePathSuggestion } from '../content/index.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import { type SiteCode, readSiteCode } from '../content/site-code.js';
-import { localReferences } from '../content/reference-resolve.js';
-import { writeBlockTypes } from '../blocks/types.js';
 import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
@@ -30,10 +24,9 @@ import { devBlocksPage } from './dev-blocks.js';
 import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
-import { devSiteIssues } from './dev-site-issues.js';
+import { createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
-import { withEntities } from '../collections/local-entities.js';
 import { isPictureRequest, serveCollectionPicture, watchCollections } from './dev-collections.js';
 
 const TAG = `[${BRAND.command}]`;
@@ -50,6 +43,11 @@ export type DevServer = http.Server & {
   stopped?: Promise<void>;
 };
 
+// A file name with an extension that is no page's (`/favicon.ico`, `/app.js.map`). Page paths have no dot; `.html`
+// and `.md` are left to the page lookup, which redirects them to the page they mean.
+const ASSET_NAME = /\.(?!(?:html|md)$)[a-z][a-z0-9]*$/i;
+const isMissingAsset = (segments: readonly string[]): boolean => ASSET_NAME.test(segments.at(-1) ?? '');
+
 // The request method as Node reports it.
 type Method = string | undefined;
 
@@ -63,49 +61,13 @@ export function createDevServer({
   reload,
   data = null,
   collections = null,
+  keepSite = false,
 }: DevServerOptions): DevServer {
-  let lastReport: string | null = null;
   // One long-lived provider: decode validation is memoised, variants are cached on disk.
   const media = devMediaProvider(cwd, contentRoot, data);
 
-  // The block folders as of the last rebuild: the generated descriptor and each page's block stylesheets come from it.
-  let siteCode: SiteCode | null = null;
-
-  // Types of the blocks for editors (.foliwake/types/, blocks/types.ts), rewritten with every rebuild. A failure
-  // (a linked folder, a read-only checkout) is shown and the server goes on: pages do not need them.
-  let typesProblem: string | null = null;
-  async function writeTypes(code: SiteCode): Promise<void> {
-    const problem = await writeBlockTypes(cwd, code.pack).then(() => null, (error: Error) => error.message);
-    if (problem !== null && problem !== typesProblem) log(`${TAG} block types for editors not written: ${problem}`);
-    typesProblem = problem;
-  }
-
-  async function loadSite(): Promise<SiteResult> {
-    siteCode = await readSiteCode(cwd);
-    const { problem, otherIssues } = devSiteIssues(siteCode);
-    await writeTypes(siteCode);
-    const site = await buildSite({
-      cwd,
-      contentRoot,
-      media,
-      siteBlocks: { pack: siteCode.pack, ...(problem ? { problem } : {}) },
-      templates: siteCode.templates,
-      authoringDefault: siteCode.authoringDefault,
-      externalLinks: siteCode.externalLinks,
-      mapper,
-      sourceRoots,
-      references: withEntities(localReferences(siteCode.references), (await collections?.entities()) ?? null),
-      data,
-    });
-    // Print the terminal form whenever the set of diagnostics changes.
-    const otherLines = otherIssues.map((issue) => `${issue.file}: ${issue.message}`);
-    const report = [...site.diagnostics.map(formatDiagnostic), ...otherLines].join('\n');
-    if (report !== lastReport) {
-      lastReport = report;
-      log(report ? `${TAG} diagnostics:\n${report}` : `${TAG} content OK, no diagnostics`);
-    }
-    return site;
-  }
+  const devSite = createDevSite({ cwd, contentRoot, media, mapper, sourceRoots, data, collections, log, keep: keepSite });
+  const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
     res.writeHead(status, { ...BASE_HEADERS, ...headers });
@@ -136,7 +98,7 @@ export function createDevServer({
   }
 
   async function servePage(res: ServerResponse, rawPath: string, method: Method): Promise<void> {
-    const site = await loadSite();
+    const { site, code } = await devSite.current();
     const matches = site.pages.filter((page) => page.path === rawPath);
     if (matches.length === 0) {
       // A non-normalized form of an existing path is redirected (§9).
@@ -166,8 +128,8 @@ export function createDevServer({
     // apply at first paint (no flash of unstyled blocks); the loader reuses these links.
     // The descriptor: the one read with the site code (generated from block folders or the
     // hand-written file), else the file in the working directory, read each time.
-    const descriptor = siteCode?.descriptor ?? (await readDescriptorFile(cwd));
-    sendHtml(res, 200, await localPageHtml(matches[0], lang, siteCode, descriptor, site.pages), method);
+    const descriptor = code.descriptor ?? (await readDescriptorFile(cwd));
+    sendHtml(res, 200, await localPageHtml(matches[0], lang, code, descriptor, site.pages), method);
   }
 
   // `<page path>.plain.html`: the page's body without the shell, as preview and live serve it.
@@ -207,10 +169,9 @@ export function createDevServer({
       const [first, ...rest] = segments;
       // A site without a hand-written descriptor gets the one generated from its block folders,
       // read now: a page of /_dev/blocks may be the first one opened, before any site page.
-      if (rawPath === DESCRIPTOR_URL) siteCode = await readSiteCode(cwd);
-      if (rawPath === DESCRIPTOR_URL && siteCode && sendGeneratedDescriptor(res, siteCode, method)) return;
+      if (rawPath === DESCRIPTOR_URL && sendGeneratedDescriptor(res, await devSite.currentCode(), method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
-      if (isTemplateAsset(segments, siteCode?.templates)) return await serveCode(res, first, rest, method);
+      if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
       if (first === 'media' && isDevDataRequest(data, rest)) {
         return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
       }
@@ -223,6 +184,7 @@ export function createDevServer({
       if (segments.some((s) => s.startsWith('.'))) throw new NotFound();
       const plainPath = devPlainPath(rawPath);
       if (plainPath !== null) return await servePlain(res, plainPath, method);
+      if (isMissingAsset(segments)) throw new NotFound();
       return await servePage(res, rawPath, method);
     } catch (error) {
       if (error instanceof NotFound || propertyOf(error, 'code') === 'ENOENT' || propertyOf(error, 'code') === 'EISDIR') {
@@ -247,11 +209,12 @@ export function createDevServer({
 // when the port is busy.
 // With `watch`, a file source (watcher + periodic rescans) re-validates the
 // site after every settled change, so diagnostics reach the terminal without
-// a browser request. Pages are still rendered fresh on every request.
+// a browser request.
 // With `liveReload` (`--watch`), local code roots (including editor/)
 // is watched too and open pages get one debounced reload per burst of
 // changes, plus an overlay of the current problems. Only local files are
-// watched. server.close() first stops the watchers and ends every event
+// watched. A request never waits for the watchers: it checks the files itself
+// (dev-site.ts). server.close() first stops the watchers and ends every event
 // stream, so it completes promptly.
 export async function startDevServer({ port = DEFAULT_PORT, watch = false, rescanIntervalMs, liveReload = false, ...options }: StartDevServerOptions): Promise<DevServer> {
   const host = devListenHost(); // refused before anything starts
@@ -267,7 +230,7 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
       check: () => checker.check(async () => (server ? (await server.loadSite()).diagnostics : [])),
     });
   }
-  const created = createDevServer({ ...options, ...(reload ? { reload } : {}) });
+  const created = createDevServer({ ...options, ...(reload ? { reload, keepSite: true } : {}) });
   server = Object.assign(created, reload ? { reload } : {});
   const stops: Array<() => Promise<void> | void> = [];
   // close() ends the event streams right away (they would hold the server
