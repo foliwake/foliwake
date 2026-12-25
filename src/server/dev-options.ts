@@ -21,6 +21,8 @@ export interface DevServerOptions {
   data?: DataSettings | null;
   /** The site's collections (setting `collections`): references resolved as `page check` does them. Absent: none. */
   collections?: DevCollections | null;
+  /** Keep the built site until a file it was built from changes (`--watch`). Default: build it for every request. */
+  keepSite?: boolean;
 }
 
 /** Options of `foliwake dev --watch` (browser auto-reload). */
