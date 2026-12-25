@@ -19,7 +19,7 @@ import { processAlive, processStart } from '../../shared/state-lock.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { withStateLease } from '../../sources/snapshots.js';
 import { deployLockOf } from '../code/deploy-operation.js';
-import { resetLockOf } from '../../operations/storage-reset.js';
+import { isResetUnbound, resetLockOf } from '../../operations/storage-reset.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { toCoreFailure } from '../errors.js';
 import { scrubberFor } from '../scrub.js';
@@ -129,10 +129,13 @@ export async function recoverSite(runtime: CoreRuntime, site: CoreSite, { waitMs
       if (claimed) taken.push(claimed);
     }
     // 2. The engine's own recovery.
-    const engine = await recoverEngine(runtime, site.id, { waitMs, scrub }).catch((error: unknown) => {
+    const engine = await recoverEngine(runtime, site.id, { waitMs, scrub }).catch(async (error: unknown) => {
       // A site whose creation stopped before release 1 has no bucket or bindings yet: nothing of the engine's to recover.
       const code = toCoreFailure(error).coreError.code;
       if (taken.some(({ row }) => row.operation.kind === 'create') && (code === 'SITE_NOT_ADOPTED' || code === 'STORE_MISSING')) return NOTHING_TO_RECOVER;
+      // A storage reset stopped before it bound the site again: what the engine kept is archived, and only the reset,
+      // run again, goes on.
+      if (code === 'SITE_NOT_ADOPTED' && (await isResetUnbound(settings.stateDir))) return NOTHING_TO_RECOVER;
       // A storage move stopped between its fence and its commit: no writer runs until it is resumed.
       return moveFencedOnly(code, settings).then((fenced) => (fenced ? NOTHING_TO_RECOVER : Promise.reject(error)));
     });

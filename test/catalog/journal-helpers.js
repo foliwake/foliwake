@@ -3,15 +3,8 @@
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
-import {
-  EPOCH_KEY,
-  entryKey,
-  newCatalogProcess,
-  newItemId,
-  newRequestId,
-  openCatalog,
-  requestTime,
-} from '../../dist/catalog/index.js';
+import { EPOCH_KEY, entryKey, newItemId, newRequestId, requestTime } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 
 export const BY = 'acct_0123456789abcdef';
 export const ENTRY_KEY = /^(.*\/)?catalog\/v1\/journal\/ep_[0-9a-hjkmnp-tv-z]{20}\/\d{12}\.json$/;

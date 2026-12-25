@@ -7,7 +7,7 @@ import { writeSync } from 'node:fs';
 
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 
 const [root, scopeJson, batch, inFlight] = process.argv.slice(2);
 const number = (value) => (value === '-' ? undefined : Number(value));

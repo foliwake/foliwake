@@ -43,6 +43,9 @@ export const ACTIONS = {
    */
   'files.read': { roles: ROLES },
   'files.write': { roles: ROLES },
+  /** The media catalog of a site (docs/contracts/media-catalog.md §9): people only, as for its files. */
+  'media.read': { roles: ROLES },
+  'media.write': { roles: ROLES },
 } as const satisfies Record<string, Rule>;
 
 export type Action = keyof typeof ACTIONS;

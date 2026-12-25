@@ -6,6 +6,7 @@ import { codeRouter } from './code/router.js';
 import { contentRouter } from './content/router.js';
 import { credentialsRouter } from './credentials/router.js';
 import { accountRouter, orgRouter } from './people/router.js';
+import { mediaRouter } from './media/router.js';
 import { operationsRouter } from './operations/router.js';
 import { migrationRouter } from './migration/router.js';
 import { pagesRouter } from './pages/router.js';
@@ -23,6 +24,7 @@ export const coreRouter = router({
   credentials: credentialsRouter,
   operations: operationsRouter,
   org: orgRouter,
+  media: mediaRouter,
   migration: migrationRouter,
   pages: pagesRouter,
   sites: sitesRouter,

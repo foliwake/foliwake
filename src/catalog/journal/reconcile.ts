@@ -8,7 +8,7 @@ import type { CommitAnswer } from './answers.js';
 import type { Invocation } from './commit.js';
 import { Halt, evidence, storeUnsupported, unknownRead } from './halt.js';
 import { getWithin } from './io.js';
-import { observeAbsent, observeRoot, syncTo } from './reader.js';
+import { observeAbsent, observeRoot } from './reader.js';
 import type { ObservedRoot } from './scope.js';
 import type { Replay } from './replay.js';
 import { classify, entryCheck } from './stored.js';
@@ -59,10 +59,9 @@ async function rootToReconcile(invocation: Invocation, until: number): Promise<O
 async function rows(invocation: Invocation, until: number): Promise<CommitAnswer> {
   const known = invocation.knownAnswer();
   if (known !== null) return known;
-  const { context } = invocation;
   const root = await rootToReconcile(invocation, until);
   if (root === null) throw busy(invocation);
-  const replay = await syncTo(context, root, until);
+  const replay = await invocation.syncTo(root, until);
   const answer = invocation.knownAnswer();
   if (answer !== null) return answer;
   throw busy(invocation, await pendingOf(invocation, replay, root.root, until));
@@ -71,6 +70,7 @@ async function rows(invocation: Invocation, until: number): Promise<CommitAnswer
 export async function reconcile(invocation: Invocation): Promise<CommitAnswer> {
   const { clock, budgets } = invocation.context;
   const until = Math.min(clock.now() + budgets.reserveMs, invocation.deadlines.absolute);
+  invocation.context.onPhase?.('reconciliation', until);
   try {
     return await rows(invocation, until);
   } catch (error) {

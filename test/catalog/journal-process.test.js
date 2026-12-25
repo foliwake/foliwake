@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { storePlace } from '@foliwake/versioned-repository/store';
 import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
-import { newCatalogProcess, openCatalog } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { createMemoryStore, createS3Store } from '../../dist/store/index.js';
 import { createPrefixedStore } from '../../dist/store/prefixed.js';
 import { fakeS3 } from '../store/fake-s3.js';

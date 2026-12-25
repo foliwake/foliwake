@@ -3,7 +3,8 @@
 // and fails with one of two errors: an integrity failure, or a root it does not read (unsupported).
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
-import { CatalogError, openCatalog } from '../../dist/catalog/index.js';
+import { CatalogError } from '../../dist/catalog/index.js';
+import { openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { replay as engineReplay } from '../../dist/catalog/journal/replay.js';
 import { CatalogIntegrityError } from '../../dist/catalog/rules/values.js';
 import { createMemoryStore } from '../../dist/store/index.js';

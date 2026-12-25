@@ -15,6 +15,7 @@ import { recordStorageCheck, recordStorageUsage } from './ledger.js';
 import { listSource, listTargetOnce } from './listing.js';
 import { addWarning, finishRun, markRun, setCreatedTarget, setRunState } from './move-runs.js';
 import { type MoveContext, type MoveTotals, type RunOutcome, moveTestHooks, phaseReached } from './run-types.js';
+import { dropProtectedRows } from './protected-keys.js';
 import type { MoveCounts } from './records.js';
 import { saveTargetRefs } from './saved-refs.js';
 import { sweep } from './sweep.js';
@@ -144,6 +145,7 @@ async function finish(context: MoveContext) {
 export async function runMove(context: MoveContext): Promise<RunOutcome> {
   const [from, to] = moveTestHooks.places?.(context.from, context.to) ?? [context.from, context.to];
   const run = { ...context, from, to };
+  dropProtectedRows(run.store.db, run.run.id);
   if (!run.run.committedAt) {
     if (!run.run.fencedAt && (await beforeSwitch(run))) return { stopped: true };
     if ((await switchStorage(run)) === 'stopped') return { stopped: true };

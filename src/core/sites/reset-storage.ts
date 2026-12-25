@@ -17,7 +17,29 @@
 import { checkBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { hasLive } from '../../operations/site-creation.js';
-import { RESET_STEPS, type ResetMarker, type ResetStep, STORAGE_PREFIX, archiveState, checkStorageOwner, clearResetMarker, clearStateTables, commitOf, countStorage, newArchiveName, readHeads, readResetMarker, readStateHistory, resetLockOf, sweepStorage, writeResetMarker, StorageResetError } from '../../operations/storage-reset.js';
+import {
+  RESET_STEPS,
+  type ResetMarker,
+  type ResetStep,
+  STORAGE_PREFIX,
+  StorageResetError,
+  archiveState,
+  awaitEarlierDeletes,
+  checkStorageOwner,
+  clearResetMarker,
+  clearStateTables,
+  commitOf,
+  countStorage,
+  newArchiveName,
+  noteDeleting,
+  readHeads,
+  readResetMarker,
+  readStateHistory,
+  refuseCatalogReset,
+  resetLockOf,
+  sweepStorage,
+  writeResetMarker,
+} from '../../operations/storage-reset.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { withStateLease } from '../../sources/snapshots.js';
 import { openStore } from '../../store/index.js';
@@ -58,6 +80,9 @@ export async function requireOwner(
   return site;
 }
 
+/** Whether a reset, or the rest of one that stopped, would still empty the storage. */
+const isStorageLeft = (marker: ResetMarker | null): boolean => !marker?.done.includes('clear-storage');
+
 /** What a reset would lose and do. Reads only; a part it cannot read is said so, not guessed. */
 export async function planResetStorage(runtime: CoreRuntime, site: CoreSite, rev?: string): Promise<ResetStoragePlan> {
   const settings = await credentialedSite(runtime, site.id);
@@ -69,6 +94,7 @@ export async function planResetStorage(runtime: CoreRuntime, site: CoreSite, rev
   let storageProblem: CoreError | null = null;
   try {
     storage = { ...(await countStorage(settings)), prefix: STORAGE_PREFIX };
+    if (isStorageLeft(marker)) await refuseCatalogReset(settings);
   } catch (error) {
     runtime.logDetail(String(error instanceof Error ? error.stack : error));
     storageProblem = toCoreFailure(error).coreError;
@@ -106,7 +132,10 @@ export async function acceptResetStorage(ctx: CoreContext, input: z.output<typeo
   }
   // Refused at once, before anything is accepted, when the bucket is not this site's (checked again as the reset starts).
   const marker = await readResetMarker(settings.stateDir);
-  if (!marker?.done.includes('clear-storage')) await checkStorageOwner(settings, { resuming: marker !== null });
+  if (isStorageLeft(marker)) {
+    await checkStorageOwner(settings, { resuming: marker !== null });
+    await refuseCatalogReset(settings);
+  }
   const work = resetStorageWork.parse({ site: site.id, ...(input.rev === undefined ? {} : { rev: input.rev }), ...(input.allowWorkingFolder === undefined ? {} : { allowWorkingFolder: input.allowWorkingFolder }) });
   return executorOf(ctx.runtime).submit({ runtime: ctx.runtime, grant: requireGrant(ctx.grant), site, kind: 'site.reset-storage', input: work, idempotencyKey: input.idempotencyKey ?? null });
 }
@@ -148,9 +177,14 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
   const marker: ResetMarker = earlier ?? { schema: 'site-reset-storage/1', site: site.id, storageTarget: site.storageTarget, startedAt: now.toISOString(), archive: newArchiveName(now), rev: null, done: [] };
   if (input.rev !== undefined && !marker.done.includes('code-prepare')) marker.rev = input.rev;
   // Before anything is archived: the bucket must be this site's.
-  if (!marker.done.includes('clear-storage')) await checkStorageOwner(site, { resuming: earlier !== null });
+  if (isStorageLeft(marker)) await checkStorageOwner(site, { resuming: earlier !== null });
   if (!earlier && input.rev === undefined) marker.rev = commitOf((await readHeads(site)).live?.sourceRevision ?? null);
   await writeResetMarker(site.stateDir, marker);
+
+  if (earlier !== null) {
+    work.stage('waiting until deletes of the stopped run can no longer land');
+    await awaitEarlierDeletes(site.stateDir, marker);
+  }
 
   const step = async (name: ResetStep, fn: () => Promise<void>): Promise<void> => {
     if (marker.done.includes(name)) return;
@@ -169,6 +203,7 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
 
   // The destructive steps: no deploy, sync, preview or publication of this site meanwhile.
   await withFileLock(deployLockOf(site.stateDir), () => withStateLease(site, 'reset storage', () => new Date(), async (db) => {
+    if (isStorageLeft(marker)) await refuseCatalogUnderLease(site, marker);
     await step('archive-state', () => archiveState(site.stateDir, marker.archive, db));
     await step('clear-state', async () => {
       clearStateTables(db);
@@ -176,6 +211,7 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
     });
     await step('clear-storage', async () => {
       await checkStorageOwner(site, { resuming: true });
+      await noteDeleting(site.stateDir, marker);
       marker.objectsDeleted = (marker.objectsDeleted ?? 0) + (await sweepStorage(site));
     });
     await step('bind', async () => void (await checkBinding({ store: openStore(site.store), site, intent: 'init' })));
@@ -205,6 +241,16 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
     sync: { operation: (sync as Operation | null)?.id ?? null, state: (sync as Operation | null)?.state ?? 'succeeded' },
   };
   return { outcome: { state: 'succeeded', result, steps: stepsOf(marker.done, null), delivery: { state: 'not_required' } } };
+}
+
+/** The last look before anything is archived or deleted; a reset refused before its first step leaves no record. */
+async function refuseCatalogUnderLease(site: CredentialedSite, marker: ResetMarker): Promise<void> {
+  try {
+    await refuseCatalogReset(site);
+  } catch (error) {
+    if (marker.done.length === 0) await clearResetMarker(site.stateDir);
+    throw error;
+  }
 }
 
 /** Accepts one of the reset's own operations with the reset's grant and waits for it; refused unless it succeeded. */

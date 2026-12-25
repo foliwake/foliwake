@@ -7,17 +7,18 @@ import type { Store } from '../../store/types.js';
 import { CatalogError } from '../errors.js';
 import { isDigest, scopeKind, timeOfRequestId } from '../rules/values.js';
 import { type CommitRequest, admit } from './admission.js';
-import type { CommitAnswer } from './answers.js';
+import type { CommitAnswer, CommitHooks } from './answers.js';
 import { type Budgets, type Clock, DEFAULT_BUDGETS, commitDeadlines, monotonicClock } from './clock.js';
 import { Invocation } from './commit.js';
 import { Halt, latchedError, unavailableError } from './halt.js';
+import type { CommitPhase } from './ordinary.js';
 import { Queue } from './queue.js';
-import { type ReadContext, observeAbsent, observeRoot, syncTo } from './reader.js';
+import { type ReadContext, observeAbsent, observeRoot, stateAfterEntry, syncTo } from './reader.js';
 import { Replay } from './replay.js';
 import { CatalogProcess, type ScopeShare } from './process.js';
 import { Limiter, type ObservedRoot, ScopeState } from './scope.js';
 import { type RequestStatus, type RootSummary, statusAt, summaryOf } from './status.js';
-import type { CatalogScope, CatalogState } from './types.js';
+import type { CatalogItem, CatalogScope, CatalogState } from './types.js';
 
 /** How many reads of one scope run at once, on every path. */
 const READS_IN_FLIGHT = 16;
@@ -36,24 +37,31 @@ export interface CatalogOptions {
   now?: () => Date;
   /** Time budgets and retry bounds; each defaults to the contract's value. */
   budgets?: Partial<Budgets>;
+  /** Runs before the first write of a store that holds no catalog yet; a failure stops the commit unwritten. */
+  founding?: () => void;
 }
 
 export interface Catalog {
   read(): Promise<CatalogRead>;
-  commit(request: CommitRequest): Promise<CommitAnswer>;
-  status(id: string, payload: Digest): Promise<RequestStatus>;
+  /** `hooks`: the caller's decision on the state its entry would follow, and what the entry left. */
+  commit(request: CommitRequest, hooks?: CommitHooks): Promise<CommitAnswer>;
+  /** `payload` null: whatever payload the id was sent with. */
+  status(id: string, payload: Digest | null): Promise<RequestStatus>;
+  /** The item with this id as entry `seq` left it, replayed from the store; null when it had none then. */
+  itemAfter(id: string, seq: number): Promise<CatalogItem | null>;
 }
 
 /**
  * What a test or a measurement may give a catalog beside its options: a clock; the process it belongs to (one of
  * `newCatalogProcess`, to stand for another process); a prepared state, which makes the catalog a process of its
- * own; and the batch size of older epochs.
+ * own; the batch size of older epochs; and a listener for the work a commit begins, with its deadline.
  */
 export interface CatalogInternals {
   clock?: Clock;
   process?: CatalogProcess;
   state?: ScopeState;
   olderBatch?: number;
+  onPhase?: (phase: CommitPhase, endsAt: number) => void;
 }
 
 /** The catalogs of this process: one share of state, queue and read limit per place in a store and scope. */
@@ -72,6 +80,8 @@ interface Context extends ReadContext {
   budgets: Budgets;
   now: () => Date;
   queue: Queue;
+  founding: (() => void) | undefined;
+  onPhase: CatalogInternals['onPhase'];
 }
 
 /** A checked copy of a scope: the caller's object is never kept, so changing it later changes nothing here. */
@@ -145,10 +155,11 @@ async function readState(context: Context): Promise<CatalogRead> {
 
 function requireStatusRequest(id: unknown, payload: unknown): void {
   if (timeOfRequestId(id) === null) throw new CatalogError('CATALOG_REQUEST_INVALID', 'That is no request id.');
-  if (!isDigest(payload)) throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
+  if (payload !== null && !isDigest(payload))
+    throw new CatalogError('CATALOG_REQUEST_INVALID', 'The payload is not a sha256 digest.');
 }
 
-async function statusOf(context: Context, id: string, payload: Digest): Promise<RequestStatus> {
+async function statusOf(context: Context, id: string, payload: Digest | null): Promise<RequestStatus> {
   requireUnlatched(context.state);
   const deadline = context.clock.now() + context.budgets.readinessMs;
   try {
@@ -156,6 +167,20 @@ async function statusOf(context: Context, id: string, payload: Digest): Promise<
     if (root === null) return { status: 'uninitialized', bootstrap: absent!.bootstrap };
     const replay = await syncTo(context, root, deadline);
     return await statusAt(context, replay, root.root, { id, payload }, deadline);
+  } catch (error) {
+    throw readFailure(context.state, error);
+  }
+}
+
+async function itemAfter(context: Context, id: string, seq: number): Promise<CatalogItem | null> {
+  requireUnlatched(context.state);
+  const deadline = context.clock.now() + context.budgets.readinessMs;
+  try {
+    const { root } = await currentRoot(context, deadline);
+    if (root === null) return null;
+    const now = await syncTo(context, root, deadline);
+    const then = now.seq === seq ? now : await stateAfterEntry(context, root, seq, deadline);
+    return then.item(id) ?? null;
   } catch (error) {
     throw readFailure(context.state, error);
   }
@@ -171,6 +196,7 @@ async function readiness(context: Context): Promise<number> {
   if (context.state.replayed !== null) return 0;
   const started = context.clock.now();
   const deadline = started + context.budgets.readinessMs;
+  context.onPhase?.('readiness', deadline);
   const seen = await observeRoot(context, deadline);
   if (seen.kind === 'root') await syncTo(context, seen.root, deadline);
   return context.clock.now() - started;
@@ -190,14 +216,14 @@ function admitted(context: Context, request: CommitRequest) {
   }
 }
 
-async function commitRequest(context: Context, request: CommitRequest): Promise<CommitAnswer> {
+async function commitRequest(context: Context, request: CommitRequest, hooks?: CommitHooks): Promise<CommitAnswer> {
   const admission = admitted(context, request);
   if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
   const deadlines = commitDeadlines(context.clock.now(), context.budgets);
   const expiry = { at: deadlines.ordinary, clock: context.clock, answer: expiredInQueue };
   return context.queue.run(async () => {
     if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
-    const invocation = new Invocation(context, deadlines, admission);
+    const invocation = new Invocation(context, deadlines, admission, hooks);
     try {
       return await invocation.run(() => readiness(context));
     } catch (error) {
@@ -208,18 +234,20 @@ async function commitRequest(context: Context, request: CommitRequest): Promise<
 
 /** The catalog of `scope` in `store`. */
 export function openCatalog(options: CatalogOptions, internals: CatalogInternals = {}): Catalog {
-  const { store, now = () => new Date() } = options;
+  const { store, now = () => new Date(), founding } = options;
   const scope = ownScope(options.scope);
   const budgets = ownBudgets(options.budgets);
   const share = shareFor(store, scope, internals);
   const clock = internals.clock ?? monotonicClock;
-  const context: Context = { store, scope, clock, budgets, now, ...share, olderBatch: internals.olderBatch };
+  const { olderBatch, onPhase } = internals;
+  const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch, onPhase };
   return {
     read: () => context.queue.run(() => readState(context)),
-    commit: (request) => commitRequest(context, request),
+    commit: (request, hooks) => commitRequest(context, request, hooks),
     status: async (id, payload) => {
       requireStatusRequest(id, payload);
       return context.queue.run(() => statusOf(context, id, payload));
     },
+    itemAfter: (id, seq) => context.queue.run(() => itemAfter(context, id, seq)),
   };
 }

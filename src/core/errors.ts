@@ -4,6 +4,7 @@
 import { TRPCError } from '@trpc/server';
 import { ZodError } from 'zod';
 
+import { CatalogError } from '../catalog/index.js';
 import { isBusyError } from '../operations/busy.js';
 import { MoveError } from '../operations/storage-move/records.js';
 import { PublishingHeldError } from '../operations/storage-move/publishing-hold.js';
@@ -19,6 +20,7 @@ import { RepositoryError, type RepositoryErrorCode } from '../sites/repository.j
 import { SourceError } from '../sources/config.js';
 import { StoreError, type StoreErrorKind } from '../store/errors.js';
 import { engineError } from './operations/engine-errors.js';
+import { catalogFailure } from './media/errors.js';
 import { isStorageErrorCode, storageRefusal } from './sites/storage/errors.js';
 
 const TRPC_CODE_BY_CATEGORY = {
@@ -189,6 +191,9 @@ const SITE_BINDING_TEXTS: Record<SiteBindingErrorCode, string> = {
     'The state folder of this site is bound to another site or to other storage settings, holds the history of an ' +
     'earlier installation, or its binding record cannot be read. Check the state folder and the storage settings ' +
     'of the site. Nothing was changed.',
+  SITE_RESET_UNFINISHED:
+    'A reset of the storage of this site stopped before it ended. Run the reset again (`site reset-storage`): it goes ' +
+    'on from the step it reached and binds the site again. Nothing was changed.',
 };
 
 // Fixed texts: the engine's detail names the bucket, its binding and the state folder.
@@ -200,6 +205,14 @@ const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'categ
       'The storage of this site is bound to another site, or holds a published site that is not bound to it; a ' +
       "reset deletes only storage bound to this very site. Check the site's storage settings; nothing was " +
       'archived or deleted.',
+  },
+  RESET_STORAGE_CATALOG: {
+    category: 'refused',
+    retryable: false,
+    message:
+      'The storage of this site holds a media catalog, or a change of one was begun there, and a reset of such a ' +
+      'storage is not supported: a write still on its way could damage the catalog made after the reset. Nothing ' +
+      'was archived or deleted. To start over, create a new site with storage of its own.',
   },
   RESET_STORAGE_NOT_EMPTY: {
     category: 'conflict',
@@ -296,6 +309,7 @@ function sitePartFailure(cause: unknown): CoreFailure | null {
     const message = SITE_BINDING_TEXTS[cause.code];
     return fail({ code: cause.code, category: 'conflict', retryable: false, message }, cause);
   }
+  if (cause instanceof CatalogError) return catalogFailure(cause);
   if (cause instanceof SourceError) {
     const refused = 'The content sources of this site refused this operation.';
     const message = cause.shown ?? SOURCE_ERROR_TEXTS[cause.code] ?? refused;

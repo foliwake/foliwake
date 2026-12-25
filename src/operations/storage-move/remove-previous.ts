@@ -1,11 +1,13 @@
 // The removal of a site's kept old copy: the storage a move left. Its `site.json` must name this site and
 // that storage, else nothing is deleted (STORAGE_PREVIOUS_FOREIGN). Then every object goes, `site.json`
-// last, so a removal that stopped is recognised and goes on; a folder on this server's disk is removed whole.
+// last, so a removal that stopped is recognised and goes on; a folder on this server's disk is removed whole. A
+// protected key (./protected-keys.ts) stays, and its folder with it.
 // Without `site.json` the copy was removed already (it went last), unless the storage holds other objects
 // (test files of a storage check under `_probe/` aside).
 import { parse } from '../../sites/binding-records.js';
 import { isLocalStore, openStore, removeLocalBucket } from '../../store/index.js';
 import { DELETE_BATCH, type MoveTarget, deleteTestHooks } from './cancel.js';
+import { mayRemoveFolder } from './protected-keys.js';
 import { type Place, isMovedKey } from './records.js';
 
 const SITE_JSON = 'site.json';
@@ -37,7 +39,10 @@ function isOurs(target: MoveTarget, record: unknown): boolean {
   return site === target.site && storageTarget === target.storageTarget;
 }
 
-/** Deletes every object but `site.json`, in batches (`beforeDelete` runs before each); answers how many. */
+/**
+ * Deletes every object the place shows (protected keys are not) but `site.json`, in batches (`beforeDelete` runs before
+ * each); answers how many.
+ */
 async function removeObjects(place: Place, beforeDelete: () => void): Promise<number> {
   let removed = 0;
   for await (const page of place.admin.list()) {
@@ -55,7 +60,7 @@ async function removeObjects(place: Place, beforeDelete: () => void): Promise<nu
 /** Empties the old copy (checked as ours by the caller): its objects, then `site.json`; answers how many. */
 export async function emptyOldCopy(target: MoveTarget, place: Place, beforeDelete: () => void): Promise<number> {
   const store = openStore(target.config);
-  if (isLocalStore(store)) {
+  if (isLocalStore(store) && (await mayRemoveFolder(target.config))) {
     const { objects } = await place.admin.count();
     await deleteTestHooks.beforeBatch?.('remove');
     beforeDelete();

@@ -200,9 +200,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - <a id="image-originals"></a>Image originals (first step of the media catalog, 2026-12-23): the files API takes an
   image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
   check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
-  - Nothing names an uploaded original: catalog items, `foliwake asset add` for images and the `media.read` and
-    `media.write` rights come later. An original cannot be read back yet: a download by hash is refused
-    (`FILE_ORIGINAL_NOT_BY_HASH`); the read by item comes with references in content. No thumbnails.
+  - An original is named by an item of the [media catalog](#media-catalog), and cannot be read back yet: a download by
+    hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`); the read by item comes with references in content. No thumbnails.
   - An original goes in one request, at most the site's image limit (20 MB by default) and never more than 64 MB, also
     where an installation's image ceiling is higher: no resumable upload session and no batch check for originals.
     The files API's per-minute limit counts each one, and a server holds at most 128 MB of their bodies at once
@@ -406,9 +405,41 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
-  - The media catalog ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) has
-    its journal in the engine (one root record per scope, commit, adoption of a candidate another writer left, request
-    status, replay; create, version, edit and move of items), but no API, command or page uses it yet. Not yet:
+  - <a id="media-catalog"></a>The media catalog
+    ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) names a site's pictures
+    through the core procedures `media.*`: create an item from an uploaded picture, add a version, change its title, alt
+    text and tags, rename it, list and show. The commands of `foliwake asset` that use them come with a release of the
+    CLI. Not yet:
+    - No page can name an item: `asset:` references in content come next. An item is a name for a stored picture, and
+      nothing of it is delivered.
+    - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
+      (`MEDIA_KIND_UNSUPPORTED`).
+    - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another
+      file of that name: a new version is always asked for as one.
+    - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
+      or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
+      be missed or seen twice.
+    - No dashboard screen, usage count, import or removal of an item, and no rights by folder or for an organisation
+      library.
+    - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
+      they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
+      (`STATE_LOCKED`) and may be sent again.
+    - The lease lives in the site's state folder. Several servers may serve one catalog only from one state folder, as
+      for every other write of a site.
+    - The storage of a site that has a media catalog, or in which a first change of one was ever begun, cannot be reset:
+      `site reset-storage` is refused (`RESET_STORAGE_CATALOG`) and changes nothing. A reset uses the same keys again, and
+      a write of the old catalog still on its way could damage the new one. To start over, create a new site with storage
+      of its own. For the same reason, do not empty the bucket of such a site by hand and use it again.
+    - A reset of a site's storage that stopped while it emptied the storage waits one minute when it is run again, until
+      deletes of the stopped run can no longer land; until then the site is not bound, and a first code release or an
+      adoption is refused (`SITE_RESET_UNFINISHED`). The minute is an assumption about the storage service, as for a
+      cancelled storage move: a service that applied a delete even later could remove a file stored since.
+    - Cancelling a storage move, or removing the old copy, leaves the keys of a catalog that was begun there and never
+      used (below `catalog/v1/`, a few small records). Such a storage is then no empty target for a move.
+    - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds
+      the site's lease: other writes of the site wait for that moment.
+    - Repeating a request after its item was changed again reads the journal from its first entry to give the first
+      answer, so it takes as long as the first read of the catalog.
     - Damage is not recorded in the store. A process that reads an integrity failure, an unsupported root, a root of
       another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.
@@ -417,11 +448,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and
       restart them after), no repair, and no storage move of a site with a catalog: such a move is refused
       (`STORAGE_MOVE_CATALOG`) at its plan, its acceptance, a retry, a resume and its switch, as long as its switch
-      could still happen. The last check is under the site's locks, before the move's last pass and its fence; the
-      catalog writer of this version takes neither the site's state lease nor its binding check, so a direct caller of
-      the engine could still found a catalog in the site's storage between that check and the switch. No API writes a
-      catalog yet; the one that will must write under the lease and the binding check, as every other writer of a
-      site's storage does, before catalog writes are offered.
+      could still happen. The last check and every catalog write hold the same lease. A server killed while it
+      founded a catalog can leave the first record of one that was never used: such a site is refused its move too.
     - Writers of one catalog are not served in turn: under sustained contention one writer can lose every round until
       it answers `CATALOG_BUSY`, and its caller sends the request again with the same id.
     - A deadline bounds the calls the engine waits for, not a store that blocks the process: a filesystem store call

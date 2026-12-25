@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { digestRecord } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
-import { EPOCH_KEY, GENESIS_KEY, openCatalog } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY } from '../../dist/catalog/index.js';
+import { openCatalog } from '../../dist/catalog/journal/catalog.js';
 import {
   ROOT_KEY,
   addPicture,

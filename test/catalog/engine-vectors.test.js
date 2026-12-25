@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 
-import { EPOCH_KEY, GENESIS_KEY, entryKey, openCatalog } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
+import { openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { replay } from '../../dist/catalog/journal/replay.js';
 import { CATALOG_KINDS } from '../../dist/catalog/rules/kinds.js';
 import { createMemoryStore } from '../../dist/store/index.js';

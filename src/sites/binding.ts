@@ -40,6 +40,7 @@ import {
 import { type DatabaseReport, inspectDatabase } from './binding-database.js';
 import { type BindingReport, checkStateRecord, checkStoreRecord, readBindings, storeReads } from './binding-checks.js';
 import { checkUseBinding } from './binding-use.js';
+import { refuseUnfinishedReset } from './unfinished-reset.js';
 
 export {
   type BindingIntent,
@@ -98,6 +99,7 @@ export async function inspectBinding({ store, site, intent }: BindingCheck): Pro
     throw new TypeError(`checkBinding: unknown intent ${JSON.stringify(intent)}`);
   if (intent === 'use') return checkUseBinding(storeReads(store, site), site);
   const { storeRecord, stateRecord, hasLive } = await readBindings(storeReads(store, site), site);
+  if (!stateRecord) await refuseUnfinishedReset(site);
   const database = stateRecord ? null : await phase('binding.database', () => inspectDatabase(site.dbPath));
   const report: BindingReport = {
     intent,

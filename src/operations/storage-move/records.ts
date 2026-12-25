@@ -5,6 +5,7 @@
 // The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
 import type { BucketAdmin } from '../../store/bucket-admin.js';
 import type { BoundedStore } from './bounded-read.js';
+import { isProtectedKey } from './protected-keys.js';
 
 /** Where a move is (`storage_moves.state`). */
 export type MoveState =
@@ -156,11 +157,12 @@ export const TRANSFER_TRIES = 3;
 /**
  * Keys a move never copies: probe objects, the bucket's own binding (the move writes the target's), and the records of
  * uploads (src/files/upload): sessions and claims name the old storage's multipart uploads and change while they run,
- * so an upload in flight starts again on the new storage; validation receipts are a cache, checked again there.
+ * so an upload in flight starts again on the new storage; validation receipts are a cache, checked again there. And the
+ * protected keys, which no step of a move touches at all (./protected-keys.ts).
  */
 export function isMovedKey(key: string): boolean {
   const isUploadRecord = key.startsWith('uploads/') || key.startsWith('file-facts/');
-  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord;
+  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord && !isProtectedKey(key);
 }
 
 // ---------------------------------------------------------------- errors

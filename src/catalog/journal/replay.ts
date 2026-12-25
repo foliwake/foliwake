@@ -12,7 +12,7 @@ import { ChangeVoid, type VoidDetails, applyChange } from '../rules/changes.js';
 import { checkEntryShape, isOpening } from '../rules/entry-shape.js';
 import { CatalogIntegrityError, digestOf } from '../rules/values.js';
 import { type StoredItem, Working, materializeItem } from '../rules/working.js';
-import type { CatalogEntry, CatalogScope, CatalogState, RequestRecord, VoidReason } from './types.js';
+import type { CatalogEntry, CatalogItem, CatalogScope, CatalogState, RequestRecord, VoidReason } from './types.js';
 
 /** How far behind journal time a request may be and still apply (contract §3.2): exactly 24 hours applies. */
 export const REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -57,6 +57,12 @@ export class Replay {
   request(id: string): RequestRecord | undefined {
     const record = this.#requests.get(id);
     return record ? copyRecord(record) : undefined;
+  }
+
+  /** The item with this id, as a copy; undefined when there is none. */
+  item(id: string): CatalogItem | undefined {
+    const item = this.items.get(id);
+    return item ? materializeItem(item) : undefined;
   }
 
   /** The time an entry is judged at: the later of journal time and its own `request.at` (contract §3.2). */

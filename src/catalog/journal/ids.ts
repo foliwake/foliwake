@@ -8,11 +8,12 @@ const CROCKFORD = '0123456789abcdefghjkmnpqrstvwxyz';
 const RANDOM_LENGTH = 20;
 const REQUEST_SUFFIX_LENGTH = 12;
 
+/** The first `count` of `bytes` as characters of the alphabet: 5 bits of each. */
+export const crockford = (bytes: Uint8Array, count: number): string =>
+  Array.from(bytes.subarray(0, count), (byte) => CROCKFORD[byte & 31]).join('');
+
 /** `count` random characters of the alphabet: 5 bits each. */
-export function randomCharacters(count: number): string {
-  const bytes = randomBytes(count);
-  return Array.from(bytes, (byte) => CROCKFORD[byte & 31]).join('');
-}
+export const randomCharacters = (count: number): string => crockford(randomBytes(count), count);
 
 /** A new item id of a scope: `as_` for the files of a site, `ao_` for the library. */
 export function newItemId(scope: CatalogScope): string {
