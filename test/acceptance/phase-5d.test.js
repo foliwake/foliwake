@@ -292,7 +292,7 @@ function mediaSiteOf(address) {
   return JSON.parse(url.searchParams.get('input') ?? '{}').site ?? null;
 }
 
-/** `brokenStores`: sites whose store does not answer on purpose; Media refuses them with a 503 it shows. */
+/** `brokenStores`: sites whose storage is missing or refuses on purpose; Media answers them with a 503 it shows. */
 async function openPage({ viewport = { width: 1280, height: 900 }, context: shared, brokenStores = [] } = {}) {
   const context = shared ?? (await browser.newContext({ viewport }));
   const page = await context.newPage();
@@ -690,7 +690,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
   });
 
   test('AC3 secrets are never displayed: credential fields show the variable name and set/missing only (HTML, API, browser storage, server output)', async () => {
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['beta'] }); // its bucket was never made
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/beta/settings/addresses');
     const previewToken = page.locator('[data-credential="previewTokenEnv"]');
@@ -756,7 +756,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
   });
 
   test('AC8 mobile viewport (390 × 844): sign-in, site switching and every screen are usable without horizontal scrolling', async () => {
-    const { page, context } = await openPage({ viewport: { width: 390, height: 844 } });
+    const { page, context } = await openPage({ brokenStores: ['alpha', 'beta'], viewport: { width: 390, height: 844 } });
     await signInPage(page, a, 'alpha');
     const fits = async (label) => {
       await page.locator('main h1').first().waitFor();
