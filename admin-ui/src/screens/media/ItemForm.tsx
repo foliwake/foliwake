@@ -74,7 +74,9 @@ export function ItemForm({ core, site, item: shown, onSaved, onDraft }: ItemForm
   useEffect(() => {
     if (shown.rev !== item.rev) follow(shown);
   }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => onDraft(isChanged), [onDraft, isChanged]);
+  useEffect(() => {
+    onDraft(isChanged);
+  }, [onDraft, isChanged]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

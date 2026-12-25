@@ -48,7 +48,9 @@ export function useFolders(core: CoreClient, site: string, version: number, curr
     },
     [read],
   );
-  useEffect(() => show(above(folderOf(current))), [show, current]);
+  useEffect(() => {
+    show(above(folderOf(current)));
+  }, [show, current]);
 
   const toggle = (folder: string) => {
     if (!open.has(folder)) return show([folder]);

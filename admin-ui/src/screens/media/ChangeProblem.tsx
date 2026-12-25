@@ -14,7 +14,10 @@ export function ChangeProblem({ changing, children }: { changing: Changing; chil
   const { problem, isRunning, again } = changing;
   const ref = useRef<HTMLDivElement>(null);
   // It can come below the visible part of a drawer.
-  useEffect(() => ref.current?.scrollIntoView({ block: 'nearest' }), [problem]);
+  useEffect(() => {
+    // Newer browsers answer a promise, which is no clean-up of an effect.
+    void ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
   if (problem === null) return null;
   const isUnknown = problem.kind === 'unknown';
   const text = !isUnknown && problem.code === 'STATE_LOCKED' ? BUSY : problem.message;
