@@ -38,10 +38,14 @@ async function connectionOf(folder: string): Promise<Connection | null> {
   }
 }
 
-/** How long one request may take: a page waits for it. */
-const TIMEOUT_MS = 10_000;
+/** How long a request for names may take, which a page load waits for, and one for a whole picture. */
+const NAMES_MS = 5_000;
+const PICTURE_MS = 60_000;
 
-const timed: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+const within =
+  (ms: number): typeof fetch =>
+  (input, init) =>
+    fetch(input, { ...init, signal: AbortSignal.timeout(ms) });
 
 type Resolved = ResolvedNames['names'][number];
 
@@ -63,14 +67,14 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
   const { createRemoteCaller } = await import('@foliwake/cli');
   // The procedure is newer than the contract the package was made with.
   const manifest = { 'media.resolve': 'query' } as never;
-  const caller = createRemoteCaller({ origin, token, manifest, fetch: timed }) as unknown as MediaCaller;
+  const caller = createRemoteCaller({ origin, token, manifest, fetch: within(NAMES_MS) }) as unknown as MediaCaller;
   return {
     title: origin,
     memory: { origin, site },
     resolve: async (names) => (await caller.media.resolve({ site, names })).names.map(namedItem),
     async original({ id, n }) {
       const url = `${origin}/api/sites/${encodeURIComponent(site)}/media/items/${id}/versions/${n}`;
-      const response = await timed(url, { headers: { authorization: `Bearer ${token}` }, redirect: 'error' });
+      const response = await within(PICTURE_MS)(url, { headers: { authorization: `Bearer ${token}` }, redirect: 'error' });
       if (!response.ok) throw new Error(`the server answered ${response.status} for the picture`);
       return Buffer.from(await response.arrayBuffer());
     },

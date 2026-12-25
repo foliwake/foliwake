@@ -65,6 +65,19 @@ test(
   },
 );
 
+test('a reference written with escapes and by definition is one like any other', T, async () => {
+  await site.write('escaped', '![x](asset&#58;maps/old-town) ![y][m]\n\n[m]: asset:maps/old-town');
+  await previewed(site);
+  const { escaped } = await site.entries('preview');
+  assert.deepEqual(
+    (await site.uses(escaped)).map(({ occ, as }) => [occ, as]),
+    [
+      ['body:image:1', 'asset:maps/old-town'],
+      ['body:image:2', 'asset:maps/old-town'],
+    ],
+  );
+});
+
 test('the alt text is that of the page language', T, async () => {
   await site.write('russian', '![](asset:signals/arm-left)', 'lang: ru\n');
   await previewed(site);

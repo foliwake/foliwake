@@ -42,6 +42,7 @@ function dataFolder() {
 describe('data backup and restore', () => {
   test('what counts as a cache', () => {
     assert.equal(isRebuiltCache('state/s/cache/media/a.webp'), true);
+    assert.equal(isRebuiltCache('state/s/cache/originals/ab/a.png'), true);
     assert.equal(isRebuiltCache('state/s/sources/content/acquisition/objects/1'), true);
     assert.equal(isRebuiltCache('state/s/cache/purge-token'), false);
     assert.equal(isRebuiltCache('storage/b/objects/ab'), false);

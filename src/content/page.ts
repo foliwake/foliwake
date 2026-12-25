@@ -251,7 +251,7 @@ export async function processPage({
     return finish();
   }
 
-  const assetStep = assetStepOf(tree, text, assets); // before a block takes its nodes out of the tree
+  const assetStep = assetStepOf(tree, assets); // before a block takes its nodes out of the tree
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
   const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });

@@ -218,6 +218,17 @@ function fileOptions(
   return { ...page, absoluteFile, mapping, artRoot };
 }
 
+/** Every file processed, a few at once, so images are prepared in parallel (src/media bounds the image work). */
+async function eachFile(files: readonly string[], process: (file: string) => Promise<ProcessedPage>) {
+  const entries: ProcessedPage[] = [];
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    for (let i = next++; i < files.length; i = next++) entries[i] = await process(files[i]);
+  };
+  await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
+  return entries.sort((a, b) => compareText(a.result.source, b.result.source));
+}
+
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
@@ -251,18 +262,9 @@ export async function buildSite({
   }
 
   const pageData = dataOptions(root, data, dataProvider);
-  // A few pages at once, so their images are prepared in parallel (src/media bounds the image work).
-  const entries: ProcessedPage[] = [];
-  let next = 0;
-  const lane = async (): Promise<void> => {
-    for (let i = next++; i < files.length; i = next++) {
-      const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, assets, ...pageData };
-      entries[i] = await processFile(pageCache, { ...fileOptions(options, files[i]), ...compile });
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
-  entries.sort((a, b) => compareText(a.result.source, b.result.source));
+  const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, assets, ...pageData };
+  const entries = await eachFile(files, (file) => processFile(pageCache, { ...fileOptions(options, file), ...compile }));
 
   addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({
     message: `Page ID ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,

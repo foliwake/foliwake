@@ -118,11 +118,8 @@ export interface AssetOccurrences {
 
 export const placeKey = ({ line, column }: SourcePosition): string => `${line}:${column}`;
 
-const NONE: AssetOccurrences = { images: new Map(), fences: new Map() };
-
-/** The places of a page that may name items, in document order; nothing on a page that names none. */
-function assetOccurrences(tree: Root, text: string): AssetOccurrences {
-  if (!text.includes(ASSET_SCHEME)) return NONE;
+/** The places of a page that may name items, in document order. */
+function assetOccurrences(tree: Root): AssetOccurrences {
   const definitions = definitionsOf(tree);
   const images = new Map<string, string>();
   const fences = new Map<string, number>();
@@ -186,9 +183,9 @@ export interface AssetStep {
   assetNotes: Set<string>;
 }
 
-export const assetStepOf = (tree: Root, text: string, assets: PageAssets | null | undefined): AssetStep => ({
+export const assetStepOf = (tree: Root, assets: PageAssets | null | undefined): AssetStep => ({
   assets: assets ?? WITHOUT_CATALOG,
   assetUses: new AssetUses(),
-  occurrences: assetOccurrences(tree, text),
+  occurrences: assetOccurrences(tree),
   assetNotes: new Set(),
 });
