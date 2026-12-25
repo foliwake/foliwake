@@ -93,7 +93,7 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
       authoringDefault: code.artifact.authoring,
       references: code.references,
       mapping: mapper?.(document) ?? null,
-      assets: localAssets({ link: NOT_LOOKED_UP, contentRoot: root }),
+      assets: localAssets({ link: NOT_LOOKED_UP }),
     });
     return result;
   } finally {

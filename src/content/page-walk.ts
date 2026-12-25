@@ -67,6 +67,8 @@ export interface PageBlocksStep {
   diagnostics: Diagnostic[];
   /** The page's data links (page-data.ts), checked before any block reads its fields. */
   prepareData: (layout: SectionLayout | null) => Promise<void>;
+  /** Reads the media catalog items the page names (page-assets.ts), once no metadata is in the tree. */
+  readAssets: () => Promise<void>;
 }
 
 /** What the blocks of a page give the rest of processPage. */
@@ -88,7 +90,7 @@ function keepResolved(result: PageResult, resolved: ResolvedReferences): void {
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
-  const { diagnostics, prepareData } = step;
+  const { diagnostics, prepareData, readAssets } = step;
   // Markdown blocks (`authoring: blocks-v1` only): markers and owned children
   // become componentBlock nodes before the generic walk, which never sees
   // the owned children. Pages without the opt-in are not touched.
@@ -99,6 +101,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
+  if (dialect !== 'blocks-v3') await readAssets();
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
@@ -111,7 +114,10 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     // heading fields inside blocks get their IDs too; one namespace per page.
     const anchors = headingAnchors(tree, text, report);
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
-    if (dialect === 'blocks-v3') sectionLayout = readSections(tree, text, anchors, report);
+    if (dialect === 'blocks-v3') {
+      sectionLayout = readSections(tree, text, anchors, report);
+      await readAssets();
+    }
     resolve();
     await prepareData(sectionLayout);
     // Site blocks: read against the block definitions the caller supplies —

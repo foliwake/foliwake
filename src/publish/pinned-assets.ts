@@ -5,7 +5,7 @@ import type { ImageExtension } from '@foliwake/release-formats/constants';
 
 import {
   type AssetReading,
-  CatalogError,
+  CatalogUnreadable,
   OriginalUnavailable,
   boundAssets,
   storedOriginals,
@@ -32,13 +32,13 @@ const PREVIEW_AGAIN = 'Preview the page again. Nothing was changed.';
 const refusal = (message: string, cause: unknown): PublishError =>
   new PublishError('PUBLISH_BINDING_UNAVAILABLE', `${message} ${PREVIEW_AGAIN}`, { cause });
 
-/** The catalog's own failures as the operation's refusal; anything else stays what it is. */
+/** A catalog that cannot be read refuses the operation; any other failure stays what it is. */
 async function reading<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
-    if (!(error instanceof CatalogError)) throw error;
-    throw refusal(`The media catalog cannot be read now (${error.code}: ${error.message}).`, error);
+    if (!(error instanceof CatalogUnreadable)) throw error;
+    throw refusal(error.message, error);
   }
 }
 
@@ -65,5 +65,6 @@ export function pinnedAssets(
   const originalOf = storedOriginals(store, cacheDir);
   const catalog = { read: () => reading(() => site.catalog.read()) };
   const names = site.names(intent.inputs ?? null, sourceRoots);
-  return (media) => boundAssets({ catalog, names, describe: describeWith(media, originalOf) });
+  const { maxBytes } = site;
+  return (media) => boundAssets({ catalog, names, maxBytes, describe: describeWith(media, originalOf) });
 }

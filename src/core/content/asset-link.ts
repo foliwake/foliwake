@@ -1,6 +1,6 @@
 // Who answers about the media catalog items the pages of a workspace name (`content.validate`): the site's own catalog
 // where its storage is at hand, on a server as in a local project; else the server the runtime names.
-import { type AssetLink, ownAssets, siteAssetCatalog, storedOriginals } from '../../catalog/index.js';
+import { type AssetLink, imageLimitOf, ownAssets, siteAssetCatalog, storedOriginals } from '../../catalog/index.js';
 import type { Site } from '../../sites/config.js';
 import { hasUsableStorage } from '../../sites/local-project.js';
 import { openStore } from '../../store/index.js';
@@ -25,5 +25,10 @@ export async function assetLinkOf(
 type SiteWithStorage = Parameters<typeof siteAssetCatalog>[0];
 
 export function siteAssetServer(site: SiteWithStorage, suggest: boolean) {
-  return ownAssets(siteAssetCatalog(site), storedOriginals(openStore(site.store), undefined), suggest);
+  return ownAssets({
+    catalog: siteAssetCatalog(site),
+    original: storedOriginals(openStore(site.store), undefined),
+    maxBytes: imageLimitOf(site),
+    suggest,
+  });
 }

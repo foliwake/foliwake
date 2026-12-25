@@ -1,19 +1,19 @@
 // The pictures of the media catalog in `foliwake dev` (docs/contracts/media-catalog.md §6.2). A page is laid out from
 // the size the server tells; the original is fetched when a browser first asks for the picture, checked by its SHA-256
 // and kept in the user's cache folder, and the variants are made from it by the same local provider as those of the
-// content folder. A picture that cannot be had is a placeholder with its name. Only variants are answered.
+// content folder. A picture that cannot be had is a placeholder with its name. Only variants are answered, and only of
+// pictures that a page of this folder may show by the present answer of its server (LocalAssets.pictureOf).
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { stateDir } from '@foliwake/release-formats/brand';
 
-import type { LocalPicture, LocalPictures } from '../catalog/index.js';
+import type { LocalAssets, LocalPicture, LocalPictures } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
-import type { DataSettings } from '../files/kinds.js';
 import { userCacheDir } from '../files/local/cache-dir.js';
 import { withTemporary } from '../files/local/folder.js';
-import { imageLimitsOf } from '../files/size-limits.js';
+import { ORIGINAL_MAX_BYTES } from '../files/upload/originals.js';
 import {
   type LocalMediaProvider,
   type MediaDescription,
@@ -23,15 +23,15 @@ import {
 import { sha256Hex } from '../shared/canonical.js';
 import { serveMediaVariant } from './dev-media.js';
 import { escapeHtml } from './html.js';
-import { BASE_HEADERS } from './local-code.js';
+import { BASE_HEADERS, NotFound } from './local-code.js';
 
 const PICTURES = '/_dev/assets/';
 const PLACEHOLDER = '/_dev/asset-placeholder.svg';
 const SIZE = { width: 960, height: 540 };
 
 export interface DevPictures extends LocalPictures {
-  /** Answers a request for one of these pictures; false for any other path. */
-  serve(res: ServerResponse, request: PictureRequest): Promise<boolean>;
+  /** Answers a request for a picture that `assets` lets be shown now; false for any other path. */
+  serve(res: ServerResponse, request: PictureRequest, assets: LocalAssets | null): Promise<boolean>;
 }
 
 export interface PictureRequest {
@@ -96,52 +96,60 @@ function laidOut({ version, size }: LocalPicture): MediaDescription | null {
   return { ok: true, ...size, src: srcset.at(-1)!.url, srcset };
 }
 
-export function devPictures(cwd: string, data: DataSettings | null | undefined): DevPictures {
+/** The version an address names: `<shard>/<sha256>.<ext>`, as placeOf writes it; null for any other. */
+function askedFor(place: string): Pick<AssetVersion, 'sha256' | 'ext'> | null {
+  const match = /^([0-9a-f]{2})\/((?:\1)[0-9a-f]{62})\.([a-z0-9]{1,16})$/.exec(place);
+  return match === null ? null : { sha256: match[2]!, ext: match[3]! };
+}
+
+export function devPictures(cwd: string): DevPictures {
   const folder = path.join(userCacheDir(), 'originals');
   const cacheDir = path.join(stateDir(cwd), 'cache', 'media');
-  const limits = imageLimitsOf(data);
+  // Whether a picture is within the site's limit is said by the answer that lets it be shown.
+  const limits = { maxBytes: ORIGINAL_MAX_BYTES };
   const media: LocalMediaProvider = createLocalMediaProvider({ contentRoot: folder, cacheDir, limits });
-  /** The pictures laid out without their bytes, by place. */
-  const awaited = new Map<string, LocalPicture>();
+  /** The originals being fetched, by place: each once, however many ask for it. */
+  const fetching = new Map<string, Promise<void>>();
   const has = (version: AssetVersion) => isKept(folder, version);
 
+  function hold({ version, read }: LocalPicture): Promise<void> {
+    const place = placeOf(version);
+    const running = fetching.get(place) ?? keepOriginal(folder, version, read);
+    fetching.set(place, running);
+    return running.finally(() => fetching.delete(place));
+  }
+
   async function describe(picture: LocalPicture): Promise<MediaDescription> {
-    const { version, read, reference } = picture;
-    const early = (await has(version)) ? null : laidOut(picture);
-    if (early !== null) {
-      awaited.set(placeOf(version), picture);
-      return early;
-    }
+    const early = (await has(picture.version)) ? null : laidOut(picture);
+    if (early !== null) return early;
     try {
-      await keepOriginal(folder, version, read);
+      await hold(picture);
     } catch {
-      return placeholder(reference);
+      return placeholder(picture.reference);
     }
-    return shownFromHere(await media.describe(placeOf(version)));
+    return shownFromHere(await media.describe(placeOf(picture.version)));
   }
 
-  /** Fetches what a page was laid out for; the name to show in its place when that fails. */
-  async function fetched(place: string): Promise<string | null> {
-    const picture = awaited.get(place);
-    if (picture === undefined) return null;
+  async function sendPicture(res: ServerResponse, picture: LocalPicture, { query, method }: PictureRequest) {
     try {
-      await keepOriginal(folder, picture.version, picture.read);
-      return null;
+      await hold(picture);
     } catch {
-      return picture.reference;
+      return sendPlaceholder(res, picture.reference, method);
     }
+    await serveMediaVariant(res, media, placeOf(picture.version).split('/'), query, method);
   }
 
-  async function serve(res: ServerResponse, { path: asked, query, method }: PictureRequest): Promise<boolean> {
-    if (asked === PLACEHOLDER) {
-      sendPlaceholder(res, query.get('name') ?? '', method);
+  async function serve(res: ServerResponse, request: PictureRequest, assets: LocalAssets | null): Promise<boolean> {
+    if (request.path === PLACEHOLDER) {
+      sendPlaceholder(res, request.query.get('name') ?? '', request.method);
       return true;
     }
-    if (!asked.startsWith(PICTURES)) return false;
-    const place = asked.slice(PICTURES.length);
-    const missing = await fetched(place);
-    if (missing === null) await serveMediaVariant(res, media, place.split('/'), query, method);
-    else sendPlaceholder(res, missing, method);
+    if (!request.path.startsWith(PICTURES)) return false;
+    const asked = askedFor(request.path.slice(PICTURES.length));
+    // The folder of originals is shared by every project of the user: what is there is no permission to show it.
+    const picture = asked === null ? null : ((await assets?.pictureOf(asked)) ?? null);
+    if (picture === null) throw new NotFound();
+    await sendPicture(res, picture, request);
     return true;
   }
 

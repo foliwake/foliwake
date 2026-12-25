@@ -66,7 +66,7 @@ export function createDevServer({
 }: DevServerOptions): DevServer {
   const files = devFiles({ cwd, contentRoot, data, collections });
   const { pictures } = files;
-  const assets = assetLink === null ? null : localAssets({ link: assetLink, contentRoot, pictures });
+  const assets = assetLink === null ? null : localAssets({ link: assetLink, pictures });
   const devSite = createDevSite({ ...files, mapper, sourceRoots, assets, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
@@ -173,7 +173,7 @@ export function createDevServer({
       if (rawPath === DESCRIPTOR_URL && sendGeneratedDescriptor(res, await devSite.currentCode(), method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
-      if (await serveDevFile(res, files, { path: rawPath, segments, query, method, headers: req.headers })) return;
+      if (await serveDevFile(res, { ...files, assets }, { path: rawPath, segments, query, method, headers: req.headers })) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);

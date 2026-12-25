@@ -92,14 +92,15 @@ const BOUND = {
 };
 for (const [name, [frozen, expected]] of Object.entries(BOUND)) {
   test(`a preview binds ${name}: ${expected}`, async () => {
-    const assets = boundAssets({ catalog: catalogOf(taken, moved), names: async () => frozen });
+    const names = async () => frozen;
+    const assets = boundAssets({ catalog: catalogOf(taken, moved), names, maxBytes: 1000 });
     assert.equal(await outcome(assets, 'asset:a/b'), expected);
   });
 }
 
 test('one build reads the catalog once, and none without a reference', async () => {
   const catalog = catalogOf(taken);
-  const assets = boundAssets({ catalog, names: async () => null });
+  const assets = boundAssets({ catalog, names: async () => null, maxBytes: 1000 });
   assert.equal(catalog.reads, 0);
   await Promise.all([1, 2, 3].map(() => assets.resolve(place('asset:a/b'))));
   assert.equal(catalog.reads, 1);

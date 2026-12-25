@@ -36,6 +36,10 @@ function boundEntries(preview: Side) {
   return entries;
 }
 
+/** Whether a page of the preview shows a picture of the media catalog. */
+export const bindsMedia = (preview: Side | null): boolean =>
+  [...(preview?.entries.values() ?? [])].some(({ bound }) => bound?.assets !== undefined);
+
 /** Two answers as one: known and kept only when both are. */
 export function bothUpdates(a: DataUpdates, b: DataUpdates): DataUpdates {
   return { known: a.known && b.known, keep: a.keep && b.keep, pages: new Set([...a.pages, ...b.pages]) };
@@ -52,7 +56,8 @@ export async function mediaUpdates(catalog: AssetCatalog, store: Store, preview:
   if (bound.length === 0) return NONE;
   try {
     const { state } = await catalog.read();
-    return { known: true, keep: true, pages: await mediaUpdatedPages(store, state, bound) };
+    const { pages, whole } = await mediaUpdatedPages(store, state, bound);
+    return { known: true, keep: whole, pages };
   } catch {
     return { known: false, keep: false, pages: new Set() };
   }

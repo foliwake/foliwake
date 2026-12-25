@@ -306,7 +306,7 @@ export async function validateGeneratedPage(markdown: Uint8Array, document: stri
     // Items of the media catalog are the site's: only the form of a reference to one is checked here.
     const { localAssets } = await import('../catalog/index.js');
     const unasked = { kind: 'unasked' as const, why: 'It is looked up at a sync.', fix: 'Sync the source.' };
-    const assets = localAssets({ link: unasked, contentRoot: root });
+    const assets = localAssets({ link: unasked });
     const processed = await processPage({ cwd: root, contentRoot: root, absoluteFile: file, media, assets });
     const told = processed.result.diagnostics.filter((d) => d.code !== 'CONTENT_ASSET_UNCHECKED');
     return told.map((d) => ({ code: d.code, severity: d.severity, line: d.line, column: d.column, message: d.message, fix: d.fix }));

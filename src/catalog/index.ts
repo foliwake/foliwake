@@ -29,6 +29,8 @@ export {
   OriginalUnavailable,
   type ReadOriginal,
   objectKeyOf,
+  readOriginal,
+  requireOriginal,
   storedOriginals,
 } from './asset-objects.js';
 export { badReference, unknownAsset } from './asset-problems.js';
@@ -41,6 +43,14 @@ export {
   checkedAssets,
 } from './page-assets.js';
 export { AssetIndex, type AssetName, nameOf } from './references.js';
-export { type AssetReading, assetSyncOptions, imageLimitOf, siteAssetCatalog, siteAssets } from './site-assets.js';
+export {
+  type AssetReading,
+  CatalogUnreadable,
+  assetSyncOptions,
+  imageLimitOf,
+  siteAssetCatalog,
+  siteAssets,
+} from './site-assets.js';
 export { type LocalAssets, type LocalPicture, type LocalPictures, localAssets } from './local/assets.js';
-export { type AssetLink, type AssetServer, type NamedItem, ownAssets } from './local/server.js';
+export { forgetSite } from './local/memory.js';
+export { type AssetLink, type AssetServer, type NamedItem, ServerRefused, ownAssets } from './local/server.js';

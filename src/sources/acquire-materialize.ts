@@ -31,7 +31,10 @@ import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
 import type { TablesOutcome } from '../collections/sync-tables.js';
 import type { PageAssets } from '../content/page-assets.js';
-import { assetsOfSync, namedAssets } from './sync-assets.js';
+import { type UnrenderedProblem, assetsOfSync, namedItems } from './sync-assets.js';
+import { mapLocation } from './locations.js';
+import type { SourceDiagnostic } from './plugin-api.js';
+import { redactOrigin } from './secrets.js';
 
 type Built = Awaited<ReturnType<typeof buildSite>>;
 
@@ -65,12 +68,12 @@ export async function materialize(
   attachClaimants(diagnostics, built.pages, documents, listedModifiedAt);
   for (const p of replacementProblems(replace.replacements, snapshotItems))
     diagnostics.push(diag(source, 'sync', 'SOURCE_PAGE_REPLACE_MISMATCH', p.message, { nativeId: p.nativeId }));
+  const named = await namedItems(built.pages, assets);
+  diagnostics.push(...named.problems.flatMap((each) => unrenderedProblem(job, documents, each)));
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const rejection = rejectionOf(errors);
   if (rejection) throw rejection;
   snapshotItems.sort((a, b) => compare(a.page_id, b.page_id));
-  const { authoringDefault } = found;
-  const named = await namedAssets({ pages: built.pages, documents: documents.values(), assets, authoringDefault });
   const { snapshot, identity, record, confirmedIds } = await snapshotRecord(
     site,
     job,
@@ -79,7 +82,7 @@ export async function materialize(
     files,
     snapshotItems,
     tables,
-    named,
+    named.assets,
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
   const readIds = snapshotItems.filter((i) => !retained.has(i.native_id)).map((i) => i.native_id);
@@ -99,6 +102,19 @@ export async function materialize(
     confirmedIds,
     scope: report,
   };
+}
+
+// A problem of a catalog item in a block no page rendered, at its place in the source.
+function unrenderedProblem(
+  job: JobContext,
+  documents: SnapshotFiles['documents'],
+  { page, at, problem }: UnrenderedProblem,
+): SourceDiagnostic[] {
+  const doc = documents.get(page.source);
+  if (doc === undefined) return [];
+  const origin = redactOrigin(mapLocation(doc.locations, at.line, at.column), job.redact);
+  const extra = { nativeId: doc.nativeId, origin, fix: job.redact(problem.fix) };
+  return [diag(job.source, 'sync', problem.code, job.redact(problem.message), extra)];
 }
 
 // ---- the existing page pipeline over the materialized source (repeated while retained pages link to a path that

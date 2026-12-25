@@ -3,7 +3,7 @@
 // or seen twice.
 import type { z } from 'zod';
 
-import type { CatalogItem } from '../../catalog/index.js';
+import { type CatalogItem, imageLimitOf } from '../../catalog/index.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
@@ -56,7 +56,7 @@ export async function resolveNames(media: Media, names: readonly string[]): Prom
     const some = found.slice(at, at + SIZES_AT_ONCE);
     answers.push(...(await Promise.all(some.map((each) => resolvedName(media, each)))));
   }
-  return { names: answers };
+  return { maxBytes: imageLimitOf(media.config), names: answers };
 }
 
 /** How many receipts are read at once for the sizes of pictures. */

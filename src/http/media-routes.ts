@@ -7,7 +7,7 @@ import { refusal } from '../core/errors.js';
 import { type OriginalRequest, readOriginal } from '../core/media/original.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { RateLimit } from '../shared/rate-limit.js';
-import { type BearerGrants, bearerGrant } from './bearer-grant.js';
+import { type BearerGrants, bearerGrant, keyMarkOf } from './bearer-grant.js';
 import { sendFilesFailure } from './files-failure.js';
 import { SECURITY_HEADERS } from './wire.js';
 
@@ -39,7 +39,7 @@ export function mediaRoutes({ runtime, ...keys }: BearerGrants & { runtime: Core
       throw refusal('BAD_REQUEST', 'invalid', 'An original is read with GET.');
     }
     const grant = bearerGrant(req, keys, MEDIA_READ);
-    if (!limit.hit(grant.principal)) {
+    if (!limit.hit(keyMarkOf(req))) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this key; wait a minute.');
     }
     const { bytes } = await readOriginal({ runtime, grant }, request);

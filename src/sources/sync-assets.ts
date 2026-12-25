@@ -2,9 +2,9 @@
 // resolved to an item now, checked, and kept in the snapshot, so that nothing that happens to a path later changes what
 // a selected snapshot means.
 import { type CheckedAssetsOptions, type NameMap, checkedAssets } from '../catalog/index.js';
-import { type PageAssets, isAssetReference } from '../content/page-assets.js';
+import { hasErrors } from '../content/diagnostics.js';
+import type { AssetProblem, NamedAsset, PageAssets } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
-import { documentImageReferences } from '../content/page.js';
 import type { SnapshotAsset } from './snapshot-manifest.js';
 import { type Selection, type SourceSite, readManifest } from './snapshots.js';
 
@@ -24,37 +24,41 @@ export function assetsOfSync(
   return checkedAssets({ ...options, before });
 }
 
-/** The references of a document that may stand in a block the live code does not know, so that no page used them. */
-function writtenIn(bytes: Uint8Array, authoringDefault: string | null): string[] {
-  const text = Buffer.from(bytes).toString('utf8');
-  if (!text.includes('asset:')) return [];
-  return documentImageReferences(text, authoringDefault)
-    .filter(isAssetReference)
-    .map((reference) => reference.trim());
+/** An item a page names that means another one than in the selected snapshot, in a block that no page rendered. */
+export interface UnrenderedProblem {
+  page: PageResult;
+  at: NamedAsset;
+  problem: AssetProblem;
 }
 
-export interface NamedAssetsInput {
-  pages: readonly Pick<PageResult, 'assets'>[];
-  documents: Iterable<{ bytes: Uint8Array }>;
-  assets: PageAssets | null;
-  authoringDefault: string | null;
+export interface NamedItems {
+  /** The map `assets` of the snapshot, sorted; null when its pages name no item. */
+  assets: Record<string, SnapshotAsset> | null;
+  problems: UnrenderedProblem[];
 }
 
 /**
- * The map `assets` of a snapshot, sorted; null when its pages name no item. Beside what the pages use it holds every
- * item an image of a document names, for code that will read a block the live code does not: that code's preview finds
- * them here. One that means nothing is left out, and that preview says so.
+ * The items the pages of a snapshot name: those they show, and those named in a block the live code does not know, for
+ * code that will read it. One of these that would mean another item than before is a problem like any other; one that
+ * means nothing now is left out, and the preview with that code says so.
  */
-export async function namedAssets(input: NamedAssetsInput): Promise<Record<string, SnapshotAsset> | null> {
-  const { pages, documents, assets, authoringDefault } = input;
-  const items = new Map<string, string>(pages.flatMap((page) => Object.entries(page.assets?.items ?? {})));
-  for (const { bytes } of assets === null ? [] : documents) {
-    for (const reference of writtenIn(bytes, authoringDefault)) {
-      if (items.has(reference)) continue;
-      const found = await assets!.resolve({ reference, occ: '', source: '', pageId: null });
+export async function namedItems(pages: readonly PageResult[], assets: PageAssets | null): Promise<NamedItems> {
+  const items = new Map(pages.flatMap((page) => Object.entries(page.assets?.items ?? {})));
+  const problems: UnrenderedProblem[] = [];
+  for (const page of pages.filter(({ diagnostics }) => !hasErrors(diagnostics))) {
+    for (const at of page.assetNames ?? []) {
+      const { reference } = at;
+      if (assets === null || items.has(reference)) continue;
+      const found = await assets.resolve({ reference, occ: '', source: page.source, pageId: page.id });
       if (found.kind === 'bound') items.set(reference, found.item);
+      if (found.kind === 'problem' && found.code === 'CONTENT_ASSET_REBOUND')
+        problems.push({ page, at, problem: found });
     }
   }
+  return { assets: mapOf(items), problems };
+}
+
+function mapOf(items: ReadonlyMap<string, string>): NamedItems['assets'] {
   if (items.size === 0) return null;
   const names = [...items].sort(([a], [b]) => (a < b ? -1 : 1));
   return Object.fromEntries(names.map(([ref, item]) => [ref, { item, ref }]));

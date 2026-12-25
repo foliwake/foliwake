@@ -11,18 +11,12 @@ import type {
   UncheckedAsset,
 } from '../content/page-assets.js';
 import type { MediaDescription } from '../media/index.js';
-import { boundTo, factsOf } from './asset-facts.js';
-import {
-  badReference,
-  missingItem,
-  notAPicture,
-  reboundAsset,
-  unknownAsset,
-  unresolvedAsset,
-} from './asset-problems.js';
+import { factsOf } from './asset-facts.js';
+import { badReference, missingItem, reboundAsset, unknownAsset, unresolvedAsset } from './asset-problems.js';
 import type { CatalogRead } from './journal/catalog.js';
 import type { CatalogItem } from './journal/types.js';
 import { AssetIndex, nameOf } from './references.js';
+import { usableAsset } from './usable.js';
 
 /** Where the items come from: a catalog's `read`. */
 export interface AssetCatalog {
@@ -36,13 +30,6 @@ function once<T>(read: () => Promise<T>): () => Promise<T> {
 
 /** The items of one build, read at the first question. */
 const onceRead = (catalog: AssetCatalog) => once(async () => new AssetIndex((await catalog.read()).state));
-
-const KINDS_SHOWN = new Set(['image']);
-
-/** The item's current version where an image is needed. */
-function pictureOf(item: CatalogItem, { reference }: AssetPlace): BoundAsset | AssetProblem {
-  return KINDS_SHOWN.has(item.kind) ? boundTo(factsOf(item)) : notAPicture(reference, item.kind);
-}
 
 /** The item a reference names now; `suggest`: whether the names of other items may be told. */
 function itemNow(index: AssetIndex, reference: string, suggest: boolean): CatalogItem | AssetProblem {
@@ -77,15 +64,6 @@ export interface CheckedAssetsOptions {
   before?: () => Promise<NameMap>;
 }
 
-const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-
-const overLimit = (reference: string, bytes: number, maxBytes: number): AssetProblem => ({
-  kind: 'problem',
-  code: 'CONTENT_ASSET_TOO_LARGE',
-  message: `Image ${JSON.stringify(reference)} is ${megabytes(bytes)}; the limit is ${megabytes(maxBytes)}.`,
-  fix: 'Add a smaller version of the item, or raise the image limit of the site.',
-});
-
 /**
  * Names resolved now and checked, for a sync and for `page check`: the item exists, is a picture and within the site's
  * limit, and is the one the reference meant before. No bytes are read: they passed their check when they were stored.
@@ -101,8 +79,7 @@ export function checkedAssets(options: CheckedAssetsOptions): PageAssets {
     const names = await earlier();
     const known = Object.hasOwn(names, reference) ? names[reference]!.item : item.id;
     if (known !== item.id) return reboundAsset(reference, known, item.id);
-    const { bytes } = factsOf(item).version;
-    return bytes > maxBytes ? overLimit(reference, bytes, maxBytes) : pictureOf(item, place);
+    return usableAsset(factsOf(item), reference, maxBytes);
   };
   return { resolve, describe: async () => UNSEEN };
 }
@@ -113,6 +90,8 @@ export type FrozenNames = (source: string) => Promise<NameMap | null>;
 export interface BoundAssetsOptions {
   catalog: AssetCatalog;
   names: FrozenNames;
+  /** The site's limit of an image, in bytes. */
+  maxBytes: number;
   describe(asset: BoundAsset, place: AssetPlace): Promise<MediaDescription>;
 }
 
@@ -120,18 +99,18 @@ export interface BoundAssetsOptions {
  * Versions bound for a preview, or a publication without one: the current version of the item each reference meant when
  * its source was synced. A page of a working folder has no snapshot: its names are resolved now.
  */
-export function boundAssets({ catalog, names, describe }: BoundAssetsOptions): PageAssets {
+export function boundAssets({ catalog, names, maxBytes, describe }: BoundAssetsOptions): PageAssets {
   const items = onceRead(catalog);
   const itemOf = async ({ reference, source }: AssetPlace): Promise<CatalogItem | AssetProblem> => {
     const frozen = await names(source);
-    if (frozen === null) return itemNow(await items(), reference, true);
+    if (frozen === null) return itemNow(await items(), reference, false);
     if (!Object.hasOwn(frozen, reference)) return unresolvedAsset(reference);
     const { item: id } = frozen[reference]!;
     return (await items()).find({ by: 'id', id }) ?? missingItem(reference, id);
   };
   const resolve = async (place: AssetPlace): Promise<AssetAnswer> => {
     const item = await itemOf(place);
-    return isProblem(item) ? item : pictureOf(item, place);
+    return isProblem(item) ? item : usableAsset(factsOf(item), place.reference, maxBytes);
   };
   return { resolve, describe: (asset, place) => describe(requireBound(asset), place) };
 }

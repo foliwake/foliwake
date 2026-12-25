@@ -11,6 +11,8 @@ import { after, afterEach, before, mock, test } from 'node:test';
 
 import sharp from 'sharp';
 
+import { ServerRefused, localAssets } from '../../dist/catalog/index.js';
+import { buildSite } from '../../dist/content/index.js';
 import { createDevServer } from '../../dist/server/server.js';
 import { page, picture } from '../catalog/asset-site.js';
 
@@ -48,15 +50,23 @@ async function versionOf(n, bytes) {
   return { facts: { id: ID, path: 'signs/arm', n, version, alt: 'An arm.', size: { width, height } }, bytes };
 }
 
-/** A server that knows one item, `state.now`; `state.fails`: why it sends no originals. */
+const MEMORY = { origin: 'https://cms.test', site: 's' };
+const refusal = (about) => new ServerRefused('no access', about);
+
+/** A server that knows one item, `state.now`; `state.fails`: its failure of originals, `state.names` of names. */
 function linkTo(state) {
   const assets = {
     title: 'https://cms.test',
-    memory: null,
-    resolve: async (names) => names.map((name) => ({ name, item: state.now.facts, near: [] })),
+    memory: state.memory ?? null,
+    async resolve(names) {
+      if (state.names) throw state.names;
+      const item = state.now?.facts ?? null;
+      return { names: names.map((name) => ({ name, item, near: [] })), maxBytes: 1_000_000 };
+    },
     async original({ n }) {
       state.reads.push(n);
-      if (state.fails) throw new Error(state.fails);
+      await state.held;
+      if (state.fails) throw state.fails;
       return state.sends ?? state.now.bytes;
     },
   };
@@ -89,7 +99,7 @@ test('a page is laid out without a byte; the picture is fetched once and only va
 });
 
 const LOST = {
-  'the server sends nothing': { fails: 'no route to host' },
+  'the server sends nothing': { fails: new Error('no route to host') },
   'the server sends other bytes': { sends: Buffer.from('other') },
 };
 for (const [index, [name, lost]] of Object.entries(LOST).entries()) {
@@ -138,3 +148,97 @@ for (const keepSite of [true, false]) {
     },
   );
 }
+
+test('two requests for sizes of one picture fetch it once', T, async () => {
+  const state = { now: await versionOf(1, await picture(901, 31, { r: 9, g: 9, b: 0 })), reads: [] };
+  let release;
+  state.held = new Promise((resolve) => (release = resolve));
+  const get = await start(linkTo(state));
+  const src = srcOf(await (await get('/a')).text());
+  const both = [get(src), get(src.replace('w=901', 'w=480'))];
+  while (state.reads.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setTimeout(resolve, 50)); // time for the second one to ask, if it would
+  release();
+  assert.deepEqual(
+    (await Promise.all(both)).map(({ status }) => status),
+    [200, 200],
+  );
+  assert.deepEqual(state.reads, [1]);
+});
+
+/**
+ * What the server answers now, after a run in which it told the item and its picture was fetched. Then: the codes of
+ * `page check`, what the page of the dev server shows, and what a request for the earlier picture's address gets.
+ */
+const ANSWERS = {
+  yes: [{}, [], 'picture', 200],
+  'no: the name is unknown': [{ now: null }, ['CONTENT_ASSET_UNKNOWN'], 'error', 404],
+  'no: the site is refused': [{ names: refusal('site') }, ['CONTENT_ASSET_UNCHECKED'], 'placeholder', 404],
+  'no answer': [{ names: new Error('timed out') }, ['CONTENT_ASSET_UNCHECKED'], 'picture', 200],
+  'no answer, and nothing kept from before': [
+    { names: new Error('timed out'), memory: { origin: 'https://other.test', site: 's' } },
+    ['CONTENT_ASSET_UNCHECKED'],
+    'placeholder',
+    404,
+  ],
+};
+for (const [index, [name, [answer, codes, shows, status]]] of Object.entries(ANSWERS).entries()) {
+  test(`${name}: page check, the page and the picture agree`, T, async () => {
+    const now = await versionOf(1, await picture(50 + index, 30, { r: 9, g: 0, b: 9 }));
+    const state = { now, reads: [], memory: { ...MEMORY, site: `answers-${index}` } };
+    let get = await start(linkTo(state));
+    const src = srcOf(await (await get('/a')).text());
+    assert.equal((await get(src)).status, 200);
+    await new Promise((resolve) => server.close(resolve));
+
+    Object.assign(state, answer);
+    const contentRoot = path.join(cwd, 'content');
+    const checked = await buildSite({ cwd, contentRoot, assets: localAssets({ link: linkTo(state) }) });
+    assert.deepEqual(
+      checked.diagnostics.map(({ code }) => code),
+      codes,
+    );
+    get = await start(linkTo(state));
+    const response = await get('/a');
+    const html = await response.text();
+    const shown = response.status === 500 ? 'error' : srcOf(html) === src ? 'picture' : 'placeholder';
+    assert.equal(shown, shows);
+    assert.equal((await get(src)).status, status);
+  });
+}
+
+const READS = {
+  'no: the site is refused while a picture is read': [refusal('site'), 404],
+  'no: this picture is refused': [refusal('picture'), 200],
+  'no answer while a picture is read': [new Error('timed out'), 200],
+};
+for (const [index, [name, [fails, next]]] of Object.entries(READS).entries()) {
+  test(
+    `${name}: a placeholder; after it ${next === 404 ? 'nothing is shown any more' : 'it is asked again'}`,
+    T,
+    async () => {
+      const now = await versionOf(1, await picture(70 + index, 30, { r: 9, g: 0, b: 9 }));
+      const state = { now, reads: [], fails };
+      const get = await start(linkTo(state));
+      const src = srcOf(await (await get('/a')).text());
+      assert.equal((await get(src)).headers.get('content-type'), 'image/svg+xml');
+      state.fails = undefined;
+      assert.equal((await get(src)).status, next);
+    },
+  );
+}
+
+test('the picture of another project of the same user is not shown, linked or not', T, async () => {
+  const state = { now: await versionOf(1, await picture(80, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+  const src = srcOf(await (await (await start(linkTo(state)))('/a')).text());
+  assert.equal((await fetch(`http://127.0.0.1:${server.address().port}${src}`)).status, 200);
+  await new Promise((resolve) => server.close(resolve));
+  const other = { now: await versionOf(1, await picture(81, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+  for (const link of [{ kind: 'unasked', why: 'x', fix: 'y' }, linkTo(other)]) {
+    const get = await start(link);
+    await get('/a');
+    assert.equal((await get(src)).status, 404);
+    await new Promise((resolve) => server.close(resolve));
+  }
+  server = null;
+});

@@ -4,12 +4,16 @@ import type { IncomingMessage } from 'node:http';
 
 import { refusal } from '../core/errors.js';
 import type { Grant } from '../core/grants.js';
+import { sha256Hex } from '../shared/canonical.js';
 import { bearerOf } from './wire.js';
 
 export interface BearerGrants {
   grantOf(token: string): Grant | null;
   mayCall?(token: string, procedure: string): boolean;
 }
+
+/** The key of a request as limits count it: of one key, not of the account that has it; never the key itself. */
+export const keyMarkOf = (req: IncomingMessage): string => sha256Hex(bearerOf(req) ?? '');
 
 /** The grant, or the refusal thrown. */
 export function bearerGrant(req: IncomingMessage, keys: BearerGrants, procedure: string): Grant {

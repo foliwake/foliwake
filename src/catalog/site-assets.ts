@@ -32,9 +32,26 @@ async function boundStore(site: CredentialedSite): Promise<Store> {
   return store;
 }
 
+/** The catalog cannot be read now. The message holds a code and nothing a store or a setting said. */
+export class CatalogUnreadable extends Error {}
+
+const codeIn = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? ` (${code})` : '';
+};
+
+/** Reads through `open`; whatever fails on the way is told in one sanitized way. */
+async function readWith(open: () => Promise<AssetCatalog>) {
+  try {
+    return await (await open()).read();
+  } catch (error) {
+    throw new CatalogUnreadable(`The media catalog of this site cannot be read now${codeIn(error)}.`);
+  }
+}
+
 /** The catalog of `site`, its store opened and checked at the first read. */
 export const siteAssetCatalog = (site: CredentialedSite): AssetCatalog => ({
-  read: async () => catalogIn(site, await boundStore(site)).read(),
+  read: () => readWith(async () => catalogIn(site, await boundStore(site))),
 });
 
 /** What a sync of `site` is told about its catalog (part of SyncOptions); nothing when its keys are missing. */
@@ -53,6 +70,8 @@ type PinnedSnapshots = Readonly<Record<string, { snapshot: string }>>;
 /** How a publisher reads the catalog: once per preparation. */
 export interface AssetReading {
   catalog: AssetCatalog;
+  /** The site's limit of an image, in bytes. */
+  maxBytes: number;
   /** The items the references of a preparation's pages mean. `sourceRoots`: the sources of a combined root. */
   names(pinned: PinnedSnapshots | null, sourceRoots: readonly string[] | null): FrozenNames;
 }
@@ -63,9 +82,10 @@ function ownerOf(source: string, pinned: PinnedSnapshots, sourceRoots: readonly 
   return owner !== undefined && Object.hasOwn(pinned, owner) ? owner : null;
 }
 
-export function siteAssets(site: SiteOfCatalog, store: Store): AssetReading {
+export function siteAssets(site: SiteOfCatalog & Pick<CredentialedSite, 'data'>, store: Store): AssetReading {
   return {
-    catalog: { read: () => catalogIn(site, store).read() },
+    catalog: { read: () => readWith(async () => catalogIn(site, store)) },
+    maxBytes: imageLimitOf(site),
     names(pinned, sourceRoots) {
       const read = new Map<string, ReturnType<FrozenNames>>();
       return (source) => {

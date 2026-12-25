@@ -96,10 +96,10 @@ test('the preview evidence names the bound versions', T, async () => {
 });
 
 test('a picture without a description anywhere is a warning that names both places to add one', T, async () => {
-  const link = { kind: 'server', server: ownAssets(site.editor.catalog, async () => null, true) };
+  const link = { kind: 'server', server: ownAssets({ catalog: site.editor.catalog, maxBytes: 1e6, suggest: true }) };
   const contentRoot = site.workspace.file('content');
   await site.write('undescribed', '![](asset:maps/old-town)');
-  const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets: localAssets({ link, contentRoot }) });
+  const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets: localAssets({ link }) });
   const [problem] = built.pages.find(({ id }) => id === 'undescribed').diagnostics;
   assert.equal(problem.code, 'CONTENT_IMAGE_ALT_MISSING');
   assert.match(problem.fix, /in the media catalog.*or describe it here/);

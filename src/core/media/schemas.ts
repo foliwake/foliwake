@@ -128,6 +128,8 @@ const itemFields = {
 export const itemRow = z.object({ ...itemFields, current: z.object(versionFields) });
 
 export const resolvedSchema = z.object({
+  /** The site's limit of an image, in bytes: a page may not show a larger one. */
+  maxBytes: z.number(),
   /** One answer for each name, in the order asked. */
   names: z.array(
     z.object({

@@ -108,7 +108,7 @@ export async function assetSite({ pages, options = {}, store = createMemoryStore
     },
   };
   const dbPath = path.join(workspace.cwd, '.foliwake', 'publisher.sqlite');
-  const assets = { catalog, names: () => names };
+  const assets = { catalog, names: () => names, maxBytes: 20 * 1024 * 1024 };
   const base = { store, dbPath, cwd: workspace.cwd, site: 'test', settleDelayMs: 5, assets };
   const open = (more = {}) => createPublisher({ ...base, ...options, ...more });
   const site = {

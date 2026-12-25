@@ -1,56 +1,43 @@
-// What a working folder knows about the items it names: the answers of its server (./server.ts), asked for all names of
-// the folder together, at the first reference of a build, and again once they are older than ANSWERS_LIVE_MS. When the
-// server cannot be asked, its last answers are used and the view says since when (./memory.ts).
-import { readFile, readdir } from 'node:fs/promises';
-import path from 'node:path';
-
-import { nameIn } from '../references.js';
-import { type Memory, type Remembered, recall, remember } from './memory.js';
-import type { AssetServer, LocalAsset, NamedItem } from './server.js';
+// What a working folder knows about the items its pages name: the present answer of its server (./server.ts). A page
+// says its names before it is built, all together; the answers are taken as they are for ANSWERS_LIVE_MS, then all
+// names are asked for again. The present answer is one of three: the server told the names; it refused, and nothing it
+// told before counts any more; or it gave no answer, and what it told last is used (./memory.ts).
+import { type Memory, type Remembered, forgetSite, learned, recall, remember } from './memory.js';
+import { type AssetServer, type LocalAsset, type NamedItem, type NamesAnswer, ServerRefused } from './server.js';
 
 /** How long answers are taken as they are: a change of an item is seen at the first request after this time. */
 export const ANSWERS_LIVE_MS = 30_000;
 
-/** The most names one request asks for (core `media.resolve`). */
-const NAMES_AT_ONCE = 200;
+type Standing =
+  | { kind: 'told'; names: ReadonlyMap<string, NamedItem>; maxBytes: number }
+  | { kind: 'refused'; why: string }
+  | { kind: 'silent'; why: string };
 
-const WRITTEN = /asset:([~a-z0-9_/-]+)/g;
-
-/** Every name the pages below `root` may hold, found as text: more than they use does no harm. */
-async function namesWritten(root: string): Promise<string[]> {
-  const files = await readdir(root, { recursive: true }).catch((): string[] => []);
-  const names = new Set<string>();
-  for (const file of files.filter((each) => each.endsWith('.md'))) {
-    const text = await readFile(path.join(root, file), 'utf8').catch(() => '');
-    for (const [, name] of text.matchAll(WRITTEN)) if (typeof nameIn(name!) !== 'string') names.add(name!);
-  }
-  return [...names];
-}
-
-/** What is known of one name: the server's answer now, or its last one from before it could not be asked. */
+/** What is known of one name now. */
 export type Known =
-  | { kind: 'answer'; item: LocalAsset | null; near: readonly string[] }
+  | { kind: 'item'; item: LocalAsset; maxBytes: number }
+  | { kind: 'unknown'; near: readonly string[] }
   | { kind: 'earlier'; answer: Remembered; why: string }
-  | { kind: 'nothing'; why: string };
-
-interface Answers {
-  askedAt: number;
-  names: Map<string, NamedItem>;
-  /** Why the server could not be asked; null when it answered. */
-  failure: string | null;
-  earlier: Memory;
-}
+  | { kind: 'silent'; why: string }
+  | { kind: 'refused'; why: string };
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+const isoOf = (ms: number): string => new Date(ms).toISOString();
+
 export class AssetView {
-  #answers: Answers | null = null;
-  #asking: Promise<Answers> | null = null;
+  /** Every name a page of this process named. */
+  readonly #named = new Set<string>();
+  #standing: Standing | null = null;
+  #askedAt = 0;
+  /** What the server told last, also in earlier runs; null: not read yet. */
+  #memory: Memory | null = null;
   #generation = 0;
+  /** Questions are asked one after another, so an answer is never overtaken by an older one. */
+  #turn: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly server: AssetServer,
-    readonly contentRoot: string,
     readonly now: () => number = Date.now,
   ) {}
 
@@ -59,84 +46,110 @@ export class AssetView {
     return this.#generation;
   }
 
-  /** Asks again when the answers are old; nothing before the first reference of a build. */
-  async renew(): Promise<void> {
-    if (this.#answers === null || this.now() - this.#answers.askedAt < ANSWERS_LIVE_MS) return;
-    const before = this.#answers;
-    const after = await this.#ask([...before.names.keys()]);
-    if (differ(before, after)) this.#generation += 1;
+  /** Has an answer for these names; asks only for those that were not asked for yet. */
+  prepare(names: readonly string[]): Promise<void> {
+    return this.#inTurn(async () => {
+      for (const name of names) this.#named.add(name);
+      const standing = this.#standing;
+      const told = standing?.kind === 'told' ? standing.names : new Map<string, NamedItem>();
+      const missing = [...new Set(names)].filter((name) => !told.has(name));
+      if (missing.length === 0 || (standing !== null && standing.kind !== 'told')) return;
+      await this.#ask(missing, told);
+    });
+  }
+
+  /** Asks for every name again when the answers are old; nothing before the first name. */
+  renew(): Promise<void> {
+    return this.#inTurn(async () => {
+      const isOld = this.now() - this.#askedAt >= ANSWERS_LIVE_MS;
+      if (this.#standing !== null && isOld) await this.#ask([...this.#named], new Map());
+    });
   }
 
   async lookUp(name: string): Promise<Known> {
-    const answers = this.#answers ?? (await this.#ask([name]));
-    if (answers.failure !== null) return this.#earlier(answers, name, answers.failure);
+    await this.prepare([name]);
+    return this.#known(name);
+  }
+
+  /** The names that mean an item by the present answer. */
+  shown(): { name: string; known: Extract<Known, { kind: 'item' | 'earlier' }> }[] {
+    return [...this.#named].flatMap((name) => {
+      const known = this.#known(name);
+      return known.kind === 'item' || known.kind === 'earlier' ? [{ name, known }] : [];
+    });
+  }
+
+  /** The server refused while a picture was read: a "no" for the site counts as one to every name. */
+  refused(name: string, refusal: ServerRefused): Promise<void> {
+    return this.#inTurn(async () => {
+      if (refusal.about === 'site') return this.#stand({ kind: 'refused', why: refusal.message });
+      await this.#learn({ names: [{ name, item: null, near: [] }], maxBytes: 0 });
+    });
+  }
+
+  #known(name: string): Known {
+    const standing = this.#standing!;
+    if (standing.kind === 'refused') return standing;
+    if (standing.kind === 'silent') {
+      const answer = this.#memory?.get(name);
+      return answer === undefined ? standing : { kind: 'earlier', answer, why: standing.why };
+    }
+    const { item, near } = standing.names.get(name)!;
+    return item === null ? { kind: 'unknown', near } : { kind: 'item', item, maxBytes: standing.maxBytes };
+  }
+
+  #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#turn.then(work);
+    this.#turn = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Asks for `names`; `told`: what the present answer says of other names. */
+  async #ask(names: readonly string[], told: ReadonlyMap<string, NamedItem>): Promise<void> {
+    this.#askedAt = this.now();
     try {
-      const { item, near } = answers.names.get(name) ?? (await this.#askOne(answers, name));
-      return { kind: 'answer', item, near };
+      const answer = await this.server.resolve(names);
+      await this.#learn(answer);
+      const all = new Map([...told, ...answer.names.map((each) => [each.name, each] as const)]);
+      await this.#stand({ kind: 'told', names: all, maxBytes: answer.maxBytes });
     } catch (error) {
-      return { kind: 'nothing', why: reasonOf(error) };
+      await this.#stand({ kind: error instanceof ServerRefused ? 'refused' : 'silent', why: reasonOf(error) });
     }
   }
 
-  #earlier({ earlier }: Answers, name: string, why: string): Known {
-    const answer = earlier.get(name);
-    return answer === undefined ? { kind: 'nothing', why } : { kind: 'earlier', answer, why };
+  async #learn(answer: NamesAnswer): Promise<void> {
+    const at = isoOf(this.#askedAt);
+    this.#memory = learned(this.#memory ?? new Map(), answer, at);
+    if (this.server.memory !== null) await remember(this.server.memory, answer, at);
   }
 
-  /** A name that the text of the folder did not show. */
-  async #askOne(answers: Answers, name: string): Promise<NamedItem> {
-    const [answer] = await this.server.resolve([name]);
-    answers.names.set(name, answer!);
-    return answer!;
+  async #stand(standing: Standing): Promise<void> {
+    const before = this.#standing;
+    if (standing.kind === 'refused') await this.#forget();
+    if (standing.kind === 'silent') await this.#recall();
+    this.#standing = standing;
+    if (before !== null && differ(before, standing)) this.#generation += 1;
   }
 
-  #ask(names: readonly string[]): Promise<Answers> {
-    this.#asking ??= this.#askAll(names).finally(() => (this.#asking = null));
-    return this.#asking;
+  async #forget(): Promise<void> {
+    this.#memory = new Map();
+    if (this.server.memory !== null) await forgetSite(this.server.memory);
   }
 
-  async #askAll(known: readonly string[]): Promise<Answers> {
-    const names = [...new Set([...(await namesWritten(this.contentRoot)), ...known])];
-    const answers: Answers = { askedAt: this.now(), names: new Map(), failure: null, earlier: new Map() };
-    try {
-      for (let at = 0; at < names.length; at += NAMES_AT_ONCE) {
-        const found = await this.server.resolve(names.slice(at, at + NAMES_AT_ONCE));
-        for (const each of found) answers.names.set(each.name, each);
-      }
-      await this.#remember(answers);
-    } catch (error) {
-      answers.failure = reasonOf(error);
-      answers.earlier = await this.#recall();
-    }
-    this.#answers = answers;
-    return answers;
-  }
-
-  /** The last answers: those of this process first, then what the computer remembers. */
-  async #recall(): Promise<Memory> {
-    const memory = this.server.memory === null ? new Map<string, Remembered>() : await recall(this.server.memory);
-    const last = this.#answers;
-    if (last === null) return memory;
-    for (const [name, remembered] of last.earlier) memory.set(name, remembered);
-    for (const [name, remembered] of itemsOf(last)) memory.set(name, remembered);
-    return memory;
-  }
-
-  async #remember(answers: Answers): Promise<void> {
-    if (this.server.memory !== null) await remember(this.server.memory, itemsOf(answers));
+  /** The answers of earlier runs, under those of this one. */
+  async #recall(): Promise<void> {
+    const kept = this.server.memory === null ? new Map() : await recall(this.server.memory);
+    this.#memory = this.server.memory === null ? (this.#memory ?? kept) : kept;
   }
 }
 
-/** The items of answers, with when they were given. */
-function itemsOf({ names, askedAt }: Answers): Memory {
-  const at = new Date(askedAt).toISOString();
-  const found = [...names.values()].filter((each) => each.item !== null);
-  return new Map(found.map(({ name, item }) => [name, { at, item: item! }]));
+/** Whether a name both answers speak of reads differently, or the kind of answer is another. */
+function differ(before: Standing, after: Standing): boolean {
+  if (before.kind !== 'told' || after.kind !== 'told') return before.kind !== after.kind;
+  if (before.maxBytes !== after.maxBytes) return true;
+  const same = ([name, item]: [string, NamedItem]) => {
+    const now = after.names.get(name);
+    return now === undefined || JSON.stringify(now) === JSON.stringify(item);
+  };
+  return ![...before.names].every(same);
 }
-
-const shown = ({ names, failure, earlier }: Answers): string =>
-  JSON.stringify([failure === null, [...names].sort(byName), [...earlier].map(([name, { item }]) => [name, item])]);
-
-const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1);
-
-const differ = (before: Answers, after: Answers): boolean => shown(before) !== shown(after);

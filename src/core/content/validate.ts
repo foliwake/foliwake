@@ -44,7 +44,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, su
       sourceRoots: content.sourceRoots,
       references: withEntities(localReferences(siteCode.references), entities),
       data: config.data,
-      assets: localAssets({ link: await assetLinkOf(runtime, config, suggest), contentRoot: content.root }),
+      assets: localAssets({ link: await assetLinkOf(runtime, config, suggest) }),
     });
   } finally {
     await content.dispose();

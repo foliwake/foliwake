@@ -32,6 +32,15 @@ export const notAPicture = (reference: string, kind: string): AssetProblem =>
     'Name an item that is a picture.',
   );
 
+const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+export const overLimit = (reference: string, bytes: number, maxBytes: number): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_TOO_LARGE',
+    `Image ${JSON.stringify(reference)} is ${megabytes(bytes)}; the limit is ${megabytes(maxBytes)}.`,
+    'Add a smaller version of the item, or raise the image limit of the site.',
+  );
+
 /** The name means another item than in the snapshot selected now: nobody is given another picture unasked. */
 export const reboundAsset = (reference: string, before: string, now: string): AssetProblem =>
   problem(

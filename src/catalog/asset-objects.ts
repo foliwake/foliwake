@@ -1,16 +1,19 @@
 // The stored objects behind bound versions (docs/contracts/media-catalog.md §7.4, §8): which object a version roots for
-// the shared retention walk (src/bindings/retention.ts), and the bytes of an original, read from the site's store and
-// kept in a bounded cache of its state folder. A private key is read here and by the authenticated API only.
+// the shared retention walk (src/bindings/retention.ts), and the bytes of an original from the site's store. A private
+// key is read here and nowhere else, and it never leaves here: every failure of a read ends in OriginalUnavailable,
+// whose message holds no key and nothing a store said.
 import type { DomainObjects } from '../bindings/retention.js';
 import type { AssetVersion } from '../content/page-assets.js';
 import { storedKeyOf } from '../files/key-class.js';
-import { createVariantCache } from '../media/variant-cache.js';
+import { type VariantCache, createVariantCache } from '../media/variant-cache.js';
 import { sha256Hex } from '../shared/canonical.js';
 import type { Store } from '../store/types.js';
 
-type StoredVersion = Pick<AssetVersion, 'sha256' | 'ext' | 'class'>;
+type StoredVersion = Pick<AssetVersion, 'sha256' | 'ext' | 'class' | 'bytes'>;
+type OriginalStore = Pick<Store, 'get'> & Partial<Pick<Store, 'head'>>;
 
-export const objectKeyOf = ({ sha256, ext, class: keyClass }: StoredVersion): string =>
+/** Not for messages: a private key is told to nobody. */
+export const objectKeyOf = ({ sha256, ext, class: keyClass }: Omit<StoredVersion, 'bytes'>): string =>
   storedKeyOf(keyClass, sha256, `.${ext}`);
 
 /** The asset domain of the retention walk: a bound version keeps its object. */
@@ -18,24 +21,68 @@ export const ASSET_OBJECTS: DomainObjects = {
   roots: async (_store, _name, version) => ({ keys: [objectKeyOf(version as StoredVersion)], prefixes: [] }),
 };
 
-/** The store does not hold the bytes a version names. */
-export class OriginalUnavailable extends Error {}
+const WHY = {
+  missing: 'the storage of this site no longer holds its file',
+  other: 'the storage of this site holds other bytes in its place',
+  unread: 'the storage of this site did not answer',
+} as const;
+
+/** The original of a version cannot be had, and in one of three words why. */
+export class OriginalUnavailable extends Error {
+  constructor(readonly why: keyof typeof WHY) {
+    super(WHY[why]);
+  }
+}
+
+/** A question to the store; its own failure says only that it did not answer. */
+async function asked<T>(question: Promise<T>): Promise<T> {
+  try {
+    return await question;
+  } catch {
+    throw new OriginalUnavailable('unread');
+  }
+}
+
+/** Refuses a version whose object is not in the store, or has another size. No bytes are read where a store can tell. */
+export async function requireOriginal(store: OriginalStore, version: StoredVersion): Promise<void> {
+  if (store.head === undefined) return void (await readOriginal(store, version));
+  const found = await asked(store.head(objectKeyOf(version)));
+  if (found.status !== 'ok') throw new OriginalUnavailable('missing');
+  if (found.size !== version.bytes) throw new OriginalUnavailable('other');
+}
+
+/** The original from the store; its bytes hash to the version. */
+export async function readOriginal(store: OriginalStore, version: StoredVersion): Promise<Buffer> {
+  const object = await asked(store.get(objectKeyOf(version)));
+  if (object.status !== 'ok') throw new OriginalUnavailable('missing');
+  if (sha256Hex(object.body) !== version.sha256) throw new OriginalUnavailable('other');
+  return object.body;
+}
 
 const CACHE_BYTES = 1024 ** 3;
 
 export type ReadOriginal = (version: StoredVersion) => Promise<Buffer>;
 
-/** Reads originals of `store`; every read's bytes hash to the version. `cacheDir` absent: nothing is kept. */
-export function storedOriginals(store: Pick<Store, 'get'>, cacheDir: string | undefined): ReadOriginal {
+/** A copy kept from an earlier read; null without one. */
+async function keptCopy(cache: VariantCache | null, { sha256, ext }: StoredVersion): Promise<Buffer | null> {
+  const kept = await cache?.read(sha256, `.${ext}`);
+  return kept?.sha256 === sha256 ? kept.bytes : null;
+}
+
+/**
+ * Reads originals of `store`, each kept in `cacheDir`, so that only the first read moves its bytes. A kept copy does not
+ * stand for the original: that it is still stored is asked every time. `cacheDir` absent: nothing is kept.
+ */
+export function storedOriginals(store: OriginalStore, cacheDir: string | undefined): ReadOriginal {
   const cache = cacheDir === undefined ? null : createVariantCache({ dir: cacheDir, maxBytes: CACHE_BYTES });
   return async (version) => {
-    const { sha256, ext } = version;
-    const kept = await cache?.read(sha256, `.${ext}`);
-    if (kept?.sha256 === sha256) return kept.bytes;
-    const object = await store.get(objectKeyOf(version));
-    if (object.status !== 'ok') throw new OriginalUnavailable('the storage of this site no longer holds its file');
-    if (sha256Hex(object.body) !== sha256) throw new OriginalUnavailable('the storage holds other bytes in its place');
-    await cache?.write(sha256, `.${ext}`, object.body, sha256);
-    return object.body;
+    const kept = await keptCopy(cache, version);
+    if (kept !== null) {
+      await requireOriginal(store, version);
+      return kept;
+    }
+    const bytes = await readOriginal(store, version);
+    await cache?.write(version.sha256, `.${version.ext}`, bytes, version.sha256);
+    return bytes;
   };
 }

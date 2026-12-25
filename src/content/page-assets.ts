@@ -9,7 +9,7 @@ import { visitParents } from 'unist-util-visit-parents';
 import { occurrenceId } from '../bindings/occurrences.js';
 import type { MediaDescription } from '../media/index.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { definitionsOf } from './page-image-references.js';
+import { definitionsOf, placedImageReferences } from './page-image-references.js';
 
 export const ASSET_SCHEME = 'asset:';
 
@@ -91,6 +91,8 @@ export type AssetAnswer = BoundAsset | UncheckedAsset | AssetProblem;
 
 /** How the references of a build are resolved, and what the pictures behind them look like. */
 export interface PageAssets {
+  /** Told every item a page names, before the first is resolved, so that they can be looked up together. */
+  prepare?(references: readonly string[]): Promise<void>;
   resolve(place: AssetPlace): Promise<AssetAnswer>;
   describe(asset: BoundAsset | UncheckedAsset, place: AssetPlace): Promise<MediaDescription>;
 }
@@ -174,18 +176,43 @@ export class AssetUses {
   }
 }
 
+/** A reference to an item as it is written on a page, and where. */
+export interface NamedAsset extends SourcePosition {
+  reference: string;
+}
+
+/**
+ * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): images in
+ * Markdown and image fields of component fences, by the Markdown parser's own reading, and the page image.
+ */
+function namedAssets(tree: Root, pageImage: unknown): NamedAsset[] {
+  const front = typeof pageImage === 'string' ? [{ reference: pageImage, line: 1, column: 1 }] : [];
+  const named = [...front, ...placedImageReferences(tree)].filter(({ reference }) => isAssetReference(reference));
+  return named.map((each) => ({ ...each, reference: each.reference.trim() }));
+}
+
 /** What the images of one page need to name items (image-lookup.ts). */
 export interface AssetStep {
   assets: PageAssets;
   assetUses: AssetUses;
+  /** Filled by `readAssetNames`, before a block takes its nodes out of the tree. */
   occurrences: AssetOccurrences;
   /** Remarks on the page's media that were made already. */
   assetNotes: Set<string>;
 }
 
-export const assetStepOf = (tree: Root, assets: PageAssets | null | undefined): AssetStep => ({
+export const assetStepOf = (assets: PageAssets | null | undefined): AssetStep => ({
   assets: assets ?? WITHOUT_CATALOG,
   assetUses: new AssetUses(),
-  occurrences: assetOccurrences(tree),
+  occurrences: { images: new Map(), fences: new Map() },
   assetNotes: new Set(),
 });
+
+/** Reads which items a page names, and where; its section metadata must have left the tree (it is literal). */
+export async function readAssetNames(step: AssetStep, tree: Root, pageImage: unknown): Promise<NamedAsset[]> {
+  const named = namedAssets(tree, pageImage);
+  if (named.length === 0) return named;
+  step.occurrences = assetOccurrences(tree);
+  await step.assets.prepare?.(named.map(({ reference }) => reference));
+  return named;
+}

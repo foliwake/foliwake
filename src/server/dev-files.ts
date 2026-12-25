@@ -2,6 +2,7 @@
 // content folder, the code pictures of collections, and pictures of the media catalog.
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 
+import type { LocalAssets } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { LocalMediaProvider } from '../media/index.js';
@@ -26,7 +27,7 @@ export interface DevFiles extends DevFilesOptions {
 export const devFiles = (options: DevFilesOptions): DevFiles => ({
   ...options,
   media: devMediaProvider(options.cwd, options.contentRoot, options.data),
-  pictures: devPictures(options.cwd, options.data),
+  pictures: devPictures(options.cwd),
 });
 
 export interface FileRequest {
@@ -39,8 +40,11 @@ export interface FileRequest {
 }
 
 /** Answers a request for one of these files; false for any other path. */
-export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest) {
-  const { cwd, contentRoot, data, collections, media, pictures } = files;
+/** Who says which pictures of the media catalog may be shown now; null: none. */
+type ServedFiles = DevFiles & { assets: LocalAssets | null };
+
+export async function serveDevFile(res: ServerResponse, files: ServedFiles, request: FileRequest) {
+  const { cwd, contentRoot, data, collections, media, pictures, assets } = files;
   const { path, segments, query, method, headers } = request;
   const [first, ...rest] = segments;
   if (first === 'media' && isDevDataRequest(data, rest)) {
@@ -55,5 +59,5 @@ export async function serveDevFile(res: ServerResponse, files: DevFiles, request
     await serveCollectionPicture(res, cwd, segments, method);
     return true;
   }
-  return pictures.serve(res, { path, query, method });
+  return pictures.serve(res, { path, query, method }, assets);
 }

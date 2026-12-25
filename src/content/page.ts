@@ -33,7 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import { type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
+import { type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf, readAssetNames } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -91,6 +91,8 @@ export interface PageResult {
   entities?: PageEntityUse;
   /** what it took from the media catalog (page-assets.ts): its uses, versions and items; absent without any */
   assets?: PageAssetUse;
+  /** every item of the media catalog the page names, also in a block that was not rendered; absent without any */
+  assetNames?: NamedAsset[];
   /** every valid local image reference (original source paths), sorted */
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
@@ -251,10 +253,14 @@ export async function processPage({
     return finish();
   }
 
-  const assetStep = assetStepOf(tree, assets); // before a block takes its nodes out of the tree
+  const assetStep = assetStepOf(assets);
+  const readAssets = async (): Promise<void> => {
+    const named = await readAssetNames(assetStep, tree, result.fields?.image);
+    if (named.length > 0) result.assetNames = named;
+  };
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, readAssets });
   if (blocks === null) return finish();
   const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
 

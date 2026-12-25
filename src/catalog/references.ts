@@ -23,6 +23,9 @@ export function nameIn(name: string): AssetName | NameProblem {
   return isPath(name) ? { by: 'path', path: name } : 'form';
 }
 
+/** A name as it stands after `asset:`. */
+export const textOf = (name: AssetName): string => (name.by === 'id' ? `~${name.id}` : name.path);
+
 /** The items of one state, as references look them up. */
 export class AssetIndex {
   readonly #byId: ReadonlyMap<string, CatalogItem>;
