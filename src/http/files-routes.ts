@@ -13,22 +13,22 @@
 //   DELETE …/files/uploads/<id>                aborts a session
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { type CoreFailure, refusal, toCoreFailure } from '../core/errors.js';
+import { refusal } from '../core/errors.js';
 import { type Grant, requireSiteAccess } from '../core/grants.js';
 import type { CoreRuntime, CoreSite } from '../core/runtime.js';
 import { verifyExistingOf } from '../publish/upload-session.js';
-import { CheckUnfinished } from '../files/check-pool/unfinished.js';
-import { ClientGone, goneSignal } from '../shared/gone-signal.js';
+import { goneSignal } from '../shared/gone-signal.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
 import { BodyBudget } from '../files/upload/body-budget.js';
 import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
+import { sendFilesFailure } from './files-failure.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
 import { type FilesBudget, type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
-import { HttpRefusal, bearerOf, sendJson } from './wire.js';
+import { bearerOf, sendJson } from './wire.js';
 
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not upload. */
 export const FILES_PROCEDURE = 'files.write';
@@ -38,11 +38,9 @@ export const FILES_READ_PROCEDURE = 'files.read';
 /** What a request needs of the caller's grant: reading for a download, writing for everything else. */
 const actionOf = (request: FilesRequest) => (request.kind === 'download' ? FILES_READ_PROCEDURE : FILES_PROCEDURE);
 
-export interface FilesRoutesOptions {
+/** The work of the routes, whoever says who asks: a bearer key here, a dashboard session (session-media.ts). */
+export interface FilesHandlerOptions {
   runtime: CoreRuntime;
-  publicOrigin: string;
-  grantOf(token: string): Grant | null;
-  mayCall?(token: string, procedure: string): boolean;
   /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
@@ -57,17 +55,11 @@ export interface FilesRoutesOptions {
   now?(): number;
 }
 
-const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> = {
-  invalid: 400,
-  refused: 422,
-  not_found: 404,
-  unauthorized: 401,
-  forbidden: 403,
-  conflict: 409,
-  busy: 429,
-  unavailable: 503,
-  internal: 500,
-};
+export interface FilesRoutesOptions extends FilesHandlerOptions {
+  publicOrigin: string;
+  grantOf(token: string): Grant | null;
+  mayCall?(token: string, procedure: string): boolean;
+}
 
 // The grant of the request's bearer key, or the refusal.
 function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: string): Grant {
@@ -83,42 +75,12 @@ function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: 
   return grant;
 }
 
-/** How long a client waits before it sends a request again that found every check thread busy, in seconds. */
-const CHECK_RETRY_AFTER_S = 5;
-
-// A check without a verdict: nothing was stored and nothing refused, so the same request may be sent again.
-function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished): void {
-  const again = code === 'FILE_CHECK_BUSY' ? { retryAfter: CHECK_RETRY_AFTER_S } : {};
-  sendJson(res, 503, { error: { code, message, ...again } });
-}
-
-// Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
-function sendFailure(req: IncomingMessage, res: ServerResponse, error: unknown, runtime: CoreRuntime): void {
-  if (!req.complete) req.resume();
-  if (res.headersSent || error instanceof ClientGone) return void res.destroy();
-  if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
-  if (error instanceof UploadProblem) {
-    if (typeof error.detail.retryAfter === 'number') res.setHeader('Retry-After', String(error.detail.retryAfter));
-    return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
-  }
-  if (error instanceof HttpRefusal) {
-    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
-  }
-  const failure = toCoreFailure(error);
-  const { code, message, category } = failure.coreError;
-  if (category === 'internal')
-    runtime.logDetail(`files ${req.method} failed: ${String((failure.cause as Error)?.stack ?? failure)}`);
-  sendJson(res, STATUS_BY_CATEGORY[category], { error: { code, message } });
-}
-
 /** The work of one request: the site, the settings and who asks. */
 async function contextFor(
-  req: IncomingMessage,
   request: FilesRequest,
-  options: FilesRoutesOptions,
-  { limits, signal }: { limits: Limits; signal: AbortSignal },
+  options: FilesHandlerOptions,
+  { grant, limits, signal }: { grant: Grant; limits: Limits; signal: AbortSignal },
 ) {
-  const grant = grantFor(req, options, actionOf(request));
   if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
   }
@@ -175,29 +137,43 @@ async function requireSameSite(context: UploadContext, answer: unknown): Promise
   if (changed === 'files') throw FILES_CHANGED;
 }
 
-// A download answers the bytes, not JSON (files-download.ts).
-async function downloaded(res: ServerResponse, context: UploadContext, request: { sha256: string; ext: string }) {
-  await sendDownload(res, context, request);
-  return true;
+/** Who asks for one request (a refusal throws), and the origin the addresses in its answer are on. */
+export interface FilesCaller {
+  grantFor(procedure: string): Grant;
+  origin: string;
 }
 
-export function filesRoutes(options: FilesRoutesOptions) {
+/** Answers one request of the files routes, refusals included. */
+export function filesHandler(options: FilesHandlerOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
   const limits = rateLimits();
   const bodies = options.originalBodies ?? new BodyBudget();
+  return async function answer(
+    req: IncomingMessage,
+    res: ServerResponse,
+    request: FilesRequest,
+    { grantFor: grantOf, origin }: FilesCaller,
+  ): Promise<void> {
+    const signal = goneSignal(res);
+    try {
+      const context = await contextFor(request, options, { grant: grantOf(actionOf(request)), limits, signal });
+      if (request.kind === 'download') return await sendDownload(res, context, request);
+      const answered = await handleFiles(req, request, context, { origin, bodies });
+      await requireSameSite(context, answered);
+      sendJson(res, 200, answered);
+    } catch (error) {
+      sendFilesFailure(req, res, error, options.runtime);
+    }
+  };
+}
+
+export function filesRoutes(options: FilesRoutesOptions) {
+  const answer = filesHandler(options);
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     const request = filesRequestOf(req.method ?? 'GET', pathname);
     if (request === null) return false;
-    const signal = goneSignal(res);
-    try {
-      const context = await contextFor(req, request, options, { limits, signal });
-      if (request.kind === 'download') return await downloaded(res, context, request);
-      const answer = await handleFiles(req, request, context, { origin: options.publicOrigin, bodies });
-      await requireSameSite(context, answer);
-      sendJson(res, 200, answer);
-    } catch (error) {
-      sendFailure(req, res, error, options.runtime);
-    }
+    const grantOf = (procedure: string) => grantFor(req, options, procedure);
+    await answer(req, res, request, { grantFor: grantOf, origin: options.publicOrigin });
     return true;
   };
 }

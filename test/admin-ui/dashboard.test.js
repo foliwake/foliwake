@@ -1,7 +1,7 @@
 // Browser tests of the dashboard UI (admin-ui/) against the FIXTURE
 // API (admin-ui/dev/fixture-api.js). The UI is built with Vite into a
 // temporary directory and served with the production headers (CSP
-// `default-src 'self'; frame-ancestors 'none'`). Uses the system Chrome via
+// `default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'`). Uses the system Chrome via
 // playwright-core, like the other browser tests.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';

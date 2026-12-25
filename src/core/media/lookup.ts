@@ -65,12 +65,24 @@ export function occupantOf(media: Media, state: CatalogState, path: string): Cat
   return item;
 }
 
-/** Refuses a file that is the current version of an item, naming the first one the caller may read. */
-export function refuseDuplicate(media: Media, state: CatalogState, version: VersionFacts): void {
+/**
+ * Whether an item shows the file now; null when none does. `item` is the first one the caller may read, in path order,
+ * and null when they may read none.
+ */
+export function duplicateOf(
+  media: Media,
+  state: CatalogState,
+  version: VersionFacts,
+): { item: CatalogItem | null } | null {
   const same = allItems(state).filter((item) => showsFile(item, version));
-  if (same.length === 0) return;
-  const readable = same.filter((item) => mayUse(media, item, 'read')).map(({ path }) => path);
-  const [first] = readable.sort();
-  const where = first === undefined ? '' : `, as "${first}"`;
-  throw refusal('MEDIA_DUPLICATE', 'conflict', `This file is in the catalog already${where}.`);
+  if (same.length === 0) return null;
+  const readable = same.filter((item) => mayUse(media, item, 'read'));
+  const [first = null] = readable.sort((a, b) => (a.path < b.path ? -1 : 1));
+  return { item: first };
+}
+
+/** The refusal of a file that another item shows; `item`: the one the caller may be told of. */
+export function duplicateRefusal(item: CatalogItem | null) {
+  const where = item === null ? '' : `, as "${item.path}"`;
+  return refusal('MEDIA_DUPLICATE', 'conflict', `This file is in the catalog already${where}.`);
 }

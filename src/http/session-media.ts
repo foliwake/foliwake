@@ -1,0 +1,89 @@
+// Pictures for a browser signed in to the dashboard (docs/contracts/media-catalog.md §12), outside the 1 MB RPC:
+//
+//   PUT …/api/sites/<site>/files/<sha256>.<ext>                                  an original, as with a sign-in key
+//   GET …/api/sites/<site>/media/items/<id>/versions/<n>/thumb/<grid|detail>     a small picture of a version
+//
+// The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before; core
+// checks the role: `files.write` for the upload, `media.read` for a thumbnail. Nothing else of the files API answers a
+// session, and nothing here sends an original.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import type { Grant } from '../core/grants.js';
+import { type ThumbnailRequest, thumbnailOf } from '../core/media/thumbnail.js';
+import type { CoreRuntime } from '../core/runtime.js';
+import { originalKindFor } from '../files/kinds.js';
+import type { LargeChecking } from '../files/upload/large-checks.js';
+import { UploadProblem } from '../files/upload/problems.js';
+import { isThumbnailProfile } from '../media/thumbnail.js';
+import { goneSignal } from '../shared/gone-signal.js';
+import { sendFilesFailure } from './files-failure.js';
+import { type FilesRequest, filesRequestOf } from './files-handlers.js';
+import { filesHandler } from './files-routes.js';
+
+const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
+const THUMBNAIL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})\/thumb\/([a-z]+)$/;
+
+/** Whether a path of the dashboard's listener is one of these routes: each needs the session's CSRF header. */
+export const isSessionMediaPath = (pathname: string): boolean => MEDIA_PATH.test(pathname);
+
+/** An original is never checked as a large file. */
+const NO_LARGE_CHECKS: LargeChecking = { start: () => 'busy', known: () => null };
+
+const noRoute = () => new UploadProblem(404, 'NOT_FOUND', 'There is no such route.');
+
+/** The original a request sends; null for any other request of the files API. */
+function originalSent(method: string, pathname: string): FilesRequest | null {
+  const request = filesRequestOf(method, pathname);
+  return request?.kind === 'single' && originalKindFor(request.ext) !== null ? request : null;
+}
+
+function decoded(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function thumbnailAsked(method: string, pathname: string): ThumbnailRequest | null {
+  const match = method === 'GET' ? THUMBNAIL.exec(pathname) : null;
+  if (match === null) return null;
+  const [, name, item, version, profile] = match as unknown as [string, string, string, string, string];
+  const site = decoded(name);
+  if (site === null || !isThumbnailProfile(profile)) return null;
+  return { site, item, version: Number(version), profile };
+}
+
+/** The browser keeps the picture and asks again every time, so a right that was taken away ends at the next look. */
+const PRIVATE_PICTURE = { 'Cache-Control': 'private, no-cache', 'Cross-Origin-Resource-Policy': 'same-origin' };
+
+export function sessionMediaRoutes({ runtime }: { runtime: CoreRuntime }) {
+  const files = filesHandler({ runtime, largeChecks: NO_LARGE_CHECKS });
+
+  async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
+    const signal = goneSignal(res);
+    const { etag, bytes } = await thumbnailOf({ runtime, grant }, asked);
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ...PRIVATE_PICTURE, ETag: etag });
+      return void res.end();
+    }
+    const body = await bytes(signal);
+    const headers = { 'Content-Type': 'image/webp', 'Content-Length': String(body.byteLength), ETag: etag };
+    res.writeHead(200, { ...PRIVATE_PICTURE, ...headers });
+    res.end(body);
+  }
+
+  return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {
+    const method = req.method ?? 'GET';
+    const sent = originalSent(method, pathname);
+    // No answer to an original names an address.
+    if (sent !== null) return files(req, res, sent, { grantFor: () => grant, origin: '' });
+    try {
+      const asked = thumbnailAsked(method, pathname);
+      if (asked === null) throw noRoute();
+      await thumbnail(req, res, asked, grant);
+    } catch (error) {
+      sendFilesFailure(req, res, error, runtime);
+    }
+  };
+}

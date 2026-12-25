@@ -6,6 +6,7 @@
 // replaces the storage holds the same lease, so the bytes are still there when the version is committed.
 import type { VersionFacts } from '../../catalog/index.js';
 import { formatOf, originalKindFor } from '../../files/kinds.js';
+import type { Declaration, DeclaredFile } from '../../files/upload/declared.js';
 import { declareOriginal } from '../../files/upload/originals.js';
 import { storedState } from '../../files/upload/stored.js';
 import { verifyExistingOf } from '../../publish/upload-session.js';
@@ -30,11 +31,16 @@ export function versionOfFile({ sha256, bytes, ext }: StoredFile): VersionFacts 
   return { sha256, ext: format.ext.slice(1), bytes, class: kind.keyClass };
 }
 
+/** The file of a declaration the site takes; refuses any other. */
+export function requireTaken(declared: Declaration): DeclaredFile {
+  if (!declared.ok) throw refused(declared.refusal.code, declared.refusal.message);
+  return declared.file;
+}
+
 /** Refuses a file the site does not take, its store does not hold, or whose bytes did not pass their check. */
 export async function requireStored({ config, store }: Media, file: StoredFile): Promise<void> {
-  const declared = declareOriginal(config.data ?? null, file);
-  if (!declared.ok) throw refused(declared.refusal.code, declared.refusal.message);
-  const found = await storedState(store, declared.file, verifyExistingOf(undefined));
+  const declared = requireTaken(declareOriginal(config.data ?? null, file));
+  const found = await storedState(store, declared, verifyExistingOf(undefined));
   if (found.status === 'refused') throw refused(found.refusal.code, found.refusal.message);
   if (found.status !== 'present') throw refusal('MEDIA_FILE_NOT_STORED', 'not_found', NOT_STORED);
 }
