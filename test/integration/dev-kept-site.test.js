@@ -52,6 +52,11 @@ describe('the kept site of dev --watch', { timeout: 120_000 }, () => {
     await mkdir(path.dirname(at(file)), { recursive: true });
     await writeFile(at(file), typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value));
   };
+  /** A save that no request can find half-written. */
+  const save = async (file, value) => {
+    await write(`${file}.tmp`, value);
+    await rename(at(`${file}.tmp`), at(file));
+  };
   const picture = (width) =>
     sharp({ create: { width, height: 40, channels: 3, background: '#357' } })
       .png()
@@ -157,7 +162,7 @@ describe('the kept site of dev --watch', { timeout: 120_000 }, () => {
   test('edits while requests run: once they stop, nothing old is answered', async () => {
     const requests = [];
     for (let round = 1; round <= 12; round += 1) {
-      await write('content/second.md', page('second', `Round ${round}.`));
+      await save('content/second.md', page('second', `Round ${round}.`));
       const expected = round;
       requests.push(
         kept.get('/second').then(async (response) => {

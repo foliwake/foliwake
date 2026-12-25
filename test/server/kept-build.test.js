@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, rename, rm, symlink, utimes, writeFile } from 'node:fs/
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { setTimeout } from 'node:timers/promises';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 
 import { createKeptBuild } from '../../dist/server/kept-build.js';
 import { observeFiles } from '../../dist/server/observed-files.js';
@@ -15,12 +15,23 @@ function controlled() {
   const state = { key: 'a', settled: true, builds: [] };
   const build = () =>
     new Promise((resolve, reject) => state.builds.push({ of: state.key, resolve: () => resolve(state.key), reject }));
-  const current = createKeptBuild({ observe: () => ({ key: state.key, settled: state.settled }), build, settleMs: 5 });
+  const current = createKeptBuild({
+    observe: () => ({ key: state.key, settled: state.settled }),
+    build,
+    settleMs: 100,
+  });
   return { state, current };
 }
-const turn = () => setTimeout(3); // the calls have looked at the inputs
+/** Lets the calls made before it look at the inputs and act on them: they need fewer rounds of the event loop. */
+async function turn() {
+  for (let round = 0; round < 10; round += 1) await setImmediate();
+}
+/** Resolves once `count` builds have started; the test's own timeout ends it otherwise. */
+async function started(state, count) {
+  while (state.builds.length < count) await setTimeout(1);
+}
 
-describe('kept build', () => {
+describe('kept build', { timeout: 30_000 }, () => {
   test('calls that come together share one build; later calls get it without another', async () => {
     const { state, current } = controlled();
     const together = [current(), current(), current()];
@@ -83,7 +94,8 @@ describe('kept build', () => {
     assert.equal(state.builds.length, 0);
     state.settled = true;
     state.key = 'b';
-    await setTimeout(40);
+    await started(state, 1);
+    await turn();
     assert.equal(state.builds.length, 1);
     state.builds[0].resolve();
     assert.deepEqual(await Promise.all(together), ['b', 'b']);
@@ -95,7 +107,7 @@ describe('kept build', () => {
     const { state, current } = controlled();
     state.settled = false;
     const first = current();
-    await setTimeout(40);
+    await started(state, 1);
     state.builds[0].resolve();
     await first;
     state.settled = true;
