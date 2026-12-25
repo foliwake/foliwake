@@ -58,7 +58,10 @@ test('no file outside the catalog reaches past its index', () => {
 test('one file takes the function that makes a catalog with a commit', () => {
   // `names` is null for an import of everything.
   const takes = ({ to, names }) => to === JOURNAL && (names === null || names.includes('openCatalog'));
-  assert.deepEqual(edges.filter(takes).map(({ from }) => from), [FENCED]);
+  assert.deepEqual(
+    edges.filter(takes).map(({ from }) => from),
+    [FENCED],
+  );
 });
 
 test('the commit protocol is started, and a store is written, only where it is listed', async () => {

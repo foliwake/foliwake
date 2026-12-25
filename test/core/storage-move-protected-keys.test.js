@@ -67,7 +67,10 @@ function watched(place) {
     );
   async function* list(...args) {
     for await (const page of place.admin.list(...args)) {
-      note('list', page.map(({ key }) => key));
+      note(
+        'list',
+        page.map(({ key }) => key),
+      );
       yield page;
     }
   }
@@ -152,8 +155,7 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
       const to = s3Config(await freshBucket(made));
       assert.equal((await move(site, s3Target(to.bucket), failAt('copied'))).state, 'failed');
       await recordRows(site);
-      const resume = async (caller) =>
-        caller.sites.resumeStorageMove({ site, move: await moveOf(caller, site) });
+      const resume = async (caller) => caller.sites.resumeStorageMove({ site, move: await moveOf(caller, site) });
       ok(await runWith(undefined, resume), 'resume');
       assert.deepEqual(await keysOf(to, PREFIX), [], 'none was copied');
       assert.deepEqual([await keysOf(from, PREFIX), touched], [[ORPHAN], []]);

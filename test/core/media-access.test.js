@@ -37,8 +37,7 @@ after(() => t?.close());
 afterEach(() => (accessTestHooks.refuses = undefined));
 
 /** Items below `secret/` cannot be read, those below `locked/` cannot be changed. */
-const strict = ({ path: at }, action) =>
-  at.startsWith('secret/') || (action === 'write' && at.startsWith('locked/'));
+const strict = ({ path: at }, action) => at.startsWith('secret/') || (action === 'write' && at.startsWith('locked/'));
 
 const bytesOf = ({ versions }) => {
   const [{ sha256, bytes, ext }] = versions;

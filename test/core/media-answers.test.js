@@ -28,7 +28,13 @@ const changeOf = (item) => ({ site: 's', request: newRequest(), item: item.path,
 
 /** The input of each kind of change, at a path of its own. */
 const CHANGES = {
-  create: async (at) => ({ site: 's', request: newRequest(), path: `${at}/new`, file: await stored(), tags: ['b', 'a'] }),
+  create: async (at) => ({
+    site: 's',
+    request: newRequest(),
+    path: `${at}/new`,
+    file: await stored(),
+    tags: ['b', 'a'],
+  }),
   addVersion: async (at) => ({ ...changeOf(await itemAt(`${at}/item`)), file: await stored() }),
   edit: async (at) => ({ ...changeOf(await itemAt(`${at}/item`)), title: 'Edited' }),
   move: async (at) => ({ ...changeOf(await itemAt(`${at}/item`)), to: `${at}/moved` }),
