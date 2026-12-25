@@ -66,7 +66,7 @@ function stripOf(
   site: SiteView,
   path: SitePath,
   rules: PageRules,
-  extra: Pick<StripActionProps, 'onPublish' | 'stamp'> & { blocked: boolean },
+  extra: Pick<StripActionProps, 'onPublish' | 'stamp' | 'choosingForGraph'> & { blocked: boolean },
 ): StripActionProps {
   const { one, two, three } = path.strip;
   const quiet = new Set(site.sources.filter((s) => !s.enabled).map((s) => s.id));
@@ -93,6 +93,7 @@ function stripOf(
     action,
     segments,
     publishBlocked: extra.blocked,
+    choosingForGraph: extra.choosingForGraph,
     onPublish: extra.onPublish,
     resolving: rules.resolving,
     stamp: extra.stamp,
@@ -126,7 +127,8 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   };
   const published = follow.followedPublish;
   const stamp = published?.state === 'succeeded' && published.result?.siteRelease === view?.live?.release;
-  const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked });
+  const choosingForGraph = graphPick?.on ?? false;
+  const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked, choosingForGraph });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
   const failed = previewFailed(path) ? (
     <AttemptFailed view={view} runningPreview={path.runningPreview} followedPreview={path.followedPreview} ops={ops} />

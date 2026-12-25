@@ -61,4 +61,12 @@ describe('Pages strip', () => {
     assert.equal(actionNote(null, null), 'Nothing waiting to publish.');
     assert.equal(actionNote({ kind: 'first' }, 'Lessons'), 'Builds from Lessons.');
   });
+
+  test('the note while pages are chosen for the storage graph: only publishing waits for that', () => {
+    const chosen = (kind) => actionNote({ kind, count: 2 }, 'Lessons', true);
+    assert.match(chosen('publish'), /choosing pages for the storage graph/);
+    for (const kind of ['first', 'update', 'updating', 'publishing']) {
+      assert.equal(chosen(kind), actionNote({ kind, count: 2 }, 'Lessons'), kind);
+    }
+  });
 });
