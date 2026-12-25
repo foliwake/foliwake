@@ -10,44 +10,49 @@ import type { RecordRead } from './record-reads.js';
 import { InspectError, type StopReason } from './stop.js';
 import { type ChainAnswer, walkChain } from './walk-chain.js';
 
-/** The part of a channel's ref an inspection uses. */
-export interface PinnedRef {
+/** A channel's head: the part of its ref an inspection uses. */
+export interface Head {
   siteRelease: SiteReleaseId;
   generation: number | null;
   committedAt: string | null;
 }
 
-/** The heads as this request read them. Null: the channel has no release. */
-export interface PinnedRefs {
-  live: PinnedRef | null;
-  preview: PinnedRef | null;
-}
+/** A channel's ref as this request read it. `absent`: the channel has no release. */
+export type PinnedRef = ({ status: 'known' } & Head) | { status: 'absent' } | { status: 'unreadable' };
+
+export type PinnedRefs = Record<Channel, PinnedRef>;
 
 const unavailable = (what: string, reason: string) =>
   new InspectError('STORE_UNAVAILABLE', `the ${what} could not be read`, { reason });
 
-function pinnedRef(read: RecordRead, channel: Channel, needed: boolean): PinnedRef | null {
-  if (read.status === 'missing') return null;
+const MAX_TEXT = 100;
+
+/** A short text of a record (a time, a kind); null for anything else. */
+const shortText = (value: unknown): string | null =>
+  typeof value === 'string' && value.length <= MAX_TEXT ? value : null;
+
+function pinnedRef(read: RecordRead): PinnedRef {
+  if (read.status === 'missing') return { status: 'absent' };
   const value = read.status === 'ok' ? (read.value as Record<string, unknown> | null) : null;
   const id = value?.site_release;
-  if (typeof id !== 'string' || !SITE_RELEASE_PATTERN.test(id)) {
-    if (needed) throw unavailable(`${channel} ref`, read.status);
-    return null; // the retention scan reports it
-  }
+  if (typeof id !== 'string' || !SITE_RELEASE_PATTERN.test(id)) return { status: 'unreadable' };
   const generation = typeof value?.generation === 'number' ? value.generation : null;
-  const committedAt = typeof value?.committed_at === 'string' ? value.committed_at : null;
-  return { siteRelease: id as SiteReleaseId, generation, committedAt };
+  return {
+    status: 'known',
+    siteRelease: id as SiteReleaseId,
+    generation,
+    committedAt: shortText(value?.committed_at),
+  };
 }
 
 /** Both heads, read once: the whole request works on these. */
 export async function pinRefs(storage: InspectStorage, memory: RecordMemory, channel: Channel): Promise<PinnedRefs> {
   const live = memory.remember(await storage.ref('live'));
   const preview = memory.remember(await storage.ref('preview'));
-  const refs = {
-    live: pinnedRef(live, 'live', channel === 'live'),
-    preview: pinnedRef(preview, 'preview', channel === 'preview'),
-  };
-  if (refs[channel] === null) {
+  const refs = { live: pinnedRef(live), preview: pinnedRef(preview) };
+  const asked = channel === 'live' ? live : preview;
+  if (refs[channel].status === 'unreadable') throw unavailable(`${channel} ref`, asked.status);
+  if (refs[channel].status === 'absent') {
     throw new InspectError('INSPECT_NO_RELEASE', `the site has no ${channel} release`, { channel });
   }
   return refs;
@@ -60,6 +65,15 @@ export interface ResolvedRelease {
   stoppedBy: StopReason | null;
 }
 
+const CONTENT_RELEASE = /^cr_[0-9a-f]{64}$/;
+const CODE_RELEASE = /^cd_[0-9a-f]{64}$/;
+
+/** Whether the IDs a site release names are IDs. A record that names anything else is not read further. */
+function namesReleases({ content_release, code_release, parent }: SiteReleaseRecord): boolean {
+  const known = parent === null || (typeof parent === 'string' && SITE_RELEASE_PATTERN.test(parent));
+  return known && CONTENT_RELEASE.test(content_release) && CODE_RELEASE.test(code_release);
+}
+
 function publicRelease(
   id: string,
   record: SiteReleaseRecord | null,
@@ -70,27 +84,31 @@ function publicRelease(
     siteRelease: id,
     contentRelease: record?.content_release ?? null,
     codeRelease: record?.code_release ?? null,
-    kind: record?.operation?.kind ?? null,
-    createdAt: record?.created_at ?? null,
+    kind: shortText(record?.operation?.kind),
+    createdAt: shortText(record?.created_at),
     committedAt,
     membership,
     current: membership === 'current',
   };
 }
 
-function ofChain(answer: ChainAnswer, target: string, head: PinnedRef): ResolvedRelease {
+function withoutRecord(id: string, membership: Membership, stoppedBy: StopReason | null = null): ResolvedRelease {
+  const release = publicRelease(id, null, membership, null);
+  return { release, record: null, history: { parent: null, child: null }, stoppedBy };
+}
+
+function ofChain(answer: ChainAnswer, target: string, head: Head): ResolvedRelease {
   if (answer.status === 'absent') {
     throw new InspectError('INSPECT_RELEASE_UNKNOWN', 'the release is not in the live history of this site');
   }
-  if (answer.status === 'current' || answer.status === 'proven') {
-    const committedAt = answer.status === 'current' ? head.committedAt : null;
-    const child = answer.status === 'proven' ? answer.child : null;
-    const release = publicRelease(target, answer.record, answer.status, committedAt);
-    return { release, record: answer.record, history: { parent: answer.parent, child }, stoppedBy: null };
+  if (answer.status !== 'current' && answer.status !== 'proven') {
+    return withoutRecord(target, answer.status, answer.status === 'unverified' ? answer.stoppedBy : null);
   }
-  const stoppedBy = answer.status === 'unverified' ? answer.stoppedBy : null;
-  const release = publicRelease(target, null, answer.status, null);
-  return { release, record: null, history: { parent: null, child: null }, stoppedBy };
+  if (!namesReleases(answer.record)) return withoutRecord(target, 'broken');
+  const committedAt = answer.status === 'current' ? head.committedAt : null;
+  const child = answer.status === 'proven' ? answer.child : null;
+  const release = publicRelease(target, answer.record, answer.status, committedAt);
+  return { release, record: answer.record, history: { parent: answer.parent, child }, stoppedBy: null };
 }
 
 export interface ResolveOptions {
@@ -112,21 +130,22 @@ export async function readSiteRelease(
   const read = options.memory.remember(await options.storage.siteRelease(options.channel, id as SiteReleaseId));
   if (read.status === 'failed') throw unavailable('site release', read.message);
   try {
-    return chainRecordOf(id, read.status === 'ok' ? read.value : undefined, options.site);
+    const record = chainRecordOf(id, read.status === 'ok' ? read.value : undefined, options.site);
+    return namesReleases(record) ? record : null;
   } catch (error) {
     if (error instanceof HistoryUnavailable) return null;
     throw error;
   }
 }
 
-async function previewRelease(options: ResolveOptions, head: PinnedRef): Promise<ResolvedRelease> {
+async function previewRelease(options: ResolveOptions, head: Head): Promise<ResolvedRelease> {
   const record = await readSiteRelease(options, head.siteRelease);
-  const membership = record === null ? 'broken' : 'current';
-  const release = publicRelease(head.siteRelease, record, membership, record === null ? null : head.committedAt);
+  if (record === null) return withoutRecord(head.siteRelease, 'broken');
+  const release = publicRelease(head.siteRelease, record, 'current', head.committedAt);
   return { release, record, history: { parent: null, child: null }, stoppedBy: null };
 }
 
-async function liveRelease(options: ResolveOptions, head: PinnedRef): Promise<ResolvedRelease> {
+async function liveRelease(options: ResolveOptions, head: Head): Promise<ResolvedRelease> {
   const { site, storage, memory, budget } = options;
   const target = options.at ?? head.siteRelease;
   const reads = {
@@ -142,6 +161,7 @@ async function liveRelease(options: ResolveOptions, head: PinnedRef): Promise<Re
 
 /** The release to draw. Throws INSPECT_RELEASE_UNKNOWN only when the whole history was walked without finding it. */
 export function resolveRelease(options: ResolveOptions): Promise<ResolvedRelease> {
-  const head = options.refs[options.channel]!; // pinRefs refused a channel without a release
+  const head = options.refs[options.channel];
+  if (head.status !== 'known') throw unavailable(`${options.channel} ref`, head.status); // pinRefs refused it already
   return options.channel === 'preview' ? previewRelease(options, head) : liveRelease(options, head);
 }

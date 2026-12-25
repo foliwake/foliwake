@@ -34,9 +34,11 @@ export type ProblemCode =
   | 'MERGE_CONFLICT'
   | 'PAGE_NOT_IN_RELEASE';
 
+export type RetentionKind = 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
+
 /** Why an object is kept: one retained channel that references it. */
 export interface RetentionReason {
-  reason: 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
+  reason: RetentionKind;
   siteRelease?: string;
   operation?: string;
   generation?: number;
@@ -61,7 +63,8 @@ export interface GraphNode extends SourceNode {
   size: number | null;
   contentType: string | null;
   reasons: RetentionReason[];
-  reasonCount: number;
+  /** How many there are of each kind, also those not kept in `reasons`. */
+  reasonCounts: Partial<Record<RetentionKind, number>>;
   /** The page's record, for the sources that expand it; never projected. */
   entry: ContentEntry | null;
 }
@@ -88,7 +91,7 @@ export function graphNode(input: NodeInput): GraphNode {
     size: null,
     contentType: null,
     reasons: [],
-    reasonCount: 0,
+    reasonCounts: {},
     entry: null,
     ...input,
   };

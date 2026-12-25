@@ -8,7 +8,16 @@ import { probeOf } from './keys.js';
 import type { RecordRead } from './record-reads.js';
 import { InspectStop } from './stop.js';
 
-/** The counts of the presence section. They reconcile: see `presenceCounts`. */
+/** The private records a page names (its uses records). They are read, not checked with `head`. */
+export interface RecordCounts {
+  total: number;
+  present: number;
+  missing: number;
+  failed: number;
+  unchecked: number;
+}
+
+/** The counts of the presence section. They reconcile: see `presenceCounts`. `records` is counted apart. */
 export interface PresenceCounts {
   checkable: number;
   started: number;
@@ -19,10 +28,12 @@ export interface PresenceCounts {
   unsupported: number;
   inFlightAtAnswer: number;
   unchecked: number;
+  records: RecordCounts;
 }
 
 const isCheckable = (node: GraphNode): boolean => node.target?.class === 'public-object';
-const isUnreadRecord = (node: GraphNode): boolean => node.target?.class === 'record' && node.presence === 'unchecked';
+const isNamedRecord = (node: GraphNode): boolean => node.target?.class === 'record' && node.kind === 'object';
+const isUnreadRecord = (node: GraphNode): boolean => isNamedRecord(node) && node.presence === 'unchecked';
 
 /** What a check needs. `signal`: the build's; a call it aborted says nothing about its object. */
 export interface PresenceContext {
@@ -91,18 +102,28 @@ export function checkPresence(nodes: Iterable<GraphNode>, context: PresenceConte
   return { all: Promise.all([...records, ...objects]) };
 }
 
-/** The section's counts. `started`: the checks the budget admitted. */
-export function presenceCounts(nodes: Iterable<GraphNode>, started: number): PresenceCounts {
+type ByPresence = Record<GraphNode['presence'], number>;
+
+function countOf(nodes: readonly GraphNode[]): ByPresence {
   const count = { present: 0, missing: 0, failed: 0, unsupported: 0, unchecked: 0, 'not-applicable': 0 };
-  let checkable = 0;
-  for (const node of nodes) {
-    if (!isCheckable(node)) continue;
-    checkable += 1;
-    count[node.presence] += 1;
-  }
-  const completed = count.present + count.missing;
-  const inFlightAtAnswer = started - completed - count.failed;
-  const unchecked = count.unchecked - inFlightAtAnswer;
-  const { present, missing, failed, unsupported } = count;
-  return { checkable, started, completed, present, missing, failed, unsupported, inFlightAtAnswer, unchecked };
+  for (const node of nodes) count[node.presence] += 1;
+  return count;
+}
+
+function recordCounts(nodes: readonly GraphNode[]): RecordCounts {
+  const { present, missing, failed, unchecked } = countOf(nodes);
+  return { total: nodes.length, present, missing, failed, unchecked };
+}
+
+/** The section's counts. `started`: the checks the budget admitted. */
+export function presenceCounts(drawn: Iterable<GraphNode>, started: number): PresenceCounts {
+  const nodes = [...drawn];
+  const objects = nodes.filter(isCheckable);
+  const { present, missing, failed, unsupported, unchecked: open } = countOf(objects);
+  const completed = present + missing;
+  const inFlightAtAnswer = started - completed - failed;
+  const unchecked = open - inFlightAtAnswer;
+  const records = recordCounts(nodes.filter(isNamedRecord));
+  const checks = { started, completed, present, missing, failed, unsupported, inFlightAtAnswer, unchecked };
+  return { checkable: objects.length, ...checks, records };
 }

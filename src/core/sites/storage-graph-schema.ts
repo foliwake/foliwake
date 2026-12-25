@@ -69,6 +69,15 @@ const reason = z.strictObject({
   generation: z.number().optional(),
 });
 
+/** How many reasons of each kind there are. */
+const reasonCounts = z.strictObject({
+  live: count.optional(),
+  history: count.optional(),
+  preview: count.optional(),
+  operation: count.optional(),
+  'migration-preview': count.optional(),
+});
+
 const problem = z.enum([
   'OBJECT_MISSING',
   'OBJECT_CHECK_FAILED',
@@ -89,13 +98,16 @@ const node = z.strictObject({
   inRelease: z.boolean().optional(),
   facts: z.record(z.string(), z.string()).optional(),
   roles: z.array(role).optional(),
+  /** The first source names, and how many there are. */
   names: z.array(z.string()).optional(),
+  nameCount: count.optional(),
   key: z.string().optional(),
   presence: z.enum(['present', 'missing', 'failed', 'unsupported', 'unchecked', 'not-applicable']),
   presenceBy: z.enum(['read', 'head']).optional(),
   size: count.nullable().optional(),
   contentType: z.string().optional(),
-  referencedBy: z.strictObject({ reasons: z.array(reason), reasonCount: count }).optional(),
+  /** What keeps it: the first reasons, how many there are, and how many of each kind. */
+  referencedBy: z.strictObject({ reasons: z.array(reason), reasonCount: count, counts: reasonCounts }).optional(),
   problems: z.array(z.strictObject({ code: problem })).optional(),
 });
 
@@ -160,6 +172,8 @@ const coverage = z.strictObject({
     unsupported: count,
     inFlightAtAnswer: count,
     unchecked: count,
+    /** The private records the pages name: read, and counted apart from the checks. */
+    records: z.strictObject({ total: count, present: count, missing: count, failed: count, unchecked: count }),
     stoppedBy,
   }),
   retention: z.strictObject({
@@ -167,6 +181,8 @@ const coverage = z.strictObject({
     live: covered,
     preview: covered,
     operations: covered,
+    /** Why one of the three is not covered; null: it is, or an unreadable record is why (`problems`). */
+    stoppedBy: z.strictObject({ live: stoppedBy, preview: stoppedBy, operations: stoppedBy }),
     history: z.strictObject({
       state: z.enum(['complete', 'partial']),
       releasesScanned: count,

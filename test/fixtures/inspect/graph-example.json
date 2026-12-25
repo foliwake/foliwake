@@ -60,7 +60,8 @@
             "siteRelease": "sr_00000000000000000000000000000002"
           }
         ],
-        "reasonCount": 1
+        "reasonCount": 1,
+        "counts": { "live": 1 }
       }
     },
     {
@@ -80,7 +81,8 @@
             "siteRelease": "sr_00000000000000000000000000000002"
           }
         ],
-        "reasonCount": 1
+        "reasonCount": 1,
+        "counts": { "live": 1 }
       }
     },
     {
@@ -99,7 +101,8 @@
             "siteRelease": "sr_00000000000000000000000000000002"
           }
         ],
-        "reasonCount": 1
+        "reasonCount": 1,
+        "counts": { "live": 1 }
       },
       "problems": [
         {
@@ -155,6 +158,7 @@
       "unsupported": 0,
       "inFlightAtAnswer": 0,
       "unchecked": 0,
+      "records": { "total": 0, "present": 0, "missing": 0, "failed": 0, "unchecked": 0 },
       "stoppedBy": null
     },
     "retention": {
@@ -162,6 +166,7 @@
       "live": "covered",
       "preview": "covered",
       "operations": "unknown",
+      "stoppedBy": { "live": null, "preview": null, "operations": null },
       "history": {
         "state": "partial",
         "releasesScanned": 1,

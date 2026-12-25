@@ -33,8 +33,10 @@ export type ProblemCode =
   | 'MERGE_CONFLICT'
   | 'PAGE_NOT_IN_RELEASE';
 
+export type RetentionKind = 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
+
 export interface RetentionReason {
-  reason: 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
+  reason: RetentionKind;
   siteRelease?: string;
   operation?: string;
   generation?: number;
@@ -49,12 +51,19 @@ export interface GraphNode {
   inRelease?: boolean;
   facts?: Record<string, string>;
   roles?: ObjectRole[];
+  /** The first source names of a data file, and how many there are. */
   names?: string[];
+  nameCount?: number;
   key?: string;
   presence: Presence;
   size?: number | null;
   contentType?: string;
-  referencedBy?: { reasons: RetentionReason[]; reasonCount: number };
+  /** `reasons`: the first ones; `counts`: all of them, by kind. */
+  referencedBy?: {
+    reasons: RetentionReason[];
+    reasonCount: number;
+    counts: Partial<Record<RetentionKind, number>>;
+  };
   problems?: { code: ProblemCode }[];
 }
 
@@ -72,6 +81,7 @@ export interface GraphDiff {
   base: string | null;
   target: string;
   nodes: { added: string[]; removed: string[]; changed: { id: string; fields: ChangedField[] }[] };
+  edges: { added: string[]; removed: string[] };
   baseNodes: GraphNode[];
   baseEdges: GraphEdge[];
 }
@@ -91,6 +101,8 @@ export interface GraphCoverage {
     completed: number;
     missing: number;
     failed: number;
+    /** The private records the pages name, counted apart from the files. */
+    records: { total: number; present: number; missing: number; failed: number; unchecked: number };
     stoppedBy: StopReason | null;
   };
   retention: {
@@ -98,12 +110,15 @@ export interface GraphCoverage {
     live: Covered;
     preview: Covered;
     operations: Covered;
+    /** Why one of the three is not covered; null: it is, or an unreadable record is why. */
+    stoppedBy: Record<'live' | 'preview' | 'operations', StopReason | null>;
     history: {
       state: 'complete' | 'partial';
       releasesScanned: number;
       checkedTo: string | null;
       stoppedBy: StopReason | null;
     };
+    problems: string[];
   };
   release: 'current' | 'proven' | 'unverified' | 'beyond-capacity' | 'broken';
 }

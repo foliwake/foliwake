@@ -23,11 +23,16 @@ export interface SourceEdge {
 export interface GraphSink {
   node(node: SourceNode): Promise<boolean>;
   edge(edge: SourceEdge): Promise<boolean>;
+  /** A unit of work that gives nothing to draw. */
+  step(): Promise<boolean>;
 }
 
 /** What the retention scan emits into. False: the scan stopped. */
 export interface TargetSink {
   target(ref: TargetRef): Promise<boolean>;
+  /** The entry names something that cannot be read. */
+  unreadable(): Promise<boolean>;
+  step(): Promise<boolean>;
 }
 
 /** Merges a node or edge emitted again under a known ID into the kept one. */
@@ -58,6 +63,10 @@ export class BudgetSink implements GraphSink {
     return this.#keep(this.edges, edge, 'edges', this.#options.mergeEdge);
   }
 
+  step(): Promise<boolean> {
+    return this.#options.meter.step();
+  }
+
   async #keep<T extends { id: string }>(kept: Map<string, T>, item: T, counter: 'nodes' | 'edges', merge?: Merge<T>) {
     const { budget, meter } = this.#options;
     if (meter.stoppedBy !== null) return false;
@@ -69,16 +78,26 @@ export class BudgetSink implements GraphSink {
   }
 }
 
-/** A target sink that reports each emitted target whose key is in `keys`. */
+/** A target sink that reports each emitted target whose key is in `keys`, and what could not be read. */
 export class MatchingTargetSink implements TargetSink {
   constructor(
     private readonly keys: ReadonlySet<string>,
     private readonly meter: WorkMeter,
     private readonly matched: (ref: TargetRef) => void,
+    private readonly onUnreadable: () => void = () => {},
   ) {}
 
   async target(ref: TargetRef): Promise<boolean> {
     if (this.keys.has(ref.key)) this.matched(ref);
+    return this.meter.step();
+  }
+
+  unreadable(): Promise<boolean> {
+    this.onUnreadable();
+    return this.meter.step();
+  }
+
+  step(): Promise<boolean> {
     return this.meter.step();
   }
 }

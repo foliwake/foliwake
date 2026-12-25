@@ -4,11 +4,13 @@ import type { z } from 'zod';
 
 import { InspectError, type InspectErrorCode } from '../../inspect/stop.js';
 import { resolveLimits } from '../../inspect/limits.js';
+import type { Disclosure } from '../../inspect/public-answer.js';
 import { StorageInspector } from '../../inspect/storage-graph.js';
 import { assertCredentials } from '../../sites/config.js';
-import { CoreFailure, type CoreError, refusal } from '../errors.js';
+import { CoreFailure, type CoreError } from '../errors.js';
 import { requireSiteAccess } from '../grants.js';
-import type { CoreRuntime } from '../runtime.js';
+import type { CoreRuntime, CoreSite } from '../runtime.js';
+import { fieldScrubberFor, localScrubberFor, scrubberFor } from '../scrub.js';
 import type { CoreContext } from '../trpc.js';
 import { MAX_PAGES, type storageGraphInput, type storageGraphSchema } from './storage-graph-schema.js';
 
@@ -24,7 +26,9 @@ const TEXTS: Record<InspectErrorCode, Pick<CoreError, 'category' | 'message'>> =
   },
   INSPECT_LIMIT: {
     category: 'invalid',
-    message: `A request may ask for ${MAX_PAGES} pages and the default limits; only the CLI on the server may raise them.`,
+    message:
+      `A request may ask for ${MAX_PAGES} pages and the default limits. ` +
+      'Only a caller on the server itself may change them, within their bounds.',
   },
   INSPECT_KEY_REFUSED: { category: 'internal', message: 'The inspection asked for something it may not read.' },
   INSPECT_NO_RELEASE: { category: 'not_found', message: 'This site has no release on that channel yet.' },
@@ -43,11 +47,20 @@ function failureOf(error: InspectError, runtime: CoreRuntime): CoreFailure {
 type Input = z.output<typeof storageGraphInput>;
 type Answer = z.output<typeof storageGraphSchema>;
 
-async function readGraph(ctx: CoreContext, input: Input, siteId: string, signal?: AbortSignal): Promise<Answer> {
+/** What core hides in the texts of an answer: the policy of its other answers (scrub.ts). */
+function disclosureOf(runtime: CoreRuntime, { privateValues }: CoreSite): Disclosure {
+  if (runtime.answersStayLocal) {
+    const local = localScrubberFor(privateValues);
+    return { text: local, name: local };
+  }
+  return { text: scrubberFor(privateValues), name: fieldScrubberFor(privateValues) };
+}
+
+async function readGraph(ctx: CoreContext, input: Input, of: CoreSite, signal?: AbortSignal): Promise<Answer> {
   const localOperator = ctx.localOperator === true;
   if (input.pages.length > MAX_PAGES && !localOperator) throw new InspectError('INSPECT_LIMIT', 'too many pages');
   const limits = resolveLimits(input.limits ?? {}, { localOperator });
-  const site = await ctx.runtime.siteSettings(siteId);
+  const site = await ctx.runtime.siteSettings(of.id);
   assertCredentials({ file: site.configFile }, site);
   return inspectorOf(ctx.runtime).graph({
     site,
@@ -57,17 +70,15 @@ async function readGraph(ctx: CoreContext, input: Input, siteId: string, signal?
     diff: input.diff,
     refresh: input.refresh,
     limits,
+    disclosure: disclosureOf(ctx.runtime, of),
     signal,
   });
 }
 
 export async function storageGraph(ctx: CoreContext, input: Input, signal?: AbortSignal): Promise<Answer> {
   const site = await requireSiteAccess(ctx, input.site, 'storage.inspect');
-  if (ctx.batched === true) {
-    throw refusal('INSPECT_NOT_BATCHABLE', 'invalid', 'A storage graph is asked for alone, not in a batch.');
-  }
   try {
-    return await readGraph(ctx, input, site.id, signal);
+    return await readGraph(ctx, input, site, signal);
   } catch (error) {
     throw error instanceof InspectError ? failureOf(error, ctx.runtime) : error;
   }

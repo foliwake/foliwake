@@ -120,11 +120,15 @@ async function putPreview(store, entries, except) {
   await put(store, 'refs/preview.json', refOf('preview', PREVIEW_NUMBER));
 }
 
+/** Hides nothing: for tests of what an answer says. */
+export const OPEN = { text: (value) => value, name: (value) => value };
+
 /** A request for `pages` (IDs, or paths that start with a slash). */
 export function requestOf(site, pages, options = {}) {
   const selectors = pages.map((one) => (one.startsWith('/') ? { path: one } : { id: one }));
   const { limits, ...rest } = options;
-  const request = { site, selectors, channel: 'live', at: null, diff: false, refresh: false, ...rest };
+  const asked = { site, selectors, channel: 'live', at: null, diff: false, refresh: false };
+  const request = { ...asked, disclosure: OPEN, ...rest };
   return { ...request, limits: { ...DEFAULT_LIMITS, ...limits } };
 }
 
@@ -140,6 +144,21 @@ export function spied(store) {
     };
   }
   return { store: view, calls, count: (name) => calls.filter(([call]) => call === name).length };
+}
+
+/**
+ * `store` with records answered otherwise: `changes()` gives a function by key, or undefined. The function gets the
+ * parsed record and answers what stands in its place, or throws what the store throws.
+ */
+export function tampered(store, changes) {
+  const readBounded = async (key, ...rest) => {
+    const change = changes()[key];
+    const read = await store.readBounded(key, ...rest);
+    if (change === undefined) return read;
+    const body = Buffer.from(JSON.stringify(change(read.status === 'ok' ? JSON.parse(read.body.toString()) : null)));
+    return { ...read, body };
+  };
+  return { ...store, readBounded };
 }
 
 export const nodeOf = (graph, id) => graph.nodes.find((node) => node.id === id);

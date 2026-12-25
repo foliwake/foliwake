@@ -1,8 +1,8 @@
-// The answer of an inspection, from the state of its build at the moment of the answer: the public JSON, measured
-// while it is made so it never passes the output limit, and the coverage of each section. What was not done is said
-// so; nothing unread becomes "missing", "removed" or "not referenced".
+// The answer of an inspection, from the state of its build at the moment of the answer: the public JSON and the
+// coverage of each section. What was not done is said so; nothing unread becomes "missing", "removed" or "not
+// referenced". It is whole here: what of it fits the output limit, and what a site keeps private, is decided where
+// every answer leaves (public-answer.ts).
 import type { RequestBudget } from './budget.js';
-import type { GraphDiff } from './graph-diff.js';
 import {
   type BudgetReport,
   type Coverage,
@@ -16,6 +16,7 @@ import {
 import { type GraphEdge, type GraphNode, rolesInOrder } from './graph-model.js';
 import type { BuildState } from './graph-state.js';
 import { presenceCounts } from './presence.js';
+import type { RetentionPart } from './retention-scan.js';
 import type { StopReason } from './stop.js';
 
 export interface ProjectionInput {
@@ -28,10 +29,30 @@ export interface ProjectionInput {
   observedAt: string;
 }
 
+/** Source names shown of one object: a file of many names is one node, so its names need a bound of their own. */
+const MAX_NAMES = 16;
+
+function firstOf<T>(items: Iterable<T>, limit: number): T[] {
+  const first: T[] = [];
+  for (const item of items) {
+    if (first.length >= limit) break;
+    first.push(item);
+  }
+  return first;
+}
+
+function referencedBy({ reasons, reasonCounts }: GraphNode): NonNullable<PublicNode['referencedBy']> {
+  const reasonCount = Object.values(reasonCounts).reduce((sum, count) => sum + count, 0);
+  return { reasons, reasonCount, counts: reasonCounts };
+}
+
 function objectFields(node: GraphNode): Partial<PublicNode> {
   if (node.target === null) return {};
-  const referencedBy = { reasons: node.reasons, reasonCount: node.reasonCount };
-  return { key: node.target.key, size: node.size, referencedBy };
+  return { key: node.target.key, size: node.size, referencedBy: referencedBy(node) };
+}
+
+function nameFields({ names }: GraphNode): Partial<PublicNode> {
+  return names.size === 0 ? {} : { names: firstOf(names, MAX_NAMES), nameCount: names.size };
 }
 
 export function publicNode(node: GraphNode): PublicNode {
@@ -44,7 +65,7 @@ export function publicNode(node: GraphNode): PublicNode {
     ...(node.inRelease === null ? {} : { inRelease: node.inRelease }),
     ...(Object.keys(node.facts).length === 0 ? {} : { facts: node.facts }),
     ...(node.roles.size === 0 ? {} : { roles: rolesInOrder(node.roles) }),
-    ...(node.names.size === 0 ? {} : { names: [...node.names] }),
+    ...nameFields(node),
     ...objectFields(node),
     presence: node.presence,
     ...(node.presenceBy === null ? {} : { presenceBy: node.presenceBy }),
@@ -57,86 +78,72 @@ export function publicEdge({ id, from, to, kind, roles }: GraphEdge): PublicEdge
   return { id, from, to, kind, ...(roles.size === 0 ? {} : { roles: rolesInOrder(roles) }) };
 }
 
-/** Items projected while the output limit admits them. */
-class Output {
-  full = false;
-
-  constructor(private readonly budget: RequestBudget) {}
-
-  take<T, P>(items: Iterable<T>, project: (item: T) => P): P[] {
-    const taken: P[] = [];
-    for (const item of items) {
-      if (this.full) break;
-      const projected = project(item);
-      this.full = !this.budget.admit('outputBytes', Buffer.byteLength(JSON.stringify(projected)) + 1);
-      if (!this.full) taken.push(projected);
-    }
-    return taken;
-  }
-}
-
-function* capped<T>(items: Iterable<T>, limit: number): Iterable<T> {
-  let left = limit;
-  for (const item of items) {
-    if (left <= 0) return;
-    left -= 1;
-    yield item;
-  }
-}
-
 const idsOf = (items: ReadonlyArray<{ id: string }>): string[] => items.map((item) => item.id);
 
-function projectDiff(input: ProjectionInput, output: Output): PublicDiff | null {
-  const { state, budget } = input;
+/** The edges whose two ends are drawn. */
+const between = (edges: Iterable<GraphEdge>, drawn: ReadonlySet<string>): GraphEdge[] =>
+  [...edges].filter((edge) => drawn.has(edge.from) && drawn.has(edge.to));
+
+function projectDiff({ state, budget }: ProjectionInput): PublicDiff | null {
   if (state.diff.state === 'not-requested' || state.release === null) return null;
-  const value: GraphDiff = state.diff.value;
+  const { added, removed, changed, addedEdges, removedEdges } = state.diff.value;
   const { baseNodes: nodeLimit } = budget.limits;
-  const baseNodes = output.take(capped(value.removed, nodeLimit), publicNode);
+  const baseNodes = removed.slice(0, nodeLimit).map(publicNode);
   const drawn = new Set([...idsOf(baseNodes), ...(state.graph?.nodes.keys() ?? [])]);
-  const edges = value.removedEdges.filter((edge) => drawn.has(edge.from) && drawn.has(edge.to));
+  const baseEdges = between(removedEdges, drawn).slice(0, nodeLimit * 2);
   return {
     schema: DIFF_SCHEMA,
     state: state.diff.state,
     base: state.diff.base,
     target: state.release.siteRelease,
-    nodes: { added: value.added, removed: idsOf(value.removed), changed: value.changed },
-    edges: { added: value.addedEdges, removed: idsOf(value.removedEdges) },
+    nodes: { added, removed: idsOf(removed), changed },
+    edges: { added: addedEdges, removed: idsOf(removedEdges) },
     baseNodes,
-    baseEdges: output.take(capped(edges, nodeLimit * 2), publicEdge),
+    baseEdges: baseEdges.map(publicEdge),
   };
 }
 
 /** Limits that stop a graph's growth; any other stop left something unread. */
-const SIZE_STOPS: ReadonlySet<StopReason> = new Set(['graph-size', 'output-size']);
+const isSizeStop = (stop: StopReason | null): boolean => stop === 'graph-size' || stop === 'output-size';
 
-function graphCoverage(input: ProjectionInput, nodes: PublicNode[], edges: PublicEdge[], cut: boolean) {
-  const { state, stoppedBy } = input;
-  const complete = state.graph?.complete === true && !cut;
-  const own = cut ? 'output-size' : (state.graph?.stoppedBy ?? state.stoppedBy);
-  const stop: StopReason | null = complete ? null : (own ?? stoppedBy);
-  const graphState = complete ? 'complete' : stop !== null && SIZE_STOPS.has(stop) ? 'truncated' : 'incomplete';
+function graphCoverage(input: ProjectionInput, nodes: PublicNode[], edges: PublicEdge[]): Coverage['graph'] {
+  const { state } = input;
+  const complete = state.graph?.complete === true;
+  const stop = complete ? null : (state.graph?.stoppedBy ?? state.stoppedBy ?? input.stoppedBy);
+  const graphState = complete ? 'complete' : isSizeStop(stop) ? 'truncated' : 'incomplete';
   const problems = nodes.filter((node) => node.problems !== undefined).length;
-  return { state: graphState, nodes: nodes.length, edges: edges.length, problems, stoppedBy: stop } as const;
+  return { state: graphState, nodes: nodes.length, edges: edges.length, problems, stoppedBy: stop };
 }
 
 function presenceCoverage({ state, budget, stoppedBy }: ProjectionInput): Coverage['presence'] {
   const counts = presenceCounts(state.graph?.nodes.values() ?? [], budget.used('checks'));
-  const open = state.graph === null || counts.unchecked + counts.inFlightAtAnswer > 0;
+  const { records } = counts;
+  const open = state.graph === null || counts.unchecked + counts.inFlightAtAnswer + records.unchecked > 0;
+  const failed = counts.failed + records.failed > 0;
   const none = counts.checkable > 0 && counts.unsupported === counts.checkable;
   const own = state.presence?.stoppedBy ?? stoppedBy ?? state.stoppedBy;
-  return { state: none ? 'unsupported' : open ? 'partial' : 'complete', ...counts, stoppedBy: open ? own : null };
+  const stop = open ? own : failed ? 'store-failed' : null;
+  return { state: none ? 'unsupported' : open || failed ? 'partial' : 'complete', ...counts, stoppedBy: stop };
 }
+
+const PARTS: readonly RetentionPart[] = ['live', 'preview', 'operations'];
 
 function retentionCoverage({ state, stoppedBy }: ProjectionInput): Coverage['retention'] {
   const { progress, done, queue } = state.retention;
-  const { live, preview, operations, history, problems } = progress;
-  const whole = history.state === 'complete' && [live, preview, operations].every((part) => part === 'covered');
+  const { live, preview, operations, history, problems, stops } = progress;
+  const whole = history.state === 'complete' && PARTS.every((part) => progress[part] === 'covered');
   const stop = progress.stoppedBy ?? (done ? null : (queue?.stoppedBy ?? stoppedBy ?? state.stoppedBy));
+  /** A part the scan never came to was stopped by what stopped the scan; without a database there is no part. */
+  const stopOfPart = (part: RetentionPart): StopReason | null => {
+    if (part === 'operations' && progress.noDatabase) return null;
+    return stops[part] ?? (progress[part] === 'unknown' ? stop : null);
+  };
   return {
     state: whole ? 'complete' : 'partial',
     live,
     preview,
     operations,
+    stoppedBy: { live: stopOfPart('live'), preview: stopOfPart('preview'), operations: stopOfPart('operations') },
     history: { ...history, stoppedBy: stop },
     problems: [...new Set(problems)],
   };
@@ -164,17 +171,13 @@ function budgetReport(budget: RequestBudget): BudgetReport {
   return { limits, used: usedOf(budget) };
 }
 
-/** The public answer. Synchronous: nothing changes the state while it is made, and nothing later changes it. */
+/** The whole answer. Synchronous: nothing changes the state while it is made, and nothing later changes it. */
 export function projectGraph(input: ProjectionInput): StorageGraph {
   const { site, channel, state, budget } = input;
-  const output = new Output(budget);
   const drawn = state.graph === null ? (state.broken === null ? [] : [state.broken]) : state.graph.nodes.values();
-  const nodes = output.take(drawn, publicNode);
-  const kept = new Set(idsOf(nodes));
-  const between = [...(state.graph?.edges.values() ?? [])].filter((edge) => kept.has(edge.from) && kept.has(edge.to));
-  const edges = output.take(between, publicEdge);
-  const cut = output.full;
-  const diff = projectDiff(input, output);
+  const nodes = [...drawn].map(publicNode);
+  const edges = between(state.graph?.edges.values() ?? [], new Set(idsOf(nodes))).map(publicEdge);
+  const diff = projectDiff(input);
   return {
     schema: GRAPH_SCHEMA,
     site,
@@ -187,7 +190,7 @@ export function projectGraph(input: ProjectionInput): StorageGraph {
     omitted: [],
     ...(diff === null ? {} : { diff }),
     coverage: {
-      graph: graphCoverage(input, nodes, edges, cut),
+      graph: graphCoverage(input, nodes, edges),
       presence: presenceCoverage(input),
       retention: retentionCoverage(input),
       diff: { state: state.diff.state },

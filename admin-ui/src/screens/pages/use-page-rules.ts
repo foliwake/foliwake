@@ -1,21 +1,21 @@
 // The selection of Pages (select-rules.ts): it starts as every page to publish, belongs to the site and to the
 // preview it was made in, and a new preview resets it (and closes an open confirmation), saying so when it
-// had been changed by hand. The confirmation asks the server what the selection resolves to in the reviewed
-// preview (`channels.changes` with `select`), and publishes exactly the pages it lists.
+// had been changed by hand. Leaving the screen and coming back does not (kept-selection.ts). The confirmation asks
+// the server what the selection resolves to in the reviewed preview (`channels.changes` with `select`), and publishes
+// exactly the pages it lists.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { PageAnswer } from '../../api/pages-types';
 import type { ExpectedVersion, ReleasePage, SiteView } from '../../api/types';
 import type { SitePath } from '../path/use-site-path';
-import { previewChanged } from './selection';
+import { type KeptSelection, keep, keptSelection, withPreview, withSelection } from './kept-selection';
 import {
   type PageRef,
   type Selection,
   ROOT,
   everything,
   folderState,
-  isEverything,
   isPageSelected,
   keepPublishable,
   nothing,
@@ -47,37 +47,51 @@ export function releaseFolders(pages: readonly ReleasePage[]): Map<string, strin
 
 const refOf = (page: Pick<PageAnswer, 'id' | 'folder'>): PageRef => ({ id: page.id, folder: page.folder });
 
+type Change = (state: KeptSelection) => KeptSelection;
+
+/** The kept selection of the site, and how to change it. */
+function useKeptSelection(site: SiteView): [KeptSelection, (change: Change) => void] {
+  const [, drawAgain] = useState(0);
+  const { id, problem } = site;
+  const problemKey = problem ? JSON.stringify(problem) : null;
+  const update = useCallback(
+    (change: Change) => {
+      const before = keptSelection(id, problemKey);
+      if (keep(id, change(before)) !== before) drawAgain((times) => times + 1);
+    },
+    [id, problemKey],
+  );
+  return [keptSelection(id, problemKey), update];
+}
+
 export function usePageRules(
   site: SiteView,
   view: SitePath['view'],
   toPublish: (folder: string) => number | undefined,
 ) {
-  const [selection, setSelection] = useState<Selection>(everything);
+  const [kept, update] = useKeptSelection(site);
+  const { selection, cleared } = kept;
   const [confirm, setConfirm] = useState<PublishRequest | null>(null);
   const [useSelected, setUseSelected] = useState<string[]>([]);
-  const [cleared, setCleared] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
 
-  useEffect(() => setSelection(everything()), [site.id, site.problem]);
   const previewRelease = view?.preview?.release ?? null;
-  const shown = useRef<{ release: string | null; changed: boolean }>({ release: null, changed: false });
-  shown.current.changed = !isEverything(selection) || confirm !== null;
+  const confirming = useRef(false);
+  confirming.current = confirm !== null;
   useEffect(() => {
-    const before = shown.current.release;
-    if (previewChanged(before, previewRelease, shown.current.changed)) setCleared(true);
-    shown.current.release = previewRelease ?? before;
-    setSelection(everything());
+    update((state) => withPreview(state, previewRelease, confirming.current));
     setConfirm(null);
-  }, [previewRelease]);
+  }, [previewRelease, update]);
 
   const folders = useMemo(() => releaseFolders(view?.pages ?? []), [view]);
-  // A page that can no longer be published (it went live, or left the preview) drops out of the selection.
-  const publishable = useMemo(
-    () => new Set((view?.pages ?? []).filter((p) => p.selectable).map((p) => p.pageId)),
-    [view],
-  );
-  useEffect(() => setSelection((current) => keepPublishable(current, publishable)), [publishable]);
+  // A page that can no longer be published (it went live, or left the preview) drops out of the selection. Before
+  // the release was read nothing is known about any page, so none drops out.
+  useEffect(() => {
+    if (view === null) return;
+    const publishable = new Set(view.pages.filter((page) => page.selectable).map((page) => page.pageId));
+    update((state) => withSelection(state, keepPublishable(state.selection, publishable)));
+  }, [view, update]);
 
   /** The release view's pages the selection publishes (for the blocked reasons and the stale-source opt-in). */
   const selectedPages = useMemo(() => {
@@ -86,10 +100,12 @@ export function usePageRules(
     return (view?.pages ?? []).filter((page) => page.selectable && isOn(page));
   }, [view, folders, selection]);
 
-  const edit = useCallback((change: (current: Selection) => Selection) => {
-    setCleared(false);
-    setSelection(change);
-  }, []);
+  const setCleared = useCallback((on: boolean) => update((state) => ({ ...state, cleared: on })), [update]);
+  const edit = useCallback(
+    (change: (current: Selection) => Selection) =>
+      update((state) => ({ ...state, cleared: false, selection: change(state.selection) })),
+    [update],
+  );
 
   const count = selectedCount(selection, toPublish) ?? selectedPages.length;
 

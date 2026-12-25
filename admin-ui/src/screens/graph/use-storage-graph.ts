@@ -7,6 +7,7 @@ import { ApiError } from '../../api/client';
 import type { StorageGraph } from '../../api/storage-graph-types';
 import type { GraphRoute } from '../../graph-route';
 import { useCore } from '../live-change/use-live-change';
+import { type GraphResult, reading, resultFor } from './graph-result';
 
 const BUSY_WAITS_MS = [300, 600, 1200, 2000, 3000];
 
@@ -42,26 +43,27 @@ async function askPatiently<T>(ask: () => Promise<T>, signal: AbortSignal): Prom
 
 export function useStorageGraph(site: string, route: GraphRoute): GraphRead {
   const core = useCore();
-  const [state, setState] = useState<Omit<GraphRead, 'refresh'>>({ graph: null, loading: true, error: null });
+  const key = JSON.stringify({ site, ...route });
+  const [state, setState] = useState<GraphResult>(() => reading(key, null));
   const [asked, setAsked] = useState(0);
   /** Set by refresh() for the next read only: a later address may be answered from what the server keeps. */
   const fresh = useRef(false);
-  const key = JSON.stringify(route);
   useEffect(() => {
     const gone = new AbortController();
     const { signal } = gone;
-    const query = { site, ...(JSON.parse(key) as GraphRoute), refresh: fresh.current };
+    const query = { ...(JSON.parse(key) as GraphRoute & { site: string }), refresh: fresh.current };
     fresh.current = false;
-    setState((before) => ({ ...before, loading: true, error: null }));
+    setState((before) => reading(key, resultFor(before, key).graph));
     askPatiently(() => core.storageGraph(query, signal), signal).then(
-      (graph) => signal.aborted || setState({ graph, loading: false, error: null }),
-      (error: Error) => signal.aborted || setState({ graph: null, loading: false, error }),
+      (graph) => signal.aborted || setState({ key, graph, loading: false, error: null }),
+      (error: Error) => signal.aborted || setState({ key, graph: null, loading: false, error }),
     );
     return () => gone.abort();
-  }, [core, site, key, asked]);
+  }, [core, key, asked]);
   const refresh = useCallback(() => {
     fresh.current = true;
     setAsked((times) => times + 1);
   }, []);
-  return { ...state, refresh };
+  const { graph, loading, error } = resultFor(state, key);
+  return { graph, loading, error, refresh };
 }

@@ -56,6 +56,18 @@ export class WorkMeter {
   }
 }
 
+/**
+ * Runs work over record data: `steps` yields after each unit, and the meter is awaited for each. Every loop over what
+ * a record holds is such a generator, or awaits the meter itself. Null: stopped before the end.
+ */
+export async function runSteps<T>(meter: Pick<WorkMeter, 'step'>, steps: Generator<void, T>): Promise<T | null> {
+  for (;;) {
+    const next = steps.next();
+    if (next.done) return next.value;
+    if (!(await meter.step())) return null;
+  }
+}
+
 /** The stop check of a build: the build stop, the phase stop, then the deadline of the budget. */
 export function buildCheck(lanes: Lanes, budget: RequestBudget, queue?: PhaseQueue): StopCheck {
   return () => lanes.stoppedBy ?? queue?.stoppedBy ?? (budget.expired() ? 'time' : null);

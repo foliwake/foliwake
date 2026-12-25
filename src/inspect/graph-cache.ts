@@ -1,7 +1,8 @@
 // Finished answers, kept for a moment: pressing "Show" twice, or two admins looking at one page, does not read the
 // storage twice. An answer is found by everything it depends on: the site's storage identity, the channel, the
 // release, both heads, the open operations, the pages as they were asked for, the limits and the comparison. The
-// request that finds one has still read the binding, the refs and the operations itself.
+// request that finds one has still read the binding, the refs and the operations itself. Answers are kept whole, as
+// they were read; what a request may see of one is decided when it leaves (public-answer.ts).
 import type { StorageGraph } from './graph-json.js';
 import type { InspectClock } from './clock.js';
 
@@ -61,8 +62,12 @@ export class GraphCache {
   }
 }
 
-/** Whether an answer may be given again: the build ended by itself, and no store call of it failed. */
-export function isCacheable(answer: StorageGraph): boolean {
-  const { graph, presence, retention } = answer.coverage;
-  return graph.state !== 'incomplete' && presence.failed === 0 && retention.history.stoppedBy !== 'store-failed';
+/**
+ * Whether an answer may be given again: the build ended by itself, every read gave a record or a fact (`readable`),
+ * and nothing in what was read is unreadable. A limit that ended a section is the same next time, so it may.
+ */
+export function isCacheable(answer: StorageGraph, readable: boolean): boolean {
+  const { graph, retention, diff } = answer.coverage;
+  const withoutBefore = diff.state === 'unavailable' && answer.diff?.base !== null;
+  return readable && !withoutBefore && graph.state !== 'incomplete' && retention.problems.length === 0;
 }

@@ -202,6 +202,17 @@ function historyBroken(scan: Scan, key: string, message: string, error: Error): 
   return null;
 }
 
+/**
+ * Under `report`, a release that says nothing about its parent ends the history as a broken one, not as its first
+ * release. Fail-closed reads it as before.
+ */
+function namesParent(scan: Scan, release: Json, id: string): boolean {
+  if (scan.policy.mode === 'fail-closed' || release.parent !== undefined) return true;
+  const key = siteReleaseKey(id as SiteReleaseId);
+  scan.policy.report({ code: 'HISTORY_BROKEN', key, message: `${key} does not name its parent` });
+  return false;
+}
+
 const HISTORY_RELEASE = 'a release of the live history';
 
 /** Every release of the committed live chain, newest first; a missing release or a cycle stops the chain. */
@@ -224,6 +235,7 @@ async function* liveChain(scan: Scan): AsyncIterable<RetainedChannel> {
     const read = await chainRelease(scan, id, role);
     if (read === null) return;
     yield read.channel;
+    if (!namesParent(scan, read.sr, id)) return;
     id = (read.sr.parent as string | null) ?? null;
   }
 }
@@ -310,8 +322,19 @@ async function* openTarget(scan: Scan, intent: PublishIntent): AsyncIterable<Ret
   yield channel(facts, entries);
 }
 
+/**
+ * The entries of a snapshot. Under `report`, what holds no entry is given as it is: the reader finds it unreadable, as
+ * any other entry.
+ */
+function snapshotEntries(scan: Scan, intent: PublishIntent): ContentEntry[] {
+  const items = intent.snapshot ?? [];
+  if (scan.policy.mode === 'fail-closed') return items.map((item) => item.entry);
+  const given: unknown[] = Array.isArray(items) ? items : [items];
+  return given.map((item) => (item as { entry?: ContentEntry } | null)?.entry as ContentEntry);
+}
+
 /** The entries an open operation prepared (its snapshot). */
-function snapshotChannel(intent: PublishIntent): RetainedChannel {
+function snapshotChannel(scan: Scan, intent: PublishIntent): RetainedChannel {
   const facts: ChannelFacts = {
     reason: 'operation',
     siteRelease: null,
@@ -321,10 +344,7 @@ function snapshotChannel(intent: PublishIntent): RetainedChannel {
     operation: intent.operation_id,
     generation: null,
   };
-  return channel(
-    facts,
-    (intent.snapshot ?? []).map((item) => item.entry),
-  );
+  return channel(facts, snapshotEntries(scan, intent));
 }
 
 /**
@@ -332,7 +352,7 @@ function snapshotChannel(intent: PublishIntent): RetainedChannel {
  * it commits from, which stays retained even when another preview has replaced it.
  */
 async function* openOperation(scan: Scan, intent: PublishIntent): AsyncIterable<RetainedChannel> {
-  yield snapshotChannel(intent);
+  yield snapshotChannel(scan, intent);
   if (intent.target?.site_release) yield* openTarget(scan, intent);
   const reviewed = intent.migration?.preview ?? null;
   if (reviewed === null) return;

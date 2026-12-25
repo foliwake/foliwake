@@ -117,7 +117,7 @@ test('data files, companions, reference images and uses records have their roles
   assert.equal(answer.coverage.presence.checkable, 5, 'a private record is read, not counted as a check');
 });
 
-test('a file fact without a listed key, and keys no grammar allows: problems of the record, never checked', async () => {
+test('a file fact without a listed key, and keys no grammar allows: never checked', async () => {
   const inconsistent = page('a', { bodyOf: 1, files: { 'a.csv': dataFile(20, 'csv') } });
   const invalid = page('b', { bodyOf: 2, media: ['private/x.png', '../secret', `preview/${copy(3)}`, copy(9)] });
   const site = await siteWith({ releases: [{ '/a': inconsistent, '/b': invalid }] });
@@ -198,7 +198,7 @@ test('a code release holds the same content: nothing changed, and nothing more i
   assert.equal(site.spy.count('head'), 3);
 });
 
-test('the first release and an unreadable release before: the comparison is unavailable, never a false change', async () => {
+test('the first release, and a drawing that was cut: no comparison, never a false change', async () => {
   const site = await siteWith({ releases: [{ '/start': START }, { '/start': MAPS }] });
   const first = await site.graph(['start'], { at: SR(1), diff: true });
   assert.equal(first.diff.state, 'unavailable');

@@ -11,6 +11,9 @@
 .storage-graph .graph-line-removed .react-flow__edge-path {
   stroke-dasharray: 5 5;
 }
+.storage-graph .graph-line-added .react-flow__edge-path {
+  stroke: var(--mark);
+}
 .storage-graph .react-flow__controls {
   overflow: hidden;
   border: 1px solid var(--border);

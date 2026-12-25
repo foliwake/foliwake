@@ -59,6 +59,7 @@ function Versions({ route, graph, loading, go }: GraphToolbarProps) {
   const release = graph?.release ?? null;
   const step = (at: string | null | undefined) => at && go({ ...route, at });
   const { parent, child } = graph?.history ?? { parent: null, child: null };
+  const unread = loading ? 'Reading…' : 'No version read';
   const event = release !== null && route.channel === 'live' && isEvent(release.kind) ? EVENTS[release.kind] : null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2" role="group" aria-label="Version">
@@ -73,7 +74,7 @@ function Versions({ route, graph, loading, go }: GraphToolbarProps) {
         aria-live="polite"
         data-testid="graph-release"
       >
-        <span className="block font-medium">{release ? releaseLine(route.channel, release) : 'No version read'}</span>
+        <span className="block font-medium">{release ? releaseLine(route.channel, release) : unread}</span>
         {event ? <span className="text-muted-foreground block text-xs">{event}</span> : null}
       </span>
       {route.channel === 'live' ? (

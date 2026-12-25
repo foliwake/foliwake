@@ -1,9 +1,17 @@
 // The public JSON of the storage graph, `foliwake.storage-graph/1`: what core answers, the CLI prints and the
 // dashboard draws. No positions, absolute paths, buckets or endpoints.
 import type { ChangedField } from './graph-diff.js';
-import type { EdgeKind, NodeKind, ObjectRole, Presence, ProblemCode, RetentionReason } from './graph-model.js';
+import type {
+  EdgeKind,
+  NodeKind,
+  ObjectRole,
+  Presence,
+  ProblemCode,
+  RetentionKind,
+  RetentionReason,
+} from './graph-model.js';
 import type { PresenceCounts } from './presence.js';
-import type { Covered } from './retention-scan.js';
+import type { Covered, RetentionPart } from './retention-scan.js';
 import type { ResolvedSelector } from './selectors.js';
 import type { StopReason } from './stop.js';
 
@@ -19,14 +27,20 @@ export interface PublicNode {
   inRelease?: boolean;
   facts?: Record<string, string>;
   roles?: ObjectRole[];
-  /** Source names of a data file, as the page's record gives them. */
+  /** Source names of a data file, as the pages' records give them: the first few, and how many there are. */
   names?: string[];
+  nameCount?: number;
   key?: string;
   presence: Presence;
   presenceBy?: 'read' | 'head';
   size?: number | null;
   contentType?: string;
-  referencedBy?: { reasons: RetentionReason[]; reasonCount: number };
+  /** What keeps it: the first reasons, how many there are, and how many of each kind. */
+  referencedBy?: {
+    reasons: RetentionReason[];
+    reasonCount: number;
+    counts: Partial<Record<RetentionKind, number>>;
+  };
   problems?: Array<{ code: ProblemCode }>;
 }
 
@@ -53,9 +67,12 @@ export interface PublicRelease {
   current: boolean;
 }
 
+export type DiffState = 'complete' | 'incomplete' | 'unavailable' | 'not-requested';
+
 export interface PublicDiff {
   schema: typeof DIFF_SCHEMA;
-  state: 'complete' | 'incomplete' | 'unavailable' | 'not-requested';
+  /** Only a complete comparison lists anything. */
+  state: DiffState;
   base: string | null;
   target: string;
   nodes: { added: string[]; removed: string[]; changed: Array<{ id: string; fields: ChangedField[] }> };
@@ -79,6 +96,8 @@ export interface Coverage {
     live: Covered;
     preview: Covered;
     operations: Covered;
+    /** Why each of the three is not covered; null: it is, or an unreadable record is why (`problems`). */
+    stoppedBy: Record<RetentionPart, StopReason | null>;
     history: {
       state: 'complete' | 'partial';
       releasesScanned: number;
@@ -87,7 +106,7 @@ export interface Coverage {
     };
     problems: string[];
   };
-  diff: { state: PublicDiff['state'] };
+  diff: { state: DiffState };
   release: Membership;
 }
 

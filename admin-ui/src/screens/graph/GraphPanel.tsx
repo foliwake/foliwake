@@ -3,8 +3,7 @@
 import type { ReactNode } from 'react';
 
 import type { GraphNode, StorageGraph } from '../../api/storage-graph-types';
-import type { Card } from './drawn-graph';
-import { stateOf } from './drawn-graph';
+import { type Card, type PageUses, stateOf } from './drawn-graph';
 import { ChangeBadge, StateLine } from './GraphCard';
 import { cardTitle, keptBy, keptByScope, kindName, kindNote, problemTexts, sizeText, stateText } from './graph-text';
 
@@ -34,6 +33,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
   const state = stateOf(node);
   const size = typeof node.size === 'number' ? sizeText(node.size) : null;
+  const moreNames = (node.nameCount ?? 0) - (node.names?.length ?? 0);
   const facts = [removed ? null : stateText(state), size, node.contentType].filter(Boolean).join(' · ');
   return (
     <li className="grid gap-0.5 border-b py-2 last:border-0" data-key={node.key} data-state={state}>
@@ -42,6 +42,7 @@ function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
           {name}
         </span>
       ))}
+      {moreNames > 0 ? <span className="text-muted-foreground text-xs">and {moreNames} more names</span> : null}
       <span className={cn(monoClass, 'select-all')}>{node.key}</span>
       <span className="flex items-center justify-between gap-3 text-xs">
         <span className={state === 'missing' && !removed ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
@@ -88,37 +89,64 @@ function KeptBy({ card, graph }: { card: Card; graph: StorageGraph }) {
   );
 }
 
-function UsedBy({ card, graph }: { card: Card; graph: StorageGraph }) {
-  if (card.kind === 'page' || card.pages.length === 0) return null;
+function PageList({ ids, graph, testId }: { ids: readonly string[]; graph: StorageGraph; testId: string }) {
   const page = (id: string) => graph.nodes.find((node) => node.id === `page:${id}`);
   return (
-    <Part title={card.kind === 'entry' ? 'Page' : 'Used by'}>
-      <ul className="grid gap-1 text-sm" data-testid="used-by">
-        {card.pages.map((id) => (
-          <li key={id} className="flex flex-wrap items-baseline gap-x-2">
-            <span>{page(id)?.label ?? id}</span>
-            <span className="text-muted-foreground font-mono text-xs wrap-anywhere">{page(id)?.path}</span>
-          </li>
-        ))}
-      </ul>
-      {card.kind === 'entry' ? null : (
-        <p className="text-muted-foreground text-xs">Among the pages of this graph. Other pages can use it too.</p>
-      )}
-    </Part>
+    <ul className="grid gap-1 text-sm" data-testid={testId}>
+      {ids.map((id) => (
+        <li key={id} className="flex flex-wrap items-baseline gap-x-2">
+          <span>{page(id)?.label ?? id}</span>
+          <span className="text-muted-foreground font-mono text-xs wrap-anywhere">{page(id)?.path}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
+/** The pages that use it now, and apart from them the pages that only used it in the version before. */
+function UsedBy({ card, graph }: { card: Card; graph: StorageGraph }) {
+  if (card.kind === 'page') return null;
+  const own = card.kind === 'entry';
+  return (
+    <>
+      {card.pages.length > 0 ? (
+        <Part title={own ? 'Page' : 'Used by'}>
+          <PageList ids={card.pages} graph={graph} testId="used-by" />
+          {own ? null : (
+            <p className="text-muted-foreground text-xs">Among the pages of this graph. Other pages can use it too.</p>
+          )}
+        </Part>
+      ) : null}
+      {card.pagesBefore.length > 0 ? (
+        <Part title={own ? 'Page' : 'Used only in the version before by'}>
+          <PageList ids={card.pagesBefore} graph={graph} testId="used-by-before" />
+        </Part>
+      ) : null}
+    </>
+  );
+}
+
+interface UsesProps {
+  title: string;
+  cards: readonly Card[];
+  onSelect: (id: string) => void;
+  testId: string;
+}
+
 /** What a page is stored as and uses, each a way to its card: on a phone the lines run off the screen. */
-function Uses({ cards, onSelect }: { cards: readonly Card[]; onSelect: (id: string) => void }) {
+function Uses({ title, cards, onSelect, testId }: UsesProps) {
   if (cards.length === 0) return null;
   return (
-    <Part title="Uses">
-      <ul className="grid" data-testid="graph-uses">
+    <Part title={title}>
+      <ul className="grid" data-testid={testId}>
         {cards.map((card) => (
           <li key={card.id} className="border-b last:border-0">
             <button
               type="button"
-              className="hover:bg-muted/50 focus-visible:ring-ring/50 grid w-full cursor-pointer gap-0.5 py-2 text-left outline-none focus-visible:ring-[3px]"
+              className={cn(
+                'hover:bg-muted/50 focus-visible:ring-ring/50 grid w-full cursor-pointer gap-0.5 py-2 text-left',
+                'outline-none focus-visible:ring-[3px]',
+              )}
               onClick={() => onSelect(card.id)}
             >
               <span className="flex items-center gap-2 text-sm font-medium">
@@ -159,8 +187,8 @@ export const panelTitle = (card: Card): string => cardTitle(card);
 export interface GraphPanelProps {
   card: Card;
   graph: StorageGraph;
-  /** The cards a page leads to; empty for any other card. */
-  uses: readonly Card[];
+  /** The cards a page leads to, now and only before; null for any other card. */
+  uses: PageUses | null;
   onSelect: (id: string) => void;
 }
 
@@ -193,7 +221,13 @@ export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
         ) : null}
       </div>
       <Changes card={card} graph={graph} />
-      <Uses cards={uses} onSelect={onSelect} />
+      <Uses title="Uses" cards={uses?.now ?? []} onSelect={onSelect} testId="graph-uses" />
+      <Uses
+        title="Used only in the version before"
+        cards={uses?.before ?? []}
+        onSelect={onSelect}
+        testId="graph-uses-before"
+      />
       <UsedBy card={card} graph={graph} />
       <KeptBy card={card} graph={graph} />
       <StorageKeys card={card} />

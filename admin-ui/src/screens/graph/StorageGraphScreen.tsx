@@ -10,7 +10,7 @@ import type { GraphRoute } from '../../graph-route';
 import { graphHash, siteHash } from '../../routes';
 import { shortWhen } from '../history/format';
 import { plural } from '../shared';
-import { type DrawnGraph, drawnGraph, isProblem, onlyProblems, usedBy } from './drawn-graph';
+import { type DrawnGraph, drawnGraph, isProblem, onlyProblems, usesOf } from './drawn-graph';
 import { GraphCanvas } from './GraphCanvas';
 import { GraphPanel, type GraphPanelProps, panelTitle } from './GraphPanel';
 import { GraphToolbar } from './GraphToolbar';
@@ -24,6 +24,7 @@ import { Spinner } from '@/components/spinner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { linkClass } from '@/lib/classes';
+import { cn } from '@/lib/utils';
 
 const WIDE = '(min-width: 1024px)';
 
@@ -132,6 +133,19 @@ function PanelPlace({ panel, wide, onClose }: PanelPlaceProps) {
   );
 }
 
+const SHEET = cn(
+  'bg-background relative grid h-[max(30rem,calc(100dvh-20rem))] overflow-hidden rounded-xl border',
+  'lg:grid-cols-[minmax(0,1fr)_19rem]',
+);
+
+const READING = cn(
+  'bg-card absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-md border',
+  'px-3 py-1.5 text-sm',
+);
+
+const introOf = (pages: number): string =>
+  `What ${plural(pages, 'page')} ${pages === 1 ? 'uses' : 'use'} in storage. Nothing here changes anything.`;
+
 export default function StorageGraphScreen({ siteId, graph: route }: { siteId: string; graph: GraphRoute }) {
   const { navigate } = useApp();
   const { graph, loading, error, refresh } = useStorageGraph(siteId, route);
@@ -143,7 +157,7 @@ export default function StorageGraphScreen({ siteId, graph: route }: { siteId: s
   const go = useCallback((next: GraphRoute) => navigate(graphHash(siteId, next)), [navigate, siteId]);
   const problems = whole?.cards.filter((card) => isProblem(card.state) && card.change !== 'removed').length ?? 0;
   const card = drawn?.cards.find((one) => one.id === selected) ?? null;
-  const uses = drawn !== null && card?.kind === 'page' ? usedBy(drawn, card.id) : [];
+  const uses = drawn !== null && card?.kind === 'page' ? usesOf(drawn, card.id) : null;
   const panel = graph === null || card === null ? null : { card, graph, uses, onSelect: setSelected };
 
   return (
@@ -153,10 +167,7 @@ export default function StorageGraphScreen({ siteId, graph: route }: { siteId: s
           ← Pages
         </a>
       </p>
-      <PageHeader
-        title="Storage graph"
-        description={`What ${plural(route.pages.length, 'page')} ${route.pages.length === 1 ? 'uses' : 'use'} in storage. Nothing here changes anything.`}
-      />
+      <PageHeader title="Storage graph" description={introOf(route.pages.length)} />
       <GraphToolbar
         route={route}
         graph={graph}
@@ -169,11 +180,7 @@ export default function StorageGraphScreen({ siteId, graph: route }: { siteId: s
       />
       {error ? <ReadFailed error={error} retry={refresh} /> : null}
       {graph ? <Notices graph={graph} /> : null}
-      <div
-        className="bg-background relative grid h-[max(30rem,calc(100dvh-20rem))] overflow-hidden rounded-xl border lg:grid-cols-[minmax(0,1fr)_19rem]"
-        data-testid="graph-sheet"
-        aria-busy={loading}
-      >
+      <div className={SHEET} data-testid="graph-sheet" aria-busy={loading}>
         <div className="relative min-h-0 min-w-0">
           {drawn
             ? canvasContent(
@@ -183,10 +190,7 @@ export default function StorageGraphScreen({ siteId, graph: route }: { siteId: s
               )
             : null}
           {loading ? (
-            <p
-              className="bg-card absolute top-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-md border px-3 py-1.5 text-sm"
-              role="status"
-            >
+            <p className={READING} role="status">
               <Spinner className="size-4" />
               Reading the storage…
             </p>

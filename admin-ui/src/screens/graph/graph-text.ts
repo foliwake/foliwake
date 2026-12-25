@@ -1,13 +1,7 @@
 // The words of the storage graph screen: what a card is and how it is, why an object is kept, and what was not
 // checked. Presence, "kept by" and "not checked" mean exactly what core's document means by them: an object that was
-// not checked is never called missing, and nothing is ever called unused. Pure: test/admin-ui/graph-text.test.js.
-import type {
-  GraphCoverage,
-  GraphNode,
-  RetentionReason,
-  StopReason,
-  StorageGraph,
-} from '../../api/storage-graph-types';
+// not checked is never called missing, and nothing is ever called unused. Pure: test/admin-ui/drawn-graph.test.js.
+import type { GraphCoverage, GraphNode, RetentionKind, StopReason, StorageGraph } from '../../api/storage-graph-types';
 import type { Card, CardKind, CardState } from './drawn-graph';
 
 export const COLUMN_TITLES = ['Page', 'Its record and body', 'Images and other files'] as const;
@@ -91,21 +85,35 @@ const NODE_STATE: Record<CardState, string> = {
 /** One object's state in words. */
 export const stateText = (state: CardState): string => NODE_STATE[state];
 
+const REST: readonly [GraphNode['presence'], string][] = [
+  ['missing', 'missing'],
+  ['failed', 'could not be checked'],
+  ['unchecked', 'not checked'],
+  ['unsupported', 'cannot be checked'],
+];
+
+/** How many of a group are in each state: "3 of 6 copies · 1 missing · 2 not checked". Nobody speaks for the others. */
 function groupState(card: Card): string {
   const total = card.members.length;
   const what = card.kind === 'image-copy' ? 'copies' : 'files';
-  const missing = count(card, 'missing');
-  if (missing > 0) return `${missing} of ${total} ${what} missing`;
-  const present = count(card, 'present');
-  if (present === total) return `${total} of ${total} ${what}`;
-  if (present === 0) return `${total} ${what} · ${NODE_STATE[card.state].toLowerCase()}`;
-  return `${present} of ${total} ${what} · others ${NODE_STATE[card.state].toLowerCase()}`;
+  const rest = REST.map(([presence, text]) => [count(card, presence), text] as const).filter(([n]) => n > 0);
+  const [first] = rest;
+  if (first === undefined) return `${total} of ${total} ${what}`;
+  if (first[0] === total) return `${total} ${what} · ${first[1]}`;
+  if (rest.length === 1 && first[1] === 'missing') return `${first[0]} of ${total} ${what} missing`;
+  return [`${count(card, 'present')} of ${total} ${what}`, ...rest.map(([n, text]) => `${n} ${text}`)].join(' · ');
+}
+
+/** How many pages of the graph use the members now; for what only the version before used, how many did. */
+function usersText({ change, pages, pagesBefore }: Card): string {
+  if (change === 'removed') return `Was used by ${plural(pagesBefore.length, 'page')} here`;
+  return `Used by ${plural(pages.length, 'page')} here`;
 }
 
 /** What stands above a card's title: what it is, its stored name, or for several files how many pages use them. */
 export function cardOverline(card: Card): string {
   const first = card.members[0]!;
-  if (card.members.length > 1) return `Used by ${plural(card.pages.length, 'page')} here`;
+  if (card.members.length > 1) return usersText(card);
   return !first.key || first.names?.length ? kindName(card.kind) : shortKey(first.key);
 }
 
@@ -129,31 +137,62 @@ const PROBLEM_TEXTS: Record<string, string> = {
   PAGE_NOT_IN_RELEASE: 'This release does not have the page.',
 };
 
+const UNREADABLE_PAGE = 'What the release says about this page cannot be read, so what it uses is not known.';
+
 /** What is wrong with the members, each said once. */
 export function problemTexts(card: Card): string[] {
   const codes = new Set(card.members.flatMap((node) => (node.problems ?? []).map((problem) => problem.code)));
-  return [...codes].map((code) => PROBLEM_TEXTS[code] ?? code);
+  const textOf = (code: string) =>
+    card.kind === 'page' && code === 'RECORD_INVALID' ? UNREADABLE_PAGE : (PROBLEM_TEXTS[code] ?? code);
+  return [...codes].map(textOf);
 }
 
-const REASON_TEXTS: Partial<Record<RetentionReason['reason'], string>> = {
-  live: 'The live version',
-  preview: 'The current preview',
-  'migration-preview': 'The reviewed preview of a site migration',
-};
+const REASON_ORDER: readonly RetentionKind[] = ['live', 'preview', 'migration-preview', 'operation', 'history'];
 
-/** Why the members are kept, one line per kind of reason. Empty: nothing that was checked uses them. */
+/** How many operations of a node are known by name; `more`: its list of reasons left some out. */
+function operationsOf(node: GraphNode): { known: number; more: boolean } {
+  const listed = (node.referencedBy?.reasons ?? []).filter((one) => one.reason === 'operation');
+  const known = new Set(listed.map((one) => one.operation)).size;
+  return { known, more: (node.referencedBy?.counts.operation ?? 0) > listed.length };
+}
+
+/** "2 earlier versions", or for members that differ "1 to 4 earlier versions". */
+function range(counts: readonly number[], one: string): string {
+  const [least, most] = [Math.min(...counts), Math.max(...counts)];
+  return least === most ? plural(most, one) : `${least} to ${plural(most, one)}`;
+}
+
+function operationText(members: readonly GraphNode[]): string {
+  const operations = members.map(operationsOf);
+  const least = operations.some((one) => one.more) ? 'At least ' : '';
+  return `${least}${range(
+    operations.map((one) => one.known),
+    'unfinished operation',
+  )}`;
+}
+
+/** One kind of reason, for the members that have it. */
+function reasonText(kind: RetentionKind, members: readonly GraphNode[]): string {
+  if (kind === 'live') return 'The live version';
+  if (kind === 'preview') return 'The current preview';
+  if (kind === 'migration-preview') return 'The reviewed preview of a site migration';
+  if (kind === 'operation') return operationText(members);
+  const counts = members.map((node) => node.referencedBy?.counts.history ?? 0);
+  return range(counts, 'earlier version');
+}
+
+/**
+ * Why the members are kept, one line per kind of reason; a reason only some members have says how many. Empty: nothing
+ * that was checked uses them.
+ */
 export function keptBy(card: Card): string[] {
-  const references = card.members.flatMap((node) => (node.referencedBy ? [node.referencedBy] : []));
-  const reasons = references.flatMap((one) => one.reasons);
-  const lines = (['live', 'preview', 'migration-preview'] as const)
-    .filter((name) => reasons.some((one) => one.reason === name))
-    .map((name) => REASON_TEXTS[name]!);
-  const operations = new Set(reasons.filter((one) => one.reason === 'operation').map((one) => one.operation));
-  if (operations.size > 0) lines.push(plural(operations.size, 'unfinished operation'));
-  const releases = new Set(reasons.filter((one) => one.reason === 'history').map((one) => one.siteRelease));
-  const capped = references.some((one) => one.reasonCount > one.reasons.length);
-  if (releases.size > 0) lines.push(`${capped ? 'More than ' : ''}${plural(releases.size, 'earlier version')}`);
-  return lines;
+  const total = card.members.length;
+  return REASON_ORDER.flatMap((kind) => {
+    const having = card.members.filter((node) => (node.referencedBy?.counts[kind] ?? 0) > 0);
+    if (having.length === 0) return [];
+    const some = having.length === total ? '' : ` (${having.length} of these ${total})`;
+    return [`${reasonText(kind, having)}${some}`];
+  });
 }
 
 const STOP_TEXTS: Record<StopReason, string> = {
@@ -179,21 +218,43 @@ export interface Notice {
 
 const RELEASE_NOTICES: Partial<Record<GraphCoverage['release'], string>> = {
   'beyond-capacity':
-    'This version is too far back to open here. The command `foliwake inspect page` on the server reaches further.',
+    'This version is too far back to open here: the history is read from the live version, a few dozen versions deep.',
   broken: 'The history of this site is broken here: a record of it is missing or cannot be read.',
 };
 
-function presenceNotice({ presence }: GraphCoverage): Notice | null {
-  if (presence.state === 'complete' || presence.checkable === 0) return null;
-  if (presence.state === 'unsupported') {
-    return {
-      tone: 'warning',
-      text: 'This storage cannot say whether a file is there without reading it, so files are not checked.',
-    };
+const UNSUPPORTED = 'This storage cannot say whether a file is there without reading it, so files are not checked.';
+
+function presenceNotices({ presence }: GraphCoverage): string[] {
+  if (presence.state === 'unsupported') return [UNSUPPORTED];
+  const { checkable, completed, failed, records } = presence;
+  const left = checkable - completed - failed;
+  const notices: string[] = [];
+  if (left > 0) notices.push(`${left} of ${plural(checkable, 'file')} not checked${because(presence.stoppedBy)}.`);
+  if (failed > 0) {
+    const text = `${failed} of ${plural(checkable, 'file')} could not be checked: the storage did not answer.`;
+    notices.push(text);
   }
-  const left = presence.checkable - presence.completed - presence.failed;
-  const text = `${left} of ${plural(presence.checkable, 'file')} not checked${because(presence.stoppedBy)}.`;
-  return { tone: 'warning', text };
+  const unread = records.failed + records.unchecked;
+  if (unread > 0) notices.push(`${unread} of ${plural(records.total, 'private uses record')} could not be read.`);
+  return notices;
+}
+
+function graphNotice({ nodes, coverage }: StorageGraph): string {
+  const { stoppedBy } = coverage.graph;
+  if (nodes.length === 0) return `The records could not be read${because(stoppedBy)}.`;
+  if (stoppedBy !== null) return `The graph is not whole${because(stoppedBy)}.`;
+  return 'The graph is not whole: a part of the release record cannot be read.';
+}
+
+function diffNotice({ diff }: StorageGraph): string | null {
+  if (diff?.state === 'incomplete') return 'Not everything was read or fits, so the comparison is left out.';
+  if (diff?.state === 'unavailable') {
+    return diff.base === null
+      ? 'This is the first version: there is none before it to compare with.'
+      : 'The version before could not be read, so nothing is compared.';
+  }
+  const hidden = (diff?.nodes.removed.length ?? 0) - (diff?.baseNodes.length ?? 0);
+  return hidden > 0 ? `${plural(hidden, 'removed file')} more than one graph shows.` : null;
 }
 
 /** What the reader must know before trusting the picture; empty when everything asked was read. */
@@ -201,36 +262,44 @@ export function noticesOf(graph: StorageGraph): Notice[] {
   const { coverage } = graph;
   const release = RELEASE_NOTICES[coverage.release];
   if (release !== undefined) return [{ tone: 'warning', text: release }];
-  const notices: Notice[] = [];
-  if (coverage.graph.state !== 'complete') {
-    const what = graph.nodes.length === 0 ? 'The records could not be read' : 'The graph is not whole';
-    notices.push({ tone: 'warning', text: `${what}${because(coverage.graph.stoppedBy)}.` });
-  }
-  const presence = graph.nodes.length === 0 ? null : presenceNotice(coverage);
-  if (presence !== null) notices.push(presence);
-  if (graph.diff?.state === 'unavailable') {
-    const text =
-      graph.diff.base === null
-        ? 'This is the first version: there is none before it to compare with.'
-        : 'The version before could not be read, so nothing is compared.';
-    notices.push({ tone: 'warning', text });
-  }
-  if (graph.diff?.state === 'incomplete') {
-    notices.push({ tone: 'warning', text: 'Not everything was read, so the comparison is left out.' });
-  }
-  return notices;
+  const texts = [
+    coverage.graph.state === 'complete' ? null : graphNotice(graph),
+    ...(graph.nodes.length === 0 ? [] : presenceNotices(coverage)),
+    diffNotice(graph),
+  ];
+  return texts.filter((text) => text !== null).map((text) => ({ tone: 'warning', text }));
 }
 
-/** How far "Kept by" looked: said where it is read, so an empty answer is not taken for "unused". */
-export function keptByScope({ retention }: GraphCoverage): string {
-  const parts = [
-    retention.live === 'covered' ? 'the live version' : null,
-    retention.preview === 'covered' ? 'the preview' : null,
-    retention.operations === 'covered' ? 'unfinished operations' : null,
-  ].filter((part): part is string => part !== null);
-  const earlier = retention.history.releasesScanned - 1;
+const PART_NAMES = { live: 'the live version', preview: 'the preview', operations: 'unfinished operations' } as const;
+type Part = keyof typeof PART_NAMES;
+const PARTS = Object.keys(PART_NAMES) as Part[];
+
+const listOf = (parts: readonly string[]): string =>
+  parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'nothing yet');
+
+/** Why a part was not covered, said for that part: "Unfinished operations were not read whole: …". */
+function uncovered({ retention }: GraphCoverage, part: Part): string {
+  const [state, stop] = [retention[part], retention.stoppedBy[part]];
+  const what = capital(PART_NAMES[part]);
+  const verb = part === 'operations' ? 'were' : 'was';
+  if (state === 'incomplete') {
+    const why = stop === null ? ': a record of it cannot be read' : because(stop);
+    return `${what} ${verb} not read whole${why}.`;
+  }
+  const why = part === 'operations' && stop === null ? ': this server has no list of them' : because(stop);
+  return `${what} ${verb} not looked at${why}.`;
+}
+
+/** How far "Kept by" looked, and what it did not see: an empty answer is not "unused". */
+export function keptByScope(coverage: GraphCoverage): string {
+  const { retention } = coverage;
+  const covered = PARTS.filter((part) => retention[part] === 'covered');
+  const parts: string[] = covered.map((part) => PART_NAMES[part]);
+  const earlier = retention.history.releasesScanned - Number(retention.live === 'covered');
   if (earlier > 0) parts.push(plural(earlier, 'earlier version'));
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'nothing yet');
-  const rest = retention.history.state === 'complete' ? '' : ' Older versions were not looked at.';
-  return `Looked at ${list}.${rest}`;
+  const rest = PARTS.filter((part) => retention[part] !== 'covered').map((part) => uncovered(coverage, part));
+  if (retention.history.state !== 'complete') {
+    rest.push(`Not every earlier version was looked at${because(retention.history.stoppedBy)}.`);
+  }
+  return [`Looked at ${listOf(parts)}.`, ...rest].join(' ');
 }

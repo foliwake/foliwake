@@ -5,7 +5,7 @@
 //
 // The channels are the publisher's own (src/publish/retained-channels.ts), read nearest first, so a budget that runs
 // out costs the oldest history. A content release several site releases share is read and scanned once.
-import type { Channel, ContentEntry } from '../publish/records.js';
+import type { Channel } from '../publish/records.js';
 import {
   type RetainedChannel,
   type RetainedParts,
@@ -14,7 +14,7 @@ import {
 } from '../publish/retained-channels.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
-import { isContentEntry } from './entry-objects.js';
+import { readEntry } from './entry-objects.js';
 import type { GraphNode, RetentionReason } from './graph-model.js';
 import { GRAPH_SOURCES, type GraphSource } from './graph-sources.js';
 import type { Latch } from './lifetimes.js';
@@ -27,11 +27,14 @@ import { InspectError, InspectStop, type StopReason } from './stop.js';
 /** `unknown`: not reached, or (operations) there is no state database to read them from. */
 export type Covered = 'covered' | 'incomplete' | 'unknown';
 
+export type RetentionPart = 'live' | 'preview' | 'operations';
+
 /** How far the scan got. Written while it runs, so a cut answer reports what was covered. */
-export interface RetentionProgress {
-  live: Covered;
-  preview: Covered;
-  operations: Covered;
+export interface RetentionProgress extends Record<RetentionPart, Covered> {
+  /** Why a part is not covered, when something stopped it. An unreadable record is in `problems` instead. */
+  stops: Record<RetentionPart, StopReason | null>;
+  /** There is no state database, so nobody can say which operations are open. */
+  noDatabase: boolean;
   history: { state: 'complete' | 'partial'; releasesScanned: number; checkedTo: string | null };
   problems: RetentionProblem['code'][];
   stoppedBy: StopReason | null;
@@ -41,6 +44,8 @@ export const newProgress = (): RetentionProgress => ({
   live: 'unknown',
   preview: 'unknown',
   operations: 'unknown',
+  stops: { live: null, preview: null, operations: null },
+  noDatabase: false,
   history: { state: 'partial', releasesScanned: 0, checkedTo: null },
   problems: [],
   stoppedBy: null,
@@ -68,9 +73,13 @@ class ScanStopped extends Error {
   }
 }
 
+/** Whether the request, not one of its reads, ended the scan. */
+const isStop = (error: unknown): error is ScanStopped | InspectStop =>
+  error instanceof ScanStopped || error instanceof InspectStop;
+
 /** Why a failure of the scan ends it; anything unexpected is thrown on. */
 function stopOf(error: unknown): StopReason {
-  if (error instanceof ScanStopped || error instanceof InspectStop) return error.reason;
+  if (isStop(error)) return error.reason;
   if (error instanceof StoreError) return 'store-failed';
   if (error instanceof InspectError) return 'record-bytes'; // a record over the request's ceiling
   throw error;
@@ -85,8 +94,15 @@ function reasonOf(channel: RetainedChannel): RetentionReason {
   };
 }
 
-async function* listed(entries: Iterable<ContentEntry>): AsyncIterable<ContentEntry> {
+async function* listed(entries: Iterable<unknown>): AsyncIterable<unknown> {
   yield* entries;
+}
+
+/** What one content release references, of the drawn objects. */
+interface Referenced {
+  keys: ReadonlySet<string>;
+  /** Whether every entry, and everything it names, could be read. */
+  whole: boolean;
 }
 
 class RetentionScan {
@@ -94,22 +110,28 @@ class RetentionScan {
   readonly #sources: readonly GraphSource[];
   readonly #byKey = new Map<string, GraphNode>();
   readonly #parsed: ReadonlyMap<string, ReleaseContent>;
-  /** Per scanned content release: the drawn objects it references. */
-  readonly #matched = new Map<string, ReadonlySet<string>>();
+  /** Per scanned content release, so one that several channels share is walked once. */
+  readonly #matched = new Map<string, Referenced>();
+  readonly #drawn: ReadonlySet<string>;
   readonly #parts: RetainedParts;
 
   constructor(options: RetentionScanOptions) {
     this.#options = options;
     this.#sources = options.sources ?? GRAPH_SOURCES;
     for (const node of options.nodes.values()) if (node.target !== null) this.#byKey.set(node.target.key, node);
+    this.#drawn = new Set(this.#byKey.keys());
     this.#parsed = new Map(options.parsed.map((content) => [content.key, content]));
     const known = (key: string) => this.#matched.has(key) || this.#parsed.has(key);
-    const report = ({ code }: RetentionProblem) => this.#write((progress) => progress.problems.push(code));
+    const report = ({ code }: RetentionProblem) => this.#problem(code);
     this.#parts = retainedParts(options.records, { mode: 'report', report }, known);
   }
 
   #write(write: (progress: RetentionProgress) => void): void {
     this.#options.latch.write(() => write(this.#options.progress));
+  }
+
+  #problem(code: RetentionProblem['code']): void {
+    this.#write((progress) => progress.problems.push(code));
   }
 
   async run(): Promise<void> {
@@ -123,32 +145,50 @@ class RetentionScan {
     this.#write((progress) => (progress.history.state = 'complete'));
   }
 
-  /** One part of the scan: covered when it met no problem. */
-  async #part(part: 'live' | 'preview' | 'operations', scan: () => Promise<void>): Promise<void> {
+  /**
+   * One part of the scan: covered when it met no problem. A read that fails costs its own part only; the end of the
+   * request ends the scan.
+   */
+  async #part(part: RetentionPart, scan: () => Promise<void>): Promise<void> {
     const before = this.#options.progress.problems.length;
-    await scan();
+    try {
+      await scan();
+    } catch (error) {
+      this.#partStopped(part, stopOf(error));
+      if (isStop(error)) throw error;
+      return;
+    }
     const clean = this.#options.progress.problems.length === before;
     this.#write((progress) => (progress[part] = clean ? 'covered' : 'incomplete'));
   }
 
+  #partStopped(part: RetentionPart, reason: StopReason): void {
+    this.#write((progress) => {
+      progress[part] = 'incomplete';
+      progress.stops[part] = reason;
+      if (part === 'live') progress.stoppedBy = reason; // the history hangs on the live release
+    });
+  }
+
   async #operations(): Promise<void> {
     const { intents } = this.#options;
-    if (intents.status === 'unknown') return;
+    if (intents.status === 'unknown') return this.#write((progress) => (progress.noDatabase = true));
     await this.#part('operations', async () => {
       for (const intent of intents.intents) await this.#channels(this.#parts.operation(intent));
     });
-    if (intents.status === 'incomplete') this.#write((progress) => (progress.operations = 'incomplete'));
+    if (intents.status === 'incomplete') this.#partStopped('operations', intents.stoppedBy);
   }
 
   async #channels(channels: AsyncIterable<RetainedChannel>): Promise<void> {
     for await (const channel of channels) await this.#scan(channel);
   }
 
-  /** The next release of the live chain; false at its end. */
+  /** The next release of the live chain; false at its end. Only one that was read whole counts as scanned. */
   async #nextRelease(chain: AsyncIterator<RetainedChannel>): Promise<boolean> {
     const next = await chain.next();
     if (next.done) return false;
-    await this.#scan(next.value);
+    const whole = await this.#scan(next.value);
+    if (!whole) return true;
     this.#write(({ history }) => {
       history.releasesScanned += 1;
       history.checkedTo = next.value.siteRelease;
@@ -156,36 +196,44 @@ class RetentionScan {
     return true;
   }
 
-  async #scan(channel: RetainedChannel): Promise<void> {
+  /** Adds the channel as a reason to what it references; whether all of it could be read. */
+  async #scan(channel: RetainedChannel): Promise<boolean> {
     const name: Channel = channel.prefix === '' ? 'live' : 'preview';
     const key = channel.contentRelease === null ? null : contentKey(name, channel.contentRelease);
-    const referenced =
-      (key === null ? undefined : this.#matched.get(key)) ?? (await this.#references(channel, name, key));
+    const known = key === null ? undefined : this.#matched.get(key);
+    const referenced = known ?? (await this.#references(channel, name, key));
     if (key !== null) this.#matched.set(key, referenced);
-    this.#options.latch.write(() => this.#addReason(channel, key, referenced));
+    this.#options.latch.write(() => this.#addReason(channel, key, referenced.keys));
+    if (!referenced.whole) this.#problem('RECORD_INVALID');
+    return referenced.whole;
   }
 
   /** The drawn objects the channel's entries reference, over all its pages. */
-  async #references(channel: RetainedChannel, name: Channel, key: string | null): Promise<ReadonlySet<string>> {
+  async #references(channel: RetainedChannel, name: Channel, key: string | null): Promise<Referenced> {
     const { meter } = this.#options;
     const parsed = key === null ? undefined : this.#parsed.get(key);
-    const entries = parsed === undefined ? channel.entries() : listed(Object.values(parsed.entries));
-    const found = new Set<string>();
-    const sink = new MatchingTargetSink(new Set(this.#byKey.keys()), meter, (ref) => found.add(ref.key));
-    for await (const entry of metered(entries, meter)) {
-      if (!isContentEntry(entry)) continue;
-      for (const source of this.#sources) await source.referencesOf?.(entry, name, sink);
+    const entries: AsyncIterable<unknown> =
+      parsed === undefined ? channel.entries() : listed(Object.values(parsed.entries));
+    const keys = new Set<string>();
+    let whole = true;
+    const unreadable = () => void (whole = false);
+    const sink = new MatchingTargetSink(this.#drawn, meter, (ref) => keys.add(ref.key), unreadable);
+    for await (const value of metered(entries, meter)) {
+      const read = readEntry(value);
+      if (read.status === 'unreadable') unreadable();
+      else for (const source of this.#sources) await source.referencesOf?.(read.entry, name, sink);
     }
     if (meter.stoppedBy !== null) throw new ScanStopped(meter.stoppedBy);
-    return found;
+    return { keys, whole };
   }
 
   #addReason(channel: RetainedChannel, key: string | null, referenced: ReadonlySet<string>): void {
     const keys = key === null ? referenced : new Set([...referenced, key]);
+    const { reason } = channel;
     for (const each of keys) {
       const node = this.#byKey.get(each);
       if (node === undefined) continue;
-      node.reasonCount += 1;
+      node.reasonCounts[reason] = (node.reasonCounts[reason] ?? 0) + 1;
       if (node.reasons.length < this.#options.reasonLimit) node.reasons.push(reasonOf(channel));
     }
   }

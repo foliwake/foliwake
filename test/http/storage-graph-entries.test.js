@@ -14,7 +14,11 @@ import { SITE_ID, copy, makeSite, page } from '../inspect/graph-site.js';
 import { startS3Server } from '../inspect/s3-server.js';
 
 const MEDIA = Array.from({ length: 60 }, (_, i) => copy(100 + i));
-const RELEASES = [{ '/start': page('start', { bodyOf: 1, media: MEDIA }), '/maps': page('maps', { bodyOf: 2 }) }];
+/** A title that names the bucket and a folder of the server, which no answer may repeat. */
+const TITLE = 'Start in example-bucket at /srv/example/site';
+const RELEASES = [
+  { '/start': page('start', { bodyOf: 1, media: MEDIA, title: TITLE }), '/maps': page('maps', { bodyOf: 2 }) },
+];
 const ASK = { site: SITE_ID, pages: [{ id: 'start' }] };
 
 /** A configured site on an S3 server of its own, bound and published. */
@@ -41,7 +45,7 @@ const INPUT = (input) => `?input=${encodeURIComponent(JSON.stringify(input))}`;
 async function apiEntry({ site }) {
   const runtime = {
     logDetail: () => {},
-    sites: async () => [{ id: SITE_ID, org: 'acme-org', privateValues: { words: [] } }],
+    sites: async () => [{ id: SITE_ID, org: 'acme-org', privateValues: { words: [site.store.bucket] } }],
     siteSettings: async () => site,
   };
   const api = await startTestApi({
@@ -119,16 +123,21 @@ for (const [name, open] of Object.entries({ 'foliwake api serve': apiEntry, 'the
     const graph = (role, input = ASK, signal) => call(role, `sites.storageGraph${INPUT(input)}`, signal);
     const codeOf = ({ json }) => json.error?.data?.coreError?.code ?? json.error?.code;
 
-    test('an admin gets the graph; it names no bucket, endpoint or folder', async () => {
+    test('an admin gets the graph; fresh or kept, it names no bucket, endpoint or folder', async () => {
       const { status, json } = await graph('admin');
       assert.equal(status, 200, JSON.stringify(json));
       const { data } = json.result;
       assert.equal(data.schema, 'foliwake.storage-graph/1');
       assert.equal(data.coverage.presence.checkable, 61);
       assert.equal(data.coverage.presence.present, 61);
-      const text = JSON.stringify(data);
-      for (const hidden of [made.s3.bucket, made.s3.endpoint, made.project.dir])
-        assert.ok(!text.includes(hidden), hidden);
+      const again = (await graph('admin')).json.result.data;
+      assert.equal(again.cached, true);
+      for (const answer of [data, again]) {
+        assert.equal(answer.nodes[0].label, 'Start in <hidden> at <path>');
+        const text = JSON.stringify(answer);
+        for (const hidden of [made.s3.bucket, made.s3.endpoint, made.project.dir, '/srv/example'])
+          assert.ok(!text.includes(hidden), hidden);
+      }
     });
 
     test('everyone else is refused before the storage is touched', async () => {
@@ -140,7 +149,7 @@ for (const [name, open] of Object.entries({ 'foliwake api serve': apiEntry, 'the
       assert.equal(made.s3.log.length, reads);
     });
 
-    test('nobody raises a limit over HTTP: neither limits nor pages, also not the owner of the installation', async () => {
+    test('nobody raises a limit over HTTP, nor the number of pages, also not the installation owner', async () => {
       const reads = made.s3.log.length;
       assert.equal(codeOf(await graph('admin', { ...ASK, limits: { checks: 10_000 } })), 'INSPECT_LIMIT');
       const pages = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}` }));
@@ -149,19 +158,36 @@ for (const [name, open] of Object.entries({ 'foliwake api serve': apiEntry, 'the
       assert.equal(made.s3.log.length, reads);
     });
 
-    test('a batch with it is refused; alone in a batch too', async () => {
-      const input = (count) =>
-        encodeURIComponent(JSON.stringify(Object.fromEntries([...Array(count)].map((_, i) => [i, ASK]))));
-      const routes = [
-        `sites.storageGraph,sites.storageGraph?batch=1&input=${input(2)}`,
-        `sites.storageGraph?batch=1&input=${input(1)}`,
+    test('a batch with it is refused whole: nothing in it runs, whoever asks and wherever it stands', async () => {
+      const graphCall = ['sites.storageGraph', ASK];
+      const status = ['sites.status', { site: SITE_ID }];
+      const batches = [
+        [graphCall],
+        [graphCall, graphCall],
+        [status, graphCall],
+        [graphCall, status],
+        [['whoami', undefined], graphCall, status],
       ];
       const reads = made.s3.log.length;
-      for (const route of routes) {
-        const { json } = await call('admin', route);
-        for (const one of json) assert.equal(one.error.data.coreError.code, 'INSPECT_NOT_BATCHABLE');
+      const refused = async (role, route) => {
+        const { json } = await call(role, route);
+        const codes = json.map((one) => one.error?.data?.coreError?.code ?? 'ran');
+        assert.deepEqual(codes, Array(codes.length).fill('INSPECT_NOT_BATCHABLE'), `${role}: ${route.split('?')[0]}`);
+      };
+      for (const role of ['admin', 'developer']) {
+        for (const batch of batches) {
+          const input = encodeURIComponent(JSON.stringify(Object.fromEntries(batch.map(([, value], i) => [i, value]))));
+          const names = batch.map(([procedure]) => procedure);
+          for (const between of [',', '%2C']) await refused(role, `${names.join(between)}?batch=1&input=${input}`);
+        }
       }
-      assert.equal(made.s3.log.length, reads);
+      assert.equal(made.s3.log.length, reads, 'no procedure of any batch read the storage');
+      const plain = `whoami,sites.access?batch=1&input=${encodeURIComponent(JSON.stringify({ 1: { site: SITE_ID } }))}`;
+      const { json } = await call('admin', plain);
+      assert.ok(
+        json.every((one) => one.result !== undefined),
+        'other batches go on as before',
+      );
     });
 
     test('the client goes away: no further store call, and the site can be asked again', async () => {

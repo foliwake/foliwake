@@ -1,6 +1,6 @@
 // The local reads of an inspection (boundary.ts): the state directory's binding record, at most a few KiB, and the
-// open operations of the publisher database. Both pass the build's dispatch gate (lanes.ts) and are charged to the
-// request budget.
+// open operations of the publisher database. The file is read under a lane, as a store call is; the database is read at
+// once, behind the dispatch gate (lanes.ts). Both are charged to the request budget.
 //
 // The open operations come from one SQL statement, so from one snapshot of the database: it keeps the first open
 // rows up to the row limit (plus one), numbers them, sums their intent lengths, and returns an intent's text only
@@ -20,7 +20,7 @@ import { parseIntentBody } from '../publish/db-intents.js';
 import { type StateBindingRecord, stateBindingOf, stateBindingPath } from '../sites/binding-records.js';
 import type { RequestBudget } from './budget.js';
 import type { PhaseQueue } from './lanes.js';
-import { InspectStop, type StopReason } from './stop.js';
+import type { StopReason } from './stop.js';
 
 /** The open operations as far as they could be read. `unknown`: there is no state database. */
 export type IntentsRead =
@@ -53,16 +53,18 @@ export interface LocalReadContext {
 }
 
 /**
- * The state binding record, read within the local read limit. A file over it cannot be a binding record: it is
- * refused as any other file that is not one (SITE_STATE_CONFLICT), and its bytes past the limit are never read.
+ * The state binding record, read within the local read limit. It is a logical call like any store call: it holds a
+ * lane until the file is closed, so a file system that hangs keeps the site's slot as a hanging store does. A file
+ * over the limit cannot be a binding record: it is refused as any other file that is not one (SITE_STATE_CONFLICT),
+ * and its bytes past the limit are never read.
  */
 export async function readStateBindingWithin(
   { budget, queue }: LocalReadContext,
   stateDir: string,
 ): Promise<StateBindingRecord | null> {
-  const refused = queue.gate(() => (budget.take('localReads') ? null : budget.stopOf('localReads')));
-  if (refused !== null) throw new InspectStop(refused);
-  const read = await boundedFile(stateBindingPath(stateDir), budget.limits.localReadBytes);
+  const admit = () => (budget.take('localReads') ? null : budget.stopOf('localReads'));
+  const file = stateBindingPath(stateDir);
+  const read = await queue.run(admit, () => boundedFile(file, budget.limits.localReadBytes));
   if (read === null) return null;
   return stateBindingOf(read.over ? Buffer.from('{}') : read.bytes, stateDir);
 }

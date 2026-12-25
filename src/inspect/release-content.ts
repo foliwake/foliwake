@@ -1,14 +1,16 @@
 // One content release an inspection has read: its pages, and the record as a node. Held for the selected release and
 // the one it is compared with; every other release is scanned and let go (retention-scan.ts).
+//
+// A page is known, absent or unreadable in a release. It is absent only when every entry could be read: an entry that
+// does not say whose it is may be the page that was not found.
 import {
   type Channel,
   type ContentEntry,
   type ContentReleaseId,
   channelPrefix,
   contentReleaseKey,
-  entryDigest,
 } from '../publish/records.js';
-import { isContentEntry } from './entry-objects.js';
+import { type EntryRead, readEntry } from './entry-objects.js';
 import { type GraphNode, type ProblemCode, objectNode } from './graph-model.js';
 import { recordTarget } from './keys.js';
 import type { RecordRead } from './record-reads.js';
@@ -18,14 +20,19 @@ export interface PageOf {
   entry: ContentEntry;
 }
 
+/** What a release says about a page. `path`: where an unreadable entry that names the page stands, when one does. */
+export type PageLookup =
+  { status: 'known'; page: PageOf } | { status: 'absent' } | { status: 'unreadable'; path: string | null };
+
 /** A content release as it was read. */
 export class ReleaseContent {
   constructor(
     readonly channel: Channel,
     readonly key: string,
     private readonly size: number,
-    private readonly htmlContract: number,
-    readonly entries: Readonly<Record<string, ContentEntry>>,
+    readonly htmlContract: number,
+    /** As parsed: each value passes readEntry before it is used. */
+    readonly entries: Readonly<Record<string, unknown>>,
   ) {}
 
   recordNode(): GraphNode {
@@ -33,28 +40,26 @@ export class ReleaseContent {
     return Object.assign(node, { presence: 'present', presenceBy: 'read', size: this.size });
   }
 
-  /** What is compared between two releases of a page. */
-  factsOf(entry: ContentEntry): Record<string, string> {
-    const facts: Record<string, string> = {
-      rendering: entryDigest(entry, this.htmlContract),
-      source: String(entry.source_digest),
-    };
-    if (entry.markdown !== undefined) facts.markdown = String(entry.markdown);
-    return facts;
+  at(path: string): EntryRead | { status: 'absent' } {
+    return Object.hasOwn(this.entries, path) ? readEntry(this.entries[path]) : { status: 'absent' };
   }
 
-  /** The entry at a path; null when the release has none there (or something that is not an entry). */
-  at(path: string): ContentEntry | null {
-    const entry: unknown = Object.hasOwn(this.entries, path) ? this.entries[path] : null;
-    return isContentEntry(entry) ? entry : null;
-  }
-
-  /** The pages of `ids`, in one pass over the entries. */
-  pages(ids: ReadonlySet<string>): Map<string, PageOf> {
-    const found = new Map<string, PageOf>();
-    for (const [path, entry] of Object.entries(this.entries)) {
-      if (isContentEntry(entry) && ids.has(entry.page_id)) found.set(entry.page_id, { path, entry });
+  /** The pages of `ids`, in one pass over the entries; it yields after each (runSteps). */
+  *pages(ids: ReadonlySet<string>): Generator<void, Map<string, PageLookup>> {
+    const found = new Map<string, PageLookup>();
+    let nameless = false;
+    for (const path of Object.keys(this.entries)) {
+      const read = readEntry(this.entries[path]);
+      const id = read.status === 'known' ? read.entry.page_id : read.pageId;
+      nameless ||= id === null;
+      if (id !== null && ids.has(id)) {
+        if (read.status === 'unreadable') found.set(id, { status: 'unreadable', path });
+        else if (!found.has(id)) found.set(id, { status: 'known', page: { path, entry: read.entry } });
+      }
+      yield;
     }
+    const notFound: PageLookup = nameless ? { status: 'unreadable', path: null } : { status: 'absent' };
+    for (const id of ids) if (!found.has(id)) found.set(id, notFound);
     return found;
   }
 }
@@ -82,9 +87,10 @@ export function releaseContentOf(channel: Channel, read: RecordRead): ReleaseCon
   if (read.status !== 'ok') return brokenRecordNode(read);
   const value = read.value as { entries?: unknown; html_contract?: unknown } | null;
   const entries = value?.entries;
+  const contract = value?.html_contract;
   if (typeof entries !== 'object' || entries === null || Array.isArray(entries)) return brokenRecordNode(read);
-  const contract = typeof value?.html_contract === 'number' ? value.html_contract : 0;
-  return new ReleaseContent(channel, read.key, read.size, contract, entries as Record<string, ContentEntry>);
+  if (typeof contract !== 'number') return brokenRecordNode(read);
+  return new ReleaseContent(channel, read.key, read.size, contract, entries as Record<string, unknown>);
 }
 
 export const contentKey = (channel: Channel, id: string): string =>

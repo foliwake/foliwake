@@ -9,6 +9,7 @@ import { importSource } from './ts-source.js';
 
 const rules = await importSource('screens/pages/select-rules.ts');
 const { previewChanged } = await importSource('screens/pages/selection.ts');
+const { keep, keptSelection, withPreview, withSelection } = await importSource('screens/pages/kept-selection.ts');
 const {
   everything,
   nothing,
@@ -95,5 +96,39 @@ describe('Pages selection rules', () => {
     assert.equal(previewChanged('sr_a', 'sr_b', false), false);
     assert.equal(previewChanged('sr_a', 'sr_b', true), true);
     assert.equal(previewChanged('sr_a', 'sr_a', true), false);
+  });
+});
+
+// Invariant: what is selected for publication changes only by hand or with the preview, never by leaving Pages.
+describe('the kept selection', () => {
+  const without = (state) =>
+    withSelection(state, setPages(setFolder(state.selection, '/lessons', false), [faq], false));
+  /** The Pages screen opens: it reads the kept selection, then the release view with its preview. */
+  const opened = (site, release, problem = null) => {
+    const first = withPreview(keptSelection(site, problem), null, false); // the release view is not read yet
+    return keep(site, withPreview(first, release, false));
+  };
+
+  test('leaving Pages and coming back finds the same exclusions, page and folder', () => {
+    const before = keep('a', without(opened('a', 'sr_1')));
+    const after = opened('a', 'sr_1');
+    assert.equal(after, before);
+    assert.deepEqual(toSelect(after.selection), { folders: ['/'], excludeFolders: ['/lessons'], exclude: ['faq'] });
+  });
+
+  test('another preview starts anew and says so, also when it came while the screen was away', () => {
+    keep('b', without(opened('b', 'sr_1')));
+    const after = opened('b', 'sr_2');
+    assert.equal(isEverything(after.selection), true);
+    assert.equal(after.cleared, true);
+    assert.equal(opened('b', 'sr_2').cleared, true, 'until someone answers it');
+    opened('c', 'sr_1');
+    assert.equal(opened('c', 'sr_2').cleared, false, 'nothing was changed by hand');
+  });
+
+  test('sites do not share it, and another problem of the site starts it anew', () => {
+    keep('d', without(opened('d', 'sr_1')));
+    assert.equal(isEverything(opened('e', 'sr_1').selection), true);
+    assert.equal(isEverything(opened('d', 'sr_1', 'no storage').selection), true);
   });
 });

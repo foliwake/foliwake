@@ -10,7 +10,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createURL, incomingMessageToRequest } from '@trpc/server/adapters/node-http';
 import { resolveResponse } from '@trpc/server/http';
 
-import { type CoreContext, CoreFailure, type CoreRuntime, type Grant, coreRouter, refusal } from '../core/index.js';
+import {
+  type CoreContext,
+  CoreFailure,
+  type CoreRuntime,
+  type Grant,
+  coreRouter,
+  refusal,
+  requireBatchable,
+} from '../core/index.js';
 import { bearerOf } from './wire.js';
 
 export const RPC_BASE = '/api/rpc/';
@@ -62,11 +70,11 @@ export function coreHandler({ runtime, basePath, grantOf }: { runtime: CoreRunti
       req: incomingMessageToRequest(req, res, { maxBodySize: MAX_BODY_BYTES }),
       path: createURL(req).pathname.slice(basePath.length),
       error: null,
-      createContext: async ({ info }): Promise<CoreContext> => ({
-        runtime,
-        grant: grantOf(req),
-        batched: info.isBatchCall,
-      }),
+      // An error here answers every call of the request, and none of its procedures runs.
+      createContext: async ({ info }): Promise<CoreContext> => {
+        if (info.isBatchCall) requireBatchable(info.calls.map((call) => call.path));
+        return { runtime, grant: grantOf(req) };
+      },
       onError: ({ error, path }) => {
         if (error.code === 'NOT_FOUND' && !(error instanceof CoreFailure)) clients.unknown(path, cli);
         if (error.code === 'INTERNAL_SERVER_ERROR') runtime.logDetail(`rpc ${path ?? '?'}: ${String((error.cause ?? error).stack ?? error)}`);

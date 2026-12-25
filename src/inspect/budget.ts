@@ -57,6 +57,7 @@ export class RequestBudget {
   readonly deadline: number;
   readonly #used: Record<Counter | Amount, number> = { ...ZERO };
   #refusedKeys = 0;
+  #unreadable = 0;
 
   constructor(limits: InspectLimits, clock: InspectClock) {
     this.limits = Object.freeze({ ...limits });
@@ -88,6 +89,16 @@ export class RequestBudget {
   /** A key that no grammar allows was asked for. It is counted, never read. */
   refusedKey(): void {
     this.#refusedKeys += 1;
+  }
+
+  /** A read did not give what it was asked for: the store failed, or the record cannot be used. */
+  unreadableRead(): void {
+    this.#unreadable += 1;
+  }
+
+  /** Whether every read so far gave a record, an object's facts, or "missing". An answer is kept only then. */
+  get readable(): boolean {
+    return this.#unreadable === 0;
   }
 
   used(what: Counter | Amount): number {

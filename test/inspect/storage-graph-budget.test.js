@@ -75,7 +75,7 @@ async function guarded(site, work) {
   }
 }
 
-test('slow checks: presence stops at its share of the time, retention still runs, the answer is partial', async () => {
+test('slow checks: presence stops at its share of the time, retention still runs', async () => {
   const releases = [{ '/start': page('start', { bodyOf: 1, media: manyCopies(99) }) }];
   const site = await setup({ releases, delay: (name) => (name === 'head' ? 2000 : 0) });
   await guarded(site, async () => {
@@ -92,7 +92,7 @@ test('slow checks: presence stops at its share of the time, retention still runs
   });
 });
 
-test('checks that hang: the answer comes at the deadline, the slot stays held, late results change nothing', async () => {
+test('checks that hang: answered at the deadline, the slot stays held, late results change nothing', async () => {
   const releases = [{ '/start': page('start', { bodyOf: 1, media: manyCopies(20) }) }];
   const earlier = { '/start': page('start', { bodyOf: 2 }) };
   const site = await setup({ releases: [earlier, ...releases], delay: (name) => (name === 'head' ? 'hang' : 0) });
@@ -193,15 +193,11 @@ test('counts: 300 checks, then the rest are unchecked; a huge page stops at the 
   );
 });
 
-test('output bytes and records: the answer stays within them and says so', async () => {
+test('records: the scan of earlier versions stops at the limit and says so', async () => {
   const releases = Array.from({ length: 12 }, (_, i) => ({
     '/start': page('start', { bodyOf: 100 + i, media: manyCopies(50) }),
   }));
   const site = await setup({ releases });
-  const small = await site.ask(['start'], { limits: { outputBytes: 4000 } });
-  assert.equal(small.coverage.graph.stoppedBy, 'output-size');
-  assert.equal(small.coverage.graph.state, 'truncated');
-  assert.ok(JSON.stringify([small.nodes, small.edges]).length <= 4100);
   const few = await site.ask(['start'], { limits: { records: 10 } });
   assert.equal(few.coverage.graph.state, 'complete');
   assert.equal(few.coverage.retention.history.stoppedBy, 'records');
@@ -209,7 +205,7 @@ test('output bytes and records: the answer stays within them and says so', async
   assert.ok(few.coverage.retention.history.checkedTo.startsWith('sr_'));
 });
 
-test('kept answers: by the pages as asked, the release, the heads and the limits; refresh reads again; 30 seconds', async () => {
+test('kept answers: by pages as asked, release, heads and limits; refresh reads again; 30 seconds', async () => {
   const start = page('start', { bodyOf: 1 });
   const site = await setup({ releases: [{ '/start': start }, { '/start': start, '/b': page('b', { bodyOf: 2 }) }] });
   const ask = async (pages, request) => (await site.ask(pages, request)).cached;

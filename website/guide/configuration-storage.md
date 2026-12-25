@@ -89,7 +89,8 @@ sizes and the release records.
    preview, an unfinished operation or earlier versions.
 
 **Older** and **Newer** step through the versions that were live, **Compare with the version before** marks what was
-added, changed and removed, and **Only problems** hides everything that is fine. The address holds what you see, so
+added, changed and removed (a page that no longer uses a file is named apart from those that do), and **Only problems**
+hides everything that is fine. Looking at the graph never changes which pages are selected for publication. The address holds what you see, so
 you can send it to another admin.
 
 The server reads one graph of a site at a time and answers within 10 seconds. When the storage is slow or a page uses

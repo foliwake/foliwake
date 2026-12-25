@@ -92,8 +92,8 @@ export function GraphCard({ data, selected }: NodeProps<CardNode>) {
       <button
         type="button"
         className={cn(
-          'pointer-events-auto bg-card text-card-foreground grid size-full cursor-pointer content-center gap-0.5 rounded-md border',
-          'px-3 py-2 text-left outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]',
+          'pointer-events-auto bg-card text-card-foreground grid size-full cursor-pointer content-center gap-0.5',
+          'rounded-md border px-3 py-2 text-left outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]',
           'hover:border-primary transition-[opacity,border-color]',
           isProblem(card.state) && card.change !== 'removed' && FRAME[card.state],
           card.change === 'removed' && 'bg-background border-dashed',

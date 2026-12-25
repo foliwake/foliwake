@@ -51,6 +51,8 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     await of.screenshot({ path: path.join(SHOTS, `${name}.png`) });
   }
 
+  /** The copies of the harbour picture: the one image three of the first four pages share. */
+  const harbour = () => page.locator('[data-card][data-kind="image-copy"]', { hasText: 'Used by 3 pages here' });
   const card = (name, of = page) => of.locator('[data-card]', { hasText: name });
   const pageCard = (title, of = page) => card(title, of).and(of.locator('[data-kind="page"]'));
   const settled = async (of = page) => {
@@ -104,10 +106,59 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     assert.ok(seen.scripts.some((file) => file.includes('StorageGraph')));
   });
 
+  // Invariant: looking at the graph never changes what is selected for publication.
+  test('publication: what was excluded stays excluded through the graph, by the link, Back and Cancel', async () => {
+    const own = await open(WIDE);
+    const list = own.getByTestId('pages-panel');
+    const button = own.getByTestId('publish-button');
+    await button.filter({ hasText: 'Publish 4 pages…' }).waitFor();
+    await list.getByTestId('view-toggle').getByRole('button', { name: 'Tree' }).click();
+    const tick = (name) => own.getByRole('checkbox', { name, exact: true });
+    await list
+      .getByRole('row', { name: /collection/ })
+      .getByRole('checkbox')
+      .uncheck();
+    await list.getByTestId('view-toggle').getByRole('button', { name: 'List' }).click();
+    await tick('Select School groups').uncheck();
+    const same = async (when) => {
+      await own.getByTestId('count-line').or(own.getByTestId('graph-pick-bar')).waitFor();
+      await own.waitForTimeout(500); // the release view is read, and what it changes is drawn
+      assert.equal(await button.innerText(), 'Publish 1 page…', when);
+      await button.click();
+      const dialog = own.getByRole('dialog', { name: 'Publish 1 page?' });
+      const text = await dialog.getByTestId('confirm-publish').innerText();
+      assert.match(text, /Plan your visit/, when);
+      assert.doesNotMatch(text, /School groups|Sea charts|Boats and models/, `${when}: an excluded page`);
+      await dialog.locator('[data-cancel]').click();
+      await dialog.waitFor({ state: 'hidden' });
+    };
+    await same('before');
+    await shot('12-publication-before-light', own);
+    await own.getByTestId('graph-pick-start').click();
+    await own.getByRole('checkbox', { name: 'Select School groups for the storage graph' }).check();
+    await own.getByTestId('show-storage-graph').click();
+    await settled(own);
+    await own.getByRole('link', { name: '← Pages' }).click();
+    await own.getByTestId('graph-pick-bar').waitFor();
+    await same('by the link');
+    await own.getByTestId('show-storage-graph').click();
+    await settled(own);
+    await own.goBack();
+    await own.getByTestId('graph-pick-bar').waitFor();
+    await same('by Back');
+    await own.getByTestId('graph-pick-bar').getByRole('button', { name: 'Cancel' }).click();
+    await tick('Select School groups').waitFor();
+    assert.equal(await tick('Select School groups').isChecked(), false);
+    assert.equal(await tick('Select Sea charts').isChecked(), false);
+    assert.equal(await tick('Select Plan your visit').isChecked(), true);
+    await same('after Cancel');
+    await shot('13-publication-after-light', own);
+    await own.context().close();
+  });
+
   test('the drawing: every stored object once, with a line from every page that uses it', async () => {
     for (const title of TITLES.slice(0, 4)) assert.equal(await pageCard(title).count(), 1, title);
-    const shared = page.locator('[data-card][data-kind="image-copy"]').filter({ hasText: 'copies' }).first();
-    await shared.click();
+    await harbour().click();
     const users = page.getByTestId('used-by').locator('li');
     assert.equal(await users.count(), 3, 'the harbour picture is on three pages');
     await page.locator('.graph-line-near').nth(5).waitFor({ state: 'attached' });
@@ -123,8 +174,7 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
   });
 
   test('a missing file: red, with an x and the word; found again under Only problems', async () => {
-    const copies = page.locator('[data-card][data-kind="image-copy"]').first();
-    await copies.click();
+    await harbour().click();
     const key = await page.getByTestId('graph-panel').locator('[data-key]').nth(1).getAttribute('data-key');
     await site.remove(key);
     await reading(() => page.getByRole('button', { name: 'Check again' }).click());
@@ -164,6 +214,58 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     await page.getByTestId('graph-release').filter({ hasText: 'Earlier version' }).waitFor();
   });
 
+  test('a shared picture lost one of its pages: named apart, with a dashed line, now and before', async () => {
+    await go(graphOf('home,boats,charts', '&diff=1'));
+    await page.locator('.graph-line-removed').first().waitFor({ state: 'attached' });
+    const { now, before } = await page.evaluate(async () => {
+      const cards = [...document.querySelectorAll('[data-card][data-kind="image-copy"]')];
+      const listed = (id) => [...document.querySelectorAll(`[data-testid="${id}"] li span:first-child`)];
+      for (const one of cards) {
+        one.click();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const texts = (id) => listed(id).map((span) => span.textContent);
+        if (texts('used-by').length === 2) return { now: texts('used-by'), before: texts('used-by-before') };
+      }
+      return {};
+    });
+    assert.deepEqual(now?.sort(), ['Boats and models', 'Tidewater Museum']);
+    assert.deepEqual(before, ['Sea charts']);
+    await shot('14-graph-page-lost-light');
+    await pageCard('Sea charts').click();
+    const uses = (id) => page.getByTestId(id).locator('li');
+    const images = (id) => uses(id).filter({ hasText: 'copies' }).count();
+    assert.deepEqual([await images('graph-uses'), await images('graph-uses-before')], [1, 1]);
+    await shot('15-graph-page-uses-light');
+  });
+
+  test('a slow answer: nothing of the old address stands under the new controls', async () => {
+    await go(graphOf('charts'));
+    const held = [];
+    await page.route('**/api/rpc/sites.storageGraph**', async (route) => {
+      await new Promise((resolve) => held.push(resolve));
+      await route.continue();
+    });
+    const label = page.getByTestId('graph-release');
+    const steps = [
+      ['the preview', () => page.getByRole('button', { name: 'Preview' }).click(), /The current preview/],
+      ['live again', () => page.getByRole('button', { name: 'Live', exact: true }).click(), /Live now/],
+      ['compared', () => page.getByRole('checkbox', { name: 'Compare with the version before' }).click(), /Live now/],
+      ['an older version', () => page.getByRole('button', { name: 'Older' }).click(), /Earlier version/],
+      ['other pages', () => page.evaluate((to) => (window.location.hash = to), graphOf('boats')), /Live now/],
+    ];
+    for (const [what, act, then] of steps) {
+      await act();
+      await label.filter({ hasText: 'Reading…' }).waitFor({ timeout: 5000 });
+      assert.equal(await page.locator('[data-card]').count(), 0, `${what}: no card of the old address`);
+      assert.equal(await page.getByTestId('graph-panel').count(), 0, `${what}: no panel of it`);
+      while (held.length === 0) await page.waitForTimeout(10);
+      held.shift()();
+      await label.filter({ hasText: then }).waitFor();
+      await settled();
+    }
+    await page.unroute('**/api/rpc/sites.storageGraph**');
+  });
+
   test('the first version has none before it; a page it lacks says so', async () => {
     await go(graphOf('boats', '&diff=1'));
     const older = page.getByRole('button', { name: 'Older' });
@@ -173,7 +275,7 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     await shot('06-graph-first-version-light');
   });
 
-  test('the preview, and a keyboard only', async () => {
+  test('the preview, and a card opened with the keyboard', async () => {
     await go(graphOf('charts'));
     await page.getByRole('button', { name: 'Preview' }).click();
     await page.getByTestId('graph-release').filter({ hasText: 'The current preview' }).waitFor();
@@ -186,8 +288,45 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     await pageCard('Sea charts').focus();
     await page.keyboard.press('Enter');
     assert.match(await page.getByTestId('graph-panel').innerText(), /\/collection\/charts/);
-    await page.keyboard.press('Tab');
-    assert.notEqual(await page.evaluate(() => document.activeElement.dataset.card), undefined, 'the next card');
+  });
+
+  test('Tab reaches every card and brings it into view; the wheel moves the drawing and the buttons scale it', async () => {
+    const low = await open({ width: 1100, height: 560 });
+    await go(graphOf('home,boats,charts,visit,school', '&diff=1'), low);
+    const canvas = await low.getByTestId('graph-canvas').boundingBox();
+    const boxOf = (one) => one.evaluate((node) => node.getBoundingClientRect().toJSON());
+    const outside = (box) => box.top < canvas.y || box.bottom > canvas.y + canvas.height;
+    const cards = low.locator('[data-card]');
+    const total = await cards.count();
+    const boxes = await Promise.all((await cards.all()).map(boxOf));
+    assert.ok(boxes.some(outside), 'the drawing is taller than the canvas');
+    await cards.first().focus();
+    const reached = new Set();
+    for (let i = 0; i < total; i += 1) {
+      await low.keyboard.press('Tab');
+      await low.waitForTimeout(60);
+      const focused = low.locator('[data-card]:focus');
+      if ((await focused.count()) === 0) break;
+      reached.add(await focused.getAttribute('data-card'));
+      const [box, frame] = [await boxOf(focused), await boxOf(low.getByTestId('graph-canvas'))];
+      const visible = box.top >= frame.top && box.bottom <= frame.bottom && box.left >= frame.left;
+      assert.ok(visible, `card ${i + 2} of ${total} has the focus and is seen`);
+    }
+    assert.equal(reached.size, total - 1, 'every card after the first');
+    const place = () => low.locator('.react-flow__viewport').evaluate((node) => node.style.transform);
+    const still = await place();
+    await low.mouse.move(canvas.x + 300, canvas.y + 200);
+    await low.mouse.wheel(0, -240);
+    await low.waitForFunction((was) => document.querySelector('.react-flow__viewport').style.transform !== was, still);
+    const scaleOf = (text) => Number(/scale\(([\d.]+)\)/.exec(text)[1]);
+    const moved = await place();
+    assert.equal(scaleOf(moved), scaleOf(still), 'the wheel moves');
+    await low.locator('.react-flow__controls-zoomout').click();
+    await low.waitForFunction((was) => document.querySelector('.react-flow__viewport').style.transform !== was, moved);
+    await low.waitForTimeout(400);
+    assert.ok(scaleOf(await place()) < scaleOf(moved), 'the button scales');
+    assert.deepEqual(await low.evaluate(() => window.csp), []);
+    await low.context().close();
   });
 
   test('dark, and on a phone', async () => {

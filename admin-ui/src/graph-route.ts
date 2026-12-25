@@ -1,4 +1,5 @@
-// The storage graph in the address: `#/sites/<id>/pages?graph=<pageId>,<pageId>[&channel=preview][&at=sr_…][&diff=1]`.
+// The storage graph in the address:
+// `#/sites/<id>/pages?graph=<pageId>,<pageId>[&channel=preview][&at=sr_…][&diff=1]`.
 // Everything the graph shows is in it, so Back, a reload and a shared link open the same graph.
 import { type GraphChannel, MAX_GRAPH_PAGES } from './api/storage-graph-types';
 

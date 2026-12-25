@@ -4,7 +4,7 @@
 import type { RequestBudget } from './budget.js';
 import { type GraphEdge, type GraphNode, mergeEdge, mergeNode } from './graph-model.js';
 import { GRAPH_SOURCES, type GraphSource } from './graph-sources.js';
-import type { WorkMeter } from './meter.js';
+import { type WorkMeter, runSteps } from './meter.js';
 import type { ReleaseContent } from './release-content.js';
 import { BudgetSink } from './sink.js';
 import type { StopReason } from './stop.js';
@@ -12,7 +12,9 @@ import type { StopReason } from './stop.js';
 /** One release's graph. It fills while it is built, so an answer cut by the deadline shows what there was. */
 export class ReleaseGraph {
   readonly #sink: BudgetSink;
-  #complete = false;
+  readonly #visited = new Set<string>();
+  #expanded = false;
+  #unreadable = false;
 
   constructor(
     readonly release: ReleaseContent,
@@ -31,25 +33,46 @@ export class ReleaseGraph {
     return this.#sink.edges as Map<string, GraphEdge>;
   }
 
-  /** Whether every node was expanded: only then is the graph all the records name. */
+  /** Whether the graph is all the records name: every node was expanded, and nothing in them was unreadable. */
   get complete(): boolean {
-    return this.#complete;
+    return this.#expanded && !this.#unreadable;
   }
 
   get stoppedBy(): StopReason | null {
     return this.meter.stoppedBy;
   }
 
+  /** Runs work over this release's records under the graph's meter. Null: stopped. */
+  work<T>(steps: Generator<void, T>): Promise<T | null> {
+    return runSteps(this.meter, steps);
+  }
+
+  /** Something asked for cannot be read in this release, and no node says so. */
+  markUnreadable(): void {
+    this.#unreadable = true;
+  }
+
+  /** Draws `seeds` and what they lead to. It may be called again with more seeds. */
   async expand(seeds: readonly GraphNode[]): Promise<void> {
+    this.#expanded = false;
     for (const seed of seeds) if (!(await this.#sink.node(seed))) return;
     // The map is walked while it grows: nodes the sources add are visited in their turn, once each.
     for (const node of this.nodes.values()) {
-      for (const source of this.sources) {
-        if (node.entry !== null && source.expands.includes(node.kind))
-          await source.expand(node, this.release, this.#sink);
-        if (this.meter.stoppedBy !== null) return;
-      }
+      if (this.#visited.has(node.id)) continue;
+      this.#visited.add(node.id);
+      if (!(await this.#visit(node))) return;
     }
-    this.#complete = true;
+    this.#expanded = true;
+    this.#unreadable ||= [...this.nodes.values()].some((node) => node.problems.has('RECORD_INVALID'));
+  }
+
+  async #visit(node: GraphNode): Promise<boolean> {
+    for (const source of this.sources) {
+      if (node.entry !== null && source.expands.includes(node.kind)) {
+        await source.expand(node, this.release, this.#sink);
+      }
+      if (this.meter.stoppedBy !== null) return false;
+    }
+    return true;
   }
 }

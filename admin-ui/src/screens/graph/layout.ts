@@ -55,3 +55,27 @@ export function layoutColumns({ cards, lines }: DrawnGraph): Map<string, Place> 
   });
   return places;
 }
+
+/** What the canvas shows: the drawing moved by `x`, `y` and scaled by `zoom`. */
+export interface View {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** The shift that puts `start`..`end` inside `length` with a margin; 0 when it is inside. The start wins. */
+function shiftInto(start: number, end: number, length: number, margin: number): number {
+  if (start < margin) return margin - start;
+  return end > length - margin ? Math.max(length - margin - end, margin - start) : 0;
+}
+
+const VIEW_MARGIN = 16;
+
+/** The view that shows the whole card at `place`, moved no further than it takes; the same view when it does. */
+export function viewWith(view: View, place: Place, canvas: { width: number; height: number }): View {
+  const left = place.x * view.zoom + view.x;
+  const top = place.y * view.zoom + view.y;
+  const dx = shiftInto(left, left + CARD_WIDTH * view.zoom, canvas.width, VIEW_MARGIN);
+  const dy = shiftInto(top, top + CARD_HEIGHT * view.zoom, canvas.height, VIEW_MARGIN);
+  return dx === 0 && dy === 0 ? view : { x: view.x + dx, y: view.y + dy, zoom: view.zoom };
+}

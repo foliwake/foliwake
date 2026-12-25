@@ -1,5 +1,6 @@
 // A real site for the storage graph in the dashboard: five pages with images they share, published in three steps
-// through core to a bucket of the local SeaweedFS, and the real admin server on its configuration. `remove(key)`
+// through core to a bucket of the local SeaweedFS, then a preview with changes nobody has published, and the real admin
+// server on its configuration. `remove(key)`
 // takes one stored object away, as a faulty clean-up would.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -48,7 +49,7 @@ const PAGES = {
     at: '/collection/charts',
     title: 'Sea charts',
     text: 'Charts from 1780 on.',
-    images: ['chart'],
+    images: ['harbour', 'chart'],
   },
   visit: {
     id: 'visit',
@@ -60,22 +61,41 @@ const PAGES = {
   school: { id: 'school', at: '/visit/schools', title: 'School groups', text: 'Book two weeks ahead.', images: [] },
 };
 
+const LATER = { ...PAGES.charts, text: 'Charts from 1740 on, with a new room.' };
+
+/** The last one takes the harbour picture from one of the four pages that share it. */
 const EDITS = [
-  { charts: { ...PAGES.charts, text: 'Charts from 1740 on, with a new room.' } },
-  { boats: { ...PAGES.boats, text: 'Twelve boats: the ferry is back.', images: ['harbour', 'ferry'] } },
+  { charts: LATER },
+  {
+    boats: { ...PAGES.boats, text: 'Twelve boats: the ferry is back.', images: ['harbour', 'ferry'] },
+    charts: { ...LATER, images: ['chart'] },
+  },
 ];
 
-async function publishAll(core, pages) {
-  const finished = async (accepted, until) => {
-    const operation = await core.operations.wait({ site: SITE, id: accepted.id, until, timeoutMs: 120_000 });
-    assert.equal(operation.state, 'succeeded', JSON.stringify(operation.error));
-    return operation;
-  };
+/** Changed in the preview, and in no live version. */
+const WAITING = {
+  boats: { ...EDITS[1].boats, text: 'Thirteen boats.' },
+  charts: { ...EDITS[1].charts, text: 'Charts from 1700 on.' },
+  visit: { ...PAGES.visit, text: 'Five minutes from the new station.' },
+  school: { ...PAGES.school, text: 'Book a week ahead.' },
+};
+
+async function finished(core, accepted, until) {
+  const operation = await core.operations.wait({ site: SITE, id: accepted.id, until, timeoutMs: 120_000 });
+  assert.equal(operation.state, 'succeeded', JSON.stringify(operation.error));
+  return operation;
+}
+
+async function previewAll(core) {
   const status = await core.sites.status({ site: SITE });
   const expect = { preview: status.preview?.site_release ?? null };
-  const preview = await finished(await core.channels.preview({ site: SITE, pages: null, expect }), 'commit');
-  const reviewed = { preview: preview.result.siteRelease };
-  await finished(await core.channels.publish({ site: SITE, pages, expect: reviewed }), 'commit');
+  const preview = await finished(core, await core.channels.preview({ site: SITE, pages: null, expect }), 'commit');
+  return preview.result.siteRelease;
+}
+
+async function publishAll(core, pages) {
+  const reviewed = { preview: await previewAll(core) };
+  await finished(core, await core.channels.publish({ site: SITE, pages, expect: reviewed }), 'commit');
 }
 
 async function release(project) {
@@ -94,6 +114,8 @@ async function release(project) {
       await write(edit);
       await publishAll(core, Object.keys(edit));
     }
+    await write(WAITING);
+    await previewAll(core);
   } finally {
     await closeCore(runtime);
   }

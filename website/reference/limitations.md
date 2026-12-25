@@ -1039,18 +1039,28 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   preview, open operations (unknown without a state database) and earlier versions, nearest first, until a limit
   ends it; the answer says how far it got.
 - One request reads at most 64 records (64 MiB), checks at most 300 files, draws at most 2,000 nodes and takes at
-  most 10 seconds, for at most 5 pages. What a limit left out is said, never guessed. Only the CLI on the server
-  itself may raise these limits. Heap use is estimated, not enforced: one record is parsed at a time, and parsing a
-  large one is not interrupted.
-- The history is walked anew by each request, at most 32 versions from the live one (1,000 for the CLI on the
-  server); an older version is answered as beyond capacity. The preview has no older versions. The website history
+  most 10 seconds, for at most 5 pages. What a limit left out is said, never guessed. Heap use is estimated, not
+  enforced: one record is parsed at a time, and parsing a large one is not interrupted (the walks over it are).
+- There is no command for it yet. Core lets a caller on the server itself raise the limits (up to 50 pages and 1,000
+  versions deep), but nothing in this version uses that; `foliwake inspect page` is to come with the CLI.
+- The history is walked anew by each request, at most 32 versions from the live one; an older version is answered as
+  beyond capacity. The preview has no older versions. The website history
   (`SiteHistory`) shares the checks of each step but keeps its own cache, without a bound.
 - One graph per site and two per server process at a time; another request is answered as busy (the dashboard waits a
   few seconds and asks again). A store call that never ends keeps that site's place until the process restarts.
   Places, limits and the 30 second cache are per process: several instances multiply them. Reads take the request's
   signal; a `head` check does not (the store interface has none for it) and runs until the store answers.
+- An answer is at most 4 MiB. When it would be larger, the comparison is left out first, then the files that no longer
+  fit; both are said. A file with more than 16 source names shows the first 16 and how many there are.
+- A record that cannot be read is said to be unreadable, never absent. One damaged entry that names no page leaves
+  every page the release was not found to have in doubt, and a site with such a record gets no kept answers: each
+  request reads the storage again.
+- The comparison may use 30 % of the time that is left. An older version that does not answer by then is not compared.
+- When the live version's ref cannot be read, nothing is answered, also for the preview: the check that the bucket
+  belongs to the site needs it.
 - Limits count logical calls: a store adapter may make more requests for one of them within its own retry policy.
 - Reading the publisher database or a local store read-only may still let SQLite create its `-shm` file beside a
   WAL database. The query of open operations stops at the deadline on any row it scans or returns, its lock wait is
   bounded by the busy timeout, and opening the database file itself is not interruptible.
-- The dashboard remembers the pages chosen for the graph only until it is reloaded.
+- The dashboard remembers the pages chosen for the graph, and the pages selected for publication, only until it is
+  reloaded.
