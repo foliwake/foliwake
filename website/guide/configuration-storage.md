@@ -98,6 +98,9 @@ very many files, the graph says what was not checked; an unchecked file is never
 the storage anew: otherwise an answer of the last 30 seconds may be shown. [What it does not
 show](/reference/limitations#storage-graph).
 
+In a terminal, `foliwake inspect page /articles/tides` lists the same for up to five pages; `--diff` compares with the
+version before, `--preview` opens the preview, and `--json` prints everything ([flags](/reference/cli)).
+
 ## Data files {#data-files}
 
 Data files are off unless the site entry has `"files"`: `"files": {}` lets pages link GeoJSON and MP3 files, `"files": {"allow": ["text"]}` also CSV, JSON and text files, `"files": {"allow": ["indexed"]}` indexed files (`.fwix`; list both kinds to allow both), and `"maxReleaseBytes"` (default 52428800, 50 MB; at most the installation's ceiling, 1 GB unless it sets another) caps the data files one release may list; a release over it is refused with `PUBLISH_DATA_LIMIT`. A site without `files` is unchanged: no source is read again, no page or release changes. See [data files](/guide/writing-content#data-files).
