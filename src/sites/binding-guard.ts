@@ -25,6 +25,15 @@ export async function guardStateBinding(site: GuardedSite): Promise<void> {
   throw new SiteBindingError('SITE_STATE_CONFLICT', message, { state: record });
 }
 
+/**
+ * Whether the state is bound to this site on other storage than these settings name: the site's storage moved, and
+ * settings read again name where to. A binding of another site, a damaged one or none is no move.
+ */
+export async function hasStorageMoved(site: GuardedSite): Promise<boolean> {
+  const record = await readStateBinding(site.stateDir).catch(() => null);
+  return record !== null && record.site === site.id && record.storage_target !== site.storageTarget;
+}
+
 /** A state lock whose every run checks `guard` first, inside the lease. Without a guard, the lock itself. */
 export function guardedLock(lock: StateLock, guard?: (() => Promise<void>) | null): StateLock {
   if (!guard) return lock;

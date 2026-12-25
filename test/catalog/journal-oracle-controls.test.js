@@ -18,13 +18,16 @@ import { QUICK, ROOT, Scenario, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
 
+/** The deadlines of a commit started at `started` (QUICK budgets), with a margin of 50 ms where work ends. */
+function deadlinesFrom(started) {
+  const reconcilesAtMs = started + QUICK.commitMs - QUICK.reserveMs;
+  return { ordinaryAtMs: reconcilesAtMs - 50, reconcilesAtMs, absoluteAtMs: started + QUICK.commitMs - 50 };
+}
+
 /** The outcome of a scenario's commit, as the oracle takes it; `started` gives its deadlines (QUICK budgets). */
 function outcomeOf(scene, value, result, { process, started } = {}) {
   const request = { id: value.id, payload: payloadOf(value.changes), changes: value.changes, by: value.by };
-  const deadlines =
-    started === undefined
-      ? {}
-      : { ordinaryAtMs: started + QUICK.commitMs - QUICK.reserveMs - 50, absoluteAtMs: started + QUICK.commitMs - 50 };
+  const deadlines = started === undefined ? {} : deadlinesFrom(started);
   const delivered = { answer: result.answer, error: result.error, deliveredAt: scene.store.mark() };
   return { invocation: result.name, process, request, ...deadlines, ...delivered };
 }
@@ -425,6 +428,26 @@ test('a cold commit whose genesis read never answered knew nothing; with genesis
   const warm = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'genesis'));
   assert.deepEqual(warm.answer, { result: 'applied', seq: 3 });
   rejects(scene, [elsewhere, forged(warm, 'CATALOG_BUSY', { submitted: false })], /established/);
+});
+
+test('ordinary work that ran into its deadline knew nothing; the same reads of a reconciliation did', T, async () => {
+  const { scene, mine, elsewhere } = await committedElsewhere();
+  const real = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'late'));
+  assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+  const [root] = scene.calls('late').filter((call) => call.key === EPOCH_KEY);
+  const budget = QUICK.commitMs - QUICK.reserveMs;
+  /** Busy, as if the commit had started so that its root read ended `ms` after its ordinary deadline. */
+  const busyAt = (ms) => ({
+    ...forged(real, 'CATALOG_BUSY', { submitted: false }),
+    ...deadlinesFrom(root.doneAtMs - budget - ms),
+  });
+  const accepts = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome]);
+  accepts(busyAt(-20));
+  rejects(scene, [elsewhere, busyAt(1)], /established/);
+  rejects(scene, [elsewhere, busyAt(-500)], /established/);
+  // Another root read after it: the work was a round that ended without an answer, not the reconciliation.
+  await as('late', real.request, () => scene.store.get(EPOCH_KEY));
+  accepts({ ...busyAt(1), deliveredAt: scene.store.mark() });
 });
 
 /** A warm commit whose root write and the read that confirms it both lose their replies (`confirmation` fault). */

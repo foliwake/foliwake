@@ -31,8 +31,8 @@ import type { Replay } from './replay.js';
 import { type RootClass, nextRoot } from './root.js';
 import type { ObservedRoot } from './scope.js';
 import { type Classified, entryCheck, recordBytes } from './stored.js';
-import type { CatalogEntry, RootRecord } from './types.js';
-import type { CommitAnswer } from './answers.js';
+import type { CatalogEntry, CatalogItem, RootRecord } from './types.js';
+import type { CommitAnswer, CommitHooks } from './answers.js';
 
 export type { CommitAnswer } from './answers.js';
 
@@ -46,6 +46,12 @@ function preflight(replay: Replay, entry: CatalogEntry): void {
     throw error;
   }
   if (outcome.result === 'void') throw refusal(entry, outcome);
+}
+
+/** The items `entry` changed, as they are on `replay`, the state right after it. */
+function changedItems(entry: CatalogEntry, replay: Replay): CatalogItem[] {
+  const ids = new Set(entry.changes.flatMap((change) => ('item' in change ? [change.item] : [])));
+  return [...ids].flatMap((id) => replay.item(id) ?? []);
 }
 
 /** A journal at its last sequence or generation takes no more commits; nothing is written. */
@@ -69,11 +75,16 @@ function unchangedRoot(context: CommitContext, found: Classified<RootClass>, see
 /** One commit call, holding the scope's queue: its rounds, its attempts and its reconciliation. */
 export class Invocation extends Ordinary {
   readonly ledger: Ledger;
+  /** The root writes of this call that had no answer: the bytes sent, and the candidate each would commit. */
+  readonly #unanswered: { bytes: Buffer; candidate: Candidate }[] = [];
+  /** The sequence of the state the caller decided on last: at another one, it decides again. */
+  #decidedAt: number | null = null;
 
   constructor(
     context: CommitContext,
     deadlines: CommitDeadlines,
     readonly admitted: AdmittedRequest,
+    private readonly hooks: CommitHooks = {},
   ) {
     super(context, deadlines);
     this.ledger = new Ledger(admitted, context.state.replayed);
@@ -90,7 +101,7 @@ export class Invocation extends Ordinary {
    */
   run(prelude: () => Promise<number>): Promise<CommitAnswer> {
     const listener = {
-      committed: (entry: CatalogEntry, replay: Replay) => this.ledger.committed(entry, replay),
+      committed: (entry: CatalogEntry, replay: Replay) => this.#committedEntry(entry, replay),
       read: (epoch: string, seq: number, digest: Digest) => this.ledger.read(epoch, seq, digest),
     };
     return this.context.state.observing(listener, async () => {
@@ -101,6 +112,14 @@ export class Invocation extends Ordinary {
         return this.#exit(error);
       }
     });
+  }
+
+  /** An entry applied as committed: the ledger hears it, and the caller what its own entry left. */
+  #committedEntry(entry: CatalogEntry, replay: Replay): void {
+    const isKnown = this.ledger.established;
+    this.ledger.committed(entry, replay);
+    if (isKnown || !carriesRequest(entry, this.admitted)) return;
+    if (replay.request(entry.request.id)?.result === 'applied') this.hooks.applied?.(changedItems(entry, replay));
   }
 
   async #rounds(): Promise<CommitAnswer> {
@@ -149,6 +168,28 @@ export class Invocation extends Ordinary {
     }
   }
 
+  /**
+   * Brings the state to the tip of a root this call read. A root with the very bytes of a root write of its own that
+   * had no answer proves that write: its entry is in hand and is applied as after an answered write, with no other
+   * store call that could fail and lose the answer. Any other root is caught up with from the store.
+   */
+  async syncTo(seen: ObservedRoot, deadline: number): Promise<Replay> {
+    const own = this.#unanswered.find(({ bytes }) => bytes.equals(seen.bytes));
+    if (own !== undefined) this.#applyOwn(own.candidate);
+    return syncTo(this.context, seen, deadline);
+  }
+
+  /** Applies a candidate of this call that is now committed, when the state is right before it. */
+  #applyOwn({ entry, digest }: Candidate): void {
+    const { state } = this.context;
+    if (state.replayed?.epoch !== entry.epoch || state.replayed.last !== entry.prev) return;
+    try {
+      state.apply(entry, digest);
+    } catch {
+      // The state was dropped: the journal is replayed from the store.
+    }
+  }
+
   /** One round of the steps of contract §3.1; null when the round starts again at once (after a bootstrap). */
   async #round(): Promise<CommitAnswer | null> {
     const seen = await this.readOp(() => observeRoot(this.context, this.deadline));
@@ -156,23 +197,32 @@ export class Invocation extends Ordinary {
       await bootstrap(this, this.admitted, (afterOpening) => this.#preflightFirst(afterOpening));
       return null;
     }
-    const replay = await this.readOp(() => syncTo(this.context, seen.root, this.deadline));
+    const replay = await this.readOp(() => this.syncTo(seen.root, this.deadline));
     const answer = this.knownAnswer();
     if (answer !== null) return answer;
     const { root } = seen.root;
     requireRoom(root);
     const entry = buildCandidate(replay, this.admitted);
-    preflight(replay, entry);
+    this.#judge(replay, entry);
     const candidate = await this.#putCandidate(replay, root, entry);
     return this.#commitRoot(seen.root, candidate);
   }
 
-  /** Preflight on the state after the opening of a journal not yet founded. */
+  /** Whether the request goes on, on the state at the tip: the caller's decision, then preflight. */
+  #judge(replay: Replay, entry: CatalogEntry): void {
+    if (this.hooks.decide !== undefined && this.#decidedAt !== replay.seq) {
+      this.hooks.decide(replay.toState());
+      this.#decidedAt = replay.seq;
+    }
+    preflight(replay, entry);
+  }
+
+  /** The same on the state after the opening of a journal not yet founded. */
   #preflightFirst(afterOpening: Replay): void {
     const entry = buildCandidate(afterOpening, this.admitted);
     // The opening is not committed before its root: a request of its id is answered by the round after the root.
     if (afterOpening.request(entry.request.id) !== undefined) return;
-    preflight(afterOpening, entry);
+    this.#judge(afterOpening, entry);
   }
 
   /** Reads the entry at `tip + 1`, sending the read again while it is unknown. */
@@ -250,6 +300,7 @@ export class Invocation extends Ordinary {
       if (written.status === 'missing') throw evidence(`${EPOCH_KEY} is missing under a conditional write`);
       if (written.status === 'unsupported') throw storeUnsupported(`${EPOCH_KEY}: ${String(written.error)}`);
       if (written.status === 'integrity') throw evidence(`${EPOCH_KEY}: ${String(written.error)}`);
+      this.#unanswered.push({ bytes, candidate });
       const found = await this.#rereadRoot();
       requireConsistentValidator(seen, found);
       if (found.kind === 'valid' && found.bytes.equals(bytes)) {

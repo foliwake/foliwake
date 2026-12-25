@@ -40,7 +40,7 @@ describe('one item', () => {
     assert.equal(answer.outcome, 'created');
     const { item } = answer;
     assert.deepEqual([item.path, item.kind, item.title, item.current], ['one/left-arm', 'image', 'Left arm', 1]);
-    assert.deepEqual([item.alt, item.tags], [texts.alt, ['arm', 'signals']]);
+    assert.deepEqual([item.alt, item.tags], [texts.alt, ['arm', 'arm', 'signals']]);
     const [version] = item.versions;
     assert.deepEqual([version.sha256, version.bytes, version.ext], [file.sha256, file.bytes, 'png']);
     assert.deepEqual([version.width, version.height, version.by], [64, 48, 'test:author']);
@@ -81,7 +81,9 @@ describe('one item', () => {
     const { item } = await created('one/texts', { title: 'First', alt: 'Before', tags: ['x'] });
     const { item: edited } = await core.media.edit({ ...change(item), alt: 'After' });
     assert.deepEqual([edited.title, edited.alt, edited.tags], ['First', 'After', ['x']]);
-    const { item: untagged } = await core.media.edit({ ...change(edited), tags: [] });
+    const { item: tagged } = await core.media.edit({ ...change(edited), tags: ['winter', 'road', 'winter'] });
+    assert.deepEqual([tagged.tags, tagged.alt], [['road', 'winter', 'winter'], 'After']);
+    const { item: untagged } = await core.media.edit({ ...change(tagged), tags: [] });
     assert.deepEqual([untagged.tags, untagged.alt], [[], 'After']);
   });
 });
@@ -216,9 +218,29 @@ describe('the list', () => {
     const rest = await core.media.list({ ...asked, cursor: first.cursor });
     assert.deepEqual([...paths(first), ...paths(rest)], paths(await core.media.list({ site: 'a', folder: 'list' })));
     assert.deepEqual([first.total, rest.total, rest.cursor], [3, 3, null]);
-    const foreign = core.media.list({ site: 'a', cursor: first.cursor });
-    assert.equal((await refusedWith(foreign)).code, 'CURSOR_INVALID');
+    for (const other of [{ folder: undefined }, { site: 'b' }, { cursor: 'bm90IG91cnM' }]) {
+      const foreign = core.media.list({ ...asked, cursor: first.cursor, ...other });
+      assert.equal((await refusedWith(foreign)).code, 'CURSOR_INVALID', JSON.stringify(other));
+    }
   });
+
+  /** Tags of the most a list takes, whose text grows most when it is written as JSON. */
+  const WIDE = {
+    'one letter': (n) => `${n}`.padEnd(100, 'x'),
+    'several bytes a letter': (n) => `${n}`.padEnd(100, '\u{10d0}'),
+    'letters JSON escapes': (n) => `${n}`.padEnd(100, '"\\'),
+  };
+  for (const [name, tagOf] of Object.entries(WIDE)) {
+    test(`gives a cursor it takes for the longest filters, of ${name}`, async () => {
+      const tags = Array.from({ length: 100 }, (_, n) => tagOf(n));
+      const folder = `wide/${name.replaceAll(' ', '-').toLowerCase()}`;
+      for (const each of ['one', 'two']) await created(`${folder}/${each}`, { tags });
+      const asked = { site: 'a', folder, tags, limit: 1 };
+      const first = await core.media.list(asked);
+      const rest = await core.media.list({ ...asked, cursor: first.cursor });
+      assert.deepEqual([paths(first), paths(rest)], [[`${folder}/one`], [`${folder}/two`]]);
+    });
+  }
 
   test('of a site without a catalog is empty, and makes none', async () => {
     assert.deepEqual(await core.media.list({ site: 'b' }), { items: [], total: 0, cursor: null });

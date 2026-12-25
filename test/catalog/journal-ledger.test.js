@@ -133,6 +133,32 @@ const PATHS = {
     const mine = scene.version(1);
     return { process, mine, seq: 3, outcome: await scene.commit(process, mine, 'A') };
   },
+
+  /**
+   * The same write applied only after the call gave it up at the ordinary deadline: the reconciliation reads the
+   * proposed root back. The entry it commits is the call's own, so a store that does not give it again hides nothing.
+   */
+  async 'own root write, landed after the deadline'({ scene, clock }) {
+    await scene.withPicture();
+    const process = scene.process(QUICK, { clock });
+    await process.read();
+    scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'A', fault: 'hang', landAfterMs: 20 });
+    scene.fault({ op: 'get', key: entryAt(3), invocation: 'A', fault: 'unavailable', times: Infinity });
+    const mine = scene.version(1);
+    return { process, mine, seq: 3, outcome: await scene.commit(process, mine, 'A') };
+  },
+
+  /** The same with its reply and every read of the root right after it lost: a later round reads the root back. */
+  async 'own root write, read back in a later round'({ scene, budgets, clock }) {
+    await scene.withPicture();
+    const process = scene.process(budgets, { clock });
+    await process.read();
+    const loseReads = () => scene.fault({ op: 'get', key: ROOT, invocation: 'A', fault: 'unavailable', times: 4 });
+    scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'A', fault: 'ambiguous-after', onCall: loseReads });
+    scene.fault({ op: 'get', key: entryAt(3), invocation: 'A', fault: 'unavailable', times: Infinity });
+    const mine = scene.version(1);
+    return { process, mine, seq: 3, outcome: await scene.commit(process, mine, 'A') };
+  },
 };
 
 /** The rows: every path with every interruption it has (an own root write answers before any can come). */

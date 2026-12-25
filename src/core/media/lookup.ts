@@ -1,0 +1,68 @@
+// Every way from a catalog state to an item, or to the fact that one exists: by name, by path, by its bytes, as the
+// item of a request, and in a list. Each passes the access check (./access.ts), and no other file of core takes items
+// out of a state (test/core/media-access.test.js). Whether something is in the way is decided from the whole state; who
+// it is, is told only to a caller who may read it.
+import type { CatalogItem, CatalogState, ItemVersion, VersionFacts } from '../../catalog/index.js';
+import { refusal } from '../errors.js';
+import { type Media, type MediaAction, mayUse } from './access.js';
+import { voidRefusal } from './errors.js';
+
+const allItems = (state: CatalogState): CatalogItem[] => Object.values(state.items);
+
+const unknownItem = () => refusal('MEDIA_ITEM_UNKNOWN', 'not_found', 'The catalog of this site has no such item.');
+
+const forbidden = () =>
+  refusal('ROLE_FORBIDS', 'forbidden', 'The role of this grant does not allow a change of this item.');
+
+export const currentOf = (item: CatalogItem): ItemVersion => item.versions.find(({ n }) => n === item.current)!;
+
+/** Whether the item shows this very file now: the bytes and the format of its current version. */
+export function showsFile(item: CatalogItem, { sha256, ext }: VersionFacts): boolean {
+  const current = currentOf(item);
+  return current.sha256 === sha256 && current.ext === ext;
+}
+
+/** The item a path names now: its own path, or a former one; null for none. */
+function itemAt(state: CatalogState, path: string): CatalogItem | null {
+  return allItems(state).find((item) => item.path === path || item.aliases.includes(path)) ?? null;
+}
+
+/** The items the caller may read. */
+export const readableItems = (media: Media, state: CatalogState): CatalogItem[] =>
+  allItems(state).filter((item) => mayUse(media, item, 'read'));
+
+/** The item a client's name means (a path, a former path, `~<id>`), for a caller who may do `action` to it. */
+export function requireItem(media: Media, state: CatalogState, name: string, action: MediaAction): CatalogItem {
+  const item = name.startsWith('~') ? (state.items[name.slice(1)] ?? null) : itemAt(state, name);
+  if (item === null || !mayUse(media, item, 'read')) throw unknownItem();
+  if (!mayUse(media, item, action)) throw forbidden();
+  return item;
+}
+
+/** The item with this id, which a request of the caller made or changed; null when the state has none (yet). */
+export function itemOfRequest(media: Media, state: CatalogState, id: string): CatalogItem | null {
+  const item = state.items[id] ?? null;
+  if (item !== null && !mayUse(media, item, 'read')) throw unknownItem();
+  return item;
+}
+
+/**
+ * The item in the way at `path`, where the caller wants to put one; null when the path is free. Refused when the caller
+ * may not put an item there, and, naming nobody, when the item in the way is one the caller may not read.
+ */
+export function occupantOf(media: Media, state: CatalogState, path: string): CatalogItem | null {
+  if (!mayUse(media, { path }, 'read') || !mayUse(media, { path }, 'write')) throw forbidden();
+  const item = itemAt(state, path);
+  if (item !== null && !mayUse(media, item, 'read')) throw voidRefusal('name-taken');
+  return item;
+}
+
+/** Refuses a file that is the current version of an item, naming the first one the caller may read. */
+export function refuseDuplicate(media: Media, state: CatalogState, version: VersionFacts): void {
+  const same = allItems(state).filter((item) => showsFile(item, version));
+  if (same.length === 0) return;
+  const readable = same.filter((item) => mayUse(media, item, 'read')).map(({ path }) => path);
+  const [first] = readable.sort();
+  const where = first === undefined ? '' : `, as "${first}"`;
+  throw refusal('MEDIA_DUPLICATE', 'conflict', `This file is in the catalog already${where}.`);
+}

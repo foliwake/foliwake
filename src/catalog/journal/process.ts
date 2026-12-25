@@ -36,13 +36,6 @@ export class CatalogProcess {
     return share;
   }
 
-  /** Forgets every scope at the place `store` reaches, and below it. */
-  forget(store: Store): void {
-    const place = storePlace(store);
-    const shares = this.#sharesAt(place.anchor);
-    for (const key of shares.keys()) if (key.startsWith(place.prefix)) shares.delete(key);
-  }
-
   #sharesAt(anchor: string | object): Map<string, ScopeShare> {
     const found = typeof anchor === 'string' ? this.#named.get(anchor) : this.#handles.get(anchor);
     if (found !== undefined) return found;

@@ -78,6 +78,20 @@ const CATALOG_ERRORS: Record<CatalogErrorCode, Text> = {
 
 const MAYBE = 'It is not known whether the change was saved: send the same request again, with the same request id.';
 
+/** The change of a request is saved, but what it left cannot be read now. */
+export const answerUnavailable = (cause: unknown): CoreFailure =>
+  new CoreFailure(
+    {
+      code: 'MEDIA_ANSWER_UNAVAILABLE',
+      category: 'unavailable',
+      retryable: true,
+      message:
+        'The change is saved, but its answer cannot be read now. Send the same request again, with the same request ' +
+        'id, for the answer: it changes nothing twice.',
+    },
+    cause,
+  );
+
 /** A catalog error for a client; one whose outcome is unknown says so, and how to find out. */
 export function catalogFailure(error: CatalogError): CoreFailure {
   const { message, ...text } = CATALOG_ERRORS[error.code];

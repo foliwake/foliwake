@@ -27,6 +27,8 @@ export class RetryRound extends Error {
 export interface CommitContext extends ReadContext {
   budgets: Budgets;
   now: () => Date;
+  /** Runs before the first write of a store that holds no catalog yet; a failure stops the commit unwritten. */
+  founding?: (() => void) | undefined;
 }
 
 export class Ordinary {

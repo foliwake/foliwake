@@ -7,17 +7,17 @@ import type { Store } from '../../store/types.js';
 import { CatalogError } from '../errors.js';
 import { isDigest, scopeKind, timeOfRequestId } from '../rules/values.js';
 import { type CommitRequest, admit } from './admission.js';
-import type { CommitAnswer } from './answers.js';
+import type { CommitAnswer, CommitHooks } from './answers.js';
 import { type Budgets, type Clock, DEFAULT_BUDGETS, commitDeadlines, monotonicClock } from './clock.js';
 import { Invocation } from './commit.js';
 import { Halt, latchedError, unavailableError } from './halt.js';
 import { Queue } from './queue.js';
-import { type ReadContext, observeAbsent, observeRoot, syncTo } from './reader.js';
+import { type ReadContext, observeAbsent, observeRoot, stateAfterEntry, syncTo } from './reader.js';
 import { Replay } from './replay.js';
 import { CatalogProcess, type ScopeShare } from './process.js';
 import { Limiter, type ObservedRoot, ScopeState } from './scope.js';
 import { type RequestStatus, type RootSummary, statusAt, summaryOf } from './status.js';
-import type { CatalogScope, CatalogState } from './types.js';
+import type { CatalogItem, CatalogScope, CatalogState } from './types.js';
 
 /** How many reads of one scope run at once, on every path. */
 const READS_IN_FLIGHT = 16;
@@ -36,13 +36,18 @@ export interface CatalogOptions {
   now?: () => Date;
   /** Time budgets and retry bounds; each defaults to the contract's value. */
   budgets?: Partial<Budgets>;
+  /** Runs before the first write of a store that holds no catalog yet; a failure stops the commit unwritten. */
+  founding?: () => void;
 }
 
 export interface Catalog {
   read(): Promise<CatalogRead>;
-  commit(request: CommitRequest): Promise<CommitAnswer>;
+  /** `hooks`: the caller's decision on the state its entry would follow, and what the entry left. */
+  commit(request: CommitRequest, hooks?: CommitHooks): Promise<CommitAnswer>;
   /** `payload` null: whatever payload the id was sent with. */
   status(id: string, payload: Digest | null): Promise<RequestStatus>;
+  /** The item with this id as entry `seq` left it, replayed from the store; null when it had none then. */
+  itemAfter(id: string, seq: number): Promise<CatalogItem | null>;
 }
 
 /**
@@ -63,12 +68,6 @@ const THIS_PROCESS = new CatalogProcess(READS_IN_FLIGHT);
 /** A process of its own, as a test or a measurement stands for one; `readsInFlight` per scope. */
 export const newCatalogProcess = (readsInFlight = READS_IN_FLIGHT): CatalogProcess => new CatalogProcess(readsInFlight);
 
-/**
- * Forgets what this process keeps of the catalogs in `store`: for a storage reset, which deletes the journal with the
- * rest of the site's storage and is the one legal way a root this process read is gone.
- */
-export const forgetCatalogs = (store: Store): void => THIS_PROCESS.forget(store);
-
 /** The share a catalog uses: its process's, or one of its own around a prepared state. */
 function shareFor(store: Store, scope: CatalogScope, internals: CatalogInternals): ScopeShare {
   if (internals.state === undefined) return (internals.process ?? THIS_PROCESS).shareOf(store, scope);
@@ -79,6 +78,7 @@ interface Context extends ReadContext {
   budgets: Budgets;
   now: () => Date;
   queue: Queue;
+  founding: (() => void) | undefined;
 }
 
 /** A checked copy of a scope: the caller's object is never kept, so changing it later changes nothing here. */
@@ -169,6 +169,20 @@ async function statusOf(context: Context, id: string, payload: Digest | null): P
   }
 }
 
+async function itemAfter(context: Context, id: string, seq: number): Promise<CatalogItem | null> {
+  requireUnlatched(context.state);
+  const deadline = context.clock.now() + context.budgets.readinessMs;
+  try {
+    const { root } = await currentRoot(context, deadline);
+    if (root === null) return null;
+    const now = await syncTo(context, root, deadline);
+    const then = now.seq === seq ? now : await stateAfterEntry(context, root, seq, deadline);
+    return then.item(id) ?? null;
+  } catch (error) {
+    throw readFailure(context.state, error);
+  }
+}
+
 /**
  * Readiness: a cold replay before a commit's own work, with a budget of its own; it runs inside the commit's call,
  * so what it applies reaches the call's ledger. Its failures keep their class; an unknown read is STORE_UNAVAILABLE.
@@ -198,14 +212,14 @@ function admitted(context: Context, request: CommitRequest) {
   }
 }
 
-async function commitRequest(context: Context, request: CommitRequest): Promise<CommitAnswer> {
+async function commitRequest(context: Context, request: CommitRequest, hooks?: CommitHooks): Promise<CommitAnswer> {
   const admission = admitted(context, request);
   if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
   const deadlines = commitDeadlines(context.clock.now(), context.budgets);
   const expiry = { at: deadlines.ordinary, clock: context.clock, answer: expiredInQueue };
   return context.queue.run(async () => {
     if (context.state.latch !== null) throw context.state.latch.withDetails({ submitted: false });
-    const invocation = new Invocation(context, deadlines, admission);
+    const invocation = new Invocation(context, deadlines, admission, hooks);
     try {
       return await invocation.run(() => readiness(context));
     } catch (error) {
@@ -216,18 +230,20 @@ async function commitRequest(context: Context, request: CommitRequest): Promise<
 
 /** The catalog of `scope` in `store`. */
 export function openCatalog(options: CatalogOptions, internals: CatalogInternals = {}): Catalog {
-  const { store, now = () => new Date() } = options;
+  const { store, now = () => new Date(), founding } = options;
   const scope = ownScope(options.scope);
   const budgets = ownBudgets(options.budgets);
   const share = shareFor(store, scope, internals);
   const clock = internals.clock ?? monotonicClock;
-  const context: Context = { store, scope, clock, budgets, now, ...share, olderBatch: internals.olderBatch };
+  const { olderBatch } = internals;
+  const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch };
   return {
     read: () => context.queue.run(() => readState(context)),
-    commit: (request) => commitRequest(context, request),
+    commit: (request, hooks) => commitRequest(context, request, hooks),
     status: async (id, payload) => {
       requireStatusRequest(id, payload);
       return context.queue.run(() => statusOf(context, id, payload));
     },
+    itemAfter: (id, seq) => context.queue.run(() => itemAfter(context, id, seq)),
   };
 }

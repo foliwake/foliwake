@@ -190,15 +190,27 @@ function chainAuthenticated(sent, root, seq, deliveredAt, checkedBefore) {
 }
 
 /**
+ * The deadline of the work on a root the outcome read. Only the reconciliation has the later one. It starts when the
+ * ordinary deadline has passed and reads the root last, so a root read before that (`reconcilesAtMs`, without the
+ * margin the deadlines have), or followed by another root read, began ordinary work: its replay stops at the ordinary
+ * deadline, also when its reads ended just after it.
+ */
+function deadlineOf(oracle, outcome, { call }) {
+  const { ordinaryAtMs = Infinity, reconcilesAtMs = Infinity, absoluteAtMs = Infinity } = outcome;
+  const sent = oracle.callsOf(outcome.invocation, outcome.deliveredAt);
+  const lastRead = sent.filter((each) => each.op === 'get' && each.key === EPOCH_KEY).at(-1);
+  return call === lastRead && call.doneAtMs >= reconcilesAtMs ? absoluteAtMs : ordinaryAtMs;
+}
+
+/**
  * Whether the work on a root authenticated its entries through the tip, `seq` among them: no read of that work
  * answered as failed (a failed read stops a walk or a catch-up before anything of it is applied), every answered read
  * ended before the deadline of that work (a read the engine did not send at its deadline leaves no call in the log),
- * and the chain it applies was delivered whole (chainAuthenticated). Work begun before the ordinary deadline ends at
- * it; the reconciliation's ends at the absolute one.
+ * and the chain it applies was delivered whole (chainAuthenticated).
  */
 function authenticatedFrom(oracle, outcome, read, seq) {
-  const { ordinaryAtMs = Infinity, absoluteAtMs = Infinity, deliveredAt } = outcome;
-  const cutoff = read.call.doneAtMs < ordinaryAtMs ? ordinaryAtMs : absoluteAtMs;
+  const { deliveredAt } = outcome;
+  const cutoff = deadlineOf(oracle, outcome, read);
   const sent = workOn(oracle, outcome.invocation, read.call, deliveredAt).filter((call) => call.op === 'get');
   const work = sent.filter((call) => seen(call, deliveredAt));
   if (work.some((call) => call.outcome !== 'ok' && call.outcome !== 'missing')) return false;

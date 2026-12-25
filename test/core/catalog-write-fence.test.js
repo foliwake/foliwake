@@ -69,6 +69,43 @@ async function slow(run) {
 /** A commit that finds the lease taken by the switch; the hook goes on without it. */
 const waiting = (run) => ({ answer: codeOf(commit(run.old, run.asked)) });
 
+/** What a work fails with while a call of its writer still runs. */
+class Left extends Error {}
+
+/** The ways a work ends while its commit still runs. */
+const ESCAPES = {
+  'does not await its commit': async (writer, { asked }) => {
+    void writer.commit(asked);
+  },
+  'fails before it awaits its commit': async (writer, { asked }) => {
+    void writer.commit(asked);
+    throw new Left();
+  },
+  'gives its commit less time than it takes': (writer, { asked }) =>
+    Promise.race([writer.commit(asked), new Promise((_resolve, reject) => setTimeout(() => reject(new Left()), 50))]),
+  'runs its commit beside work that fails': (writer, { asked }) =>
+    Promise.all([writer.commit(asked), Promise.reject(new Left())]),
+  'leaves a second commit in the queue': async (writer, { asked, first }) => {
+    void writer.commit(asked);
+    void writer.commit(first);
+  },
+};
+
+/** A work that ends by `escape` while the store holds its genesis back; the switch comes meanwhile. */
+const escaping = (escape) => async (run) => {
+  const held = heldWrite(run.old, GENESIS_KEY);
+  const second = request([createPicture(scopeOf(run.old), 'maneuvers/second')]);
+  if (escape === ESCAPES['leaves a second commit in the queue']) run.first = second;
+  const work = freshCatalog(held.site).write((writer) => escape(writer, run));
+  const answer = work.then(
+    () => 'ended',
+    (error) => (error instanceof Left ? 'ended' : error.code),
+  );
+  await held.reached;
+  setTimeout(() => held.land(), 5000);
+  return { answer };
+};
+
 /**
  * `at`: what happens when the move reaches a phase, each answering what the write under test gave (a promise in
  * `{answer}` is one the move does not wait for). `answer`: what the write must give. `move`: how the run ends.
@@ -140,6 +177,12 @@ const ROWS = [
     answer: 'killed',
     move: 'failed',
   },
+  ...Object.entries(ESCAPES).map(([name, escape]) => ({
+    name: `the work of the write ${name}`,
+    at: { converged: escaping(escape) },
+    answer: 'ended',
+    move: 'failed',
+  })),
 ];
 
 const made = [];

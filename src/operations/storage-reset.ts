@@ -21,7 +21,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 
-import { forgetCatalogs } from '../catalog/index.js';
+import { FOUNDINGS_TABLE, hasFounding } from '../catalog/index.js';
+import { holdsCatalogKey } from '../catalog/journal/presence.js';
 import { forgetStoreArtifacts } from '../publish/code-artifact.js';
 import { CONTENT_ONLY } from '../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../publish/records.js';
@@ -40,7 +41,8 @@ export type ResetStep = (typeof RESET_STEPS)[number];
 /** The site's keys in its bucket: one bucket per site, so all of them. */
 export const STORAGE_PREFIX = '';
 
-export type StorageResetErrorCode = 'RESET_STORAGE_FOREIGN' | 'RESET_STORAGE_NOT_EMPTY' | 'RESET_STORAGE_MARKER_INVALID';
+export type StorageResetErrorCode =
+  'RESET_STORAGE_CATALOG' | 'RESET_STORAGE_FOREIGN' | 'RESET_STORAGE_NOT_EMPTY' | 'RESET_STORAGE_MARKER_INVALID';
 
 export class StorageResetError extends Error {
   declare readonly code: StorageResetErrorCode;
@@ -208,9 +210,10 @@ export async function readStateHistory(dbPath: string): Promise<StateHistory | n
 const MOVED = [STATE_BINDING_FILE, 'integration.db', 'integration.db-wal', 'integration.db-shm', 'sources', 'preview-code', 'code-deploy', 'cache'];
 /**
  * Tables of the state database that stay: the operations journal, the state lock (held by the reset itself)
- * and the storage moves (a reset keeps the record of an old copy the site left behind).
+ * the storage moves (a reset keeps the record of an old copy the site left behind) and the record of storages
+ * a catalog was begun in (the site may move back to one).
  */
-const KEPT_TABLES = new Set(['core_operations', 'core_operation_links', 'state_lock', 'storage_moves']);
+const KEPT_TABLES = new Set(['core_operations', 'core_operation_links', 'state_lock', 'storage_moves', FOUNDINGS_TABLE]);
 
 export const archiveDir = (stateDir: string, name: string): string => path.join(stateDir, 'archive', name);
 
@@ -281,6 +284,27 @@ export async function checkStorageOwner(site: CredentialedSite, { resuming }: { 
   }
 }
 
+/** Whether the state database records that a catalog was begun in the site's storage. */
+function foundingRecorded({ dbPath, storageTarget }: CredentialedSite): boolean {
+  if (!existsSync(dbPath)) return false;
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return hasFounding(db, storageTarget);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Refuses the reset of a storage that holds a media catalog or may still get one (docs/contracts/media-catalog.md
+ * §2.4): a reset uses the same keys again, and a write of the old catalog that its writer gave up waiting for could
+ * land among them afterwards. Final only under the site's state lease, which every catalog write holds.
+ */
+export async function refuseCatalogReset(site: CredentialedSite): Promise<void> {
+  if (!foundingRecorded(site) && !(await holdsCatalogKey(bucketAdmin(site.store)))) return;
+  throw new StorageResetError('RESET_STORAGE_CATALOG', `${site.storageTarget} holds a media catalog, or one was begun`);
+}
+
 /**
  * Deletes the site's objects under `prefix` in its own bucket, `site.json` last; answers how many.
  * Checks afterwards that nothing under the prefix is left (a writer during the reset: refused).
@@ -303,7 +327,6 @@ export async function sweepStorage(site: CredentialedSite, prefix = STORAGE_PREF
   // Nothing this process verified or probed against the bucket holds any more.
   invalidateStoreCapabilities(store);
   forgetStoreArtifacts(store);
-  forgetCatalogs(store);
   const left = await countStorage(site, prefix);
   if (left.objects > 0) throw new StorageResetError('RESET_STORAGE_NOT_EMPTY', `${left.objects} object(s) appeared in bucket ${site.store.bucket} during the reset`);
   return deleted;

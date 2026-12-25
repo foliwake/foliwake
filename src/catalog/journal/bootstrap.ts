@@ -128,6 +128,7 @@ export async function bootstrap(ordinary: Ordinary, admitted: AdmittedRequest, p
   const { at, by } = admitted.request;
   const planned = firstOpening(context.scope, newEpochId(), at, by);
   preflight(stateAfter(context.scope, planned));
+  context.founding?.();
   await createOpening(ordinary, planned);
   const genesis = await createGenesis(ordinary, planned);
   const opening = await ordinary.readOp(() => namedOpening(context, genesis, ordinary.deadline));

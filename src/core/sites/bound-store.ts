@@ -25,7 +25,11 @@ async function requireCapabilities(store: Store, config: CredentialedSite): Prom
 }
 
 export async function boundStoreOf(runtime: CoreRuntime, site: Pick<CoreSite, 'id'>): Promise<BoundStore> {
-  const config = await credentialedSite(runtime, site.id);
+  return boundStoreFor(await credentialedSite(runtime, site.id));
+}
+
+/** The same for settings already read. */
+export async function boundStoreFor(config: CredentialedSite): Promise<BoundStore> {
   const store = openStore(config.store);
   await ensureBucket(store, { create: false }); // only initialising a site creates its bucket
   await checkBinding({ store, site: config, intent: 'use' });

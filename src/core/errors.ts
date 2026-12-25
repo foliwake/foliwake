@@ -203,6 +203,14 @@ const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'categ
       "reset deletes only storage bound to this very site. Check the site's storage settings; nothing was " +
       'archived or deleted.',
   },
+  RESET_STORAGE_CATALOG: {
+    category: 'refused',
+    retryable: false,
+    message:
+      'The storage of this site holds a media catalog, or a change of one was begun there, and a reset of such a ' +
+      'storage is not supported: a write still on its way could damage the catalog made after the reset. Nothing ' +
+      'was archived or deleted. To start over, create a new site with storage of its own.',
+  },
   RESET_STORAGE_NOT_EMPTY: {
     category: 'conflict',
     retryable: true,

@@ -3,9 +3,9 @@
 // failure) goes on later where it was: an object already checked is never read or written again.
 //
 // The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
-import { CATALOG_PREFIX } from '../../catalog/journal/keys.js';
 import type { BucketAdmin } from '../../store/bucket-admin.js';
 import type { BoundedStore } from './bounded-read.js';
+import { isProtectedKey } from './protected-keys.js';
 
 /** Where a move is (`storage_moves.state`). */
 export type MoveState =
@@ -158,13 +158,11 @@ export const TRANSFER_TRIES = 3;
  * Keys a move never copies: probe objects, the bucket's own binding (the move writes the target's), and the records of
  * uploads (src/files/upload): sessions and claims name the old storage's multipart uploads and change while they run,
  * so an upload in flight starts again on the new storage; validation receipts are a cache, checked again there. And the
- * keys of the media catalog (docs/contracts/media-catalog.md §2.4): a site with a catalog is not moved, so what the old
- * storage may still get is an opening or genesis of a bootstrap that lost its writer, which must never reach the journal
- * the site may have founded on its new storage.
+ * protected keys, which no step of a move touches at all (./protected-keys.ts).
  */
 export function isMovedKey(key: string): boolean {
   const isUploadRecord = key.startsWith('uploads/') || key.startsWith('file-facts/');
-  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord && !key.startsWith(CATALOG_PREFIX);
+  return !key.startsWith('_probe/') && key !== 'site.json' && !isUploadRecord && !isProtectedKey(key);
 }
 
 // ---------------------------------------------------------------- errors

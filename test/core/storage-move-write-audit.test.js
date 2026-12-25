@@ -54,7 +54,8 @@ import {
  *            requireSameStorage), so a write that missed the sweep is uploaded again;
  *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), and never
  *            copied: a move of a site with a catalog is refused, so what a move could meet is a late write of a
- *            bootstrap that lost its writer (catalog-write-fence.test.js, docs/contracts/media-catalog.md §2.4).
+ *            bootstrap that lost its writer (catalog-write-fence.test.js, storage-move-protected-keys.test.js,
+ *            docs/contracts/media-catalog.md §2.4).
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.

@@ -426,8 +426,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       (`STATE_LOCKED`) and may be sent again.
     - The lease lives in the site's state folder. Several servers may serve one catalog only from one state folder, as
       for every other write of a site.
-    - A reset of a site's storage deletes its catalog. Another server process that had read that catalog refuses it
-      (`CATALOG_INTEGRITY`) until it is restarted; the process that ran the reset does not.
+    - The storage of a site that has a media catalog, or in which a first change of one was ever begun, cannot be reset:
+      `site reset-storage` is refused (`RESET_STORAGE_CATALOG`) and changes nothing. A reset uses the same keys again, and
+      a write of the old catalog still on its way could damage the new one. To start over, create a new site with storage
+      of its own. For the same reason, do not empty the bucket of such a site by hand and use it again.
+    - Cancelling a storage move, or removing the old copy, leaves the keys of a catalog that was begun there and never
+      used (below `catalog/v1/`, a few small records). Such a storage is then no empty target for a move.
+    - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds
+      the site's lease: other writes of the site wait for that moment.
+    - Repeating a request after its item was changed again reads the journal from its first entry to give the first
+      answer, so it takes as long as the first read of the catalog.
     - Damage is not recorded in the store. A process that reads an integrity failure, an unsupported root, a root of
       another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.

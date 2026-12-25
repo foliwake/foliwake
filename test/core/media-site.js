@@ -1,6 +1,7 @@
-// Two sites on local folder stores with a real API listener over them, for the media catalog tests (media-*.test.js):
-// both have their first code release, which binds them to their storage. Files go in through the files API, as a
-// client sends them; core is called in process with a grant, or over HTTP with a sign-in key.
+// Sites on local folder stores, or on the local SeaweedFS behind a proxy (`faulty`), with a real API listener over
+// them, for the media catalog tests (media-*.test.js): each has its first code release, which binds it to its storage.
+// Files go in through the files API, as a client sends them; core is called in process with a grant, or over HTTP with
+// a sign-in key.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -13,10 +14,12 @@ import sharp from 'sharp';
 import { newRequestId, requestTime } from '../../dist/catalog/index.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createCaller, createOperatorCaller } from '../../dist/core/index.js';
-import { closeLocalStores } from '../../dist/store/index.js';
+import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
 import { OWNER, keyFor, startTestApi } from '../http/helpers.js';
 import { makeProject } from '../publish/sites-helpers.js';
-import { finished, ok } from './storage-move-site.js';
+import { deleteTestBucket } from '../store/helpers.js';
+import { faultProxy } from './fault-proxy.js';
+import { finished, ok, seaweed } from './storage-move-site.js';
 
 export const newRequest = () => newRequestId(requestTime(new Date()));
 
@@ -47,9 +50,15 @@ async function onLocalFolders(project) {
   await writeFile(project.file, JSON.stringify(raw, null, 2));
 }
 
-export async function mediaSites({ ids = ['a', 'b'] } = {}) {
-  const project = await makeProject({ ids });
-  await onLocalFolders(project);
+/** The project's buckets on SeaweedFS, made and deleted past the proxy. */
+const bucketsOf = (project, ids) => ids.map((id) => ({ ...seaweed, bucket: project.site(id).store.bucket }));
+
+export async function mediaSites({ ids = ['a', 'b'], faulty = false } = {}) {
+  const proxy = faulty ? await faultProxy(seaweed.endpoint) : null;
+  const project = await makeProject(proxy ? { ids, endpoint: proxy.endpoint } : { ids });
+  if (proxy === null) await onLocalFolders(project);
+  const buckets = proxy ? bucketsOf(project, ids) : [];
+  for (const bucket of buckets) await ensureBucket(openStore(bucket), { create: true });
   const runtime = createCliRuntime({ configFile: project.file, contentFolder: null, debug: false });
   const operator = createOperatorCaller(runtime);
   for (const site of ids) ok(await finished(operator, await operator.code.prepare({ site })), 'prepare');
@@ -67,6 +76,8 @@ export async function mediaSites({ ids = ['a', 'b'] } = {}) {
   };
   return {
     project,
+    proxy,
+    operator,
     runtime,
     api,
     key,
@@ -77,10 +88,15 @@ export async function mediaSites({ ids = ['a', 'b'] } = {}) {
       await api.close();
       await closeCore(runtime);
       closeLocalStores();
+      for (const bucket of buckets) await deleteTestBucket(bucket).catch(() => {});
+      await proxy?.close();
       await project.cleanup();
     },
   };
 }
+
+/** What a call answers, or the core error it is refused with, in the form a process of its own prints (media-process.js). */
+export const settled = (work) => work.catch((error) => ({ refused: error.coreError ?? assert.fail(error) }));
 
 /** The core error of a refused call. */
 export const refusedWith = (work) =>

@@ -22,11 +22,13 @@ const MARGIN_MS = 50;
 
 /**
  * The deadlines of a commit started at `started`, with the margin: its ordinary work, readiness included, ends by the
- * first; its reconciliation by the second.
+ * first; its reconciliation by the last, and it starts no earlier than `reconcilesAtMs`, which has no margin.
  */
 function deadlinesFrom(started) {
   const ordinary = Math.min(BUDGETS.commitMs - BUDGETS.reserveMs, BUDGETS.readinessMs);
-  return { ordinaryAtMs: started + ordinary - MARGIN_MS, absoluteAtMs: started + BUDGETS.commitMs - MARGIN_MS };
+  const reconcilesAtMs = started + ordinary;
+  const absoluteAtMs = started + BUDGETS.commitMs - MARGIN_MS;
+  return { ordinaryAtMs: reconcilesAtMs - MARGIN_MS, reconcilesAtMs, absoluteAtMs };
 }
 
 /** A small seeded generator (mulberry32): one run per seed, the same each time. */
