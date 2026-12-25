@@ -16,6 +16,7 @@ import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { isThumbnailProfile } from '../media/thumbnail.js';
 import { goneSignal } from '../shared/gone-signal.js';
+import type { FilesLimits } from './files-limits.js';
 import { sendFilesFailure } from './files-failure.js';
 import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
@@ -57,8 +58,14 @@ function thumbnailAsked(method: string, pathname: string): ThumbnailRequest | nu
 /** The browser keeps the picture and asks again every time, so a right that was taken away ends at the next look. */
 const PRIVATE_PICTURE = { 'Cache-Control': 'private, no-cache', 'Cross-Origin-Resource-Policy': 'same-origin' };
 
-export function sessionMediaRoutes({ runtime }: { runtime: CoreRuntime }) {
-  const files = filesHandler({ runtime, largeChecks: NO_LARGE_CHECKS });
+export interface SessionMediaOptions {
+  runtime: CoreRuntime;
+  /** The limits of this server process, when another listener of it serves files too. */
+  limits?: FilesLimits | undefined;
+}
+
+export function sessionMediaRoutes({ runtime, limits }: SessionMediaOptions) {
+  const files = filesHandler({ runtime, largeChecks: NO_LARGE_CHECKS, ...(limits ? { limits } : {}) });
 
   async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
     const signal = goneSignal(res);

@@ -6,12 +6,12 @@ import type { AdminApi } from '../../api/client';
 import { sendOriginal } from '../../api/media-files';
 import type { StoredFile } from '../../api/media-types';
 import { formatBytes } from '../storage/summary-texts';
-import { ChangeProblem } from './ChangeProblem';
+import { useHold } from '../../shell/leave-guard';
+import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
 import { currentOf, factsOf, nextNumber } from './Versions';
 import { HASH_NEEDS_HTTPS, canHash, storedFileOf } from './hash-file';
-import { notSent } from './run-change';
 import { EXTENSIONS, unusableFile } from './upload-rows';
 import { useChange } from './use-change';
 
@@ -64,31 +64,32 @@ export function ReplaceDialog({ api, core, site, item, onSaved, onClose }: ItemD
   });
   const { stored = null, file, problem = null } = chosen ?? {};
   const isSame = stored?.sha256 === current.sha256;
-  const canSend = stored !== null && !isSame && !changing.isRunning;
-  const replace = () =>
-    changing.run(item, async (change) => {
-      await sendOriginal(api, site, stored!, file!).catch(notSent);
-      return core.addMediaVersion(change, stored!);
-    });
+  const chosenHold = useHold(stored !== null && !isSame ? 'The new picture you chose is not sent.' : null);
+  const close = closeChange(changing, () => chosenHold.leave(onClose));
+  const replace = () => {
+    if (!stored || !file) return;
+    const payload = { item: `~${item.id}`, rev: item.rev, file: stored };
+    changing.start('addVersion', payload, (signal) => sendOriginal(api, site, stored, file, signal));
+  };
   const pick = (
-    <Button type="button" variant="outline" disabled={changing.isRunning} onClick={() => input.current?.click()}>
+    <Button type="button" variant="outline" disabled={changing.isOpen} onClick={() => input.current?.click()}>
       {chosen ? 'Choose another file' : 'Choose a file'}
     </Button>
   );
   return (
     <Modal
       title="Replace picture"
-      onClose={onClose}
+      onClose={close}
       testId="media-replace"
       footer={
-        <>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={!canSend} onClick={() => void replace()}>
-            {changing.isRunning ? 'Sending…' : `Replace with version ${next}`}
-          </Button>
-        </>
+        <ChangeButtons
+          changing={changing}
+          label={`Replace with version ${next}`}
+          busy="Sending…"
+          disabled={stored === null || isSame}
+          onSubmit={replace}
+          onClose={() => chosenHold.leave(onClose)}
+        />
       }
     >
       <input

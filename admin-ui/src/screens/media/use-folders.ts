@@ -18,7 +18,7 @@ function above(path: string): string[] {
 export function useFolders(core: CoreClient, site: string, version: number, current: string) {
   const [levels, setLevels] = useState<Record<string, MediaTree>>({});
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set([TOP]));
-  const [isFailed, setIsFailed] = useState(false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const openNow = useRef(open);
   openNow.current = open;
 
@@ -27,9 +27,9 @@ export function useFolders(core: CoreClient, site: string, version: number, curr
       try {
         const level = await core.mediaTree(site, folder === TOP ? null : folder);
         setLevels((all) => ({ ...all, [folder]: level }));
-        setIsFailed(false);
+        setFailed((now) => new Set([...now].filter((each) => each !== folder)));
       } catch {
-        setIsFailed(true);
+        setFailed((now) => new Set([...now, folder]));
       }
     },
     [core, site],
@@ -56,7 +56,8 @@ export function useFolders(core: CoreClient, site: string, version: number, curr
     if (!open.has(folder)) return show([folder]);
     setOpen((now) => new Set([...now].filter((each) => each !== folder)));
   };
-  return { levels, open, isFailed, toggle, retry: () => void read(TOP) };
+  const retry = () => failed.forEach((folder) => void read(folder));
+  return { levels, open, isFailed: failed.size > 0, toggle, retry };
 }
 
 export type Folders = ReturnType<typeof useFolders>;

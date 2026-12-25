@@ -1,15 +1,16 @@
 // The state of the upload dialog: reads and hashes the files, asks the server about their paths, and sends them one
-// after another. Closing the dialog stops after the file that is being sent.
+// after another, each as a change of its own (change-run.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { sendOriginal } from '../../api/media-files';
 import type { PlannedFile } from '../../api/media-types';
+import { ChangeRun } from './change-run';
 import { storedFileOf } from './hash-file';
 import { newRequestId } from './request-id';
-import { runChange } from './run-change';
-import { FILES_MAX, type Progress, type UploadRow, isSendable, pathOf, rowsFor, unplanned } from './upload-rows';
+import { FILES_MAX, type UploadRow, isSendable, pathOf, rowsFor, unplanned } from './upload-rows';
+import { callsOf } from './use-change';
 
 export interface UploadTarget {
   api: AdminApi;
@@ -22,25 +23,6 @@ const PLAN_MAX = 20;
 const PLAN_DELAY_MS = 250;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-/** Sends one file and names it; what became of the row. */
-async function sendRow({ api, core, site }: UploadTarget, row: UploadRow, path: string): Promise<Progress> {
-  const file = row.stored!;
-  const request = row.request!;
-  try {
-    await sendOriginal(api, site, file, row.file);
-  } catch (error) {
-    return { at: 'failed', message: messageOf(error) };
-  }
-  const input = { site, request, path, file, title: row.title, ...(row.isKept ? { allowDuplicate: true } : {}) };
-  const outcome = await runChange({
-    send: () => core.createMedia(input),
-    ask: () => core.mediaRequest(site, request),
-    read: () => core.mediaItem(site, path),
-  });
-  if (outcome.kind === 'saved') return { at: 'saved', path: outcome.item?.path ?? path };
-  return { at: outcome.kind === 'unknown' ? 'unknown' : 'failed', message: outcome.message };
-}
 
 /** The rows, always the latest ones, for work that runs across renders. */
 function useRows() {
@@ -61,10 +43,9 @@ function useRows() {
 type Rows = ReturnType<typeof useRows>;
 
 /** Asks the server about every row whose path it has not judged yet, a moment after the last change. */
-function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: string) {
+function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: string, isRunning: boolean) {
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const isRunning = rows.some(({ progress }) => progress.at === 'sending');
   useEffect(() => {
     const asked = unplanned(rows, folder).slice(0, PLAN_MAX);
     if (asked.length === 0 || isRunning) return;
@@ -90,68 +71,114 @@ function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: 
   return { problem, retry: () => setAttempt((n) => n + 1) };
 }
 
-export function useUpload(target: UploadTarget, folder: string, dropped: File[], onSaved: () => void) {
-  const state = useRows();
-  const { rows, latest, update, patch } = state;
+/** Files read one after another for as long as the dialog is open, whatever is sent or stopped meanwhile. */
+function useReading({ latest, update, patch }: Rows) {
   const nextKey = useRef(1);
-  const isStopped = useRef(false);
-  const [isRunning, setIsRunning] = useState(false);
-  const plans = usePlans(target, state, folder);
+  const isClosed = useRef(false);
+  const [leftOut, setLeftOut] = useState(0);
   useEffect(() => {
-    isStopped.current = false;
-    return () => void (isStopped.current = true);
+    isClosed.current = false;
+    return () => void (isClosed.current = true);
   }, []);
 
   async function add(files: readonly File[]) {
-    const added = rowsFor(files, latest.current, nextKey.current);
+    const room = FILES_MAX - latest.current.length;
+    setLeftOut(Math.max(0, files.length - room));
+    const added = rowsFor(files.slice(0, room), latest.current, nextKey.current);
     nextKey.current += added.length;
     update((all) => [...all, ...added]);
     for (const { key, file, unusable } of added) {
-      if (unusable !== null || isStopped.current) continue;
+      if (unusable !== null) continue;
+      if (isClosed.current) return;
       const read = storedFileOf(file).then(
-        (stored): Partial<UploadRow> => ({ stored, progress: { at: 'ready' } }),
-        (): Partial<UploadRow> => ({ unusable: 'The file could not be read.', progress: { at: 'ready' } }),
+        (stored): Partial<UploadRow> => ({ stored }),
+        (): Partial<UploadRow> => ({ unusable: 'The file could not be read.' }),
       );
       patch(key, await read);
     }
   }
+  return { add, leftOut };
+}
+
+/** The changes of the rows, one at a time. */
+function useSending(target: UploadTarget, { latest, patch }: Rows, folder: string, onSaved: () => void) {
+  const runs = useRef(new Map<number, ChangeRun>());
+  const running = useRef<ChangeRun | null>(null);
+  const isStopping = useRef(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const stop = useCallback(() => {
+    isStopping.current = true;
+    running.current?.stop();
+  }, []);
+  useEffect(() => stop, [stop]);
+
+  /** The change of a row: the one that stands while its outcome is unknown, else one of what the row says now. */
+  function runOf(row: UploadRow): ChangeRun {
+    const standing = runs.current.get(row.key);
+    if (standing && row.state.kind === 'unknown') return standing;
+    const { api, core, site } = target;
+    const file = row.stored!;
+    const payload = {
+      path: pathOf(row, folder),
+      file,
+      title: row.title,
+      ...(row.isKept ? { allowDuplicate: true } : {}),
+    };
+    const store = (signal: AbortSignal) => sendOriginal(api, site, file, row.file, signal);
+    const made = { site, request: newRequestId(), procedure: 'create' as const, payload };
+    const run = new ChangeRun(made, { ...callsOf(core, site), store }, (state) =>
+      // After a refusal the server is asked about the path again: somebody may have taken it.
+      patch(row.key, { state, sentPath: payload.path, ...(state.kind === 'refused' ? { plan: null } : {}) }),
+    );
+    runs.current.set(row.key, run);
+    return run;
+  }
+
+  async function start() {
+    isStopping.current = false;
+    setIsRunning(true);
+    const tried = new Set<number>();
+    const next = () => latest.current.find((row) => !tried.has(row.key) && isSendable(row, latest.current, folder));
+    for (let row = next(); row && !isStopping.current; row = next()) {
+      tried.add(row.key);
+      running.current = runOf(row);
+      await running.current.run();
+      running.current = null;
+    }
+    setIsRunning(false);
+    onSaved();
+  }
+  return { start, stop, isRunning };
+}
+
+export function useUpload(target: UploadTarget, folder: string, dropped: File[], onSaved: () => void) {
+  const state = useRows();
+  const { rows, update, patch } = state;
+  const { add, leftOut } = useReading(state);
+  const { start, stop, isRunning } = useSending(target, state, folder, onSaved);
+  const plans = usePlans(target, state, folder, isRunning);
 
   // The files the dialog was opened with, once.
   const isTaken = useRef(false);
   useEffect(() => {
     if (isTaken.current || dropped.length === 0) return;
     isTaken.current = true;
-    void add(dropped.slice(0, FILES_MAX));
+    void add(dropped);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function start() {
-    isStopped.current = false;
-    setIsRunning(true);
-    const tried = new Set<number>();
-    const next = () => latest.current.find((row) => !tried.has(row.key) && isSendable(row, latest.current, folder));
-    for (let row = next(); row && !isStopped.current; row = next()) {
-      tried.add(row.key);
-      // A refused change was not saved, so the next try is a new one; an unknown one keeps its id.
-      const request = row.progress.at === 'unknown' ? row.request : newRequestId();
-      patch(row.key, { request, progress: { at: 'sending' } });
-      const progress = await sendRow(target, { ...row, request }, pathOf(row, folder));
-      // After a failure the server is asked about the path again: somebody may have taken it.
-      patch(row.key, progress.at === 'failed' ? { progress, plan: null } : { progress });
-    }
-    setIsRunning(false);
-    onSaved();
-  }
-
+  const again = { state: { kind: 'ready' } } as const;
   return {
     rows,
     planProblem: plans.problem,
     retryPlan: plans.retry,
+    /** Files of the last choice over the most an upload takes. */
+    leftOut,
     isRunning,
     add,
     start,
-    stop: () => void (isStopped.current = true),
-    rename: (key: number, name: string) => patch(key, { name, progress: { at: 'ready' } }),
-    keep: (key: number, isKept: boolean) => patch(key, { isKept, progress: { at: 'ready' } }),
+    stop,
+    rename: (key: number, name: string) => patch(key, { name, ...again }),
+    keep: (key: number, isKept: boolean) => patch(key, { isKept, ...again }),
     remove: (key: number) => update((all) => all.filter((row) => row.key !== key)),
   };
 }

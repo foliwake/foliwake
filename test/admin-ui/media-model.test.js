@@ -7,12 +7,11 @@ import { test } from 'node:test';
 import { timeOfRequestId } from '../../dist/catalog/index.js';
 import { importSource } from './ts-source.js';
 
-const { ApiError } = await importSource('api/api-error.ts');
 const paths = await importSource('screens/media/path-name.ts');
 const alts = await importSource('screens/media/alt-rows.ts');
 const upload = await importSource('screens/media/upload-rows.ts');
 const { newRequestId } = await importSource('screens/media/request-id.ts');
-const { notSent, runChange } = await importSource('screens/media/run-change.ts');
+const { mergeAgain, mergeWords, altOfDraft, draftOf, takeTheirs } = await importSource('screens/media/merge-words.ts');
 
 test('a request id is one the catalog takes, with the time it was made', () => {
   const now = new Date('2026-01-05T10:20:30.400Z');
@@ -54,38 +53,85 @@ test('a path is refused as the server refuses it', async () => {
   for (const path of tried) assert.equal(paths.pathProblem(path) === null, isPath(path), path);
 });
 
-const ALT_EDITS = [
-  ['nothing typed on a picture without alt text', null, [['', '']], false, undefined],
-  ['a picture said to be decoration', null, [['', '']], true, ''],
-  ['a first text', null, [['', 'A boat']], false, 'A boat'],
-  ['the same text', 'A boat', [['', 'A boat']], false, undefined],
-  [
-    'a text for each language',
-    'A boat',
-    [
-      ['en', 'A boat'],
-      ['ka', 'ნავი'],
-    ],
-    false,
-    { en: 'A boat', ka: 'ნავი' },
-  ],
-  [
-    'the same languages in another order',
-    { en: 'a', ka: 'b' },
-    [
-      ['ka', 'b'],
-      ['en', 'a'],
-    ],
-    false,
-    undefined,
-  ],
+const words = (title, alt, tags = []) => ({ title, alt, tags });
+const rowsOf = (...rows) => rows.map(([language, text]) => ({ language, text }));
+
+const ALT_DRAFTS = [
+  ['nothing typed on a picture without alt text', null, rowsOf(['', '']), false, null],
+  ['a picture said to be decoration', null, rowsOf(['', '']), true, ''],
+  ['a first text', null, rowsOf(['', 'A boat']), false, 'A boat'],
+  ['a text for each language', 'A boat', rowsOf(['en', 'A boat'], ['ka', 'ნავი']), false, { en: 'A boat', ka: 'ნავი' }],
 ];
-for (const [name, alt, rows, isDecoration, expected] of ALT_EDITS) {
-  test(`alt text to save: ${name}`, () => {
-    const typed = rows.map(([language, text]) => ({ language, text }));
-    assert.deepEqual(alts.altEdit(alt, typed, isDecoration), expected);
+for (const [name, base, rows, isDecoration, expected] of ALT_DRAFTS) {
+  test(`the alt text of a draft: ${name}`, () => {
+    assert.deepEqual(altOfDraft(base, { rows, isDecoration }), expected);
   });
 }
+
+/** Alt texts two people make of one: [name, base, mine, theirs, merged, languages in conflict]. */
+const ALT_MERGES = [
+  ['each a language', { en: 'a' }, { en: 'A' }, { en: 'a', ka: 'b' }, { en: 'A', ka: 'b' }, []],
+  ['each adds a language', { en: 'a' }, { en: 'a', de: 'c' }, { en: 'a', ka: 'b' }, { en: 'a', ka: 'b', de: 'c' }, []],
+  ['one removes, one adds', { en: 'a', de: 'c' }, { en: 'a' }, { en: 'a', de: 'c', ka: 'b' }, { en: 'a', ka: 'b' }, []],
+  ['both the same', { en: 'a' }, { en: 'b' }, { en: 'b' }, { en: 'b' }, []],
+  ['both one language', { en: 'a' }, { en: 'b' }, { en: 'c' }, { en: 'b' }, ['en']],
+  [
+    'mine changed what theirs removed',
+    { en: 'a', ka: 'b' },
+    { en: 'A', ka: 'b' },
+    { ka: 'b' },
+    { en: 'A', ka: 'b' },
+    ['en'],
+  ],
+  ['theirs only', 'a', 'a', { en: 'a' }, { en: 'a' }, []],
+  ['mine a text, theirs decoration', 'a', 'b', '', 'b', ['*']],
+  ['mine decoration, theirs a language', { en: 'a' }, '', { en: 'a', ka: 'b' }, '', ['*']],
+];
+for (const [name, base, mine, theirs, merged, languages] of ALT_MERGES) {
+  test(`two people change the alt text, ${name}`, () => {
+    const got = mergeWords(words('t', base), draftOf(words('t', mine)), words('t', theirs));
+    assert.deepEqual(altOfDraft(theirs, got.draft), merged);
+    assert.deepEqual(
+      got.conflicts.map(({ field, language }) => [field, language]),
+      languages.map((l) => ['alt', l]),
+    );
+  });
+}
+
+test('a merged change of one person never sends a field the other one alone touched', async () => {
+  const { editOf } = await importSource('screens/media/merge-words.ts');
+  const base = words('t', { en: 'a' }, ['x']);
+  const theirs = words('t', { en: 'a', ka: 'b' }, ['x', 'y']);
+  const { draft } = mergeWords(base, { ...draftOf(base), title: 'mine' }, theirs);
+  assert.deepEqual(editOf(theirs, draft), { title: 'mine' });
+});
+
+test('tags are merged as what was added and removed; a title both changed is a conflict', () => {
+  const base = words('t', null, ['a', 'b']);
+  const got = mergeWords(base, draftOf(words('mine', null, ['b', 'c'])), words('theirs', null, ['a', 'b', 'd', 'd']));
+  assert.deepEqual(got.draft.tags, ['b', 'd', 'd', 'c']);
+  assert.deepEqual([got.draft.title, got.conflicts], ['mine', [{ field: 'title', language: '', theirs: 'theirs' }]]);
+});
+
+test('a conflict nobody decided stays open over a still newer picture, and theirs can be taken', () => {
+  const second = words('theirs', { en: 'c' });
+  const first = mergeWords(words('t', { en: 'a' }), draftOf(words('mine', { en: 'b' })), second);
+  const third = words('theirs', { en: 'd' }, ['new']);
+  const again = mergeAgain(second, first.draft, first.conflicts, third);
+  assert.deepEqual(again.draft.tags, ['new']);
+  assert.deepEqual(again.conflicts.map(({ field, theirs }) => [field, theirs]).sort(), [
+    ['alt', 'd'],
+    ['title', 'theirs'],
+  ]);
+  const taken = again.conflicts.reduce((draft, conflict) => takeTheirs(draft, conflict, third), again.draft);
+  assert.deepEqual([taken.title, altOfDraft(third.alt, taken)], ['theirs', { en: 'd' }]);
+});
+
+test('rows still being typed are never dropped by a change that left the alt text alone', () => {
+  const base = words('t', { en: 'a' });
+  const typing = { ...draftOf(base), rows: rowsOf(['en', 'a'], ['', '']) };
+  assert.deepEqual(mergeWords(base, typing, words('t', { en: 'a' }, ['x'])).draft.rows, typing.rows);
+});
 
 test('several texts need a language each, and no language twice', () => {
   const problemOf = (...languages) => alts.altProblem(languages.map((language) => ({ language, text: 'x' })));
@@ -108,7 +154,6 @@ function ready(names, { shas = names, plans = {} } = {}) {
     .map((row, i) => ({
       ...row,
       stored: stored(shas[i]),
-      progress: { at: 'ready' },
       plan: { path: row.name, outcome: 'new', item: null, problem: null, ...plans[names[i]] },
     }));
 }
@@ -167,55 +212,26 @@ test('a file that is no picture is told without the server', () => {
   assert.equal(upload.unusableFile({ name: 'A.JPEG', size: 64 * 1024 * 1024 }), null);
 });
 
+const inState = (row, state, sentPath = row.name) => ({ ...row, state, sentPath });
+
 test('a row that was sent is counted by what became of it', () => {
   const rows = ready(['a.png', 'b.png', 'c.png', 'd.png']);
-  rows[0].progress = { at: 'saved', path: 'a' };
-  rows[1].progress = { at: 'unknown', message: 'lost' };
-  rows[2].progress = { at: 'failed', message: 'refused' };
-  rows[3].progress = { at: 'sending' };
-  const counts = upload.countsOf(rows, '');
+  const states = [
+    { kind: 'saved', item: { path: 'a' } },
+    { kind: 'unknown', message: 'lost' },
+    { kind: 'refused', message: 'no' },
+    { kind: 'sending' },
+  ];
+  const counts = upload.countsOf(
+    rows.map((row, i) => inState(row, states[i])),
+    '',
+  );
   assert.deepEqual([counts.saved, counts.toSend, counts.copies, counts.problems], [1, 2, 0, 0]);
 });
 
-const ITEM = { id: 'as_1', title: 'now' };
-const lost = new ApiError(0, { code: 'NETWORK', message: 'gone' });
-const refusedAs = (status, code) => new ApiError(status, { code, message: code });
-const OUTCOMES = [
-  ['an answer', null, null, 'saved'],
-  ['a lost answer of a saved change', lost, 'applied', 'saved'],
-  ['a lost answer of a change that was void', lost, 'void', 'refused'],
-  ['a lost answer nobody knows of', lost, 'unknown', 'unknown'],
-  ['a lost answer of a change that waits', lost, 'pending', 'unknown'],
-  ['a lost answer, and no answer to the question either', lost, lost, 'unknown'],
-  ['a busy catalog that saved it', refusedAs(429, 'CATALOG_BUSY'), 'applied', 'saved'],
-  ['storage out of reach', refusedAs(503, 'STORE_UNAVAILABLE'), 'unknown', 'unknown'],
-  ['a taken name', refusedAs(409, 'CATALOG_NAME_TAKEN'), 'never asked', 'refused'],
-  ['a busy site', refusedAs(429, 'STATE_LOCKED'), 'never asked', 'refused', true],
-  ['moved storage', refusedAs(503, 'STORAGE_MOVED'), 'never asked', 'refused', true],
-  ['a damaged catalog', refusedAs(500, 'CATALOG_INTEGRITY'), 'never asked', 'refused', false],
-];
-for (const [name, thrown, asked, kind, retry] of OUTCOMES) {
-  test(`${name}: ${kind}`, async () => {
-    let questions = 0;
-    const outcome = await runChange({
-      send: async () => (thrown ? Promise.reject(thrown) : { request: 'r', outcome: 'changed', item: ITEM }),
-      ask: async () => {
-        questions += 1;
-        if (asked instanceof Error) throw asked;
-        return { request: 'r', state: asked, reason: null };
-      },
-      read: async () => ITEM,
-    });
-    assert.equal(outcome.kind, kind);
-    if (kind === 'saved') assert.equal(outcome.item, ITEM);
-    if (retry !== undefined) assert.equal(outcome.retry, retry);
-    if (asked === null || asked === 'never asked') assert.equal(questions, 0);
-  });
-}
-
-test('bytes that did not arrive leave no change open', async () => {
-  const send = async () => notSent(lost);
-  const ask = () => assert.fail('asked about a change that was never sent');
-  const outcome = await runChange({ send, ask, read: ask });
-  assert.deepEqual([outcome.kind, outcome.retry], ['refused', true]);
+test('an unknown row keeps the path it was sent with, whatever the folder is now; a refused one moves', () => {
+  const [row] = ready(['a.png']);
+  assert.equal(upload.pathOf(inState(row, { kind: 'unknown', message: '' }, 'old/a'), 'new'), 'old/a');
+  assert.equal(upload.isSendable(inState(row, { kind: 'unknown', message: '' }, 'old/a'), [row], 'new'), true);
+  assert.equal(upload.pathOf(inState(row, { kind: 'refused', message: '' }, 'old/a'), 'new'), 'new/a');
 });

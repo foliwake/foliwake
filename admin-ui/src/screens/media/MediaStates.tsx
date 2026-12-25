@@ -2,7 +2,6 @@
 import { CloudOff, ShieldAlert } from 'lucide-react';
 
 import type { Failure } from './use-media';
-import { isStopped } from './run-change';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -69,6 +68,8 @@ export function LoadingPictures() {
   );
 }
 
+/** The catalog itself is stopped: reading again cannot help. */
+const STOPPED: ReadonlySet<string> = new Set(['CATALOG_INTEGRITY', 'CATALOG_ROOT_UNSUPPORTED', 'CATALOG_ROOT_CHANGED']);
 const FORBIDDEN: ReadonlySet<string> = new Set(['ROLE_FORBIDS', 'FORBIDDEN', 'KEY_FORBIDS']);
 
 function failureText({ code, message }: Failure): { title: string; text: string; again: boolean } {
@@ -76,7 +77,7 @@ function failureText({ code, message }: Failure): { title: string; text: string;
     const text = 'Your account has no right to see the pictures of this site. Ask an admin of your organisation.';
     return { title: 'This account cannot open Media', text, again: false };
   }
-  if (isStopped(code)) {
+  if (STOPPED.has(code)) {
     const text = `${message} Nothing was changed, and live pages are not affected.`;
     return { title: 'Media is stopped to protect your data', text, again: false };
   }

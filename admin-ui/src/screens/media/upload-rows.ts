@@ -2,15 +2,8 @@
 // goes: the browser hashes every file and asks the server what a new item would meet (docs/contracts/media-catalog.md
 // §11). A copy is not sent unless the person keeps it as a picture of its own.
 import type { PlannedFile, StoredFile } from '../../api/media-types';
+import type { ChangeState } from './change-run';
 import { extensionOf, freeName, joinPath, nameFromFile, pathProblem, stemOf } from './path-name';
-
-/** How far a row is. `unknown`: sent, and nobody knows yet whether it was saved. */
-export type Progress =
-  | { at: 'reading' }
-  | { at: 'ready' }
-  | { at: 'sending' }
-  | { at: 'saved'; path: string }
-  | { at: 'failed' | 'unknown'; message: string };
 
 export interface UploadRow {
   key: number;
@@ -26,10 +19,16 @@ export interface UploadRow {
   plan: (PlannedFile & { path: string }) | null;
   /** Keep a copy of a picture that is there already as an item of its own. */
   isKept: boolean;
-  /** Made at the first send and repeated at every other one. */
-  request: string | null;
-  progress: Progress;
+  /** Its change (change-run.ts); `ready` before the first send. */
+  state: ChangeState;
+  /** The path its change names, which a new folder or name no longer moves while the outcome is open. */
+  sentPath: string | null;
 }
+
+/** States in which the change of a row stands, and nothing of the row may be typed anew. */
+const FIXED: ReadonlySet<ChangeState['kind']> = new Set(['storing', 'sending', 'unknown', 'saved']);
+
+export const isFixed = ({ state }: Pick<UploadRow, 'state'>): boolean => FIXED.has(state.kind);
 
 export type Verdict =
   | { kind: 'reading' | 'checking' | 'send' }
@@ -58,18 +57,18 @@ export function rowsFor(files: readonly File[], before: readonly UploadRow[], fi
   return files.map((file, index) => {
     const name = freeName(nameFromFile(file.name), (candidate) => !names.has(candidate));
     names.add(name);
-    const unusable = unusableFile(file);
-    const progress: Progress = { at: unusable === null ? 'reading' : 'ready' };
-    const fresh = { stored: null, plan: null, isKept: false, request: null, unusable, progress };
-    return { key: firstKey + index, file, name, title: stemOf(file.name), ...fresh };
+    const fresh = { stored: null, plan: null, isKept: false, sentPath: null, state: { kind: 'ready' } as const };
+    return { key: firstKey + index, file, name, title: stemOf(file.name), unusable: unusableFile(file), ...fresh };
   });
 }
 
 const isSame = (a: StoredFile | null, b: StoredFile | null) => a !== null && b !== null && a.sha256 === b.sha256;
 
-/** The path a row goes to; a saved row stays where it was saved. */
-export const pathOf = (row: UploadRow, folder: string): string =>
-  row.progress.at === 'saved' ? row.progress.path : joinPath(folder, row.name);
+/** The path a row goes to: the one its change names while that stands, and the one it got once it is saved. */
+export function pathOf(row: UploadRow, folder: string): string {
+  if (row.state.kind === 'saved' && row.state.item) return row.state.item.path;
+  return isFixed(row) && row.sentPath !== null ? row.sentPath : joinPath(folder, row.name);
+}
 
 function namedTwice(row: UploadRow, rows: readonly UploadRow[], folder: string): boolean {
   const path = pathOf(row, folder);
@@ -100,17 +99,15 @@ export function verdictOf(row: UploadRow, rows: readonly UploadRow[], folder: st
   return plannedVerdict(row.plan, row.isKept);
 }
 
-/** Whether a row can be sent now: for the first time, or again after a failure. */
+/** Whether a row can be sent now: for the first time, again after a failure, or the same request once more. */
 export function isSendable(row: UploadRow, rows: readonly UploadRow[], folder: string): boolean {
-  if (row.progress.at === 'unknown') return true;
-  if (row.progress.at !== 'ready' && row.progress.at !== 'failed') return false;
-  return verdictOf(row, rows, folder).kind === 'send';
+  if (row.state.kind === 'unknown') return true;
+  return !isFixed(row) && verdictOf(row, rows, folder).kind === 'send';
 }
 
 /** The rows the server has to be asked about: read, well named, and not asked for this path yet. */
 export function unplanned(rows: readonly UploadRow[], folder: string): UploadRow[] {
-  const isOpen = ({ progress }: UploadRow) => progress.at === 'ready' || progress.at === 'failed';
-  return rows.filter((row) => isOpen(row) && verdictOf(row, rows, folder).kind === 'checking');
+  return rows.filter((row) => !isFixed(row) && verdictOf(row, rows, folder).kind === 'checking');
 }
 
 export interface UploadCounts {
@@ -124,8 +121,7 @@ export interface UploadCounts {
 export function countsOf(rows: readonly UploadRow[], folder: string): UploadCounts {
   const counts: UploadCounts = { toSend: 0, copies: 0, problems: 0, saved: 0, waiting: 0 };
   for (const row of rows) {
-    const { at } = row.progress;
-    if (at === 'saved') counts.saved += 1;
+    if (row.state.kind === 'saved') counts.saved += 1;
     else if (isSendable(row, rows, folder)) counts.toSend += 1;
     else {
       const { kind } = verdictOf(row, rows, folder);

@@ -1,9 +1,10 @@
 // One picture: how it looks, where it is, its words and its versions.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { MediaItem, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
+import { LeaveGuardContext } from '../../shell/leave-guard';
 import { ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
@@ -16,7 +17,6 @@ import { type Failure, failureOf } from './use-media';
 
 import { CopyButton } from '@/components/copy-button';
 import { Drawer } from '@/components/drawer';
-import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
 import { codeClass, monoClass, reviewListClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
@@ -113,34 +113,16 @@ function Technical({ item }: { item: MediaItem }) {
   );
 }
 
-function DiscardDialog({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
-  const footer = (
-    <>
-      <Button type="button" variant="outline" onClick={onDiscard}>
-        Close without saving
-      </Button>
-      <Button type="button" onClick={onKeep}>
-        Keep editing
-      </Button>
-    </>
-  );
-  return (
-    <Modal title="Close without saving?" onClose={onKeep} footer={footer} testId="media-discard">
-      <p>The title, alt text or tags you changed are not saved.</p>
-    </Modal>
-  );
-}
-
 export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: ItemDrawerProps) {
   const { api } = useApp();
   const { item, failure, read, show } = useItem(core, site, id);
-  const [dialog, setDialog] = useState<'move' | 'replace' | 'discard' | SizedVersion | null>(null);
-  const [hasDraft, setHasDraft] = useState(false);
+  const [dialog, setDialog] = useState<'move' | 'replace' | SizedVersion | null>(null);
+  const guard = useContext(LeaveGuardContext);
   const saved = (next: MediaItem | null) => {
     show(next);
     onChanged();
   };
-  const close = () => (hasDraft ? setDialog('discard') : onClose());
+  const close = () => guard.leave(onClose);
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
   const actions = (
     <>
@@ -170,7 +152,7 @@ export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: Ite
             <p className="text-muted-foreground text-xs">{factsOf(currentOf(item))} · private original</p>
           </div>
           <Names item={item} />
-          {mayWrite ? <ItemForm {...change} onDraft={setHasDraft} /> : <Words item={item} />}
+          {mayWrite ? <ItemForm {...change} /> : <Words item={item} />}
           <Versions site={site} item={item} onRestore={mayWrite ? setDialog : null} />
           <Technical item={item} />
         </>
@@ -183,7 +165,6 @@ export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: Ite
       {body}
       {dialog === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
       {dialog === 'replace' && change ? <ReplaceDialog {...change} api={api} onClose={closeDialog} /> : null}
-      {dialog === 'discard' ? <DiscardDialog onKeep={closeDialog} onDiscard={onClose} /> : null}
       {typeof dialog === 'object' && dialog && change ? (
         <RestoreDialog {...change} version={dialog} onClose={closeDialog} />
       ) : null}

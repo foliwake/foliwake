@@ -96,21 +96,23 @@ export interface MediaRequest {
   reason: string | null;
 }
 
-export interface CreateMedia {
-  site: string;
-  request: string;
-  path: string;
-  file: StoredFile;
-  title?: string;
-  allowDuplicate?: boolean;
-}
+export type MediaEdit = { title?: string; alt?: string | Record<string, string>; tags?: string[] };
 
-/** What every change of an item names: the revision the person saw. */
-export interface ItemChange {
-  site: string;
-  request: string;
+/** What every change of an item names: the item and the revision the person saw. */
+interface OnItem {
   item: string;
   rev: number;
 }
 
-export type MediaEdit = { title?: string; alt?: string | Record<string, string>; tags?: string[] };
+/** What each change of the catalog says, beside the site and its request id. */
+export interface ChangePayloads {
+  create: { path: string; file: StoredFile; title?: string; allowDuplicate?: boolean };
+  addVersion: OnItem & { file: StoredFile };
+  edit: OnItem & MediaEdit;
+  move: OnItem & { to: string };
+}
+
+export type ChangeProcedure = keyof ChangePayloads;
+
+/** A change as it is sent. */
+export type ChangeInput = { site: string; request: string } & ChangePayloads[ChangeProcedure];

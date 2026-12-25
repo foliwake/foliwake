@@ -15,9 +15,6 @@ export interface MediaFilter {
 
 export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '' };
 
-export const isFiltered = ({ folder, tag, text }: MediaFilter): boolean =>
-  folder !== '' || tag !== '' || text.trim() !== '';
-
 export interface Failure {
   code: string;
   message: string;
@@ -40,13 +37,15 @@ function queryOf({ folder, tag, text }: MediaFilter): MediaQuery {
 
 export interface MediaState {
   list: MediaList | null;
+  /** The list is of every picture: it was asked for without a filter, whatever the filter is now. */
+  isWhole: boolean;
   failure: Failure | null;
   isLoading: boolean;
 }
 
 /** The pictures that fit the filter; `refresh` reads the shown ones again, `more` adds the next page. */
 export function useMediaList(core: CoreClient, site: string, filter: MediaFilter) {
-  const [state, setState] = useState<MediaState>({ list: null, failure: null, isLoading: true });
+  const [state, setState] = useState<MediaState>({ list: null, isWhole: false, failure: null, isLoading: true });
   const asked = useRef(0);
   const shown = useRef<MediaList | null>(null);
   const query = useMemo(() => queryOf(filter), [filter]);
@@ -59,7 +58,7 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
         const list = join(await core.mediaList(site, { ...query, ...more }));
         if (turn !== asked.current) return;
         shown.current = list;
-        setState({ list, failure: null, isLoading: false });
+        setState({ list, isWhole: Object.keys(query).length === 0, failure: null, isLoading: false });
       } catch (error) {
         if (turn === asked.current) setState((now) => ({ ...now, failure: failureOf(error), isLoading: false }));
       }

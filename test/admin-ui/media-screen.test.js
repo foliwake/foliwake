@@ -5,7 +5,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, describe, test } from 'node:test';
 
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, newRequest } from '../core/media-site.js';
@@ -65,9 +65,16 @@ describe('Media', { timeout: 280_000 }, () => {
   const saveWords = () => drawer().getByRole('button', { name: 'Save description' });
   const choose = (files) => page.getByLabel('Pictures to upload').setInputFiles(files);
   const catalogItem = (at) => t.author.media.get({ site: 'a', item: at });
+  /** Answers the question before unsaved work is left. */
+  const leave = async (answer) => {
+    const dialog = page.getByTestId('leave-dialog');
+    await dialog.getByRole('button', { name: answer, exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  const hash = () => page.evaluate(() => window.location.hash);
   /** Answers one core procedure in the browser's place of the server. */
   const answering = async (procedure, handler, act) => {
-    const url = `**/api/rpc/${procedure}**`;
+    const url = new RegExp(`/api/rpc/${procedure.replace('.', '[.]')}([?]|$)`);
     await page.route(url, handler);
     try {
       return await act();
@@ -85,6 +92,13 @@ describe('Media', { timeout: 280_000 }, () => {
     t = await mediaSites({ ids: ['a'] });
     admin = await startAdmin(t.project.file);
     browser = await launchBrowser();
+    page = await open(WIDE);
+  });
+  /** A test that failed leaves its dialogs open: the next one starts from a page of its own. */
+  afterEach(async (t) => {
+    if (t.passed) return;
+    await shot(`failed-${t.name.slice(0, 40).replaceAll(' ', '-')}`).catch(() => {});
+    await page.context().close();
     page = await open(WIDE);
   });
   after(async () => {
@@ -203,8 +217,77 @@ describe('Media', { timeout: 280_000 }, () => {
     await shot('06-details-light');
     await form.getByLabel('Title').fill('Typed and left');
     await form.getByRole('button', { name: 'Close', exact: true }).click();
-    await page.getByTestId('media-discard').getByRole('button', { name: 'Close without saving' }).click();
+    await leave('Leave');
     await drawer().waitFor({ state: 'detached' });
+  });
+
+  test('two people add an alt text at once: both stay; the same words are decided by the person', async () => {
+    const night = await catalogItem('other/night');
+    const theirs = async (change) => {
+      const { path: name, rev } = await catalogItem('other/night');
+      await t.author.media.edit({ site: 'a', request: newRequest(), item: name, rev, ...change });
+    };
+    await openItem('other/night');
+    await drawer().getByLabel('Alt text (en)', { exact: true }).fill('A full moon');
+    await drawer().getByRole('button', { name: 'Remove tag dark' }).click();
+    await theirs({ alt: { ...night.alt, de: 'Ein Mond' }, tags: [...night.tags, 'moon'] });
+    await saveWords().click();
+    await drawer().getByRole('button', { name: 'Read the newest and keep what I typed' }).click();
+    await drawer().getByLabel('Alt text (de)', { exact: true }).waitFor();
+    await saveWords().click();
+    await drawer().getByText('Saved', { exact: true }).waitFor();
+    const merged = await catalogItem('other/night');
+    assert.deepEqual(merged.alt, { en: 'A full moon', ka: 'მთვარე', de: 'Ein Mond' });
+    assert.deepEqual(merged.tags, ['moon', 'sky']);
+
+    await drawer().getByLabel('Alt text (en)', { exact: true }).fill('Mine');
+    await theirs({ alt: { ...merged.alt, en: 'Theirs' } });
+    await saveWords().click();
+    await drawer().getByRole('button', { name: 'Read the newest and keep what I typed' }).click();
+    const conflicts = drawer().getByTestId('word-conflicts');
+    await conflicts.getByText('“Theirs”').waitFor();
+    assert.equal(await saveWords().isDisabled(), true, 'nothing is written over before it is decided');
+    await shot('12-conflict-light');
+    await conflicts.getByRole('button', { name: 'Use theirs' }).click();
+    await drawer().getByLabel('Alt text (en)', { exact: true }).fill('Theirs and mine');
+    await saveWords().click();
+    await drawer().getByText('Saved', { exact: true }).waitFor();
+    assert.equal((await catalogItem('other/night')).alt.en, 'Theirs and mine');
+    await closeDrawer();
+  });
+
+  test('every way out asks before typed words are lost', async () => {
+    await openItem('other/night');
+    const opened = await hash();
+    await drawer().getByLabel('Title').fill('Not saved');
+    const ways = {
+      Back: () => page.goBack(),
+      'a link': () => page.evaluate(() => (window.location.hash = '#/sites/a/settings')),
+      Escape: () => page.keyboard.press('Escape'),
+      'the close button': () => drawer().getByRole('button', { name: 'Close', exact: true }).click(),
+    };
+    for (const [name, go] of Object.entries(ways)) {
+      await go();
+      await page.getByTestId('leave-dialog').waitFor();
+      if (name === 'Back') await shot('13-leave-light');
+      await leave('Stay here');
+      assert.equal(await hash(), opened, name);
+      assert.equal(await drawer().getByLabel('Title').inputValue(), 'Not saved', name);
+    }
+    const asked = page.waitForEvent('dialog');
+    const reloaded = page.reload();
+    const dialog = await asked;
+    assert.equal(dialog.type(), 'beforeunload', 'closing or reloading the tab');
+    await dialog.accept();
+    await reloaded;
+    await drawer().getByTestId('media-path').waitFor();
+    assert.equal(await drawer().getByLabel('Title').inputValue(), 'dunes', 'read from the server');
+    await drawer().getByLabel('Title').fill('Not saved');
+    await page.evaluate(() => (window.location.hash = '#/sites/a/settings'));
+    await leave('Leave');
+    await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
+    await page.evaluate(() => (window.location.hash = '#/sites/a/media'));
+    await item('other/night').waitFor();
   });
 
   test('a picture is renamed; a taken path is said at the field, and the old path keeps naming it', async () => {
@@ -253,6 +336,33 @@ describe('Media', { timeout: 280_000 }, () => {
     await closeDrawer();
   });
 
+  test('a replacement cancelled while its file is on the way changes nothing', async () => {
+    const before = await catalogItem('trips/desert/dunes');
+    await openItem('trips/desert/dunes');
+    await drawer().getByRole('button', { name: 'Replace…' }).click();
+    const dialog = page.getByTestId('media-replace');
+    const night = await picture('night', { format: 'webp' });
+    await dialog.getByLabel('New picture', { exact: true }).setInputFiles(fileFor('night.webp', night));
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route('**/api/sites/a/files/**', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    const added = [];
+    page.on('request', (r) => r.url().includes('media.addVersion') && added.push(r.url()));
+    await dialog.getByRole('button', { name: /^Replace with version/ }).click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await leave('Leave');
+    await dialog.waitFor({ state: 'detached' });
+    release();
+    await page.waitForTimeout(500);
+    await page.unroute('**/api/sites/a/files/**');
+    assert.deepEqual(added, []);
+    assert.equal((await catalogItem('trips/desert/dunes')).rev, before.rev);
+    await closeDrawer();
+  });
+
   test('an answer lost after the change was saved is found out', async () => {
     await openItem('other/forest');
     await drawer().getByLabel('Title').fill('A quiet forest');
@@ -268,21 +378,33 @@ describe('Media', { timeout: 280_000 }, () => {
     assert.equal(await drawer().getByTestId('change-problem').count(), 0);
   });
 
-  test('a change nobody answered for is unknown, and the same request sent again saves it once', async () => {
+  test('a change nobody answered for is unknown, and the very same request sent again saves it once', async () => {
     const before = await catalogItem('other/forest');
+    const requests = [];
+    const drop = async (route) => {
+      requests.push(route.request().postDataJSON());
+      await route.abort();
+    };
     await drawer().getByLabel('Title').fill('A loud forest');
-    await answering(
-      'media.edit',
-      (route) => route.abort(),
-      async () => {
-        await saveWords().click();
-        await drawer().getByText('It is not known yet whether this was saved.').waitFor();
-      },
-    );
+    await answering('media.edit', drop, async () => {
+      await saveWords().click();
+      await drawer().getByText('It is not known yet whether this was saved.').waitFor();
+    });
     await shot('10-unknown-light');
-    await drawer().getByRole('button', { name: 'Send it again' }).click();
-    await drawer().getByRole('heading', { name: 'A loud forest' }).waitFor();
+    await drawer().getByLabel('Title').fill('Typed later');
+    assert.equal(await saveWords().isDisabled(), true, 'nothing else is sent in its place');
+    const pass = async (route) => {
+      requests.push(route.request().postDataJSON());
+      await route.continue();
+    };
+    await answering('media.edit', pass, async () => {
+      await drawer().getByRole('button', { name: 'Send it again' }).click();
+      await drawer().getByRole('heading', { name: 'A loud forest' }).waitFor();
+    });
+    assert.deepEqual(requests[1], requests[0], 'the same request id and the same words');
+    assert.equal(requests[0].title, 'A loud forest');
     assert.equal((await catalogItem('other/forest')).rev, before.rev + 1);
+    assert.equal(await drawer().getByLabel('Title').inputValue(), 'Typed later', 'what was typed since is kept');
   });
 
   test('a busy site says so, and Try again saves', async () => {
@@ -324,6 +446,110 @@ describe('Media', { timeout: 280_000 }, () => {
     }
     await page.getByRole('button', { name: 'Try again' }).click();
     await item('other/night').waitFor();
+  });
+
+  test('clearing a search that found nothing never calls the site empty', async () => {
+    await page.getByLabel('Search pictures').fill('nothing has this');
+    await page.getByTestId('media-no-match').waitFor();
+    const down = coreError(503, 'STORE_UNAVAILABLE', 'The storage does not answer.');
+    await answering(
+      'media.list',
+      (route) => route.fulfill(down),
+      async () => {
+        await page.getByRole('button', { name: 'Show all pictures' }).click();
+        await page.getByTestId('media-stale').waitFor();
+        assert.equal(await page.getByTestId('media-empty').count(), 0);
+      },
+    );
+    await page.getByTestId('media-stale').getByRole('button', { name: 'Try again' }).click();
+    await item('other/night').waitFor();
+  });
+
+  test('a folder that could not be read is read again, not the top', async () => {
+    const folders = page.getByTestId('media-folders');
+    const down = coreError(503, 'STORE_UNAVAILABLE', 'The storage does not answer.');
+    await answering(
+      'media.tree',
+      (route) => route.fulfill(down),
+      async () => {
+        await folders.getByRole('button', { name: 'Folders in trips' }).click();
+        await folders.getByText('The folders could not be read.').waitFor();
+      },
+    );
+    await folders.getByRole('button', { name: 'Try again' }).click();
+    await folders.getByRole('button', { name: /^desert/ }).waitFor();
+    assert.equal(await folders.getByText('The folders could not be read.').count(), 0);
+  });
+
+  test('files dropped over the most an upload takes are told; a stopped upload can go on', async () => {
+    const names = Array.from({ length: 101 }, (_, i) => `drop-${i}.png`);
+    const market = await picture('market', { format: 'webp' });
+    const dropped = await page.evaluateHandle(
+      ([all, bytes]) => {
+        const transfer = new DataTransfer();
+        for (const name of all) transfer.items.add(new File([new Uint8Array(bytes), name], name));
+        return transfer;
+      },
+      [names, [...market.subarray(0, 64)]],
+    );
+    await page.getByTestId('media-screen').dispatchEvent('drop', { dataTransfer: dropped });
+    const dialog = page.getByTestId('media-upload');
+    await dialog.getByText('1 file was left out.').waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await leave('Leave');
+
+    await page.getByRole('button', { name: 'Upload pictures' }).click();
+    await choose([fileFor('first.webp', market)]);
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route('**/api/sites/a/files/**', async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await dialog.getByRole('button', { name: 'Upload 1 picture' }).click();
+    await uploadRow('first.webp').getByText('Sending the file…').waitFor();
+    await choose([fileFor('second.webp', await picture('harbour', { format: 'webp' }))]);
+    await dialog.getByRole('button', { name: 'Stop' }).click();
+    release();
+    await page.unroute('**/api/sites/a/files/**');
+    await dialog.getByRole('button', { name: 'Upload 2 pictures' }).click();
+    await uploadRow('first.webp').getByText('Saved as first').waitFor();
+    await uploadRow('second.webp').getByText('Saved as second').waitFor();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  test('an upload nobody answered for keeps its path when the folder changes', async () => {
+    await page.getByRole('button', { name: 'Upload pictures' }).click();
+    const dialog = page.getByTestId('media-upload');
+    await choose([fileFor('lost.webp', await picture('night', { format: 'webp' }))]);
+    await dialog.getByLabel('Folder').fill('one');
+    const requests = [];
+    const note = (end) => async (route) => {
+      requests.push(route.request().postDataJSON());
+      await end(route);
+    };
+    await answering(
+      'media.create',
+      note((route) => route.abort()),
+      async () => {
+        await dialog.getByRole('button', { name: 'Upload 1 picture' }).click();
+        await uploadRow('lost.webp')
+          .getByText(/Not known yet whether it was saved as one\/lost/)
+          .waitFor();
+      },
+    );
+    await dialog.getByLabel('Folder').fill('two');
+    await answering(
+      'media.create',
+      note((route) => route.continue()),
+      async () => {
+        await dialog.getByRole('button', { name: 'Upload 1 picture' }).click();
+        await uploadRow('lost.webp').getByText('Saved as one/lost').waitFor();
+      },
+    );
+    assert.deepEqual(requests[1], requests[0]);
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await item('one/lost').waitFor();
   });
 
   test('the keyboard opens a picture and comes back to it', async () => {
