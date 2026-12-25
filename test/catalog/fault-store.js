@@ -55,7 +55,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
 
   function record(op, key, bytes) {
     const { invocation = null, request = null } = context.getStore() ?? {};
-    const call = { op, key, bytes, invocation, request, invokedAt: ++order, appliedAt: null, outcome: null };
+    const sent = { invokedAt: ++order, invokedAtMs: performance.now() };
+    const call = { op, key, bytes, invocation, request, ...sent, appliedAt: null, outcome: null };
     log.push(call);
     return call;
   }

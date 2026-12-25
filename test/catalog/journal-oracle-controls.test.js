@@ -18,7 +18,7 @@ import { QUICK, ROOT, Scenario, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
 
-/** The outcome of a scenario's commit, as the oracle takes it; with `started`, its works are checked against `budgets`. */
+/** The outcome of a scenario's commit, as the oracle takes it; `started`: its works are checked against `budgets`. */
 function outcomeOf(scene, value, result, { process, started, budgets = QUICK } = {}) {
   const request = { id: value.id, payload: payloadOf(value.changes), changes: value.changes, by: value.by };
   const delivered = { answer: result.answer, error: result.error, deliveredAt: scene.store.mark() };
@@ -507,8 +507,103 @@ test('ordinary work after a slow readiness has its deadline moved by the time re
   checkHealthyRun(scene.store, scene.scope, [elsewhere, real]);
   ordinary.endsAtMs += 100;
   rejects(scene, [elsewhere, real], /ends after its budget/);
+  ordinary.endsAtMs -= 200;
+  rejects(scene, [elsewhere, real], /ends before its budget and the time of readiness/);
   assert.notEqual(mine.id, next.id);
 });
+
+/** The scene's run with the reported works of `invocation` changed by `edit`, which gets a copy of them. */
+function reporting(scene, invocation, edit) {
+  const isMine = (phase) => phase.invocation === invocation;
+  const mine = scene.store.phases.filter(isMine).map((phase) => ({ ...phase }));
+  return { log: scene.store.log, phases: [...scene.store.phases.filter((phase) => !isMine(phase)), ...edit(mine)] };
+}
+const without = (name) => (works) => works.filter((work) => work.name !== name);
+
+/**
+ * A commit whose root write is given up at the ordinary deadline and lands late: it reconciles after it. Timers fire up
+ * to a millisecond early or late, so it is run again until the reconciliation clearly began after the deadline.
+ */
+async function lateReconciliation() {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const ran = await writeGivenUp();
+    const { phases } = ran.scene.store;
+    const [ordinary, last] = ['ordinary', 'reconciliation'].map((name) =>
+      phases.findLast((phase) => phase.name === name && phase.invocation === 'run'),
+    );
+    if (last?.atMs > ordinary.endsAtMs + 1) return ran;
+  }
+  return assert.fail('no run reconciled clearly after its deadline');
+}
+
+async function writeGivenUp() {
+  const scene = await loggedPicture();
+  const process = scene.process();
+  await process.read();
+  scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'run', fault: 'hang', landAfterMs: 20 });
+  const mine = scene.version(1);
+  const started = performance.now();
+  return { scene, real: outcomeOf(scene, mine, await scene.commit(process, mine, 'run'), { started }) };
+}
+
+/** A commit of a process without a state, whose replay takes `ms`; with `isFounding`, of a store without a journal. */
+async function slowReadiness({ ms = 60, isFounding = false } = {}) {
+  const scene = isFounding ? new Scenario() : await loggedPicture();
+  const wait = () => new Promise((resolve) => setTimeout(resolve, ms));
+  scene.fault({ op: 'get', key: ROOT, invocation: 'run', onCall: wait });
+  const mine = request([createPicture(scene.scope, 'scene/run')]);
+  const started = performance.now();
+  return { scene, real: outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'run'), { started }) };
+}
+
+const lostRound = async () => {
+  const { scene, real } = await earlyReconciliation({ lostAtMs: 0, readForMs: 0 });
+  return { scene, real };
+};
+
+/** Ordinary work said to begin where readiness did, with the deadline it would have without one. */
+const readinessAsOrdinary = ([readiness, ordinary, ...rest]) => {
+  const endsAtMs = readiness.atMs + QUICK.commitMs - QUICK.reserveMs;
+  return [{ ...ordinary, at: readiness.at, atMs: readiness.atMs, endsAtMs }, ...rest];
+};
+const shortened = (name, ms) => (works) =>
+  works.map((work) => (work.name === name ? { ...work, endsAtMs: work.endsAtMs - ms } : work));
+
+/** Reports an engine could give of a real run, each leaving a work out or naming an earlier deadline. */
+const FALSE_REPORTS = [
+  ['no reconciliation after the last round it may lose', lostRound, without('reconciliation'), /no reconciliation/],
+  [
+    'no reconciliation after a write given up at the deadline',
+    lateReconciliation,
+    without('reconciliation'),
+    /sent after/,
+  ],
+  ['no readiness before a cold replay', slowReadiness, without('readiness'), /belongs to no reported work/],
+  ['a cold replay as ordinary work', slowReadiness, readinessAsOrdinary, /reports no readiness/],
+  [
+    'the first look at an empty store as ordinary work',
+    () => slowReadiness({ isFounding: true }),
+    readinessAsOrdinary,
+    /reports no readiness/,
+  ],
+  ['a round as readiness', slowReadiness, without('ordinary'), /reported as readiness/],
+  ['no work at all', slowReadiness, () => [], /belongs to no reported work/],
+  ['an ordinary deadline without the time of readiness', slowReadiness, shortened('ordinary', 60), /ends before/],
+  ['a shorter readiness', slowReadiness, shortened('readiness', 50), /another budget/],
+  ['a shorter reconciliation', lateReconciliation, shortened('reconciliation', 50), /another deadline/],
+];
+
+for (const [name, runOf, edit, problem] of FALSE_REPORTS) {
+  test(`a report of ${name} is rejected, whatever the answer`, T, async () => {
+    const { scene, real } = await runOf();
+    assert.equal(real.answer?.result, 'applied');
+    checkHealthyRun(scene.store, scene.scope, [real]);
+    const told = reporting(scene, real.invocation, edit);
+    for (const outcome of [real, forged(real, 'CATALOG_BUSY', { submitted: 'maybe' })]) {
+      assert.throws(() => checkHealthyRun(told, scene.scope, [outcome]), problem);
+    }
+  });
+}
 
 /** A warm commit whose root write and the read that confirms it both lose their replies (`confirmation` fault). */
 async function confirmationLost(scene, confirmation) {
