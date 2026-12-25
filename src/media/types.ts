@@ -1,0 +1,38 @@
+// What the content generator asks of a media provider (index.ts), and what a described image is.
+
+/** Source size limits (§5.2). */
+export interface MediaLimits {
+  maxBytes: number;
+  maxPixels: number;
+}
+
+/** One `srcset` entry: a variant width and its URL. */
+export interface ImageVariant {
+  width: number;
+  url: string;
+}
+
+/** A described image: oriented size, the largest variant as `src`, every variant ascending. */
+export interface DescribedImage {
+  ok: true;
+  width: number;
+  height: number;
+  src: string;
+  srcset: ImageVariant[];
+  /** The generated files behind `srcset` when they are not its URLs (a CDN resizes); absent: the srcset's own. */
+  stored?: ImageVariant[];
+}
+
+/** A source image that cannot be used: CONTENT_IMAGE_* code and message. */
+export interface MediaFailure {
+  ok: false;
+  code: string;
+  message: string;
+}
+
+export type MediaDescription = DescribedImage | MediaFailure;
+
+/** What the content generator needs from a media provider. */
+export interface MediaProvider {
+  describe(relativePath: string): Promise<MediaDescription>;
+}

@@ -33,7 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import { AssetUses, type PageAssets, type PageAssetUse, WITHOUT_CATALOG, assetOccurrences } from './page-assets.js';
+import { type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -251,7 +251,7 @@ export async function processPage({
     return finish();
   }
 
-  const occurrences = assetOccurrences(tree, text); // before a block takes its nodes out of the tree
+  const assetStep = assetStepOf(tree, text, assets); // before a block takes its nodes out of the tree
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
   const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });
@@ -260,16 +260,13 @@ export async function processPage({
 
   const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
 
-  const pageAssets = assets ?? WITHOUT_CATALOG;
-  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, pageAssets);
-  const assetUses = new AssetUses();
+  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, assetStep.assets);
   const components: PageComponentName[] = [...blockNames];
   // Fence question IDs on this page, in document order (§4.6: unique per page).
   const questionIds: Array<{ id: string; position: SourcePosition }> = [];
   const facts: PageTaskFacts = {
     contentRoot, absoluteFile, file, report, diagnostics, describeMedia, result, index,
-    components, headings, questionIds, artRoot,
-    describeAsset, assets: pageAssets, assetUses, occurrences, assetNotes: new Set(),
+    components, headings, questionIds, artRoot, describeAsset, ...assetStep,
   };
 
   await prepareTasks(facts, tasks);
@@ -282,16 +279,10 @@ export async function processPage({
   result.components = components;
   result.images = [...images].sort();
   result.media = mediaVariants(media);
-  const taken = assetUses.toPage();
-  if (taken !== null) result.assets = taken;
+  Object.assign(result, assetStep.assetUses.toResult());
 
   if (!hasErrors(diagnostics)) {
-    for (const task of tasks) {
-      if (task.kind === 'image') continue;
-      if (!task.render) throw new Error('Generator bug: a component without errors was not prepared');
-      const hast = task.render();
-      retype(task.node, { type: 'componentFence', data: { hast } });
-    }
+    renderTasks(tasks);
     if (sectionLayout) wrapInSections(tree, sectionLayout);
     const sectionAttributes = sectionLayout?.attributeNames ?? [];
     const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
@@ -299,6 +290,16 @@ export async function processPage({
     result.body = renderBody(tree, siteBlockNames, sitePage, renderOptions);
   }
   return finish();
+}
+
+// The prepared HTML of every component in the place of its node.
+function renderTasks(tasks: readonly PageTask[]): void {
+  for (const task of tasks) {
+    if (task.kind === 'image') continue;
+    if (!task.render) throw new Error('Generator bug: a component without errors was not prepared');
+    const hast = task.render();
+    retype(task.node, { type: 'componentFence', data: { hast } });
+  }
 }
 
 // Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.

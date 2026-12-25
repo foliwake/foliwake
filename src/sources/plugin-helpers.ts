@@ -303,8 +303,13 @@ export async function validateGeneratedPage(markdown: Uint8Array, document: stri
     const real = createPublishMediaProvider({ contentRoot: root });
     const unchecked = { ok: true as const, width: 1, height: 1, src: '/media/unchecked', srcset: [{ width: 1, url: '/media/unchecked' }] };
     const media = { describe: async (relativePath: string) => (supplied.has(relativePath) ? real.describe(relativePath) : unchecked) };
-    const processed = await processPage({ cwd: root, contentRoot: root, absoluteFile: file, media });
-    return processed.result.diagnostics.map((d) => ({ code: d.code, severity: d.severity, line: d.line, column: d.column, message: d.message, fix: d.fix }));
+    // Items of the media catalog are the site's: only the form of a reference to one is checked here.
+    const { localAssets } = await import('../catalog/index.js');
+    const unasked = { kind: 'unasked' as const, why: 'It is looked up at a sync.', fix: 'Sync the source.' };
+    const assets = localAssets({ link: unasked, contentRoot: root });
+    const processed = await processPage({ cwd: root, contentRoot: root, absoluteFile: file, media, assets });
+    const told = processed.result.diagnostics.filter((d) => d.code !== 'CONTENT_ASSET_UNCHECKED');
+    return told.map((d) => ({ code: d.code, severity: d.severity, line: d.line, column: d.column, message: d.message, fix: d.fix }));
   } finally {
     await rm(root, { recursive: true, force: true });
   }

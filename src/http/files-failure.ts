@@ -30,7 +30,12 @@ function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished)
 }
 
 // Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
-export function sendFilesFailure(req: IncomingMessage, res: ServerResponse, error: unknown, runtime: CoreRuntime): void {
+export function sendFilesFailure(
+  req: IncomingMessage,
+  res: ServerResponse,
+  error: unknown,
+  runtime: CoreRuntime,
+): void {
   if (!req.complete) req.resume();
   if (res.headersSent || error instanceof ClientGone) return void res.destroy();
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);

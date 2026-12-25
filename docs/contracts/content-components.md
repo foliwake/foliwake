@@ -735,7 +735,8 @@ path stands (a Markdown image, a component image field, the page field `image`),
 site's media catalog: `asset:<path>` or `asset:~<item id>`.
 
 13. The content generator knows the scheme; which item and version a reference means is told by the build's resolver. A
-    build without a catalog (block examples, a plugin's own page check) refuses it: `CONTENT_ASSET_UNAVAILABLE`.
+    build without a catalog (block examples) refuses it: `CONTENT_ASSET_UNAVAILABLE`. A plugin's own page check looks
+    only at the form of the reference.
 14. Rules 7–9 hold for the picture: only variants are served, under the same limits. A missing alt text is the item's
     own (media-catalog.md §6).
 15. A page with items lists its uses, their versions and the items its names mean; those items join its input digest.

@@ -103,7 +103,7 @@ const NO_CATALOG: AssetProblem = {
   fix: 'Use an image file beside the page, or preview the page on its site.',
 };
 
-export const WITHOUT_CATALOG: PageAssets = {
+const WITHOUT_CATALOG: PageAssets = {
   resolve: async () => NO_CATALOG,
   describe: async () => ({ ok: false, code: NO_CATALOG.code, message: NO_CATALOG.message }),
 };
@@ -121,7 +121,7 @@ export const placeKey = ({ line, column }: SourcePosition): string => `${line}:$
 const NONE: AssetOccurrences = { images: new Map(), fences: new Map() };
 
 /** The places of a page that may name items, in document order; nothing on a page that names none. */
-export function assetOccurrences(tree: Root, text: string): AssetOccurrences {
+function assetOccurrences(tree: Root, text: string): AssetOccurrences {
   if (!text.includes(ASSET_SCHEME)) return NONE;
   const definitions = definitionsOf(tree);
   const images = new Map<string, string>();
@@ -162,16 +162,33 @@ export class AssetUses {
     return use;
   }
 
-  /** What the page took; null when it names no item. */
-  toPage(): PageAssetUse | null {
-    if (this.#found.length === 0) return null;
+  /** What the page took, as its result has it; nothing when it names no item. */
+  toResult(): { assets?: PageAssetUse } {
+    if (this.#found.length === 0) return {};
     const rows = [...this.#found].sort((a, b) => a.at.line - b.at.line || a.at.column - b.at.column);
     const versions = new Map(rows.map(({ use, bound }) => [use.to, bound.version]));
     const items = new Map(rows.map(({ use, bound }) => [use.as, bound.item]));
-    return {
+    const assets: PageAssetUse = {
       uses: rows.map(({ use }) => use),
       versions: Object.fromEntries([...versions].sort(([a], [b]) => (a < b ? -1 : 1))),
       items: Object.fromEntries([...items].sort(([a], [b]) => (a < b ? -1 : 1))),
     };
+    return { assets };
   }
 }
+
+/** What the images of one page need to name items (image-lookup.ts). */
+export interface AssetStep {
+  assets: PageAssets;
+  assetUses: AssetUses;
+  occurrences: AssetOccurrences;
+  /** Remarks on the page's media that were made already. */
+  assetNotes: Set<string>;
+}
+
+export const assetStepOf = (tree: Root, text: string, assets: PageAssets | null | undefined): AssetStep => ({
+  assets: assets ?? WITHOUT_CATALOG,
+  assetUses: new AssetUses(),
+  occurrences: assetOccurrences(tree, text),
+  assetNotes: new Set(),
+});

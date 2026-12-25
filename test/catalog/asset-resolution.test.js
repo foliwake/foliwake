@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { boundAssets, checkedAssets } from '../../dist/catalog/index.js';
+import { validateGeneratedPage } from '../../dist/sources/plugin-helpers.js';
+import { page } from './asset-site.js';
 
 const ID = (c) => `as_${c.repeat(20)}`;
 const version = (n, bytes = 100) => ({ n, sha256: String(n).repeat(64), ext: 'png', bytes, class: 'private' });
@@ -102,3 +104,18 @@ test('one build reads the catalog once, and none without a reference', async () 
   await Promise.all([1, 2, 3].map(() => assets.resolve(place('asset:a/b'))));
   assert.equal(catalog.reads, 1);
 });
+
+const GENERATED = {
+  '![x](asset:a/b)': [],
+  '![x](asset:A/B)': ['CONTENT_ASSET_INVALID'],
+  '[x](asset:a/b)': ['CONTENT_URL_SCHEME'],
+};
+for (const [body, codes] of Object.entries(GENERATED)) {
+  test(`a page a plugin made, with ${body}: ${codes.join() || 'nothing to say'}`, async () => {
+    const found = await validateGeneratedPage(Buffer.from(page('a', body)), 'a.md');
+    assert.deepEqual(
+      found.map(({ code }) => code),
+      codes,
+    );
+  });
+}

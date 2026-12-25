@@ -1,8 +1,7 @@
 // The items of the media catalog that the pages of a sync name (docs/contracts/media-catalog.md §6.1): each reference is
 // resolved to an item now, checked, and kept in the snapshot, so that nothing that happens to a path later changes what
 // a selected snapshot means.
-import type { CheckedAssetsOptions, NameMap } from '../catalog/page-assets.js';
-import { checkedAssets } from '../catalog/page-assets.js';
+import { type CheckedAssetsOptions, type NameMap, checkedAssets } from '../catalog/index.js';
 import { type PageAssets, isAssetReference } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
 import { documentImageReferences } from '../content/page.js';

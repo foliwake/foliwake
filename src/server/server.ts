@@ -11,8 +11,6 @@ import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { localAssets } from '../catalog/index.js';
-import { devPictures } from './dev-assets.js';
-import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
@@ -28,8 +26,8 @@ import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
 import { createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
-import { isDevDataRequest, serveDevData } from './dev-data.js';
-import { isPictureRequest, serveCollectionPicture, watchCollections } from './dev-collections.js';
+import { devFiles, serveDevFile } from './dev-files.js';
+import { watchCollections } from './dev-collections.js';
 
 const TAG = `[${BRAND.command}]`;
 
@@ -66,14 +64,10 @@ export function createDevServer({
   assetLink = null,
   keepSite = false,
 }: DevServerOptions): DevServer {
-  // One long-lived provider: decode validation is memoised, variants are cached on disk.
-  const media = devMediaProvider(cwd, contentRoot, data);
-
-  const pictures = devPictures(cwd, data);
+  const files = devFiles({ cwd, contentRoot, data, collections });
+  const { pictures } = files;
   const assets = assetLink === null ? null : localAssets({ link: assetLink, contentRoot, pictures });
-
-  const built = { cwd, contentRoot, media, mapper, sourceRoots, data, collections, assets };
-  const devSite = createDevSite({ ...built, log, keep: keepSite });
+  const devSite = createDevSite({ ...files, mapper, sourceRoots, assets, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -179,12 +173,7 @@ export function createDevServer({
       if (rawPath === DESCRIPTOR_URL && sendGeneratedDescriptor(res, await devSite.currentCode(), method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
-      if (first === 'media' && isDevDataRequest(data, rest)) {
-        return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
-      }
-      if (first === 'media' && segments.length > 1) return await serveMediaVariant(res, media, rest, query, method);
-      if (isPictureRequest(collections, segments)) return await serveCollectionPicture(res, cwd, segments, method);
-      if (await pictures.serve(res, { path: rawPath, query, method })) return;
+      if (await serveDevFile(res, files, { path: rawPath, segments, query, method, headers: req.headers })) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);

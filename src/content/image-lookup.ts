@@ -9,12 +9,10 @@ import type { MarkdownAlt } from './image-alt.js';
 import { IMAGE_FIXES, checkImageReference } from './media.js';
 import {
   type AssetNote,
-  type AssetOccurrences,
   type AssetPlace,
+  type AssetStep,
   type AssetUse,
-  type AssetUses,
   type BoundAsset,
-  type PageAssets,
   type UncheckedAsset,
   isAssetReference,
   placeKey,
@@ -23,7 +21,7 @@ import type { PageResult } from './page.js';
 import type { Report } from './page-walk.js';
 
 /** What looking up the images of a page needs. */
-export interface ImageLookupFacts {
+export interface ImageLookupFacts extends AssetStep {
   contentRoot: string;
   absoluteFile: string;
   report: Report;
@@ -33,11 +31,6 @@ export interface ImageLookupFacts {
   result: Pick<PageResult, 'fields' | 'id' | 'lang' | 'source'>;
   /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
   artRoot?: string | undefined;
-  assets: PageAssets;
-  assetUses: AssetUses;
-  occurrences: AssetOccurrences;
-  /** Remarks on the page's media that were made already. */
-  assetNotes: Set<string>;
 }
 
 /** Where a reference stands: its position, and its occurrence id when it is not an image in Markdown. */
