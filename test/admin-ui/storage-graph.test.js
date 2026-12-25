@@ -290,7 +290,7 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     assert.match(await page.getByTestId('graph-panel').innerText(), /\/collection\/charts/);
   });
 
-  test('Tab reaches every card and brings it into view; the wheel moves the drawing and the buttons scale it', async () => {
+  test('Tab reaches every card and brings it into view; the wheel moves, the buttons scale', async () => {
     const low = await open({ width: 1100, height: 560 });
     await go(graphOf('home,boats,charts,visit,school', '&diff=1'), low);
     const canvas = await low.getByTestId('graph-canvas').boundingBox();
