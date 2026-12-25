@@ -1,5 +1,6 @@
 // A build kept while its inputs do not change (src/server/kept-build.ts), and the key of the files it reads
 // (src/server/observed-files.ts).
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';

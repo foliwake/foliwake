@@ -1,6 +1,7 @@
 // The kept site of `foliwake dev --watch`: requests share one build, and no request answers what an edit replaced.
 // The servers here have no watchers at all, so an answer is fresh only because the request itself looked at the
 // files. The oracle is a server without `keepSite`, which builds the site for every request.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
