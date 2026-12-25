@@ -521,8 +521,8 @@ function reporting(scene, invocation, edit) {
 const without = (name) => (works) => works.filter((work) => work.name !== name);
 
 /**
- * A commit whose root write is given up at the ordinary deadline and lands late: it reconciles after it. Timers fire up
- * to a millisecond early or late, so it is run again until the reconciliation clearly began after the deadline.
+ * A commit whose root write is given up at the ordinary deadline and lands late: it reconciles after it. The event loop
+ * is kept busy over the deadline, so its timer fires clearly late; a run where it did not is made again.
  */
 async function lateReconciliation() {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -536,6 +536,15 @@ async function lateReconciliation() {
   return assert.fail('no run reconciled clearly after its deadline');
 }
 
+/** Keeps the event loop busy from just before the ordinary deadline of work begun at `started` until after it. */
+function busyOverDeadline(started) {
+  const deadline = started + QUICK.commitMs - QUICK.reserveMs;
+  const spin = () => {
+    while (performance.now() < deadline + 8);
+  };
+  setTimeout(spin, deadline - 10 - performance.now());
+}
+
 async function writeGivenUp() {
   const scene = await loggedPicture();
   const process = scene.process();
@@ -543,6 +552,7 @@ async function writeGivenUp() {
   scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'run', fault: 'hang', landAfterMs: 20 });
   const mine = scene.version(1);
   const started = performance.now();
+  busyOverDeadline(started);
   return { scene, real: outcomeOf(scene, mine, await scene.commit(process, mine, 'run'), { started }) };
 }
 
