@@ -144,7 +144,7 @@ describe('the version before', () => {
   });
 });
 
-test('a version before that is read at once but takes long to go through costs its share of the time only', async () => {
+test('a version before that takes long to go through costs its share of the time only', async () => {
   const wide = Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`/p${i}`, page(`p${i}`, { bodyOf: 9 })]));
   const store = createMemoryStore();
   const releases = [{ ...wide, '/start': page('start', { bodyOf: 1 }) }, RELEASES[1]];

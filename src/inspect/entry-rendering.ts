@@ -42,8 +42,8 @@ function* piecesOf(value: unknown): Generator<Piece, void> {
 }
 
 /**
- * The canonical JSON of `value` (canonical.ts), in pieces, with '' for a unit of work. One open value per level, so depth
- * costs nothing more.
+ * The canonical JSON of `value` (canonical.ts), in pieces, with '' for a unit of work. One open value per level, so
+ * depth costs nothing more.
  */
 function* canonicalPieces(value: unknown): Generator<string, void> {
   const open = [piecesOf(value)];

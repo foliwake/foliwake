@@ -2,8 +2,10 @@
 // publication decision: one site, one reviewed preview, one revision of the selection. In Chrome against a real
 // `foliwake admin` and a real site, while another operator publishes, rolls back and previews, and while answers come
 // late. What counts in the end is the list of pages the browser sends to be published.
+// FOLIWAKE_SHOTS=<folder> keeps screenshots of the longest way.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
 import { signInBrowser } from '../admin/helpers.js';
@@ -12,6 +14,7 @@ import { s3Environment } from '../store/helpers.js';
 import { realGraphSite } from './real-graph-site.js';
 
 const env = await s3Environment();
+const SHOTS = process.env.FOLIWAKE_SHOTS;
 const TITLES = { boats: 'Boats and models', charts: 'Sea charts', visit: 'Plan your visit', school: 'School groups' };
 
 describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () => {
@@ -43,6 +46,9 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
   const view = (name) => page.getByTestId('view-toggle').getByRole('button', { name }).click();
   const tick = (id) => page.getByRole('checkbox', { name: `Select ${TITLES[id]}`, exact: true });
   const pause = (ms) => page.waitForTimeout(ms);
+  const shot = async (name) => {
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  };
   const checkNow = () => page.getByTestId('check-now').click();
 
   /** The button offers `count` pages and can be pressed. */
@@ -153,19 +159,25 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     await checkNow();
     await tick('boats').waitFor({ state: 'detached' });
     await says(3, 'it went live elsewhere');
+    await shot('16-publication-live-elsewhere-light');
     await site.elsewhere.rollBack(live);
     await checkNow();
     await tick('boats').waitFor();
     assert.equal(await tick('boats').isChecked(), false, 'to publish again, and still excluded');
+    await shot('17-publication-rolled-back-light');
     await page.evaluate((id) => (window.location.hash = `#/sites/${id}/history`), site.site);
     await page.getByTestId('path-strip').waitFor({ state: 'detached' });
     await page.goBack();
     await says(3, 'after another screen');
     await button().click();
+    await page.getByRole('dialog').waitFor();
+    await pause(300);
+    await shot('18-publication-confirm-light');
     assert.deepEqual(await confirmed({ really: true }), ['charts', 'school', 'visit']);
     await page.locator('[data-testid="publish-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
     await button().filter({ hasText: 'Publish 0 pages…' }).waitFor();
     assert.equal(await tick('boats').isChecked(), false, 'and it is offered, unticked');
+    await shot('19-publication-done-light');
     await site.elsewhere.rollBack(live);
     await page.context().close();
   });

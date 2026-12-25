@@ -11,7 +11,8 @@ const GIB = 1024 * MIB;
 /**
  * The limits of one request: bytes, counts, rows and milliseconds, none of them an estimate. The boundary, the
  * lanes, the sinks and the walk enforce records, record bytes, local reads, intent rows and bytes, the busy timeout,
- * checks, the history share, nodes, edges, yields, time and concurrency. `reasons`, `outputBytes` and the two shares are declared here for the graph builder and its answer, which enforce them.
+ * checks, the history share, nodes, edges, yields, time and concurrency. `reasons`, `outputBytes` and the two shares
+ * are declared here for the graph builder and its answer, which enforce them.
  */
 export interface InspectLimits {
   /** Logical record reads (ok, missing, failed or refused). */

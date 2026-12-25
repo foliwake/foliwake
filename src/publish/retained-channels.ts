@@ -21,6 +21,7 @@ import {
   siteReleaseKey,
 } from './records.js';
 import type { Store } from '../store/types.js';
+import { entriesOf, lazyValues, snapshotEntries } from './retained-entries.js';
 
 /** Why a channel is retained. */
 export type RetainedReason = 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
@@ -116,10 +117,6 @@ function channel(facts: ChannelFacts, list: Iterable<ContentEntry>): RetainedCha
   return { ...facts, entries: () => entriesOf(list) };
 }
 
-async function* entriesOf(list: Iterable<ContentEntry>): AsyncIterable<ContentEntry> {
-  for (const entry of list) yield entry;
-}
-
 const ID_PATTERNS = { site: /^sr_[0-9a-f]{32}$/, content: /^cr_[0-9a-f]{64}$/ } as const;
 
 /**
@@ -144,16 +141,6 @@ function validRef(scan: Scan, ref: Read, key: string): boolean {
   if (typeof id === 'string' && ID_PATTERNS.site.test(id)) return true;
   scan.policy.report({ code: 'RECORD_INVALID', key, message: `${key} names no site release` });
   return false;
-}
-
-/** The values of `record`, taken one at a time as they are asked for; only its names are listed at once. */
-function lazyValues(record: Record<string, ContentEntry>): Iterable<ContentEntry> {
-  const names = Object.keys(record);
-  return {
-    *[Symbol.iterator]() {
-      for (const name of names) yield record[name]!;
-    },
-  };
 }
 
 /** A content release's entries. Under `report`, a record without an entries object is RECORD_INVALID. */
@@ -332,17 +319,6 @@ async function* openTarget(scan: Scan, intent: PublishIntent): AsyncIterable<Ret
   yield channel(facts, entries);
 }
 
-/**
- * The entries of a snapshot. Under `report`, what holds no entry is given as it is: the reader finds it unreadable, as
- * any other entry.
- */
-function snapshotEntries(scan: Scan, intent: PublishIntent): ContentEntry[] {
-  const items = intent.snapshot ?? [];
-  if (scan.policy.mode === 'fail-closed') return items.map((item) => item.entry);
-  const given: unknown[] = Array.isArray(items) ? items : [items];
-  return given.map((item) => (item as { entry?: ContentEntry } | null)?.entry as ContentEntry);
-}
-
 /** The entries an open operation prepared (its snapshot). */
 function snapshotChannel(scan: Scan, intent: PublishIntent): RetainedChannel {
   const facts: ChannelFacts = {
@@ -354,7 +330,7 @@ function snapshotChannel(scan: Scan, intent: PublishIntent): RetainedChannel {
     operation: intent.operation_id,
     generation: null,
   };
-  return channel(facts, snapshotEntries(scan, intent));
+  return channel(facts, snapshotEntries(intent, scan.policy.mode === 'report'));
 }
 
 /**
