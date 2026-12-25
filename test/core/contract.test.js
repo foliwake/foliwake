@@ -8,6 +8,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import ts from 'typescript';
+
 import { CORE_API, contractDigest, procedureManifest, procedureSchemas } from '../../dist/core/contract.js';
 import { coreRouter } from '../../dist/core/router.js';
 import { CREATED_SITE_ID, CREATED_SITE_ID_MAX, CREATED_SITE_ID_RULE } from '../../dist/core/sites/create-schema.js';
@@ -31,6 +33,13 @@ test('core-contract/ is what the router gives now (pnpm core:contract writes it)
   for (const [name, text] of Object.entries(await contractFiles())) {
     assert.equal(await readContract(name), text, `core-contract/${name} is out of date: run pnpm core:contract`);
   }
+});
+
+test('index.d.ts is TypeScript a client can compile', async () => {
+  const file = path.join(CONTRACT_DIR, 'index.d.ts');
+  const program = ts.createProgram([file], { noEmit: true, strict: true, types: [] });
+  const messages = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+  assert.deepEqual(messages, []);
 });
 
 test('the error list names the categories and codes core raises', async () => {

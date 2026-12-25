@@ -6,7 +6,7 @@
 export { type CoreCaller, createCaller, createOperatorCaller, createServiceCaller } from './caller.js';
 export { type CoreError, CoreFailure, refusal, toCoreFailure } from './errors.js';
 export { type CoreRouter, coreRouter } from './router.js';
-export type { CoreContext } from './trpc.js';
+export { type CoreContext, requireBatchable } from './trpc.js';
 export type { Grant, Membership } from './grants.js';
 export { closeCore } from './operations/executor-of.js';
 export type { Operation } from './operations/schemas.js';

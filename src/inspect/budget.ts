@@ -57,6 +57,7 @@ export class RequestBudget {
   readonly deadline: number;
   readonly #used: Record<Counter | Amount, number> = { ...ZERO };
   #refusedKeys = 0;
+  #unusable = false;
 
   constructor(limits: InspectLimits, clock: InspectClock) {
     this.limits = Object.freeze({ ...limits });
@@ -88,6 +89,19 @@ export class RequestBudget {
   /** A key that no grammar allows was asked for. It is counted, never read. */
   refusedKey(): void {
     this.#refusedKeys += 1;
+  }
+
+  /**
+   * Something the request met cannot be used: a read that failed, a record or a part of one that is not what it should
+   * be, in any part of the build and whether or not the answer shows it.
+   */
+  unusable(): void {
+    this.#unusable = true;
+  }
+
+  /** Whether everything met so far could be used. An answer is kept only then. */
+  get usable(): boolean {
+    return !this.#unusable;
   }
 
   used(what: Counter | Amount): number {

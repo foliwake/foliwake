@@ -1,6 +1,7 @@
 // Hash routes of the workspace.
 //
 //   #/sites/<id>/pages[/<pageId>]          Pages (default): review and publish; a page ID opens its drawer
+//   #/sites/<id>/pages?graph=<pageId>,…   The storage graph of up to 5 pages (graph-route.ts)
 //   #/sites/<id>/sources[/<sourceId>]      Sources; a source ID focuses that source
 //   #/sites/<id>/code                      Code: the site's frontend code and its releases
 //   #/sites/<id>/history[/<siteRelease>]   History › Versions; a release selects that version
@@ -13,6 +14,8 @@
 //
 // Older addresses stay valid: overview opens Pages, frontend opens Code, activity opens History › Activity.
 // An incomplete or older hash is replaced by its canonical one (history.replaceState), so Back never loops.
+import { type GraphRoute, graphQuery, parseGraphQuery } from './graph-route';
+
 export const SECTIONS = {
   pages: 'Pages',
   sources: 'Sources',
@@ -47,7 +50,7 @@ export type SettingsTab = keyof typeof SETTINGS_TABS;
 export type Route =
   | { kind: 'none' }
   | { kind: 'setup'; draftId: string | null }
-  | { kind: 'site'; siteId: string; section: Section; sub: string | null }
+  | { kind: 'site'; siteId: string; section: Section; sub: string | null; graph?: GraphRoute }
   | { kind: 'org'; org: string | null }
   | { kind: 'account' }
   | { kind: 'installation-sites' };
@@ -57,6 +60,9 @@ const enc = encodeURIComponent;
 export function siteHash(siteId: string, section: Section = 'pages', sub: string | null = null): string {
   return `#/sites/${enc(siteId)}/${section}${sub ? `/${enc(sub)}` : ''}`;
 }
+
+/** The storage graph of some pages, opened from Pages. */
+export const graphHash = (siteId: string, graph: GraphRoute): string => `${siteHash(siteId)}?${graphQuery(graph)}`;
 
 export const orgHash = (org: string | null = null) => (org ? `#/org/${enc(org)}/members` : '#/org/members');
 export const ACCOUNT_HASH = '#/account/computers';
@@ -77,14 +83,15 @@ function siteDestination(screen: string | undefined, sub: string | null): [Secti
 function siteRoute(raw: string, hash: string, parts: string[]): { route: Route; canonical: string | null } {
   const siteId = parts[1]!;
   const [section, sub] = siteDestination(parts[2], parts[3] ?? null);
-  const route: Route = { kind: 'site', siteId, section, sub };
-  const canonical = siteHash(siteId, section, sub);
+  const graph = section === 'pages' && sub === null ? parseGraphQuery(raw.split('?')[1] ?? '') : null;
+  const route: Route = { kind: 'site', siteId, section, sub, ...(graph === null ? {} : { graph }) };
+  const canonical = graph === null ? siteHash(siteId, section, sub) : graphHash(siteId, graph);
   return { route, canonical: canonical === `#/${raw}` || canonical === hash ? null : canonical };
 }
 
 function hashParts(raw: string): string[] | null {
   try {
-    return raw.split('/').filter(Boolean).map(decodeURIComponent);
+    return raw.split('?')[0]!.split('/').filter(Boolean).map(decodeURIComponent);
   } catch {
     return null;
   }

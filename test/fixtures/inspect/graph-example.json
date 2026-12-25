@@ -1,0 +1,206 @@
+{
+  "schema": "foliwake.storage-graph/1",
+  "site": "example",
+  "channel": "live",
+  "release": {
+    "siteRelease": "sr_00000000000000000000000000000002",
+    "contentRelease": "cr_1111111111111111111111111111111111111111111111111111111111111111",
+    "codeRelease": "cd_2222222222222222222222222222222222222222222222222222222222222222",
+    "kind": "content_publish",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "membership": "current",
+    "current": true,
+    "committedAt": "2026-01-02T00:00:00.000Z"
+  },
+  "history": {
+    "parent": "sr_00000000000000000000000000000001",
+    "child": null
+  },
+  "selectors": [
+    {
+      "given": {
+        "path": "/guide/start"
+      },
+      "pageId": "guide-start",
+      "status": "resolved"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "page:guide-start",
+      "kind": "page",
+      "column": 0,
+      "label": "Start",
+      "path": "/guide/start",
+      "inRelease": true,
+      "presence": "not-applicable"
+    },
+    {
+      "id": "entry:guide-start",
+      "kind": "entry",
+      "column": 1,
+      "presence": "not-applicable",
+      "facts": {
+        "rendering": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+        "source": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+      }
+    },
+    {
+      "id": "object:content-releases/cr_1111111111111111111111111111111111111111111111111111111111111111.json",
+      "kind": "record",
+      "column": 1,
+      "key": "content-releases/cr_1111111111111111111111111111111111111111111111111111111111111111.json",
+      "presence": "present",
+      "presenceBy": "read",
+      "size": 18432,
+      "referencedBy": {
+        "reasons": [
+          {
+            "reason": "live",
+            "siteRelease": "sr_00000000000000000000000000000002"
+          }
+        ],
+        "reasonCount": 1,
+        "counts": { "live": 1 }
+      }
+    },
+    {
+      "id": "object:blobs/sha256/3333333333333333333333333333333333333333333333333333333333333333",
+      "kind": "object",
+      "column": 1,
+      "roles": ["body"],
+      "key": "blobs/sha256/3333333333333333333333333333333333333333333333333333333333333333",
+      "presence": "present",
+      "presenceBy": "head",
+      "size": 9120,
+      "contentType": "text/html; charset=utf-8",
+      "referencedBy": {
+        "reasons": [
+          {
+            "reason": "live",
+            "siteRelease": "sr_00000000000000000000000000000002"
+          }
+        ],
+        "reasonCount": 1,
+        "counts": { "live": 1 }
+      }
+    },
+    {
+      "id": "object:media/5555555555555555555555555555555555555555555555555555555555555555.webp",
+      "kind": "object",
+      "column": 2,
+      "roles": ["image-copy"],
+      "key": "media/5555555555555555555555555555555555555555555555555555555555555555.webp",
+      "presence": "missing",
+      "presenceBy": "head",
+      "size": null,
+      "referencedBy": {
+        "reasons": [
+          {
+            "reason": "live",
+            "siteRelease": "sr_00000000000000000000000000000002"
+          }
+        ],
+        "reasonCount": 1,
+        "counts": { "live": 1 }
+      },
+      "problems": [
+        {
+          "code": "OBJECT_MISSING"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "page:guide-start→entry:guide-start#record",
+      "from": "page:guide-start",
+      "to": "entry:guide-start",
+      "kind": "record"
+    },
+    {
+      "id": "entry:guide-start→object:content-releases/cr_1111111111111111111111111111111111111111111111111111111111111111.json#in-record",
+      "from": "entry:guide-start",
+      "to": "object:content-releases/cr_1111111111111111111111111111111111111111111111111111111111111111.json",
+      "kind": "in-record"
+    },
+    {
+      "id": "entry:guide-start→object:blobs/sha256/3333333333333333333333333333333333333333333333333333333333333333#body",
+      "from": "entry:guide-start",
+      "to": "object:blobs/sha256/3333333333333333333333333333333333333333333333333333333333333333",
+      "kind": "body"
+    },
+    {
+      "id": "entry:guide-start→object:media/5555555555555555555555555555555555555555555555555555555555555555.webp#lists",
+      "from": "entry:guide-start",
+      "to": "object:media/5555555555555555555555555555555555555555555555555555555555555555.webp",
+      "kind": "lists",
+      "roles": ["image-copy"]
+    }
+  ],
+  "omitted": [],
+  "coverage": {
+    "graph": {
+      "state": "complete",
+      "nodes": 5,
+      "edges": 4,
+      "problems": 1,
+      "stoppedBy": null
+    },
+    "presence": {
+      "state": "complete",
+      "checkable": 2,
+      "started": 2,
+      "completed": 2,
+      "present": 1,
+      "missing": 1,
+      "failed": 0,
+      "unsupported": 0,
+      "inFlightAtAnswer": 0,
+      "unchecked": 0,
+      "records": { "total": 0, "present": 0, "missing": 0, "failed": 0, "unchecked": 0 },
+      "stoppedBy": null
+    },
+    "retention": {
+      "state": "partial",
+      "live": "covered",
+      "preview": "covered",
+      "operations": "unknown",
+      "stoppedBy": { "live": null, "preview": null, "operations": null },
+      "history": {
+        "state": "partial",
+        "releasesScanned": 1,
+        "checkedTo": "sr_00000000000000000000000000000002",
+        "stoppedBy": "time"
+      },
+      "problems": []
+    },
+    "diff": {
+      "state": "not-requested"
+    },
+    "release": "current"
+  },
+  "budget": {
+    "limits": {
+      "records": 64,
+      "recordBytes": 67108864,
+      "recordMaxBytes": 12582912,
+      "checks": 300,
+      "nodes": 2000,
+      "edges": 5000,
+      "outputBytes": 4194304,
+      "timeMs": 10000,
+      "concurrency": 8
+    },
+    "used": {
+      "records": 5,
+      "recordBytes": 20511,
+      "checks": 2,
+      "nodes": 5,
+      "edges": 4,
+      "timeMs": 10000
+    }
+  },
+  "observedAt": "2026-01-01T00:01:00.000Z",
+  "cached": false
+}

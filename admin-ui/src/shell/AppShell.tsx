@@ -13,9 +13,10 @@ import { usePhoneMenu } from './use-phone-menu';
 import { cn } from '@/lib/utils';
 
 /** How wide a screen's content may grow: Pages lists pages in columns, History has two panes. */
-export type ContentWidth = 'pages' | 'history' | 'regular';
+export type ContentWidth = 'graph' | 'pages' | 'history' | 'regular';
 
 const WIDTH: Record<ContentWidth, string> = {
+  graph: 'max-w-[96rem]',
   pages: 'max-w-[75rem]',
   history: 'max-w-[68rem]',
   regular: 'max-w-[60rem]',

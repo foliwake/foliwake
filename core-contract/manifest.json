@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "9b52c3e214c647fa",
+  "digest": "970df9452d838538",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -80,6 +80,7 @@
     "sites.resumeStorageMove": "mutation",
     "sites.status": "query",
     "sites.stopStorageMove": "mutation",
+    "sites.storageGraph": "query",
     "sites.storageMove": "query",
     "sites.storageSummary": "query",
     "sites.update": "mutation",

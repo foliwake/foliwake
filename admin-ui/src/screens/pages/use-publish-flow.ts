@@ -1,6 +1,7 @@
 // From the strip's «Publish N pages…» to the confirmation: the server resolves the selection against the
 // reviewed preview (`channels.changes` with `select`), and the dialog lists exactly those pages. Publishing
-// sends that list with the reviewed `expect` (PublishConfirm.tsx), so a preview that moved on refuses it.
+// sends that list with the reviewed `expect` (PublishConfirm.tsx), so a preview that moved on refuses it. An answer
+// that comes after the selection or the preview changed is dropped (use-page-rules.ts).
 import { useCallback } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -25,20 +26,20 @@ export function usePublishFlow(core: CoreClient, site: SiteView, path: SitePath,
     // A second click while the server resolves the selection does nothing (the button keeps its focus).
     if (blocked || rules.resolving || !view?.expect || !view.preview) return;
     const { expect, preview } = view;
-    rules.setResolving(true);
-    rules.setResolveError(null);
+    const useSelected = rules.useSelected.filter((id) => staleIds.includes(id));
+    const decision = rules.begin();
     resolveSelection(core, site, view, rules).then(
-      (pages) => {
-        rules.setResolving(false);
-        if (!pages?.length) return rules.setResolveError('Nothing is selected: tick the pages to publish.');
-        const useSelected = rules.useSelected.filter((id) => staleIds.includes(id));
-        rules.setConfirm({ pages, expect, useSelected, previewAt: preview.at, others: differing - pages.length });
-      },
-      (error: unknown) => {
-        rules.setResolving(false);
-        rules.setResolveError(refusal(error));
-        if (error instanceof ApiError && error.code === 'PREVIEW_CHANGED') void loadRelease();
-      },
+      (pages) =>
+        rules.end(decision, () => {
+          if (!pages?.length) return rules.fail('Nothing is selected: tick the pages to publish.');
+          const others = differing - pages.length;
+          rules.setConfirm({ decision, pages, expect, useSelected, previewAt: preview.at, others });
+        }),
+      (error: unknown) =>
+        rules.end(decision, () => {
+          rules.fail(refusal(error));
+          if (error instanceof ApiError && error.code === 'PREVIEW_CHANGED') void loadRelease();
+        }),
     );
   }, [blocked, view, core, site, rules, staleIds, differing, loadRelease]);
 }

@@ -3,13 +3,24 @@
 import { type TRPCError, initTRPC } from '@trpc/server';
 
 import { traceEntry } from '../observability/traces.js';
-import { type CoreError, CoreFailure, toCoreFailure } from './errors.js';
+import { type CoreError, CoreFailure, refusal, toCoreFailure } from './errors.js';
 import type { Grant } from './grants.js';
 import type { CoreRuntime } from './runtime.js';
 
 export interface CoreContext {
   runtime: CoreRuntime;
   grant: Grant | null;
+  /** Set only by createOperatorCaller: the CLI on the server itself, which may raise the limits of an inspection. */
+  localOperator?: boolean;
+}
+
+/** Procedures that are asked for alone: each has limits of its own for one request (`sites.storageGraph`). */
+const ALONE: ReadonlySet<string> = new Set(['sites.storageGraph']);
+
+/** Refuses a tRPC batch that names such a procedure, before any procedure of it is called. */
+export function requireBatchable(procedures: readonly string[]): void {
+  if (!procedures.some((path) => ALONE.has(path))) return;
+  throw refusal('INSPECT_NOT_BATCHABLE', 'invalid', 'A storage graph is asked for alone, not in a batch.');
 }
 
 /**

@@ -508,7 +508,8 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       await page.getByTestId('preview-outdated').filter({ hasText: 'A newer version of "docs" was fetched after this preview was prepared.' }).waitFor();
       const liveBefore = await bytes('refs/live.json');
       const publishRequests = page.record.api.filter((r) => r.endsWith('/publish')).length;
-      await page.getByRole('button', { name: 'Select none' }).click();
+      // The other pages were left out by hand before the visit to Sources, and still are: the preview is the same one.
+      await page.getByTestId('selection-summary').filter({ hasText: /^0 selected$/ }).waitFor();
       await page.locator('tr[data-path="/help"]').getByRole('checkbox').check();
       await page.getByTestId('blocked-reasons').locator('li[data-code="SNAPSHOT_CHANGED"]').filter({ hasText: /A newer version of "docs" was fetched[\s\S]*Update the preview and review it again/ }).waitFor();
       assert.equal(await page.getByRole('button', { name: 'Publish 1 page…', exact: true }).isDisabled(), true, 'blocked before submission');

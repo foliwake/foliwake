@@ -22,6 +22,7 @@ In detail:
 | Branch previews and `code prepare` | yes | yes | no |
 | Release new code (`migration commit`) | yes | with live | no |
 | Roll back the whole site (`release rollback`) | yes | with live | no |
+| See what pages use in storage (the storage graph) | yes | no | no |
 | Site settings, sources, members and invitations | yes | no | no |
 
 **Release 1 is an exception.** The first code of a new site makes its release 1, and that is live at once: the code and

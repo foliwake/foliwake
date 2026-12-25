@@ -75,6 +75,29 @@ Images are resized by Foliwake by default: every published image is stored at it
 
 Content images load lazily by default (`"media": {"loading": "lazy"}`, the same as leaving it out): the images of a page's first section keep the browser's normal loading, and the first of them also gets `fetchpriority="high"`; every later image gets `loading="lazy" decoding="async"`, so the browser fetches it only when it comes near the screen. A page without sections (no `authoring: blocks-v3`) keeps only its first image eager. Set `"media": {"loading": "eager"}` (it combines with `resize`; or `foliwake site set media.loading eager`) for a host that needs every image while the HTML loads, such as an offline copy: the pages then carry no loading attributes at all. The setting applies to pages prepared after the change, in preview and live, in the full page and in `.plain.html` alike; `foliwake dev` always uses the default.
 
+## See what pages use in storage {#storage-graph}
+
+An admin of the site can look at what a few pages use in the bucket: their records, their HTML, every stored image
+copy and data file, whether each one is there, and what keeps it. It changes nothing and reads no file: only names,
+sizes and the release records.
+
+1. In the dashboard, open **Pages** and press **Storage graph…** beside the title.
+2. Tick up to five pages and press **Show storage graph**.
+3. The pages stand on the left, their records and bodies in the middle, images and other files on the right. A file
+   that several pages use is drawn once, with a line from each of them. A missing file is red and says **Missing**.
+4. Select a card to see its storage keys, size, the pages that use it and what keeps it: the live version, the
+   preview, an unfinished operation or earlier versions.
+
+**Older** and **Newer** step through the versions that were live, **Compare with the version before** marks what was
+added, changed and removed (a page that no longer uses a file is named apart from those that do), and **Only problems**
+hides everything that is fine. Looking at the graph never changes which pages are selected for publication. The address holds what you see, so
+you can send it to another admin.
+
+The server reads one graph of a site at a time and answers within 10 seconds. When the storage is slow or a page uses
+very many files, the graph says what was not checked; an unchecked file is never shown as missing. **Check again** reads
+the storage anew: otherwise an answer of the last 30 seconds may be shown. [What it does not
+show](/reference/limitations#storage-graph).
+
 ## Data files {#data-files}
 
 Data files are off unless the site entry has `"files"`: `"files": {}` lets pages link GeoJSON and MP3 files, `"files": {"allow": ["text"]}` also CSV, JSON and text files, `"files": {"allow": ["indexed"]}` indexed files (`.fwix`; list both kinds to allow both), and `"maxReleaseBytes"` (default 52428800, 50 MB; at most the installation's ceiling, 1 GB unless it sets another) caps the data files one release may list; a release over it is refused with `PUBLISH_DATA_LIMIT`. A site without `files` is unchanged: no source is read again, no page or release changes. See [data files](/guide/writing-content#data-files).

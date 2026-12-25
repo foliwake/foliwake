@@ -15,8 +15,11 @@ export type RecordRead =
   | { status: 'ok'; key: string; value: unknown; body: Buffer; size: number }
   | { status: 'missing'; key: string }
   | { status: 'too-large'; key: string; size: number }
-  | { status: 'invalid'; key: string }
-  | { status: 'failed'; key: string; message: string };
+  | { status: 'invalid'; key: string; body: Buffer }
+  | { status: 'failed'; key: string; message: string; error: unknown };
+
+/** Whether a read gave nothing that can be used, and not because the record is missing. */
+export const isUnreadable = (read: RecordRead): boolean => read.status !== 'ok' && read.status !== 'missing';
 
 /** What record reads need: the store, the budget, and the phase queue they run in. */
 export interface RecordReadContext {
@@ -67,7 +70,7 @@ function answerOf(key: string, result: Bounded): RecordRead {
     const value: unknown = JSON.parse(result.body.toString('utf8'));
     return { status: 'ok', key, value, body: result.body, size: result.body.byteLength };
   } catch {
-    return { status: 'invalid', key };
+    return { status: 'invalid', key, body: result.body };
   }
 }
 
@@ -76,9 +79,12 @@ async function readKey(context: RecordReadContext, key: string): Promise<Bounded
   const { budget, queue } = context;
   const admit = () => (budget.take('records') ? null : budget.stopOf('records'));
   try {
-    return await queue.run(admit, (scope) => boundedBytes(context, key, scope));
+    const result = await queue.run(admit, (scope) => boundedBytes(context, key, scope));
+    if (result.status === 'too_large') budget.unusable();
+    return result;
   } catch (error) {
     if (error instanceof InspectStop || error instanceof InspectError) throw error;
+    budget.unusable();
     return { status: 'failed', error };
   }
 }
@@ -87,8 +93,23 @@ async function readKey(context: RecordReadContext, key: string): Promise<Bounded
 export async function readRecord(context: RecordReadContext, key: string): Promise<RecordRead> {
   if (!isRecordKey(key)) refuseKey(context, key);
   const result = await readKey(context, key);
-  if (result.status === 'failed') return { status: 'failed', key, message: messageOf(result.error) };
-  return answerOf(key, result);
+  const read: RecordRead =
+    result.status === 'failed'
+      ? { status: 'failed', key, message: messageOf(result.error), error: result.error }
+      : answerOf(key, result);
+  if (read.status === 'invalid') context.budget.unusable();
+  return read;
+}
+
+const tooLarge = (key: string): InspectError =>
+  new InspectError('STORE_UNAVAILABLE', `${key} is larger than the inspector reads`, { key });
+
+/** A typed read as a store's `get` answers it: a failure and a record over the ceiling are thrown. */
+export function asGetResult(read: RecordRead): GetResult {
+  if (read.status === 'missing') return { status: 'missing' };
+  if (read.status === 'failed') throw read.error;
+  if (read.status === 'too-large') throw tooLarge(read.key);
+  return { status: 'ok', body: read.body, token: '', contentType: null };
 }
 
 /**
@@ -103,9 +124,7 @@ export function meteredGet(context: RecordReadContext): Pick<Store, 'get'> {
       const result = await readKey(context, key);
       if (result.status === 'failed') throw result.error;
       if (result.status === 'missing') return { status: 'missing' };
-      if (result.status === 'too_large') {
-        throw new InspectError('STORE_UNAVAILABLE', `${key} is larger than the inspector reads`, { key });
-      }
+      if (result.status === 'too_large') throw tooLarge(key);
       return { status: 'ok', body: result.body, token: result.token ?? '', contentType: result.contentType };
     },
   };

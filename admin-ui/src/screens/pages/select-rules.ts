@@ -124,10 +124,11 @@ export function isEverything(selection: Selection): boolean {
   return selection.pages.size === 0 && selection.folders.size === 1 && selection.folders.get(ROOT) === true;
 }
 
-/** The selection without the page rules of pages that can no longer be published; the same object when none. */
-export function keepPublishable(selection: Selection, publishable: ReadonlySet<string>): Selection {
-  const stale = [...selection.pages.keys()].filter((id) => !publishable.has(id));
-  if (stale.length === 0) return selection;
+/**
+ * The selection as it can be published now: without the page rules of pages that cannot be. For counting and drawing
+ * only. The selection itself keeps every rule: such a page may be publishable again. The same object when none.
+ */
+export function publishableNow(selection: Selection, publishable: ReadonlySet<string>): Selection {
   const pages = new Map([...selection.pages].filter(([id]) => publishable.has(id)));
-  return { folders: selection.folders, pages };
+  return pages.size === selection.pages.size ? selection : { folders: selection.folders, pages };
 }

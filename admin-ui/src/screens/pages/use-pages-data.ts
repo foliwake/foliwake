@@ -1,7 +1,9 @@
 // What the list of Pages reads, a part at a time (docs/contracts/pages-api.md): the top of the tree with the
 // branches that need attention, each folder when it is opened, the flat list 50 pages at a time, and the
 // search on the server. Never the whole tree at once; Expand all is one pages.list of at most 500 pages.
-// Every read names the preview it is about: when that preview (or live) moves on, everything is read again.
+// Every read names the preview it is about: when that preview (or live) moves on, everything is read again. What was
+// read is kept with the site and the preview it is of, and given only for those: rows of another preview are never on
+// screen, however long the new ones take.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/client';
@@ -43,6 +45,34 @@ interface Releases {
   site: string;
   preview: string | null;
   live: string | null;
+}
+
+/** What was read, with the site and the preview it is of. */
+interface Of<T> {
+  of: string;
+  value: T;
+}
+
+/** The site and the preview of a read. Live is not in it: another live version changes no page of the preview. */
+const readOf = ({ site, preview }: Releases): string => `${site}|${preview}`;
+
+/** State that belongs to one preview: of any other it is `empty`, and what still sets it for another is dropped. */
+function useStateOf<T>(of: string, empty: () => T) {
+  const [kept, setKept] = useState<Of<T>>(() => ({ of, value: empty() }));
+  const blank = useMemo(empty, [of]);
+  const onScreen = useRef(of);
+  onScreen.current = of;
+  const set = useCallback(
+    (next: T | ((current: T) => T)) => {
+      if (onScreen.current !== of) return;
+      setKept((before) => {
+        const current = before.of === of ? before.value : empty();
+        return { of, value: typeof next === 'function' ? (next as (current: T) => T)(current) : next };
+      });
+    },
+    [of],
+  );
+  return [kept.of === of ? kept.value : blank, set] as const;
 }
 
 /** `set` with `key` added or taken out. */
@@ -87,7 +117,7 @@ function useExpandAll(
   set: TreeSetters,
   onStale: () => void,
 ) {
-  const [expanding, setExpanding] = useState(false);
+  const [expanding, setExpanding] = useStateOf<boolean>(readOf(releases), () => false);
   const { site, preview } = releases;
   const { setData, setOpen, setRootError } = set;
   const expandAll = useCallback(() => {
@@ -95,28 +125,29 @@ function useExpandAll(
     setExpanding(true);
     core.pagesList(site, { preview, limit: EXPAND_CAP }).then(
       (answer) => {
+        setExpanding(false);
         if (mine !== generation.current) return;
         const all = listData(answer.pages);
         setData(all);
         setOpen(new Set(knownFolders(all)));
-        setExpanding(false);
       },
       (error: unknown) => {
-        if (mine !== generation.current) return;
         setExpanding(false);
+        if (mine !== generation.current) return;
         if (stale(error)) onStale();
         else setRootError(failure(error));
       },
     );
-  }, [core, site, preview, generation, setData, setOpen, setRootError, onStale]);
+  }, [core, site, preview, generation, setData, setOpen, setRootError, setExpanding, onStale]);
   return { expanding, expandAll };
 }
 
 /** The tree: its top read once per releases, then a folder per request. */
 function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
-  const [data, setData] = useState<TreeData>(emptyTree);
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const [rootError, setRootError] = useState<string | null>(null);
+  const of = readOf(releases);
+  const [data, setData] = useStateOf<TreeData>(of, emptyTree);
+  const [open, setOpen] = useStateOf<Set<string>>(of, () => new Set());
+  const [rootError, setRootError] = useStateOf<string | null>(of, () => null);
   const marks = useFolderMarks();
   const { mark, setError, clear } = marks;
   const { site, preview } = releases;
@@ -140,7 +171,7 @@ function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
         else setRootError(failure(error));
       },
     );
-  }, [core, site, preview, onStale, clear]);
+  }, [core, site, preview, onStale, clear, setData, setOpen, setRootError]);
 
   /** Reads a folder (or the next page of its pages, with `cursor`); a single-child chain reads on to its end. */
   const loadFolder = useCallback(
@@ -167,7 +198,7 @@ function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
         },
       );
     },
-    [core, site, preview, mark, setError, onStale],
+    [core, site, preview, mark, setError, onStale, setData, setOpen],
   );
 
   const toggle = useCallback(
@@ -175,10 +206,10 @@ function useTree(core: CoreClient, releases: Releases, onStale: () => void) {
       setOpen((set) => toggled(set, path, on));
       if (on && !data.entries.has(path)) loadFolder(path);
     },
-    [data, loadFolder],
+    [data, loadFolder, setOpen],
   );
 
-  const collapseAll = useCallback(() => setOpen(new Set()), []);
+  const collapseAll = useCallback(() => setOpen(new Set()), [setOpen]);
   const { loading, errors } = marks;
   return { data, open, loading, errors, rootError, ...expand, loadRoot, loadFolder, toggle, collapseAll };
 }
@@ -190,7 +221,7 @@ function useList(
   query: { filter?: PagesFilter; source?: string },
   onStale: () => void,
 ) {
-  const [list, setList] = useState<ListState>(emptyList);
+  const [list, setList] = useStateOf<ListState>(readOf(releases), emptyList);
   const { site, preview } = releases;
   const generation = useRef(0);
   const { filter, source } = query;
@@ -223,20 +254,22 @@ function useList(
         },
       );
     },
-    [core, site, preview, filter, source, onStale],
+    [core, site, preview, filter, source, onStale, setList],
   );
 
   return { list, load, more: () => list.cursor && !list.loading && load(list.cursor) };
 }
 
+const noSearch = (): SearchState => ({ query: '', answer: null, loading: false, error: null });
+
 /** The search, debounced, on the server: the matches and the folders above them. */
 function useSearch(core: CoreClient, releases: Releases, query: string, source: string, onStale: () => void) {
-  const [search, setSearch] = useState<SearchState>({ query: '', answer: null, loading: false, error: null });
+  const [search, setSearch] = useStateOf<SearchState>(readOf(releases), noSearch);
   const { site, preview } = releases;
   const q = query.trim();
   useEffect(() => {
     if (q === '') {
-      setSearch({ query: '', answer: null, loading: false, error: null });
+      setSearch(noSearch());
       return;
     }
     setSearch((current) => ({ ...current, query: q, loading: true, error: null }));
@@ -255,7 +288,7 @@ function useSearch(core: CoreClient, releases: Releases, query: string, source: 
       current = false;
       window.clearTimeout(timer);
     };
-  }, [core, site, preview, q, source, onStale]);
+  }, [core, site, preview, q, source, onStale, setSearch]);
   return search;
 }
 
@@ -289,7 +322,14 @@ export function usePagesData(core: CoreClient, releases: Releases, query: PagesQ
   useEffect(() => {
     if (ready && wantsList) loadList();
   }, [key, ready, wantsList, loadList]);
-  return { tree, list, search };
+  /** The preview whose folders and pages are on screen; null while they are read. */
+  const rowsOf = tree.data.summaries.has(ROOT) ? releases.preview : null;
+  /** Whether what the person looks at now (the tree, the list, the matches) was read for that preview. */
+  const shown =
+    rowsOf !== null &&
+    (!wantsList || list.list.total !== null) &&
+    (query.query.trim() === '' || search.answer !== null);
+  return { tree, list, search, rowsOf, shown };
 }
 
 export type PagesData = ReturnType<typeof usePagesData>;

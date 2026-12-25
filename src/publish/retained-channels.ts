@@ -21,6 +21,7 @@ import {
   siteReleaseKey,
 } from './records.js';
 import type { Store } from '../store/types.js';
+import { entriesOf, lazyValues, snapshotEntries } from './retained-entries.js';
 
 /** Why a channel is retained. */
 export type RetainedReason = 'live' | 'history' | 'preview' | 'operation' | 'migration-preview';
@@ -59,11 +60,18 @@ export const FAIL_CLOSED: ChannelPolicy = Object.freeze({ mode: 'fail-closed' })
 type Json = Record<string, unknown>;
 type Records = Pick<Store, 'get'>;
 
+/** Whether the reader has the entries of the content release at `key` already. */
+export type KnownContent = (key: string) => boolean;
+
 /** The reads of one enumeration and its policy. */
 interface Scan {
   records: Records;
   policy: ChannelPolicy;
+  /** A known content release is not read again: its channel is given without entries. */
+  known: KnownContent;
 }
+
+const NOTHING_KNOWN: KnownContent = () => false;
 
 /** A record a channel needs could not be used: the policy decides. Returns only under `report`. */
 class Skip extends Error {}
@@ -109,10 +117,6 @@ function channel(facts: ChannelFacts, list: Iterable<ContentEntry>): RetainedCha
   return { ...facts, entries: () => entriesOf(list) };
 }
 
-async function* entriesOf(list: Iterable<ContentEntry>): AsyncIterable<ContentEntry> {
-  for (const entry of list) yield entry;
-}
-
 const ID_PATTERNS = { site: /^sr_[0-9a-f]{32}$/, content: /^cr_[0-9a-f]{64}$/ } as const;
 
 /**
@@ -140,13 +144,13 @@ function validRef(scan: Scan, ref: Read, key: string): boolean {
 }
 
 /** A content release's entries. Under `report`, a record without an entries object is RECORD_INVALID. */
-function valuesOf(scan: Scan, record: Json, key: string): ContentEntry[] {
+function valuesOf(scan: Scan, record: Json, key: string): Iterable<ContentEntry> {
   const entries = record.entries;
   const isObject = typeof entries === 'object' && entries !== null && !Array.isArray(entries);
   if (scan.policy.mode === 'report' && !isObject) {
     refuse(scan, { code: 'RECORD_INVALID', key, message: `${key} has no entries` }, new Error(key));
   }
-  return Object.values(entries as Record<string, ContentEntry>);
+  return lazyValues(entries as Record<string, ContentEntry>);
 }
 
 /** What a release channel is beside its ID and prefix. */
@@ -166,7 +170,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
   if (!validId(scan, contentRelease, 'content', srKey)) throw new Skip(srKey);
   const why = 'the content release of a retained site release';
   const crKey = contentReleaseKey(contentRelease as never, prefix);
-  const cr = await required(scan, crKey, why);
+  const entries = scan.known(crKey) ? [] : valuesOf(scan, await required(scan, crKey, why), crKey);
   const facts: ChannelFacts = {
     reason: role.reason,
     siteRelease: id as SiteReleaseId,
@@ -176,7 +180,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
     operation: role.operation ?? null,
     generation: role.generation ?? null,
   };
-  return { sr, channel: channel(facts, valuesOf(scan, cr, crKey)) };
+  return { sr, channel: channel(facts, entries) };
 }
 
 /** A release channel under `report`: null when it was skipped. */
@@ -193,6 +197,17 @@ function historyBroken(scan: Scan, key: string, message: string, error: Error): 
   if (scan.policy.mode === 'fail-closed') throw error;
   scan.policy.report({ code: 'HISTORY_BROKEN', key, message });
   return null;
+}
+
+/**
+ * Under `report`, a release that says nothing about its parent ends the history as a broken one, not as its first
+ * release. Fail-closed reads it as before.
+ */
+function namesParent(scan: Scan, release: Json, id: string): boolean {
+  if (scan.policy.mode === 'fail-closed' || release.parent !== undefined) return true;
+  const key = siteReleaseKey(id as SiteReleaseId);
+  scan.policy.report({ code: 'HISTORY_BROKEN', key, message: `${key} does not name its parent` });
+  return false;
 }
 
 const HISTORY_RELEASE = 'a release of the live history';
@@ -217,6 +232,7 @@ async function* liveChain(scan: Scan): AsyncIterable<RetainedChannel> {
     const read = await chainRelease(scan, id, role);
     if (read === null) return;
     yield read.channel;
+    if (!namesParent(scan, read.sr, id)) return;
     id = (read.sr.parent as string | null) ?? null;
   }
 }
@@ -230,7 +246,7 @@ async function chainRelease(scan: Scan, id: string, role: ReleaseRole) {
   return null;
 }
 
-function entriesOrSkip(scan: Scan, record: Json, key: string): ContentEntry[] | null {
+function entriesOrSkip(scan: Scan, record: Json, key: string): Iterable<ContentEntry> | null {
   try {
     return valuesOf(scan, record, key);
   } catch (error) {
@@ -304,7 +320,7 @@ async function* openTarget(scan: Scan, intent: PublishIntent): AsyncIterable<Ret
 }
 
 /** The entries an open operation prepared (its snapshot). */
-function snapshotChannel(intent: PublishIntent): RetainedChannel {
+function snapshotChannel(scan: Scan, intent: PublishIntent): RetainedChannel {
   const facts: ChannelFacts = {
     reason: 'operation',
     siteRelease: null,
@@ -314,10 +330,7 @@ function snapshotChannel(intent: PublishIntent): RetainedChannel {
     operation: intent.operation_id,
     generation: null,
   };
-  return channel(
-    facts,
-    (intent.snapshot ?? []).map((item) => item.entry),
-  );
+  return channel(facts, snapshotEntries(intent, scan.policy.mode === 'report'));
 }
 
 /**
@@ -325,7 +338,7 @@ function snapshotChannel(intent: PublishIntent): RetainedChannel {
  * it commits from, which stays retained even when another preview has replaced it.
  */
 async function* openOperation(scan: Scan, intent: PublishIntent): AsyncIterable<RetainedChannel> {
-  yield snapshotChannel(intent);
+  yield snapshotChannel(scan, intent);
   if (intent.target?.site_release) yield* openTarget(scan, intent);
   const reviewed = intent.migration?.preview ?? null;
   if (reviewed === null) return;
@@ -333,6 +346,28 @@ async function* openOperation(scan: Scan, intent: PublishIntent): AsyncIterable<
   const role: ReleaseRole = { reason: 'migration-preview', why, operation: intent.operation_id };
   const read = await releaseOrSkip(scan, reviewed, PREVIEW_PREFIX, role);
   if (read !== null) yield read.channel;
+}
+
+/** The channels of a site by part, for a reader that chooses their order (an inspector reads the history last). */
+export interface RetainedParts {
+  /** The live release, then the releases before it. */
+  liveChain(): AsyncIterable<RetainedChannel>;
+  preview(): AsyncIterable<RetainedChannel>;
+  operation(intent: PublishIntent): AsyncIterable<RetainedChannel>;
+}
+
+/** `known`: content releases the reader has scanned already; their channels are given without entries. */
+export function retainedParts(
+  records: Records,
+  policy: ChannelPolicy,
+  known: KnownContent = NOTHING_KNOWN,
+): RetainedParts {
+  const scan: Scan = { records, policy, known };
+  return {
+    liveChain: () => liveChain(scan),
+    preview: () => currentPreview(scan),
+    operation: (intent) => openOperation(scan, intent),
+  };
 }
 
 /**
@@ -344,8 +379,8 @@ export async function* retainedChannels(
   open: Iterable<PublishIntent>,
   policy: ChannelPolicy = FAIL_CLOSED,
 ): AsyncIterable<RetainedChannel> {
-  const scan: Scan = { records, policy };
-  yield* liveChain(scan);
-  yield* currentPreview(scan);
-  for (const intent of open) yield* openOperation(scan, intent);
+  const parts = retainedParts(records, policy);
+  yield* parts.liveChain();
+  yield* parts.preview();
+  for (const intent of open) yield* parts.operation(intent);
 }

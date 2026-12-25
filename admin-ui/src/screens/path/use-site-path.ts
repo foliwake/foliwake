@@ -73,6 +73,27 @@ function lastFetchedAt(sources: SiteView['sources']): string | null {
   return times.filter((t): t is string => Boolean(t)).sort().at(-1) ?? null;
 }
 
+/**
+ * Numbers the reads as they begin. An answer counts only while no later read has answered: a late one would put an
+ * older preview back on the screen, and what was selected for the newer one would be lost.
+ */
+function useReadOrder() {
+  const begun = useRef(0);
+  const answered = useRef(0);
+  const begin = useCallback(() => (begun.current += 1), []);
+  const isNewest = useCallback((read: number) => read === begun.current, []);
+  const accept = useCallback((read: number) => {
+    if (read <= answered.current) return false;
+    answered.current = read;
+    return true;
+  }, []);
+  /** Every read that is under way no longer counts. */
+  const dropAll = useCallback(() => {
+    answered.current = begun.current;
+  }, []);
+  return { begin, isNewest, accept, dropAll };
+}
+
 /** The release view, read on demand; a failed read keeps the previous one and says when it was read. */
 function useReleaseRead(siteId: string, onRead: () => void) {
   const { api } = useApp();
@@ -83,25 +104,30 @@ function useReleaseRead(siteId: string, onRead: () => void) {
   const [releaseReadAt, setReleaseReadAt] = useState<string | null>(null);
   const read = useRef(onRead);
   read.current = onRead;
+  const { begin, isNewest, accept, dropAll } = useReadOrder();
   const loadRelease = useCallback(async () => {
     read.current();
+    const mine = begin();
     setLoading(true);
     try {
-      setRelease(await api.release(siteId));
+      const answer = await api.release(siteId);
+      if (!accept(mine)) return;
+      setRelease(answer);
       const at = new Date().toISOString();
       setReleaseReadAt(at);
       setReleaseOkAt(at);
       setLoadError(null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'The release state could not be read.');
+      if (accept(mine)) setLoadError(e instanceof Error ? e.message : 'The release state could not be read.');
     } finally {
-      setLoading(false);
+      if (isNewest(mine)) setLoading(false);
     }
-  }, [api, siteId]);
+  }, [api, siteId, begin, isNewest, accept]);
   const reset = useCallback(() => {
+    dropAll();
     setRelease(null);
     setReleaseOkAt(null);
-  }, []);
+  }, [dropAll]);
   return { release, loading, loadError, releaseOkAt, releaseReadAt, loadRelease, reset };
 }
 

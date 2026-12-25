@@ -8,6 +8,7 @@ import type { BranchManager } from '../branches/index.js';
 import type { Publisher, PublishIntent, PublishProgress } from '../publish/index.js';
 import type { AddressDefaults } from '../sites/addresses.js';
 import type { LocalStoragePlace } from '../sites/storage-target.js';
+import type { StorageInspector } from '../inspect/storage-graph.js';
 import type { Site } from '../sites/config.js';
 import type { ContentOperationOutcome, ContentOperationRequest } from '../operations/content-operation.js';
 import type { JsonObject, SiteRemoveResult, SiteRevision, StoredSite } from '../sites/store/types.js';
@@ -41,6 +42,8 @@ export interface CoreRuntime {
    * or false for a runtime that answers over HTTP.
    */
   answersStayLocal?: boolean;
+  /** Reads storage graphs (`sites.storageGraph`); absent: the one of this process. */
+  inspector?: StorageInspector;
   /** The workspace: a folder that replaces the sites' content sources for this run, or null. Never part of a request. */
   contentFolder: string | null;
   /**

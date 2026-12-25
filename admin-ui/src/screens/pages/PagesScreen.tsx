@@ -22,6 +22,7 @@ import { type SitePath, useSitePath } from '../path/use-site-path';
 import { blockedReasons, staleSelectedSources } from './blocked-reasons';
 import { EmptyPages } from './EmptyPages';
 import { PagesLiveDialogs, usePagesLiveChanges } from './live-changes';
+import { GraphPickStart } from './GraphPickBar';
 import { NeedsAttention, useRollout } from './NeedsAttention';
 import { PagesActivity } from './PagesActivity';
 import { PagesDrawer } from './PagesDrawer';
@@ -32,6 +33,7 @@ import { AttemptFailed, PublishBanners, SiteNotices } from './PublishBanners';
 import { BlockedReasonList, StaleSources } from './PublishBlocks';
 import { PublishConfirm } from './PublishConfirm';
 import { liveSegment, sourcesSegment, stripAction } from './strip-state';
+import { useGraphPick } from './use-graph-pick';
 import { usePagesData } from './use-pages-data';
 import { usePagesQuery } from './use-pages-query';
 import { type PageRules, usePageRules } from './use-page-rules';
@@ -45,14 +47,18 @@ function previewFailed(path: SitePath): boolean {
   return Boolean(attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !path.runningPreview);
 }
 
-/** Why Publish is refused now (the server's evidence, the running jobs and this tab's selection). */
-function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules) {
+/**
+ * Why Publish is refused now (the server's evidence, the running jobs and this tab's selection). `shown`: the rows on
+ * screen are of the reviewed preview; until then nothing can be published unseen.
+ */
+function usePublishBlocked(site: SiteView, path: SitePath, rules: PageRules, shown: boolean) {
   const staleSources = site.sources.filter((s) => s.mode === 'snapshot' && s.stale);
   const staleSelected = staleSelectedSources(staleSources, rules.selectedPages, rules.useSelected);
   const selected = rules.selectedPages.map((p) => p.pageId);
   const facts = { site, view: path.view, runningPreview: path.runningPreview, runningPublish: path.runningPublish };
   const reasons = blockedReasons({ ...facts, selected, cleared: rules.cleared, staleSelected });
-  const blocked = reasons.some((r) => r.code !== 'NOTHING_SELECTED') || Boolean(site.problem) || !path.view?.expect;
+  const refused = reasons.some((r) => r.code !== 'NOTHING_SELECTED');
+  const blocked = refused || Boolean(site.problem) || !path.view?.expect || !rules.isOne || !shown;
   return { reasons, blocked, staleSources };
 }
 
@@ -105,13 +111,14 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const releases = { site: site.id, preview: view?.preview?.release ?? null, live: view?.live?.release ?? null };
   const data = usePagesData(core, releases, query, onStale);
   const summaries = data.tree.data.summaries;
-  const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish);
+  const rules = usePageRules(site, view, (folder) => summaries.get(folder)?.toPublish, data.rowsOf);
   const follow = usePublishFollow({ ...path, view });
   const changes = usePagesLiveChanges(site, view, loadRelease);
   const pendingPages = useMemo(() => pendingByPage(path.pending.data), [path.pending.data]);
-  const { reasons, blocked, staleSources } = usePublishBlocked(site, path, rules);
+  const { reasons, blocked, staleSources } = usePublishBlocked(site, path, rules, data.shown);
   const openConfirm = usePublishFlow(core, site, path, rules, blocked);
   const route = usePageRoute(site, view, pageId);
+  const graphPick = useGraphPick(site.id, view?.live ? 'live' : 'preview');
   const label = sourceLabel(path.strip.sources);
   const startPreview = () => {
     rules.setCleared(false);
@@ -127,7 +134,10 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
 
   return (
     <>
-      <PageHeader title="Pages" />
+      <PageHeader
+        title="Pages"
+        actions={graphPick && !graphPick.on && view?.preview ? <GraphPickStart pick={graphPick} /> : null}
+      />
       <NeedsAttention site={site} view={view} rollout={code.rollout} failed={failed} />
       <ReadError
         error={path.loadError}
@@ -181,7 +191,8 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
           query={query}
           setQuery={setQuery}
           selection={rules}
-          canPick={!site.problem && Boolean(view.expect)}
+          graphPick={graphPick}
+          canPick={!site.problem && Boolean(view.expect) && rules.isOne}
           sources={sources}
           pending={new Set(pendingPages.keys())}
           onOpen={route.openPage}
