@@ -48,7 +48,8 @@ export function checkPhases(oracle, outcome) {
   const [readiness, ordinary, last] = ['readiness', 'ordinary', 'reconciliation'].map((name) =>
     phases.find((phase) => phase.name === name),
   );
-  if (readiness) assert.ok(near(readiness.endsAtMs, readiness.atMs + of.budgets.readinessMs), `${invocation}: readiness`);
+  if (readiness)
+    assert.ok(near(readiness.endsAtMs, readiness.atMs + of.budgets.readinessMs), `${invocation}: readiness`);
   if (ordinary) checkOrdinary(of, readiness, ordinary);
   if (last) checkReconciliation(oracle, outcome, of, ordinary, last);
 }
