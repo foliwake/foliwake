@@ -4,6 +4,7 @@ import { useRef, useState, type DragEvent } from 'react';
 import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { plural } from '../shared';
+import { useHold } from '../../shell/leave-guard';
 import { FirstUploadWarning } from './MediaStates';
 import { ACCEPT } from './ReplaceDialog';
 import { UploadRows } from './UploadRows';
@@ -87,12 +88,21 @@ function summary({ toSend, copies, problems, saved, waiting }: UploadCounts): st
   return parts.filter(Boolean).join(' · ');
 }
 
+/** What closing the dialog now would lose or hide. */
+function holdOf(upload: Upload, { toSend, waiting }: UploadCounts): string | null {
+  if (upload.isRunning) return 'Pictures are being sent. Leaving stops the upload after the one that is being saved.';
+  if (upload.rows.some(({ state }) => state.kind === 'unknown')) {
+    return 'It is not known yet whether a picture was saved. If you leave now, look for it before you upload it again.';
+  }
+  return toSend + waiting > 0 ? 'The pictures you chose are not all sent.' : null;
+}
+
 /** The buttons at the foot: send, stop after this file, or close when nothing is left. */
 function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCounts; onClose: () => void }) {
   if (upload.isRunning) {
     return (
       <Button type="button" variant="outline" onClick={upload.stop}>
-        Stop after this file
+        Stop
       </Button>
     );
   }
@@ -114,35 +124,29 @@ function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCount
 export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClose, ...props }: UploadDialogProps) {
   const [folder, setFolder] = useState(props.folder);
   const upload = useUpload({ api, core, site }, folder, dropped, onSaved);
-  const [isOverMax, setIsOverMax] = useState(false);
   const counts = countsOf(upload.rows, folder);
   const hasRows = upload.rows.length > 0;
-  function add(files: File[]) {
-    const room = FILES_MAX - upload.rows.length;
-    setIsOverMax(files.length > room);
-    void upload.add(files.slice(0, room));
-  }
-  // While files are sent, closing would hide what becomes of them.
-  const close = () => (upload.isRunning ? upload.stop() : onClose());
+  const { leave } = useHold(holdOf(upload, counts));
+  const close = () => leave(onClose);
   return (
     <Modal
       title="Upload pictures"
       onClose={close}
       wide
       testId="media-upload"
-      footer={<Foot upload={upload} counts={counts} onClose={onClose} />}
+      footer={<Foot upload={upload} counts={counts} onClose={close} />}
     >
       {isFirst && counts.saved === 0 ? <FirstUploadWarning /> : null}
       {canHash() ? (
-        <DropZone onFiles={add} hasRows={hasRows} />
+        <DropZone onFiles={(files) => void upload.add(files)} hasRows={hasRows} />
       ) : (
         <Note title="No uploads here." warning>
           {HASH_NEEDS_HTTPS}
         </Note>
       )}
-      {isOverMax ? (
+      {upload.leftOut > 0 ? (
         <Note title={`At most ${FILES_MAX} files at a time.`} warning>
-          The others were left out.
+          {plural(upload.leftOut, 'file was', 'files were')} left out.
         </Note>
       ) : null}
       {hasRows ? (

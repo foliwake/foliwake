@@ -1,13 +1,12 @@
 // An earlier version shown again: a new version with its bytes.
 import type { SizedVersion } from '../../api/media-types';
-import { ChangeProblem } from './ChangeProblem';
+import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { Thumb } from './Thumb';
 import { nextNumber } from './Versions';
 import { useChange } from './use-change';
 
 import { Modal } from '@/components/modal';
-import { Button } from '@/components/ui/button';
 
 type RestoreDialogProps = ItemDialogProps & { version: SizedVersion };
 
@@ -18,21 +17,22 @@ export function RestoreDialog({ core, site, item, version, onSaved, onClose }: R
   });
   const { sha256, bytes, ext, n } = version;
   const next = nextNumber(item);
-  const restore = () => changing.run(item, (change) => core.addMediaVersion(change, { sha256, bytes, ext }));
+  const restore = () =>
+    changing.start('addVersion', { item: `~${item.id}`, rev: item.rev, file: { sha256, bytes, ext } });
   return (
     <Modal
       title={`Restore version ${n}?`}
-      onClose={onClose}
+      onClose={closeChange(changing, onClose)}
       testId="media-restore"
       footer={
-        <>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" disabled={changing.isRunning} onClick={() => void restore()}>
-            {changing.isRunning ? 'Restoring…' : `Restore as version ${next}`}
-          </Button>
-        </>
+        <ChangeButtons
+          changing={changing}
+          label={`Restore as version ${next}`}
+          busy="Restoring…"
+          disabled={false}
+          onSubmit={restore}
+          onClose={onClose}
+        />
       }
     >
       <Thumb of={{ site, item: item.id, version: n }} alt={`Version ${n}`} className="h-48 w-full rounded-md" />

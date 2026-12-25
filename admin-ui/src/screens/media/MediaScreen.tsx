@@ -16,15 +16,7 @@ import { LoadingPictures, MediaFailed, NoPictures, NothingFits } from './MediaSt
 import { type MediaView, MediaToolbar } from './MediaToolbar';
 import { UploadDialog } from './UploadDialog';
 import { useFolders } from './use-folders';
-import {
-  type Failure,
-  type MediaFilter,
-  NO_FILTER,
-  isFiltered,
-  useMayWrite,
-  useMediaList,
-  useMediaTags,
-} from './use-media';
+import { type Failure, type MediaFilter, NO_FILTER, useMayWrite, useMediaList, useMediaTags } from './use-media';
 
 import { Drawer } from '@/components/drawer';
 import { ICON } from '@/components/icons';
@@ -130,11 +122,11 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const [version, setVersion] = useState(0);
   const [upload, setUpload] = useState<File[] | null>(null);
   const [isPicking, setIsPicking] = useState(false);
-  const { list, failure, isLoading, refresh, more } = useMediaList(core, site, filter);
+  const { list, isWhole, failure, isLoading, refresh, more } = useMediaList(core, site, filter);
   const tags = useMediaTags(core, site, version);
   const folders = useFolders(core, site, version, filter.folder);
   const mayWrite = useMayWrite(core, site) === true;
-  const isEmpty = useIsEmpty(list, !isFiltered(filter) && !isLoading);
+  const isEmpty = useIsEmpty(list, isWhole);
 
   const change = (next: Partial<MediaFilter>) => setFilter((now) => ({ ...now, ...next }));
   const changed = () => {

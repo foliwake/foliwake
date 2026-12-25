@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, Copy, X } from 'lucide-react';
 
 import { formatBytes } from '../storage/summary-texts';
 import { LocalPicture } from './Thumb';
-import { type UploadRow, type Verdict, verdictOf } from './upload-rows';
+import { type UploadRow, type Verdict, isFixed, pathOf, verdictOf } from './upload-rows';
 import type { Upload } from './use-upload';
 
 import { Spinner } from '@/components/spinner';
@@ -40,23 +40,26 @@ function verdictText(verdict: Verdict): Said {
   }
 }
 
-function saidOf(row: UploadRow, verdict: Verdict): Said {
-  const { progress } = row;
-  switch (progress.at) {
+function saidOf(row: UploadRow, verdict: Verdict, path: string): Said {
+  const { state } = row;
+  switch (state.kind) {
+    case 'storing':
+      return { tone: 'busy', text: 'Sending the file…' };
     case 'sending':
-      return { tone: 'busy', text: 'Sending…' };
+      return { tone: 'busy', text: 'Saving. It can no longer be stopped.' };
     case 'saved':
-      return { tone: 'ok', text: `Saved as ${progress.path}` };
+      return { tone: 'ok', text: `Saved as ${path}` };
     case 'unknown':
-      return { tone: 'problem', text: `Not known yet whether it was saved: ${progress.message}` };
-    case 'failed':
-      return verdict.kind === 'send'
-        ? { tone: 'problem', text: `Not saved: ${progress.message}` }
-        : verdictText(verdict);
+      return { tone: 'problem', text: `Not known yet whether it was saved as ${path}: ${state.message}` };
+    case 'refused':
+      return isJudged(verdict) ? verdictText(verdict) : { tone: 'problem', text: `Not saved: ${state.message}` };
     default:
       return verdictText(verdict);
   }
 }
+
+/** Whether the newest verdict says more of a refused row than its refusal. */
+const isJudged = ({ kind }: Verdict): boolean => kind !== 'send' && kind !== 'checking';
 
 function StateIcon({ tone }: { tone: Tone }) {
   if (tone === 'busy') return <Spinner className="size-4" />;
@@ -87,10 +90,10 @@ function KeepCopy({ row, verdict, upload }: RowProps) {
   );
 }
 
-function Row({ row, verdict, upload }: RowProps) {
-  const { tone, text } = saidOf(row, verdict);
-  const isOpen = row.progress.at === 'ready' || row.progress.at === 'failed';
-  const canName = row.unusable === null && row.progress.at !== 'saved';
+function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
+  const { tone, text } = saidOf(row, verdict, path);
+  const isOpen = !isFixed(row);
+  const canName = row.unusable === null && row.state.kind !== 'saved';
   return (
     <li
       className="flex items-start gap-3 border-b py-3 last:border-0"
@@ -137,7 +140,13 @@ export function UploadRows({ upload, folder }: { upload: Upload; folder: string 
   return (
     <ul className="max-h-[45dvh] overflow-y-auto border-y" data-testid="upload-rows">
       {upload.rows.map((row) => (
-        <Row key={row.key} row={row} verdict={verdictOf(row, upload.rows, folder)} upload={upload} />
+        <Row
+          key={row.key}
+          row={row}
+          verdict={verdictOf(row, upload.rows, folder)}
+          upload={upload}
+          path={pathOf(row, folder)}
+        />
       ))}
     </ul>
   );

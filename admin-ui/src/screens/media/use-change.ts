@@ -1,54 +1,72 @@
-// One change a dialog or form makes: it runs, is saved, is refused, or stays unknown until the same request is sent
-// again. The request id belongs to what is sent: other content is another request.
-import { useRef, useState } from 'react';
+// One change a dialog or form makes, by the state machine of change-run.ts, and the hold on the way out while its
+// outcome is open. Another change can be made only when the last one is known to be saved or not saved.
+import { useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
-import type { ItemChange, MediaChange, MediaItem } from '../../api/media-types';
+import type { ChangePayloads, ChangeProcedure, MediaItem } from '../../api/media-types';
+import { useHold } from '../../shell/leave-guard';
+import { type ChangeCalls, ChangeRun, type ChangeState } from './change-run';
 import { newRequestId } from './request-id';
-import { type ChangeOutcome, runChange } from './run-change';
 
-export type Unsaved = Exclude<ChangeOutcome, { kind: 'saved' }>;
+const SENDING =
+  'A change was sent and can no longer be stopped. If you leave now, look at the picture again to see what became of it.';
+const UNKNOWN =
+  'It is not known yet whether a change was saved. If you leave now, look at the picture again before you repeat it.';
+const HOLDS: Partial<Record<ChangeState['kind'], string>> = { sending: SENDING, unknown: UNKNOWN };
 
-type Send = (change: ItemChange) => Promise<MediaChange>;
+export const callsOf = (core: CoreClient, site: string): ChangeCalls => ({
+  send: (procedure, input) => core.changeMedia(procedure, input),
+  ask: (request) => core.mediaRequest(site, request),
+  read: (item) => core.mediaItem(site, item),
+});
 
 export interface Changing {
+  state: ChangeState;
+  /** The bytes or the change are on their way. */
   isRunning: boolean;
-  /** Why the last try is not saved; null after a success or before the first one. */
-  problem: Unsaved | null;
-  /** Sends the change made on `item`. */
-  run(item: MediaItem, send: Send): Promise<void>;
+  /** Its outcome is not known: nothing else may be sent in its place. */
+  isOpen: boolean;
+  /** Makes a change and runs it; `store` brings its bytes first. Does nothing while the last one is open. */
+  start<P extends ChangeProcedure>(procedure: P, payload: ChangePayloads[P], store?: ChangeCalls['store']): void;
   /** Sends the very same request again. */
-  again(): Promise<void>;
+  again(): void;
+  /** Stops a change that was not sent yet; false when it is too late. */
+  stop(): boolean;
+  /** Forgets a refusal, as what it was about is typed anew. */
   clear(): void;
+  /** Leaves through the hold of this change: `proceed` runs when nothing is open, or the person says so. */
+  leave(proceed: () => void): void;
 }
 
+const READY: ChangeState = { kind: 'ready' };
+
 export function useChange(core: CoreClient, site: string, onSaved: (item: MediaItem | null) => void): Changing {
-  const [isRunning, setIsRunning] = useState(false);
-  const [problem, setProblem] = useState<Unsaved | null>(null);
-  const last = useRef<{ change: ItemChange; send: Send } | null>(null);
+  const [state, setState] = useState<ChangeState>(READY);
+  const run = useRef<ChangeRun | null>(null);
+  const saved = useRef(onSaved);
+  saved.current = onSaved;
+  const { leave } = useHold(HOLDS[state.kind] ?? null);
 
-  async function deliver() {
-    if (last.current === null) return;
-    const { change, send } = last.current;
-    setIsRunning(true);
-    const outcome = await runChange({
-      send: () => send(change),
-      ask: () => core.mediaRequest(site, change.request),
-      read: () => core.mediaItem(site, change.item),
-    });
-    setIsRunning(false);
-    setProblem(outcome.kind === 'saved' ? null : outcome);
-    if (outcome.kind === 'saved') onSaved(outcome.item);
-  }
+  const calls = useMemo(() => {
+    const go = async (made: ChangeRun) => {
+      const end = await made.run();
+      if (end.kind === 'saved') saved.current(end.item);
+    };
+    const isOpen = () => ['storing', 'sending', 'unknown'].includes(run.current?.state.kind ?? 'ready');
+    const start: Changing['start'] = (procedure, payload, store) => {
+      if (isOpen()) return;
+      const change = { site, request: newRequestId(), procedure, payload };
+      run.current = new ChangeRun(change, { ...callsOf(core, site), ...(store ? { store } : {}) }, setState);
+      void go(run.current);
+    };
+    const again = () => void (run.current && go(run.current));
+    const stop = () => run.current?.stop() ?? true;
+    const clear = () => {
+      if (!isOpen()) setState(READY);
+    };
+    return { start, again, stop, clear };
+  }, [core, site]);
 
-  return {
-    isRunning,
-    problem,
-    again: deliver,
-    clear: () => setProblem(null),
-    run: (item, send) => {
-      last.current = { change: { site, request: newRequestId(), item: `~${item.id}`, rev: item.rev }, send };
-      return deliver();
-    },
-  };
+  const isRunning = state.kind === 'storing' || state.kind === 'sending';
+  return { state, isRunning, isOpen: isRunning || state.kind === 'unknown', leave, ...calls };
 }

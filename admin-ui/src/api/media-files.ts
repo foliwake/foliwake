@@ -29,8 +29,14 @@ async function send(api: AdminApi, path: string, init: RequestInit): Promise<Res
 }
 
 /** Stores the original in the site's private storage; sending the same bytes again changes nothing. */
-export async function sendOriginal(api: AdminApi, site: string, file: StoredFile, body: Blob): Promise<void> {
-  await send(api, `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`, { method: 'PUT', body });
+export async function sendOriginal(
+  api: AdminApi,
+  site: string,
+  file: StoredFile,
+  body: Blob,
+  signal: AbortSignal,
+): Promise<void> {
+  await send(api, `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`, { method: 'PUT', body, signal });
 }
 
 /** A small picture of a version; the browser keeps it and asks the server every time whether it still may. */

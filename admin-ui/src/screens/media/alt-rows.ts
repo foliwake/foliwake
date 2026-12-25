@@ -57,17 +57,3 @@ const sorted = (alt: AltText): AltText =>
   alt === null || typeof alt === 'string' ? alt : Object.fromEntries(Object.entries(alt).sort());
 
 export const isSameAlt = (a: AltText, b: AltText): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
-
-/**
- * The alt text to save; undefined when there is nothing to save. Empty rows of a picture whose alt text was never
- * written are no decision: only `isDecoration` says that it needs none.
- */
-export function altEdit(
-  alt: AltText,
-  rows: readonly AltRow[],
-  isDecoration: boolean,
-): Exclude<AltText, null> | undefined {
-  const next = isDecoration ? '' : altOf(rows);
-  if (isSameAlt(alt, next)) return undefined;
-  return alt === null && next === '' && !isDecoration ? undefined : next;
-}

@@ -14,8 +14,8 @@ PUT of an [original](#originals), with the session's cookie, its CSRF header and
 the rights of its account. Every other route answers a session `404`. The site's store must be bound to the site
 and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`, `SITE_BINDING_CONFLICT`,
 `STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message", …}}` with its HTTP
-status. Rate limits per account (all keys of one person together) and server process: 120 batch checks and whole
-files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
+status. Rate limits per account (all keys and dashboard sessions of one person together) and server process: 120 batch
+checks and whole files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
 
 ## Batch check
 
@@ -104,7 +104,7 @@ never at `media/`. No origin, read broker or public address reads that key.
   when an installation's image ceiling is higher for the image pipeline (`422 CONTENT_DATA_TOO_LARGE` before the body
   is read). It needs no `files` setting: an original is no data file. So a site without `files` still takes
   originals from its members with `files.write`; nothing of them is delivered.
-- A listener holds at most 128 MiB of originals' bodies at once, counted by their declared size before a byte is read
+- A server process holds at most 128 MiB of originals' bodies at once, counted by their declared size before a byte is read
   and given back when the request ends, however it ends (one original larger than that is taken alone). Over it the
   request is refused at once: `503 FILE_UPLOADS_BUSY`, `Retry-After: 5` and `retryAfter` in the answer. Data files
   are not counted here: they are held to `partBytes`.

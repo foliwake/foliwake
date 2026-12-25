@@ -143,7 +143,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });
-  const sessionMedia = sessionMediaRoutes({ runtime: coreRuntime });
+  const sessionMedia = sessionMediaRoutes({ runtime: coreRuntime, limits: options.filesLimits });
   const resolvedSite = async (siteId: string) => {
     const { state, entry } = await entryOf(siteId);
     if (!entry.site || entry.problem) throw new ApiError(422, 'SITE_UNRESOLVED', `The configuration of site "${siteId}" could not be resolved: ${entry.problem?.message ?? 'unknown problem'}`);

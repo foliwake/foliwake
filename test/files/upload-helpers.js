@@ -6,6 +6,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { newFilesLimits } from '../../dist/http/files-limits.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { keyFor, startTestApi } from '../http/helpers.js';
 
@@ -35,7 +36,7 @@ export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOve
   };
   const files = { fileSiteOf: async () => state.site, partBytes, checkPool, largeOver, now: () => state.now() };
   if (largeChecks) files.largeChecks = largeChecks;
-  if (originalBodies) files.originalBodies = originalBodies;
+  if (originalBodies) files.limits = newFilesLimits(originalBodies);
   const api = await startTestApi({ setup, files });
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'foliwake-upload-scratch-'));
   const ownerKey = await keyFor(api);

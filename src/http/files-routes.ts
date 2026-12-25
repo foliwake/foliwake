@@ -18,16 +18,15 @@ import { type Grant, requireSiteAccess } from '../core/grants.js';
 import type { CoreRuntime, CoreSite } from '../core/runtime.js';
 import { verifyExistingOf } from '../publish/upload-session.js';
 import { goneSignal } from '../shared/gone-signal.js';
-import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
-import { BodyBudget } from '../files/upload/body-budget.js';
 import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
+import { type FilesLimits, newFilesLimits } from './files-limits.js';
 import { sendFilesFailure } from './files-failure.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
-import { type FilesBudget, type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
+import { type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
 import { bearerOf, sendJson } from './wire.js';
 
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not upload. */
@@ -50,8 +49,8 @@ export interface FilesHandlerOptions {
   checkPool?: CheckRun['pool'];
   /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
   largeOver?: number;
-  /** The bytes of originals' bodies held at once (body-budget.ts); default: a budget of this listener's own. */
-  originalBodies?: BodyBudget;
+  /** Whom this server process still serves, shared by its listeners (files-limits.ts); default: limits of its own. */
+  limits?: FilesLimits;
   now?(): number;
 }
 
@@ -79,7 +78,7 @@ function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: 
 async function contextFor(
   request: FilesRequest,
   options: FilesHandlerOptions,
-  { grant, limits, signal }: { grant: Grant; limits: Limits; signal: AbortSignal },
+  { grant, limits, signal }: { grant: Grant; limits: FilesLimits; signal: AbortSignal },
 ) {
   if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
@@ -97,15 +96,6 @@ async function contextFor(
   const { largeChecks } = options;
   return { site: fileSite, settings, principal: grant.principal, run, largeChecks } satisfies UploadContext;
 }
-
-/** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
-type Limits = Record<FilesBudget, RateLimit>;
-
-/**
- * 120 batch checks and whole files a minute; 600 session requests (a part of 16 MiB each is 9.6 GB a minute, far above
- * any normal upload, while a client that sends rejected parts over and over is stopped).
- */
-const rateLimits = (): Limits => ({ files: new RateLimit(120, 60_000), sessions: new RateLimit(600, 60_000) });
 
 const STORAGE_MOVED = new UploadProblem(
   503,
@@ -146,8 +136,7 @@ export interface FilesCaller {
 /** Answers one request of the files routes, refusals included. */
 export function filesHandler(options: FilesHandlerOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
-  const limits = rateLimits();
-  const bodies = options.originalBodies ?? new BodyBudget();
+  const limits = options.limits ?? newFilesLimits();
   return async function answer(
     req: IncomingMessage,
     res: ServerResponse,
@@ -158,7 +147,7 @@ export function filesHandler(options: FilesHandlerOptions) {
     try {
       const context = await contextFor(request, options, { grant: grantOf(actionOf(request)), limits, signal });
       if (request.kind === 'download') return await sendDownload(res, context, request);
-      const answered = await handleFiles(req, request, context, { origin, bodies });
+      const answered = await handleFiles(req, request, context, { origin, bodies: limits.originalBodies });
       await requireSameSite(context, answered);
       sendJson(res, 200, answered);
     } catch (error) {

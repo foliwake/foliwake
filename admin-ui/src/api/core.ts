@@ -321,13 +321,9 @@ export class CoreClient {
   /** What became of a change whose answer was lost. */
   mediaRequest = (site: string, request: string) =>
     this.call<Media.MediaRequest>('query', 'media.request', { site, request });
-  createMedia = (input: Media.CreateMedia) => this.call<Media.MediaChange>('mutation', 'media.create', input);
-  addMediaVersion = (change: Media.ItemChange, file: Media.StoredFile) =>
-    this.call<Media.MediaChange>('mutation', 'media.addVersion', { ...change, file });
-  editMedia = (change: Media.ItemChange, edit: Media.MediaEdit) =>
-    this.call<Media.MediaChange>('mutation', 'media.edit', { ...change, ...edit });
-  moveMedia = (change: Media.ItemChange, to: string) =>
-    this.call<Media.MediaChange>('mutation', 'media.move', { ...change, to });
+  /** Sends one change of the catalog: `input` holds its request id, and is sent again unchanged after a lost answer. */
+  changeMedia = (procedure: Media.ChangeProcedure, input: Media.ChangeInput) =>
+    this.call<Media.MediaChange>('mutation', `media.${procedure}`, input);
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

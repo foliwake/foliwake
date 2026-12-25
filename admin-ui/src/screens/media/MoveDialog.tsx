@@ -3,13 +3,13 @@ import { useState, type FormEvent } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { MediaItem } from '../../api/media-types';
-import { ChangeProblem } from './ChangeProblem';
+import { useHold } from '../../shell/leave-guard';
+import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import { pathProblem } from './path-name';
 import { useChange } from './use-change';
 
 import { TextField } from '@/components/fields';
 import { Modal } from '@/components/modal';
-import { Button } from '@/components/ui/button';
 import { codeClass } from '@/lib/classes';
 
 export interface ItemDialogProps {
@@ -32,30 +32,32 @@ export function MoveDialog({ core, site, item, onSaved, onClose }: ItemDialogPro
     onSaved(saved);
     onClose();
   });
-  const { problem, isRunning } = changing;
-  const taken = problem?.kind === 'refused' ? PATH_REFUSALS[problem.code] : undefined;
+  const { state } = changing;
+  const taken = state.kind === 'refused' ? PATH_REFUSALS[state.code] : undefined;
   const isSame = path === item.path;
   const error = pathProblem(path) ?? taken;
+  const typed = useHold(isSame ? null : 'The new path you typed is not saved.');
+  const close = closeChange(changing, () => typed.leave(onClose));
   function submit(event: FormEvent) {
     event.preventDefault();
     if (isSame || error) return;
-    void changing.run(item, (change) => core.moveMedia(change, path));
+    changing.start('move', { item: `~${item.id}`, rev: item.rev, to: path });
   }
   return (
     <Modal
       title="Rename or move"
-      onClose={onClose}
+      onClose={close}
       initialFocus="input"
       testId="media-move"
       footer={
-        <>
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" form="media-move-form" disabled={isSame || Boolean(error) || isRunning}>
-            {isRunning ? 'Moving…' : 'Move'}
-          </Button>
-        </>
+        <ChangeButtons
+          changing={changing}
+          form="media-move-form"
+          label="Move"
+          busy="Moving…"
+          disabled={isSame || Boolean(error)}
+          onClose={() => typed.leave(onClose)}
+        />
       }
     >
       <p>
@@ -68,6 +70,7 @@ export function MoveDialog({ core, site, item, onSaved, onClose }: ItemDialogPro
           value={path}
           mono
           error={error}
+          readOnly={changing.isOpen}
           help="Folders are part of the path: ge/signs/yield. A new folder is there with its first picture."
           onChange={(next) => {
             setPath(next.trim());
