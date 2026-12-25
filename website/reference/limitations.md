@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.14.1), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.21.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -313,6 +313,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the pointer goes unnoticed: the pointer then names the bytes that were uploaded, not the ones in the file
     (`page check`, preview and the next `asset push` report the mismatch). The check that a path stays inside the
     current folder comes first, too: a folder that another program replaces with a symbolic link after it is followed.
+  - The `asset` commands are the CLI package's. The engine's older client (`src/files/local/`) is still in the repository,
+    used only by tests ([#212](https://github.com/foliwake/foliwake/issues/212)).
   - The `asset` commands ask `git` whether it ignores a file before they add it to `.gitignore`. A rule of the user's
     own (`core.excludesFile`, `.git/info/exclude`) counts, so another clone may need the line.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A
@@ -411,8 +413,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - <a id="media-catalog"></a>The media catalog
     ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) names a site's pictures
     through the core procedures `media.*`: create an item from an uploaded picture, add a version, change its title, alt
-    text and tags, rename it, list and show. The commands of `foliwake asset` that use them come with a release of the
-    CLI. Not yet:
+    text and tags, rename it, list and show. `foliwake asset` has the commands that use them (`@foliwake/cli` 0.21.0 and
+    later). Not yet:
     - No page can name an item: `asset:` references in content come next. An item is a name for a stored picture, and
       nothing of it is delivered.
     - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
@@ -1075,8 +1077,8 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   names of its members once per walk. For a record of 12 MiB, measured on one computer, parsing 55,000 pages took
   50 ms and listing them 5 ms; for 1.4 million empty members it was 500 ms and 170 ms. All other work over a record
   can stop at any point.
-- There is no command for it yet. Core lets a caller on the server itself raise the limits (up to 50 pages and 1,000
-  versions deep), but nothing in this version uses that; `foliwake inspect page` is to come with the CLI.
+- Core lets a caller on the server itself raise the limits (up to 50 pages and 1,000
+  versions deep), but nothing in this version uses that.
 - The history is walked anew by each request, at most 32 versions from the live one; an older version is answered as
   beyond capacity. The preview has no older versions. The website history
   (`SiteHistory`) shares the checks of each step but keeps its own cache, without a bound.

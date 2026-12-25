@@ -96,7 +96,7 @@ foliwake account keys create [flags]
 | `--json` | Format output as json. |
 | `--label <value>` | what the key is for, e.g. the pipeline (shown in `account keys list`) |
 | `--org <value>` | the organisation of the sites (default: the only one you administer) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | a site the key may release code of (repeat for several) |
 
 ```bash
@@ -116,7 +116,7 @@ foliwake account keys list [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake account keys list
@@ -136,7 +136,7 @@ foliwake account keys revoke [KEY] [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake account keys revoke ci_0123456789abcdef
@@ -190,9 +190,9 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 ### `foliwake asset add`
 
-Upload files to the site and put a pointer (&lt;file&gt;.ptr) beside each
+Put pictures into the media catalog; upload data files and put a pointer (&lt;file&gt;.ptr) beside each
 
-A pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server accepted the file. An indexed file (.fwix) over 64 MB is checked whole by the server after the upload, which can take minutes: the command waits, and when it is stopped the same command goes on without sending anything again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing; another one under a name that is there needs --update and becomes its new version. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -200,12 +200,19 @@ foliwake asset add [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--allow-duplicate` | a second item over a picture that is in the catalog already |
+| `--alt <value>` | what the picture shows, for people who do not see it |
+| `--as <value>` | the name of the picture in the catalog, for example signs/left-arm |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--tag <value>` | a tag (may be given several times) |
+| `--title <value>` | its title (default: the last part of its name) |
+| `--update` | where the name shows another picture: add this one as its new version |
 
 ```bash
+foliwake asset add left-arm.png --as signs/left-arm --alt "A driver signals a left turn"
 foliwake asset add content/maps/basemap.mp3
 ```
 
@@ -223,7 +230,7 @@ foliwake asset fetch [FOLDER] [flags]
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--file <value>` | only the pointer of this file (the path without .ptr) |
 | `--json` | Format output as json. |
-| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 
 ```bash
@@ -231,11 +238,56 @@ foliwake asset fetch
 foliwake asset fetch --file content/a.mp3 --beside
 ```
 
+### `foliwake asset ls`
+
+The pictures in the site's media catalog
+
+Look here before you add a picture that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case.
+
+```text
+foliwake asset ls [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--folder <value>` | only items below this folder, subfolders included |
+| `--json` | Format output as json. |
+| `--query <value>` | only items with this text in their name, title, alt text or tags |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--tag <value>` | only items with this tag (several: with all of them) |
+| `--type <value>` | only items of this kind |
+
+```bash
+foliwake asset ls --folder signs
+foliwake asset ls --query "left turn" --json
+```
+
+### `foliwake asset mv`
+
+Rename or move an item of the media catalog; its old name still finds it
+
+```text
+foliwake asset mv [NAME] [TO] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset mv signs/left-arm maneuvers/left-arm
+```
+
 ### `foliwake asset push`
 
 Upload the large files and the missing pointed files of a folder; write their pointers
 
-Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart.
+Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart. With --images each picture of the folder also becomes an item of the media catalog, named by its path in the folder without the extension; a picture that is there already changes nothing.
 
 ```text
 foliwake asset push [FOLDER] [flags]
@@ -243,21 +295,63 @@ foliwake asset push [FOLDER] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--allow-duplicate` | with --images: a picture that another item shows gets an item of its own |
 | `--assets-over <value>` | files larger than this many bytes go by pointer |
 | `--debug` | print the underlying error, paths included, on stderr |
+| `--images` | also put the pictures of the folder into the media catalog |
 | `--json` | Format output as json. |
-| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--update` | with --images: a changed picture becomes the new version of its item |
 | `--verify` | read and hash every file; trust no cached hash |
 
 ```bash
 foliwake asset push
 foliwake asset push content --verify
+foliwake asset push --images
+```
+
+### `foliwake asset request`
+
+What became of a change of the media catalog whose answer was lost
+
+```text
+foliwake asset request [ID] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset request rq_20260105T100000Z_2c3d4e5f6a7b
+```
+
+### `foliwake asset show`
+
+One item of the media catalog: its texts, former names and versions
+
+```text
+foliwake asset show [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset show signs/left-arm
 ```
 
 ### `foliwake asset status`
 
-The pointers of a folder: stored, missing, refused or not accepted yet; cached locally; unused
+The pointers of a folder: stored, missing or refused; cached locally; unused
 
 ```text
 foliwake asset status [FOLDER] [flags]
@@ -267,11 +361,32 @@ foliwake asset status [FOLDER] [flags]
 | --- | --- |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, the last login) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 
 ```bash
 foliwake asset status
+```
+
+### `foliwake asset tag`
+
+Add tags to an item of the media catalog, or remove them
+
+```text
+foliwake asset tag [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--remove <value>` | a tag to remove (may be given several times) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset tag signs/left-arm maneuvers signals
+foliwake asset tag signs/left-arm --remove draft
 ```
 
 ### `foliwake blocks new`
@@ -357,7 +472,7 @@ foliwake branch bootstrap [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -382,7 +497,7 @@ foliwake branch delete [BRANCH] [flags]
 | `--json` | Format output as json. |
 | `--latest-selection` | expect the branch's selection as it is now (read once, before the request) |
 | `--sequence <value>` | deployment ordering (a positive integer such as the CI run id), instead of --expect: refused as superseded when a request with a higher sequence already updated or deleted this branch |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -405,7 +520,7 @@ foliwake branch history [BRANCH] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -427,7 +542,7 @@ foliwake branch list [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -454,7 +569,7 @@ foliwake branch update [BRANCH] [flags]
 | `--latest-selection` | expect the branch's selection as it is now (read once, before the request) |
 | `--rev <value>` | the commit to prepare the code from, a branch, tag or full SHA (default HEAD) |
 | `--sequence <value>` | deployment ordering (a positive integer such as the CI run id), instead of --expect: refused as superseded when a request with a higher sequence already updated or deleted this branch |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -479,7 +594,7 @@ foliwake code deploy [flags]
 | `--json` | Format output as json. |
 | `--rev <value>` | the full commit SHA to deploy |
 | `--sequence <value>` | deployment ordering, e.g. a CI run id; an older one than live code is not released |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -501,7 +616,7 @@ foliwake code prepare [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--rev <value>` | the Git revision to copy, a branch, tag or full SHA (default HEAD); the checkout must be clean |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 
@@ -529,7 +644,7 @@ foliwake code release [CODE] [flags]
 | `--latest-live` | expect the live release as it is now (read once, before the request) |
 | `--rev <value>` | the commit the code was prepared from (full SHA), when it was prepared from several |
 | `--sequence <value>` | deployment ordering, e.g. a CI run id: refused as superseded when live code was released with a higher one |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 
@@ -555,7 +670,7 @@ foliwake code rollback [TO] [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--latest-live` | expect the live release as it is now (read once, before the request) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 
@@ -676,7 +791,7 @@ foliwake config trust ../my-site/foliwake.config.json
 
 Link this project folder to a site on your Foliwake server: a new one or an existing one
 
-In a terminal: asks which server (signing in first when needed), then whether to create a new site (as `foliwake site create`, the folder name as its id) or link one you may develop (as `foliwake site link`). Without a terminal, or with --no-interactive: --create &lt;id&gt; or --link &lt;id&gt;. A folder linked already is refused; --force replaces its link, `foliwake site unlink` removes it.
+In a terminal: asks which server (signing in first when needed), then whether to create a new site (as `foliwake site create`, the folder name as its id) or link one you may develop (as `foliwake site link`). Without a terminal, or with --no-interactive: --create &lt;id&gt; or --link &lt;id&gt;. A new site takes the settings of foliwake.config.json that say how content/ is read (address rules, owned paths, images, data files, collections); other sources and settings it cannot take stop the command. A folder linked already is refused; --force replaces its link, `foliwake site unlink` removes it.
 
 ```text
 foliwake connect [flags]
@@ -693,6 +808,7 @@ foliwake connect [flags]
 | `--org <value>` | the new site's organisation (default: the only one where you may create sites; several: asked in a terminal, refused without one) |
 | `--repository <value>` | the new site's repository (default: this folder's Git origin as an https:// address; `none`: no repository yet) |
 | `--server <value>` | the Foliwake server (origin or host; default: $FOLIWAKE_SERVER, else asked or the only one) |
+| `--skip-settings` | create the site even when it cannot take every setting of foliwake.config.json (they are listed); default: refused before anything is created |
 
 ```bash
 foliwake connect
@@ -729,12 +845,13 @@ foliwake create [FOLDER] [flags]
 | `--server <value>` | the Foliwake server to connect to (origin, host, or `cloud`; default: $FOLIWAKE_SERVER, else asked in a terminal; without one, the only server you are signed in to — several are refused) |
 | `--site <value>` | the site id on your Foliwake server, if you know it (the README uses it); empty: none. A site this command creates needs at most 12 lowercase letters, digits and single inner hyphens, starting with a letter; a folder name that does not fit is asked about (a valid id suggested), or refused without a terminal |
 | `--storybook` | add Storybook for the blocks: .storybook/ and npm scripts; default: asked in a terminal, else no |
-| `--template <value>` | minimal: one page and one block (default); examples: two pages and three blocks, one with JavaScript |
+| `--template <value>` | minimal: one page and one block (default); examples: two pages and three blocks, one with JavaScript; or the name of a demo of the Foliwake showroom, such as australia: downloaded from GitHub |
 
 ```bash
 foliwake create
 foliwake create my-site
 foliwake create my-site --template examples --site my-site --no-interactive
+foliwake create my-australia --template australia
 foliwake create my-site --react --storybook
 foliwake create . --overwrite --no-git
 foliwake create mytest --no-interactive --server http://localhost:8080 --create-site
@@ -753,7 +870,7 @@ foliwake credential list [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | only the credentials this site's sources use (default: every site you administer) |
 
 ```bash
@@ -774,7 +891,7 @@ foliwake credential rm [NAME] [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake credential rm OLD_DRIVE_KEY
@@ -795,7 +912,7 @@ foliwake credential set [NAME] [flags]
 | `--from-file <value>` | read the value from this file (a Google service-account JSON key is checked) |
 | `--from-stdin` | read the value from standard input |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake credential set GOOGLE_SA_KEY --from-file key.json
@@ -1323,6 +1440,35 @@ foliwake index verify [FILE] [flags]
 foliwake index verify data/stores.fwix
 ```
 
+### `foliwake inspect page`
+
+Show what pages use in storage, whether each file is there and what keeps it; reads names, sizes and records only (admins; core sites.storageGraph)
+
+```text
+foliwake inspect page [PAGES] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--at <value>` | an earlier live release (sr_…, as `site status` and --json show it) |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--diff` | compare with the release before |
+| `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
+| `--json` | Format output as json. |
+| `--max-checks <value>` | check at most this many files (default 300); on the server itself only, refused with --server |
+| `--preview` | the current preview instead of live |
+| `--refresh` | read the storage again, past the answer the server keeps for 30 seconds |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+| `--timeout <30s>` | answer after at most this time (default 10s); on the server itself only, refused with --server |
+
+```bash
+foliwake inspect page /guide/start
+foliwake inspect page id:guide-start /guide/maps --diff
+foliwake inspect page /guide/start --at sr_… --json
+```
+
 ### `foliwake login`
 
 Sign this computer in to a Foliwake server through the browser (device code)
@@ -1379,7 +1525,7 @@ foliwake migration commit [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--sequence <value>` | deployment ordering, e.g. a CI run id; an older one than live code is refused |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1405,7 +1551,7 @@ foliwake migration prepare [CODE] [flags]
 | `--json` | Format output as json. |
 | `--remove <value>` | live pages that leave the site with it (comma-separated IDs) |
 | `--rev <value>` | the commit the code was prepared from, recorded with the preview |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1443,7 +1589,7 @@ foliwake operation cancel [ID] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1464,7 +1610,7 @@ foliwake operation get [ID] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1486,7 +1632,7 @@ foliwake operation list [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--limit <value>` | how many (default 50) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1509,7 +1655,7 @@ foliwake operation recover [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--timings` | report phase timings, request counts and transferred bytes on stderr (one JSON line with --json); also FOLIWAKE_TIMINGS=1 or FOLIWAKE_TIMINGS_FILE=&lt;file&gt; |
 | `--wait` | also wait (bounded) for pending cache refreshes; those still pending then stay recorded and the exit status is 3 |
@@ -1534,7 +1680,7 @@ foliwake org create [ID] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
 | `--name <value>` | the name people see (default: the id) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake org create acme --name "Acme Ltd"
@@ -1554,7 +1700,7 @@ foliwake org list [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake org list
@@ -1577,7 +1723,7 @@ foliwake page changes [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1588,6 +1734,8 @@ foliwake page changes --changed --json
 ### `foliwake page check`
 
 Validate all pages and components/components.json (core content.validate)
+
+In a project folder (foliwake.config.json) that is not linked to a site, checks the files of the project, with the Foliwake engine: the one on this computer, else in Docker. With --server, FOLIWAKE_SERVER or in a linked folder, checks the copy of the pages on the server, not the files here; the output names the server and the site.
 
 ```text
 foliwake page check [flags]
@@ -1600,7 +1748,7 @@ foliwake page check [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1622,7 +1770,7 @@ foliwake page replace [flags]
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
 | `--path <value>` | the path of the page that is live or in preview |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--with <value>` | the native ID of the source item that should feed it (a Drive file ID; `source sync --json` lists the items' native_id) |
 | `--yes` | apply the plan without asking (required when not in a terminal) |
@@ -1649,7 +1797,7 @@ foliwake page unpreview [flags]
 | `--json` | Format output as json. |
 | `--latest-preview` | expect the preview as it is now (read once, before the request) |
 | `--path <value>` | the path of the page in the preview |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 
@@ -1674,7 +1822,7 @@ foliwake page unpublish [PAGES] [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--latest-live` | expect the live release as it is now (read once, before the request) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 
@@ -1717,7 +1865,7 @@ foliwake preview lesson-1 --sync   # sync and preview this page only
 
 Preview this project's pages on its site's server (a folder linked with site create / site link)
 
-Sends the pages and images of content/ (committed or not) and the code of the last commit (components/, scripts/ and styles/ must be committed) to the site this folder is linked to, rebuilds the site's preview there and prints its address. In a linked folder, `foliwake preview` runs this command. Remembers the preview in .foliwake/last-preview.json.
+Sends the pages, images and data files of content/ (committed or not) and the code of the last commit (components/, scripts/ and styles/ must be committed) to the site this folder is linked to, rebuilds the site's preview there and prints its address. Data files over 256 KiB and the files pointer files (&lt;file&gt;.ptr) name are stored through the server's files API first; the push carries their pointers. In a linked folder, `foliwake preview` runs this command. Remembers the preview in .foliwake/last-preview.json. Files it does not send are named; --json lists them in notSent, and the problems of the pages in problems.
 
 ```text
 foliwake project preview [flags]
@@ -1726,6 +1874,7 @@ foliwake project preview [flags]
 | Flag | Description |
 | --- | --- |
 | `--json` | Format output as json. |
+| `--verbose` | when the server does not take the pages: also the attempt and the engine's own text |
 
 ```bash
 foliwake preview
@@ -1736,7 +1885,7 @@ foliwake project preview --json
 
 Publish the pages your last preview changed (or the pages of the given files and folders) to live
 
-In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). In a linked folder, `foliwake publish` runs this command.
+In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages in one release, which one `release rollback` undoes: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). That release takes every live page as the sources have it, so it is refused when you chose some pages and another live page has edits too. Code that a migration prepared waits in the preview: then the pages go live alone, also with --yes, unless you pass --with-code. --json answers what happened in outcome. In a linked folder, `foliwake publish` runs this command.
 
 ```text
 foliwake project publish [PATHS] [flags]
@@ -1746,7 +1895,7 @@ foliwake project publish [PATHS] [flags]
 | --- | --- |
 | `--expect <value>` | the preview release you reviewed (sr_…); default: the one the last `foliwake preview` here made |
 | `--json` | Format output as json. |
-| `--with-code` | with --yes: also release the preview's new site code (styles, scripts, blocks) with the pages |
+| `--with-code` | also release the preview's new site code (styles, scripts, blocks), in one release with the pages |
 | `--yes` | do not ask (scripts) |
 
 ```bash
@@ -1760,7 +1909,7 @@ foliwake publish --yes --with-code
 
 Take the pages of the given files and folders off live
 
-In a folder linked to a site: the pages of the given files or folders under content/ go off live, if live is still the release read just before (or --expect). Lists them and asks in a terminal; --yes for scripts.
+In a folder linked to a site: the pages of the given files or folders under content/ go off live, if live is still the release read just before (or --expect). Lists them and asks in a terminal; --yes for scripts. --json answers what happened in outcome.
 
 ```text
 foliwake project unpublish [PATHS] [flags]
@@ -1822,7 +1971,7 @@ foliwake release rollback [TO] [flags]
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
 | `--latest-live` | expect the live release as it is now (read once, before the request) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
 | `--yes` | one step back without asking (required when not in a terminal; with --json: act, not only plan) |
@@ -1882,7 +2031,7 @@ foliwake site adopt [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1893,7 +2042,7 @@ foliwake site adopt --config foliwake.config.json --site my-site
 
 Create this project's site on your Foliwake server (core sites.create; admin)
 
-In a project folder (as `foliwake create` makes it), signed in with `foliwake login` to any Foliwake server: creates the site in an organisation where you are admin (--org; never chosen silently), with its repository (--repository, default: the folder's Git origin), and release 1 from the folder's last commit (its code and pages, sent as a Git bundle), links the folder to it and prints what to set up next (GitHub, workflows, content sources). Nothing on GitHub is changed. To use a site that exists already: `foliwake site link <id>`.
+In a project folder (as `foliwake create` makes it), signed in with `foliwake login` to any Foliwake server: creates the site in an organisation where you are admin (--org; never chosen silently), with its repository (--repository, default: the folder's Git origin), and release 1 from the folder's last commit (its code and pages, sent as a Git bundle), links the folder to it and prints what to set up next (GitHub, workflows, content sources). Nothing on GitHub is changed. The site takes the settings of foliwake.config.json that say how content/ is read (address rules, owned paths, images, data files, collections). To use a site that exists already: `foliwake site link <id>`.
 
 ```text
 foliwake site create [ID] [flags]
@@ -1907,6 +2056,7 @@ foliwake site create [ID] [flags]
 | `--relink` | replace the link of this folder (.foliwake/connection.json) to another server or site without asking |
 | `--repository <value>` | where the code lives, e.g. https://github.com/acme/mytest (the server checkout's origin; default: this folder's Git origin as an https:// address; `none`: no repository yet) |
 | `--server <value>` | the Foliwake server (origin, host, or `cloud` for Foliwake Cloud; default: $FOLIWAKE_SERVER, else the only server you are signed in to; several: asked in a terminal, refused without one) |
+| `--skip-settings` | create the site even when it cannot take every setting of foliwake.config.json (they are listed); default: refused before anything is created |
 
 ```bash
 foliwake site create mytest
@@ -1929,7 +2079,7 @@ foliwake site delete [flags]
 | `--debug` | print the underlying error on stderr |
 | `--force` | delete a site whose live release has pages (they stop being served) |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1951,7 +2101,7 @@ foliwake site edit [flags]
 | `--debug` | print the underlying error on stderr |
 | `--expect <value>` | the revision you saw (`site show`); default: the one opened in the editor |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -1972,7 +2122,7 @@ foliwake site history [flags]
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
 | `--limit <value>` | how many changes, newest first (default 20) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2014,7 +2164,7 @@ foliwake site list [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake site list --config foliwake.config.json
@@ -2034,7 +2184,7 @@ foliwake site preview-token [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2058,7 +2208,7 @@ foliwake site reset-storage [flags]
 | `--dry-run` | print the plan (what is lost, what is done) and change nothing |
 | `--json` | Format output as json. |
 | `--rev <value>` | the commit to prepare again (default: the commit live code came from, else HEAD) |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2081,7 +2231,7 @@ foliwake site set [PATH] [VALUE] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--expect <value>` | the revision you saw (`site show`); default: the one read just before the change |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--unset` | remove the setting instead of setting it |
 
@@ -2104,7 +2254,7 @@ foliwake site show [flags]
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2126,7 +2276,7 @@ foliwake site status [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2187,7 +2337,7 @@ foliwake source add [flags]
 | `--page <value>` | Google Docs: &lt;document link or ID&gt;=&lt;page path&gt;, one published page (repeatable) |
 | `--plugin <value>` | the connector |
 | `--repository <value>` | Git: the https address of the repository |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--subfolder <value>` | Google Drive or Git: the folder inside that holds the pages |
 | `--token <value>` | Git: the credential name of a read-only token (private repository) |
@@ -2214,7 +2364,7 @@ foliwake source adopt-pages [SOURCE] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2255,7 +2405,7 @@ foliwake source check [flags]
 | `--page <value>` | Google Docs: &lt;document link or ID&gt;=&lt;page path&gt;, one published page (repeatable) |
 | `--plugin <value>` | the connector |
 | `--repository <value>` | Git: the https address of the repository |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--source <value>` | one source of the site (default: every enabled source) |
 | `--subfolder <value>` | Google Drive or Git: the folder inside that holds the pages |
@@ -2305,7 +2455,7 @@ foliwake source list [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 
 ```bash
@@ -2328,7 +2478,7 @@ foliwake source mappings check [flags]
 | `--file <value>` | check the rules in this JSON file (a list of rules) instead of the configured ones; needs --source |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--source <value>` | only this source (default: every source with path mappings) |
 
@@ -2352,7 +2502,7 @@ foliwake source pending [flags]
 | `--debug` | print the underlying error on stderr |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--source <value>` | content source id of the site (see `source list`; default: every source) |
 
@@ -2373,7 +2523,7 @@ foliwake source plugins [flags]
 | --- | --- |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake source plugins
@@ -2396,7 +2546,7 @@ foliwake source sync [flags]
 | `--full` | read every item of the source again (no incremental sync: unchanged items are not kept from the selected snapshot) |
 | `--input <value>` | raw JSON for the full operation input; overrides the other input flags |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--source <value>` | content source id of the site (see `source list`; default: every enabled source) |
 | `--timings` | report phase timings, request counts and transferred bytes on stderr (one JSON line with --json); also FOLIWAKE_TIMINGS=1 or FOLIWAKE_TIMINGS_FILE=&lt;file&gt; |
@@ -2407,6 +2557,26 @@ foliwake source sync
 foliwake source sync --source content --json
 foliwake source sync --source lessons --full
 foliwake source sync --code cd_…   # before `migration prepare cd_…`
+```
+
+### `foliwake update`
+
+Update this CLI to the latest @foliwake/cli on npm (a server in Docker: `foliwake docker update`) On macOS and Linux a global npm install of this CLI is updated with npm, never with sudo. Other installs (pnpm, Yarn, Bun, a project dependency, an npx run, other systems) get the command to run instead.
+
+```text
+foliwake update [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--check` | only say the installed and latest versions and the command it would run |
+| `--json` | Format output as json. |
+| `--yes` | run the update without being asked (needed without a terminal) |
+
+```bash
+foliwake update
+foliwake update --check
+foliwake update --yes --json
 ```
 
 ### `foliwake whoami`
@@ -2421,7 +2591,7 @@ foliwake whoami [flags]
 | --- | --- |
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
-| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then the last `login`) |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 
 ```bash
 foliwake whoami

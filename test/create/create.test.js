@@ -110,10 +110,11 @@ test('through the CLI: -h, refused values exit 2, a non-empty folder is refused,
   assert.equal(help.status, 0, help.stderr);
   for (const flag of ['git', 'react', 'storybook', 'connect', 'interactive'])
     assert.match(help.stdout, new RegExp(`--\\[no-\\]${flag}`));
-  assert.match(help.stdout, /--template=<option>/);
+  assert.match(help.stdout, /--template=<value>/);
   assert.equal(cli('create', 'x', '--site', 'Bad_ID').status, 2);
   assert.equal(cli('create', 'x', '--overwrite', '--keep-existing').status, 2);
-  assert.equal(cli('create', 'x', '--template', 'big').status, 2);
+  // Any lower-case name may be a demo of the showroom, which is asked for over the network; this one cannot be.
+  assert.equal(cli('create', 'x', '--template', 'Not_A_Demo').status, 2);
   assert.equal(cli('create', 'x', '--no-connect', '--create-site').status, 2);
   const created = cli('create', 'cli-site', '--no-git', '--no-interactive', '--no-connect');
   assert.equal(created.status, 0, created.stderr);

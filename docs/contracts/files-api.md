@@ -1,8 +1,9 @@
 # Files API: batch check and uploads (file-layer slices 4c, 4d)
 
 Routes of the engine's API listener (`foliwake server`, `src/http/files-routes.ts`), outside the 1 MB RPC. Design:
-file-layer §6.1, §6.2. Clients: `src/files/upload/client.ts` and `src/files/local/server-files.ts` (`foliwake
-asset add`, `push`, `status`, `fetch`, slice 4d).
+file-layer §6.1, §6.2. Clients: the `asset` commands of `@foliwake/cli` (`add`, `push`, `status`, `fetch`) and, in
+this repository, `src/files/upload/client.ts` with `src/files/local/server-files.ts`, which the tests of these routes
+use.
 
 Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site, a download
 `files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
