@@ -31,6 +31,8 @@ export interface StripActionProps {
   segments: { sources: Segment; live: Segment };
   /** Publish is refused now (blocked reasons are listed under the strip). */
   publishBlocked: boolean;
+  /** Pages are being chosen for the storage graph: the list's ticks are not those of publishing. */
+  choosingForGraph: boolean;
   onPublish: () => void;
   /** The confirmation is being prepared (the server resolves the selection). */
   resolving: boolean;
@@ -222,7 +224,7 @@ function MainAction({ props, strip }: { props: PathStripProps; strip: StripActio
       type="button"
       size="lg"
       className="w-full"
-      disabled={publishing || strip.publishBlocked || action.count === 0}
+      disabled={publishing || strip.publishBlocked || strip.choosingForGraph || action.count === 0}
       aria-busy={strip.resolving || undefined}
       aria-describedby="blocked-reasons"
       onClick={strip.onPublish}
@@ -257,7 +259,9 @@ export function ProofStrip({ props, strip }: { props: PathStripProps; strip: Str
           data-testid="strip-action"
         >
           {phone ? null : <MainAction props={props} strip={strip} />}
-          <p className="text-muted-foreground text-sm">{actionNote(strip.action, strip.firstSource)}</p>
+          <p className="text-muted-foreground text-sm">
+            {actionNote(strip.action, strip.firstSource, strip.choosingForGraph)}
+          </p>
         </div>
       </div>
       {phone ? (

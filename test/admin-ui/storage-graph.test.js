@@ -121,7 +121,7 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
     await list.getByTestId('view-toggle').getByRole('button', { name: 'List' }).click();
     await tick('Select School groups').uncheck();
     const same = async (when) => {
-      await own.getByTestId('count-line').or(own.getByTestId('graph-pick-bar')).waitFor();
+      await own.getByTestId('count-line').waitFor();
       await own.waitForTimeout(500); // the release view is read, and what it changes is drawn
       assert.equal(await button.innerText(), 'Publish 1 page…', when);
       await button.click();
@@ -132,26 +132,35 @@ describe('storage graph', { skip: env.skip, timeout: 240_000 }, () => {
       await dialog.locator('[data-cancel]').click();
       await dialog.waitFor({ state: 'hidden' });
     };
+    const bar = own.getByTestId('graph-pick-bar');
+    const note = own.getByTestId('strip-action').getByText(/choosing pages for the storage graph/);
+    /** The ticks are those of the graph: Publish waits, and says why. */
+    const publishWaits = async (when) => {
+      await bar.waitFor();
+      await note.waitFor();
+      assert.equal(await button.innerText(), 'Publish 1 page…', when);
+      assert.equal(await button.isDisabled(), true, `${when}: Publish waits`);
+    };
+    const throughTheGraph = async (when, comeBack) => {
+      await own.getByTestId('graph-pick-start').click();
+      await publishWaits(`${when}, choosing`);
+      await own.getByRole('checkbox', { name: 'Select School groups for the storage graph' }).check();
+      await own.getByTestId('show-storage-graph').click();
+      await settled(own);
+      await comeBack();
+      await publishWaits(when);
+      await bar.getByRole('button', { name: 'Cancel' }).click();
+      await note.waitFor({ state: 'hidden' });
+      await same(`${when}, after Cancel`);
+    };
     await same('before');
     await shot('12-publication-before-light', own);
-    await own.getByTestId('graph-pick-start').click();
-    await own.getByRole('checkbox', { name: 'Select School groups for the storage graph' }).check();
-    await own.getByTestId('show-storage-graph').click();
-    await settled(own);
-    await own.getByRole('link', { name: '← Pages' }).click();
-    await own.getByTestId('graph-pick-bar').waitFor();
-    await same('by the link');
-    await own.getByTestId('show-storage-graph').click();
-    await settled(own);
-    await own.goBack();
-    await own.getByTestId('graph-pick-bar').waitFor();
-    await same('by Back');
-    await own.getByTestId('graph-pick-bar').getByRole('button', { name: 'Cancel' }).click();
+    await throughTheGraph('by the link', () => own.getByRole('link', { name: '← Pages' }).click());
+    await throughTheGraph('by Back', () => own.goBack());
     await tick('Select School groups').waitFor();
     assert.equal(await tick('Select School groups').isChecked(), false);
     assert.equal(await tick('Select Sea charts').isChecked(), false);
     assert.equal(await tick('Select Plan your visit').isChecked(), true);
-    await same('after Cancel');
     await shot('13-publication-after-light', own);
     await own.context().close();
   });

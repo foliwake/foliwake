@@ -76,9 +76,15 @@ export function stripAction(facts: ActionFacts): StripAction | null {
   return null;
 }
 
-/** The note under the action: the rule said once, or why there is nothing to do. */
-export function actionNote(action: StripAction | null, firstSource: string | null): string {
+/**
+ * The note under the action: the rule said once, or why there is nothing to do. `choosingForGraph`: the ticks of
+ * the list are those of the storage graph now, so publishing waits.
+ */
+export function actionNote(action: StripAction | null, firstSource: string | null, choosingForGraph = false): string {
   if (!action) return 'Nothing waiting to publish.';
+  if (action.kind === 'publish' && choosingForGraph) {
+    return 'You are choosing pages for the storage graph. Cancel that to publish.';
+  }
   if (action.kind === 'first') return firstSource ? `Builds from ${firstSource}.` : 'Builds from your sources.';
   if (action.kind === 'publishing') return 'Live changes at the commit.';
   return 'Live changes only when you publish.';
