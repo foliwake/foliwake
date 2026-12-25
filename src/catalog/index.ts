@@ -21,6 +21,7 @@ export {
   openSiteCatalog,
   unlessMoved,
 } from './site-catalog.js';
+export { type AssetBoundPage, mediaUpdatedPages } from './media-updated.js';
 export { type AssetBinding, ASSET_USES_SCHEMA, type BoundAssetPage, assetBinding } from './asset-binding.js';
 export { type AssetFacts, boundTo, factsOf } from './asset-facts.js';
 export {

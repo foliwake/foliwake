@@ -131,7 +131,7 @@ never at `media/`. No origin, read broker or public address reads that key.
   changing under it, the upload fails retryably (`503 STORE_UNAVAILABLE`) rather than answer `present`.
 - The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
   never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). A catalog item names it
-  ([media-catalog.md](media-catalog.md) §11); reading one back by its item comes later.
+  ([media-catalog.md](media-catalog.md) §11), and one is read back by its item and version (§8 there).
 
 ## A whole check without a verdict
 

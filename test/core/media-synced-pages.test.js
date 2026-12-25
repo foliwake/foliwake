@@ -45,6 +45,11 @@ async function preview(pages = null) {
   const now = (await core.sites.status({ site: 'a' })).preview?.site_release ?? null;
   return wait(await core.channels.preview({ site: 'a', pages, expect: { preview: now } }));
 }
+/** The pages marked "data updated". */
+const updated = async () => {
+  const { pages } = await core.pages.list({ site: 'a', filter: 'dataUpdated' });
+  return pages.map(({ id }) => id);
+};
 const ok = (operation) =>
   assert.equal(operation.state, 'succeeded', JSON.stringify([operation.error, operation.result]));
 const problemsOf = (operation) => operation.result.results[0].diagnostics;
@@ -102,9 +107,16 @@ test('a move needs no sync: the snapshot names the item; a new sync finds it by 
 
 test('a replaced picture is in the next preview without a sync; the page itself is unchanged', T, async () => {
   const before = await entriesAt(store, 'preview');
+  assert.deepEqual(await updated(), []);
   const file = await t.upload('a', await png(50, 50, { r: 1, g: 200, b: 1 }));
   arm = (await core.media.addVersion({ ...change(arm), file })).item;
+  assert.deepEqual(await updated(), ['signs'], 'the page is marked, with no sync and no new preview');
   ok(await preview(['signs']));
+  assert.deepEqual(await updated(), []);
+  arm = (await core.media.edit({ ...change(arm), alt: 'An arm, bent.' })).item;
+  assert.deepEqual(await updated(), ['signs'], 'an alt text the page took');
+  arm = (await core.media.edit({ ...change(arm), alt: 'An arm.', tags: ['signals'] })).item;
+  assert.deepEqual(await updated(), [], 'a tag marks nothing');
   const after = await entriesAt(store, 'preview');
   assert.deepEqual(Object.keys(after.signs.metadata.assets.versions), [`${arm.id}@2`]);
   assert.equal(after.signs.source_digest, before.signs.source_digest);

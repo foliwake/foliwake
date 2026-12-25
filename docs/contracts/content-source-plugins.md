@@ -274,6 +274,8 @@ Two consistency modes are explicit:
 
 An upstream revision is not a substitute for the engine's byte digests. There is no cross-provider transaction. Snapshot identity includes normalized document/media bytes and the applicable mapping/normalization version; sensitive access tokens and expiring signed URLs are excluded from public identity and diagnostics.
 
+A page may name items of the site's media catalog (`asset:…`, [media-catalog.md](media-catalog.md) §6): a plugin passes the text through and offers no media for it; the engine resolves the names during the sync and keeps them in the snapshot manifest (`assets`).
+
 Foliwake owns snapshot manifests, completeness, immutable storage and selection CAS/serialization. Capture the configuration revision at job acceptance; cancellation, disabled sources, changed binding/configuration or an older job finishing late cannot replace a newer selection. Incomplete acquisitions stay private and unselected.
 
 Recovery reuses retained acquired bytes and pinned inputs. If an observed-current source can no longer supply the requested revision and complete bytes were not retained, that job fails; a new explicit sync creates a new job. Do not secretly resume with current upstream content under the old snapshot identity.

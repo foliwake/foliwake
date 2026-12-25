@@ -2,6 +2,7 @@
 // collections differ from the versions derived now, for the code the preview was compiled with, from the selected
 // snapshots' tables. Marked through the preview's usage index, without reading a page body. A page whose uses
 // record the store no longer has is marked too: it cannot be published as it is, a new preview binds it again.
+import { type AssetCatalog, mediaUpdatedPages } from '../../catalog/index.js';
 import { channelMarks } from '../../collections/channel-marks.js';
 import type { CollectionReading } from '../../collections/reading.js';
 import type { PageEntities } from '../../collections/page-entities.js';
@@ -30,9 +31,31 @@ function allDerived(entities: PageEntities | null): boolean {
 function boundEntries(preview: Side) {
   const entries = [];
   for (const [id, entry] of preview.entries) {
-    if (entry.bound !== null) entries.push({ page_id: id, path: entry.path, metadata: entry.bound });
+    if (entry.bound?.entities !== undefined) entries.push({ page_id: id, path: entry.path, metadata: entry.bound });
   }
   return entries;
+}
+
+/** Two answers as one: known and kept only when both are. */
+export function bothUpdates(a: DataUpdates, b: DataUpdates): DataUpdates {
+  return { known: a.known && b.known, keep: a.keep && b.keep, pages: new Set([...a.pages, ...b.pages]) };
+}
+
+/**
+ * The preview's pages whose pictures of the media catalog, or the alt texts they took, changed since (media-catalog.md
+ * §7.5): marked as "data updated" too. The catalog is read only when a page of the preview is bound to it.
+ */
+export async function mediaUpdates(catalog: AssetCatalog, store: Store, preview: Side | null): Promise<DataUpdates> {
+  const bound = [...(preview?.entries ?? [])].flatMap(([id, { bound: side }]) =>
+    side?.assets === undefined ? [] : [{ page_id: id, lang: side.lang, assets: side.assets }],
+  );
+  if (bound.length === 0) return NONE;
+  try {
+    const { state } = await catalog.read();
+    return { known: true, keep: true, pages: await mediaUpdatedPages(store, state, bound) };
+  } catch {
+    return { known: false, keep: false, pages: new Set() };
+  }
 }
 
 /**

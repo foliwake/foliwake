@@ -1,7 +1,9 @@
 // A site's pages as the Pages answers read them: every page with its status, the folders with their
-// counts, and the releases they come from. Each request reads the two refs and the selection files;
-// the rest is built once per preview, live and selected snapshots (view-cache.ts), so a request on a
-// site of thousands of pages costs two store reads and work on the kept view.
+// counts, and the releases they come from. Each request reads the two refs, the root of the media
+// catalog and the selection files; the rest is built once per preview, live, state of the catalog and
+// selected snapshots (view-cache.ts), so a request on a site of thousands of pages costs three store
+// reads and work on the kept view.
+import { EPOCH_KEY, siteAssets } from '../../catalog/index.js';
 import { siteReading } from '../../collections/reading.js';
 import { readChrome } from '../../operations/shell-chrome.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
@@ -10,10 +12,11 @@ import { siteLinks } from '../../sites/urls.js';
 import { readIdentityFile } from '../../sources/identity.js';
 import { openStore } from '../../store/index.js';
 import type { Store } from '../../store/types.js';
+import { digestBytes } from '../../shared/canonical.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
-import { dataUpdatedPages } from './data-updated.js';
+import { bothUpdates, dataUpdatedPages, mediaUpdates } from './data-updated.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
@@ -72,13 +75,21 @@ async function buildView(
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
   const pinned = selections === null ? null : pinnedOf(selections);
-  const data = await dataUpdatedPages(site.collections === true ? siteReading(site) : null, store, preview, pinned);
+  const reading = site.collections === true ? siteReading(site) : null;
+  const collections = await dataUpdatedPages(reading, store, preview, pinned);
+  const data = bothUpdates(collections, await mediaUpdates(siteAssets(site, store).catalog, store, preview));
   const sourceOf = await sourcesOf(site);
   const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
   const known = { editsKnown: edited.known, dataKnown: data.known, dataKeep: data.keep };
   return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
+}
+
+/** What the media catalog's one mutable record holds now: it changes with every change of the catalog; null: none. */
+async function catalogMark(store: Pick<Store, 'get'>): Promise<string | null> {
+  const root = await store.get(EPOCH_KEY);
+  return root.status === 'ok' ? digestBytes(root.body) : null;
 }
 
 /** Whether a built view may be kept for its releases and selections; else the next request builds it again. */
@@ -112,7 +123,7 @@ export async function readView(
     throw refusal('PREVIEW_CHANGED', 'conflict', PREVIEW_CHANGED);
   }
   const selections = await readSelections(site);
-  const key = JSON.stringify([refs.preview, refs.live, selections]);
+  const key = JSON.stringify([refs.preview, refs.live, selections, await catalogMark(store)]);
   const view = await keptOr(runtime, siteId, key, () => buildView(site, store, refs, selections));
   // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
   if (!keepsView(view)) forgetKept(runtime, siteId, key);
