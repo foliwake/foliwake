@@ -98,27 +98,64 @@ async function publishAll(core, pages) {
   await finished(core, await core.channels.publish({ site: SITE, pages, expect: reviewed }), 'commit');
 }
 
-async function release(project) {
+async function write(project, pages) {
   const content = path.join(project.root, `${SITE}-content`);
-  const write = async (pages) => {
-    for (const page of Object.values(pages)) await writeFile(path.join(content, `${page.id}.md`), pageText(page));
-  };
+  for (const page of Object.values(pages)) await writeFile(path.join(content, `${page.id}.md`), pageText(page));
+}
+
+/** Runs `work` as the operator on the server: another person than the one in the browser. */
+async function asOperator(project, work) {
+  const { log } = console;
+  console.log = () => {};
   const runtime = createCliRuntime({ configFile: project.file, contentFolder: null, debug: false });
-  const core = createOperatorCaller(runtime);
   try {
-    const prepared = await core.code.prepare({ site: SITE });
-    await core.operations.wait({ site: SITE, id: prepared.id, until: 'delivery', timeoutMs: 300_000 });
-    await write(PAGES);
-    await publishAll(core, Object.keys(PAGES));
-    for (const edit of EDITS) {
-      await write(edit);
-      await publishAll(core, Object.keys(edit));
-    }
-    await write(WAITING);
-    await previewAll(core);
+    return await work(createOperatorCaller(runtime));
   } finally {
     await closeCore(runtime);
+    console.log = log;
   }
+}
+
+function release(project) {
+  return asOperator(project, async (core) => {
+    const prepared = await core.code.prepare({ site: SITE });
+    await core.operations.wait({ site: SITE, id: prepared.id, until: 'delivery', timeoutMs: 300_000 });
+    await write(project, PAGES);
+    await publishAll(core, Object.keys(PAGES));
+    for (const edit of EDITS) {
+      await write(project, edit);
+      await publishAll(core, Object.keys(edit));
+    }
+    await write(project, WAITING);
+    await previewAll(core);
+  });
+}
+
+/** What another person does to the site meanwhile. */
+function elsewhere(project) {
+  const live = async (core) => (await core.sites.status({ site: SITE })).live.site_release;
+  return {
+    live: () => asOperator(project, live),
+    /** Puts `pages` of the current preview live. */
+    publish: (pages) =>
+      asOperator(project, async (core) => {
+        const { preview } = await core.sites.status({ site: SITE });
+        const expect = { preview: preview.site_release };
+        await finished(core, await core.channels.publish({ site: SITE, pages, expect }), 'commit');
+      }),
+    rollBack: (to) =>
+      asOperator(project, async (core) => {
+        const expect = { live: await live(core) };
+        await finished(core, await core.channels.rollback({ site: SITE, to, expect }), 'commit');
+      }),
+    /** Another preview, with one more page beside the boats and the charts; its release. */
+    previewWith: (id) =>
+      asOperator(project, async (core) => {
+        const page = { id, at: `/collection/${id}`, title: `The ${id}`, text: 'New in the hall.', images: [] };
+        await write(project, { [id]: page });
+        return previewAll(core);
+      }),
+  };
 }
 
 async function contentOf(project) {
@@ -131,17 +168,11 @@ async function contentOf(project) {
     await picture(path.join(content, 'images', `${name}.jpg`), colour);
 }
 
-/** The published site, its admin server and how to take an object away. */
+/** The published site, its admin server, what another operator does, and how to take an object away. */
 export async function realGraphSite() {
   const project = await makeProject({ ids: [SITE] });
   await contentOf(project);
-  const { log } = console;
-  console.log = () => {};
-  try {
-    await release(project);
-  } finally {
-    console.log = log;
-  }
+  await release(project);
   const { bucket } = project.site(SITE).store;
   const config = { ...localStoreConfig(), bucket };
   const admin = await startAdmin(project.file, { env: { FOLIWAKE_SETTLE_DELAY_MS: '20' } });
@@ -155,5 +186,5 @@ export async function realGraphSite() {
     await deleteTestBucket(config);
     await project.cleanup();
   };
-  return { site: SITE, admin, remove, close };
+  return { site: SITE, admin, elsewhere: elsewhere(project), remove, close };
 }

@@ -9,13 +9,13 @@ import { importSource } from './ts-source.js';
 
 const rules = await importSource('screens/pages/select-rules.ts');
 const { previewChanged } = await importSource('screens/pages/selection.ts');
-const { keep, keptSelection, withPreview, withSelection } = await importSource('screens/pages/kept-selection.ts');
+const { keep, keptSelection, said, sameDecision, withPreview } = await importSource('screens/pages/kept-selection.ts');
 const {
   everything,
   nothing,
   folderState,
   isPageSelected,
-  keepPublishable,
+  publishableNow,
   selectedCount,
   setFolder,
   setPages,
@@ -84,11 +84,12 @@ describe('Pages selection rules', () => {
     );
   });
 
-  test('a page that can no longer be published drops out; nothing else changes', () => {
+  test('what can be published now is computed; the selection it comes from keeps every rule', () => {
     const s = setPages(nothing(), [ka, faq], true);
-    const kept = keepPublishable(s, new Set(['faq']));
-    assert.deepEqual(toSelect(kept), { pages: ['faq'] });
-    assert.equal(keepPublishable(kept, new Set(['faq'])), kept, 'the same selection when nothing drops out');
+    const now = publishableNow(s, new Set(['faq']));
+    assert.deepEqual(toSelect(now), { pages: ['faq'] });
+    assert.deepEqual(toSelect(s), { pages: ['signs-ka', 'faq'] });
+    assert.equal(publishableNow(now, new Set(['faq'])), now, 'the same selection when nothing drops out');
   });
 
   test('a new preview resets the selection; the screen says so only after a change by hand', () => {
@@ -99,13 +100,16 @@ describe('Pages selection rules', () => {
   });
 });
 
-// Invariant: what is selected for publication changes only by hand or with the preview, never by leaving Pages.
+// Invariant: what was said about publishing stays as said for as long as the preview it was said about is under
+// review, whatever else happens, and nothing said about another preview is taken.
 describe('the kept selection', () => {
-  const without = (state) =>
-    withSelection(state, setPages(setFolder(state.selection, '/lessons', false), [faq], false));
+  const without = (state) => {
+    const selection = setPages(setFolder(state.selection, '/lessons', false), [faq], false);
+    return said(state, state.release, { selection });
+  };
   /** The Pages screen opens: it reads the kept selection, then the release view with its preview. */
-  const opened = (site, release, problem = null) => {
-    const first = withPreview(keptSelection(site, problem), null, false); // the release view is not read yet
+  const opened = (site, release) => {
+    const first = withPreview(keptSelection(site), null, false); // the release view is not read yet
     return keep(site, withPreview(first, release, false));
   };
 
@@ -126,9 +130,24 @@ describe('the kept selection', () => {
     assert.equal(opened('c', 'sr_2').cleared, false, 'nothing was changed by hand');
   });
 
-  test('sites do not share it, and another problem of the site starts it anew', () => {
+  test('sites do not share it', () => {
     keep('d', without(opened('d', 'sr_1')));
     assert.equal(isEverything(opened('e', 'sr_1').selection), true);
-    assert.equal(isEverything(opened('d', 'sr_1', 'no storage').selection), true);
+  });
+
+  test('what is said about another preview, or before one was read, is not taken', () => {
+    const state = opened('f', 'sr_2');
+    for (const preview of ['sr_1', null]) assert.equal(said(state, preview, { selection: nothing() }), state);
+  });
+
+  test('a decision is one site, one preview and one revision; every word makes another one', () => {
+    const state = opened('g', 'sr_1');
+    const of = ({ release, revision }, site = 'g') => ({ site, preview: release, revision });
+    assert.equal(sameDecision(of(state), of(opened('g', 'sr_1'))), true);
+    const later = [without(state), said(state, 'sr_1', { useSelected: ['docs'] }), withPreview(state, 'sr_2', false)];
+    for (const other of later) assert.equal(sameDecision(of(state), of(other)), false);
+    assert.equal(sameDecision(of(state), of(state, 'h')), false);
+    const back = without(without(state));
+    assert.notEqual(back.revision, without(state).revision, 'also when the same is said again');
   });
 });

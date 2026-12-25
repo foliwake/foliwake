@@ -1,15 +1,27 @@
 // The selection of Pages (select-rules.ts): it starts as every page to publish, belongs to the site and to the
 // preview it was made in, and a new preview resets it (and closes an open confirmation), saying so when it
-// had been changed by hand. Leaving the screen and coming back does not (kept-selection.ts). The confirmation asks
-// the server what the selection resolves to in the reviewed preview (`channels.changes` with `select`), and publishes
-// exactly the pages it lists.
+// had been changed by hand. Nothing else does (kept-selection.ts). The confirmation asks the server what the
+// selection resolves to in the reviewed preview (`channels.changes` with `select`), and publishes exactly the pages
+// it lists.
+//
+// The rows on screen, the kept selection, its resolution on the server and the confirmation are one decision (the
+// site, the reviewed preview, the revision of what was said). What was said about rows of another preview is not
+// taken, and a resolution or a confirmation of another decision counts for nothing, however late it comes.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { PageAnswer } from '../../api/pages-types';
 import type { ExpectedVersion, ReleasePage, SiteView } from '../../api/types';
 import type { SitePath } from '../path/use-site-path';
-import { type KeptSelection, keep, keptSelection, withPreview, withSelection } from './kept-selection';
+import {
+  type Decision,
+  type KeptSelection,
+  keep,
+  keptSelection,
+  said,
+  sameDecision,
+  withPreview,
+} from './kept-selection';
 import {
   type PageRef,
   type Selection,
@@ -17,9 +29,9 @@ import {
   everything,
   folderState,
   isPageSelected,
-  keepPublishable,
   nothing,
   parentOf,
+  publishableNow,
   selectedCount,
   setFolder,
   setPages,
@@ -28,6 +40,8 @@ import {
 
 /** What the confirmation shows and the publish request sends. */
 export interface PublishRequest {
+  /** What it confirms; once the screen stands for another decision, it is closed. */
+  decision: Decision;
   pages: ReleasePage[];
   expect: ExpectedVersion;
   useSelected: string[];
@@ -50,48 +64,79 @@ const refOf = (page: Pick<PageAnswer, 'id' | 'folder'>): PageRef => ({ id: page.
 type Change = (state: KeptSelection) => KeptSelection;
 
 /** The kept selection of the site, and how to change it. */
-function useKeptSelection(site: SiteView): [KeptSelection, (change: Change) => void] {
+function useKeptSelection(site: string): [KeptSelection, (change: Change) => void] {
   const [, drawAgain] = useState(0);
-  const { id, problem } = site;
-  const problemKey = problem ? JSON.stringify(problem) : null;
   const update = useCallback(
     (change: Change) => {
-      const before = keptSelection(id, problemKey);
-      if (keep(id, change(before)) !== before) drawAgain((times) => times + 1);
+      const before = keptSelection(site);
+      if (keep(site, change(before)) !== before) drawAgain((times) => times + 1);
     },
-    [id, problemKey],
+    [site],
   );
-  return [keptSelection(id, problemKey), update];
+  return [keptSelection(site), update];
 }
 
+/** The resolution being waited for, and the confirmation it gave: each counts only for the decision on screen. */
+function useConfirmation(now: Decision) {
+  const [pending, setPending] = useState<Decision | null>(null);
+  const [confirm, setConfirm] = useState<PublishRequest | null>(null);
+  const [failed, setFailed] = useState<{ decision: Decision; message: string } | null>(null);
+  const onScreen = useRef(now);
+  onScreen.current = now;
+
+  const isNow = (decision: Decision) => sameDecision(decision, onScreen.current);
+  const begin = () => {
+    setFailed(null);
+    setPending(now);
+    return now;
+  };
+  /** The resolution of `decision` ended; `take` runs only when that is still the decision on screen. */
+  const end = (decision: Decision, take: () => void) => {
+    setPending((current) => (current !== null && sameDecision(current, decision) ? null : current));
+    if (isNow(decision)) take();
+  };
+  const fail = (message: string) => setFailed({ decision: onScreen.current, message });
+  const ofNow = <T extends { decision: Decision }>(one: T | null) =>
+    one !== null && sameDecision(one.decision, now) ? one : null;
+  return {
+    begin,
+    end,
+    fail,
+    setConfirm,
+    /** One was open, also when it no longer counts. */
+    wasOpen: confirm !== null,
+    confirm: ofNow(confirm),
+    resolving: pending !== null && sameDecision(pending, now),
+    resolveError: ofNow(failed)?.message ?? null,
+  };
+}
+
+/** `rowsOf`: the preview the rows on screen are of; null while they are read. */
 export function usePageRules(
   site: SiteView,
   view: SitePath['view'],
   toPublish: (folder: string) => number | undefined,
+  rowsOf: string | null,
 ) {
-  const [kept, update] = useKeptSelection(site);
-  const { selection, cleared } = kept;
-  const [confirm, setConfirm] = useState<PublishRequest | null>(null);
-  const [useSelected, setUseSelected] = useState<string[]>([]);
-  const [resolving, setResolving] = useState(false);
-  const [resolveError, setResolveError] = useState<string | null>(null);
-
+  const [kept, update] = useKeptSelection(site.id);
+  const { cleared, useSelected } = kept;
   const previewRelease = view?.preview?.release ?? null;
+  const confirmation = useConfirmation({ site: site.id, preview: previewRelease, revision: kept.revision });
+  const { setConfirm } = confirmation;
   const confirming = useRef(false);
-  confirming.current = confirm !== null;
+  confirming.current = confirmation.wasOpen;
   useEffect(() => {
     update((state) => withPreview(state, previewRelease, confirming.current));
     setConfirm(null);
-  }, [previewRelease, update]);
+  }, [previewRelease, update, setConfirm]);
 
   const folders = useMemo(() => releaseFolders(view?.pages ?? []), [view]);
-  // A page that can no longer be published (it went live, or left the preview) drops out of the selection. Before
-  // the release was read nothing is known about any page, so none drops out.
-  useEffect(() => {
-    if (view === null) return;
-    const publishable = new Set(view.pages.filter((page) => page.selectable).map((page) => page.pageId));
-    update((state) => withSelection(state, keepPublishable(state.selection, publishable)));
-  }, [view, update]);
+  /** What of the selection can be published now. A page that is live already, say, is not in it, and not forgotten. */
+  const selection = useMemo(() => {
+    if (view === null) return kept.selection;
+    const publishable = view.pages.filter((page) => page.selectable).map((page) => page.pageId);
+    return publishableNow(kept.selection, new Set(publishable));
+  }, [view, kept.selection]);
 
   /** The release view's pages the selection publishes (for the blocked reasons and the stale-source opt-in). */
   const selectedPages = useMemo(() => {
@@ -101,39 +146,40 @@ export function usePageRules(
   }, [view, folders, selection]);
 
   const setCleared = useCallback((on: boolean) => update((state) => ({ ...state, cleared: on })), [update]);
+  /** Takes what was said about pages as the preview `of` shows them. */
   const edit = useCallback(
-    (change: (current: Selection) => Selection) =>
-      update((state) => ({ ...state, cleared: false, selection: change(state.selection) })),
+    (of: string | null, change: (current: Selection) => Selection) =>
+      update((state) => said(state, of, { selection: change(state.selection) })),
     [update],
   );
+  const editRows = (change: (current: Selection) => Selection) => edit(rowsOf, change);
+  const setUseSelected = (change: (list: string[]) => string[]) =>
+    update((state) => said(state, previewRelease, { useSelected: change([...state.useSelected]) }));
 
   const count = selectedCount(selection, toPublish) ?? selectedPages.length;
 
   return {
+    ...confirmation,
     selection,
     selectedPages,
     count,
-    confirm,
-    setConfirm,
-    useSelected,
+    useSelected: [...useSelected],
     setUseSelected,
     cleared,
     setCleared,
-    resolving,
-    setResolving,
-    resolveError,
-    setResolveError,
+    /** The rows, the selection and the release view are of one preview: only then can it be published. */
+    isOne: previewRelease !== null && kept.release === previewRelease && rowsOf === previewRelease,
     isChecked: (page: PageAnswer) => isPageSelected(selection, refOf(page)),
-    setPages: (pages: readonly PageAnswer[], on: boolean) => edit((s) => setPages(s, pages.map(refOf), on)),
+    setPages: (pages: readonly PageAnswer[], on: boolean) => editRows((s) => setPages(s, pages.map(refOf), on)),
     /** The drawer's tick of one page of the release view. */
     toggle: (pageId: string, on: boolean) =>
-      edit((s) => setPages(s, [{ id: pageId, folder: folders.get(pageId) ?? ROOT }], on)),
+      edit(previewRelease, (s) => setPages(s, [{ id: pageId, folder: folders.get(pageId) ?? ROOT }], on)),
     folderState: (path: string) => folderState(selection, path),
-    setFolder: (path: string, on: boolean) => edit((s) => setFolder(s, path, on)),
-    selectAll: () => edit(() => everything()),
-    selectNone: () => edit(() => nothing()),
-    isPageSelected: (pageId: string) => isPageSelected(selection, { id: pageId, folder: folders.get(pageId) ?? ROOT }),
-    select: toSelect(selection),
+    setFolder: (path: string, on: boolean) => editRows((s) => setFolder(s, path, on)),
+    selectAll: () => editRows(() => everything()),
+    selectNone: () => editRows(() => nothing()),
+    /** As it was said: the server leaves out what cannot be published, and keeps out what was excluded. */
+    select: toSelect(kept.selection),
   };
 }
 

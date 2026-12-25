@@ -1,21 +1,45 @@
-// What is selected for publication, per site, kept while the dashboard runs. Another screen (the storage graph,
-// History) takes the Pages screen away; coming back must find exactly the pages that were selected, or a person would
-// publish pages they had excluded. It belongs to the preview it was made in: only another preview, or another problem
-// of the site, starts it anew. Pure: test/admin-ui/page-selection.test.js runs it in node.
+// What a person has said about publishing a site's pages, kept while the dashboard runs, and the identity every part
+// of one publication decision carries. Another screen (the storage graph, History) takes the Pages screen away; coming
+// back must find exactly what was said, or a person would publish pages they had excluded.
+//
+// It is kept as said for as long as the preview it was said about is the one under review: also a page that cannot be
+// published just now (another operator put it live, the site has a problem) keeps its tick or its exclusion, because
+// it may be publishable again in the same preview. What can be published now is computed from it (publishableNow) and
+// never written back. Only another preview starts it anew.
+//
+// Pure: test/admin-ui/page-selection.test.js runs it in node.
 import { type Selection, everything, isEverything } from './select-rules';
 import { previewChanged } from './selection';
 
 export interface KeptSelection {
-  /** The site's problem it was made under; null: none. */
-  problem: string | null;
-  /** The preview it was made in; null until one was read. */
+  /** The preview it is about; null until one was read. */
   release: string | null;
   selection: Selection;
+  /** Sources whose pages may be published from the previously accepted version. */
+  useSelected: readonly string[];
   /** A new preview reset it after it was changed by hand, and nobody has answered that yet. */
   cleared: boolean;
+  /** Another number after everything that is said, never used again: it tells an answer to an older question. */
+  revision: number;
 }
 
+/** One publication decision: whose pages, in which reviewed preview, by which words. */
+export interface Decision {
+  site: string;
+  preview: string | null;
+  revision: number;
+}
+
+export const sameDecision = (one: Decision, other: Decision): boolean =>
+  one.site === other.site && one.preview === other.preview && one.revision === other.revision;
+
 const keptBySite = new Map<string, KeptSelection>();
+let lastRevision = 0;
+
+function fresh(release: string | null, cleared: boolean): KeptSelection {
+  lastRevision += 1;
+  return { release, selection: everything(), useSelected: [], cleared, revision: lastRevision };
+}
 
 export function keep(site: string, state: KeptSelection): KeptSelection {
   keptBySite.set(site, state);
@@ -23,11 +47,7 @@ export function keep(site: string, state: KeptSelection): KeptSelection {
 }
 
 /** The selection of a site: the kept one, else every page to publish. The same object until it changes. */
-export function keptSelection(site: string, problem: string | null): KeptSelection {
-  const kept = keptBySite.get(site);
-  if (kept !== undefined && kept.problem === problem) return kept;
-  return keep(site, { problem, release: null, selection: everything(), cleared: false });
-}
+export const keptSelection = (site: string): KeptSelection => keptBySite.get(site) ?? keep(site, fresh(null, false));
 
 /**
  * The selection once `release` is the preview under review. Null (not read yet, or none) says nothing about it.
@@ -36,9 +56,16 @@ export function keptSelection(site: string, problem: string | null): KeptSelecti
 export function withPreview(state: KeptSelection, release: string | null, confirming: boolean): KeptSelection {
   if (release === null || release === state.release) return state;
   const touched = confirming || !isEverything(state.selection);
-  const cleared = state.cleared || previewChanged(state.release, release, touched);
-  return { ...state, release, selection: everything(), cleared };
+  return fresh(release, state.cleared || previewChanged(state.release, release, touched));
 }
 
-export const withSelection = (state: KeptSelection, selection: Selection): KeptSelection =>
-  selection === state.selection ? state : { ...state, selection };
+/** What was said about pages as `preview` shows them. Said about another preview than the kept one, it is dropped. */
+export function said(
+  state: KeptSelection,
+  preview: string | null,
+  change: Partial<Pick<KeptSelection, 'selection' | 'useSelected'>>,
+): KeptSelection {
+  if (preview === null || preview !== state.release) return state;
+  lastRevision += 1;
+  return { ...state, cleared: false, ...change, revision: lastRevision };
+}
