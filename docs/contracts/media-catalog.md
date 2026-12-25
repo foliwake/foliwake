@@ -990,8 +990,8 @@ its uses record key and its bindings digest.
 
 A person signed in to the dashboard uses the catalog with the rights of the account. The session's cookie alone is never
 enough: every request, reads included, carries the session's CSRF header and comes from the dashboard's own origin (`403
-CSRF`, `403 ORIGIN_REJECTED`). A page on another host, a live or preview host of the same domain included, can so make
-the browser send nothing here.
+CSRF`, `403 ORIGIN_REJECTED`). So a page on another host, also a live or
+preview host of the same domain, cannot make the browser send anything here.
 
 - **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
 - **An original** is sent as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
