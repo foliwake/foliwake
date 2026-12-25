@@ -83,12 +83,16 @@ function noteOnce({ report, assetNotes }: ImageLookupFacts, note: AssetNote | un
   report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix);
 }
 
+const NO_ALT_FIX =
+  'Give the picture a description in the media catalog, for every page that shows it, or describe it here: ' +
+  '`![what the image shows](asset:…)`. If it is only decorative, put a space between the brackets: `![ ](asset:…)`.';
+
 /** The item's alt text where the author wrote none; the use then says that the page took it. */
 function itemAlt(asset: BoundAsset, use: AssetUse, language: string) {
   return (written: MarkdownAlt): MarkdownAlt => {
     if (!written.missing) return written;
     const alt = asset.alt(language);
-    if (alt === null || alt.trim() === '') return written;
+    if (alt === null || alt.trim() === '') return { ...written, fix: NO_ALT_FIX };
     use.took.alt = alt;
     return { text: alt, missing: false };
   };

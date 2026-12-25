@@ -98,7 +98,7 @@ export async function prepareBlockTask(
       const alt = found.altFor(markdownAlt(block.value.image?.alt));
       if (alt.missing) {
         const extra = { component: block.name, field: 'image.alt' };
-        report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, ALT_MISSING.fix, extra);
+        report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, extra);
       }
       if (block.value.image) block.value.image.alt = alt.text;
     }
@@ -125,7 +125,7 @@ export async function prepareImageTask(
     return;
   }
   const alt = found.altFor(markdownAlt(node.alt));
-  if (alt.missing) report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, ALT_MISSING.fix);
+  if (alt.missing) report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix);
   node.alt = alt.text;
   const data: ImageData & { imageDescription: DescribedImage } = {
     ...(node.data ?? {}),
@@ -202,7 +202,7 @@ export async function placeSiteImages(facts: PageImageFacts, siteImages: SiteBlo
     }
     const alt = found.altFor(markdownAlt(image.alt));
     if (alt.missing) {
-      report('CONTENT_IMAGE_ALT_MISSING', startOf(image), ALT_MISSING.message, ALT_MISSING.fix, extra);
+      report('CONTENT_IMAGE_ALT_MISSING', startOf(image), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, extra);
     }
     fillSiteImage(siteImage, imageProperties(found.description, alt.text));
   }

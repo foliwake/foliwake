@@ -74,7 +74,10 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
     resolve: async (names) => (await caller.media.resolve({ site, names })).names.map(namedItem),
     async original({ id, n }) {
       const url = `${origin}/api/sites/${encodeURIComponent(site)}/media/items/${id}/versions/${n}`;
-      const response = await within(PICTURE_MS)(url, { headers: { authorization: `Bearer ${token}` }, redirect: 'error' });
+      const response = await within(PICTURE_MS)(url, {
+        headers: { authorization: `Bearer ${token}` },
+        redirect: 'error',
+      });
       if (!response.ok) throw new Error(`the server answered ${response.status} for the picture`);
       return Buffer.from(await response.arrayBuffer());
     },

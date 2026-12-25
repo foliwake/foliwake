@@ -5,7 +5,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
-import { objectKeyOf } from '../../dist/catalog/index.js';
+import { localAssets, objectKeyOf, ownAssets } from '../../dist/catalog/index.js';
+import { buildSite } from '../../dist/content/index.js';
 import { readEvidence } from '../../dist/bindings/evidence.js';
 import { T, assetSite, codeOf, done, picture, previewed } from './asset-site.js';
 
@@ -92,6 +93,16 @@ test('the preview evidence names the bound versions', T, async () => {
   assert.deepEqual(evidence.russian.assets, {
     [`${arm}@1`]: { version: russian.metadata.assets.versions[`${arm}@1`] },
   });
+});
+
+test('a picture without a description anywhere is a warning that names both places to add one', T, async () => {
+  const link = { kind: 'server', server: ownAssets(site.editor.catalog, async () => null, true) };
+  const contentRoot = site.workspace.file('content');
+  await site.write('undescribed', '![](asset:maps/old-town)');
+  const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets: localAssets({ link, contentRoot }) });
+  const [problem] = built.pages.find(({ id }) => id === 'undescribed').diagnostics;
+  assert.equal(problem.code, 'CONTENT_IMAGE_ALT_MISSING');
+  assert.match(problem.fix, /in the media catalog.*or describe it here/);
 });
 
 test('one catalog read per preparation', T, async () => {

@@ -18,6 +18,8 @@ export interface MarkdownAlt {
   /** The `alt` of the page: empty for a decorative picture and for a missing description. */
   text: string;
   missing: boolean;
+  /** How to add a missing description, where it is not only the page that can have one; absent: ALT_MISSING.fix. */
+  fix?: string;
 }
 
 export function markdownAlt(alt: string | null | undefined): MarkdownAlt {
