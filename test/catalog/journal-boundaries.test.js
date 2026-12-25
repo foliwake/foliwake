@@ -7,15 +7,8 @@ import { test } from 'node:test';
 
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import {
-  EPOCH_KEY,
-  MAX_GENERATION,
-  MAX_SEQ,
-  entryKey,
-  newCatalogProcess,
-  openCatalog,
-  payloadOf,
-} from '../../dist/catalog/index.js';
+import { EPOCH_KEY, MAX_GENERATION, MAX_SEQ, entryKey, payloadOf } from '../../dist/catalog/index.js';
+import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { firstOpening } from '../../dist/catalog/journal/bootstrap.js';
 import { Replay } from '../../dist/catalog/journal/replay.js';
 import { ScopeState } from '../../dist/catalog/journal/scope.js';

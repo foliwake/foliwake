@@ -1,0 +1,57 @@
+// The media catalog of a site: pictures by name, with versions, above the stored bytes. Reads need `media.read`,
+// changes `media.write`; both are rights of people, never of a CI key.
+import { procedure, router } from '../trpc.js';
+import { openMedia } from './access.js';
+import { getItem, listItems, requestState } from './read.js';
+import {
+  addVersionInput,
+  changeSchema,
+  createInput,
+  editInput,
+  getInput,
+  itemSchema,
+  listInput,
+  listSchema,
+  moveInput,
+  requestInput,
+  requestSchema,
+} from './schemas.js';
+import { addVersion, createItem, editItem, moveItem } from './write.js';
+
+export const mediaRouter = router({
+  /** A page of the items that fit the filters, in path order. */
+  list: procedure
+    .input(listInput)
+    .output(listSchema)
+    .query(async ({ ctx, input }) => listItems(await openMedia(ctx, input.site, 'read'), input)),
+  /** One item, by its path, a former path or `~<id>`, with its versions. */
+  get: procedure
+    .input(getInput)
+    .output(itemSchema)
+    .query(async ({ ctx, input }) => getItem(await openMedia(ctx, input.site, 'read'), input.item)),
+  /** What became of a change whose answer was lost. */
+  request: procedure
+    .input(requestInput)
+    .output(requestSchema)
+    .query(async ({ ctx, input }) => requestState(await openMedia(ctx, input.site, 'read'), input.request)),
+  /** A new item over an uploaded file; the same file at the same path again changes nothing. */
+  create: procedure
+    .input(createInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => createItem(await openMedia(ctx, input.site, 'write'), input)),
+  /** Another uploaded file as the item's current version. */
+  addVersion: procedure
+    .input(addVersionInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => addVersion(await openMedia(ctx, input.site, 'write'), input)),
+  /** The title, alt text or tags of an item. */
+  edit: procedure
+    .input(editInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => editItem(await openMedia(ctx, input.site, 'write'), input)),
+  /** Another path for an item; the path it had keeps naming it. */
+  move: procedure
+    .input(moveInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => moveItem(await openMedia(ctx, input.site, 'write'), input)),
+});

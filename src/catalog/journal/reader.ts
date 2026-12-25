@@ -244,6 +244,15 @@ export async function syncTo(context: ReadContext, seen: ObservedRoot, deadline:
   return context.state.replayed!;
 }
 
+/**
+ * The state right after entry `seq` of the chain of `seen`: an older state than the process keeps, replayed on its own
+ * from entry 1. The process state is not touched.
+ */
+export async function stateAfterEntry(context: ReadContext, seen: ObservedRoot, seq: number, deadline: number) {
+  const chain = await walkChain(walkContext(context, deadline), seen.root);
+  return replayOf(context, chain.slice(0, seq), deadline);
+}
+
 /** Reads the root again, after a missing root and another key found present (contract §2.3, "after confirmation"). */
 async function confirmMissing(context: ReadContext, deadline: number): Promise<RootSeen> {
   return observeRoot(context, deadline);

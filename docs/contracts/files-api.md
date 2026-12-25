@@ -129,7 +129,8 @@ never at `media/`. No origin, read broker or public address reads that key.
   An upload that checked the image writes its facts again when the receipt holds others or none; if the receipt keeps
   changing under it, the upload fails retryably (`503 STORE_UNAVAILABLE`) rather than answer `present`.
 - The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
-  never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). It is read back by its catalog item, which comes later.
+  never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). A catalog item names it
+  ([media-catalog.md](media-catalog.md) §11); reading one back by its item comes later.
 
 ## A whole check without a verdict
 

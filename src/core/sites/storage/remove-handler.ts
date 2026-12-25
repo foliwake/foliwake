@@ -2,6 +2,7 @@
 //   check   the old storage is no site's storage, and its `site.json` names this site there (else nothing
 //           is deleted and the old copy stays kept: STORAGE_PREVIOUS_FOREIGN)
 //   delete  every object, `site.json` last; a folder on this server's disk is removed whole
+//           (keys of a media catalog stay: ../../../operations/storage-move/protected-keys.ts)
 // Then the old copy is `removed`. A removal that stopped while deleting stays `removing` and goes on when
 // asked again. The operation claims the row first and checks before each delete that it still holds it.
 import { type MoveRun, readRun } from '../../../operations/storage-move/move-runs.js';

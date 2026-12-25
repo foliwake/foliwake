@@ -43,7 +43,9 @@ export type BindingSite = Pick<CredentialedSite, 'id' | 'storageTarget' | 'state
 //   SITE_NOT_ADOPTED       the bucket or state is not bound to this site yet (init or `site adopt` first)
 //   SITE_STATE_CONFLICT    the state directory belongs to another site/target or holds history
 //                          that does not match this bucket
-export type SiteBindingErrorCode = 'SITE_BINDING_CONFLICT' | 'SITE_NOT_ADOPTED' | 'SITE_STATE_CONFLICT';
+//   SITE_RESET_UNFINISHED  a storage reset stopped halfway: only the reset, run again, binds the site
+export type SiteBindingErrorCode =
+  'SITE_BINDING_CONFLICT' | 'SITE_NOT_ADOPTED' | 'SITE_STATE_CONFLICT' | 'SITE_RESET_UNFINISHED';
 
 export class SiteBindingError extends Error {
   declare readonly code: SiteBindingErrorCode;

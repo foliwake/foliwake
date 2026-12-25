@@ -2,10 +2,11 @@
 
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
-`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with no API yet. It is
-written first so that the parts that follow are built against one text and one set of golden vectors (§10). A part
-marked **reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part
-marked **open** is a question that must be settled before the part that needs it is built.
+`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
+`media.*` of §11 over it for still images. It is written first so that the parts that follow are built against one
+text and one set of golden vectors (§10). A part marked **reserved** is named here so that later work does not collide
+with it; its rules are not fixed yet. A part marked **open** is a question that must be settled before the part that
+needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
@@ -172,10 +173,51 @@ of the move's request or a resume of a move whose switch could still happen chec
 under the site's locks right before its last pass and its fence, and fails the move there. Whether the switch happened
 is read from the site itself, not from the move's state: a move whose state binding names the new storage (fenced) or
 whose site entry does (committed), its checkpoint recorded or not, and a move that failed after its switch (in its
-sweep, say) go on to their recovery whatever the storage holds. No
-API writes a catalog yet; one that does must write under the site's state lease and its binding check, as every other
-writer of a site's storage does, so that no catalog is founded between the last check and the switch. The binding
-guard of storage moves stays as it is.
+sweep, say) go on to their recovery whatever the storage holds.
+
+**The write fence.** Every write of a catalog runs inside the site's state lease with the site's binding checked there,
+as every other writer of a site's storage does. The engine has one way to a commit, and it takes the lease. The lease is
+given back only after every call the write made through its writer has ended, also one that the write did not wait for
+because it failed or was in a hurry; no further call is taken meanwhile. A server that serves one site from several
+processes gives them one state folder. The move's last check, its last pass, its fence and its commit hold the same
+lease. So:
+
+- a write that comes first ends before the move's last check, which then finds the journal: the move fails and the site
+  stays;
+- a write that comes after the fence, also from a process with older settings, finds the binding naming other storage:
+  it is refused before anything is sent (`STORAGE_MOVED`, `submitted: false`), whatever it meets at the storage it left:
+  a state bound to this site on other storage than the settings name is a move. A state of another site, a damaged
+  binding and a site that is not bound keep errors of their own. The same request sent again, with the site's settings
+  read again, is applied on the new storage;
+- a writer that dies in the lease is a dead holder, whose lease the move takes over. What it had sent may still land
+  later, as may a write abandoned at its deadline. A founding root is sent only once genesis is known to be stored,
+  and the last check sees genesis; so only an opening or genesis of a bootstrap without a root can land after the
+  switch. Such a key stays in the old storage and never meets the journal the site may have founded on its new one.
+
+**Protected keys.** No step of a move reads, records, copies, compares or removes a key below `catalog/v1/`: not the
+listing passes, the copy, the check, the sweep, a resume (a row of such a key in the ledger of an earlier version is
+dropped as the run starts), a cancel, nor the removal of the old copy. A bucket's listing sends these keys with the
+others; they are dropped before a step sees them. Beside that, the only looks at them are the checks above for a root or
+genesis, and whether a storage holds any such key: a storage without the site's binding that holds one is not an empty
+target, and a folder that holds one is not removed whole. So cancelling a move or removing an old copy can leave such
+keys behind. They stay on purpose: genesis names its opening, and a genesis that lands after its opening was removed
+would damage the catalog founded there later. A site that moves back to that storage goes on from them (§3.5).
+
+**Storage resets.** A reset empties a storage and uses the same keys again, so a write of the old catalog that its
+writer gave up waiting for could land among the records of the new one, and no wait bounds that. A reset is therefore
+refused (`RESET_STORAGE_CATALOG`) for a storage that holds any key below `catalog/v1/`, and for one in which a
+founding was ever begun: before the first write of a bootstrap the engine records the storage in the site's state
+database, under the lease, and never takes the record back. The reset checks when it is asked for and again under the
+lease before its first step.
+
+The other direction, a delete of the reset that lands late, is closed by the drain of stopped deletes
+(`src/operations/storage-move/drain.ts`), as for a cancelled move: a reset that goes on from one that stopped while it
+emptied the storage first waits until deletes of the stopped one can no longer land (the deadline of a delete and a
+margin, one minute in all), and only then deletes, binds the site and lets it be written. Until the reset has emptied
+the storage, nothing else binds the site: a first code release and an adoption are refused (`SITE_RESET_UNFINISHED`).
+The bound is an assumption about the storage service, which none promises: that it applies no delete later than the
+margin after its client gave up. A reset of a site with a catalog needs a journal that names the lifetime of its storage
+in its keys; that is **reserved**.
 
 ## 3. Entries
 
@@ -229,7 +271,9 @@ tip (§2.3). A commit runs in the process's queue of the scope (§5), under the 
    another payload, `CATALOG_REQUEST_REUSED`.
 4. **Room.** A journal at its last sequence or generation refuses the request (§2.2).
 5. **Preflight.** Judge the request as the next entry, on the state at `T` and at the time of §3.2. A request that
-   would be void is refused here, and nothing is written.
+   would be void is refused here, and nothing is written. A caller's own decision on the state (§11: a duplicate, an
+   item that is as asked already, the right to a path) is part of this step: it is made on the state at `T`, and again
+   in every round whose `T` is another one, so also after an adoption.
 6. **Candidate.** Build the entry `C` at `(E, T + 1)` with `prev = d`: its bytes are a function of the request, the
    scope, `E`, `T + 1` and `d` only. Write it create-only.
 7. **Commit.** Write the root over the token of step 1, with the tip `(T + 1, digest of the candidate)` and the
@@ -287,6 +331,11 @@ not applied; the committed chain at its sequence known to hold another entry, or
 bytes. A write abandoned at its deadline, answered ambiguously, or answered by a store that broke its capability (an S3
 answer without an ETag) stays.
 
+- A root read with the very bytes of a root this call proposed proves that the candidate it names is committed, whenever
+  it is read (in the recheck after the write, a later round or the reconciliation) and whatever the write was answered:
+  a writer that adopted the same candidate writes the same root. The entry is the call's own candidate or one it
+  adopted; it is applied from memory, as after an answered write (step 8), before any other store call. This is
+  evidence, not an attempt: it changes nothing of `submitted`.
 - `submitted: maybe`: an attempt of this call is left; it may have installed or committed an entry of the request.
 - `submitted: false`: no attempt is left. It says nothing about other calls with the same request; its status (§3.6)
   does.
@@ -370,10 +419,11 @@ committed by the round after it.
 
 ### 3.6 Request status
 
-The status of a request id and payload digest is read-only, never bootstraps, and is not bound by the 24-hour
-window. It observes two things in one call: the committed prefix at a root it reads (the answer names that root's
-epoch, tip and generation), and, only when that prefix holds no first record of the id and a sequence is left after
-its tip, the key after the tip.
+The status of a request id and payload digest is read-only, never bootstraps, and is not bound by the 24-hour window.
+Asked without a payload, it answers for whatever payload the id was sent with, and never `reused`. It observes two
+things in one call: the committed prefix at a root it reads (the answer names that root's epoch, tip and generation),
+and, only when that prefix holds no first record of the id and a sequence is left after its tip, the key after the
+tip.
 
 | Status | When |
 | --- | --- |
@@ -826,7 +876,14 @@ Every read or use of an item, by whatever way it is reached, passes one check:
 - `read` needs the permission `media.read`, `write` needs `media.write`, on a membership that covers the item's
   scope: the site of the request, in the organisation of that site. Both are given to people's roles only, like
   `files.read`; a CI key has neither, and generic `read` access does not give them.
-- A change that touches two places (a move) is checked for both.
+- A change that touches two places (a move) is checked for both. A path an item is to be at (of a create, the `to` of a
+  move) is checked for `read` and `write` before anything there is looked at.
+- What is in the way decides, also when the caller may not read it, but it is not named: a taken path is
+  `CATALOG_NAME_TAKEN`, and a duplicate (§11) is refused without its path.
+- The item an answer shows is checked for `read` itself, where the answer is made, wherever it came from: the state, the
+  entry a commit just applied, or the journal's history. So the first answer of a repeated request passes the check for
+  the item as it was then as well as for the item as it is now. What the journal commits does not depend on it: when the
+  change is saved and its item may not be shown, the refusal (`ROLE_FORBIDS`) says that the change is saved.
 - It is called on every way to an item: the catalog's procedures, reads of bytes, lists and counts, a source that
   resolves a reference, and work that runs later on someone's behalf, which is checked again when it runs.
 
@@ -872,3 +929,52 @@ deterministic schedules (`journal-oracle.test.js`, `journal-schedules.test.js`) 
 An implementation is held to these files: it serializes each record to the listed size and digest, finds the listed
 chain in the store of `epochs.json` from its root, replays the journal to the listed state, and gives each page binding
 its uses record key and its bindings digest.
+
+## 11. Core procedures
+
+`media.*` of core, over `/api/rpc` for a client with a sign-in key. They serve the files of one site; its scope is
+`{org, site}` of that site. Today they take still images only (kind `image`); a file of another kind is refused
+(`MEDIA_KIND_UNSUPPORTED`).
+
+| Procedure | Needs | Does |
+| --- | --- | --- |
+| `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
+| `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
+| `media.request` | `media.read` | what became of a request id: `applied`, `void`, `pending` or `unknown` |
+| `media.create` | `media.write` | a new item over a stored file, with its title, alt text and tags in the same entry |
+| `media.addVersion` | `media.write` | another stored file as the current version |
+| `media.edit` | `media.write` | title, alt text, tags (the whole new list) |
+| `media.move` | `media.write` | another path; the old one becomes an alias |
+
+- **Names.** An item is named by its path, by an alias, or by `~<id>`. The name is resolved first and the item itself is
+  authorized (§9).
+- **Bytes** never travel here. A file is uploaded through the files API first and named as `{sha256, bytes, ext}`.
+  Before a version names it, in this order: the site's limit for an original, as at the upload; the site's store holds
+  the object (possession; the refusal `MEDIA_FILE_NOT_STORED` is the same for a file only another site has), it has that
+  size, and a receipt covers its format's current check. An object without its receipt is checked then, and every object
+  with `FOLIWAKE_VERIFY_EXISTING=1`. All of it runs inside the write (§2.4), under the lease that a reset and the switch
+  of a move hold too, so the bytes are there when the version is committed.
+- **Requests.** Each change carries a request id of §3, made by the client, and is one entry. The changes of an entry
+  follow from the input alone: the id of a new item is `as_` and the first 20 bytes, 5 bits of each, of the SHA-256 of
+  `["catalog-item/1", <site>, <request id>]` as JSON. So a retry has the same payload and gets the first answer: the
+  outcome, and the item as that entry left it, whatever changed it since. A request the journal already has, committed
+  or as the candidate after its tip, is not checked again for duplicates, its file or the site's limit. This holds for
+  24 hours, after which the id is refused (§3.2). `unchanged` writes nothing and has no record: the same request again
+  is a new one.
+- **After the commit** nothing hides the change. The answer is made from the state the commit left. The width and height
+  of a version are `null` when they could not be read then. The first answer of a request whose item changed since is
+  replayed from the journal; when that read fails, the error (`MEDIA_ANSWER_UNAVAILABLE`, retryable) says that the
+  change is saved.
+- **Revisions.** A change of an item names the `rev` its client saw; `CATALOG_ITEM_CHANGED` when it is another one now.
+- **Exact duplicates** (the SHA-256 and format of the *current* version). `media.create` at the path of an item that
+  shows the same file, and `media.addVersion` with the file the item shows, change nothing and write nothing
+  (`unchanged`).
+  `media.create` at a free path while another item shows the same file is refused naming an item the caller may read
+  (`MEDIA_DUPLICATE`), unless `allowDuplicate` is set. A version may have bytes another item also has, or an older
+  version of its own.
+- **Unknown outcomes.** An error whose change may still have been saved says so in its message. The same request sent
+  again, or `media.request`, tells.
+- **Tags** keep their duplicates and are sorted (§4.1).
+- **Cursors** name the path a list goes on after, with a digest of its site and filters; one of another list is refused
+  (`CURSOR_INVALID`).
+- Nothing a file says about itself is answered but its width and height; EXIF is never read out.

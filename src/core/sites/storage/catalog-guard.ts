@@ -1,6 +1,6 @@
 // A storage move of a site whose store holds a media catalog is refused (docs/contracts/media-catalog.md §2.4): its
-// journal is committed by a root that every writer replaces in place, and no writer of it takes part in the switch,
-// so a copy could miss commits that land in the old storage. The current storage is read at the plan, at acceptance
+// journal is committed by a root that every writer replaces in place, and what a copy of it would need (its keys as a
+// protected class, a new epoch at the switch) does not exist yet. The current storage is read at the plan, at acceptance
 // (before the slow checks and again right before the move is recorded), at a retry and a resume of a move whose switch
 // could still happen, and by the run itself before its fence (operations/storage-move/switch.ts). A move fenced or
 // committed is recovered as before. Moving a site with a catalog comes with a later amendment.

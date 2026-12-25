@@ -23,6 +23,7 @@
 //   CATALOG_ROOT_UNSUPPORTED   the root is of a format or state this engine does not write or read
 //   CATALOG_ROOT_CHANGED       the root names another epoch than this process read: refused until restart
 //   CATALOG_BUSY               no definite answer within the time of the request (details: submitted, pending)
+//   STORAGE_MOVED              the site's storage moved before the write began: nothing was written
 //   STORE_UNAVAILABLE          the store did not answer a read the answer needs
 //   STORE_UNSUPPORTED          the store broke a capability the journal relies on: refused until restart
 export type CatalogErrorCode =
@@ -46,6 +47,7 @@ export type CatalogErrorCode =
   | 'CATALOG_ROOT_UNSUPPORTED'
   | 'CATALOG_ROOT_CHANGED'
   | 'CATALOG_BUSY'
+  | 'STORAGE_MOVED'
   | 'STORE_UNAVAILABLE'
   | 'STORE_UNSUPPORTED';
 

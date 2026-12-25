@@ -9,6 +9,7 @@ import { readSiteBinding } from '../../sites/binding-records.js';
 import { isLocalStore, openStore, removeLocalBucket } from '../../store/index.js';
 import type { S3StoreOptions } from '../../store/s3.js';
 import type { Row } from './move-ledger-rows.js';
+import { mayRemoveFolder } from './protected-keys.js';
 import { type Place, isMovedKey } from './records.js';
 
 /**
@@ -67,11 +68,12 @@ export interface MoveTarget {
 
 /**
  * The record that marks the target as this site's copy, when the move wrote it: deleted only while it
- * names this site and this target. A folder the move made is removed whole instead (nothing else was in it).
+ * names this site and this target. A folder the move made is removed whole instead (nothing else was in it), unless it
+ * holds a protected key.
  */
 export async function removeTargetRecord(target: MoveTarget, place: Place, beforeDelete: () => void) {
   const store = openStore(target.config);
-  if (target.createdFolder && isLocalStore(store)) {
+  if (target.createdFolder && isLocalStore(store) && (await mayRemoveFolder(target.config))) {
     beforeDelete();
     await removeLocalBucket(store);
     return;

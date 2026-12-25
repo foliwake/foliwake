@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import { StoreError } from '@foliwake/versioned-repository/store';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
-import { newItemId, newRequestId, openCatalog, requestTime } from '../../dist/catalog/index.js';
+import { newItemId, newRequestId, requestTime } from '../../dist/catalog/index.js';
+import { openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { fakeS3 } from './fake-s3.js';
 
 const T = { timeout: 30_000 };
