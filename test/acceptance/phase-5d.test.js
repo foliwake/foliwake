@@ -308,6 +308,8 @@ async function openPage({ viewport = { width: 1280, height: 900 }, context: shar
     // 503 HISTORY_UNAVAILABLE that the screen shows as its error (sites under test with a failing store);
     // the named-versions list (`/history/names`, §D) reads the same bucket and answers the same way.
     if (/status of 503/.test(m.text()) && /\/api\/sites\/[^/]+\/history(\/names)?(\?|$)/.test(m.location().url)) return;
+    // Media reads its catalog from the same bucket, and shows the refusal in place of the pictures.
+    if (/status of 503/.test(m.text()) && /\/api\/rpc\/media\./.test(m.location().url)) return;
     // The failing request's address is kept in the message, so an unexpected refusal names its endpoint.
     record.console.push(`${m.type()}: ${m.text()}${/status of \d+/.test(m.text()) ? ` (${new URL(m.location().url || 'about:blank').pathname})` : ''}`);
   });
@@ -425,10 +427,10 @@ async function openSourceDetails(page, id) {
   return drawer;
 }
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
-// Redesign: five destinations; Settings has the tabs addresses | token | storage | delivery | media.
-const NAV = ['Pages', 'Sources', 'Code', 'History', 'Settings'];
-const SETTINGS_TABS = ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Media'];
-const SCREENS = ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/token', 'settings/storage', 'settings/delivery', 'settings/media'];
+// Redesign: six destinations; Settings has the tabs addresses | token | storage | delivery | images.
+const NAV = ['Pages', 'Media', 'Sources', 'Code', 'History', 'Settings'];
+const SETTINGS_TABS = ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Images'];
+const SCREENS = ['pages', 'media', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/token', 'settings/storage', 'settings/delivery', 'settings/images'];
 
 // ============================================================================
 // Store-independent suites: session, security, per-site problems, unavailable

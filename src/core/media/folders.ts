@@ -1,5 +1,5 @@
-// The folders and tags of the catalog, for people who browse it. A folder is no record of its own: it is there while the
-// path of an item the caller may read is below it.
+// The folders and tags of the catalog, for people who browse it. A folder is no record of its own: it is there while
+// the path of an item the caller may read is below it.
 import type { z } from 'zod';
 
 import type { Media } from './access.js';

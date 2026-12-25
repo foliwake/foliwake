@@ -2,22 +2,25 @@
 //
 //   #/sites/<id>/pages[/<pageId>]          Pages (default): review and publish; a page ID opens its drawer
 //   #/sites/<id>/pages?graph=<pageId>,…   The storage graph of up to 5 pages (graph-route.ts)
+//   #/sites/<id>/media[/<itemId>]          Media: the site's pictures; an item ID opens its drawer
 //   #/sites/<id>/sources[/<sourceId>]      Sources; a source ID focuses that source
 //   #/sites/<id>/code                      Code: the site's frontend code and its releases
 //   #/sites/<id>/history[/<siteRelease>]   History › Versions; a release selects that version
 //   #/sites/<id>/history/activity          History › Activity: the site's operations
-//   #/sites/<id>/settings[/<tab>]          Settings: addresses (default) | token | storage | delivery | media
+//   #/sites/<id>/settings[/<tab>]          Settings: addresses (default) | token | storage | delivery | images
 //   #/setup                                Add site
 //   #/installation/sites                   Installation › Sites
 //   #/org[/<org>]/members                  Installation › Members
 //   #/account/computers                    Account › Signed-in computers
 //
-// Older addresses stay valid: overview opens Pages, frontend opens Code, activity opens History › Activity.
+// Older addresses stay valid: overview opens Pages, frontend opens Code, activity opens History › Activity,
+// settings/media opens Settings › Images.
 // An incomplete or older hash is replaced by its canonical one (history.replaceState), so Back never loops.
 import { type GraphRoute, graphQuery, parseGraphQuery } from './graph-route';
 
 export const SECTIONS = {
   pages: 'Pages',
+  media: 'Media',
   sources: 'Sources',
   code: 'Code',
   history: 'History',
@@ -35,6 +38,9 @@ const ALIASES: Record<string, [Section, string | null]> = {
   activity: ['history', ACTIVITY_TAB],
 };
 
+/** Settings tabs that got another name. */
+const SETTINGS_ALIASES: Record<string, SettingsTab> = { media: 'images' };
+
 /** Destinations that take no sub-path. */
 const WITHOUT_SUB: readonly Section[] = ['code'];
 
@@ -43,7 +49,7 @@ export const SETTINGS_TABS = {
   token: 'Preview token',
   storage: 'Storage',
   delivery: 'Delivery & cache',
-  media: 'Media',
+  images: 'Images',
 } as const;
 export type SettingsTab = keyof typeof SETTINGS_TABS;
 
@@ -70,13 +76,19 @@ export const INSTALLATION_SITES_HASH = '#/installation/sites';
 
 export const setupHash = (draftId: string | null = null) => (draftId ? `#/setup/${enc(draftId)}` : '#/setup');
 
+/** The tab a settings address names now; null (the first tab) for an unknown one. */
+function settingsTab(sub: string): SettingsTab | null {
+  if (Object.hasOwn(SETTINGS_ALIASES, sub)) return SETTINGS_ALIASES[sub]!;
+  return Object.hasOwn(SETTINGS_TABS, sub) ? (sub as SettingsTab) : null;
+}
+
 /** The section and sub-path a site's screen segment names; an unknown or missing one opens Pages. */
 function siteDestination(screen: string | undefined, sub: string | null): [Section, string | null] {
   if (screen && Object.hasOwn(ALIASES, screen)) return ALIASES[screen]!;
   if (!screen || !Object.hasOwn(SECTIONS, screen)) return ['pages', null];
   const section = screen as Section;
   if (WITHOUT_SUB.includes(section)) return [section, null];
-  if (section === 'settings' && sub !== null && !Object.hasOwn(SETTINGS_TABS, sub)) return [section, null];
+  if (section === 'settings' && sub !== null) return [section, settingsTab(sub)];
   return [section, sub];
 }
 

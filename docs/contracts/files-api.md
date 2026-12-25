@@ -9,7 +9,9 @@ Every request needs a sign-in key as `Authorization: Bearer …` whose grant has
 `files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
 `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
-listener; without one it reaches the dashboard, which has no such route. The site's store must be bound to the site
+listener; without one it reaches the dashboard, where a signed-in browser may use one of these routes: the whole-file
+PUT of an [original](#originals), with the session's cookie, its CSRF header and the dashboard's own origin, and with
+the rights of its account. Every other route answers a session `404`. The site's store must be bound to the site
 and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`, `SITE_BINDING_CONFLICT`,
 `STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message", …}}` with its HTTP
 status. Rate limits per account (all keys of one person together) and server process: 120 batch checks and whole
@@ -131,7 +133,8 @@ never at `media/`. No origin, read broker or public address reads that key.
   changing under it, the upload fails retryably (`503 STORE_UNAVAILABLE`) rather than answer `present`.
 - The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
   never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). A catalog item names it
-  ([media-catalog.md](media-catalog.md) §11); reading one back by its item comes later.
+  ([media-catalog.md](media-catalog.md) §11); the dashboard reads small copies by item and version (§12 there), and
+  reading an original back comes later.
 
 ## A whole check without a verdict
 

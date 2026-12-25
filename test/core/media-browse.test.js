@@ -1,5 +1,5 @@
-// Browsing the media catalog and planning an upload: folders, tags, and what `media.create` would meet. The plan and the
-// create follow one rule, so each row asks both.
+// Browsing the media catalog and planning an upload: folders, tags, and what `media.create` would meet. The plan and
+// the create follow one rule, so each row asks both.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, afterEach, before, test } from 'node:test';
@@ -72,7 +72,10 @@ test('tags are counted once for each item, the most used first', async () => {
 test('folders, tags and the plan say nothing of an item the caller may not read', async () => {
   accessTestHooks.refuses = ({ path }) => path.startsWith('ge/');
   const { folders } = await media.tree({ site: 'a' });
-  assert.deepEqual(folders.map(({ path }) => path), ['site']);
+  assert.deepEqual(
+    folders.map(({ path }) => path),
+    ['site'],
+  );
   assert.deepEqual((await media.tags({ site: 'a' })).tags, [{ tag: 'sign', items: 1 }]);
   assert.deepEqual(await plan('site/copy', signs), { outcome: 'duplicate', item: null, problem: null });
   assert.equal((await plan('ge/signs/yield', signs)).problem?.code, 'ROLE_FORBIDS');

@@ -875,7 +875,7 @@ describe('admin dashboard (fixture API)', () => {
   test('mobile viewport: every screen fits 390px without horizontal scrolling', async () => {
     const { page, context } = await signIn({ viewport: { width: 390, height: 844 } });
     for (const site of ['learn', 'hello-world']) {
-      for (const screen of ['pages', 'sources', 'code', 'history', 'history/activity', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/media']) {
+      for (const screen of ['pages', 'media', 'sources', 'code', 'history', 'history/activity', 'settings', 'settings/addresses', 'settings/storage', 'settings/delivery', 'settings/images']) {
         await go(page, `#/sites/${site}/${screen}`);
         await page.waitForTimeout(120);
         const width = await page.evaluate(() => document.documentElement.scrollWidth);
@@ -2130,7 +2130,7 @@ describe('admin dashboard (fixture API)', () => {
     await go(page, '#/sites/learn/settings');
     await page.getByRole('heading', { level: 1, name: 'Settings' }).waitFor();
     const tabs = page.getByRole('navigation', { name: 'Settings sections' });
-    assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Media']);
+    assert.deepEqual(await tabs.getByRole('link').allInnerTexts(), ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Images']);
     assert.equal(await tabs.locator('a[aria-current="page"]').innerText(), 'Addresses');
     await go(page, '#/installation/sites');
     await openDetails(page, 'installation-details');

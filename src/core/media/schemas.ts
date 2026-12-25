@@ -101,7 +101,10 @@ const PLAN_FILES_MAX = 20;
 
 export const createPlanInput = z.strictObject({
   site: siteId,
-  files: z.array(z.strictObject({ path: itemPath, file: storedFile })).min(1).max(PLAN_FILES_MAX),
+  files: z
+    .array(z.strictObject({ path: itemPath, file: storedFile }))
+    .min(1)
+    .max(PLAN_FILES_MAX),
 });
 
 export const treeInput = z.strictObject({
@@ -184,8 +187,9 @@ export const createPlanSchema = z.object({
   files: z.array(
     z.object({
       /**
-       * What `media.create` would meet now. `new`: a new item. `unchanged`: the item at the path shows this file already.
-       * `taken`: the path names an item with another file. `duplicate`: another item shows this file. `refused`: `problem`.
+       * What `media.create` would meet now. `new`: a new item. `unchanged`: the item at the path shows this file.
+       * `taken`: the path names an item with another file. `duplicate`: another item shows this file. `refused`: see
+       * `problem`.
        */
       outcome: z.enum(['new', 'unchanged', 'taken', 'duplicate', 'refused']),
       /** The item it met; null for none, or for one the caller may not read. */

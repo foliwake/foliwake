@@ -1,6 +1,6 @@
-// Pictures through a dashboard session, on a real `foliwake admin` and a real site: the session sends originals and reads
-// thumbnails with the rights of its account, only with the session's CSRF header from the dashboard's own origin, and
-// reaches no original and no other route of the files API.
+// Pictures through a dashboard session, on a real `foliwake admin` and a real site: the session sends originals and
+// reads thumbnails with the rights of its account, only with the session's CSRF header from the dashboard's own origin,
+// and reaches no original and no other route of the files API.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';

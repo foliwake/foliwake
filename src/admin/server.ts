@@ -332,7 +332,11 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       }
       return;
     }
-    const work = isApi ? api(req, res, pathname) : accounts.handleAuthRoute(req, res, pathname).then((done) => (done ? undefined : sendUiFile({ dir: uiDir, files }, req, res, pathname)));
+    const page = async () => {
+      if (await accounts.handleAuthRoute(req, res, pathname)) return;
+      await sendUiFile({ dir: uiDir, files }, req, res, pathname);
+    };
+    const work = isApi ? api(req, res, pathname) : page();
     requests.track(work, res);
     work.catch((error: unknown) => {
       if (res.headersSent) {

@@ -1,6 +1,6 @@
 // Small pictures of an original, for the people who manage it: never a public file. WebP at most `size` pixels on the
-// long side, orientation applied, metadata stripped (sharp's default), never upscaled. A few at once: each holds a whole
-// original in memory while it is read and encoded, so the next one is read only when it has its turn.
+// long side, orientation applied, metadata stripped (sharp's default), never upscaled. A few at once: each holds a
+// whole original in memory while it is read and encoded, so the next one is read only when it has its turn.
 import sharp from 'sharp';
 
 import { PIXEL_BUDGET, withPixelBudget } from './limiter.js';

@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { FIXTURE_MEDIA_PROCEDURES } from './fixture-media.js';
 import { FIXTURE_PAGES_PROCEDURES, FixturePagesError, fixturePages } from './fixture-pages.js';
 import {
   fixtureCheckStorage,
@@ -492,6 +493,11 @@ export function createFixtureApi(options = {}) {
     }
     const pagesProcedure = /^\/api\/rpc\/([a-z.]+)$/i.exec(pathname)?.[1] ?? '';
     if (pagesProcedure in FIXTURE_PAGES_PROCEDURES && method === 'GET') return fixturePagesRoute(req, pagesProcedure);
+    if (pagesProcedure in FIXTURE_MEDIA_PROCEDURES && method === 'GET') {
+      const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
+      findSite(input.site);
+      return [200, { result: { data: FIXTURE_MEDIA_PROCEDURES[pagesProcedure]?.(input) } }];
+    }
     if (pathname === '/api/rpc/sites.resetStoragePlan' && method === 'GET') {
       const input = JSON.parse(new URL(req.url ?? '/', 'http://fixture.invalid').searchParams.get('input') ?? '{}');
       const id = findSite(input.site).id;

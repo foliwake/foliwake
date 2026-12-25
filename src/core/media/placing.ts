@@ -1,5 +1,5 @@
-// What a new item at a path would meet: the one rule of exact duplicates (docs/contracts/media-catalog.md §11), asked by
-// `media.create` at the state its entry would follow, and by `media.createPlan` before a byte is sent.
+// What a new item at a path would meet: the one rule of exact duplicates (docs/contracts/media-catalog.md §11), asked
+// by `media.create` at the state its entry would follow, and by `media.createPlan` before a byte is sent.
 import type { z } from 'zod';
 
 import type { CatalogItem, CatalogState, VersionFacts } from '../../catalog/index.js';

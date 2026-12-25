@@ -1,12 +1,12 @@
-// Media. Originals stay with each content source; generated variants go to
-// the site's publication bucket. «Images» (./media-images.tsx) edits who
+// Settings › Images: how public pictures are made. Originals stay with each content source; generated
+// variants go to the site's publication bucket. «Images» (./images-form.tsx) edits who
 // resizes them (site setting `media`); the other values describe the image
 // pipeline (src/media) and are not settings.
 
 import { useApp } from '../app-context';
 import type { SiteView } from '../api/types';
 
-import { ImagesForm } from './media-images';
+import { ImagesForm } from './images-form';
 import { siteHash } from '../routes';
 import { pluginName } from './shared';
 
@@ -15,10 +15,22 @@ import { ICON } from '@/components/icons';
 import { TitleIcon } from '@/components/title-icon';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
-import { monoClass, panelClass, reviewListClass, sectionIntroClass } from '@/lib/classes';
+import { linkClass, monoClass, panelClass, reviewListClass, sectionIntroClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
-export function MediaScreen({ site }: { site: SiteView }) {
+function PicturesInMedia({ siteId }: { siteId: string }) {
+  return (
+    <section className="mt-6 grid gap-1">
+      <h2>Pictures in Media</h2>
+      <p className={sectionIntroClass}>
+        Pictures uploaded in <a className={linkClass} href={siteHash(siteId, 'media')}>Media</a> are kept as private
+        originals. Pages still take their images from the content sources above.
+      </p>
+    </section>
+  );
+}
+
+export function ImagesScreen({ site }: { site: SiteView }) {
   const { plugins } = useApp();
   const missing = [site.credentials.accessKey, site.credentials.secretKey].some((c) => c?.status === 'missing');
   const cdn = site.raw.media?.resize === 'cdn';
@@ -166,12 +178,7 @@ export function MediaScreen({ site }: { site: SiteView }) {
           </section>
         </div>
       </div>
-      <section className="mt-6 grid gap-1">
-        <h2>Other places for originals</h2>
-        <p className={sectionIntroClass}>
-          Separate media sources (a local media folder, S3/R2 originals, a CMS media library) are not available. They cannot be selected.
-        </p>
-      </section>
+      <PicturesInMedia siteId={site.id} />
     </>
   );
 }
