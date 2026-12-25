@@ -29,7 +29,12 @@ export interface CommitContext extends ReadContext {
   now: () => Date;
   /** Runs before the first write of a store that holds no catalog yet; a failure stops the commit unwritten. */
   founding?: (() => void) | undefined;
+  /** Told as a commit begins another kind of work, and when that work must end (a time of `clock`). */
+  onPhase?: ((phase: CommitPhase, endsAt: number) => void) | undefined;
 }
+
+/** The kinds of work of a commit call, each with a deadline of its own (contract §3.4). */
+export type CommitPhase = 'readiness' | 'ordinary' | 'reconciliation';
 
 export class Ordinary {
   #deadlines: CommitDeadlines;

@@ -430,6 +430,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       `site reset-storage` is refused (`RESET_STORAGE_CATALOG`) and changes nothing. A reset uses the same keys again, and
       a write of the old catalog still on its way could damage the new one. To start over, create a new site with storage
       of its own. For the same reason, do not empty the bucket of such a site by hand and use it again.
+    - A reset of a site's storage that stopped while it emptied the storage waits one minute when it is run again, until
+      deletes of the stopped run can no longer land; until then the site is not bound, and a first code release or an
+      adoption is refused (`SITE_RESET_UNFINISHED`). The minute is an assumption about the storage service, as for a
+      cancelled storage move: a service that applied a delete even later could remove a file stored since.
     - Cancelling a storage move, or removing the old copy, leaves the keys of a catalog that was begun there and never
       used (below `catalog/v1/`, a few small records). Such a storage is then no empty target for a move.
     - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds

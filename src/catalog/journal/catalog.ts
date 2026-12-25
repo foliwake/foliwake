@@ -11,6 +11,7 @@ import type { CommitAnswer, CommitHooks } from './answers.js';
 import { type Budgets, type Clock, DEFAULT_BUDGETS, commitDeadlines, monotonicClock } from './clock.js';
 import { Invocation } from './commit.js';
 import { Halt, latchedError, unavailableError } from './halt.js';
+import type { CommitPhase } from './ordinary.js';
 import { Queue } from './queue.js';
 import { type ReadContext, observeAbsent, observeRoot, stateAfterEntry, syncTo } from './reader.js';
 import { Replay } from './replay.js';
@@ -53,13 +54,14 @@ export interface Catalog {
 /**
  * What a test or a measurement may give a catalog beside its options: a clock; the process it belongs to (one of
  * `newCatalogProcess`, to stand for another process); a prepared state, which makes the catalog a process of its
- * own; and the batch size of older epochs.
+ * own; the batch size of older epochs; and a listener for the work a commit begins, with its deadline.
  */
 export interface CatalogInternals {
   clock?: Clock;
   process?: CatalogProcess;
   state?: ScopeState;
   olderBatch?: number;
+  onPhase?: (phase: CommitPhase, endsAt: number) => void;
 }
 
 /** The catalogs of this process: one share of state, queue and read limit per place in a store and scope. */
@@ -79,6 +81,7 @@ interface Context extends ReadContext {
   now: () => Date;
   queue: Queue;
   founding: (() => void) | undefined;
+  onPhase: CatalogInternals['onPhase'];
 }
 
 /** A checked copy of a scope: the caller's object is never kept, so changing it later changes nothing here. */
@@ -193,6 +196,7 @@ async function readiness(context: Context): Promise<number> {
   if (context.state.replayed !== null) return 0;
   const started = context.clock.now();
   const deadline = started + context.budgets.readinessMs;
+  context.onPhase?.('readiness', deadline);
   const seen = await observeRoot(context, deadline);
   if (seen.kind === 'root') await syncTo(context, seen.root, deadline);
   return context.clock.now() - started;
@@ -235,8 +239,8 @@ export function openCatalog(options: CatalogOptions, internals: CatalogInternals
   const budgets = ownBudgets(options.budgets);
   const share = shareFor(store, scope, internals);
   const clock = internals.clock ?? monotonicClock;
-  const { olderBatch } = internals;
-  const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch };
+  const { olderBatch, onPhase } = internals;
+  const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch, onPhase };
   return {
     read: () => context.queue.run(() => readState(context)),
     commit: (request, hooks) => commitRequest(context, request, hooks),

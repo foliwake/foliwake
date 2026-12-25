@@ -18,18 +18,11 @@ import { QUICK, ROOT, Scenario, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
 
-/** The deadlines of a commit started at `started` (QUICK budgets), with a margin of 50 ms where work ends. */
-function deadlinesFrom(started) {
-  const reconcilesAtMs = started + QUICK.commitMs - QUICK.reserveMs;
-  return { ordinaryAtMs: reconcilesAtMs - 50, reconcilesAtMs, absoluteAtMs: started + QUICK.commitMs - 50 };
-}
-
-/** The outcome of a scenario's commit, as the oracle takes it; `started` gives its deadlines (QUICK budgets). */
-function outcomeOf(scene, value, result, { process, started } = {}) {
+/** The outcome of a scenario's commit, as the oracle takes it; with `started`, its works are checked against `budgets`. */
+function outcomeOf(scene, value, result, { process, started, budgets = QUICK } = {}) {
   const request = { id: value.id, payload: payloadOf(value.changes), changes: value.changes, by: value.by };
-  const deadlines = started === undefined ? {} : deadlinesFrom(started);
   const delivered = { answer: result.answer, error: result.error, deliveredAt: scene.store.mark() };
-  return { invocation: result.name, process, request, ...deadlines, ...delivered };
+  return { invocation: result.name, process, request, startedAtMs: started, budgets, ...delivered };
 }
 
 const forged = (outcome, code, details = {}) => ({
@@ -430,24 +423,91 @@ test('a cold commit whose genesis read never answered knew nothing; with genesis
   rejects(scene, [elsewhere, forged(warm, 'CATALOG_BUSY', { submitted: false })], /established/);
 });
 
-test('ordinary work that ran into its deadline knew nothing; the same reads of a reconciliation did', T, async () => {
+/** A run whose store says that every work of `invocation` ended at `endsAtMs`. */
+const endingAt = (store, invocation, endsAtMs) => ({
+  log: store.log,
+  phases: store.phases.map((phase) => (phase.invocation === invocation ? { ...phase, endsAtMs } : phase)),
+});
+
+test(
+  'a read ended past the deadline of its work, or just before it, taught nothing; well before it, it did',
+  T,
+  async () => {
+    const { scene, mine, elsewhere } = await committedElsewhere();
+    const real = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'late'));
+    assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+    const last = Math.max(...scene.calls('late').map((call) => call.doneAtMs));
+    const busy = forged(real, 'CATALOG_BUSY', { submitted: false });
+    const check = (ms) => checkHealthyRun(endingAt(scene.store, 'late', last + ms), scene.scope, [elsewhere, busy]);
+    for (const ms of [-1, 20]) check(ms);
+    assert.throws(() => check(200), /established/);
+  },
+);
+
+/**
+ * A commit that loses its one round to a writer that adopted its candidate and went on, `lostAtMs` after it began, and
+ * reconciles at once: the entries it catches up with are delivered `readForMs` later.
+ */
+async function earlyReconciliation({ lostAtMs, readForMs }) {
+  const scene = await loggedPicture();
+  const budgets = { ...QUICK, lostRounds: 1 };
+  const process = scene.process(budgets);
+  await process.read();
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const lose = async () => {
+    await setup(scene, request([createPicture(scene.scope, 'scene/adopter')]), 'adopter');
+    await pause(lostAtMs);
+  };
+  scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'early', onCall: lose });
+  for (const seq of [3, 4]) {
+    scene.fault({ op: 'get', key: entryAt(seq), invocation: 'early', onCall: () => pause(readForMs) });
+  }
+  const mine = scene.version(1);
+  const started = performance.now();
+  const result = await scene.commit(process, mine, 'early');
+  return { scene, real: outcomeOf(scene, mine, result, { started, budgets }), started };
+}
+
+test(
+  'busy after an early reconciliation established the record past the ordinary deadline is rejected',
+  T,
+  async () => {
+    const { scene, real, started } = await earlyReconciliation({ lostAtMs: 780, readForMs: 130 });
+    assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+    const reads = scene.calls('early').filter((call) => entryAt(3).test(call.key) && call.op === 'get');
+    assert.ok(reads.at(-1).doneAtMs > started + QUICK.commitMs - QUICK.reserveMs, 'read after the ordinary deadline');
+    checkHealthyRun(scene.store, scene.scope, [real]);
+    rejects(scene, [forged(real, 'CATALOG_BUSY', { submitted: 'maybe' })], /established/);
+  },
+);
+
+test(
+  'a reconciliation begun without a lost round or the deadline, or given another deadline, is rejected',
+  T,
+  async () => {
+    const { scene, real } = await earlyReconciliation({ lostAtMs: 0, readForMs: 0 });
+    checkHealthyRun(scene.store, scene.scope, [real]);
+    rejects(scene, [{ ...real, budgets: { ...real.budgets, lostRounds: 2 } }], /reconciled early, after 1 lost/);
+    const [work] = scene.store.phases.filter(({ name }) => name === 'reconciliation');
+    work.endsAtMs += 100;
+    rejects(scene, [real], /another deadline than its reserve/);
+  },
+);
+
+test('ordinary work after a slow readiness has its deadline moved by the time readiness took', T, async () => {
   const { scene, mine, elsewhere } = await committedElsewhere();
-  const real = outcomeOf(scene, mine, await scene.commit(scene.process(), mine, 'late'));
-  assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
-  const [root] = scene.calls('late').filter((call) => call.key === EPOCH_KEY);
-  const budget = QUICK.commitMs - QUICK.reserveMs;
-  /** Busy, as if the commit had started so that its root read ended `ms` after its ordinary deadline. */
-  const busyAt = (ms) => ({
-    ...forged(real, 'CATALOG_BUSY', { submitted: false }),
-    ...deadlinesFrom(root.doneAtMs - budget - ms),
-  });
-  const accepts = (outcome) => checkHealthyRun(scene.store, scene.scope, [elsewhere, outcome]);
-  accepts(busyAt(-20));
-  rejects(scene, [elsewhere, busyAt(1)], /established/);
-  rejects(scene, [elsewhere, busyAt(-500)], /established/);
-  // Another root read after it: the work was a round that ended without an answer, not the reconciliation.
-  await as('late', real.request, () => scene.store.get(EPOCH_KEY));
-  accepts({ ...busyAt(1), deliveredAt: scene.store.mark() });
+  const wait = () => new Promise((resolve) => setTimeout(resolve, 400));
+  scene.fault({ op: 'get', key: /genesis\.json$/, invocation: 'cold', onCall: wait });
+  const next = request([createPicture(scene.scope, 'scene/after')]);
+  const started = performance.now();
+  const real = outcomeOf(scene, next, await scene.commit(scene.process(), next, 'cold'), { started });
+  assert.equal(real.answer?.result, 'applied');
+  const ordinary = scene.store.phases.find(({ name, invocation }) => name === 'ordinary' && invocation === 'cold');
+  assert.ok(ordinary.endsAtMs - started > QUICK.commitMs - QUICK.reserveMs + 390, 'the deadline moved');
+  checkHealthyRun(scene.store, scene.scope, [elsewhere, real]);
+  ordinary.endsAtMs += 100;
+  rejects(scene, [elsewhere, real], /ends after its budget/);
+  assert.notEqual(mine.id, next.id);
 });
 
 /** A warm commit whose root write and the read that confirms it both lose their replies (`confirmation` fault). */

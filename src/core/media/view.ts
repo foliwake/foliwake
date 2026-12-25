@@ -1,10 +1,12 @@
-// Items as core answers them. The facts of a version (width and height) come from the validation receipt beside its
+// Items as core answers them: the only way an item leaves core, so the access check is asked here for the very item that
+// is shown, be it one of the state, one a commit just left or one replayed from the journal's history. The facts of a version (width and height) come from the validation receipt beside its
 // bytes; nothing else the file holds, such as its EXIF, is ever read out.
 import type { CatalogItem, ItemVersion } from '../../catalog/index.js';
 import type { ImageFacts } from '../../files/facts.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
-import type { Store } from '../../store/types.js';
-import { currentOf } from './lookup.js';
+import type { Media } from './access.js';
+import { answerForbidden } from './errors.js';
+import { currentOf, requireShown } from './lookup.js';
 import type { ItemRow, ItemView } from './schemas.js';
 
 type ReadFacts = (version: ItemVersion) => Promise<ImageFacts | null>;
@@ -21,9 +23,13 @@ const fieldsOf = ({ id, path, kind, title, fields, tags, rev }: CatalogItem) => 
   rev,
 });
 
-export const rowOf = (item: CatalogItem): ItemRow => ({ ...fieldsOf(item), current: versionOf(currentOf(item)) });
+export function rowOf(media: Media, item: CatalogItem): ItemRow {
+  requireShown(media, item);
+  return { ...fieldsOf(item), current: versionOf(currentOf(item)) };
+}
 
-async function viewWith(item: CatalogItem, factsOf: ReadFacts): Promise<ItemView> {
+async function viewWith(media: Media, item: CatalogItem, factsOf: ReadFacts): Promise<ItemView> {
+  requireShown(media, item);
   const { aliases, created, current } = item;
   const versions = [];
   for (const version of item.versions) {
@@ -33,19 +39,25 @@ async function viewWith(item: CatalogItem, factsOf: ReadFacts): Promise<ItemView
   return { ...fieldsOf(item), aliases, created, current, versions };
 }
 
-export const viewOf = (store: Store, item: CatalogItem): Promise<ItemView> =>
-  viewWith(item, (version) => imageFactsOf(store, version));
+export const viewOf = (media: Media, item: CatalogItem): Promise<ItemView> =>
+  viewWith(media, item, (version) => imageFactsOf(media.store, version));
 
 /**
  * The view of an item whose change is saved: a receipt that cannot be read leaves its width and height null and is no
- * failure, which would hide the change. After the first one the store is not asked again.
+ * failure, which would hide the change. After the first one the store is not asked again. A caller who may not see the
+ * item as the change left it is told that the change is saved, and nothing of the item.
  */
-export function savedViewOf(store: Store, item: CatalogItem): Promise<ItemView> {
+export async function savedViewOf(media: Media, item: CatalogItem): Promise<ItemView> {
+  try {
+    requireShown(media, item);
+  } catch (error) {
+    throw answerForbidden(error);
+  }
   let isAnswering = true;
-  return viewWith(item, async (version) => {
+  return viewWith(media, item, async (version) => {
     if (!isAnswering) return null;
     try {
-      return await imageFactsOf(store, version);
+      return await imageFactsOf(media.store, version);
     } catch {
       isAnswering = false;
       return null;

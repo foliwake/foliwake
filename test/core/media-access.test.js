@@ -4,11 +4,15 @@
 // is still in their way.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 
+import { crockford } from '../../dist/catalog/index.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
+import { openStore } from '../../dist/store/index.js';
+import { writeCandidate } from '../catalog/journal-helpers.js';
 import { PROJECT_ROOT } from '../integration/helpers.js';
 import { mediaSites, newRequest, png, settled } from './media-site.js';
 
@@ -35,6 +39,29 @@ before(async () => {
 });
 after(() => t?.close());
 afterEach(() => (accessTestHooks.refuses = undefined));
+
+const catalogStore = async () => {
+  const { store: config } = await t.runtime.siteSettings('a');
+  return { config, scope: { org: 'default', site: 'a' } };
+};
+
+/** The change core makes of a create: what a server that died before its root write left as an entry. */
+function createChange({ request, path: at, file: { sha256, bytes, ext } }) {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['catalog-item/1', 'a', request]))
+    .digest();
+  const version = { sha256, ext, bytes, class: 'private' };
+  const title = at.split('/').at(-1);
+  return { op: 'item.create', item: `as_${crockford(digest, 20)}`, kind: 'image', path: at, title, version };
+}
+
+/** The answer of a saved change to a caller who may not see its item: that it is saved, and nothing of the item. */
+function requireSavedOnly(got, id) {
+  const shown = JSON.stringify(got);
+  assert.equal(got.refused?.code, 'ROLE_FORBIDS', shown);
+  assert.match(got.refused.message, /The change is saved/);
+  for (const secret of ['secret', id]) assert.ok(!shown.includes(secret), shown);
+}
 
 /** Items below `secret/` cannot be read, those below `locked/` cannot be changed. */
 const strict = ({ path: at }, action) => at.startsWith('secret/') || (action === 'write' && at.startsWith('locked/'));
@@ -137,6 +164,27 @@ test('a request repeated after its item was hidden shows nothing of it', async (
   await core.media.move({ ...changeOf(item), to: 'secret/left' });
   accessTestHooks.refuses = strict;
   assert.equal((await settled(core.media.create(input))).refused?.code, 'MEDIA_ITEM_UNKNOWN');
+});
+
+test('a request repeated after its item came out of a hidden folder shows nothing of what it was there', async () => {
+  const input = { ...fresh(), path: 'secret/first', file: await stored() };
+  const { item } = await core.media.create(input);
+  const { item: moved } = await core.media.move({ ...changeOf(item), to: 'open/last' });
+  accessTestHooks.refuses = strict;
+  assert.equal((await core.media.get({ site: 'a', item: moved.path })).id, item.id, 'the item now may be read');
+  requireSavedOnly(await settled(core.media.create(input)), item.id);
+});
+
+test('a request whose entry waits in the journal is completed, and shows nothing of a hidden item', async () => {
+  const { config, scope } = await catalogStore();
+  const input = { ...fresh(), path: 'secret/waiting', file: await stored() };
+  const changes = [createChange(input)];
+  await writeCandidate(openStore(config), scope, changes, { id: input.request, by: 'test:author' });
+  accessTestHooks.refuses = strict;
+  const got = await settled(core.media.create(input));
+  requireSavedOnly(got, changes[0].item);
+  const { state } = await core.media.request({ site: 'a', request: input.request });
+  assert.equal(state, 'applied', 'what may be shown does not decide what is committed');
 });
 
 test('nothing refused changed an item', async () => {

@@ -92,6 +92,18 @@ export const answerUnavailable = (cause: unknown): CoreFailure =>
     cause,
   );
 
+/** The change of a request is saved, but the caller may not see the item as it left it. */
+export const answerForbidden = (cause: unknown): CoreFailure =>
+  new CoreFailure(
+    {
+      code: 'ROLE_FORBIDS',
+      category: 'forbidden',
+      retryable: false,
+      message: 'The change is saved, but the role of this grant does not allow it to see the item.',
+    },
+    cause,
+  );
+
 /** A catalog error for a client; one whose outcome is unknown says so, and how to find out. */
 export function catalogFailure(error: CatalogError): CoreFailure {
   const { message, ...text } = CATALOG_ERRORS[error.code];

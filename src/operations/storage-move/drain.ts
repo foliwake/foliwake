@@ -1,8 +1,11 @@
-// The drain of a cancel or a removal of an old copy whose operation stopped after it began deleting (recovery
-// took it, or it failed): its process may still have deletes in flight to the storage it was emptying (sent,
-// then stalled; or taken by the service, which acts on it late). The move row records until when they may
-// still land: the bucket admin's delete deadline plus a margin. Until then no move goes onto that storage,
-// and the operation that takes the work over deletes nothing there.
+// The drain of an operation that stopped after it began deleting a site's objects (recovery took it, or it failed): the
+// cancel of a storage move, the removal of an old copy, and the reset of a storage (../storage-reset.ts). Its process may still have deletes in flight to the storage it was emptying (sent,
+// then stalled; or taken by the service, which acts on it late). The move row, or the reset's progress record, says until
+// when they may still land: the bucket admin's delete deadline plus a margin. Until then no move goes onto that storage,
+// the operation that takes the work over deletes nothing there, and a storage that was being reset is not used again.
+//
+// The bound is an assumption about the storage service, which no S3-compatible service promises: that it does not apply
+// a DELETE later than the margin after its client gave up. One applied later could remove an object stored since.
 //
 // The guard is time-based. The wall-clock end is what the row keeps (it is shared by processes and survives a
 // restart); a wall clock may jump, so a process never trusts it alone. The rule, safe against both jumps:
@@ -62,18 +65,25 @@ function leftOf(moveId: string, until: unknown): number {
   return Math.max(0, opensAt(moveId, Number(until)) - drainClock.monotonic());
 }
 
+/**
+ * Begins a drain of `id`: deletes may land for one full drain from now. Answers its end by the wall clock, for the
+ * record; this process opens it by its monotonic clock.
+ */
+export function beginDrain(id: string): number {
+  const until = drainClock.wall() + drainMs();
+  sightings.set(`${id}:${until}`, drainClock.monotonic() + drainMs());
+  return until;
+}
+
 const RECORD_SQL = `UPDATE storage_moves SET drain_until = ?,
   drain_target = CASE ? WHEN 'to' THEN to_target ELSE from_target END WHERE id = ?`;
 
 /**
  * Records that deletes to one end of the move (`to`: the storage a cancel empties; `from`: the old copy a
- * removal empties) may land for one full drain from now, and sees it at once (this process opens it by its
- * monotonic clock).
+ * removal empties) may land for one full drain from now.
  */
 export function recordDrain(db: DatabaseSync, moveId: string, end: 'to' | 'from'): void {
-  const until = drainClock.wall() + drainMs();
-  db.prepare(RECORD_SQL).run(until, end, moveId);
-  sightings.set(`${moveId}:${until}`, drainClock.monotonic() + drainMs());
+  db.prepare(RECORD_SQL).run(beginDrain(moveId), end, moveId);
 }
 
 const ONTO_SQL = 'SELECT id, drain_until FROM storage_moves WHERE site = ? AND drain_target = ?';
@@ -86,14 +96,19 @@ export function drainingOnto(db: DatabaseSync, site: string, target: string): bo
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Waits until deletes of an earlier, stopped operation of this move can no longer land. */
-export async function waitForDrain(db: DatabaseSync, moveId: string): Promise<void> {
-  const sql = 'SELECT drain_until FROM storage_moves WHERE id = ?';
+/** Waits until the drain of `id` is over; `recorded` reads its end from the record, each time anew. */
+export async function untilDrained(id: string, recorded: () => unknown): Promise<void> {
   for (;;) {
-    const left = leftOf(moveId, (db.prepare(sql).get(moveId) as Row | undefined)?.drain_until);
+    const left = leftOf(id, recorded());
     if (left <= 0) return;
     await pause(Math.min(left, 1000));
   }
+}
+
+/** Waits until deletes of an earlier, stopped operation of this move can no longer land. */
+export function waitForDrain(db: DatabaseSync, moveId: string): Promise<void> {
+  const row = db.prepare('SELECT drain_until FROM storage_moves WHERE id = ?');
+  return untilDrained(moveId, () => (row.get(moveId) as Row | undefined)?.drain_until);
 }
 
 /**

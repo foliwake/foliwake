@@ -5,10 +5,11 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
-import { bucketAdmin } from '../../dist/store/bucket-admin.js';
+import { drainBounds } from '../../dist/operations/storage-move/drain.js';
+import { bucketAdmin, deleteBounds } from '../../dist/store/bucket-admin.js';
 import { openStore } from '../../dist/store/index.js';
 import { ENTRY_KEY, ROOT_KEY } from '../catalog/journal-helpers.js';
-import { mediaProcess } from './media-process.js';
+import { mediaProcess, resetProcess } from './media-process.js';
 import { mediaSites, newRequest, png, settled } from './media-site.js';
 import { finished, skipStore } from './storage-move-site.js';
 
@@ -46,7 +47,7 @@ const LATE = [
   ['the founding root', ROOT_KEY],
 ];
 
-const ids = [...RACES.map((_, n) => `race${n}`), ...LATE.map((_, n) => `late${n}`), 'plain'];
+const ids = [...RACES.map((_, n) => `race${n}`), ...LATE.map((_, n) => `late${n}`), 'plain', 'stopped'];
 let t;
 
 const reset = async (site) => {
@@ -87,7 +88,11 @@ describe('a reset of the storage and the media catalog', { skip: skipStore, time
   before(async () => {
     t = await mediaSites({ ids, faulty: true });
   });
-  after(() => t?.close());
+  after(() => {
+    Object.assign(deleteBounds, { timeoutMs: 30_000 });
+    Object.assign(drainBounds, { marginMs: 30_000 });
+    return t?.close();
+  });
 
   for (const [index, row] of RACES.entries()) {
     test(`a reset while a server creates the first item: ${row.name}`, { timeout: 180_000 }, async () => {
@@ -126,6 +131,31 @@ describe('a reset of the storage and the media catalog', { skip: skipStore, time
       assert.deepEqual([ended, plan.storageProblem?.code], ['RESET_STORAGE_CATALOG', 'RESET_STORAGE_CATALOG']);
     });
   }
+
+  test('a delete of a stopped reset lands before the storage is used again', { timeout: 180_000 }, async () => {
+    // What the service may take: the delete below lands well within it, and long after an undrained reset would end.
+    Object.assign(deleteBounds, { timeoutMs: 5000 });
+    Object.assign(drainBounds, { marginMs: 20_000 });
+    const picture = await png(16, 16, '#abcdef');
+    const file = await t.upload('stopped', picture);
+    const late = t.proxy.hold('DELETE', /^private\//);
+    const stopped = resetProcess(t.project.file, 'stopped');
+    await late.reached;
+    await stopped.kill();
+    const landed = new Promise((resolve) => setTimeout(() => resolve(late.land()), 20_000));
+
+    await t.operator.operations.recover({ site: 'stopped', waitMs: null });
+    const early = await settled(t.operator.sites.adopt({ site: 'stopped' }));
+    const ended = await reset('stopped');
+    await t.upload('stopped', picture);
+    const created = await t.author.media.create({ site: 'stopped', request: newRequest(), path: 'again/one', file });
+    assert.equal(created.outcome, 'created');
+    assert.ok([200, 204].includes(await landed), 'the late delete landed');
+    await requireBytes('stopped');
+    const elsewhere = await mediaProcess(t.project.file, 'get', { site: 'stopped', item: 'again/one' }).answer;
+    assert.equal(elsewhere.versions[0].width, 16);
+    assert.deepEqual([ended, early.refused?.code], ['succeeded', 'SITE_RESET_UNFINISHED']);
+  });
 
   test('a site that never had a catalog is reset, and founds one afterwards', { timeout: 180_000 }, async () => {
     await t.upload('plain', await png(8, 8, '#123456'));

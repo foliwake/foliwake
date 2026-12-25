@@ -34,7 +34,7 @@ export class Scenario {
   /** A process: a catalog over the fault store, in a process of its own. */
   process(budgets = QUICK, internals = {}) {
     const options = { store: this.store, scope: this.scope, budgets };
-    return openCatalog(options, { process: newCatalogProcess(), ...internals });
+    return openCatalog(options, { process: newCatalogProcess(), onPhase: this.store.phase, ...internals });
   }
 
   /** A process over the plain store, outside every fault and every log. */

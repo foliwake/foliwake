@@ -75,8 +75,12 @@ function unchangedRoot(context: CommitContext, found: Classified<RootClass>, see
 /** One commit call, holding the scope's queue: its rounds, its attempts and its reconciliation. */
 export class Invocation extends Ordinary {
   readonly ledger: Ledger;
-  /** The root writes of this call that had no answer: the bytes sent, and the candidate each would commit. */
-  readonly #unanswered: { bytes: Buffer; candidate: Candidate }[] = [];
+  /**
+   * Every root this call proposed, with the candidate it commits, for as long as the call runs. This is evidence, not
+   * an attempt: a write that was refused for certain committed nothing itself, but another writer that adopted the same
+   * candidate writes the same bytes.
+   */
+  readonly #proposed: { bytes: Buffer; candidate: Candidate }[] = [];
   /** The sequence of the state the caller decided on last: at another one, it decides again. */
   #decidedAt: number | null = null;
 
@@ -123,6 +127,7 @@ export class Invocation extends Ordinary {
   }
 
   async #rounds(): Promise<CommitAnswer> {
+    this.context.onPhase?.('ordinary', this.deadline);
     let lost = 0;
     for (let retry = 0; ;) {
       try {
@@ -169,12 +174,13 @@ export class Invocation extends Ordinary {
   }
 
   /**
-   * Brings the state to the tip of a root this call read. A root with the very bytes of a root write of its own that
-   * had no answer proves that write: its entry is in hand and is applied as after an answered write, with no other
-   * store call that could fail and lose the answer. Any other root is caught up with from the store.
+   * Brings the state to the tip of a root this call read. A root with the very bytes of one this call proposed proves
+   * that its candidate is committed, whoever wrote it and whatever its own write was answered: the entry is in hand and
+   * is applied as after an answered write, with no other store call that could fail and lose the answer. Any other root
+   * is caught up with from the store.
    */
   async syncTo(seen: ObservedRoot, deadline: number): Promise<Replay> {
-    const own = this.#unanswered.find(({ bytes }) => bytes.equals(seen.bytes));
+    const own = this.#proposed.find(({ bytes }) => bytes.equals(seen.bytes));
     if (own !== undefined) this.#applyOwn(own.candidate);
     return syncTo(this.context, seen, deadline);
   }
@@ -285,6 +291,7 @@ export class Invocation extends Ordinary {
     const next = nextRoot(seen.root, candidate.digest);
     const bytes = recordBytes(next);
     const ours = carriesRequest(candidate.entry, this.admitted);
+    this.#proposed.push({ bytes, candidate });
     for (let attempt = 0; ; attempt += 1) {
       this.requireTime();
       const tracked = ours ? this.attempts.addRoot(next.epoch, next.tip.seq, candidate.digest) : null;
@@ -300,7 +307,6 @@ export class Invocation extends Ordinary {
       if (written.status === 'missing') throw evidence(`${EPOCH_KEY} is missing under a conditional write`);
       if (written.status === 'unsupported') throw storeUnsupported(`${EPOCH_KEY}: ${String(written.error)}`);
       if (written.status === 'integrity') throw evidence(`${EPOCH_KEY}: ${String(written.error)}`);
-      this.#unanswered.push({ bytes, candidate });
       const found = await this.#rereadRoot();
       requireConsistentValidator(seen, found);
       if (found.kind === 'valid' && found.bytes.equals(bytes)) {

@@ -109,9 +109,9 @@ async function run(media: Media, work: Work): Promise<Change> {
       throw error;
     });
   if (done instanceof Unchanged) {
-    return { request, outcome: 'unchanged', item: await viewOf(media.store, done.item) };
+    return { request, outcome: 'unchanged', item: await viewOf(media, done.item) };
   }
-  return { request, outcome, item: await savedViewOf(media.store, await itemLeft(media, done)) };
+  return { request, outcome, item: await savedViewOf(media, await itemLeft(media, done)) };
 }
 
 /** The id of the item a request creates: the same on every retry, and never of another request. */

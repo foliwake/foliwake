@@ -35,7 +35,14 @@ const THROWN_AFTER = { 'ambiguous-after': 'ambiguous', 'unsupported-after': 'uns
  */
 export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
   const log = [];
+  const phases = [];
   let order = 0;
+
+  /** Notes that the running invocation began another kind of work, and when that work ends (`onPhase` of a catalog). */
+  function phase(name, endsAtMs) {
+    const { invocation = null } = context.getStore() ?? {};
+    phases.push({ name, endsAtMs, invocation, at: ++order, atMs: performance.now() });
+  }
 
   function take(op, key, bytes) {
     const { invocation = null } = context.getStore() ?? {};
@@ -122,6 +129,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     kind: 'fault',
     base,
     log,
+    phases,
+    phase,
     rules,
     /** A point in the order of calls and applications: when an answer was delivered. */
     mark: () => ++order,

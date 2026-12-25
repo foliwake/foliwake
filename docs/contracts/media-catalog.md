@@ -208,8 +208,16 @@ writer gave up waiting for could land among the records of the new one, and no w
 refused (`RESET_STORAGE_CATALOG`) for a storage that holds any key below `catalog/v1/`, and for one in which a
 founding was ever begun: before the first write of a bootstrap the engine records the storage in the site's state
 database, under the lease, and never takes the record back. The reset checks when it is asked for and again under the
-lease before its first step. A reset of a site with a catalog needs a journal that names the lifetime of its storage in
-its keys; that is **reserved**.
+lease before its first step.
+
+The other direction, a delete of the reset that lands late, is closed by the drain of stopped deletes
+(`src/operations/storage-move/drain.ts`), as for a cancelled move: a reset that goes on from one that stopped while it
+emptied the storage first waits until deletes of the stopped one can no longer land (the deadline of a delete and a
+margin, one minute in all), and only then deletes, binds the site and lets it be written. Until the reset has emptied
+the storage, nothing else binds the site: a first code release and an adoption are refused (`SITE_RESET_UNFINISHED`).
+The bound is an assumption about the storage service, which none promises: that it applies no delete later than the
+margin after its client gave up. A reset of a site with a catalog needs a journal that names the lifetime of its storage
+in its keys; that is **reserved**.
 
 ## 3. Entries
 
@@ -323,9 +331,11 @@ not applied; the committed chain at its sequence known to hold another entry, or
 bytes. A write abandoned at its deadline, answered ambiguously, or answered by a store that broke its capability (an S3
 answer without an ETag) stays.
 
-- A root read with the very bytes of a root write of this call proves that write, whenever it is read: in the recheck
-  after it, a later round or the reconciliation. The entry it commits is the call's own candidate or one it adopted; it
-  is applied from memory, as after an answered write (step 8), before any other store call.
+- A root read with the very bytes of a root this call proposed proves that the candidate it names is committed, whenever
+  it is read (in the recheck after the write, a later round or the reconciliation) and whatever the write was answered:
+  a writer that adopted the same candidate writes the same root. The entry is the call's own candidate or one it
+  adopted; it is applied from memory, as after an answered write (step 8), before any other store call. This is
+  evidence, not an attempt: it changes nothing of `submitted`.
 - `submitted: maybe`: an attempt of this call is left; it may have installed or committed an entry of the request.
 - `submitted: false`: no attempt is left. It says nothing about other calls with the same request; its status (§3.6)
   does.
@@ -870,6 +880,10 @@ Every read or use of an item, by whatever way it is reached, passes one check:
   move) is checked for `read` and `write` before anything there is looked at.
 - What is in the way decides, also when the caller may not read it, but it is not named: a taken path is
   `CATALOG_NAME_TAKEN`, and a duplicate (§11) is refused without its path.
+- The item an answer shows is checked for `read` itself, where the answer is made, wherever it came from: the state, the
+  entry a commit just applied, or the journal's history. So the first answer of a repeated request passes the check for
+  the item as it was then as well as for the item as it is now. What the journal commits does not depend on it: when the
+  change is saved and its item may not be shown, the refusal (`ROLE_FORBIDS`) says that the change is saved.
 - It is called on every way to an item: the catalog's procedures, reads of bytes, lists and counts, a source that
   resolves a reference, and work that runs later on someone's behalf, which is checked again when it runs.
 
@@ -943,10 +957,10 @@ its uses record key and its bindings digest.
 - **Requests.** Each change carries a request id of §3, made by the client, and is one entry. The changes of an entry
   follow from the input alone: the id of a new item is `as_` and the first 20 bytes, 5 bits of each, of the SHA-256 of
   `["catalog-item/1", <site>, <request id>]` as JSON. So a retry has the same payload and gets the first answer: the
-  outcome, and the item as that entry left it, whatever changed it since. A request the journal already has, committed or
-  as the candidate after its tip, is not checked again for duplicates, its file or the site's limit. This holds for 24
-  hours, after which the id is refused (§3.2). `unchanged` writes nothing and has no record: the same request again is a
-  new one.
+  outcome, and the item as that entry left it, whatever changed it since. A request the journal already has, committed
+  or as the candidate after its tip, is not checked again for duplicates, its file or the site's limit. This holds for
+  24 hours, after which the id is refused (§3.2). `unchanged` writes nothing and has no record: the same request again
+  is a new one.
 - **After the commit** nothing hides the change. The answer is made from the state the commit left. The width and height
   of a version are `null` when they could not be read then. The first answer of a request whose item changed since is
   replayed from the journal; when that read fails, the error (`MEDIA_ANSWER_UNAVAILABLE`, retryable) says that the

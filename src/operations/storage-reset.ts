@@ -27,10 +27,12 @@ import { forgetStoreArtifacts } from '../publish/code-artifact.js';
 import { CONTENT_ONLY } from '../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../publish/records.js';
 import { SITE_BINDING_KEY, STATE_BINDING_FILE, readSiteBinding } from '../sites/binding.js';
+import { resetMarkerPath } from '../sites/unfinished-reset.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { type StorageCount, bucketAdmin } from '../store/bucket-admin.js';
 import { ensureBucket, invalidateStoreCapabilities, openStore } from '../store/index.js';
 import type { Store } from '../store/types.js';
+import { beginDrain, untilDrained } from './storage-move/drain.js';
 
 export type { StorageCount };
 
@@ -68,40 +70,50 @@ export interface ResetMarker {
   /** The commit to prepare again (null: the checkout's HEAD). */
   rev: string | null;
   done: ResetStep[];
+  /**
+   * Until when (wall time) deletes of a run that stopped in `clear-storage` may still land: recorded by the run that
+   * goes on from it, taken away before that run deletes anything itself.
+   */
+  drainUntil?: number;
   /** Objects the `clear-storage` step deleted. */
   objectsDeleted?: number;
   /** What the `code-prepare` step made. */
   codePrepare?: { operation: string | null; state: string; siteRelease: string | null; codeRelease: string | null };
 }
 
-const markerFile = (stateDir: string): string => path.join(stateDir, 'reset-storage.json');
 /** The lock one reset of a site holds while it runs; recovery takes a reset's row only while it holds it itself. */
 export const resetLockOf = (stateDir: string): string => path.join(stateDir, 'reset-storage.lock');
 
 export async function readResetMarker(stateDir: string): Promise<ResetMarker | null> {
   let text: string;
   try {
-    text = await readFile(markerFile(stateDir), 'utf8');
+    text = await readFile(resetMarkerPath(stateDir), 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
   }
   const record = JSON.parse(text) as ResetMarker;
   if (record?.schema !== 'site-reset-storage/1' || !Array.isArray(record.done) || typeof record.archive !== 'string' || !/^reset-[0-9TZ]+(-[0-9a-f]+)?$/.test(record.archive)) {
-    throw new StorageResetError('RESET_STORAGE_MARKER_INVALID', `${markerFile(stateDir)} is not a site-reset-storage/1 record`);
+    throw new StorageResetError('RESET_STORAGE_MARKER_INVALID', `${resetMarkerPath(stateDir)} is not a site-reset-storage/1 record`);
   }
   return record;
+}
+
+/** Whether a reset stopped after it archived the site's state binding and before it bound the site again. */
+export async function isResetUnbound(stateDir: string): Promise<boolean> {
+  const marker = await readResetMarker(stateDir);
+  return marker !== null && !marker.done.includes('bind');
 }
 
 /** Written whole (a temporary file and a rename). */
 export async function writeResetMarker(stateDir: string, marker: ResetMarker): Promise<void> {
   await mkdir(stateDir, { recursive: true });
-  const temp = `${markerFile(stateDir)}.${randomBytes(4).toString('hex')}.tmp`;
+  const temp = `${resetMarkerPath(stateDir)}.${randomBytes(4).toString('hex')}.tmp`;
   await writeFile(temp, `${JSON.stringify(marker, null, 2)}\n`);
-  await rename(temp, markerFile(stateDir));
+  await rename(temp, resetMarkerPath(stateDir));
 }
 
-export const clearResetMarker = (stateDir: string): Promise<void> => rm(markerFile(stateDir), { force: true });
+export const clearResetMarker = (stateDir: string): Promise<void> => rm(resetMarkerPath(stateDir), { force: true });
 
 export function newArchiveName(now: Date): string {
   return `reset-${now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}-${randomBytes(3).toString('hex')}`;
@@ -309,6 +321,29 @@ function foundingRecorded({ dbPath, storageTarget }: CredentialedSite): boolean 
 export async function refuseCatalogReset(site: CredentialedSite): Promise<void> {
   if (!foundingRecorded(site) && !(await holdsCatalogKey(bucketAdmin(site.store)))) return;
   throw new StorageResetError('RESET_STORAGE_CATALOG', `${site.storageTarget} holds a media catalog, or one was begun`);
+}
+
+/**
+ * Before a run that goes on from a stopped one: waits until deletes of the stopped one can no longer land
+ * (storage-move/drain.ts, with its assumption about the service). They would otherwise remove objects that are stored
+ * again after the reset, under the same keys. The stopped run may have deleted once the state was cleared and until the
+ * storage was; no process of it lives, since this run holds the reset's lock.
+ */
+export async function awaitEarlierDeletes(stateDir: string, marker: ResetMarker): Promise<void> {
+  if (!marker.done.includes('clear-state') || marker.done.includes('clear-storage')) return;
+  const id = `reset:${marker.archive}`;
+  if (marker.drainUntil === undefined) {
+    marker.drainUntil = beginDrain(id);
+    await writeResetMarker(stateDir, marker);
+  }
+  await untilDrained(id, () => marker.drainUntil);
+}
+
+/** Before this run deletes: a run after it finds no drain, so it records one of its own. */
+export async function noteDeleting(stateDir: string, marker: ResetMarker): Promise<void> {
+  if (marker.drainUntil === undefined) return;
+  delete marker.drainUntil;
+  await writeResetMarker(stateDir, marker);
 }
 
 /**

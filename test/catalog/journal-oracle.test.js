@@ -17,20 +17,6 @@ const SEEDS = 24;
 const PROCESSES = 3;
 const REQUESTS = 10;
 const BUDGETS = { commitMs: 900, reserveMs: 250, readinessMs: 900, backoffMs: 2, backoffMaxMs: 20 };
-/** A margin under each deadline: a read that ended later may have been the last one sent before it. */
-const MARGIN_MS = 50;
-
-/**
- * The deadlines of a commit started at `started`, with the margin: its ordinary work, readiness included, ends by the
- * first; its reconciliation by the last, and it starts no earlier than `reconcilesAtMs`, which has no margin.
- */
-function deadlinesFrom(started) {
-  const ordinary = Math.min(BUDGETS.commitMs - BUDGETS.reserveMs, BUDGETS.readinessMs);
-  const reconcilesAtMs = started + ordinary;
-  const absoluteAtMs = started + BUDGETS.commitMs - MARGIN_MS;
-  return { ordinaryAtMs: reconcilesAtMs - MARGIN_MS, reconcilesAtMs, absoluteAtMs };
-}
-
 /** A small seeded generator (mulberry32): one run per seed, the same each time. */
 function random(seed) {
   let state = seed >>> 0;
@@ -92,11 +78,12 @@ const logical = (request) => ({ id: request.id, payload: payloadOf(request.chang
 
 /** One process: its requests in turn, each a commit, sometimes followed by a status or a read. */
 async function runProcess(store, scope, rng, p, requests, record) {
-  const catalog = openCatalog({ store, scope, budgets: BUDGETS }, { process: newCatalogProcess() });
+  const internals = { process: newCatalogProcess(), onPhase: store.phase };
+  const catalog = openCatalog({ store, scope, budgets: BUDGETS }, internals);
   for (const [n, request] of requests.entries()) {
     const invocation = `p${p}-c${n}`;
     const asked = { ...logical(request), changes: request.changes, by: request.by };
-    const started = { startedAt: store.mark(), ...deadlinesFrom(performance.now()) };
+    const started = { startedAt: store.mark(), startedAtMs: performance.now(), budgets: BUDGETS };
     const outcome = { invocation, process: `p${p}`, request: asked, ...started };
     try {
       outcome.answer = await as(invocation, outcome.request, () => catalog.commit(request));

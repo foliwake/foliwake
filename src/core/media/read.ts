@@ -38,12 +38,12 @@ export async function listItems(media: Media, input: ListInput): Promise<ItemLis
   const rest = items.sort(byPath).filter((item) => after === null || item.path > after);
   const page = rest.slice(0, input.limit ?? DEFAULT_LIMIT);
   const cursor = page.length < rest.length ? encodeCursor(input, page.at(-1)!.path) : null;
-  return { items: page.map(rowOf), total: items.length, cursor };
+  return { items: page.map((item) => rowOf(media, item)), total: items.length, cursor };
 }
 
 export async function getItem(media: Media, name: string): Promise<ItemView> {
   const { state } = await media.catalog.read();
-  return viewOf(media.store, requireItem(media, state, name, 'read'));
+  return viewOf(media, requireItem(media, state, name, 'read'));
 }
 
 /** What became of a request, by its id alone. */

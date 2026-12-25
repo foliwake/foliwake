@@ -191,6 +191,9 @@ const SITE_BINDING_TEXTS: Record<SiteBindingErrorCode, string> = {
     'The state folder of this site is bound to another site or to other storage settings, holds the history of an ' +
     'earlier installation, or its binding record cannot be read. Check the state folder and the storage settings ' +
     'of the site. Nothing was changed.',
+  SITE_RESET_UNFINISHED:
+    'A reset of the storage of this site stopped before it ended. Run the reset again (`site reset-storage`): it goes ' +
+    'on from the step it reached and binds the site again. Nothing was changed.',
 };
 
 // Fixed texts: the engine's detail names the bucket, its binding and the state folder.

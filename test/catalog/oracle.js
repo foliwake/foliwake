@@ -23,6 +23,7 @@ import {
   unresolvedAttempts,
 } from './oracle-history.js';
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
+import { checkPhases } from './oracle-phases.js';
 import { timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
@@ -180,6 +181,7 @@ export function checkHealthyRun(store, scope, outcomes, others = []) {
   for (const outcome of outcomes) {
     const found = outcome.error?.details?.found;
     assert.notEqual(outcome.error?.code, 'CATALOG_INTEGRITY', `${outcome.invocation}: ${found}`);
+    checkPhases(oracle, outcome);
     checkEstablished(oracle, outcome, history);
     checkKnown(oracle, outcome, history);
     checkCommitted(oracle, outcome);

@@ -43,6 +43,7 @@ export class Oracle {
   constructor(store, scope) {
     this.store = store;
     this.scope = scope;
+    this.phases = store.phases ?? [];
     this.roots = rootHistory(store.log);
     this.entries = entriesOf(store.log);
     this.genesis = store.log.find((call) => call.key.endsWith('genesis.json') && call.appliedAt !== null);
@@ -189,28 +190,28 @@ function chainAuthenticated(sent, root, seq, deliveredAt, checkedBefore) {
   return genesisChecked && holdsRange(keys, root.epoch, root.opening.seq, root.tip.seq);
 }
 
+/** Work is held to its deadline with a margin: one read that ended later may have been the last before it. */
+const MARGIN_MS = 50;
+
 /**
- * The deadline of the work on a root the outcome read. Only the reconciliation has the later one. It starts when the
- * ordinary deadline has passed and reads the root last, so a root read before that (`reconcilesAtMs`, without the
- * margin the deadlines have), or followed by another root read, began ordinary work: its replay stops at the ordinary
- * deadline, also when its reads ended just after it.
+ * The work an invocation was in when it sent `call`: the last one the engine said it began (fault-store.js `phase`),
+ * with the deadline it gave that work. What it says is itself checked against the contract (oracle-phases.js).
  */
-function deadlineOf(oracle, outcome, { call }) {
-  const { ordinaryAtMs = Infinity, reconcilesAtMs = Infinity, absoluteAtMs = Infinity } = outcome;
-  const sent = oracle.callsOf(outcome.invocation, outcome.deliveredAt);
-  const lastRead = sent.filter((each) => each.op === 'get' && each.key === EPOCH_KEY).at(-1);
-  return call === lastRead && call.doneAtMs >= reconcilesAtMs ? absoluteAtMs : ordinaryAtMs;
+export function phaseOf(oracle, call) {
+  const began = (phase) => phase.invocation === call.invocation && phase.at < call.invokedAt;
+  return oracle.phases.filter(began).at(-1);
 }
 
 /**
  * Whether the work on a root authenticated its entries through the tip, `seq` among them: no read of that work
  * answered as failed (a failed read stops a walk or a catch-up before anything of it is applied), every answered read
- * ended before the deadline of that work (a read the engine did not send at its deadline leaves no call in the log),
- * and the chain it applies was delivered whole (chainAuthenticated).
+ * ended before the deadline of that work, be it readiness, a round or the reconciliation (phaseOf; a read the engine
+ * did not send at its deadline leaves no call in the log), and the chain it applies was delivered whole
+ * (chainAuthenticated).
  */
 function authenticatedFrom(oracle, outcome, read, seq) {
   const { deliveredAt } = outcome;
-  const cutoff = deadlineOf(oracle, outcome, read);
+  const cutoff = (phaseOf(oracle, read.call)?.endsAtMs ?? Infinity) - MARGIN_MS;
   const sent = workOn(oracle, outcome.invocation, read.call, deliveredAt).filter((call) => call.op === 'get');
   const work = sent.filter((call) => seen(call, deliveredAt));
   if (work.some((call) => call.outcome !== 'ok' && call.outcome !== 'missing')) return false;

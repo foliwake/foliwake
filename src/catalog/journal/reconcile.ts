@@ -70,6 +70,7 @@ async function rows(invocation: Invocation, until: number): Promise<CommitAnswer
 export async function reconcile(invocation: Invocation): Promise<CommitAnswer> {
   const { clock, budgets } = invocation.context;
   const until = Math.min(clock.now() + budgets.reserveMs, invocation.deadlines.absolute);
+  invocation.context.onPhase?.('reconciliation', until);
   try {
     return await rows(invocation, until);
   } catch (error) {

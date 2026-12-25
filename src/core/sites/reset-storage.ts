@@ -17,7 +17,29 @@
 import { checkBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { hasLive } from '../../operations/site-creation.js';
-import { RESET_STEPS, type ResetMarker, type ResetStep, STORAGE_PREFIX, archiveState, checkStorageOwner, clearResetMarker, clearStateTables, commitOf, countStorage, newArchiveName, readHeads, readResetMarker, readStateHistory, refuseCatalogReset, resetLockOf, sweepStorage, writeResetMarker, StorageResetError } from '../../operations/storage-reset.js';
+import {
+  RESET_STEPS,
+  type ResetMarker,
+  type ResetStep,
+  STORAGE_PREFIX,
+  StorageResetError,
+  archiveState,
+  awaitEarlierDeletes,
+  checkStorageOwner,
+  clearResetMarker,
+  clearStateTables,
+  commitOf,
+  countStorage,
+  newArchiveName,
+  noteDeleting,
+  readHeads,
+  readResetMarker,
+  readStateHistory,
+  refuseCatalogReset,
+  resetLockOf,
+  sweepStorage,
+  writeResetMarker,
+} from '../../operations/storage-reset.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { withStateLease } from '../../sources/snapshots.js';
 import { openStore } from '../../store/index.js';
@@ -159,6 +181,11 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
   if (!earlier && input.rev === undefined) marker.rev = commitOf((await readHeads(site)).live?.sourceRevision ?? null);
   await writeResetMarker(site.stateDir, marker);
 
+  if (earlier !== null) {
+    work.stage('waiting until deletes of the stopped run can no longer land');
+    await awaitEarlierDeletes(site.stateDir, marker);
+  }
+
   const step = async (name: ResetStep, fn: () => Promise<void>): Promise<void> => {
     if (marker.done.includes(name)) return;
     work.stage(name);
@@ -184,6 +211,7 @@ async function resetWork(work: WorkContext, site: CredentialedSite, input: z.out
     });
     await step('clear-storage', async () => {
       await checkStorageOwner(site, { resuming: true });
+      await noteDeleting(site.stateDir, marker);
       marker.objectsDeleted = (marker.objectsDeleted ?? 0) + (await sweepStorage(site));
     });
     await step('bind', async () => void (await checkBinding({ store: openStore(site.store), site, intent: 'init' })));

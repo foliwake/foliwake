@@ -161,6 +161,25 @@ const PATHS = {
   },
 };
 
+/**
+ * The call's root write is refused, since another writer committed the very same candidate right before it: the root
+ * it reads next has the bytes it proposed. No read of the entry is answered after that.
+ */
+const lostToTheSameRoot =
+  (budgets) =>
+  async ({ scene, clock }) => {
+    await scene.withPicture();
+    const process = scene.process(budgets, { clock });
+    await process.read();
+    const mine = scene.version(1);
+    const sameCommit = async () => assert.equal((await scene.clean().commit(mine)).seq, 3);
+    scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'A', onCall: sameCommit });
+    scene.fault({ op: 'get', key: entryAt(3), invocation: 'A', fault: 'unavailable', times: Infinity });
+    return { process, mine, seq: 3, outcome: await scene.commit(process, mine, 'A') };
+  };
+PATHS['own root write, lost to the same root, in the next round'] = lostToTheSameRoot(QUICK);
+PATHS['own root write, lost to the same root, in the reconciliation'] = lostToTheSameRoot({ ...QUICK, lostRounds: 1 });
+
 /** The rows: every path with every interruption it has (an own root write answers before any can come). */
 const ROWS = Object.keys(PATHS).flatMap((path) =>
   (path.startsWith('own root write') ? ['none'] : Object.keys(INTERRUPTIONS)).map((name) => [path, name]),

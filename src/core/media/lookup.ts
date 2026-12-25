@@ -39,6 +39,14 @@ export function requireItem(media: Media, state: CatalogState, name: string, act
   return item;
 }
 
+/**
+ * Refuses to show an item the caller may not read. Every answer that holds an item asks it for that very item (view.ts),
+ * wherever the item came from: a state, a commit that just applied, or the journal's history.
+ */
+export function requireShown(media: Media, item: CatalogItem): void {
+  if (!mayUse(media, item, 'read')) throw unknownItem();
+}
+
 /** The item with this id, which a request of the caller made or changed; null when the state has none (yet). */
 export function itemOfRequest(media: Media, state: CatalogState, id: string): CatalogItem | null {
   const item = state.items[id] ?? null;
