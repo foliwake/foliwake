@@ -37,8 +37,9 @@ describe('routes', () => {
       assert.equal(routeOf('localhost:8080', p, table, 'Basic eDp5'), 'admin', p);
     }
     for (const p of ['/', '/api/session', '/api/sites/x/status', '/auth/sign-in', '/assets/app.js', '/devices']) assert.equal(routeOf('localhost:8080', p, table), 'admin', p);
-    // The upload routes of data files: with the CLI's Bearer key only; the dashboard's /api/sites/… has no files/.
-    for (const p of ['/api/sites/acme/files/batch', '/api/sites/acme/files/uploads/up_1/parts/2']) {
+    // Files and originals: with the CLI's Bearer key only; the dashboard's /api/sites/… has no files/ and no media/.
+    const files = ['/api/sites/acme/files/batch', '/api/sites/acme/files/uploads/up_1/parts/2'];
+    for (const p of [...files, '/api/sites/acme/media/items/as_1/versions/2']) {
       assert.equal(routeOf('localhost:8080', p, table, 'Bearer fwk_abc'), 'api', p);
       assert.equal(routeOf('localhost:8080', p, table), 'admin', p);
     }
