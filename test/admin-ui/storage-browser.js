@@ -52,13 +52,13 @@ export async function recordedPage({ browser, problems }, viewport) {
 
 /**
  * Signs in as the owner and opens learn's Storage tab. The storage procedures answer from storage-routes.js;
- * with `{ fixture: true }` the fixture API's own implementations answer instead. `before(page)` adds more
- * routes before the tab opens (Playwright tries the routes added last first).
+ * with `{ fixture: true }` the fixture API's own implementations answer instead. `before(page, storage)` adds
+ * more routes before the tab opens (Playwright tries the routes added last first).
  */
 export async function openStorage(env, options = {}, viewport = { width: 1280, height: 900 }) {
   const { context, page, bodies } = await recordedPage(env, viewport);
   const storage = options.fixture ? null : await routeStorage(page, options);
-  const extra = options.before ? await options.before(page) : null;
+  const extra = options.before ? await options.before(page, storage) : null;
   await page.goto(env.server.loginUrl);
   await page
     .getByTestId('site-name')
