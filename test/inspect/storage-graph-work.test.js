@@ -37,11 +37,18 @@ const SHAPES = {
     media: list(n / 2, () => KEY),
   }),
   'keys no grammar allows': (n) => ({ media: list(n, (i) => `private/${i}`) }),
+  'fields of its own': (n) => ({
+    fields: Object.fromEntries(list(n, (i) => [`f${(i * 7919) % n}`, 'x'])),
+  }),
   'copies of its own': (n) => ({ media: list(n, (i) => copy(1000 + i)) }),
 };
 
 const SMALL = { '/start': page('start', { bodyOf: 1 }) };
-const bigPage = (id, shape, count) => page(id, { bodyOf: 2, ...SHAPES[shape](count) });
+const bigPage = (id, shape, count) => {
+  const { fields, ...parts } = SHAPES[shape](count);
+  const entry = page(id, { bodyOf: 2, ...parts });
+  return fields === undefined ? entry : { ...entry, metadata: { ...entry.metadata, fields } };
+};
 
 /** Where the large page stands, and the request that walks it. */
 const PLACES = {
@@ -135,6 +142,7 @@ describe('a stop is seen inside one entry, also in the work before anything of i
 describe('the walks themselves', async () => {
   const { publicObjects } = await import('../../dist/inspect/entry-objects.js');
   const { renderingOf } = await import('../../dist/inspect/entry-rendering.js');
+  const { sortedMembers } = await import('../../dist/inspect/record-members.js');
 
   const unitsOf = (parts) => {
     let units = 0;
@@ -143,7 +151,7 @@ describe('the walks themselves', async () => {
   };
 
   test('twice the record is at most twice the units', () => {
-    for (const shape of Object.keys(SHAPES)) {
+    for (const shape of Object.keys(SHAPES).filter((one) => one !== 'fields of its own')) {
       const [one, two] = [2000, 4000].map((n) => unitsOf(publicObjects(bigPage('big', shape, n), 'live')));
       assert.ok(one >= 1000, `${shape}: ${one} units say how much was walked`);
       assert.ok(two <= one * 2.1, `${shape}: ${one} units, then ${two}`);
@@ -171,6 +179,40 @@ describe('the walks themselves', async () => {
     for (let i = 0; i < 5000; i += 1) deep = [deep];
     const { units } = drained(renderingOf({ ...page('deep', { bodyOf: 1 }), metadata: { deep } }, 2));
     assert.ok(units > 10_000, 'depth is no recursion');
+  });
+
+  test('the names of a record are put in the order of the native sort, a few at a time', () => {
+    const odd = ['10', '9', '', 'a', 'B', 'é', 'e\u0301', '\ud83d\ude00', '\uffff', '__proto__x', 'a\u0000'];
+    for (const count of [0, 1, 63, 64, 65, 1000, 4097]) {
+      const names = [...list(count, (i) => `n${(i * 7919) % 5003}-${i % 7}`), ...odd];
+      const record = Object.fromEntries(names.map((name) => [name, 1]));
+      const { value } = drained(sortedMembers(record));
+      assert.deepEqual(value, Object.keys(record).sort(), `${count} names`);
+    }
+  });
+
+  /** The longest step of a walk, each step at its best of three runs (a collection of garbage falls anywhere). */
+  function longestStep(walk) {
+    const best = [];
+    for (let run = 0; run < 3; run += 1) {
+      const steps = walk();
+      for (let i = 0, done = false; !done; i += 1) {
+        const from = performance.now();
+        done = steps.next().done;
+        best[i] = Math.min(best[i] ?? Infinity, performance.now() - from);
+      }
+    }
+    return best.reduce((longest, ms) => Math.max(longest, ms), 0);
+  }
+
+  test('only listing the names of a wide record is done at once; the ordering is not', () => {
+    const { metadata, ...rest } = bigPage('wide', 'fields of its own', 200_000);
+    const listing = longestStep(function* () {
+      Object.keys(metadata.fields);
+    });
+    const longest = longestStep(() => renderingOf({ ...rest, metadata }, 2));
+    const said = `the longest step takes ${longest.toFixed(1)} ms, the listing ${listing.toFixed(1)} ms`;
+    assert.ok(longest < 5 + 2 * listing, said);
   });
 
   test('a value no record may hold has no digest', () => {

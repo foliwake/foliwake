@@ -63,11 +63,12 @@ export class GraphCache {
 }
 
 /**
- * Whether an answer may be given again: the build ended by itself, every read gave a record or a fact (`readable`),
- * and nothing in what was read is unreadable. A limit that ended a section is the same next time, so it may.
+ * Whether an answer may be given again: the build ended by itself, and everything it met could be used (`usable`: the
+ * request's budget knows, whichever part met it). A limit that ended a section is the same next time, so it may; a
+ * version before that did not answer in time may answer next time.
  */
-export function isCacheable(answer: StorageGraph, readable: boolean): boolean {
-  const { graph, retention, diff } = answer.coverage;
+export function isCacheable(answer: StorageGraph, usable: boolean): boolean {
+  const { graph, diff } = answer.coverage;
   const withoutBefore = diff.state === 'unavailable' && answer.diff?.base !== null;
-  return readable && !withoutBefore && graph.state !== 'incomplete' && retention.problems.length === 0;
+  return usable && !withoutBefore && graph.state !== 'incomplete';
 }

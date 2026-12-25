@@ -146,14 +146,24 @@ function validRef(scan: Scan, ref: Read, key: string): boolean {
   return false;
 }
 
+/** The values of `record`, taken one at a time as they are asked for; only its names are listed at once. */
+function lazyValues(record: Record<string, ContentEntry>): Iterable<ContentEntry> {
+  const names = Object.keys(record);
+  return {
+    *[Symbol.iterator]() {
+      for (const name of names) yield record[name]!;
+    },
+  };
+}
+
 /** A content release's entries. Under `report`, a record without an entries object is RECORD_INVALID. */
-function valuesOf(scan: Scan, record: Json, key: string): ContentEntry[] {
+function valuesOf(scan: Scan, record: Json, key: string): Iterable<ContentEntry> {
   const entries = record.entries;
   const isObject = typeof entries === 'object' && entries !== null && !Array.isArray(entries);
   if (scan.policy.mode === 'report' && !isObject) {
     refuse(scan, { code: 'RECORD_INVALID', key, message: `${key} has no entries` }, new Error(key));
   }
-  return Object.values(entries as Record<string, ContentEntry>);
+  return lazyValues(entries as Record<string, ContentEntry>);
 }
 
 /** What a release channel is beside its ID and prefix. */
@@ -249,7 +259,7 @@ async function chainRelease(scan: Scan, id: string, role: ReleaseRole) {
   return null;
 }
 
-function entriesOrSkip(scan: Scan, record: Json, key: string): ContentEntry[] | null {
+function entriesOrSkip(scan: Scan, record: Json, key: string): Iterable<ContentEntry> | null {
   try {
     return valuesOf(scan, record, key);
   } catch (error) {

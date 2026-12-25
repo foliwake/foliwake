@@ -12,7 +12,7 @@ import { pageId } from './graph-model.js';
 import type { BuildState } from './graph-state.js';
 import type { PhaseQueue } from './lanes.js';
 import type { RecordMemory } from './record-memory.js';
-import { ReleaseContent, contentKey, releaseContentOf } from './release-content.js';
+import { type PageLookup, ReleaseContent, contentKey, releaseContentOf } from './release-content.js';
 import { readSiteRelease } from './release-resolve.js';
 import { type Selection, nameByOther, pageNode } from './selectors.js';
 import { InspectError, InspectStop } from './stop.js';
@@ -31,6 +31,8 @@ export interface ComparisonContext {
   selection: Selection;
   /** An empty graph of another release, under the phase of the comparison. */
   newGraph(release: ReleaseContent): ReleaseGraph;
+  /** Told of everything in the release before that cannot be used. */
+  onUnusable(): void;
   write(write: (state: BuildState) => void): void;
 }
 
@@ -48,7 +50,8 @@ async function readBase(context: ComparisonContext, parent: string): Promise<Rel
   const record = await readSiteRelease(context, parent);
   if (record === null) return null;
   if (contentKey(channel, record.content_release) === graph.release.key) return graph.release;
-  const content = releaseContentOf(channel, await storage.contentRelease(channel, record.content_release));
+  const read = await storage.contentRelease(channel, record.content_release);
+  const content = releaseContentOf(channel, read, context.onUnusable);
   return content instanceof ReleaseContent ? content : null;
 }
 
@@ -61,35 +64,42 @@ async function baseOrNull(context: ComparisonContext, parent: string): Promise<R
   }
 }
 
-/** Draws the pages only the release before could name, and names the pages the selected release does not have. */
+/** Draws, in the selected release, the pages only the release before could name. */
 async function completeSelection({ graph, selection, write }: ComparisonContext, base: ReleaseContent): Promise<void> {
   selection.askBefore(base);
   const seeds = await selection.seeds(graph);
   if (seeds !== null && seeds.length > 0) await graph.expand(seeds);
-  const before = await graph.work(base.pages(new Set(selection.pages.keys())));
-  write((state) => {
-    state.selectors = selection.selectors;
-    if (before === null) return;
-    for (const [id, page] of before) {
+  write((state) => (state.selectors = selection.selectors));
+}
+
+/** What the release before says about the drawn pages: one pass over it, under the comparison's own limits. */
+async function pagesBefore({ graph, selection }: ComparisonContext, before: ReleaseGraph) {
+  if (before === graph) return selection.pages;
+  return before.work(before.release.pages(new Set(selection.pages.keys())));
+}
+
+/** Names the pages the selected release does not have by the release before. */
+function nameAbsent({ graph, write }: ComparisonContext, pages: ReadonlyMap<string, PageLookup>): void {
+  write(() => {
+    for (const [id, page] of pages) {
       const node = graph.nodes.get(pageId(id));
       if (node !== undefined) nameByOther(node, page);
     }
   });
 }
 
-/** The graph of the same pages in the release before; null: it was not drawn whole. */
-async function drawBefore(context: ComparisonContext, base: ReleaseContent): Promise<ReleaseGraph | null> {
-  const { pages } = context.selection;
-  const graph = context.newGraph(base);
-  const found = await graph.work(base.pages(new Set(pages.keys())));
-  if (found === null) return null;
-  const seeds = [...found].map(([id, page]) => {
+/** Draws the same pages in the release before. */
+async function drawBefore(
+  { selection }: ComparisonContext,
+  before: ReleaseGraph,
+  pages: ReadonlyMap<string, PageLookup>,
+) {
+  const seeds = [...pages].map(([id, page]) => {
     const node = pageNode(id, page);
-    nameByOther(node, pages.get(id));
+    nameByOther(node, selection.pages.get(id));
     return node;
   });
-  await graph.expand(seeds);
-  return graph.complete ? graph : null;
+  await before.expand(seeds);
 }
 
 /** Compares with the release before; its content when it was read, for the scans that follow. */
@@ -100,9 +110,13 @@ export async function compareWithBefore(context: ComparisonContext): Promise<Rel
   if (base === null) return null;
   write((state) => (state.diff.state = 'incomplete'));
   await completeSelection(context, base);
+  const before = base === graph.release ? graph : context.newGraph(base);
+  const pages = await pagesBefore(context, before);
+  if (pages === null) return base;
+  nameAbsent(context, pages);
   if (!graph.complete || !selection.whole) return base;
-  const before = base === graph.release ? graph : await drawBefore(context, base);
-  const value = before === null ? null : diffGraphs(before, graph);
+  if (before !== graph) await drawBefore(context, before, pages);
+  const value = diffGraphs(before, graph);
   if (value !== null) write((state) => (state.diff = { ...state.diff, state: 'complete', value }));
   return base;
 }

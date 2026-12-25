@@ -54,6 +54,7 @@ async function assertNotKept(site, request, what, pages) {
 const metadata = (change) => (entry) => ({ ...entry, metadata: { ...entry.metadata, ...change } });
 
 /** What can be wrong with an entry. `whole`: nothing of it can be used; else one thing it names. */
+// `quiet`: it says nothing false about what is referenced, so "kept by" does not suffer; only the page's digest does.
 const DAMAGE = {
   'no media list': { whole: true, change: (entry) => ({ ...entry, media: null }) },
   'no metadata': { whole: true, change: (entry) => ({ ...entry, metadata: null }) },
@@ -65,6 +66,7 @@ const DAMAGE = {
   'a media key no grammar allows': { change: (entry) => ({ ...entry, media: [...entry.media, 'private/x.png'] }) },
   'a media key that is no text': { change: (entry) => ({ ...entry, media: [...entry.media, { a: 1 }] }) },
   'a file fact without a digest': { change: metadata({ files: { 'data/a.csv': { ext: 'csv' } } }) },
+  'a fraction, which no record may hold': { quiet: true, change: metadata({ share: 0.5 }) },
   'companions that are no list': { change: metadata({ files: { a: { ...dataFile(20, 'csv'), companions: 5 } } }) },
   'file facts that are no object': { change: metadata({ files: 5 }) },
   'a binding that is no object': { change: metadata({ entities: 5 }) },
@@ -77,7 +79,7 @@ const damagedAt = (at, change) => (record) => ({
 
 describe('an entry, or something it names, cannot be read', () => {
   test('of the page asked for: the graph is not whole and nothing is compared', async () => {
-    for (const [what, { change, whole }] of Object.entries(DAMAGE)) {
+    for (const [what, { change, whole, quiet }] of Object.entries(DAMAGE)) {
       const site = await siteWith();
       site.broken[site.contentKey(1)] = damagedAt('/start', change);
       const request = { diff: true };
@@ -87,26 +89,29 @@ describe('an entry, or something it names, cannot be read', () => {
         assertNoChanges(answer, what);
         assert.equal(answer.selectors[0].status, whole ? 'unknown' : 'resolved', what);
         assert.notEqual(nodeOf(answer, 'page:start')?.inRelease, false, `${what}: nobody said it is absent`);
-        assert.equal(answer.coverage.retention.live, 'incomplete', what);
+        assert.equal(answer.coverage.retention.live, quiet ? 'covered' : 'incomplete', what);
         await assertNotKept(site, request, what, pages);
       }
     }
   });
 
   test('of the version before: nothing is compared; the graph itself is whole', async () => {
-    for (const [what, { change }] of Object.entries(DAMAGE)) {
+    for (const [what, { change, quiet }] of Object.entries(DAMAGE)) {
       const site = await siteWith();
       site.broken[site.contentKey(0)] = damagedAt('/start', change);
       const answer = await site.ask({ diff: true });
       assertNoChanges(answer, what);
       assert.equal(answer.coverage.graph.state, 'complete', what);
-      assert.equal(answer.coverage.retention.history.state, 'partial', what);
+      assert.equal(answer.coverage.retention.history.state, quiet ? 'complete' : 'partial', what);
       await assertNotKept(site, { diff: true }, what);
     }
   });
 
+  /** Damage that shows also where the page is only scanned for what it references. */
+  const SCANNED = Object.entries(DAMAGE).filter(([, { quiet }]) => !quiet);
+
   test('of another page: only an entry that names no page puts the asked one in doubt', async () => {
-    for (const [what, { change, nameless }] of Object.entries(DAMAGE)) {
+    for (const [what, { change, nameless }] of SCANNED) {
       const site = await siteWith();
       site.broken[site.contentKey(1)] = damagedAt('/other', change);
       const answer = await site.ask({ diff: true }, ['start', 'gone']);
@@ -132,7 +137,7 @@ describe('an entry, or something it names, cannot be read', () => {
   });
 
   test('of the preview, seen from the live version', async () => {
-    for (const [what, { change }] of Object.entries(DAMAGE)) {
+    for (const [what, { change }] of SCANNED) {
       const site = await siteWith({ preview: PREVIEW });
       const { siteRelease } = (await site.ask({ channel: 'preview' })).release;
       const [record] = [JSON.parse((await site.store.get(`preview/site-releases/${siteRelease}.json`)).body)];
@@ -253,4 +258,68 @@ test('a site release that names no releases, and one that hides its parent, are 
   const { retention } = (await site.ask({ refresh: true })).coverage;
   assert.equal(retention.history.state, 'partial');
   assert.deepEqual(retention.problems, ['HISTORY_BROKEN']);
+});
+
+// Invariant: a page of a record is known only when one entry claims its ID at a page path. Anything else is unreadable
+// wherever the record is read, a key that is no page path is never repeated, and no answer that met one is kept.
+describe('who a page is', () => {
+  const SECRET = '/Users/Private Person/Secret Site';
+  const moved = (to) => (record) => {
+    const { '/start': entry, ...rest } = record.entries;
+    return { ...record, entries: { ...rest, [to]: entry } };
+  };
+  const twice = (record) => {
+    const { '/start': entry, ...rest } = record.entries;
+    return { ...record, entries: { '/one': { ...entry, body: `sha256:${'a'.repeat(64)}` }, '/two': entry, ...rest } };
+  };
+  const CASES = {
+    'a key that is a path of the server': { change: moved(SECRET), pages: ['start'] },
+    'a key that is no path': { change: moved('start'), pages: ['start'] },
+    'two entries with one ID, asked by ID': { change: twice, pages: ['start'] },
+    'two entries with one ID, asked by the first path': { change: twice, pages: ['/one'] },
+    'two entries with one ID, asked by the second path': { change: twice, pages: ['/two'] },
+  };
+
+  for (const [what, { change, pages }] of Object.entries(CASES)) {
+    test(`${what}: here`, async () => {
+      const site = await siteWith();
+      site.broken[site.contentKey(1)] = change;
+      for (const times of ['fresh', 'again']) {
+        const answer = await site.ask({ diff: true }, pages);
+        assert.deepEqual([answer.selectors[0].pageId, answer.selectors[0].status], ['start', 'unknown'], times);
+        const node = nodeOf(answer, 'page:start');
+        assert.deepEqual([node.path, node.inRelease], [undefined, undefined], times);
+        assert.deepEqual(node.problems, [{ code: 'RECORD_INVALID' }], times);
+        assert.equal(answer.coverage.graph.state, 'incomplete', times);
+        assertNoChanges(answer, times);
+        assert.doesNotMatch(JSON.stringify(answer), /Private Person/, times);
+        assert.equal(answer.cached, false, times);
+      }
+    });
+
+    test(`${what}: in the version before`, async () => {
+      const releases = [RELEASES[0], { '/other': other(6) }];
+      const site = await siteWith({ releases });
+      site.broken[site.contentKey(0)] = change;
+      for (const times of ['fresh', 'again']) {
+        const answer = await site.ask({ diff: true }, ['start']);
+        const node = nodeOf(answer, 'page:start');
+        assert.deepEqual([node.inRelease, node.path, node.label], [false, undefined, 'start'], times);
+        assertNoChanges(answer, times);
+        assert.doesNotMatch(JSON.stringify(answer), /Private Person/, times);
+        assert.equal(answer.cached, false, times);
+      }
+    });
+  }
+
+  test('of another page nobody asked for: the graph is whole, and the answer is not kept', async () => {
+    const site = await siteWith();
+    site.broken[site.contentKey(1)] = ({ entries: { '/other': entry, ...rest }, ...record }) => ({
+      ...record,
+      entries: { ...rest, [SECRET]: entry },
+    });
+    const answer = await site.ask();
+    assert.equal(answer.coverage.graph.state, 'complete');
+    await assertNotKept(site, {}, 'a key that is no path');
+  });
 });

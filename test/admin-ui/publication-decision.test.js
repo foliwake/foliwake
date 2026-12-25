@@ -164,7 +164,7 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     await button().click();
     assert.deepEqual(await confirmed({ really: true }), ['charts', 'school', 'visit']);
     await page.locator('[data-testid="publish-result"][data-state="succeeded"]').waitFor({ timeout: 60_000 });
-    await says(0, 'all that was selected is live').catch(() => {});
+    await button().filter({ hasText: 'Publish 0 pages…' }).waitFor();
     assert.equal(await tick('boats').isChecked(), false, 'and it is offered, unticked');
     await site.elsewhere.rollBack(live);
     await page.context().close();

@@ -77,7 +77,7 @@ export interface PublicDiff {
   target: string;
   nodes: { added: string[]; removed: string[]; changed: Array<{ id: string; fields: ChangedField[] }> };
   edges: { added: string[]; removed: string[] };
-  /** Removed nodes and edges, for drawing; capped. */
+  /** The removed nodes and edges, for drawing: all of them, or the comparison is not complete. */
   baseNodes: PublicNode[];
   baseEdges: PublicEdge[];
 }

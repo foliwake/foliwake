@@ -98,7 +98,7 @@ async function headOf(context: RecordReadContext, key: string): Promise<HeadAnsw
     return { status: 'present', size: result.size, contentType: result.contentType };
   } catch (error) {
     if (error instanceof InspectStop) throw error;
-    budget.unreadableRead();
+    budget.unusable();
     return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
   }
 }

@@ -144,6 +144,47 @@ describe('the version before', () => {
   });
 });
 
+test('a version before that is read at once but takes long to go through costs its share of the time only', async () => {
+  const wide = Object.fromEntries(Array.from({ length: 30_000 }, (_, i) => [`/p${i}`, page(`p${i}`, { bodyOf: 9 })]));
+  const store = createMemoryStore();
+  const releases = [{ ...wide, '/start': page('start', { bodyOf: 1 }) }, RELEASES[1]];
+  const { site } = await makeSite(store, path.join(ROOT, `state-${(dirs += 1)}`), { releases });
+  // Every turn of the event loop while the version before is walked takes 50 ms of this clock.
+  let [now, walking, checkedAt] = [0, false, null];
+  let timers = [];
+  const after = (ms, run) => {
+    const timer = { at: now + ms, run };
+    timers.push(timer);
+    return () => (timers = timers.filter((one) => one !== timer));
+  };
+  const turn = () => {
+    if (!walking) return;
+    now += 50;
+    for (const { run } of timers.filter((timer) => timer.at <= now)) run();
+    setImmediate(turn);
+  };
+  const readBounded = async (key, ...rest) => {
+    const read = await store.readBounded(key, ...rest);
+    if (read.body?.length > 1_000_000) {
+      walking = checkedAt === null;
+      setImmediate(turn);
+    }
+    return read;
+  };
+  const head = (key) => {
+    checkedAt ??= now;
+    walking = false;
+    return store.head(key);
+  };
+  const clock = { now: () => now, after };
+  const inspector = new StorageInspector({ clock, storeOf: () => ({ ...store, readBounded, head }) });
+  const answer = await guarded(() => inspector.graph(requestOf(site, ['start'], { diff: true })));
+  assert.ok(checkedAt >= 3000 && checkedAt <= 3500, `the checks began at ${checkedAt} ms, the share ends at 3000`);
+  assert.equal(answer.diff.state, 'incomplete');
+  assert.equal(answer.coverage.graph.state, 'complete');
+  assert.equal(answer.coverage.presence.state, 'complete');
+});
+
 describe('a local file that hangs holds the place of the site', () => {
   const ends = {
     'the deadline': (site) => site.advance(10_000),

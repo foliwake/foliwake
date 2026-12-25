@@ -3,15 +3,19 @@
 // test/inspect/invariants-work.test.js holds the two equal.
 import { createHash } from 'node:crypto';
 
-import { canonicalJson } from '../shared/canonical.js';
 import type { ContentEntry } from '../publish/records.js';
+import { canonicalJson } from '../shared/canonical.js';
+import { sortedMembers } from './record-members.js';
 
 /** A value inside another one, still to be written. */
 class Inner {
   constructor(readonly value: unknown) {}
 }
 
-function* arrayPieces(items: readonly unknown[]): Generator<string | Inner, void> {
+/** A piece of the text, a value to write in its place, or (undefined) a unit of work that gives no text yet. */
+type Piece = string | Inner | undefined;
+
+function* arrayPieces(items: readonly unknown[]): Generator<Piece, void> {
   yield '[';
   for (let i = 0; i < items.length; i += 1) {
     if (i > 0) yield ',';
@@ -20,10 +24,10 @@ function* arrayPieces(items: readonly unknown[]): Generator<string | Inner, void
   yield ']';
 }
 
-function* objectPieces(record: Record<string, unknown>): Generator<string | Inner, void> {
+function* objectPieces(record: Record<string, unknown>): Generator<Piece, void> {
   yield '{';
   let separator = '';
-  for (const key of Object.keys(record).sort()) {
+  for (const key of yield* sortedMembers(record)) {
     yield `${separator}${canonicalJson(key)}:`;
     yield new Inner(record[key]);
     separator = ',';
@@ -31,20 +35,23 @@ function* objectPieces(record: Record<string, unknown>): Generator<string | Inne
   yield '}';
 }
 
-function* piecesOf(value: unknown): Generator<string | Inner, void> {
+function* piecesOf(value: unknown): Generator<Piece, void> {
   if (Array.isArray(value)) yield* arrayPieces(value);
   else if (typeof value === 'object' && value !== null) yield* objectPieces(value as Record<string, unknown>);
   else yield canonicalJson(value);
 }
 
-/** The canonical JSON of `value` (canonical.ts), in pieces. One open value per level, so depth costs nothing more. */
+/**
+ * The canonical JSON of `value` (canonical.ts), in pieces, with '' for a unit of work. One open value per level, so depth
+ * costs nothing more.
+ */
 function* canonicalPieces(value: unknown): Generator<string, void> {
   const open = [piecesOf(value)];
   while (open.length > 0) {
     const next = open.at(-1)!.next();
     if (next.done) open.pop();
     else if (next.value instanceof Inner) open.push(piecesOf(next.value.value));
-    else yield next.value;
+    else yield next.value ?? '';
   }
 }
 

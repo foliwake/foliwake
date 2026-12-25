@@ -19,7 +19,7 @@ export class ReleaseGraph {
   constructor(
     readonly release: ReleaseContent,
     private readonly meter: WorkMeter,
-    budget: RequestBudget,
+    private readonly budget: RequestBudget,
     private readonly sources: readonly GraphSource[] = GRAPH_SOURCES,
   ) {
     this.#sink = new BudgetSink({ budget, meter, mergeNode, mergeEdge });
@@ -47,23 +47,28 @@ export class ReleaseGraph {
     return runSteps(this.meter, steps);
   }
 
-  /** Something asked for cannot be read in this release, and no node says so. */
+  /** Something asked for, or something drawn, cannot be read in this release. */
   markUnreadable(): void {
     this.#unreadable = true;
+    this.budget.unusable();
   }
 
   /** Draws `seeds` and what they lead to. It may be called again with more seeds. */
   async expand(seeds: readonly GraphNode[]): Promise<void> {
-    this.#expanded = false;
-    for (const seed of seeds) if (!(await this.#sink.node(seed))) return;
+    this.#expanded = await this.#draw(seeds);
+    if ([...this.nodes.values()].some((node) => node.problems.has('RECORD_INVALID'))) this.markUnreadable();
+  }
+
+  /** Whether all of it was drawn. */
+  async #draw(seeds: readonly GraphNode[]): Promise<boolean> {
+    for (const seed of seeds) if (!(await this.#sink.node(seed))) return false;
     // The map is walked while it grows: nodes the sources add are visited in their turn, once each.
     for (const node of this.nodes.values()) {
       if (this.#visited.has(node.id)) continue;
       this.#visited.add(node.id);
-      if (!(await this.#visit(node))) return;
+      if (!(await this.#visit(node))) return false;
     }
-    this.#expanded = true;
-    this.#unreadable ||= [...this.nodes.values()].some((node) => node.problems.has('RECORD_INVALID'));
+    return true;
   }
 
   async #visit(node: GraphNode): Promise<boolean> {

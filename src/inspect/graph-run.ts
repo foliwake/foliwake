@@ -106,7 +106,7 @@ export class GraphBuild {
     const resolved = await this.#release(storage, refs);
     if (resolved.record === null) return null;
     const read = await storage.contentRelease(channel, resolved.record.content_release);
-    const selected = releaseContentOf(channel, read);
+    const selected = releaseContentOf(channel, read, () => this.context.budget.unusable());
     if (!(selected instanceof ReleaseContent)) {
       this.#write((state) => (state.broken = selected));
       return null;
@@ -141,6 +141,7 @@ export class GraphBuild {
       graph,
       selection,
       newGraph: (release) => this.#newGraph(release, queue),
+      onUnusable: () => budget.unusable(),
       write: (write) => this.#write(write),
     });
   }
@@ -175,6 +176,7 @@ export class GraphBuild {
       latch,
       reasonLimit: budget.limits.reasons,
       progress: state.retention.progress,
+      onUnusable: () => budget.unusable(),
     });
     this.#write((after) => (after.retention.done = true));
   }

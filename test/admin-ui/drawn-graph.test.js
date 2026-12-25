@@ -133,7 +133,7 @@ describe('a comparison keeps now and before apart', () => {
   const usesIn = (side) => Object.entries(side).flatMap(([page, names]) => names.map((name) => lists(page, name)));
 
   /** The document of a comparison between two sets of uses. */
-  function compared(before, now) {
+  function compared(before, now, change = (diff) => diff) {
     const [old, current] = [usesIn(before), usesIn(now)];
     const names = (uses) => [...new Set(uses.map((use) => use.name))];
     const missingIn = (uses, others) => uses.filter((use) => !others.some((other) => other.id === use.id));
@@ -154,7 +154,7 @@ describe('a comparison keeps now and before apart', () => {
       baseEdges: removedEdges.map(({ id, page, name }) => ({ id, from: `entry:${page}`, to: `object:${name}` })),
     };
     const objects = names(current).map((name) => object(name, 'image-copy'));
-    return drawnGraph(documentOf(now, objects, { diff }));
+    return drawnGraph(documentOf(now, objects, { diff: change(diff) }));
   }
 
   /** Every member of every image card, as "name: now / before only". */
@@ -224,6 +224,17 @@ describe('a comparison keeps now and before apart', () => {
       }
     });
   }
+
+  test('a comparison that gives only a part of what it lists as removed is not drawn, and said to be left out', () => {
+    const drawn = compared(...CASES['a shared object loses one of its pages']);
+    assert.ok(drawn.lines.some((line) => line.change === 'removed'));
+    const cut = compared(...CASES['a shared object loses one of its pages'], (diff) => ({ ...diff, baseEdges: [] }));
+    assert.ok(cut.lines.every((line) => line.change === null));
+    assert.ok(cut.cards.every((card) => card.pagesBefore.length === 0 && card.change === null));
+    const diff = { state: 'complete', base: 'sr_1', nodes: { added: [], removed: [], changed: [] }, baseNodes: [] };
+    const document = { ...EXAMPLE, diff: { ...diff, edges: { added: [], removed: ['x'] }, baseEdges: [] } };
+    assert.match(text.noticesOf(document)[0].text, /the comparison is left out/);
+  });
 
   test('a problem leads to the pages that use it now, not to one that no longer does', () => {
     const drawn = compared(...CASES['a shared object loses one of its pages']);

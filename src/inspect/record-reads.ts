@@ -80,11 +80,11 @@ async function readKey(context: RecordReadContext, key: string): Promise<Bounded
   const admit = () => (budget.take('records') ? null : budget.stopOf('records'));
   try {
     const result = await queue.run(admit, (scope) => boundedBytes(context, key, scope));
-    if (result.status === 'too_large') budget.unreadableRead();
+    if (result.status === 'too_large') budget.unusable();
     return result;
   } catch (error) {
     if (error instanceof InspectStop || error instanceof InspectError) throw error;
-    budget.unreadableRead();
+    budget.unusable();
     return { status: 'failed', error };
   }
 }
@@ -97,7 +97,7 @@ export async function readRecord(context: RecordReadContext, key: string): Promi
     result.status === 'failed'
       ? { status: 'failed', key, message: messageOf(result.error), error: result.error }
       : answerOf(key, result);
-  if (read.status === 'invalid') context.budget.unreadableRead();
+  if (read.status === 'invalid') context.budget.unusable();
   return read;
 }
 

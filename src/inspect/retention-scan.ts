@@ -63,6 +63,8 @@ export interface RetentionScanOptions {
   /** Reasons kept per node; all are counted. */
   reasonLimit: number;
   progress: RetentionProgress;
+  /** Told of every problem met. */
+  onUnusable: () => void;
   sources?: readonly GraphSource[];
 }
 
@@ -131,6 +133,7 @@ class RetentionScan {
   }
 
   #problem(code: RetentionProblem['code']): void {
+    this.#options.onUnusable();
     this.#write((progress) => progress.problems.push(code));
   }
 
@@ -212,8 +215,7 @@ class RetentionScan {
   async #references(channel: RetainedChannel, name: Channel, key: string | null): Promise<Referenced> {
     const { meter } = this.#options;
     const parsed = key === null ? undefined : this.#parsed.get(key);
-    const entries: AsyncIterable<unknown> =
-      parsed === undefined ? channel.entries() : listed(Object.values(parsed.entries));
+    const entries: AsyncIterable<unknown> = parsed === undefined ? channel.entries() : listed(parsed.values());
     const keys = new Set<string>();
     let whole = true;
     const unreadable = () => void (whole = false);

@@ -14,6 +14,7 @@ import { isValidId } from '../content/paths.js';
 import { type Channel, type ContentEntry, channelPrefix } from '../publish/records.js';
 import { INSPECTED_DOMAINS, type TargetRef, parsePublicObject, usesTarget } from './keys.js';
 import type { ObjectRole } from './graph-model.js';
+import { membersOf } from './record-members.js';
 
 /** One object an entry names. */
 export interface EntryObject {
@@ -106,7 +107,7 @@ function* companionFacts(companions: unknown, companionOf: string, facts: FileFa
 function* fileFacts(files: unknown, facts: FileFacts): Iterable<EntryPart> {
   if (files === undefined) return;
   if (!isObject(files)) return yield UNREADABLE;
-  for (const name of Object.keys(files)) {
+  for (const name of membersOf(files)) {
     const file = files[name];
     const stored = storedNameOf(file);
     if (stored === null) {

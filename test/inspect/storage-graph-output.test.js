@@ -112,3 +112,24 @@ test('a file with very many names is one node that says how many', async () => {
   const node = (await ask()).nodes.find((one) => one.key === KEY);
   assert.deepEqual([node.names.length, node.nameCount], [16, 5000]);
 });
+
+// Invariant: a complete comparison gives every node and line it lists as removed. What does not fit is no part of one.
+test('removed nodes and lines are all there, or the comparison is not complete', async () => {
+  const five = ['a', 'b', 'c', 'd', 'e'];
+  const of = (media, from) =>
+    Object.fromEntries(five.map((id, i) => [`/${id}`, page(id, { bodyOf: from + i, title: id, media })]));
+  const ask = await siteOf([of(copies(100, 450), 1), of([], 11)]);
+  for (const outputBytes of [4_194_304, 900_000, 100_000]) {
+    const { diff } = await ask({ diff: true, limits: { outputBytes } }, five);
+    const what = `${outputBytes} bytes, ${diff.state}`;
+    assert.deepEqual(
+      diff.baseNodes.map((node) => node.id),
+      diff.nodes.removed,
+      what,
+    );
+    assert.equal(diff.baseEdges.length, diff.edges.removed.length, what);
+    assert.equal(diff.state, outputBytes === 4_194_304 ? 'complete' : 'incomplete', what);
+  }
+  const { diff } = await ask({ diff: true }, five);
+  assert.equal(diff.edges.removed.length, 5 * 450 + 5 + 5, 'every copy, body and record of five pages');
+});

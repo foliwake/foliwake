@@ -84,13 +84,10 @@ const idsOf = (items: ReadonlyArray<{ id: string }>): string[] => items.map((ite
 const between = (edges: Iterable<GraphEdge>, drawn: ReadonlySet<string>): GraphEdge[] =>
   [...edges].filter((edge) => drawn.has(edge.from) && drawn.has(edge.to));
 
-function projectDiff({ state, budget }: ProjectionInput): PublicDiff | null {
+/** The comparison, with every removed node and line: a part of them would look like the whole. */
+function projectDiff({ state }: ProjectionInput): PublicDiff | null {
   if (state.diff.state === 'not-requested' || state.release === null) return null;
   const { added, removed, changed, addedEdges, removedEdges } = state.diff.value;
-  const { baseNodes: nodeLimit } = budget.limits;
-  const baseNodes = removed.slice(0, nodeLimit).map(publicNode);
-  const drawn = new Set([...idsOf(baseNodes), ...(state.graph?.nodes.keys() ?? [])]);
-  const baseEdges = between(removedEdges, drawn).slice(0, nodeLimit * 2);
   return {
     schema: DIFF_SCHEMA,
     state: state.diff.state,
@@ -98,8 +95,8 @@ function projectDiff({ state, budget }: ProjectionInput): PublicDiff | null {
     target: state.release.siteRelease,
     nodes: { added, removed: idsOf(removed), changed },
     edges: { added: addedEdges, removed: idsOf(removedEdges) },
-    baseNodes,
-    baseEdges: baseEdges.map(publicEdge),
+    baseNodes: removed.map(publicNode),
+    baseEdges: removedEdges.map(publicEdge),
   };
 }
 

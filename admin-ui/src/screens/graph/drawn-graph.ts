@@ -8,7 +8,7 @@
 //
 // In a comparison, what pages use now and what they used in the version before are two sets, and stay two: objects
 // share a card only when both agree, a line says which of them it is from, and no list mixes them.
-import type { GraphNode, ObjectRole, StorageGraph } from '../../api/storage-graph-types';
+import type { GraphDiff, GraphNode, ObjectRole, StorageGraph } from '../../api/storage-graph-types';
 
 export type CardKind = 'page' | 'entry' | 'record' | ObjectRole;
 export type CardState = 'ok' | 'missing' | 'failed' | 'invalid' | 'unchecked' | 'unsupported' | 'absent' | 'none';
@@ -101,6 +101,16 @@ export const isProblem = (state: CardState): boolean => WORST.indexOf(state) <= 
 
 type EdgeChange = Line['change'];
 
+/**
+ * The comparison, when it says everything: a complete one that gives every removed node and line it lists. From a part
+ * of them nobody can say who used what before, so then nothing is compared.
+ */
+export function comparisonOf({ diff }: StorageGraph): GraphDiff | null {
+  if (diff?.state !== 'complete') return null;
+  const { nodes, edges, baseNodes, baseEdges } = diff;
+  return nodes.removed.length === baseNodes.length && edges.removed.length === baseEdges.length ? diff : null;
+}
+
 interface Everything {
   nodes: GraphNode[];
   edges: { from: string; to: string; change: EdgeChange }[];
@@ -108,7 +118,7 @@ interface Everything {
   changes: ReadonlyMap<string, CardChange>;
 }
 
-function changesOf({ diff }: StorageGraph): Map<string, CardChange> {
+function changesOf(diff: GraphDiff | null): Map<string, CardChange> {
   const changes = new Map<string, CardChange>();
   for (const { id } of diff?.nodes.changed ?? []) changes.set(id, 'changed');
   for (const id of diff?.nodes.added ?? []) changes.set(id, 'added');
@@ -118,12 +128,12 @@ function changesOf({ diff }: StorageGraph): Map<string, CardChange> {
 
 /** The nodes and lines of the release, with those only the version before had. */
 function everything(graph: StorageGraph): Everything {
-  const { diff } = graph;
+  const diff = comparisonOf(graph);
   const added = new Set(diff?.edges.added);
   const change = (id: string): EdgeChange => (added.has(id) ? 'added' : null);
   const now = graph.edges.map(({ id, from, to }) => ({ from, to, change: change(id) }));
   const gone = (diff?.baseEdges ?? []).map(({ from, to }) => ({ from, to, change: 'removed' as const }));
-  return { nodes: [...graph.nodes, ...(diff?.baseNodes ?? [])], edges: [...now, ...gone], changes: changesOf(graph) };
+  return { nodes: [...graph.nodes, ...(diff?.baseNodes ?? [])], edges: [...now, ...gone], changes: changesOf(diff) };
 }
 
 const pageOf = (id: string): string => id.slice(id.indexOf(':') + 1);

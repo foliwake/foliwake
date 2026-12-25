@@ -109,7 +109,7 @@ export class StorageInspector {
       return { answer: projectGraph(input), kept: false, ended: stoppedBy === null };
     };
     const read = await answerWithin({ build, lanes, latch, slot, clock: this.#clock, snapshot });
-    if (read.ended && key !== null && isCacheable(read.answer, budget.readable)) this.#cache.set(key, read.answer);
+    if (read.ended && key !== null && isCacheable(read.answer, budget.usable)) this.#cache.set(key, read.answer);
     return this.#given(request, budget, read);
   }
 

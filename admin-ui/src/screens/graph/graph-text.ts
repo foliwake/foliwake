@@ -2,7 +2,7 @@
 // checked. Presence, "kept by" and "not checked" mean exactly what core's document means by them: an object that was
 // not checked is never called missing, and nothing is ever called unused. Pure: test/admin-ui/drawn-graph.test.js.
 import type { GraphCoverage, GraphNode, RetentionKind, StopReason, StorageGraph } from '../../api/storage-graph-types';
-import type { Card, CardKind, CardState } from './drawn-graph';
+import { type Card, type CardKind, type CardState, comparisonOf } from './drawn-graph';
 
 export const COLUMN_TITLES = ['Page', 'Its record and body', 'Images and other files'] as const;
 
@@ -137,7 +137,8 @@ const PROBLEM_TEXTS: Record<string, string> = {
   PAGE_NOT_IN_RELEASE: 'This release does not have the page.',
 };
 
-const UNREADABLE_PAGE = 'What the release says about this page cannot be read, so what it uses is not known.';
+const UNREADABLE_PAGE =
+  'What the release says about this page cannot be read, or two pages claim its ID, so what it uses is not known.';
 
 /** What is wrong with the members, each said once. */
 export function problemTexts(card: Card): string[] {
@@ -246,15 +247,15 @@ function graphNotice({ nodes, coverage }: StorageGraph): string {
   return 'The graph is not whole: a part of the release record cannot be read.';
 }
 
-function diffNotice({ diff }: StorageGraph): string | null {
-  if (diff?.state === 'incomplete') return 'Not everything was read or fits, so the comparison is left out.';
-  if (diff?.state === 'unavailable') {
+function diffNotice(graph: StorageGraph): string | null {
+  const { diff } = graph;
+  if (diff === undefined || comparisonOf(graph) !== null) return null;
+  if (diff.state === 'unavailable') {
     return diff.base === null
       ? 'This is the first version: there is none before it to compare with.'
       : 'The version before could not be read, so nothing is compared.';
   }
-  const hidden = (diff?.nodes.removed.length ?? 0) - (diff?.baseNodes.length ?? 0);
-  return hidden > 0 ? `${plural(hidden, 'removed file')} more than one graph shows.` : null;
+  return 'Not everything was read or fits, so the comparison is left out.';
 }
 
 /** What the reader must know before trusting the picture; empty when everything asked was read. */

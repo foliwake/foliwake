@@ -1040,7 +1040,10 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   ends it; the answer says how far it got.
 - One request reads at most 64 records (64 MiB), checks at most 300 files, draws at most 2,000 nodes and takes at
   most 10 seconds, for at most 5 pages. What a limit left out is said, never guessed. Heap use is estimated, not
-  enforced: one record is parsed at a time, and parsing a large one is not interrupted (the walks over it are).
+  enforced: one record is parsed at a time. Two steps over a record are not interrupted: parsing it, and listing the
+  names of its members once per walk. For a record of 12 MiB, measured on one computer, parsing 55,000 pages took
+  50 ms and listing them 5 ms; for 1.4 million empty members it was 500 ms and 170 ms. All other work over a record
+  can stop at any point.
 - There is no command for it yet. Core lets a caller on the server itself raise the limits (up to 50 pages and 1,000
   versions deep), but nothing in this version uses that; `foliwake inspect page` is to come with the CLI.
 - The history is walked anew by each request, at most 32 versions from the live one; an older version is answered as
@@ -1053,8 +1056,8 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
 - An answer is at most 4 MiB. When it would be larger, the comparison is left out first, then the files that no longer
   fit; both are said. A file with more than 16 source names shows the first 16 and how many there are.
 - A record that cannot be read is said to be unreadable, never absent. One damaged entry that names no page leaves
-  every page the release was not found to have in doubt, and a site with such a record gets no kept answers: each
-  request reads the storage again.
+  every page the release was not found to have in doubt; so do two entries that claim one page, for that page. A site
+  with such a record gets no kept answers: each request reads the storage again.
 - The comparison may use 30 % of the time that is left. An older version that does not answer by then is not compared.
 - When the live version's ref cannot be read, nothing is answered, also for the preview: the check that the bucket
   belongs to the site needs it.
