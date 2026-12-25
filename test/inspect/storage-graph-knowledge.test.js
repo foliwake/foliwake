@@ -322,4 +322,15 @@ describe('who a page is', () => {
     assert.equal(answer.coverage.graph.state, 'complete');
     await assertNotKept(site, {}, 'a key that is no path');
   });
+
+  test('of another page two entries claim, nobody asked for it: the same', async () => {
+    const site = await siteWith();
+    site.broken[site.contentKey(1)] = ({ entries, ...record }) => ({
+      ...record,
+      entries: { ...entries, '/zz-again': entries['/other'] },
+    });
+    const answer = await site.ask();
+    assert.equal(answer.coverage.graph.state, 'complete');
+    await assertNotKept(site, {}, 'an ID claimed twice');
+  });
 });

@@ -62,15 +62,24 @@ export class ReleaseContent {
     for (const path of membersOf(this.entries)) yield this.entries[path];
   }
 
-  /** The pages of `ids`, in one pass over the entries; it yields after each (runSteps). */
+  /**
+   * The pages of `ids`, in one pass over the entries; it yields after each (runSteps). An ID that two entries claim
+   * is unusable data also when nobody asked for it.
+   */
   *pages(ids: ReadonlySet<string>): Generator<void, Map<string, PageLookup>> {
     const found = new Map<string, PageLookup>();
+    const claimed = new Set<string>();
     let nameless = false;
     for (const path of membersOf(this.entries)) {
       const read = this.#read(path);
       const id = read.status === 'known' ? read.entry.page_id : read.pageId;
       nameless ||= id === null;
-      if (id !== null && ids.has(id)) found.set(id, this.#claimed(path, read, found.has(id)));
+      if (id !== null) {
+        const again = claimed.has(id);
+        claimed.add(id);
+        if (again) this.onUnusable();
+        if (ids.has(id)) found.set(id, this.#claimed(path, read, again));
+      }
       yield;
     }
     const notFound: PageLookup = nameless ? { status: 'unreadable', path: null } : { status: 'absent' };
@@ -80,7 +89,6 @@ export class ReleaseContent {
 
   /** What one more entry that claims a page makes of it. `again`: another one claimed it before. */
   #claimed(path: string, read: EntryRead, again: boolean): PageLookup {
-    if (again) this.onUnusable();
     if (again || !isNormalizedPath(path)) return { status: 'unreadable', path: null };
     return read.status === 'known'
       ? { status: 'known', page: { path, entry: read.entry } }

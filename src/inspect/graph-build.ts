@@ -55,6 +55,8 @@ export class ReleaseGraph {
 
   /** Draws `seeds` and what they lead to. It may be called again with more seeds. */
   async expand(seeds: readonly GraphNode[]): Promise<void> {
+    // Until these seeds are drawn too, an answer taken meanwhile holds only a part.
+    this.#expanded = false;
     this.#expanded = await this.#draw(seeds);
     if ([...this.nodes.values()].some((node) => node.problems.has('RECORD_INVALID'))) this.markUnreadable();
   }

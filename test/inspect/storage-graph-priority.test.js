@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, describe, test } from 'node:test';
 
+import { ReleaseGraph } from '../../dist/inspect/graph-build.js';
 import { StorageInspector } from '../../dist/inspect/storage-graph.js';
 import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
@@ -142,6 +143,22 @@ describe('the version before', () => {
     const whole = await site.ask(['start'], { diff: true });
     assert.deepEqual([whole.coverage.graph.state, whole.diff.state], ['complete', 'complete']);
   });
+});
+
+test('a graph that is being drawn further is not whole until that is done', async () => {
+  const drawing = deferred();
+  const slow = { expands: ['page'], expand: (node) => (node.id === 'page:later' ? drawing.promise : undefined) };
+  const meter = { stoppedBy: null, step: async () => true };
+  const graph = new ReleaseGraph({}, meter, { take: () => true, unusable() {} }, [slow]);
+  const seed = (id) => ({ id: `page:${id}`, kind: 'page', entry: {}, problems: new Set() });
+  await graph.expand([seed('first')]);
+  assert.equal(graph.complete, true);
+  const further = graph.expand([seed('later')]);
+  await settle();
+  assert.equal(graph.complete, false, 'an answer taken now holds a part of it');
+  drawing.resolve();
+  await further;
+  assert.equal(graph.complete, true);
 });
 
 test('a version before that takes long to go through costs its share of the time only', async () => {

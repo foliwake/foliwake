@@ -233,5 +233,35 @@ describe('one publication decision', { skip: env.skip, timeout: 300_000 }, () =>
     await page.context().close();
   });
 
+  test('a late answer about the preview before the new one: it is dropped, and the exclusion stays', async () => {
+    await open(pages);
+    const url = `**/api/sites/${site.site}/release`;
+    const old = { read: null, go: null };
+    const letGo = new Promise((resolve) => (old.go = resolve));
+    await page.route(url, async (route) => {
+      if (old.read !== null) return route.continue();
+      old.read = route.fetch();
+      const response = await old.read;
+      await letGo;
+      await route.fulfill({ response });
+    });
+    await checkNow();
+    for (let i = 0; i < 100 && old.read === null; i += 1) await pause(50);
+    await old.read;
+    await site.elsewhere.previewWith('newer-model');
+    pages += 1;
+    await checkNow();
+    await says(pages, 'the new preview');
+    await tick('visit').uncheck();
+    await says(pages - 1, 'one is excluded');
+    old.go();
+    await pause(1500);
+    await says(pages - 1, 'after the late answer');
+    assert.equal(await tick('visit').isChecked(), false, 'still excluded');
+    await button().click();
+    assert.equal((await confirmed()).includes('visit'), false);
+    await page.context().close();
+  });
+
   test('no page error on the way', () => assert.deepEqual(errors, []));
 });
