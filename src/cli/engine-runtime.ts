@@ -47,6 +47,7 @@ async function open(options: LocalCoreOptions): Promise<LocalCore> {
   const contentFolder = options.content === undefined ? null : path.resolve(process.cwd(), options.content);
   const runtime = createCliRuntime({ configFile: options.config, contentFolder, debug: options.debug });
   runtime.answersStayLocal = true; // this process prints the answers to the person who runs it
+  runtime.assetLink = async (site) => (await import('./asset-link.js')).projectAssetLink(site);
   const core = await openCore(runtime);
   return {
     core,

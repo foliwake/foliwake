@@ -3,6 +3,7 @@
 // open operations. Read only: nothing is deleted. A scan that cannot be complete throws (RetentionIncomplete), never
 // answers in part: the channels are taken fail-closed, and all of them are read before any binding is walked.
 import { type BindingRoots, bindingRoots, type RetainedChannel } from '../bindings/retention.js';
+import { ASSET_OBJECTS } from '../catalog/index.js';
 import { ENTITY_OBJECTS } from '../collections/entity-objects.js';
 import type { Store } from '../store/types.js';
 import type { PublishIntent } from './db.js';
@@ -35,5 +36,5 @@ export async function retainedBindingRoots(
   open: Iterable<PublishIntent>,
 ): Promise<BindingRoots> {
   const channels = await bindingChannels(store, open);
-  return bindingRoots(store, channels, { entities: ENTITY_OBJECTS });
+  return bindingRoots(store, channels, { entities: ENTITY_OBJECTS, assets: ASSET_OBJECTS });
 }

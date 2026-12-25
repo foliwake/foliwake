@@ -1,6 +1,7 @@
 // The publisher's public types (Publisher, its options and results) and isSiteReleaseId, moved from
 // index.ts, which re-exports them. Requests: publisher-requests.ts.
 import type { BindingRoots } from '../bindings/retention.js';
+import type { AssetReading } from '../catalog/index.js';
 import type { CollectionReading } from '../collections/reading.js';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -103,6 +104,8 @@ export interface PublisherOptions {
    * references to entities, from the tables of the snapshots each operation pinned. Absent or null: none.
    */
   collections?: CollectionReading | null;
+  /** How the site's media catalog is read (media-catalog.md §7.4); absent or null: pages cannot name its items. */
+  assets?: AssetReading | null;
   /**
    * The installation's ceilings of file sizes (its top-level `files`), set only when it names some: a site without
    * `files` still has release entries with data files held to them. Absent: the registry's default ceilings.

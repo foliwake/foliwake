@@ -10,6 +10,8 @@ import { normalizePathSuggestion } from '../content/index.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
+import { localAssets } from '../catalog/index.js';
+import { devPictures } from './dev-assets.js';
 import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
@@ -61,12 +63,17 @@ export function createDevServer({
   reload,
   data = null,
   collections = null,
+  assetLink = null,
   keepSite = false,
 }: DevServerOptions): DevServer {
   // One long-lived provider: decode validation is memoised, variants are cached on disk.
   const media = devMediaProvider(cwd, contentRoot, data);
 
-  const devSite = createDevSite({ cwd, contentRoot, media, mapper, sourceRoots, data, collections, log, keep: keepSite });
+  const pictures = devPictures(cwd, data);
+  const assets = assetLink === null ? null : localAssets({ link: assetLink, contentRoot, pictures });
+
+  const built = { cwd, contentRoot, media, mapper, sourceRoots, data, collections, assets };
+  const devSite = createDevSite({ ...built, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -177,6 +184,7 @@ export function createDevServer({
       }
       if (first === 'media' && segments.length > 1) return await serveMediaVariant(res, media, rest, query, method);
       if (isPictureRequest(collections, segments)) return await serveCollectionPicture(res, cwd, segments, method);
+      if (await pictures.serve(res, { path: rawPath, query, method })) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);

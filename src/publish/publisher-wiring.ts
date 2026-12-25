@@ -114,10 +114,11 @@ function tableOnlyChangeOf(collections: PublisherSettings['collections']) {
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
   const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data, collections } =
     settings;
+  const { assets } = settings;
   const pinImages = { imageResize, imageLoading };
   const blobs = storeBlobs(core.store, settings.verifyExisting ?? false);
   const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data, blobs };
-  const pinWith = { ...pinSettings, collections };
+  const pinWith = { ...pinSettings, collections, assets };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
   const steps = {

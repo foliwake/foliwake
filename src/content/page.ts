@@ -33,6 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
+import { AssetUses, type PageAssets, type PageAssetUse, WITHOUT_CATALOG, assetOccurrences } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -88,6 +89,8 @@ export interface PageResult {
   references?: PageReferenceUse;
   /** what it took from collections (entity-references.ts): its uses, and their versions; absent without any */
   entities?: PageEntityUse;
+  /** what it took from the media catalog (page-assets.ts): its uses, versions and items; absent without any */
+  assets?: PageAssetUse;
   /** every valid local image reference (original source paths), sorted */
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
@@ -150,6 +153,8 @@ export interface ProcessPageOptions {
   artRoot?: string | undefined;
   /** The site's data setting and data provider (page-data.ts); absent: links to data files are ordinary links. */
   data?: PageDataOptions | undefined;
+  /** How `asset:` references are resolved (page-assets.ts); absent or null: a page that has one is an error. */
+  assets?: PageAssets | null | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -184,7 +189,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot, data,
+  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot, data, assets,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -246,6 +251,7 @@ export async function processPage({
     return finish();
   }
 
+  const occurrences = assetOccurrences(tree, text); // before a block takes its nodes out of the tree
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
   const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });
@@ -254,13 +260,16 @@ export async function processPage({
 
   const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
 
-  const { media, images, describeMedia } = pageMedia(mediaProvider);
+  const pageAssets = assets ?? WITHOUT_CATALOG;
+  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, pageAssets);
+  const assetUses = new AssetUses();
   const components: PageComponentName[] = [...blockNames];
   // Fence question IDs on this page, in document order (§4.6: unique per page).
   const questionIds: Array<{ id: string; position: SourcePosition }> = [];
   const facts: PageTaskFacts = {
     contentRoot, absoluteFile, file, report, diagnostics, describeMedia, result, index,
     components, headings, questionIds, artRoot,
+    describeAsset, assets: pageAssets, assetUses, occurrences, assetNotes: new Set(),
   };
 
   await prepareTasks(facts, tasks);
@@ -273,6 +282,8 @@ export async function processPage({
   result.components = components;
   result.images = [...images].sort();
   result.media = mediaVariants(media);
+  const taken = assetUses.toPage();
+  if (taken !== null) result.assets = taken;
 
   if (!hasErrors(diagnostics)) {
     for (const task of tasks) {

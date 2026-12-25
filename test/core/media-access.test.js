@@ -71,6 +71,17 @@ const bytesOf = ({ versions }) => {
   return { sha256, bytes, ext };
 };
 
+test('resolving names tells nothing of a hidden item, and suggests none', async () => {
+  accessTestHooks.refuses = strict;
+  const names = ['secret/plan', 'open/former', `~${hidden.id}`, 'secret/plam', 'open/picture'];
+  const answer = await core.media.resolve({ site: 'a', names });
+  assert.deepEqual(
+    answer.names.map(({ item }) => item?.path ?? null),
+    [null, null, null, null, 'open/picture'],
+  );
+  assert.ok(!JSON.stringify(answer.names.map(({ near }) => near)).includes('secret'), JSON.stringify(answer));
+});
+
 const NAMES = {
   path: () => hidden.path,
   'a former path outside the folder': () => 'open/former',

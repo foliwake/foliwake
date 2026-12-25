@@ -1,0 +1,61 @@
+// `GET /api/sites/<site>/media/items/<id>/versions/<n>`: the original of one version of a catalog item, whole, with a
+// sign-in key of somebody with `media.read` on the site (docs/contracts/media-catalog.md §8, §9). It is what `foliwake
+// dev` shows the pictures of a linked folder from. The caller checks the SHA-256 it expects of the bytes.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { refusal } from '../core/errors.js';
+import { type OriginalRequest, readOriginal } from '../core/media/original.js';
+import type { CoreRuntime } from '../core/runtime.js';
+import { RateLimit } from '../shared/rate-limit.js';
+import { type BearerGrants, bearerGrant } from './bearer-grant.js';
+import { sendFilesFailure } from './files-failure.js';
+import { SECURITY_HEADERS } from './wire.js';
+
+const ORIGINAL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})$/;
+
+/** The procedure name a key class is asked about (key-classes.ts): an extension key may not read originals. */
+const MEDIA_READ = 'media.read';
+
+function requestOf(pathname: string): OriginalRequest | null {
+  const match = ORIGINAL.exec(pathname);
+  if (match === null) return null;
+  const [, site, item, version] = match as unknown as [string, string, string, string];
+  try {
+    return { site: decodeURIComponent(site), item, version: Number(version) };
+  } catch {
+    return null;
+  }
+}
+
+/** Requests of one key a minute: the first look at a page with some hundred pictures asks for each once. */
+const PER_MINUTE = 1200;
+
+export function mediaRoutes({ runtime, ...keys }: BearerGrants & { runtime: CoreRuntime }) {
+  const limit = new RateLimit(PER_MINUTE, 60_000);
+
+  async function send(req: IncomingMessage, res: ServerResponse, request: OriginalRequest): Promise<void> {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      throw refusal('BAD_REQUEST', 'invalid', 'An original is read with GET.');
+    }
+    const grant = bearerGrant(req, keys, MEDIA_READ);
+    if (!limit.hit(grant.principal)) {
+      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this key; wait a minute.');
+    }
+    const { bytes } = await readOriginal({ runtime, grant }, request);
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'content-type': 'application/octet-stream',
+      'content-length': String(bytes.byteLength),
+      'content-disposition': 'attachment',
+    });
+    res.end(bytes);
+  }
+
+  return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const request = requestOf(pathname);
+    if (request === null) return false;
+    await send(req, res, request).catch((error: unknown) => sendFilesFailure(req, res, error, runtime));
+    return true;
+  };
+}

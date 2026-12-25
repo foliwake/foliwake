@@ -43,20 +43,22 @@ export const grantOf = (role, { sites = null, org = 'default', live = false } = 
   memberships: [{ org, role, live, sites }],
 });
 
-async function onLocalFolders(project) {
+/** `sources`: the sources of every site, instead of a folder of Markdown files. */
+async function onLocalFolders(project, sources) {
   const raw = JSON.parse(await readFile(project.file, 'utf8'));
   const endpoint = pathToFileURL(path.join(project.root, 'storage')).href;
   for (const site of raw.sites) site.storage = { endpoint, bucket: `site-${site.id}` };
+  if (sources !== undefined) for (const site of raw.sites) site.sources = sources;
   await writeFile(project.file, JSON.stringify(raw, null, 2));
 }
 
 /** The project's buckets on SeaweedFS, made and deleted past the proxy. */
 const bucketsOf = (project, ids) => ids.map((id) => ({ ...seaweed, bucket: project.site(id).store.bucket }));
 
-export async function mediaSites({ ids = ['a', 'b'], faulty = false } = {}) {
+export async function mediaSites({ ids = ['a', 'b'], faulty = false, sources } = {}) {
   const proxy = faulty ? await faultProxy(seaweed.endpoint) : null;
   const project = await makeProject(proxy ? { ids, endpoint: proxy.endpoint } : { ids });
-  if (proxy === null) await onLocalFolders(project);
+  if (proxy === null) await onLocalFolders(project, sources);
   const buckets = proxy ? bucketsOf(project, ids) : [];
   for (const bucket of buckets) await ensureBucket(openStore(bucket), { create: true });
   const runtime = createCliRuntime({ configFile: project.file, contentFolder: null, debug: false });

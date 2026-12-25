@@ -2,7 +2,7 @@
 // changes `media.write`; both are rights of people, never of a CI key.
 import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
-import { getItem, listItems, requestState } from './read.js';
+import { getItem, listItems, requestState, resolveNames } from './read.js';
 import {
   addVersionInput,
   changeSchema,
@@ -15,6 +15,8 @@ import {
   moveInput,
   requestInput,
   requestSchema,
+  resolveInput,
+  resolvedSchema,
 } from './schemas.js';
 import { addVersion, createItem, editItem, moveItem } from './write.js';
 
@@ -29,6 +31,11 @@ export const mediaRouter = router({
     .input(getInput)
     .output(itemSchema)
     .query(async ({ ctx, input }) => getItem(await openMedia(ctx, input.site, 'read'), input.item)),
+  /** What the names in a page's `asset:` references mean now, for work on pages outside the server. */
+  resolve: procedure
+    .input(resolveInput)
+    .output(resolvedSchema)
+    .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
   /** What became of a change whose answer was lost. */
   request: procedure
     .input(requestInput)

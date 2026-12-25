@@ -4,10 +4,11 @@
 import type { z } from 'zod';
 
 import type { CatalogItem } from '../../catalog/index.js';
+import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
-import { readableItems, requireItem } from './lookup.js';
-import type { ItemList, ItemView, RequestView, listInput } from './schemas.js';
+import { currentOf, lookUpNames, readableItems, requireItem } from './lookup.js';
+import type { ItemList, ItemView, RequestView, ResolvedNames, listInput } from './schemas.js';
 import { rowOf, viewOf } from './view.js';
 
 type ListInput = z.output<typeof listInput>;
@@ -44,6 +45,28 @@ export async function listItems(media: Media, input: ListInput): Promise<ItemLis
 export async function getItem(media: Media, name: string): Promise<ItemView> {
   const { state } = await media.catalog.read();
   return viewOf(media, requireItem(media, state, name, 'read'));
+}
+
+/** What the names in a page's references mean now: each item with its current version, or the nearest names. */
+export async function resolveNames(media: Media, names: readonly string[]): Promise<ResolvedNames> {
+  const { state } = await media.catalog.read();
+  const answers: ResolvedNames['names'] = [];
+  const found = lookUpNames(media, state, names);
+  for (let at = 0; at < found.length; at += SIZES_AT_ONCE) {
+    const some = found.slice(at, at + SIZES_AT_ONCE);
+    answers.push(...(await Promise.all(some.map((each) => resolvedName(media, each)))));
+  }
+  return { names: answers };
+}
+
+/** How many receipts are read at once for the sizes of pictures. */
+const SIZES_AT_ONCE = 16;
+
+async function resolvedName(media: Media, { name, item, near }: ReturnType<typeof lookUpNames>[number]) {
+  if (item === null) return { name, item, near };
+  const facts = await imageFactsOf(media.store, currentOf(item));
+  const size = facts && { width: facts.width, height: facts.height };
+  return { name, item: { ...rowOf(media, item), size }, near };
 }
 
 /** What became of a request, by its id alone. */

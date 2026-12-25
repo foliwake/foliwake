@@ -34,7 +34,7 @@ import { SHARP_VERSIONS, validateDecode, variantOf, type ImageFormat, type Sourc
 import { PIXEL_BUDGET } from './limiter.js';
 import { createVariantCache } from './variant-cache.js';
 import { cdnImageUrl } from '@foliwake/release-formats/media-urls';
-import type { MediaArtifact, PublishMediaOptions, PublishMediaProvider } from './publish-types.js';
+import type { BoundOriginal, MediaArtifact, PublishMediaOptions, PublishMediaProvider } from './publish-types.js';
 
 /** Source size limits (§5.2). */
 export interface MediaLimits {
@@ -83,7 +83,7 @@ export interface LocalMediaProvider extends MediaProvider {
   variant(request?: { relativePath?: string; width?: number }): Promise<VariantResult>;
 }
 
-export type { MediaArtifact, PublishMediaProvider } from './publish-types.js';
+export type { BoundOriginal, MediaArtifact, PublishMediaProvider } from './publish-types.js';
 
 export const VARIANT_WIDTHS: readonly number[] = Object.freeze([480, 960, 1600]);
 export const IMAGE_SIZES = '(max-width: 68rem) 100vw, 68rem';
@@ -145,7 +145,6 @@ async function inspect({ contentRoot, relativePath, limits }: { contentRoot: str
   if (!isImageExtension(ext)) {
     return { ok: false, code: 'CONTENT_IMAGE_TYPE', message: `Image ${JSON.stringify(relativePath)} has an unsupported type.` };
   }
-  const format = FORMAT_OF_EXTENSION[ext];
   let info;
   try {
     info = await stat(resolved.absolutePath);
@@ -161,28 +160,42 @@ async function inspect({ contentRoot, relativePath, limits }: { contentRoot: str
   } catch (error) {
     return undecodable(`Image ${JSON.stringify(relativePath)} cannot be read (${errorCode(error) ?? 'error'}).`);
   }
+  return inspectBytes({ bytes, ext, label: JSON.stringify(relativePath), limits });
+}
+
+/** The bytes of a source image, its extension with the dot, and how messages name it. */
+interface SourceBytes {
+  bytes: Buffer;
+  ext: ImageExtension;
+  label: string;
+  limits: Readonly<MediaLimits>;
+}
+
+/** Inspects the bytes of a source image, wherever they came from. */
+async function inspectBytes({ bytes, ext, label, limits }: SourceBytes): Promise<SourceImage | MediaFailure> {
+  const format = FORMAT_OF_EXTENSION[ext];
   if (bytes.length > limits.maxBytes) {
-    return tooLarge(`Image ${JSON.stringify(relativePath)} is ${mib(bytes.length)}; the limit is ${mib(limits.maxBytes)}.`);
+    return tooLarge(`Image ${label} is ${mib(bytes.length)}; the limit is ${mib(limits.maxBytes)}.`);
   }
 
   let meta: Metadata;
   try {
     meta = await sharp(bytes, { limitInputPixels: false, animated: format === 'gif' }).metadata();
   } catch {
-    return undecodable(`Image ${JSON.stringify(relativePath)} is not a decodable image.`);
+    return undecodable(`Image ${label} is not a decodable image.`);
   }
   if (!DECODER_FORMATS[format].includes(meta.format)) {
-    return undecodable(`Image ${JSON.stringify(relativePath)} contains ${String(meta.format).toUpperCase()} data, not ${format.toUpperCase()} as its extension says.`);
+    return undecodable(`Image ${label} contains ${String(meta.format).toUpperCase()} data, not ${format.toUpperCase()} as its extension says.`);
   }
   const rawWidth = meta.width;
   const rawHeight = format === 'gif' ? (meta.pageHeight ?? meta.height) : meta.height;
   if (!Number.isInteger(rawWidth) || !Number.isInteger(rawHeight) || rawWidth < 1 || rawHeight < 1) {
-    return undecodable(`Image ${JSON.stringify(relativePath)} has no usable dimensions.`);
+    return undecodable(`Image ${label} has no usable dimensions.`);
   }
   // Decoded pixels: every frame of an animation counts.
   const decodedPixels = meta.width * meta.height;
   if (decodedPixels > limits.maxPixels) {
-    return tooLarge(`Image ${JSON.stringify(relativePath)} decodes to ${megapixels(decodedPixels)}; the limit is ${megapixels(limits.maxPixels)}.`);
+    return tooLarge(`Image ${label} decodes to ${megapixels(decodedPixels)}; the limit is ${megapixels(limits.maxPixels)}.`);
   }
   const swap = format !== 'gif' && (meta.orientation ?? 1) >= 5;
   const width = swap ? rawHeight : rawWidth;
@@ -212,11 +225,11 @@ function classifySharpError(error: unknown): { ok: false; code: string; detail: 
   return /pixel limit/i.test(text) ? { ok: false, code: 'CONTENT_IMAGE_TOO_LARGE', detail: text } : { ok: false, code: 'CONTENT_IMAGE_DECODE', detail: text };
 }
 
-function sharpFailure(error: unknown, relativePath: string): MediaFailure {
+function sharpFailure(error: unknown, label: string): MediaFailure {
   const failed = classifySharpError(error);
   return failed.code === 'CONTENT_IMAGE_TOO_LARGE'
-    ? tooLarge(`Image ${JSON.stringify(relativePath)} exceeds the decoded pixel limit.`)
-    : undecodable(`Image ${JSON.stringify(relativePath)} cannot be decoded (${failed.detail}).`);
+    ? tooLarge(`Image ${label} exceeds the decoded pixel limit.`)
+    : undecodable(`Image ${label} cannot be decoded (${failed.detail}).`);
 }
 
 // Description cache shared by local providers: key = digest + limits.
@@ -267,7 +280,7 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
       }
       remember(memoKey, validated);
     }
-    if (!decodedOk(validated)) return { source: sharpFailure(validated, relativePath) };
+    if (!decodedOk(validated)) return { source: sharpFailure(validated, JSON.stringify(relativePath)) };
     return { source };
   }
 
@@ -331,6 +344,7 @@ export function createPublishMediaProvider({
   const activeLimits = checkLimits(limits);
   const cache = cacheDir === undefined ? null : createVariantCache({ dir: cacheDir });
   const described = new Map<string, Promise<MediaDescription>>(); // relativePath -> Promise<description>
+  const originals = new Map<string, Promise<MediaDescription>>(); // <sha256><ext> of a catalog version, likewise
   const artifacts = new Map<string, MediaArtifact>(); // key -> {key, bytes, contentType}
 
   // Opt-in timings: one `media.variants` phase per source image (counts and sizes only).
@@ -341,13 +355,24 @@ export function createPublishMediaProvider({
   async function generateVariants(relativePath: string): Promise<MediaDescription> {
     const source = await inspect({ contentRoot: checkedRoot, relativePath, limits: activeLimits });
     if (typeof onRead === 'function') onRead(relativePath);
+    return variantsOf(source, JSON.stringify(relativePath));
+  }
+
+  async function originalVariants({ sha256, ext, label, read }: BoundOriginal): Promise<MediaDescription> {
+    const bytes = await read();
+    const isBound = sha256Hex(bytes) === sha256;
+    if (!isBound) throw new Error(`media: the original of ${label} is not the bytes its version names`);
+    return variantsOf(await inspectBytes({ bytes, ext, label, limits: activeLimits }), label);
+  }
+
+  async function variantsOf(source: SourceImage | MediaFailure, label: string): Promise<MediaDescription> {
     if (!source.ok) return { ok: false, code: source.code, message: source.message };
     const srcset: ImageVariant[] = [];
     const produced: MediaArtifact[] = [];
     // A CDN resizes: one encode at the source width, the last of `widths`.
     const encoded = resize.by === 'cdn' ? source.widths.slice(-1) : source.widths;
     // Every width at once (bounded by the pixel budget); the first failing width, in order, is reported.
-    const variants = await Promise.all(encoded.map((width) => variantOf(cache, source, width, activeLimits.maxPixels, resize.by).catch((error: unknown) => sharpFailure(error, relativePath))));
+    const variants = await Promise.all(encoded.map((width) => variantOf(cache, source, width, activeLimits.maxPixels, resize.by).catch((error: unknown) => sharpFailure(error, label))));
     for (const [index, width] of encoded.entries()) {
       const variant = variants[index];
       if ('ok' in variant) return { ok: false, code: variant.code, message: variant.message };
@@ -375,6 +400,12 @@ export function createPublishMediaProvider({
         pending = generate(relativePath);
         described.set(relativePath, pending);
       }
+      return pending.then((value) => structuredClone(value));
+    },
+    describeOriginal(original: BoundOriginal): Promise<MediaDescription> {
+      const key = `${original.sha256}${original.ext}`;
+      const pending = originals.get(key) ?? phase('media.variants', () => originalVariants(original));
+      originals.set(key, pending);
       return pending.then((value) => structuredClone(value));
     },
     /** Store key for a URL this provider returned (`/media/<hex>.<ext>`). */

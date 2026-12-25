@@ -60,6 +60,8 @@ export interface BuildSiteOptions {
   data?: DataSettings | null | undefined;
   /** Where data files are described (a publication's hashed addresses); absent: the content folder (dev links). */
   dataProvider?: DataProvider | undefined;
+  /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
+  assets?: ProcessPageOptions['assets'];
 }
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
@@ -219,6 +221,7 @@ function fileOptions(
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
+  assets = null,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -254,7 +257,7 @@ export async function buildSite({
   const lane = async (): Promise<void> => {
     for (let i = next++; i < files.length; i = next++) {
       const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, ...pageData };
+      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, assets, ...pageData };
       entries[i] = await processFile(pageCache, { ...fileOptions(options, files[i]), ...compile });
     }
   };

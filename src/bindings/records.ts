@@ -1,19 +1,19 @@
 // The bindings of a content entry (structured-content.md §6.3): per domain, the versions a page was rendered from and
 // the digest of its private uses record. One shape for every domain, under the domain's own name in the entry's
-// metadata (`entities`; `assets` joins with the media catalog). What a version is, and when an old binding may be
+// metadata (`entities`, `assets`). What a version is, and when an old binding may be
 // kept, belong to each domain; the digest over all of them, the publication guard and the page cache context do not.
 import { type Digest, digestRecord } from '../shared/canonical.js';
 
 /**
  * What a bound version is in each domain: a collection version ID (`cv_<hex>`) for entities; for assets, keyed by
- * `<item id>@<version>`, the stored file's facts (media-catalog.md §3.2).
+ * `<item id>@<version>`, the stored file's facts (media-catalog.md §7.1).
  */
 export interface DomainVersions {
   entities: string;
   assets: Readonly<Record<string, unknown>>;
 }
 
-/** The binding domains, each a member of `metadata` of the same name. No entry has `assets` until the catalog. */
+/** The binding domains, each a member of `metadata` of the same name. */
 export const BINDING_DOMAINS = ['entities', 'assets'] as const satisfies ReadonlyArray<keyof DomainVersions>;
 
 export type BindingDomain = (typeof BINDING_DOMAINS)[number];

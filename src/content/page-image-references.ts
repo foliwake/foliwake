@@ -38,7 +38,8 @@ export function rawLinkUrls(tree: Root): string[] {
   return urls;
 }
 
-function definitionsOf(tree: Root): Map<string, Definition> {
+/** The link and image definitions of a document; the first of a name wins. */
+export function definitionsOf(tree: Root): Map<string, Definition> {
   const definitions = new Map<string, Definition>();
   visitParents(tree, 'definition', (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);

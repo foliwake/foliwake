@@ -34,6 +34,7 @@ import type { Checked } from './validate.js';
 import type { BlobLookup } from '../files/pointed.js';
 import type { KindLimit } from '../files/size-limits.js';
 import type { Limits, SyncOptions } from './coordinator.js';
+import type { SyncAssets } from './sync-assets.js';
 
 const CLOSE_TIMEOUT_MS = 5000;
 /** After cancellation or a limit: how long the engine waits for a plugin operation to settle before cleanup. */
@@ -55,6 +56,8 @@ export interface SiteHostsOption extends CollectionSyncOptions {
    * site's store. Absent: a page with a pointer fails the sync (CONTENT_POINTER_UNVERIFIED).
    */
   pointerBlobs?: BlobLookup;
+  /** The site's media catalog (engine-side only): absent, a page that names an item of it fails the sync. */
+  assets?: SyncAssets;
 }
 
 export interface JobContext {
@@ -85,7 +88,7 @@ export interface JobContext {
     SyncOptions,
     | 'env' | 'cancelGraceMs' | 'minFreeBytes' | 'testSeams' | 'limits' | 'acquisition' | 'siteBlocks'
     | 'siteHosts' | 'dataExtensions' | 'dataLimits' | 'onProgress' | 'collections' | 'collectionVersions'
-    | 'tableLimits' | 'tableSeams'
+    | 'tableLimits' | 'tableSeams' | 'assets'
   >;
   /** Snapshot budget: the default download/disk budget of a session. */
   maxSnapshotBytes: number;

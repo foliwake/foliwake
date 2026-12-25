@@ -4,6 +4,7 @@
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
+import type { AssetReading } from '../catalog/index.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { releasePictures } from '../collections/code-pictures.js';
 import { entityBinder } from '../collections/entity-binder.js';
@@ -26,9 +27,11 @@ import {
   type PinnedSnapshot,
   type PreparedEntry,
   mediaCacheDirOf,
+  originalsCacheDirOf,
   pageCacheStateDirOf,
   pinSnapshot,
 } from './snapshot.js';
+import { pinnedAssets } from './pinned-assets.js';
 import type { PublisherSteps } from './step-types.js';
 import * as timings from '../observability/timings.js';
 
@@ -41,6 +44,8 @@ export type PinSettings = Pick<
   dbPath: string;
   /** How collections are read (site setting `collections`); absent or null: pages reference no entity. */
   collections?: CollectionReading | null;
+  /** How the site's media catalog is read; absent or null: a page that names an item of it is an error. */
+  assets?: AssetReading | null;
 };
 
 /** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
@@ -211,7 +216,9 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
   const { db, store, readStoredRecord } = core;
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
-  const { dbPath, collections, ...pinOptions } = settings;
+  const { dbPath, collections, assets, ...pinOptions } = settings;
+  const { sourceRoots } = pinOptions;
+  const catalog = { reading: assets, store, cacheDir: originalsCacheDirOf(dbPath), sourceRoots };
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {
@@ -256,6 +263,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
       keyPrefix,
       afterPin: () => hook('afterPin', intent),
       compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references, ...entities },
+      assets: pinnedAssets(catalog, intent),
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
     });

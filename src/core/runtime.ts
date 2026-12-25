@@ -2,6 +2,7 @@
 // operation input, so these may hold what an answer must not.
 import type { DatabaseSync } from 'node:sqlite';
 
+import type { AssetLink } from '../catalog/index.js';
 import type { People } from './people/port.js';
 import type { CredentialProvider } from '../credentials/provider.js';
 import type { BranchManager } from '../branches/index.js';
@@ -42,6 +43,11 @@ export interface CoreRuntime {
    * or false for a runtime that answers over HTTP.
    */
   answersStayLocal?: boolean;
+  /**
+   * The server that answers about the media catalog items a local project's pages name: the one its folder is linked
+   * to (src/cli/asset-link.ts). Absent for a runtime that answers over HTTP: nobody is asked for a site without storage.
+   */
+  assetLink?(site: Site): Promise<AssetLink>;
   /** Reads storage graphs (`sites.storageGraph`); absent: the one of this process. */
   inspector?: StorageInspector;
   /** The workspace: a folder that replaces the sites' content sources for this run, or null. Never part of a request. */

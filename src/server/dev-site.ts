@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { BRAND, stateDir } from '@foliwake/release-formats/brand';
 
+import type { LocalAssets } from '../catalog/index.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { withEntities } from '../collections/local-entities.js';
 import { type BuildSiteOptions, type SiteResult, buildSite, formatDiagnostic } from '../content/index.js';
@@ -37,12 +38,14 @@ export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourc
   cwd: string;
   contentRoot: string;
   media: BuildSiteOptions['media'];
+  /** The items of the media catalog the pages name; null: none can be named. */
+  assets?: LocalAssets | null;
   log: (text: string) => void;
   keep: boolean;
 }
 
 /** What a build reads, observed without reading it. */
-function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
+function inputsOf({ cwd, contentRoot, collections, assets }: DevSiteOptions) {
   const codeTrees = CODE_ROOTS.map((root): ObservedTree => ({ root: path.join(cwd, root), followLinks: true }));
   const codeFiles = CODE_ROOT_FILES.map((file) => path.join(cwd, file));
   // Pages and what they link are read inside the content root only, and links to folders are not listed for pages.
@@ -56,7 +59,10 @@ function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
     code: (): ObservedInputs => observeFiles({ trees: codeTrees, files: codeFiles, ...ignored }),
     async site(): Promise<ObservedInputs> {
       const tables = (await collections?.inputs()) ?? [];
-      return observeFiles({ trees: [...codeTrees, content], files: [...codeFiles, ...tables], ...ignored });
+      // An item of the media catalog is an input no file shows: asked again once its answer is old (catalog/local).
+      const items = (await assets?.renewed()) ?? 0;
+      const files = observeFiles({ trees: [...codeTrees, content], files: [...codeFiles, ...tables], ...ignored });
+      return items === 0 ? files : { ...files, key: `${files.key}:${items}` };
     },
   };
 }
@@ -89,7 +95,7 @@ function createTypesWriter(cwd: string, log: (text: string) => void): (code: Sit
 }
 
 export function createDevSite(options: DevSiteOptions): DevSite {
-  const { cwd, contentRoot, media, log, keep, collections } = options;
+  const { cwd, contentRoot, media, log, keep, collections, assets = null } = options;
   const { mapper = null, sourceRoots = null, data = null } = options;
   const report = createReporter(log);
   const writeTypes = createTypesWriter(cwd, log);
@@ -102,6 +108,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   async function build(): Promise<BuiltSite> {
     const code = await readCode();
+    await assets?.renewed(); // also when nothing is kept: every build then starts with answers that are not old
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
     const site = await buildSite({
@@ -116,6 +123,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       sourceRoots,
       references: withEntities(localReferences(code.references), (await collections?.entities()) ?? null),
       data,
+      assets,
     });
     report(
       site,

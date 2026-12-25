@@ -1,6 +1,7 @@
 // The engine render of a sync (coordinator.ts acquire): the materialized source compiled the way
 // preview and publication will compile it, only to report what they would; the HTML is discarded.
 import path from 'node:path';
+import type { PageAssets } from '../content/page-assets.js';
 import type { ProcessPageOptions } from '../content/page.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { buildSite } from '../content/site.js';
@@ -44,6 +45,8 @@ export interface MaterializedRender {
   signal?: AbortSignal | undefined;
   /** The collection inputs of the source (its table files): a page may not link them as data files. */
   reserved?: readonly string[] | undefined;
+  /** How `asset:` references are resolved (sync-assets.ts); null or absent: a page that has one is an error. */
+  assets?: PageAssets | null | undefined;
 }
 
 type RenderData = Pick<MaterializedRender, 'dataExtensions' | 'dataLimits' | 'pointerBlobs' | 'signal' | 'reserved'>;
@@ -82,6 +85,7 @@ export async function renderMaterialized(render: MaterializedRender) {
     references,
     externalLinks,
     pageCache: syncPageCache(render),
+    assets: render.assets ?? null,
     ...dataOption(render),
   });
   // Pages the page cache gave back did not ask the store: every pointer is checked again here (pointer-check.ts).
@@ -129,5 +133,5 @@ function syncPageCache(render: MaterializedRender): PageCache | null {
     ? { collections: [...siteBlocks.references.entities.collections.keys()] }
     : {};
   const compile = { code, references: siteBlocks?.references !== undefined, authoringDefault, ...data, ...names };
-  return pageCacheIn(stateDir, 'sync', compile, { digestOf });
+  return pageCacheIn(stateDir, 'sync', compile, { digestOf, assets: render.assets });
 }

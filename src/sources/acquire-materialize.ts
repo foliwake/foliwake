@@ -30,6 +30,8 @@ import type { ReadSteps, SnapshotFiles } from './acquire-read.js';
 import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
 import type { TablesOutcome } from '../collections/sync-tables.js';
+import type { PageAssets } from '../content/page-assets.js';
+import { assetsOfSync, namedAssets } from './sync-assets.js';
 
 type Built = Awaited<ReturnType<typeof buildSite>>;
 
@@ -47,7 +49,8 @@ export async function materialize(
   const { scan, diagnostics, retained, requests, outcome, replace, listedModifiedAt } = found;
   const { documents, pluginDiagnostics } = files;
   const report = ctx.report;
-  const { built, linkCache } = await renderSource(site, job, ctx, found, files, unretain);
+  const assets = assetsOfSync(site, source.id, job.options.assets, ctx.previous);
+  const { built, linkCache } = await renderSource(site, job, ctx, found, files, unretain, assets);
   const { plan } = found.scope;
   // Retained items' plugin diagnostics as they were acquired (they count, as in the full sync that recorded them).
   if (plan) {
@@ -66,6 +69,8 @@ export async function materialize(
   const rejection = rejectionOf(errors);
   if (rejection) throw rejection;
   snapshotItems.sort((a, b) => compare(a.page_id, b.page_id));
+  const { authoringDefault } = found;
+  const named = await namedAssets({ pages: built.pages, documents: documents.values(), assets, authoringDefault });
   const { snapshot, identity, record, confirmedIds } = await snapshotRecord(
     site,
     job,
@@ -74,6 +79,7 @@ export async function materialize(
     files,
     snapshotItems,
     tables,
+    named,
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
   const readIds = snapshotItems.filter((i) => !retained.has(i.native_id)).map((i) => i.native_id);
@@ -104,6 +110,7 @@ async function renderSource(
   found: Discovered,
   files: SnapshotFiles,
   unretain: ReadSteps['unretain'],
+  assets: PageAssets | null,
 ): Promise<{ built: Built; linkCache: Map<string, Set<string>> }> {
   const { source } = job;
   const { retained, baseByNative, siteBlocks, authoringDefault, scope } = found;
@@ -122,7 +129,7 @@ async function renderSource(
   const linkCache = new Map<string, Set<string>>();
   for (let round = 0; ; round += 1) {
     const mapper = mapperNow();
-    const render = { filesDir, tmp: ctx.tmp, siteBlocks, authoringDefault, mapper, ...cache, ...data };
+    const render = { filesDir, tmp: ctx.tmp, siteBlocks, authoringDefault, mapper, assets, ...cache, ...data };
     built = await phase('engine.render', () => renderMaterialized(render));
     const { plan } = scope;
     if (!plan || retained.size === 0) break;
@@ -179,6 +186,7 @@ async function snapshotRecord(
   snapshotFiles: SnapshotFiles,
   snapshotItems: SnapshotItem[],
   tables: TablesOutcome | null,
+  named: SnapshotManifest['assets'] | null,
 ): Promise<{
   snapshot: SnapshotId;
   identity: Omit<SnapshotManifest, 'created_at'>;
@@ -224,6 +232,8 @@ async function snapshotRecord(
     ...(tables && Object.keys(tables.tables).length > 0 ? { tables: tables.tables } : {}),
     // Sheet tabs read without a revision marker (§5.6): only when there are some.
     ...(tables?.unmarked ? { tables_without_revision: tables.unmarked } : {}),
+    // Items of the media catalog (media-catalog.md §6.1): only when the pages name some, so others are unchanged.
+    ...(named ? { assets: named } : {}),
     diagnostics: { warnings: diagnostics.length },
   };
   const snapshot: SnapshotId = `ss_${sha256Hex(canonicalJson(identity)).slice(0, 32)}`;

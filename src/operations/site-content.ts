@@ -17,6 +17,7 @@ import { siteHostsOf } from '../sites/site-hosts.js';
 import { siteBlobLookup } from '../files/site-blobs.js';
 import { dataSyncOptions } from '../sites/file-settings.js';
 import { collectionSyncOptions } from '../collections/sync-options.js';
+import { assetSyncOptions } from '../catalog/index.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
@@ -200,6 +201,7 @@ export function liveSyncInputs(config: CredentialedSite) {
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
     ...collectionSyncOptions(config),
+    ...assetSyncOptions(config),
   };
 }
 

@@ -9,6 +9,8 @@ import { COMPONENT_SCHEMAS, type Diagnostic, HTML_CONTRACT, buildSite } from '..
 import { readSiteCode, sectionsSourceProblem } from '../../content/site-code.js';
 import { localReferences } from '../../content/reference-resolve.js';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
+import { localAssets } from '../../catalog/index.js';
+import { assetLinkOf } from './asset-link.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { localScrubberFor, scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
@@ -20,7 +22,8 @@ function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   return a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || a.code.localeCompare(b.code);
 }
 
-export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
+/** `suggest`: whether the caller may be told the names of catalog items (../media/access.ts). */
+export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, suggest: boolean) {
   const config = await workspaceSite(runtime, site.id);
   const cwd = config.codeRoot;
   const siteCode = await readSiteCode(cwd);
@@ -41,6 +44,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite) {
       sourceRoots: content.sourceRoots,
       references: withEntities(localReferences(siteCode.references), entities),
       data: config.data,
+      assets: localAssets({ link: await assetLinkOf(runtime, config, suggest), contentRoot: content.root }),
     });
   } finally {
     await content.dispose();

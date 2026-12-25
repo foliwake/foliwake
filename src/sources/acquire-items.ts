@@ -83,7 +83,13 @@ export async function snapshotItemsOf(
       path: page.path,
       document: page.source,
       revision: doc.revision,
-      digest: pageInputDigest({ markdownBytes: doc.bytes, images, mapped: page.mapped, data }),
+      digest: pageInputDigest({
+        markdownBytes: doc.bytes,
+        images,
+        mapped: page.mapped,
+        data,
+        assets: page.assets?.items,
+      }),
       locations: doc.locations,
       ...(doc.observed === undefined ? {} : { observed: doc.observed }),
     });

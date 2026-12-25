@@ -2,6 +2,8 @@
 
 import { SEVERITY, type Diagnostic, type Severity } from '@foliwake/release-formats/diagnostic-types';
 
+import { editDistance } from './near-names.js';
+
 export { SEVERITY };
 export type { Diagnostic, Severity };
 
@@ -48,6 +50,8 @@ const WARNING_CODES = new Set([
   'CONTENT_DATA_NOT_ALLOWED',
   // A large indexed file beside its pointer: compared with the pointer, its whole check left to the server.
   'CONTENT_DATA_PARTLY_CHECKED',
+  // An item of the media catalog that could not be looked up where the page is worked on (page-assets.ts).
+  'CONTENT_ASSET_UNCHECKED',
 ]);
 
 export function severityOf(code: string): Severity {
@@ -122,27 +126,12 @@ export function formatDiagnostic(diagnostic: Diagnostic): string {
   return fix ? `${head}\n    fix: ${fix}` : head;
 }
 
-// Levenshtein distance, used for "Did you mean …?" suggestions.
-function distance(a: string, b: string): number {
-  const row: number[] = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let previous = row[0] as number;
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const current = row[j] as number; // j <= b.length: inside the row
-      row[j] = Math.min(current + 1, (row[j - 1] as number) + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
-      previous = current;
-    }
-  }
-  return row[b.length] as number;
-}
-
 /** Closest allowed name within `maxDistance` edits (or a case-only difference), else null. */
 export function suggestName(name: string, allowed: Iterable<string>, maxDistance = 2): string | null {
   let best: string | null = null;
   let bestDistance = Infinity;
   for (const candidate of allowed) {
-    const d = candidate.toLowerCase() === name.toLowerCase() ? 0 : distance(name, candidate);
+    const d = candidate.toLowerCase() === name.toLowerCase() ? 0 : editDistance(name, candidate);
     if (d < bestDistance) {
       best = candidate;
       bestDistance = d;

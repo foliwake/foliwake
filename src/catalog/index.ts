@@ -21,3 +21,25 @@ export {
   openSiteCatalog,
   unlessMoved,
 } from './site-catalog.js';
+export { type AssetBinding, ASSET_USES_SCHEMA, type BoundAssetPage, assetBinding } from './asset-binding.js';
+export { type AssetFacts, boundTo, factsOf } from './asset-facts.js';
+export {
+  ASSET_OBJECTS,
+  OriginalUnavailable,
+  type ReadOriginal,
+  objectKeyOf,
+  storedOriginals,
+} from './asset-objects.js';
+export { badReference, unknownAsset } from './asset-problems.js';
+export {
+  type AssetCatalog,
+  type CheckedAssetsOptions,
+  type FrozenNames,
+  type NameMap,
+  boundAssets,
+  checkedAssets,
+} from './page-assets.js';
+export { AssetIndex, type AssetName, nameOf } from './references.js';
+export { type AssetReading, assetSyncOptions, imageLimitOf, siteAssetCatalog, siteAssets } from './site-assets.js';
+export { type LocalAssets, type LocalPicture, type LocalPictures, localAssets } from './local/assets.js';
+export { type AssetLink, type AssetServer, type NamedItem, ownAssets } from './local/server.js';

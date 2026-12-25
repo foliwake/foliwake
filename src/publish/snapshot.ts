@@ -36,6 +36,7 @@ import { phase } from '../observability/timings.js';
 import { UnreadableTree, copyTree, isOutOfHandles, linkTree } from '../shared/copy-tree.js';
 import { PublishError } from './errors.js';
 import { type ContentEntry, type KeyPrefix, PREVIEW_PREFIX } from './records.js';
+import type { PinnedAssets } from './pinned-assets.js';
 import { type SnapshotContext, prepareEntry } from './snapshot-entry.js';
 
 /** A pinned file an upload streams from: its path, size and SHA-256 (hex), hashed when the pin read it. */
@@ -105,6 +106,8 @@ export interface PinSnapshotOptions {
   data?: DataSettings | null | undefined;
   /** Where a pointer's blob is looked for: the site's store (file-layer §4); absent: every pointer is refused. */
   blobs?: BlobLookup | undefined;
+  /** The media catalog of the site (pinned-assets.ts); absent: a page that names an item of it is an error. */
+  assets?: PinnedAssets | undefined;
   /**
    * The code release content is compiled against and
    * its block definitions (null: it defines none). Pages using site blocks are
@@ -124,6 +127,12 @@ export interface PinSnapshotOptions {
     /** The collections of that code, derived for it, and the binder of the pages that reference them. */
     entities?: CompiledEntities;
   };
+}
+
+/** The cache of catalog originals beside it, private to the server like the whole state directory. */
+export function originalsCacheDirOf(dbPath: string | undefined): string | undefined {
+  const media = mediaCacheDirOf(dbPath);
+  return media === undefined ? undefined : path.join(path.dirname(media), 'originals');
 }
 
 /** The variant cache of the state directory holding `dbPath` (none for an in-memory database). */
@@ -249,6 +258,7 @@ function buildPinnedSite(dir: string, snapshotRoot: string, pinned: PinnedFiles,
       mapper,
       sourceRoots,
       ...(imageLoading === undefined ? {} : { imageLoading }),
+      ...(options.assets === undefined ? {} : { assets: options.assets(pinned.media) }),
       ...(data === null || pinned.data === null ? {} : { data, dataProvider: pinned.data }),
     }),
   );

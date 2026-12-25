@@ -7,7 +7,16 @@ import type { ImageData } from 'mdast';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
-import { IMAGE_FIXES, checkImageReference } from './media.js';
+import { type ImageLookupFacts, lookUpImage } from './image-lookup.js';
+import {
+  type AssetPlace,
+  type BoundAsset,
+  type PageAssets,
+  type UncheckedAsset,
+  fieldOccurrence,
+  placeKey,
+} from './page-assets.js';
+import { occurrenceId } from '../bindings/occurrences.js';
 import { ALT_MISSING, markdownAlt } from './image-alt.js';
 import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
@@ -18,23 +27,9 @@ import { questionLanguageIssue } from './page-questions.js';
 import type { PageComponentName, PageIndex, PageResult } from './page.js';
 import type { DescribedImage, MediaDescription, MediaProvider } from '../media/index.js';
 
-export interface PageImageFacts {
-  contentRoot: string;
-  absoluteFile: string;
+export interface PageImageFacts extends ImageLookupFacts {
   file: string;
-  report: Report;
   diagnostics: Diagnostic[];
-  describeMedia: (mediaSource: string) => Promise<MediaDescription>;
-  /** The page result so far: its `country` field picks the variant of an art key. */
-  result?: Pick<PageResult, 'fields'>;
-  /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
-  artRoot?: string | undefined;
-}
-
-/** The page's country for art keys (its `country` field, mapped or in front matter), or null. */
-function countryOf(facts: PageImageFacts): string | null {
-  const country = facts.result?.fields?.country;
-  return typeof country === 'string' ? country : null;
 }
 
 /** The tasks of a page: its image facts and what the tasks add to the page. */
@@ -46,9 +41,9 @@ export interface PageTaskFacts extends PageImageFacts {
   questionIds: Array<{ id: string; position: SourcePosition }>;
 }
 
-export function pageMedia(mediaProvider: MediaProvider) {
-  // content-root-relative source → provider description (§5.2,
-  // variants). Only successful descriptions are listed in `media`.
+export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets) {
+  // content-root-relative source, or the bound version of an item → description (§5.2, variants). Only successful
+  // descriptions are listed in `media`; a placeholder of a working folder is no picture of the page.
   const media = new Map<string, DescribedImage>();
   const images = new Set<string>(); // every valid local reference (original source paths)
   const described = new Map<string, MediaDescription>();
@@ -62,14 +57,19 @@ export function pageMedia(mediaProvider: MediaProvider) {
     }
     return description;
   };
-  return { media, images, describeMedia };
+  const describeAsset = async (asset: BoundAsset | UncheckedAsset, place: AssetPlace): Promise<MediaDescription> => {
+    const description = await assets.describe(asset, place);
+    if (description.ok && asset.kind === 'bound') media.set(`~${asset.item}@${asset.n}`, description);
+    return description;
+  };
+  return { media, images, describeMedia, describeAsset };
 }
 
 export async function prepareBlockTask(
   facts: PageTaskFacts,
   task: Extract<PageTask, { kind: 'block' }>,
 ): Promise<void> {
-  const { contentRoot, absoluteFile, result, report, describeMedia, components, headings } = facts;
+  const { result, report, components, headings } = facts;
   const { block } = task;
   if (!components.includes(block.name)) components.push(block.name);
   const blockImages = new Map<string, DescribedImage>();
@@ -89,29 +89,18 @@ export async function prepareBlockTask(
   }
   if (block.image) {
     const image = block.image;
-    const country = countryOf(facts);
-    const input = { contentRoot, sourceFile: absoluteFile, reference: image.src, country, artRoot: facts.artRoot };
-    const checked = await checkImageReference(input);
-    if (!checked.ok) {
+    const found = await lookUpImage(facts, image.src, { at: image.position });
+    if (!found.ok) {
       blockOk = false;
-      report(checked.code, image.position, checked.message, checked.fix, { component: block.name, field: image.field });
+      report(found.code, image.position, found.message, found.fix, { component: block.name, field: image.field });
     } else {
-      const description = await describeMedia(checked.source);
-      if (!description.ok) {
-        blockOk = false;
-        report(description.code, image.position, description.message, IMAGE_FIXES[description.code] ?? null, {
-          component: block.name,
-          field: image.field,
-        });
-      } else {
-        blockImages.set(image.field, description);
-        const alt = markdownAlt(block.value.image?.alt);
-        if (alt.missing) {
-          const extra = { component: block.name, field: 'image.alt' };
-          report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, ALT_MISSING.fix, extra);
-        }
-        if (block.value.image) block.value.image.alt = alt.text;
+      blockImages.set(image.field, found.description);
+      const alt = found.altFor(markdownAlt(block.value.image?.alt));
+      if (alt.missing) {
+        const extra = { component: block.name, field: 'image.alt' };
+        report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, ALT_MISSING.fix, extra);
       }
+      if (block.value.image) block.value.image.alt = alt.text;
     }
   }
   if (blockOk) {
@@ -128,26 +117,19 @@ export async function prepareImageTask(
   facts: PageImageFacts,
   task: Extract<PageTask, { kind: 'image' }>,
 ): Promise<void> {
-  const { contentRoot, absoluteFile, report, describeMedia } = facts;
+  const { report } = facts;
   const { node } = task;
-  const country = countryOf(facts);
-  const input = { contentRoot, sourceFile: absoluteFile, reference: node.url, country, artRoot: facts.artRoot };
-  const checked = await checkImageReference(input);
-  if (!checked.ok) {
-    report(checked.code, startOf(node), checked.message, checked.fix);
+  const found = await lookUpImage(facts, node.url, { at: startOf(node) });
+  if (!found.ok) {
+    report(found.code, startOf(node), found.message, found.fix);
     return;
   }
-  const description = await describeMedia(checked.source);
-  if (!description.ok) {
-    report(description.code, startOf(node), description.message, IMAGE_FIXES[description.code] ?? null);
-    return;
-  }
-  const alt = markdownAlt(node.alt);
+  const alt = found.altFor(markdownAlt(node.alt));
   if (alt.missing) report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, ALT_MISSING.fix);
   node.alt = alt.text;
   const data: ImageData & { imageDescription: DescribedImage } = {
     ...(node.data ?? {}),
-    imageDescription: description,
+    imageDescription: found.description,
   };
   node.data = data;
 }
@@ -157,13 +139,15 @@ export const PAGE_IMAGE_FIELD = 'image';
 
 // The field's position is not kept (page fields have none), so its problems point at the front matter.
 const FRONT_MATTER_START = { line: 1, column: 1 };
+// Before every place in the body, also in the order of a page's uses.
+const BEFORE_BODY = { line: 0, column: 0 };
 
 /**
  * The page image: the image the page field `image` names, checked and described like a body image (so it is
  * published with the page), its largest variant recorded as `result.image`. A page without the field has none.
  */
 export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
-  const { contentRoot, absoluteFile, report, describeMedia, result } = facts;
+  const { report, result } = facts;
   if (!Object.hasOwn(result.fields ?? {}, PAGE_IMAGE_FIELD)) return;
   const reference = result.fields?.[PAGE_IMAGE_FIELD];
   const extra = { field: PAGE_IMAGE_FIELD };
@@ -172,61 +156,32 @@ export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
     report('CONTENT_IMAGE_PATH', FRONT_MATTER_START, 'The page image must be one image path, not a list.', fix, extra);
     return;
   }
-  const input = { contentRoot, sourceFile: absoluteFile, reference, country: countryOf(facts), artRoot: facts.artRoot };
-  const checked = await checkImageReference(input);
-  if (!checked.ok) return void report(checked.code, FRONT_MATTER_START, checked.message, checked.fix, extra);
-  const description = await describeMedia(checked.source);
-  if (!description.ok) {
-    const fix = IMAGE_FIXES[description.code] ?? null;
-    return void report(description.code, FRONT_MATTER_START, description.message, fix, extra);
-  }
-  result.image = description.src;
+  const found = await lookUpImage(facts, reference, { at: BEFORE_BODY, occ: occurrenceId('front', 'image') });
+  if (!found.ok) return void report(found.code, FRONT_MATTER_START, found.message, found.fix, extra);
+  result.image = found.description.src;
 }
 
 export async function checkFenceImages(
   facts: PageImageFacts,
   validated: ComponentValidation,
   parsed: ParsedYaml,
+  fence: SourcePosition,
 ): Promise<{ images: Map<string, DescribedImage>; imagesOk: boolean }> {
-  const { contentRoot, absoluteFile, file, diagnostics, describeMedia } = facts;
-  const country = countryOf(facts);
+  const { file, diagnostics, occurrences } = facts;
+  const ordinal = occurrences.fences.get(placeKey(fence));
   const images = new Map<string, DescribedImage>();
   let imagesOk = true;
   for (const image of validated.images) {
-    const input = { contentRoot, sourceFile: absoluteFile, reference: image.value, country, artRoot: facts.artRoot };
-    const checked = await checkImageReference(input);
-    if (!checked.ok) {
-      imagesOk = false;
-      diagnostics.push(
-        makeDiagnostic({
-          code: checked.code,
-          file,
-          ...parsed.position(nodeOffset(image.node)),
-          component: validated.name,
-          field: image.field,
-          message: checked.message,
-          fix: checked.fix,
-        }),
-      );
+    const at = parsed.position(nodeOffset(image.node));
+    const occ = ordinal === undefined ? {} : { occ: fieldOccurrence(ordinal, image.field) };
+    const found = await lookUpImage(facts, image.value, { at, ...occ });
+    if (found.ok) {
+      images.set(image.field, found.description);
       continue;
     }
-    const description = await describeMedia(checked.source);
-    if (!description.ok) {
-      imagesOk = false;
-      diagnostics.push(
-        makeDiagnostic({
-          code: description.code,
-          file,
-          ...parsed.position(nodeOffset(image.node)),
-          component: validated.name,
-          field: image.field,
-          message: description.message,
-          fix: IMAGE_FIXES[description.code] ?? null,
-        }),
-      );
-      continue;
-    }
-    images.set(image.field, description);
+    imagesOk = false;
+    const where = { file, ...at, component: validated.name, field: image.field };
+    diagnostics.push(makeDiagnostic({ code: found.code, ...where, message: found.message, fix: found.fix }));
   }
   return { images, imagesOk };
 }
@@ -236,27 +191,20 @@ export async function checkFenceImages(
 // their variants). Then an image field's <figure> gets the <img> and the caption (the
 // Markdown image title, as text); an image inside text gets the properties of its <img>.
 export async function placeSiteImages(facts: PageImageFacts, siteImages: SiteBlockImage[]): Promise<void> {
-  const { contentRoot, absoluteFile, report, describeMedia } = facts;
-  const country = countryOf(facts);
+  const { report } = facts;
   for (const siteImage of siteImages) {
     const { image, component, field } = siteImage;
     const extra = { component, field };
-    const input = { contentRoot, sourceFile: absoluteFile, reference: image.url, country, artRoot: facts.artRoot };
-    const checked = await checkImageReference(input);
-    if (!checked.ok) {
-      report(checked.code, startOf(image), checked.message, checked.fix, extra);
+    const found = await lookUpImage(facts, image.url, { at: startOf(image) });
+    if (!found.ok) {
+      report(found.code, startOf(image), found.message, found.fix, extra);
       continue;
     }
-    const description = await describeMedia(checked.source);
-    if (!description.ok) {
-      report(description.code, startOf(image), description.message, IMAGE_FIXES[description.code] ?? null, extra);
-      continue;
-    }
-    const alt = markdownAlt(image.alt);
+    const alt = found.altFor(markdownAlt(image.alt));
     if (alt.missing) {
       report('CONTENT_IMAGE_ALT_MISSING', startOf(image), ALT_MISSING.message, ALT_MISSING.fix, extra);
     }
-    fillSiteImage(siteImage, imageProperties(description, alt.text));
+    fillSiteImage(siteImage, imageProperties(found.description, alt.text));
   }
 }
 
