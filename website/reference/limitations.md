@@ -310,6 +310,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the pointer goes unnoticed: the pointer then names the bytes that were uploaded, not the ones in the file
     (`page check`, preview and the next `asset push` report the mismatch). The check that a path stays inside the
     current folder comes first, too: a folder that another program replaces with a symbolic link after it is followed.
+  - The `asset` commands are the CLI package's. The engine's older client (`src/files/local/`) is still in the repository,
+    used only by tests ([#212](https://github.com/foliwake/foliwake/issues/212)).
   - The `asset` commands ask `git` whether it ignores a file before they add it to `.gitignore`. A rule of the user's
     own (`core.excludesFile`, `.git/info/exclude`) counts, so another clone may need the line.
   - Upload sessions, claims and receipts are records in the site's store that are never deleted (small JSON). A

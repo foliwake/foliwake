@@ -21,15 +21,16 @@ foliwake create my-site
 ◇  Create a Git repository and the first commit?
 │  Yes
 
-Checked with @foliwake/site-check 0.11.0: no problems.
-Created my-site (template minimal, create-foliwake 0.11.0).
+Checked with @foliwake/site-check 0.21.0: no problems.
+Created my-site (template minimal, create-foliwake 0.21.0).
 Git: new repository (branch main), first commit 3f9c2a1.
 
 Next:
   cd my-site
   npx @foliwake/site-check            re-check after every change; the platform runs the same checks
+  npm i -g foliwake                   the Foliwake CLI: local preview, sign-in, sites, keys
+  foliwake dev --watch                the local preview at http://127.0.0.1:3000/ (runs the engine in Docker)
   …
-  Local preview and page checks need the Foliwake engine's CLI (not public yet): foliwake dev --watch
 
 ◇  Connect to a Foliwake server?
 │  http://localhost:8080

@@ -182,13 +182,18 @@ export async function assertRpcSplit(target, session, token) {
 }
 
 /** Runs this checkout's CLI as the signed-in computer: { code, out }. */
+/** `out`: everything the command printed; `stdout` alone is what `--json` answers. */
 function run(client, args, cwd = client.home) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(REPO, 'src/cli/foliwake.js'), ...args], { cwd, env: client.env });
     let out = '';
-    child.stdout.on('data', (d) => (out += d));
+    let stdout = '';
+    child.stdout.on('data', (d) => {
+      out += d;
+      stdout += d;
+    });
     child.stderr.on('data', (d) => (out += d));
-    child.on('exit', (code) => resolve({ code, out }));
+    child.on('close', (code) => resolve({ code, out, stdout }));
   });
 }
 
@@ -416,7 +421,7 @@ export async function assertCiKey(client, target) {
   const create = ['account', 'keys', 'create', '--site', 'mytest', '--label', 'ci test'];
   const made = await run(client, [...create, '--server', target.origin, '--json']);
   assert.equal(made.code, 0, made.out);
-  const { key, ciKey } = JSON.parse(made.out);
+  const { key, ciKey } = JSON.parse(made.stdout);
   assert.match(key, /^fwci_/);
   const ci = (args) => runAsPipeline(client, target, key, args);
   const status = await ci(['site', 'status', '--site', 'mytest']);
@@ -433,7 +438,7 @@ export async function assertCiKey(client, target) {
   assert.notEqual(another.code, 0, 'a CI key makes no keys');
   const listed = await run(client, ['account', 'keys', 'list', '--server', target.origin, '--json']);
   assert.ok(!listed.out.includes(key), 'the key is never listed');
-  assert.ok(JSON.parse(listed.out).ci.some((k) => k.id === ciKey.id));
+  assert.ok(JSON.parse(listed.stdout).ci.some((k) => k.id === ciKey.id));
   const revoked = await run(client, ['account', 'keys', 'revoke', ciKey.id, '--server', target.origin]);
   assert.equal(revoked.code, 0, revoked.out);
   assert.notEqual((await ci(['site', 'status', '--site', 'mytest'])).code, 0, 'revoked: refused');
