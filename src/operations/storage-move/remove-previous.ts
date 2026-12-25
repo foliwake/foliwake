@@ -39,7 +39,10 @@ function isOurs(target: MoveTarget, record: unknown): boolean {
   return site === target.site && storageTarget === target.storageTarget;
 }
 
-/** Deletes every object the place shows (protected keys are not) but `site.json`, in batches (`beforeDelete` runs before each); answers how many. */
+/**
+ * Deletes every object the place shows (protected keys are not) but `site.json`, in batches (`beforeDelete` runs before
+ * each); answers how many.
+ */
 async function removeObjects(place: Place, beforeDelete: () => void): Promise<number> {
   let removed = 0;
   for await (const page of place.admin.list()) {

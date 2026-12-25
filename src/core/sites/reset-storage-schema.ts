@@ -42,7 +42,7 @@ export const resetStoragePlanSchema = z.object({
   history: z.object({ publisherOperations: z.number(), committedReleases: z.number(), branchOperations: z.number(), pageJournal: z.number() }).nullable(),
   /** Deleted: the site's objects under `prefix` in its own bucket. Null when they could not be counted (`storageProblem`). */
   storage: z.object({ kind: z.enum(['local', 's3']), prefix: z.string(), objects: z.number(), bytes: z.number(), truncated: z.boolean() }).nullable(),
-  /** Why the storage could not be counted, or why it is not reset (`RESET_STORAGE_CATALOG`: it holds a media catalog). */
+  /** Why the storage could not be counted, or why it is not reset (`RESET_STORAGE_CATALOG`: it has a media catalog). */
   storageProblem: coreErrorSchema.nullable(),
   /** Operations of the site still queued or running: a reset waits until there are none. */
   unfinishedOperations: z.number(),

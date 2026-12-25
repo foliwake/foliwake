@@ -213,7 +213,13 @@ const MOVED = [STATE_BINDING_FILE, 'integration.db', 'integration.db-wal', 'inte
  * the storage moves (a reset keeps the record of an old copy the site left behind) and the record of storages
  * a catalog was begun in (the site may move back to one).
  */
-const KEPT_TABLES = new Set(['core_operations', 'core_operation_links', 'state_lock', 'storage_moves', FOUNDINGS_TABLE]);
+const KEPT_TABLES = new Set([
+  'core_operations',
+  'core_operation_links',
+  'state_lock',
+  'storage_moves',
+  FOUNDINGS_TABLE,
+]);
 
 export const archiveDir = (stateDir: string, name: string): string => path.join(stateDir, 'archive', name);
 

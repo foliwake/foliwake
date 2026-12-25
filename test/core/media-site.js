@@ -95,7 +95,7 @@ export async function mediaSites({ ids = ['a', 'b'], faulty = false } = {}) {
   };
 }
 
-/** What a call answers, or the core error it is refused with, in the form a process of its own prints (media-process.js). */
+/** What a call answers, or the core error it is refused with, as another process prints it (media-process.js). */
 export const settled = (work) => work.catch((error) => ({ refused: error.coreError ?? assert.fail(error) }));
 
 /** The core error of a refused call. */
