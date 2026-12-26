@@ -285,4 +285,4 @@ Start by reproducing one useful journey: article list → article → images →
 
 For operating instructions, continue with [preview and publish](/guide/preview-publish) and [configuration and storage](/guide/configuration-storage).
 For the site's code and apps that embed pages, read
-[Concepts](https://sdk.foliwake.org/concepts.html) on the SDK docs site.
+[Concepts](https://sdk.foliwake.org/concepts) on the SDK docs site.

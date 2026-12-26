@@ -1,11 +1,22 @@
 import { defineConfig } from 'vitepress';
 
+const HOST = 'https://docs.foliwake.org';
+
+/** The one address of a page for search engines: the server answers `/guide/faq` and `/guide/faq.html` alike. */
+function canonicalLink({ pageData }) {
+  if (pageData.relativePath === '404.md') return [];
+  const page = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '');
+  return [['link', { rel: 'canonical', href: `${HOST}/${page}` }]];
+}
+
 export default defineConfig({
   title: 'Foliwake',
   description: 'Foliwake takes content from where you write it, shows a preview and publishes a fast website that keeps running without your CMS.',
   // Served at the root of its own host; set DOCS_BASE (for example /docs/) to build for a sub-path.
   base: process.env.DOCS_BASE || '/',
-  sitemap: { hostname: 'https://docs.foliwake.org' },
+  cleanUrls: true,
+  sitemap: { hostname: HOST },
+  transformHead: canonicalLink,
   srcExclude: ['README.md'],
   // Favicons from public/ (sources: design/brand-src/). Head links are not rebased, so the base is prefixed here.
   head: [
@@ -35,9 +46,9 @@ export default defineConfig({
       {
         text: 'SDK docs (sdk.foliwake.org)',
         items: [
-          { text: 'Write blocks', link: 'https://sdk.foliwake.org/blocks/start.html' },
-          { text: 'Check a site\'s code', link: 'https://sdk.foliwake.org/blocks/site-check.html' },
-          { text: 'Embed pages in apps', link: 'https://sdk.foliwake.org/embed/next.html' },
+          { text: 'Write blocks', link: 'https://sdk.foliwake.org/blocks/start' },
+          { text: 'Check a site\'s code', link: 'https://sdk.foliwake.org/blocks/site-check' },
+          { text: 'Embed pages in apps', link: 'https://sdk.foliwake.org/embed/next' },
           { text: 'Package reference', link: 'https://sdk.foliwake.org/reference/' },
         ],
       },

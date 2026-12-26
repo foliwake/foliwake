@@ -134,7 +134,7 @@ Choose Foliwake for a content site with many authors, where review before public
 depend on the CMS.
 
 You can also use both. Foliwake prepares and checks the content pages, and a Next.js app shows them inside its own
-interface through the SDK ([embed in Next.js](https://sdk.foliwake.org/embed/next.html)). The app handles sign-in and
+interface through the SDK ([embed in Next.js](https://sdk.foliwake.org/embed/next)). The app handles sign-in and
 everything interactive; Foliwake handles the content, and neither carries the other.
 
 ## Performance

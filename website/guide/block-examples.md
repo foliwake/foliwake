@@ -2,7 +2,7 @@
 
 Each block of a site can have examples: a Markdown file next to its definition, written exactly as an author writes the block on a page. The engine renders them — HTML is never written by hand — so what you see in the catalog is what a page gets.
 How to write the blocks themselves is on the SDK docs site:
-[Write a block](https://sdk.foliwake.org/blocks/write-a-block.html).
+[Write a block](https://sdk.foliwake.org/blocks/write-a-block).
 
 The same examples feed three views:
 
