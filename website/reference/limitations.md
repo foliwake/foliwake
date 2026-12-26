@@ -436,6 +436,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
       text that an item got after the page was previewed without one. The Pages list asks the storage once for
       each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.
+    - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
+      not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
+      got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
     - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
       (`MEDIA_KIND_UNSUPPORTED`).
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another
