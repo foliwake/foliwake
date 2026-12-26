@@ -238,6 +238,33 @@ foliwake asset fetch
 foliwake asset fetch --file content/a.mp3 --beside
 ```
 
+### `foliwake asset import`
+
+Migration tool: move the pictures behind art keys (`art:…`) into the media catalog
+
+In this order: 1. --verify: live and preview must be the same for every page. Else preview and publish first. 2. --plan &lt;file&gt; --source &lt;id&gt; --root &lt;folder&gt;: writes the plan and changes nothing. Read what it prints. 3. --apply &lt;plan&gt;: uploads each picture and creates its item. Run it again when it was stopped. 4. --rewrite &lt;plan&gt;: writes the names into the pages of the working copy. Look at `git diff`, commit, push, sync the source and preview the site. 5. --verify again: every page must still be what is live. Then publish. --verify compares what a visitor gets: the whole HTML of every page and its .plain.html on both hosts, and the stored images each page lists. The password of the preview is read from the variable --preview-password-env names.
+
+```text
+foliwake asset import [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--apply <<plan>>` | create the items of this plan |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--library <value>` | with --plan: a copy of the shared art library manifest |
+| `--live <value>` | with --verify: the live host (default: as the server links it) |
+| `--plan <<file>>` | write a new plan to this file |
+| `--preview <value>` | with --verify: the preview host (default: as the server links it) |
+| `--preview-password-env <value>` | with --verify: the variable with the preview's password |
+| `--rewrite <<plan>>` | write the names of this plan into the pages |
+| `--root <value>` | with --plan: the source's pages folder (default: this folder) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the plan's, else the folder's link) |
+| `--source <value>` | with --plan: the source of the project configuration whose pages these are |
+| `--verify` | compare every page of the live host with the preview host |
+
 ### `foliwake asset ls`
 
 The pictures in the site's media catalog

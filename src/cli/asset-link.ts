@@ -9,7 +9,7 @@ import { OriginalUnavailable } from '../catalog/index.js';
 import type { ResolvedNames } from '../core/media/schemas.js';
 import type { Site } from '../sites/config.js';
 
-interface Connection {
+export interface Connection {
   origin: string;
   site: string;
 }
@@ -27,7 +27,7 @@ const signedOut = (origin: string): AssetLink => ({
 });
 
 /** The link of a project folder; null without one, or for a file that is none. */
-async function connectionOf(folder: string): Promise<Connection | null> {
+export async function connectionOf(folder: string): Promise<Connection | null> {
   const { serverOrigin } = await import('@foliwake/cli');
   try {
     const file = path.join(folder, '.foliwake', 'connection.json');
