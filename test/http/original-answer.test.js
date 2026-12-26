@@ -81,6 +81,9 @@ test('a client that goes away stops its read, and one that waited for its turn r
 test('a failed read gives its turn to the next one', T, async () => {
   const among = turns(1);
   const signal = new AbortController().signal;
-  await assert.rejects(among(signal, () => Promise.reject(new Error('damaged'))), /damaged/);
+  await assert.rejects(
+    among(signal, () => Promise.reject(new Error('damaged'))),
+    /damaged/,
+  );
   assert.equal(await among(signal, async () => 'next'), 'next');
 });

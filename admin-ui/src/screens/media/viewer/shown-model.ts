@@ -31,7 +31,8 @@ export function inWindow({ n, pair }: Pick<Shown, 'n' | 'pair'>, isNarrow: boole
 }
 
 /** The version that the header, the download and the zoom are about. */
-export const mainOf = (shown: Pick<Shown, 'n' | 'pair'>, isNarrow: boolean): number => inWindow(shown, isNarrow).at(-1)!;
+export const mainOf = (shown: Pick<Shown, 'n' | 'pair'>, isNarrow: boolean): number =>
+  inWindow(shown, isNarrow).at(-1)!;
 
 function picked(now: Shown, pane: number, n: number): Shown {
   if (now.pair === null) return { ...now, n };
