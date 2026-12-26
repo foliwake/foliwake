@@ -7,6 +7,7 @@ import { ApiError } from '../../api/client';
 import { isInstalled, type DraftStage, type DraftView, type Job, type SiteIdRules } from '../../api/types';
 import type { FieldErrors } from '../../forms/schema';
 import { setupHash } from '../../routes';
+import { replaceHash } from '../../shell/use-route';
 import { emptyForm, formFromDraft, siteFromForm, type SetupForm } from './model';
 
 function stable(value: unknown): string {
@@ -183,7 +184,7 @@ export function useDraftSave(
         const saved = current
           ? await api.updateDraft(current.id, current.revision, body)
           : await api.createDraft({ ...body, site });
-        if (!current) window.history.replaceState(null, '', setupHash(saved.id));
+        if (!current) replaceHash(setupHash(saved.id));
         keep(saved);
         setBanner(null);
         return saved;

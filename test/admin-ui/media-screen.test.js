@@ -290,6 +290,23 @@ describe('Media', { timeout: 280_000 }, () => {
     await item('other/night').waitFor();
   });
 
+  test('leaving by Back keeps the history: Forward opens the picture, and Back is one step', async () => {
+    const list = await hash();
+    await openItem('other/night');
+    const opened = await hash();
+    await drawer().getByLabel('Title').fill('Not saved');
+    await page.goBack();
+    await leave('Leave');
+    await page.waitForFunction((to) => window.location.hash === to, list);
+    await drawer().waitFor({ state: 'detached' });
+    await page.goForward();
+    await drawer().getByTestId('media-path').waitFor();
+    assert.equal(await hash(), opened);
+    await page.goBack();
+    await drawer().waitFor({ state: 'detached' });
+    assert.equal(await hash(), list);
+  });
+
   test('a picture is renamed; a taken path is said at the field, and the old path keeps naming it', async () => {
     await openItem('trips/coast/dunes');
     await drawer().getByRole('button', { name: 'Rename or move…' }).click();
@@ -363,6 +380,62 @@ describe('Media', { timeout: 280_000 }, () => {
     await closeDrawer();
   });
 
+  test('a replacement left by Back while its file is on the way changes nothing', async () => {
+    const before = await catalogItem('trips/desert/dunes');
+    await openItem('trips/desert/dunes');
+    await drawer().getByRole('button', { name: 'Replace…' }).click();
+    const dialog = page.getByTestId('media-replace');
+    const night = await picture('night', { format: 'webp' });
+    await dialog.getByLabel('New picture', { exact: true }).setInputFiles(fileFor('night.webp', night));
+    const files = '**/api/sites/a/files/**';
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route(files, async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await dialog.getByRole('button', { name: /^Replace with version/ }).click();
+    await page.goBack();
+    await page.getByTestId('leave-dialog').getByText('The new picture you chose is not sent.').waitFor();
+    await leave('Leave');
+    await dialog.waitFor({ state: 'detached' });
+    release();
+    await page.waitForTimeout(500);
+    await page.unroute(files);
+    assert.equal((await catalogItem('trips/desert/dunes')).rev, before.rev);
+  });
+
+  test('a replacement that was sent: one question, which says that it can no longer be stopped', async () => {
+    await openItem('trips/desert/dunes');
+    await drawer().getByRole('button', { name: 'Replace…' }).click();
+    const dialog = page.getByTestId('media-replace');
+    const night = await picture('night', { format: 'webp' });
+    await dialog.getByLabel('New picture', { exact: true }).setInputFiles(fileFor('night.webp', night));
+    const question = page.getByTestId('leave-dialog');
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const drop = async (route) => {
+      await held;
+      await route.abort();
+    };
+    await answering('media.addVersion', drop, async () => {
+      await dialog.getByRole('button', { name: /^Replace with version/ }).click();
+      await dialog.getByText('Sent: it can no longer be stopped.').waitFor();
+      await page.goBack();
+      await question.getByText(/can no longer be stopped/).waitFor();
+      assert.equal(await question.getByText(/is not sent/).count(), 0);
+      await leave('Stay here');
+      release();
+      await dialog.getByText('It is not known yet whether this was saved.').waitFor();
+    });
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await question.getByText(/It is not known yet/).waitFor();
+    await leave('Leave');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await question.count(), 0);
+    await closeDrawer();
+  });
+
   test('an answer lost after the change was saved is found out', async () => {
     await openItem('other/forest');
     await drawer().getByLabel('Title').fill('A quiet forest');
@@ -422,6 +495,19 @@ describe('Media', { timeout: 280_000 }, () => {
     );
     await drawer().getByRole('button', { name: 'Try again' }).click();
     await drawer().getByRole('heading', { name: 'Forest', exact: true }).waitFor();
+    await drawer().getByLabel('Title').fill('Second forest');
+    await answering(
+      'media.edit',
+      (route) => route.fulfill(locked),
+      async () => {
+        await saveWords().click();
+        await drawer().getByRole('button', { name: 'Try again' }).waitFor();
+      },
+    );
+    await drawer().getByLabel('Title').fill('Third forest');
+    assert.equal(await drawer().getByRole('button', { name: 'Try again' }).count(), 0, 'it would save the words before');
+    await saveWords().click();
+    await drawer().getByRole('heading', { name: 'Third forest', exact: true }).waitFor();
     await closeDrawer();
   });
 

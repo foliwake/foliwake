@@ -29,7 +29,7 @@ interface ItemFormProps {
 }
 
 export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
-  const { item, draft, edit, conflicts, type, confirm, follow, decide } = useWords(shown);
+  const { item, draft, edit, conflicts, type: change, confirm, follow, decide } = useWords(shown);
   const sent = useRef<MediaEdit>({});
   const [isSaved, setIsSaved] = useState(false);
   const [readProblem, setReadProblem] = useState<string | null>(null);
@@ -43,7 +43,15 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
   const isChanged = Object.keys(edit).length > 0;
   const isReady = conflicts.length === 0 && altWrong === null && !isEmptyTitle;
   const canSave = isChanged && isReady && !changing.isOpen;
-  useHold(isChanged ? UNSAVED : null);
+  // Words that are on their way have a hold of their own (use-change.ts).
+  const isOnlySent = changing.isOpen && JSON.stringify(edit) === JSON.stringify(sent.current);
+  useHold(isChanged && !isOnlySent ? UNSAVED : null);
+
+  /** What is typed after a refusal is another change: "Try again" would save the words of before. */
+  const type: typeof change = (words) => {
+    change(words);
+    changing.clear();
+  };
 
   // Another change of the picture (a new version, a rename, this form's own save) brings a newer one.
   useEffect(() => {

@@ -5,8 +5,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 
 export interface LeaveQuestion {
-  /** What is lost, in a sentence. */
-  text: string;
+  /** What is lost, a sentence for each thing held. */
+  texts: string[];
   proceed: () => void;
   stay: () => void;
 }
@@ -35,14 +35,14 @@ export class LeaveGuard {
    */
   leave(proceed: () => void, id?: string): void {
     const ids = id === undefined ? [...this.#holds.keys()] : [id].filter((each) => this.#holds.has(each));
-    const [first] = ids;
-    if (first === undefined) return proceed();
+    if (ids.length === 0) return proceed();
     const letGo = () => {
       for (const each of ids) this.#holds.delete(each);
       this.#ask(null);
       proceed();
     };
-    this.#ask({ text: this.#holds.get(first)!, proceed: letGo, stay: () => this.#ask(null) });
+    const texts = [...new Set(ids.map((each) => this.#holds.get(each)!))];
+    this.#ask({ texts, proceed: letGo, stay: () => this.#ask(null) });
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
