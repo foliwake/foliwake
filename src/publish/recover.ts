@@ -4,7 +4,7 @@
 import type { OperationRow, PublishIntent } from './db.js';
 import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
-import { COMMITTED_STATES } from './intent-lifecycle.js';
+import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { InvalidationRun, PublishResult, PublisherStatus, StatusOptions } from './publisher-types.js';
 import type { PendingForCache, Purger } from './purge-types.js';
@@ -140,7 +140,7 @@ function statusOperation(row: OperationRow): PublisherStatus['operations'][numbe
     code_release: intent.code_release ?? (committed ? committed.code_release : null),
     source_revision: intent.source_revision ?? null,
     source_repository: intent.source_repository ?? null,
-    block_warnings: intent.block_warnings ?? [],
+    block_warnings: toldWarnings(intent, row.state),
     preview_mode: intent.preview_mode ?? null,
   };
 }

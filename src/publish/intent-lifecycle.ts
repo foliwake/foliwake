@@ -28,6 +28,17 @@ export const MAX_REBASES = 3;
 // A release other operations do not rebase across: it replaced the site as a whole.
 export const replacedTheSite = (kind: string): boolean => kind.startsWith('rollback_') || kind === 'site_migration';
 
+/**
+ * The warnings an operation tells in a state. Those of a preview ask for a review of its pages, so only a preview
+ * that landed tells them; they stay with the operation, so one that recovery finds landed tells them then.
+ */
+export function toldWarnings(
+  { channel, block_warnings: warnings = [] }: Pick<PublishIntent, 'channel' | 'block_warnings'>,
+  state: OperationState,
+): NonNullable<PublishIntent['block_warnings']> {
+  return channel === 'preview' && !COMMITTED_STATES.has(state) ? [] : warnings;
+}
+
 function resultSteps(core: PublisherCore) {
   const { db, ts } = core;
 
@@ -51,7 +62,8 @@ function resultSteps(core: PublisherCore) {
     }
     if (intent.code_release) out.codeRelease = intent.code_release;
     if (intent.source_revision) out.sourceRevision = intent.source_revision;
-    if (intent.block_warnings && intent.block_warnings.length > 0) out.blockWarnings = intent.block_warnings;
+    const warnings = toldWarnings(intent, out.state);
+    if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
     if (message) out.message = message;
