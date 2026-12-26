@@ -3,6 +3,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,9 +12,11 @@ import { after, before, test } from 'node:test';
 import { OriginalUnavailable } from '../../dist/catalog/index.js';
 import { askFor } from '../../dist/catalog/local/question.js';
 import { firstRequest, projectAssetLink } from '../../dist/cli/asset-link.js';
+import { siteAssetServer } from '../../dist/core/content/asset-link.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { ciGrantOf } from '../../dist/http/ci-keys.js';
 import { mediaRoutes } from '../../dist/http/media-routes.js';
+import { loadProjectConfig } from '../../dist/sites/config.js';
 import { page } from '../catalog/asset-site.js';
 import { OWNER, keyFor } from '../http/helpers.js';
 import { fileOf, grantOf, mediaSites, newRequest, png, refusedWith } from './media-site.js';
@@ -132,6 +135,73 @@ test('page check tells near names to a person, and none to a CI key', async () =
 test('a CI key may not resolve names', async () => {
   const ci = t.as(ciGrantOf({ id: 'k', org: 'default', sites: ['a'], live: true }));
   assert.equal((await refusedWith(ci.media.resolve({ site: 'a', names: ['maps/old-town'] }))).code, 'ROLE_FORBIDS');
+});
+
+/** A project folder linked to `site` a at `origin`, and who answers for it. */
+async function linkedTo(origin, work) {
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'foliwake-linked-'));
+  try {
+    await mkdir(path.join(folder, '.foliwake'));
+    const connection = { server: origin, site: 'a', org: 'default' };
+    await writeFile(path.join(folder, '.foliwake/connection.json'), JSON.stringify(connection));
+    const env = { ...process.env, FOLIWAKE_SERVER: origin, FOLIWAKE_TOKEN: t.key };
+    await work((await projectAssetLink({ codeRoot: folder }, env)).server);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The server as one that does not know `versions`: the word reaches it as another unknown field, which it refuses by
+ * itself. Collects the requests.
+ */
+async function withOlderServer(work) {
+  const requests = [];
+  const older = http.createServer(async (req, res) => {
+    requests.push(decodeURIComponent(req.url));
+    const url = `${t.api.base}${req.url.replaceAll('versions', 'unheardOf')}`;
+    const answer = await fetch(url, { headers: { authorization: req.headers.authorization } });
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') });
+    res.end(await answer.text());
+  });
+  await new Promise((resolve) => older.listen(0, '127.0.0.1', resolve));
+  try {
+    await work(`http://127.0.0.1:${older.address().port}`, requests);
+  } finally {
+    await new Promise((resolve) => older.close(resolve) && older.closeAllConnections());
+  }
+}
+
+const NAMES = ['maps/old-town', 'maps/none'];
+const historyIn = ({ names }) => names.map(({ item: found }) => found && found.versions);
+
+test('the files of all versions are told when asked for, by the server as by the storage at hand', async () => {
+  const files = [bytes, second].map((each, i) => ({ n: i + 1, sha256: fileOf(each).sha256, ext: 'png' }));
+  const input = { site: 'a', names: NAMES };
+  assert.deepEqual(historyIn(await t.author.media.resolve(input)), [undefined, null]);
+  assert.deepEqual(historyIn(await t.author.media.resolve({ ...input, versions: true })), [files, null]);
+  const project = await loadProjectConfig({ file: t.project.file });
+  const own = siteAssetServer(project.sites.get('a'), true);
+  await linkedTo(t.api.base, async (linked) => {
+    for (const server of [own, linked]) {
+      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: true })), [files, null]);
+      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: false })), [undefined, null]);
+    }
+  });
+});
+
+test('an older server refuses the question for versions and is asked once more without it', async () => {
+  await withOlderServer((origin, requests) =>
+    linkedTo(origin, async (server) => {
+      const answer = await server.resolve(NAMES, { versions: true });
+      assert.deepEqual(historyIn(answer), [undefined, null]);
+      assert.equal(answer.names[0].item.id, item.id);
+      assert.deepEqual(
+        requests.map((url) => url.includes('versions')),
+        [true, false],
+      );
+    }),
+  );
 });
 
 test('a folder that names two hundred long paths asks in requests the server reads', async () => {

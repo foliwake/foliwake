@@ -775,6 +775,47 @@ the question takes 30 seconds, there is no answer.
   another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
 
+### 6.3 Drafts of pictures
+
+A picture can be looked at in `foliwake dev` before it is in the catalog. The author saves it in one fixed folder of the
+code root: `.foliwake/drafts/signs/left-arm.png` is a draft of `asset:signs/left-arm`. The folder is ignored by Git in a
+new project, and nothing of the engine writes to it or removes from it.
+
+- **Who sees it.** Only `foliwake dev` over working files. A sync, a preview, a publication, `page check`, `dev --remote`
+  and the capture of site code know no drafts. A draft is no item and no version: a page that shows one records no use,
+  its bytes are kept nowhere but as image variants of the local cache, and never among the originals of §6.2.
+- **Names.** The path below the folder without the extension is an item path (§1), exactly. `asset:~<id>` always means
+  the catalog. The extension is one the catalog takes, in any case (`.jpeg` is `.jpg`). Hidden files and files that are
+  no pictures are passed over.
+- **States.** The SHA-256 and the canonical extension of the draft are compared with the versions of the item of its name,
+  told by the one question of the build (§6.2), for one server and one site. Another link is another question at once.
+
+| State | When | The page shows |
+| --- | --- | --- |
+| new | the catalog has no such name, or none the caller may read | the draft |
+| different | the item has these bytes in no version | the draft |
+| matches version N | they are those of the current version, or else of an earlier one, the latest of them | the current picture of the catalog |
+| not verified | there is no answer, or the server does not tell versions and the current one is another | the draft |
+| invalid | see below | an error, `CONTENT_ASSET_DRAFT` |
+
+- **Without an answer** (no link, no sign-in, a refusal, a timeout) a valid draft is shown all the same, and pictures of
+  the catalog on the same page stay placeholders by the rules of §6.2. A draft never extends an answer to anything else.
+- **Invalid.** What claims a name and cannot be its draft is an error of every page that uses the name; the picture of the
+  catalog is never shown in its place. It is checked as an original is: one still picture, whole, of the type of its
+  extension, within the pixel budget and the size of an original; and within the image limit of the site, when an answer
+  told it. Also invalid: two files of one name; a file whose name, folded as `asset push` folds it, is the name (`Left
+  arm.png`); a picture format no page shows (`.svg`, `.heic`); a link in place of a file, of a folder (every name below
+  it) or of the drafts folder (every name); and a former path of an item, which only an answer can tell.
+- **Alt text.** The author's wins, then that of the item with the name. Without an answer a missing one is not warned of.
+- **Addresses** hold the SHA-256 of the draft, with the usual widths. They answer while the present site shows the draft
+  and its file has these bytes.
+- **Reading.** Every build lists the names in the folder. Only drafts that pages name are read and decoded, and again only
+  after they changed.
+- **`--watch`.** The files of the folder are inputs of the kept site and are polled for the reload of open pages.
+- **The list.** The HTML pages of `foliwake dev` name the drafts in use in a corner, with state, file and pages, and the
+  terminal does when they change. A draft with the bytes of the current version is not listed. The plain body of a page
+  has no list.
+
 ## 7. Release bindings
 
 ### 7.1 The record
@@ -1039,7 +1080,7 @@ its uses record key and its bindings digest.
 | --- | --- | --- |
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
-| `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
+| `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. With `versions: true` each item also has `versions`, the oldest first: number, SHA-256 and extension. A query is sent in the address: a client splits long lists |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
@@ -1051,6 +1092,8 @@ its uses record key and its bindings digest.
 
 - **Names.** An item is named by its path, by an alias, or by `~<id>`. The name is resolved first and the item itself is
   authorized (§9).
+- **An older server** does not know `versions` and refuses the whole question (`INVALID_INPUT`). A client then asks the
+  same without it; an answer without `versions` means that the history is not known, never that there is none.
 - **Bytes** never travel here. A file is uploaded through the files API first and named as `{sha256, bytes, ext}`.
   Before a version names it, in this order: the site's limit for an original, as at the upload; the site's store holds
   the object (possession; the refusal `MEDIA_FILE_NOT_STORED` is the same for a file only another site has), it has that

@@ -433,6 +433,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       placeholders. Without an answer of the server, offline for example, they show no picture of the catalog, also none
       they showed before. With `--watch`, a changed picture shows at a page load at
       least 30 seconds after the last question to the server; an open page does not reload for it.
+    - <a id="draft-pictures"></a>[Draft pictures](/guide/writing-content#draft-pictures) (`.foliwake/drafts/`) are shown by
+      `foliwake dev` over working files only:
+      - A publication started in the dashboard or by CI cannot see that a draft was not sent. It shows the picture the
+        catalog has, or refuses a name the catalog does not have.
+      - `page check` ignores drafts, and so does `foliwake dev --remote`.
+      - No command sends all drafts at once: `asset add` takes them one by one. `asset push --images` on the folder also
+        uploads its other large files and writes pointers for them.
+      - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
+        does no harm.
+      - The folder cannot be chosen, and folders beside the project are not searched.
+      - While a server is reachable but does not answer, a page load waits for it, up to 5 seconds, also when every
+        picture has a draft.
+      - A server older than this version does not tell earlier versions: a draft is then new, the current picture, or not
+        verified.
     - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
       text that an item got after the page was previewed without one. The Pages list asks the storage once for
       each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.
