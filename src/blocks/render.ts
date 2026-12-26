@@ -74,7 +74,7 @@ async function renderOne(options: RenderExamplesOptions, file: string, source: P
     cwd: codeRoot,
     contentRoot: path.join(codeRoot, 'components'),
     absoluteFile: path.join(codeRoot, ...file.split('/')),
-    sourceText: pageText(source.title, source.markdown, siteCode.authoringDefault),
+    sourceRead: { text: pageText(source.title, source.markdown, siteCode.authoringDefault) },
     media,
     siteBlocks: { pack: siteCode.pack },
     authoringDefault: siteCode.authoringDefault,

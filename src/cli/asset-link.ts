@@ -68,20 +68,14 @@ interface MediaCaller {
 const NAMES_AT_ONCE = 200;
 const ADDRESS_CHARS = 6_000;
 
-/** The names in requests that a server reads: a query is sent in the address, whose length servers limit. */
-export function requestsOf(names: readonly string[]): string[][] {
-  const requests: string[][] = [];
-  let left = 0;
-  for (const name of names) {
-    const chars = encodeURIComponent(JSON.stringify(name)).length + 3; // and its comma
-    if (requests.length === 0 || chars > left || requests.at(-1)!.length === NAMES_AT_ONCE) {
-      requests.push([]);
-      left = ADDRESS_CHARS;
-    }
-    requests.at(-1)!.push(name);
-    left -= chars;
-  }
-  return requests;
+/** The first names that fit one request: a query is sent in the address, whose length servers limit. */
+export function firstRequest(names: readonly string[]): readonly string[] {
+  let left = ADDRESS_CHARS;
+  const end = names.findIndex((name, at) => {
+    left -= encodeURIComponent(JSON.stringify(name)).length + 3; // and its comma
+    return at === NAMES_AT_ONCE || (at > 0 && left < 0);
+  });
+  return end === -1 ? names : names.slice(0, end);
 }
 
 /** The answers that are about the file of one picture; any other failure is about the site or the connection. */
@@ -105,11 +99,11 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
   const caller = createRemoteCaller({ origin, token, manifest, fetch: within(NAMES_MS) }) as unknown as MediaCaller;
   return {
     title: origin,
+    signIn: JSON.stringify([origin, site, token]),
+    firstRequest,
     async resolve(names) {
-      const answers: ResolvedNames[] = [];
-      for (const some of requestsOf(names)) answers.push(await caller.media.resolve({ site, names: some }));
-      const { maxBytes } = answers.at(-1)!;
-      return { names: answers.flatMap((answer) => answer.names.map(namedItem)), maxBytes };
+      const answer = await caller.media.resolve({ site, names });
+      return { names: answer.names.map(namedItem), maxBytes: answer.maxBytes };
     },
     async original({ id, n }) {
       const url = `${origin}/api/sites/${encodeURIComponent(site)}/media/items/${id}/versions/${n}`;

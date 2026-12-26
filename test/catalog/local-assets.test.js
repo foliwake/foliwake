@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 
-import { localAssets } from '../../dist/catalog/index.js';
+import { LocalAssets } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { page } from './asset-site.js';
 
@@ -35,15 +35,18 @@ const sourceOf = (state) => async () => {
 };
 const serverOf = (state) => ({
   title: 'https://cms.test',
+  signIn: state.signIn ?? '',
+  firstRequest: (names) => names.slice(0, state.most ?? names.length),
   async resolve(names) {
     state.asked = [...(state.asked ?? []), names];
+    state.during?.();
     if (state.down) throw new Error(state.down);
     const item = (name) => (name === 'signs/arm' ? state.item : null);
     return { names: names.map((name) => ({ name, item: item(name), near: ['signs/arm'] })), maxBytes: 100 };
   },
   original: async () => Buffer.alloc(5),
 });
-const linked = (state, more) => localAssets({ source: sourceOf(state), ...more });
+const linked = (state, more) => new LocalAssets({ source: sourceOf(state), ...more });
 
 const contentRoot = () => path.join(folder, 'content');
 async function built(body, assets) {
@@ -72,15 +75,30 @@ test('an unknown name is an error with the nearest names, a picture over the lim
 const TWO = '![x](asset:signs/arm)\n\n![y](asset:signs/arm)';
 const NO_ANSWER = { 'not signed in': { unasked: true }, 'no answer': { down: 'no route to host' } };
 for (const [name, state] of Object.entries(NO_ANSWER)) {
-  test(`${name}: one warning a page and nothing from before; a name of no form is still an error`, async () => {
-    const known = { item: facts() };
-    let clock = 0;
-    const assets = linked(known, { now: () => clock });
-    assert.deepEqual((await built(TWO, assets)).codes, []);
-    Object.assign(known, state);
-    clock = 30_000;
-    assert.deepEqual((await built(TWO, assets)).codes, ['CONTENT_ASSET_UNCHECKED']);
-    assert.deepEqual((await built('![x](asset:Signs/ARM)', assets)).codes, ['CONTENT_ASSET_INVALID']);
+  test(`${name}: one warning a page; a name of no form is still an error`, async () => {
+    const lost = { item: facts(), ...state };
+    assert.deepEqual((await built(TWO, linked(lost))).codes, ['CONTENT_ASSET_UNCHECKED']);
+    assert.deepEqual((await built('![x](asset:Signs/ARM)', linked(lost))).codes, ['CONTENT_ASSET_INVALID']);
+  });
+}
+
+const SEVERAL = '![x](asset:signs/arm) ![y](asset:signs/leg)';
+/** What happens while the first of two requests is answered; how many are sent, and what the page says. */
+const MEANWHILE = {
+  nothing: [() => {}, 2, /asset:signs\/leg/],
+  'the person signs out': [(state) => (state.unasked = true), 1, /not signed in/],
+  'another sign-in': [(state) => (state.signIn = 'other'), 1, /sign-in changed/],
+  'the connection breaks': [(state) => (state.down = 'timed out'), 1, /timed out/],
+  '30 seconds pass': [(state) => (state.clock = 30_000), 1, /too long/],
+};
+for (const [name, [happens, requests, says]] of Object.entries(MEANWHILE)) {
+  test(`a question of two requests, meanwhile ${name}`, async () => {
+    const state = { item: facts(), most: 1, clock: 0 };
+    state.during = () => happens(state);
+    const { diagnostics } = await built(SEVERAL, linked(state, { now: () => state.clock }));
+    assert.equal(diagnostics.length, 1);
+    assert.match(diagnostics[0].message, says);
+    assert.equal(state.asked.length, requests);
   });
 }
 
@@ -95,32 +113,4 @@ test('the names of all pages are asked for together, and only those of pages', a
   const literal = '`asset:in/code` and\n\n```\n![x](asset:in/fence)\n```';
   await built(`![x](asset:signs/arm) ![y](asset&#58;signs/leg)\n\n${literal}`, linked(state));
   assert.deepEqual(state.asked, [[...others.map((id) => `of/${id}`), 'signs/arm', 'signs/leg'].sort()]);
-});
-
-test('the answer is for exactly the present names, and asked again when they or 30 seconds passed', async () => {
-  let clock = 0;
-  const state = { item: facts() };
-  const assets = linked(state, { now: () => clock });
-  const shown = async () => (await assets.pictureOf(facts().version)) !== null;
-  await built(TWO, assets);
-  await built(TWO, assets);
-  assert.equal(state.asked.length, 1, 'the same names');
-  clock = 25_000;
-  await built(`${TWO} ![y](asset:signs/leg)`, assets);
-  assert.deepEqual(state.asked.at(-1), ['signs/arm', 'signs/leg'], 'all names, not the new one alone');
-  assert.equal(await assets.renewed(), 0);
-  state.item = facts(2);
-  clock = 55_000;
-  assert.equal(await assets.renewed(), 1, 'the item changed');
-  clock = 90_000;
-  assert.equal(await assets.renewed(), 1, 'the same answer again is no change');
-  state.item = facts();
-  await built(TWO, assets);
-  assert.equal(await shown(), true);
-  await built('No picture.', assets);
-  const asked = state.asked.length;
-  assert.equal(await shown(), false, 'no page names it any more');
-  clock = 200_000;
-  await assets.renewed();
-  assert.equal(state.asked.length, asked, 'nothing to ask for');
 });

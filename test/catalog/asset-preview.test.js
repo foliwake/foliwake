@@ -5,7 +5,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
-import { localAssets, objectKeyOf, ownAssets } from '../../dist/catalog/index.js';
+import { LocalAssets, objectKeyOf, ownAssets } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { readEvidence } from '../../dist/bindings/evidence.js';
 import { StoreError } from '../../dist/store/errors.js';
@@ -101,7 +101,7 @@ test('a picture without a description anywhere is a warning that names both plac
   const link = { kind: 'server', server: ownAssets({ catalog: site.editor.catalog, maxBytes: 1e6, suggest: true }) };
   const contentRoot = site.workspace.file('content');
   await site.write('undescribed', '![](asset:maps/old-town)');
-  const assets = localAssets({ source: async () => link });
+  const assets = new LocalAssets({ source: async () => link });
   const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets });
   const [problem] = built.pages.find(({ id }) => id === 'undescribed').diagnostics;
   assert.equal(problem.code, 'CONTENT_IMAGE_ALT_MISSING');

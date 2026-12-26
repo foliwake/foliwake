@@ -63,8 +63,8 @@ export function createDevServer({
   assetSource = null,
   keepSite = false,
 }: DevServerOptions): DevServer {
-  const files = devFiles({ cwd, contentRoot, data, collections, assetSource });
-  const devSite = createDevSite({ ...files, mapper, sourceRoots, log, keep: keepSite });
+  const files = devFiles({ cwd, contentRoot, data, collections });
+  const devSite = createDevSite({ ...files, assetSource, mapper, sourceRoots, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -171,7 +171,7 @@ export function createDevServer({
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
       const fileRequest = { path: rawPath, segments, query, method, headers: req.headers };
-      if (await serveDevFile(res, files, fileRequest)) return;
+      if (await serveDevFile(res, files, fileRequest, devSite.pictureOf)) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);

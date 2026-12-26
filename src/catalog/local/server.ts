@@ -25,7 +25,11 @@ export interface NamesAnswer {
 export interface AssetServer {
   /** How messages name it. */
   title: string;
-  /** What all these names mean, or an error whose message is shown: no part of an answer counts. */
+  /** The link and the sign-in as one text, to compare: another one is another server. Never shown. */
+  signIn: string;
+  /** The first of `names`, at least one: as many as one request holds. */
+  firstRequest(names: readonly string[]): readonly string[];
+  /** What the names of one request mean, or an error whose message is shown. */
   resolve(names: readonly string[]): Promise<NamesAnswer>;
   /** The original of a version; OriginalUnavailable when only its file cannot be had. The caller checks its SHA-256. */
   original(version: ItemVersionRef): Promise<Buffer>;
@@ -52,6 +56,8 @@ export interface OwnAssetsOptions {
 export function ownAssets({ catalog, original, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
+    signIn: '',
+    firstRequest: (names) => names,
     async resolve(names) {
       const index = new AssetIndex((await catalog.read()).state);
       const answers = names.map((name) => {

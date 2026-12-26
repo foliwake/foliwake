@@ -1,6 +1,7 @@
-// `asset:` references of a working folder, for `foliwake dev` and `page check` alike (docs/contracts/media-catalog.md
-// §6.2). A name the server tells is checked as at a sync. Without an answer nothing is an error: every such picture is
-// a placeholder, and the page says why once.
+// `asset:` references of one build of a working folder, for `foliwake dev` and `page check` alike
+// (docs/contracts/media-catalog.md §6.2). The build asks once, for the names of all its pages, and what it is told is
+// its answer: a name is checked as at a sync; without an answer every such picture is a placeholder, and the page says
+// why once. Another build has another one of these: nothing is kept from an earlier build.
 import type {
   AssetAnswer,
   AssetNote,
@@ -10,17 +11,17 @@ import type {
   PageAssets,
   UncheckedAsset,
 } from '../../content/page-assets.js';
-import { ASSET_SCHEME } from '../../content/page-assets.js';
+import type { PageResult } from '../../content/page.js';
 import type { MediaDescription } from '../../media/index.js';
 import { OriginalUnavailable } from '../asset-objects.js';
 import { badReference, unknownAsset } from '../asset-problems.js';
 import { UNSEEN } from '../page-assets.js';
 import { nameOf, textOf } from '../references.js';
 import { usableAsset } from '../usable.js';
+import { ANSWER_LIVES_MS, type Answer, askFor } from './question.js';
 import type { AssetSource, LocalAsset } from './server.js';
-import { AssetView } from './view.js';
 
-/** A picture the present answer lets a page show, and how its bytes are had when they are not here. */
+/** A picture a page shows, and how its bytes are had when they are not here. */
 export interface LocalPicture {
   reference: string;
   version: AssetVersion;
@@ -36,93 +37,92 @@ export interface LocalPictures {
   placeholder(reference: string): MediaDescription;
 }
 
-export interface LocalAssets extends PageAssets {
-  /** Asks the server again when its answer is old or missing; answers how often it changed so far. */
-  renewed(): Promise<number>;
-  /** The picture of this original, when the present answer lets a page of this folder show it; else null. */
-  pictureOf(original: Pick<AssetVersion, 'sha256' | 'ext'>): Promise<LocalPicture | null>;
-}
-
 const unchecked = (note: AssetNote): UncheckedAsset => ({ kind: 'unchecked', note });
 
-/** A page changed between the reading of all names and its own turn. */
-const NOT_ASKED = unchecked({
-  message: 'Pictures of the media catalog are not shown: the page changed while it was read.',
-  fix: 'Load the page again.',
-});
+export interface LocalAssetsOptions {
+  /** Who answers now: asked before every request, so a link or a sign-in that changed counts at once. */
+  source: AssetSource;
+  /** Null: nothing is shown, only checked. */
+  pictures?: LocalPictures | null;
+  now?: () => number;
+}
 
-type LocalBound = BoundAsset & { picture: LocalPicture };
+export class LocalAssets implements PageAssets {
+  readonly #source: AssetSource;
+  readonly #pictures: LocalPictures | null;
+  readonly #now: () => number;
+  /** Null: the pages of the build name nothing. */
+  #answer: Answer | null = null;
+  #askedAt = 0;
+  /** What the pages were given, by bound version (`<item>@<n>`). */
+  readonly #given = new Map<string, LocalPicture>();
 
-class LinkedAssets implements LocalAssets {
-  readonly #view: AssetView;
-
-  constructor(
-    readonly source: AssetSource,
-    readonly pictures: LocalPictures | null,
-    now?: () => number,
-  ) {
-    this.#view = new AssetView(source, now);
+  constructor({ source, pictures = null, now = Date.now }: LocalAssetsOptions) {
+    this.#source = source;
+    this.#pictures = pictures;
+    this.#now = now;
   }
 
-  async renewed(): Promise<number> {
-    await this.#view.renew();
-    return this.#view.generation;
+  /** `none`: there was no answer, or the server refused what it had told of. */
+  standing(): 'present' | 'old' | 'none' {
+    if (this.#answer === null) return 'present';
+    if (this.#answer.kind === 'untold') return 'none';
+    return this.#now() - this.#askedAt < ANSWER_LIVES_MS ? 'present' : 'old';
   }
 
   async prepare(references: readonly string[]): Promise<void> {
     const names = references.map(nameOf).flatMap((name) => (typeof name === 'string' ? [] : [textOf(name)]));
-    await this.#view.prepare(names);
+    if (names.length === 0) return;
+    this.#askedAt = this.#now();
+    this.#answer = await askFor(this.#source, [...new Set(names)].sort(), this.#now);
   }
 
   async resolve({ reference }: AssetPlace): Promise<AssetAnswer> {
     const name = nameOf(reference);
     if (typeof name === 'string') return badReference(reference, name);
-    const { standing } = this.#view;
-    if (standing?.kind === 'untold') return unchecked(standing.note);
-    const known = standing?.names.get(textOf(name));
-    if (standing === null || known === undefined) return NOT_ASKED;
+    if (this.#answer?.kind === 'untold') return unchecked(this.#answer.note);
+    const known = this.#answer?.names.get(textOf(name));
+    if (!this.#answer || known === undefined)
+      throw new Error(`${reference} was not asked for before its page was made`);
     if (known.item === null) return unknownAsset(reference, known.near);
-    const found = usableAsset(known.item, reference, standing.maxBytes);
-    return found.kind === 'bound' ? this.#bound(found, reference, known.item) : found;
+    const found = usableAsset(known.item, reference, this.#answer.maxBytes);
+    if (found.kind === 'bound') this.#give(found, reference, known.item);
+    return found;
   }
 
-  #bound(bound: BoundAsset, reference: string, item: LocalAsset): LocalBound {
-    return { ...bound, picture: this.#picture(reference, item) };
+  #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
+    const { version, size } = item;
+    this.#given.set(`${id}@${n}`, { reference, version, size, read: () => this.#read(item) });
   }
 
   async describe(asset: BoundAsset | UncheckedAsset, { reference }: AssetPlace): Promise<MediaDescription> {
-    if (this.pictures === null) return UNSEEN;
-    if (asset.kind === 'unchecked') return this.pictures.placeholder(reference);
-    return this.pictures.describe((asset as LocalBound).picture);
+    if (this.#pictures === null) return UNSEEN;
+    if (asset.kind === 'unchecked') return this.#pictures.placeholder(reference);
+    return this.#pictures.describe(this.#given.get(`${asset.item}@${asset.n}`)!);
   }
 
-  async pictureOf({ sha256, ext }: Pick<AssetVersion, 'sha256' | 'ext'>): Promise<LocalPicture | null> {
-    // Without an answer the next page asks again, not each of its pictures.
-    if (this.#view.standing?.kind === 'told') await this.#view.renew();
-    const { standing } = this.#view;
-    if (standing?.kind !== 'told') return null;
-    for (const { name, item } of standing.names.values()) {
-      if (item?.version.sha256 !== sha256 || item.version.ext !== ext) continue;
-      const reference = `${ASSET_SCHEME}${name}`;
-      if (usableAsset(item, reference, standing.maxBytes).kind === 'bound') return this.#picture(reference, item);
-    }
-    return null;
-  }
-
-  #picture(reference: string, item: LocalAsset): LocalPicture {
-    return { reference, version: item.version, size: item.size, read: () => this.#read(item) };
+  /** The pictures that finished pages really show. */
+  shownBy(pages: readonly PageResult[]): LocalPicture[] {
+    const bound = pages.flatMap(({ body, assets }) => (body === null ? [] : Object.keys(assets?.versions ?? {})));
+    return [...new Set(bound)].map((version) => this.#given.get(version)!);
   }
 
   /** The bytes, asked for as the folder is linked and signed in now. Only a lost file is about this picture alone. */
   async #read(item: LocalAsset): Promise<Buffer> {
     try {
-      const link = await this.source();
+      const link = await this.#source();
       if (link.kind === 'unasked') throw new Error(link.why);
       return await link.server.original(item);
     } catch (error) {
-      if (!(error instanceof OriginalUnavailable)) this.#view.drop(error);
+      if (!(error instanceof OriginalUnavailable)) this.#drop();
       throw error;
     }
+  }
+
+  /** The server refused what it had told of: nothing it told counts any more. */
+  #drop(): void {
+    const message = 'Pictures of the media catalog are not shown: the server did not give one of them.';
+    this.#answer = { kind: 'untold', note: { message, fix: 'Load the page again.' } };
   }
 }
 
@@ -136,14 +136,3 @@ export function unaskedAssets(note: AssetNote): PageAssets {
     describe: async () => UNSEEN,
   };
 }
-
-export interface LocalAssetsOptions {
-  /** Who answers now: asked before every question, so a link or a sign-in that changed counts at once. */
-  source: AssetSource;
-  /** Null: nothing is shown, only checked. */
-  pictures?: LocalPictures | null;
-  now?: () => number;
-}
-
-export const localAssets = ({ source, pictures = null, now }: LocalAssetsOptions): LocalAssets =>
-  new LinkedAssets(source, pictures, now);

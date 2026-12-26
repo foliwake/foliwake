@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
 import { OriginalUnavailable } from '../../dist/catalog/index.js';
-import { projectAssetLink, requestsOf } from '../../dist/cli/asset-link.js';
+import { askFor } from '../../dist/catalog/local/question.js';
+import { firstRequest, projectAssetLink } from '../../dist/cli/asset-link.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { ciGrantOf } from '../../dist/http/ci-keys.js';
 import { mediaRoutes } from '../../dist/http/media-routes.js';
@@ -136,8 +137,8 @@ test('a CI key may not resolve names', async () => {
 test('a folder that names two hundred long paths asks in requests the server reads', async () => {
   const long = (n) => Array.from({ length: 9 }, () => `${n}`.padStart(19, 'x')).join('/');
   const names = ['maps/old-town', ...Array.from({ length: 200 }, (_, n) => long(n))];
-  assert.ok(requestsOf(names).length > 1);
-  assert.deepEqual(requestsOf(names).flat(), names);
+  assert.ok(firstRequest(names).length < names.length);
+  assert.deepEqual(firstRequest(['x'.repeat(9000), 'y']), ['x'.repeat(9000)]);
   const folder = await mkdtemp(path.join(os.tmpdir(), 'foliwake-linked-'));
   try {
     await mkdir(path.join(folder, '.foliwake'));
@@ -145,12 +146,9 @@ test('a folder that names two hundred long paths asks in requests the server rea
     await writeFile(path.join(folder, '.foliwake/connection.json'), JSON.stringify(connection));
     const env = { ...process.env, FOLIWAKE_SERVER: t.api.base, FOLIWAKE_TOKEN: t.key };
     const { server } = await projectAssetLink({ codeRoot: folder }, env);
-    const answer = await server.resolve(names);
-    assert.deepEqual(
-      answer.names.map(({ name }) => name),
-      names,
-    );
-    assert.equal(answer.names[0].item.id, item.id);
+    const answer = await askFor(async () => ({ kind: 'server', server }), names, Date.now);
+    assert.deepEqual([...answer.names.keys()], names);
+    assert.equal(answer.names.get('maps/old-town').item.id, item.id);
     const refused = await projectAssetLink({ codeRoot: folder }, { ...env, FOLIWAKE_TOKEN: 'fwk_revoked' });
     await assert.rejects(refused.server.resolve(['maps/old-town']));
     // Only a lost file is about one picture; a refusal is about all of them.

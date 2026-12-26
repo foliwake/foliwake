@@ -8,6 +8,7 @@ import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './d
 import { createLocalMediaProvider, type MediaProvider } from '../media/index.js';
 import { stateDir } from '@foliwake/release-formats/brand';
 import type { PageAssets } from './page-assets.js';
+import { type SourceRead, readSource } from './page-source.js';
 import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
@@ -239,25 +240,31 @@ async function eachFile(files: readonly string[], process: (file: string) => Pro
   return entries;
 }
 
-type CompileFile = (file: string, assets: PageAssets | null) => Promise<ProcessedPage>;
+type CompileFile = (file: string, assets: PageAssets | null, sourceRead?: SourceRead) => Promise<ProcessedPage>;
 
 const compilerOf =
   (cache: PageCache | null, site: Omit<Parameters<typeof fileOptions>[0], 'assets'>): CompileFile =>
-  (file, assets) =>
-    processFile(cache, fileOptions({ ...site, assets }, file));
+  (file, assets, sourceRead) =>
+    processFile(cache, fileOptions({ ...site, assets, sourceRead }, file));
 
 /**
  * The pages of a build. Who has to be told all item names at once (PageAssets.prepare) needs them before a page is laid
- * out: every page is then read without a catalog first, and the ones that name an item are made again with the answer.
+ * out: every page is then made without a catalog first, and the ones that name an item again with the answer, from the
+ * same reading of their file.
  */
 async function pagesOf(files: readonly string[], assets: PageAssets | null, compile: CompileFile) {
   if (assets?.prepare === undefined) return eachFile(files, (file) => compile(file, assets));
-  const entries = await eachFile(files, (file) => compile(file, null));
-  const naming = files.filter((_, at) => entries[at]!.result.assetNames !== undefined);
+  const naming = new Map<string, SourceRead>();
+  const entries = await eachFile(files, async (file) => {
+    const read = await readSource(file);
+    const page = await compile(file, null, read);
+    if (page.result.assetNames !== undefined) naming.set(file, read);
+    return page;
+  });
   await assets.prepare(entries.flatMap(({ result }) => (result.assetNames ?? []).map(({ reference }) => reference)));
   const again = new Map<string, ProcessedPage>();
-  await eachFile(naming, async (file) => {
-    const page = await compile(file, assets);
+  await eachFile([...naming.keys()], async (file) => {
+    const page = await compile(file, assets, naming.get(file));
     again.set(file, page);
     return page;
   });
