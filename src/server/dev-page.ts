@@ -11,7 +11,7 @@ import { pageTemplate } from '@foliwake/release-formats/templates';
 
 import type { PageResult } from '../content/page.js';
 import type { SiteCode } from '../content/site-code.js';
-import { renderPageShell } from './html.js';
+import { renderDiagnosticsPage, renderPageShell } from './html.js';
 
 /**
  * The chrome of a working page: the bodies of the working pages site.yaml `chrome` (or the page's own
@@ -48,4 +48,15 @@ export async function localPageHtml(
   const head = siteCode?.head ?? null;
   const shell = { page, lang: page.lang ?? lang, htmlContract, componentCss, template, headFields, chrome, head };
   return renderPageShell(shell);
+}
+
+/** What a page that cannot be rendered shows in its place: its problems. */
+export function failedPageHtml(rawPath: string, failing: readonly PageResult[]): string {
+  const diagnostics = failing.flatMap((page) => page.diagnostics);
+  const errors = diagnostics.filter(({ severity }) => severity === 'error').length;
+  return renderDiagnosticsPage({
+    title: `Cannot render ${rawPath}`,
+    intro: `The page source has ${errors} error(s).`,
+    diagnostics,
+  });
 }

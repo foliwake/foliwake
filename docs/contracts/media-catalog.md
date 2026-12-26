@@ -772,7 +772,8 @@ the question takes 30 seconds, there is no answer.
   renews the site first, as a page load does. Each original is fetched once, however many ask.
 - A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
   bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
-  page load.
+  page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
+  another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
 
 ## 7. Release bindings

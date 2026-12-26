@@ -125,6 +125,21 @@ test('a folder that is not linked shows a placeholder and one warning', T, async
   assert.match(diagnostics, /CONTENT_ASSET_UNCHECKED/);
 });
 
+for (const keepSite of [true, false]) {
+  test(
+    `the plain body of a page in error: one build and one question, ${keepSite ? 'kept' : 'not kept'}`,
+    T,
+    async () => {
+      const state = { now: null, reads: [], during: () => state.asked > 1 && (state.names = new Error('timed out')) };
+      const get = await start(linkTo(state), { keepSite });
+      const response = await get('/a.plain.html');
+      assert.equal(response.status, 500);
+      assert.match(await response.text(), /CONTENT_ASSET_UNKNOWN/);
+      assert.equal(state.asked, 1);
+    },
+  );
+}
+
 test('the text of a placeholder is only text', T, async () => {
   const get = await start(async () => UNASKED);
   const response = await get(`/_dev/asset-placeholder.svg?name=${encodeURIComponent('<script>alert(1)</script>')}`);
