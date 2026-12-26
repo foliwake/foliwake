@@ -1,9 +1,12 @@
 // One picture: how it looks, where it is, its words and its versions.
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Maximize2 } from 'lucide-react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
+import type { PictureOf } from '../../api/media-files';
 import type { MediaItem, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
+import { siteHash } from '../../routes';
 import { LeaveGuardContext } from '../../shell/leave-guard';
 import { ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
@@ -11,9 +14,13 @@ import { MoveDialog } from './MoveDialog';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
 import { Thumb } from './Thumb';
-import { Versions, currentOf, factsOf } from './Versions';
+import { Uses } from './Uses';
+import { LOOK_BUTTON, Versions, currentOf, factsOf } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
 import { type Failure, failureOf } from './use-media';
+import { useUses } from './use-uses';
+import { Viewer } from './viewer/Viewer';
+import type { Listing } from './viewer/use-shown';
 
 import { CopyButton } from '@/components/copy-button';
 import { Drawer } from '@/components/drawer';
@@ -26,6 +33,8 @@ interface ItemDrawerProps {
   site: string;
   id: string;
   mayWrite: boolean;
+  /** The list it was opened from, which the viewer walks through. */
+  listing: Listing;
   onChanged: () => void;
   onClose: () => void;
 }
@@ -96,6 +105,31 @@ function Names({ item }: { item: MediaItem }) {
   );
 }
 
+interface LargePictureProps {
+  picture: PictureOf;
+  item: MediaItem;
+  onLook: () => void;
+}
+
+/** The current picture, which opens the viewer. */
+function LargePicture({ picture, item, onLook }: LargePictureProps) {
+  return (
+    <button
+      type="button"
+      className={cn(LOOK_BUTTON, 'relative rounded-lg')}
+      aria-label={`Look closely: ${spokenAlt(item.alt, item.title)}`}
+      data-testid="media-look"
+      onClick={onLook}
+    >
+      <Thumb of={picture} profile="detail" alt="" className="h-64 w-full rounded-lg" />
+      <span className="bg-card absolute right-2 bottom-2 flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs">
+        <Maximize2 className="size-3.5" aria-hidden="true" />
+        Look closely
+      </span>
+    </button>
+  );
+}
+
 function Technical({ item }: { item: MediaItem }) {
   return (
     <details className="text-sm">
@@ -114,14 +148,24 @@ function Technical({ item }: { item: MediaItem }) {
   );
 }
 
-export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: ItemDrawerProps) {
-  const { api } = useApp();
+export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClose }: ItemDrawerProps) {
+  const { api, navigate } = useApp();
   const { item, failure, read, show } = useItem(core, site, id);
   const [dialog, setDialog] = useState<'move' | 'replace' | SizedVersion | null>(null);
+  /** The version the viewer was opened with. */
+  const [looking, setLooking] = useState<number | null>(null);
+  const using = useUses(core, site, item);
+  const where = useRef<HTMLDivElement>(null);
   const guard = useContext(LeaveGuardContext);
   const saved = (next: MediaItem | null) => {
     show(next);
     onChanged();
+    // A new version is not on the site yet: what is left to do is said there.
+    if (next !== null && next.current !== item?.current) where.current?.scrollIntoView({ block: 'nearest' });
+  };
+  const looked = (last: string) => {
+    setLooking(null);
+    if (last !== id) navigate(siteHash(site, 'media', last));
   };
   const close = () => guard.leave(onClose);
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
@@ -149,12 +193,21 @@ export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: Ite
       {item && picture && change ? (
         <>
           <div className="grid gap-2">
-            <Thumb of={picture} profile="detail" alt={spokenAlt(item.alt, item.title)} className="h-64 rounded-lg" />
+            <LargePicture picture={picture} item={item} onLook={() => setLooking(item.current)} />
             <p className="text-muted-foreground text-xs">{factsOf(currentOf(item))} · private original</p>
           </div>
           <Names item={item} />
+          <div ref={where}>
+            <Uses site={site} item={item} using={using} />
+          </div>
           {mayWrite ? <ItemForm {...change} /> : <Words item={item} />}
-          <Versions site={site} item={item} onRestore={mayWrite ? setDialog : null} />
+          <Versions
+            site={site}
+            item={item}
+            uses={using.uses}
+            onLook={setLooking}
+            onRestore={mayWrite ? setDialog : null}
+          />
           <Technical item={item} />
         </>
       ) : null}
@@ -165,9 +218,14 @@ export function ItemDrawer({ core, site, id, mayWrite, onChanged, onClose }: Ite
     <>
       {body}
       {dialog === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
-      {dialog === 'replace' && change ? <ReplaceDialog {...change} api={api} onClose={closeDialog} /> : null}
+      {dialog === 'replace' && change ? (
+        <ReplaceDialog {...change} api={api} using={using} onClose={closeDialog} />
+      ) : null}
       {typeof dialog === 'object' && dialog && change ? (
-        <RestoreDialog {...change} version={dialog} onClose={closeDialog} />
+        <RestoreDialog {...change} version={dialog} using={using} onClose={closeDialog} />
+      ) : null}
+      {looking !== null && item ? (
+        <Viewer core={core} site={site} start={{ item, n: looking }} listing={listing} onClose={looked} />
       ) : null}
     </>
   );

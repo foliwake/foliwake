@@ -4,6 +4,7 @@
 //
 // A change carries a request id the client makes once and sends again unchanged on every retry, so a change whose
 // answer was lost is applied at most once. A change of an item also carries the revision (`rev`) the client saw.
+import { CHROME_SLOTS } from '@foliwake/release-formats/site-chrome';
 import { z } from 'zod';
 
 import { isItemIdOf, isPath, timeOfRequestId } from '../../catalog/index.js';
@@ -81,6 +82,9 @@ export const editInput = z
 export const moveInput = z.strictObject({ site: siteId, request: requestId, item: itemName, rev, to: itemPath });
 
 export const getInput = z.strictObject({ site: siteId, item: itemName });
+
+/** Whose pages are asked for. */
+export const usesInput = getInput;
 
 export const listInput = z.strictObject({
   site: siteId,
@@ -216,6 +220,49 @@ export const requestSchema = z.object({
   reason: z.string().nullable(),
 });
 
+/** The most pages one answer of `media.uses` names; its counts are of all of them. */
+export const USES_MAX = 200;
+
+const channelUses = z.object({
+  /** How many of its pages show the item. */
+  pages: z.number(),
+  /** The versions they show, the newest first; a page that shows two of them counts at both. */
+  versions: z.array(z.object({ n: z.number(), pages: z.number() })),
+});
+
+const usedOnPage = z.object({
+  path: z.string(),
+  /** The versions the page shows there, the earliest first. */
+  versions: z.array(z.number()),
+  /** Where to look at it; null when there is no address. */
+  link: z.string().nullable(),
+});
+
+const usingPage = z.object({
+  id: z.string(),
+  title: z.string().nullable(),
+  /** Its path in the preview; that of the live site when the preview does not have the page. */
+  path: z.string(),
+  /** The site's header or footer, which other pages show; not a page of its own. */
+  shared: z.enum(CHROME_SLOTS).nullable(),
+  /** Null: the page is not there, or does not show the item there. */
+  live: usedOnPage.nullable(),
+  preview: usedOnPage.nullable(),
+});
+
+export const usesSchema = z.object({
+  item: z.string(),
+  /** The number of the current version, read after the releases. */
+  current: z.number(),
+  /** Null: there is no such release yet. */
+  live: channelUses.nullable(),
+  preview: channelUses.nullable(),
+  /** How many pages show the item on the live site, in the preview or in both. */
+  total: z.number(),
+  /** The first 200 of them, in path order. */
+  pages: z.array(usingPage),
+});
+
 export const createPlanSchema = z.object({
   files: z.array(
     z.object({
@@ -263,6 +310,10 @@ export type TagList = z.infer<typeof tagsSchema>;
 export type ItemRow = z.infer<typeof itemRow>;
 export type ItemView = z.infer<typeof itemSchema>;
 export type ItemList = z.infer<typeof listSchema>;
+export type ItemUses = z.infer<typeof usesSchema>;
+export type ChannelUses = z.infer<typeof channelUses>;
+export type UsingPage = z.infer<typeof usingPage>;
+export type UsedOnPage = z.infer<typeof usedOnPage>;
 export type Change = z.infer<typeof changeSchema>;
 export type ResolvedNames = z.infer<typeof resolvedSchema>;
 export type RequestView = z.infer<typeof requestSchema>;

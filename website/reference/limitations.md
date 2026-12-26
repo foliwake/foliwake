@@ -463,7 +463,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
       or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
       be missed or seen twice.
-    - No usage count, import or removal of an item, and no rights by folder or for an organisation library.
+    - Where a picture stands (`media.uses`, and the details on the Media page) is told of the live site and the preview
+      only. It does not know pages that were never previewed, drafts on a computer, branch previews and earlier versions
+      of the site, and it does not say where on a page the picture is. A live page that left its source stays in the
+      preview, and is counted, but keeps its version until it is unpublished. At most 200 pages are named; all are counted. The list of pictures has
+      no such count, and no filter for pictures no page shows.
+    - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin coloured lines can look
+      duller than they are. Download the original to judge them. Two versions are compared by eye; nothing marks what
+      differs. `foliwake asset` has no command that downloads an original yet.
+    - No import or removal of an item, and no rights by folder or for an organisation library.
     - The dashboard's Media page has a folder, one tag and a text to narrow the list by, in path order only: no other
       order, no filter for missing alt text, and no change of several pictures at once. It takes at most 100 files at a
       time and sends them one after another, each in one request. A batch that is closed is not kept: choose the files
@@ -473,7 +481,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       The server answers other members by their role (`media.read`, `media.write`), and the CLI serves them.
     - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
       opened for the first time. At most four are made at once in one server process. The browser keeps them and asks the
-      server every time whether it still may show them. An original is not offered for download yet.
+      server every time whether it still may show them.
     - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
       they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
       (`STATE_LOCKED`) and may be sent again.

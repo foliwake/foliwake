@@ -312,6 +312,8 @@ export class CoreClient {
     this.call<Media.MediaList>('query', 'media.list', { site, ...query });
   /** One picture with its versions, by its path, a former path or `~<id>`. */
   mediaItem = (site: string, item: string) => this.call<Media.MediaItem>('query', 'media.get', { site, item });
+  /** The pages of the live site and of the preview that show a picture, with the version each shows. */
+  mediaUses = (site: string, item: string) => this.call<Media.MediaUses>('query', 'media.uses', { site, item });
   mediaTree = (site: string, folder: string | null) =>
     this.call<Media.MediaTree>('query', 'media.tree', { site, ...(folder === null ? {} : { folder }) });
   mediaTags = (site: string) => this.call<Media.MediaTags>('query', 'media.tags', { site });

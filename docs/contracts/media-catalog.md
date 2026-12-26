@@ -1090,6 +1090,7 @@ its uses record key and its bindings digest.
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. With `versions: true` each item also has `versions` and `versionsComplete`. A query is sent in the address: a client splits long lists |
+| `media.uses` | `media.read` and `read` | the pages of the live site and of the preview that show an item, and which versions |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
@@ -1108,6 +1109,18 @@ its uses record key and its bindings digest.
 - **An older server** does not know `versions` and refuses the whole question: `INVALID_INPUT` with a field of the path ""
   that "holds an unknown key". A client then asks the same without it, after another look at its link. An answer without
   `versions` means that the history is not known, never that there is none.
+- **Where an item stands.** `media.uses` tells it from the two content releases that live and the preview name now: an
+  entry shows the item when its `metadata.assets.versions` (§7.1) has a key of it. Nothing else is read: no page body, no
+  uses record and no list of the storage. A release record is read once and kept with those of the Pages answers.
+  - `live` and `preview` count the pages that show the item and tell the versions they show (a page that shows two counts
+    at both); `null` means that there is no such release. `pages` has at most 200 of them in path order, each with its
+    title, its path, the address to look at it and the versions it shows in each channel; `null` for a channel means that
+    the page is not there or does not show the item there. `total` counts all.
+  - `current` is read after the releases, so no page shows a newer version than it.
+  - It names pages that are not live, so it needs the right to read the site's pages (`read`, as `pages.list`) as well.
+  - It cannot tell a page that was never previewed, a draft on a computer, a branch preview, or a release that is neither
+    live nor the preview; nor at which places of a page the item stands. That a uses record is missing is not told here:
+    the versions a page shows are known from its entry.
 - **Bytes** never travel here. A file is uploaded through the files API first and named as `{sha256, bytes, ext}`.
   Before a version names it, in this order: the site's limit for an original, as at the upload; the site's store holds
   the object (possession; the refusal `MEDIA_FILE_NOT_STORED` is the same for a file only another site has), it has that
@@ -1151,7 +1164,7 @@ CSRF`, `403 ORIGIN_REJECTED`). So a page on another host, also a live or
 preview host of the same domain, cannot make the browser send anything here.
 
 - **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
-- **An original** is sent as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
+- **An original** is sent to the site as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
 - **A thumbnail** is read by item and version, never by hash:
 
   ```http
@@ -1163,4 +1176,22 @@ preview host of the same domain, cannot make the browser send anything here.
   looked up (`404 MEDIA_VERSION_UNKNOWN`), then its original (`404 MEDIA_ORIGINAL_MISSING`). `Cache-Control: private,
   no-cache` with an `ETag`: the browser keeps the picture and asks every time, and the check is made before a `304` too,
   so a right that was taken away ends at the next request.
-- Thumbnails are made at the request and not stored. An original itself is not sent to a session.
+- Thumbnails are made at the request and not stored.
+- **A picture to look at closely** is the `detail` thumbnail; there is no larger profile, and the original is not used for
+  it. An image of up to 1,600 pixels is shown with all its pixels, which covers drawn signs and scenes made for the web;
+  a larger one is reduced, and the dashboard says so with both sizes. It is a lossy copy: the shape of a line one or two
+  pixels thin is kept, its colour can be duller. Who has to judge that opens the original.
+- **An original** is read by item and version, never by hash, at the address the API has for it (§8), on the dashboard's
+  own listener:
+
+  ```http
+  GET /api/sites/<site>/media/items/<item id>/versions/<n>      (media.read)
+  ```
+
+  The same people may read it as through the API: everybody with `media.read` on the site. It comes whole, to be saved
+  and not to be shown: `Content-Type: application/octet-stream` with `X-Content-Type-Options: nosniff`,
+  `Content-Disposition: attachment` with a file name (the last segment of the item's path as it is now, the version, the
+  extension of its format: `left-arm-v2.png`), `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
+  same-origin`. The refusals are those of §8, `404 MEDIA_ORIGINAL_MISSING` for a file that is gone or damaged among them;
+  the limit of 1,200 requests a minute counts an account. This is the engine's authenticated API: §8 holds, and no
+  origin, broker or preview host reads a private key.

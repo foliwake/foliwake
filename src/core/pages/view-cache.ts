@@ -4,8 +4,8 @@
 // the oldest views are dropped. Kept per runtime: two servers in one process share nothing.
 import type { CoreRuntime } from '../runtime.js';
 
-/** Values kept per site, two for each view (its facts and its rows): the current view and a few before it. */
-const VIEWS_PER_SITE = 8;
+/** Values kept per site, three for each view (its releases, facts and rows): the current view and a few before it. */
+const VALUES_PER_SITE = 12;
 
 type Entries<T> = Map<string, Promise<T>>;
 
@@ -27,7 +27,7 @@ function entriesOf<T>(runtime: CoreRuntime, site: string): Entries<T> {
 
 function remember<T>(entries: Entries<T>, key: string, value: Promise<T>): void {
   entries.set(key, value);
-  while (entries.size > VIEWS_PER_SITE) entries.delete(entries.keys().next().value as string);
+  while (entries.size > VALUES_PER_SITE) entries.delete(entries.keys().next().value as string);
 }
 
 /**

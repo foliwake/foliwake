@@ -16,7 +16,8 @@ const ORIGINAL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versi
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not read originals. */
 const MEDIA_READ = 'media.read';
 
-function requestOf(pathname: string): OriginalRequest | null {
+/** The original a path names; null for any other path. */
+export function originalAsked(pathname: string): OriginalRequest | null {
   const match = ORIGINAL.exec(pathname);
   if (match === null) return null;
   const [, site, item, version] = match as unknown as [string, string, string, string];
@@ -28,14 +29,14 @@ function requestOf(pathname: string): OriginalRequest | null {
 }
 
 /** Requests of one key a minute: the first look at a page with some hundred pictures asks for each once. */
-const PER_MINUTE = 1200;
+export const ORIGINALS_PER_MINUTE = 1200;
 
 export interface MediaRoutesOptions extends BearerGrants {
   runtime: CoreRuntime;
   perMinute?: number;
 }
 
-export function mediaRoutes({ runtime, perMinute = PER_MINUTE, ...keys }: MediaRoutesOptions) {
+export function mediaRoutes({ runtime, perMinute = ORIGINALS_PER_MINUTE, ...keys }: MediaRoutesOptions) {
   const limit = new RateLimit(perMinute, 60_000);
 
   async function send(req: IncomingMessage, res: ServerResponse, request: OriginalRequest): Promise<void> {
@@ -58,7 +59,7 @@ export function mediaRoutes({ runtime, perMinute = PER_MINUTE, ...keys }: MediaR
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
-    const request = requestOf(pathname);
+    const request = originalAsked(pathname);
     if (request === null) return false;
     await send(req, res, request).catch((error: unknown) => sendFilesFailure(req, res, error, runtime));
     return true;
