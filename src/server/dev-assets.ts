@@ -110,7 +110,6 @@ export function devPictures(cwd: string): DevPictures {
   const media: LocalMediaProvider = createLocalMediaProvider({ contentRoot: folder, cacheDir, limits });
   /** The originals being fetched, by place: each once, however many ask for it. */
   const fetching = new Map<string, Promise<void>>();
-  const has = (version: AssetVersion) => isKept(folder, version);
 
   function hold({ version, read }: LocalPicture): Promise<void> {
     const place = placeOf(version);
@@ -122,7 +121,7 @@ export function devPictures(cwd: string): DevPictures {
   }
 
   async function describe(picture: LocalPicture): Promise<MediaDescription> {
-    const early = (await has(picture.version)) ? null : laidOut(picture);
+    const early = (await isKept(folder, picture.version)) ? null : laidOut(picture);
     if (early !== null) return early;
     try {
       await hold(picture);
@@ -155,5 +154,5 @@ export function devPictures(cwd: string): DevPictures {
     return true;
   }
 
-  return { has, describe, placeholder, serve };
+  return { describe, placeholder, serve };
 }

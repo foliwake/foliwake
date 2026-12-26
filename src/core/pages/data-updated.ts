@@ -47,34 +47,51 @@ const mediaEntries = (preview: Side | null) =>
     bound?.assets === undefined ? [] : [{ page_id: id, lang: bound.lang, assets: bound.assets }],
   );
 
-/**
- * What the answer of `mediaUpdates` depends on beside the preview: the catalog's one mutable record, which changes with
- * every change of the catalog, and the pages whose uses record is gone. Null, and nothing read, without such pages.
- */
-export async function mediaMark(store: Store, preview: Side | null): Promise<string | null> {
+/** What the marks for the media catalog are told from, as it was seen once. */
+export interface MediaSeen {
+  /** The digest of the catalog's one mutable record, which is another after every change; null: none. */
+  root: string | null;
+  /** The pages whose uses record is gone, sorted. */
+  missing: string[];
+}
+
+async function rootSeen(store: Store): Promise<string | null> {
+  const root = await store.get(EPOCH_KEY);
+  return root.status === 'ok' ? digestBytes(root.body) : null;
+}
+
+/** Null, and nothing read, for a preview without such pages. */
+export async function seeMedia(store: Store, preview: Side | null): Promise<MediaSeen | null> {
   const bound = mediaEntries(preview);
   if (bound.length === 0) return null;
   const records = new Map(bound.map(({ page_id, assets }) => [page_id, assets.uses as Digest]));
-  const [root, missing] = await Promise.all([store.get(EPOCH_KEY), missingPages(store, 'assets', records)]);
-  return JSON.stringify([root.status === 'ok' ? digestBytes(root.body) : null, missing]);
+  const [root, missing] = await Promise.all([rootSeen(store), missingPages(store, 'assets', records)]);
+  return { root, missing };
 }
 
-/** Two answers as one: known and kept only when both are. */
+/** Two answers as one: known and kept only when both are, and nothing is marked while one is not known. */
 export function bothUpdates(a: DataUpdates, b: DataUpdates): DataUpdates {
-  return { known: a.known && b.known, keep: a.keep && b.keep, pages: new Set([...a.pages, ...b.pages]) };
+  if (!a.known || !b.known) return UNTOLD;
+  return { known: true, keep: a.keep && b.keep, pages: new Set([...a.pages, ...b.pages]) };
 }
 
 /**
  * The preview's pages whose pictures of the media catalog, or the alt texts they took, changed since (media-catalog.md
- * §7.5): marked as "data updated" too. The catalog is read only when a page of the preview is bound to it.
+ * §7.5), and those whose uses record is gone. Told for `seen`, and not kept when the store reads differently by now.
  */
-export async function mediaUpdates(catalog: AssetCatalog, store: Store, preview: Side | null): Promise<DataUpdates> {
-  const bound = mediaEntries(preview);
-  if (bound.length === 0) return NONE;
+export async function mediaUpdates(
+  { catalog, store }: { catalog: AssetCatalog; store: Store },
+  preview: Side | null,
+  seen: MediaSeen | null,
+): Promise<DataUpdates> {
+  if (seen === null) return NONE;
+  const gone = new Set(seen.missing);
+  const there = mediaEntries(preview).filter(({ page_id }) => !gone.has(page_id));
   try {
     const { state } = await catalog.read();
-    const { pages, whole } = await mediaUpdatedPages(store, state, bound);
-    return { known: true, keep: whole, pages };
+    const { pages, whole } = await mediaUpdatedPages(store, state, there);
+    const keep = whole && (await rootSeen(store)) === seen.root;
+    return { known: true, keep, pages: new Set([...gone, ...pages]) };
   } catch {
     return UNTOLD;
   }

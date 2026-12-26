@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { localAssets, objectKeyOf, ownAssets } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { readEvidence } from '../../dist/bindings/evidence.js';
+import { StoreError } from '../../dist/store/errors.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { ORIGINAL_FAULTS, T, assetSite, codeOf, done, faultyStore, picture, previewed } from './asset-site.js';
 
@@ -100,7 +101,8 @@ test('a picture without a description anywhere is a warning that names both plac
   const link = { kind: 'server', server: ownAssets({ catalog: site.editor.catalog, maxBytes: 1e6, suggest: true }) };
   const contentRoot = site.workspace.file('content');
   await site.write('undescribed', '![](asset:maps/old-town)');
-  const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets: localAssets({ link }) });
+  const assets = localAssets({ source: async () => link });
+  const built = await buildSite({ cwd: site.workspace.cwd, contentRoot, assets });
   const [problem] = built.pages.find(({ id }) => id === 'undescribed').diagnostics;
   assert.equal(problem.code, 'CONTENT_IMAGE_ALT_MISSING');
   assert.match(problem.fix, /in the media catalog.*or describe it here/);
@@ -172,4 +174,46 @@ for (const [fault, value] of Object.entries(ORIGINAL_FAULTS)) {
       }
     });
   }
+}
+
+/** A store that answers for uses records of pictures only as `answers` says. */
+function withUploads(store, answers) {
+  return new Proxy(store, {
+    get(target, property) {
+      const value = target[property];
+      if (typeof value !== 'function') return value;
+      const own = answers[property];
+      return (key, ...rest) =>
+        own !== undefined && /assets\/uses\//.test(key) ? own(key) : value.call(target, key, ...rest);
+    },
+  });
+}
+const failing = (key) => {
+  throw new StoreError('unavailable', `secret endpoint: PUT ${key} failed`);
+};
+const OTHER = Buffer.from('other');
+const UPLOADS = {
+  fails: { putCreateOnly: failing },
+  'finds other bytes there': {
+    putCreateOnly: async () => ({ status: 'exists' }),
+    get: async () => ({ status: 'ok', body: OTHER, token: 'x' }),
+    head: async () => ({ status: 'ok', size: OTHER.length, contentType: null }),
+  },
+};
+for (const [how, answers] of Object.entries(UPLOADS)) {
+  test(`an upload of a uses record that ${how}: neither the store nor its key is told`, T, async () => {
+    const own = await assetSite({
+      pages: { signs: '![x](asset:signs/arm)' },
+      store: withUploads(createMemoryStore(), answers),
+    });
+    try {
+      await own.editor.create('signs/arm', await picture(33, 33, RED));
+      const refused = await own.publisher.preview({ requestedBy: 'test' });
+      assert.equal(codeOf(refused), 'PUBLISH_STORE_FAILED', JSON.stringify(refused));
+      const told = JSON.stringify([refused, await own.publisher.status()]);
+      assert.doesNotMatch(told, /bindings\/v1|assets\/uses|secret|Immutable key/);
+    } finally {
+      await own.close();
+    }
+  });
 }

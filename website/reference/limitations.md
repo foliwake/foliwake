@@ -424,7 +424,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - `foliwake dev` and `page check` ask the server a folder is linked to. There is no option to name another server
       (`--assets-server`), none that turns their warnings about unreachable pictures into errors (`--strict`), and
       `foliwake dev` in Docker, without the engine on the computer, does not know the sign-in of the computer: it shows
-      placeholders. A changed picture shows at a page load at least 30 seconds after the last answer of the server; an
+      placeholders. Without an answer of the server, offline for example, they show no picture of the catalog, also none
+      they showed before. A changed picture shows at a page load at least 30 seconds after the last answer of the server; an
       open page does not reload for it.
     - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
       text that an item got after the page was previewed without one. The Pages list asks the storage once for

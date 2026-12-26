@@ -57,8 +57,8 @@ pages **Data updated**. Pages with catalog pictures can be previewed but
 [not published yet](/reference/limitations#asset-references).
 
 `foliwake dev` and `foliwake page check` look the names up on the server your folder is linked to. An unknown name is an
-error with the nearest names. Without a link, a sign-in or a connection you see a placeholder and the warning
-`CONTENT_ASSET_UNCHECKED`; the page itself is fine.
+error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
+`CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
 
 ### Data files {#data-files}
 

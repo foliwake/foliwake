@@ -3,7 +3,7 @@
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { NewIntent, OperationKind, OperationState, PublishIntent, PublisherDatabase } from './db.js';
 import { HookCrash, PublishError } from './errors.js';
-import { messageOf } from './facts.js';
+import { toldFailure } from './told-failure.js';
 import type { LiveState } from './live-state.js';
 import type { ProgressStage, PublishProgress } from './progress-events.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -107,16 +107,16 @@ function guardStep(core: PublisherCore, { result, terminal }: ReturnType<typeof 
         if (error instanceof PublishError)
           return terminal(intent, 'failed', error.code, error.message, error.diagnostics ?? undefined);
         if (error instanceof StoreError)
-          return terminal(intent, 'failed', 'PUBLISH_STORE_FAILED', `Store failure before the CAS: ${error.message}`);
-        terminal(intent, 'failed', 'PUBLISH_INTERNAL', messageOf(error));
+          return terminal(intent, 'failed', 'PUBLISH_STORE_FAILED', `Before the CAS: ${toldFailure(error)}`);
+        terminal(intent, 'failed', 'PUBLISH_INTERNAL', toldFailure(error));
         throw error;
       }
       if (state === 'commit_pending' || state === 'commit_unknown') {
-        if (state === 'commit_pending') db.saveIntent(intent, ts(), 'commit_unknown', messageOf(error));
+        if (state === 'commit_pending') db.saveIntent(intent, ts(), 'commit_unknown', toldFailure(error));
         return result(intent, {
           state: 'commit_unknown',
           code: 'PUBLISH_COMMIT_UNKNOWN',
-          message: `CAS outcome unknown (${messageOf(error)}); run recover()`,
+          message: `CAS outcome unknown (${toldFailure(error)}); run recover()`,
         });
       }
       throw error;

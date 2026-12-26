@@ -97,10 +97,10 @@ async function openContent(options: DevOptions, config: Site, warn: (line: strin
 }
 
 /** Who answers about the media catalog items the pages name: as `page check` asks (core/content/asset-link.ts). */
-async function devAssetLink(config: Site) {
+async function devAssetSource(config: Site) {
   const { assetLinkOf } = await import('../../core/content/asset-link.js');
   const { projectAssetLink } = await import('../asset-link.js');
-  return assetLinkOf({ assetLink: projectAssetLink }, config, true);
+  return () => assetLinkOf({ assetLink: projectAssetLink }, config, true);
 }
 
 export async function startDev(options: DevOptions, log: (line: string) => void, warn: (line: string) => void, onStop: OnStop): Promise<void> {
@@ -127,8 +127,8 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     const watching = { port, watch: true, rescanIntervalMs, liveReload };
     const { devCollections } = await import('../../collections/dev-inputs.js');
     const collections = devCollections(config, options.content ? contentRoot : null);
-    const assetLink = await devAssetLink(config);
-    const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching, collections, assetLink });
+    const assetSource = await devAssetSource(config);
+    const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching, collections, assetSource });
     const actual = propertyOf(server.address(), 'port');
     log(`Working files: http://${DEFAULT_HOST}:${actual}/  (diagnostics: http://${DEFAULT_HOST}:${actual}/_dev/diagnostics, blocks: http://${DEFAULT_HOST}:${actual}/_dev/blocks)`);
     if (liveReload === false) log('Edit files and refresh the browser (or start with --watch to reload automatically). Press Ctrl+C to stop.');

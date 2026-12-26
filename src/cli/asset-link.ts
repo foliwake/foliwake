@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AssetFacts, AssetLink, AssetServer, NamedItem } from '../catalog/index.js';
-import { ServerRefused, forgetSite } from '../catalog/index.js';
+import { OriginalUnavailable } from '../catalog/index.js';
 import type { ResolvedNames } from '../core/media/schemas.js';
 import type { Site } from '../sites/config.js';
 
@@ -84,20 +84,18 @@ export function requestsOf(names: readonly string[]): string[][] {
   return requests;
 }
 
-/** The categories of a core error that are a "no" to this person; any other failure is no answer. */
-const REFUSALS: ReadonlySet<unknown> = new Set(['unauthorized', 'forbidden', 'not_found']);
+/** The answers that are about the file of one picture; any other failure is about the site or the connection. */
+const LOST: Readonly<Record<string, OriginalUnavailable['why']>> = {
+  MEDIA_ORIGINAL_MISSING: 'missing',
+  MEDIA_ORIGINAL_UNREAD: 'unread',
+};
 
-/** A failure of a call as what it says: a "no" of the server, or no answer. */
-function answerOf(error: unknown): unknown {
-  const core = (error as { coreError?: { category?: string; message: string } } | null)?.coreError;
-  return core !== undefined && REFUSALS.has(core.category) ? new ServerRefused(core.message, 'site') : error;
-}
-
-/** The same of an answer without the picture. */
-function pictureFailure(status: number): Error {
-  if (status === 404) return new ServerRefused('it has no such picture', 'picture');
-  if (status === 401 || status === 403) return new ServerRefused('it does not let you see its pictures', 'site');
-  return new Error(`it answered ${status} for the picture`);
+/** An answer without the picture as what it says. */
+async function pictureFailure(response: Response): Promise<Error> {
+  const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+  const code = body?.error?.code;
+  const why = typeof code === 'string' && Object.hasOwn(LOST, code) ? LOST[code] : undefined;
+  return why === undefined ? new Error(`it answered ${response.status} for a picture`) : new OriginalUnavailable(why);
 }
 
 async function linkedServer({ origin, site }: Connection, token: string): Promise<AssetServer> {
@@ -107,14 +105,9 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
   const caller = createRemoteCaller({ origin, token, manifest, fetch: within(NAMES_MS) }) as unknown as MediaCaller;
   return {
     title: origin,
-    memory: { origin, site },
     async resolve(names) {
       const answers: ResolvedNames[] = [];
-      try {
-        for (const some of requestsOf(names)) answers.push(await caller.media.resolve({ site, names: some }));
-      } catch (error) {
-        throw answerOf(error);
-      }
+      for (const some of requestsOf(names)) answers.push(await caller.media.resolve({ site, names: some }));
       const { maxBytes } = answers.at(-1)!;
       return { names: answers.flatMap((answer) => answer.names.map(namedItem)), maxBytes };
     },
@@ -124,21 +117,18 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
         headers: { authorization: `Bearer ${token}` },
         redirect: 'error',
       });
-      if (!response.ok) throw pictureFailure(response.status);
+      if (!response.ok) throw await pictureFailure(response);
       return Buffer.from(await response.arrayBuffer());
     },
   };
 }
 
-/** Who answers about the items the pages of `site` name, for a local project. */
+/** Who answers now about the items the pages of `site` name, for a local project. */
 export async function projectAssetLink(site: Pick<Site, 'codeRoot'>, env = process.env): Promise<AssetLink> {
   const connection = await connectionOf(site.codeRoot);
   if (connection === null) return UNLINKED;
   const { tokenFor } = await import('@foliwake/cli');
   const token = tokenFor(connection.origin, env);
-  if (token === null) {
-    await forgetSite(connection); // whoever signed out may no longer see what was kept
-    return signedOut(connection.origin);
-  }
+  if (token === null) return signedOut(connection.origin);
   return { kind: 'server', server: await linkedServer(connection, token) };
 }

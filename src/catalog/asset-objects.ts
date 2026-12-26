@@ -7,6 +7,7 @@ import type { AssetVersion } from '../content/page-assets.js';
 import { storedKeyOf } from '../files/key-class.js';
 import { type VariantCache, createVariantCache } from '../media/variant-cache.js';
 import { sha256Hex } from '../shared/canonical.js';
+import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 
 type StoredVersion = Pick<AssetVersion, 'sha256' | 'ext' | 'class' | 'bytes'>;
@@ -34,12 +35,13 @@ export class OriginalUnavailable extends Error {
   }
 }
 
-/** A question to the store; its own failure says only that it did not answer. */
+/** A question to the store. Of its own failure is told only whether it found damage or did not answer. */
 async function asked<T>(question: Promise<T>): Promise<T> {
   try {
     return await question;
-  } catch {
-    throw new OriginalUnavailable('unread');
+  } catch (error) {
+    const isDamaged = error instanceof StoreError && error.kind === 'integrity';
+    throw new OriginalUnavailable(isDamaged ? 'other' : 'unread');
   }
 }
 

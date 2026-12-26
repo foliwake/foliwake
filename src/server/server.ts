@@ -60,10 +60,10 @@ export function createDevServer({
   reload,
   data = null,
   collections = null,
-  assetLink = null,
+  assetSource = null,
   keepSite = false,
 }: DevServerOptions): DevServer {
-  const files = devFiles({ cwd, contentRoot, data, collections, assetLink });
+  const files = devFiles({ cwd, contentRoot, data, collections, assetSource });
   const devSite = createDevSite({ ...files, mapper, sourceRoots, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 

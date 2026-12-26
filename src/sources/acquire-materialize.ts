@@ -31,7 +31,7 @@ import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
 import type { TablesOutcome } from '../collections/sync-tables.js';
 import type { PageAssets } from '../content/page-assets.js';
-import { type UnrenderedProblem, assetsOfSync, namedItems } from './sync-assets.js';
+import { type UnrenderedProblem, namedItems, namesOfSync } from './sync-assets.js';
 import { mapLocation } from './locations.js';
 import type { SourceDiagnostic } from './plugin-api.js';
 import { redactOrigin } from './secrets.js';
@@ -52,8 +52,8 @@ export async function materialize(
   const { scan, diagnostics, retained, requests, outcome, replace, listedModifiedAt } = found;
   const { documents, pluginDiagnostics } = files;
   const report = ctx.report;
-  const assets = assetsOfSync(site, source.id, job.options.assets, ctx.previous);
-  const { built, linkCache } = await renderSource(site, job, ctx, found, files, unretain, assets);
+  const names = namesOfSync(site, source.id, job.options.assets, ctx.previous);
+  const { built, linkCache } = await renderSource(site, job, ctx, found, files, unretain, names.assets);
   const { plan } = found.scope;
   // Retained items' plugin diagnostics as they were acquired (they count, as in the full sync that recorded them).
   if (plan) {
@@ -68,7 +68,7 @@ export async function materialize(
   attachClaimants(diagnostics, built.pages, documents, listedModifiedAt);
   for (const p of replacementProblems(replace.replacements, snapshotItems))
     diagnostics.push(diag(source, 'sync', 'SOURCE_PAGE_REPLACE_MISMATCH', p.message, { nativeId: p.nativeId }));
-  const named = await namedItems(built.pages, assets);
+  const named = await namedItems(built.pages, names);
   diagnostics.push(...named.problems.flatMap((each) => unrenderedProblem(job, documents, each)));
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const rejection = rejectionOf(errors);

@@ -8,6 +8,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { EPOCH_KEY } from '../../dist/catalog/index.js';
+import { UNTOLD, bothUpdates, mediaUpdates, seeMedia } from '../../dist/core/pages/data-updated.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
 import { SKIP_STORE } from '../acceptance/helpers.js';
 import { page } from '../catalog/asset-site.js';
 import { finished, ok } from './storage-move-site.js';
@@ -62,6 +64,36 @@ test('a page whose uses record is lost is marked at once, and no longer once it 
   assert.deepEqual(await marked(), ['town']);
   t.proxy.clear();
   assert.deepEqual(await marked(), []);
+});
+
+test('a record that is back when it is read: the answer is of the moment it was asked for', T, async () => {
+  const record = /^bindings\/v1\/assets\/uses\//;
+  for (const _ of [1, 2]) {
+    t.proxy.rule('HEAD', record, { times: 1, status: 404 });
+    assert.deepEqual(await marked(), ['town']);
+    assert.deepEqual(await marked(), []);
+  }
+});
+
+test('an answer told while the catalog changed is not kept', async () => {
+  const entries = new Map([['p', { bound: { assets: { versions: {}, uses: `sha256:${'0'.repeat(64)}` } } }]]);
+  const preview = { entries };
+  const store = createMemoryStore();
+  await store.putCreateOnly(EPOCH_KEY, Buffer.from('one'));
+  const seen = { ...(await seeMedia(store, preview)), missing: ['p'] };
+  const catalog = { read: async () => ({ state: { items: {} } }) };
+  const keeps = async () => (await mediaUpdates({ catalog, store }, preview, seen)).keep;
+  assert.equal(await keeps(), true);
+  const { token } = await store.get(EPOCH_KEY);
+  await store.putIfMatch(EPOCH_KEY, Buffer.from('two'), token);
+  assert.equal(await keeps(), false);
+});
+
+test('nothing is marked while a part of the answer is unknown', () => {
+  const told = { known: true, keep: true, pages: new Set(['p']) };
+  for (const both of [bothUpdates(told, UNTOLD), bothUpdates(UNTOLD, told)]) {
+    assert.deepEqual(both, { known: false, keep: false, pages: new Set() });
+  }
 });
 
 test('a root of the catalog that cannot be read leaves the list, with marks unknown', T, async () => {

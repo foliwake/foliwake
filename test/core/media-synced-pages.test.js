@@ -32,10 +32,10 @@ const wait = async (operation) => {
   return done;
 };
 const selected = async () => (await core.sources.list({ site: 'a' })).sources[0].selected?.snapshot ?? null;
-async function push(pages) {
+async function push(pages, front) {
   const files = Object.entries(pages).map(([id, body]) => ({
     path: `${id}.md`,
-    data: Buffer.from(page(id, body)).toString('base64'),
+    data: Buffer.from(page(id, body, front)).toString('base64'),
   }));
   return wait(await core.sources.push({ site: 'a', source: 'content', files, expect: { selected: await selected() } }));
 }
@@ -164,7 +164,7 @@ test('a kept page is reused while its items are the same, and made again when an
 const UNKNOWN_BLOCK = (body) => `:::later\n\n${body}\n\n:::`;
 const V2 = 'authoring: blocks-v2\n';
 /** A sync with a catalog that has `items` (path → id), as after a path was given to another item. */
-async function syncedWith(items) {
+async function syncedWith(items, maxBytes = 1000) {
   const config = await t.runtime.siteSettings('a');
   const version = { n: 1, sha256: 'a'.repeat(64), ext: 'png', bytes: 10, class: 'private' };
   const itemOf = ([at, id]) => [
@@ -172,7 +172,7 @@ async function syncedWith(items) {
     { id, path: at, kind: 'image', aliases: [], fields: { alt: 'x' }, current: 1, versions: [version] },
   ];
   const state = { items: Object.fromEntries(Object.entries(items).map(itemOf)) };
-  const assets = { catalog: { read: async () => ({ state }) }, maxBytes: 1000, suggest: false };
+  const assets = { catalog: { read: async () => ({ state }) }, maxBytes, suggest: false };
   const registry = await loadRegistry();
   return syncSource(config, 'content', { registry, env: process.env, ...liveSyncInputs(config), assets });
 }
@@ -185,6 +185,11 @@ test('names in a block the live code does not know are kept, also escaped, and n
   const first = await syncedWith({ 'maps/town': a });
   assert.ok(first.accepted, JSON.stringify(first.diagnostics));
   assert.deepEqual((await manifest()).assets, { 'asset:maps/town': { item: a, ref: 'asset:maps/town' } });
+  // Whatever is wrong with the item meanwhile, the name keeps what it meant.
+  for (const [items, limit] of [[{ 'maps/town': a }, 5], [{}]]) {
+    assert.ok((await syncedWith(items, limit)).accepted);
+    assert.deepEqual((await manifest()).assets, { 'asset:maps/town': { item: a, ref: 'asset:maps/town' } });
+  }
   const before = await selected();
   for (const _ of [1, 2]) {
     const refused = await syncedWith({ 'maps/town': b });
@@ -194,6 +199,8 @@ test('names in a block the live code does not know are kept, also escaped, and n
     assert.equal(problem.nativeId, 'later');
     assert.equal(await selected(), before);
   }
+  const wrong = await push({ later: UNKNOWN_BLOCK('![x](asset:Maps/Town)') }, V2);
+  assert.ok(problemsOf(wrong).some(({ code }) => code === 'CONTENT_ASSET_INVALID'));
   ok(await push({ home: 'Hello.', signs: '![An arm](asset:signals/left)' })); // for the tests below
 });
 

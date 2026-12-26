@@ -5,8 +5,10 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
+import { OriginalUnavailable } from '../../dist/catalog/index.js';
 import { projectAssetLink, requestsOf } from '../../dist/cli/asset-link.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { ciGrantOf } from '../../dist/http/ci-keys.js';
@@ -44,6 +46,31 @@ test('each version answers its own bytes', async () => {
     assert.equal(fileOf(Buffer.from(await response.arrayBuffer())).sha256, fileOf(expected).sha256);
     assert.equal(response.headers.get('content-disposition'), 'attachment');
   }
+});
+
+/** Runs `work` while the stored object of version 1 is damaged: the store itself finds that. */
+async function withDamagedOriginal(work) {
+  const db = new DatabaseSync(path.join(t.project.root, 'storage/site-a/foliwake-store.sqlite'));
+  const { sha256 } = fileOf(bytes);
+  const record = (value) =>
+    db.prepare('UPDATE objects SET sha256 = ? WHERE key = ?').run(value, `private/${sha256}.png`).changes;
+  try {
+    assert.equal(record('0'.repeat(64)), 1);
+    await work();
+  } finally {
+    record(sha256);
+    db.close();
+  }
+}
+
+test('a damaged original is missing: 404, without its key', async () => {
+  await withDamagedOriginal(async () => {
+    const response = await read(`${item.id}/versions/1`);
+    assert.equal(response.status, 404);
+    const text = await response.text();
+    assert.equal(JSON.parse(text).error.code, 'MEDIA_ORIGINAL_MISSING');
+    assert.doesNotMatch(text, /private/);
+  });
 });
 
 const REFUSED = {
@@ -125,10 +152,15 @@ test('a folder that names two hundred long paths asks in requests the server rea
     );
     assert.equal(answer.names[0].item.id, item.id);
     const refused = await projectAssetLink({ codeRoot: folder }, { ...env, FOLIWAKE_TOKEN: 'fwk_revoked' });
-    await assert.rejects(refused.server.resolve(['maps/old-town']), (error) => error.about === 'site');
+    await assert.rejects(refused.server.resolve(['maps/old-town']));
+    // Only a lost file is about one picture; a refusal is about all of them.
+    const isAboutSite = (error) => !(error instanceof OriginalUnavailable);
     const version = { id: item.id, n: 1, version: {} };
-    await assert.rejects(refused.server.original(version), (error) => error.about === 'site');
-    await assert.rejects(server.original({ ...version, n: 9 }), (error) => error.about === 'picture');
+    await assert.rejects(refused.server.original(version), isAboutSite);
+    await assert.rejects(server.original({ ...version, n: 9 }), isAboutSite);
+    await withDamagedOriginal(async () => {
+      await assert.rejects(server.original(version), ({ why }) => why === 'missing');
+    });
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
