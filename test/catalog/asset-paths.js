@@ -13,7 +13,8 @@ const BLUE = { r: 10, g: 10, b: 200 };
 /** One page with two uses of one picture: the item's alt text, and the author's own. */
 const SIGNS = '![](asset:signs/arm)\n\n![My words](asset:signs/arm)';
 
-export const usesKeyOf = ({ metadata }) => `bindings/v1/assets/uses/${metadata.assets.uses.slice('sha256:'.length)}.json`;
+export const usesKeyOf = ({ metadata }) =>
+  `bindings/v1/assets/uses/${metadata.assets.uses.slice('sha256:'.length)}.json`;
 
 /** The next live write of `kind` is lost before it lands, and the reference is unreadable right after. */
 function lose(memory, kind) {
