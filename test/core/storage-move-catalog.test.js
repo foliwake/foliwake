@@ -35,6 +35,7 @@ import {
   storeOf,
   twoLiveSites,
   withCore,
+  withStateDb,
 } from './storage-move-site.js';
 
 const BACK = { kind: 'previous' };
@@ -220,7 +221,8 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     const { file } = fixtures[2].project;
     const target = s3Target(await freshBucket(made));
     const lone = 'catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000001.json';
-    moveAcceptTestHooks.afterRecord = async () => void (await openStore(s3Config(target.bucket)).putCreateOnly(lone, Buffer.from('{}')));
+    moveAcceptTestHooks.afterRecord = async () =>
+      void (await openStore(s3Config(target.bucket)).putCreateOnly(lone, Buffer.from('{}')));
     try {
       const refused = await move(file, 'b', target);
       assert.match(JSON.stringify(refused.error), /STORAGE_TARGET_USED/);
@@ -231,20 +233,36 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     await save(file, 'b', 'goes/on');
   });
 
-  test('the new storage is lost after the fence: a cancel gives the site its own back', async () => {
-    const { file } = fixtures[2].project;
-    const target = s3Target(await freshBucket(made));
-    const from = await storeOf(file, 'b');
-    assert.equal((await move(file, 'b', target, failAt('fenced'))).state, 'failed');
-    await deleteTestBucket({ ...seaweed, bucket: target.bucket });
-    await assert.rejects(save(file, 'b', 'refused'), { code: 'STORAGE_MOVED' });
-    const { result } = ok(await cancel(file, 'b'), 'cancel');
-    assert.deepEqual([result.bindingRestored, result.destinationLeft], [true, true]);
-    assert.deepEqual(await storeOf(file, 'b'), from);
-    await save(file, 'b', 'after/the-loss');
-    ok(await move(file, 'b', s3Target(await freshBucket(made))), 'a move after it');
-    assert.deepEqual(await pathsNow(file, 'b'), ['after/the-loss', 'goes/on', 'here']);
-  });
+  /** How the new storage is lost, and whether a cancel can then say that it left something there. */
+  const LOST = {
+    'is gone': { lose: (_file, bucket) => deleteTestBucket({ ...seaweed, bucket }), left: false },
+    'does not answer': {
+      lose: (file) =>
+        withStateDb(file, 'b', (db) =>
+          db.exec(`UPDATE storage_moves SET to_storage = json_set(to_storage, '$.endpoint', 'http://127.0.0.1:1')
+            WHERE state = 'failed'`),
+        ),
+      left: true,
+    },
+  };
+  for (const [how, { lose, left }] of Object.entries(LOST)) {
+    test(`after the fence the new storage ${how}: a cancel gives the site its own back`, async () => {
+      const { file } = fixtures[2].project;
+      const target = s3Target(await freshBucket(made));
+      const from = await storeOf(file, 'b');
+      const before = await pathsNow(file, 'b');
+      assert.equal((await move(file, 'b', target, failAt('fenced'))).state, 'failed');
+      await lose(file, target.bucket);
+      await assert.rejects(save(file, 'b', 'refused'), { code: 'STORAGE_MOVED' });
+      const { result } = ok(await cancel(file, 'b'), 'cancel');
+      assert.deepEqual([result.bindingRestored, result.destinationLeft], [true, left]);
+      assert.deepEqual(await storeOf(file, 'b'), from);
+      await save(file, 'b', `after/${left}`);
+      ok(await move(file, 'b', s3Target(await freshBucket(made))), 'a move after it');
+      ok(await removeOld(file, 'b'), 'removal');
+      assert.deepEqual(await pathsNow(file, 'b'), [...before, `after/${left}`].sort());
+    });
+  }
 
   /** An object with a receipt of its check, as an upload leaves them. */
   async function stored(config, text, folder, ext, more = {}) {
@@ -271,7 +289,6 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     await bucketAdmin(from).remove([wrong]);
     await openStore(from).putCreateOnly(wrong, Buffer.from('fake bytes'));
     await bucketAdmin(from).remove([`media/${orphan.receipt.sha256}.mp3`]);
-    ok(await removeOld(file, 'a'), 'removal of the earlier copy');
 
     const first = s3Target(await freshBucket(made));
     assert.equal((await move(file, 'a', first, failAt('converged'))).state, 'failed');

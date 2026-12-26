@@ -148,6 +148,7 @@ export class World {
     const store = openMoveStore(this.dbPath);
     try {
       const made = await newMove(store.ledger, { site: SITE, ontoPrevious: options.ontoPrevious ?? false });
+      if (!options.ontoPrevious) store.db.exec("UPDATE storage_moves SET previous_state = 'removed'");
       const sql = 'UPDATE storage_moves SET from_target = ?, to_target = ? WHERE id = ?';
       store.db.prepare(sql).run(targetOf(this.home), targetOf(to), made.id);
       this.move = { id: made.id, from: this.home, to };

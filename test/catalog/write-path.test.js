@@ -80,7 +80,15 @@ const TARGET = 'memory:one';
 async function withSite(work) {
   const stateDir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-catalog-site-'));
   const dbPath = path.join(stateDir, 'publisher.sqlite');
-  const site = { org: 'default', id: 'one', store: createMemoryStore(), storageTarget: TARGET, entryTarget: async () => TARGET, stateDir, dbPath };
+  const site = {
+    org: 'default',
+    id: 'one',
+    store: createMemoryStore(),
+    storageTarget: TARGET,
+    entryTarget: async () => TARGET,
+    stateDir,
+    dbPath,
+  };
   try {
     await work(site);
   } finally {
@@ -131,14 +139,27 @@ const codeOf = (work) =>
 
 /** What stands in the way of a call: `before` it is made, or `during` it, as the store is first read. */
 const IN_THE_WAY = {
-  'the entry names other storage': { make: (site) => (site.entryTarget = async () => 'memory:two'), code: 'STORAGE_MOVED' },
+  'the entry names other storage': {
+    make: (site) => (site.entryTarget = async () => 'memory:two'),
+    code: 'STORAGE_MOVED',
+  },
   'the entry cannot be read': {
     make: (site) => (site.entryTarget = () => Promise.reject(Object.assign(new Error('test'), { code: 'EIO' }))),
     code: 'EIO',
   },
-  'the binding names other storage': { make: (site) => bind({ ...site, storageTarget: 'memory:two' }), code: 'STORAGE_MOVED' },
-  'the binding cannot be read': { make: (site) => writeFile(stateBindingPath(site.stateDir), '{'), code: 'SITE_STATE_CONFLICT' },
-  'the site left the storage and came back': { make: (site) => bind(site, '2026-01-06T09:00:00Z'), code: 'STORAGE_MOVED', only: 'during' },
+  'the binding names other storage': {
+    make: (site) => bind({ ...site, storageTarget: 'memory:two' }),
+    code: 'STORAGE_MOVED',
+  },
+  'the binding cannot be read': {
+    make: (site) => writeFile(stateBindingPath(site.stateDir), '{'),
+    code: 'SITE_STATE_CONFLICT',
+  },
+  'the site left the storage and came back': {
+    make: (site) => bind(site, '2026-01-06T09:00:00Z'),
+    code: 'STORAGE_MOVED',
+    only: 'during',
+  },
 };
 for (const [what, { make, code, only }] of Object.entries(IN_THE_WAY)) {
   for (const when of ['before', 'during']) {

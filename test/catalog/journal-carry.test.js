@@ -4,11 +4,19 @@
 // its fence: test/operations/storage-move-catalog-schedules.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
-import { EPOCH_KEY, GENESIS_KEY, JournalCarry, MAX_GENERATION, USED_KEY, entryKey, requestTime } from '../../dist/catalog/index.js';
+import {
+  EPOCH_KEY,
+  GENESIS_KEY,
+  JournalCarry,
+  MAX_GENERATION,
+  USED_KEY,
+  entryKey,
+  requestTime,
+} from '../../dist/catalog/index.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import {
   BY,
@@ -161,48 +169,51 @@ test('a lone opening of a dead founder lands after another site moved in and fou
   }
 });
 
-/** A store whose first write of the root, or of an opening after `seq`, is held until `land`. */
-function holding(store, isHeld) {
+/** A store as a run that dies has it: its first write `isHeld` names leaves, and lands at `land`; no other call does. */
+function dying(store, isHeld) {
   let write = null;
-  const hold =
+  const call =
     (name) =>
     async (key, ...rest) => {
-      if (write !== null || !isHeld(key)) return store[name](key, ...rest);
-      write = () => store[name](key, ...rest);
+      if (write === null && !(name.startsWith('put') && isHeld(key))) return store[name](key, ...rest);
+      write ??= () => store[name](key, ...rest);
       throw new Error('the run died');
     };
-  const view = { ...store, putCreateOnly: hold('putCreateOnly'), putIfMatch: hold('putIfMatch') };
+  const view = { ...store, get: call('get'), putCreateOnly: call('putCreateOnly'), putIfMatch: call('putIfMatch') };
   return { view, land: () => write() };
 }
 
-for (const what of ['root', 'opening']) {
-  for (const hadRoot of [false, true]) {
-    for (const when of ['before', 'after', 'long after']) {
-      const over = hadRoot ? 'over an earlier root' : 'where there was none';
-      test(`the ${what} of a dead run, sent ${over}, lands ${when} this run's own`, async () => {
-        const { scope, store } = await journal();
-        const last = (await tipOf(store)).root.tip.seq;
-        const to = listedStore();
-        if (hadRoot) await carried(store, to, scope);
-        const isOpening = (key) => key.endsWith(`${String(last + 1).padStart(12, '0')}.json`);
-        const { view, land } = holding(to, what === 'root' ? (key) => key === EPOCH_KEY : isOpening);
-        const dead = carryOf(store, view, scope);
-        await dead.requireUnused(keysBelow(to));
-        await dead.follow();
-        await assert.rejects(dead.open());
-        if (when === 'before') await land();
-        await carried(store, to, scope);
-        const { root } = await tipOf(to);
-        if (when === 'after') await land();
-        const { seq } = await catalogOf(to, scope).commit(request([createPicture(scope, 'p/4', 4)]));
-        if (when === 'long after') await land();
-        const now = (await tipOf(to)).root;
-        assert.deepEqual([now.epoch, now.tip.seq], [root.epoch, seq], 'the epoch of the run that went on');
-        assert.deepEqual(await pathsOf(to, scope), ['p/1', 'p/2', 'p/3', 'p/4']);
-      });
+// Side by side: each run that died waits a few seconds before it gives up.
+describe('what a dead run sent', { concurrency: true }, () => {
+  for (const what of ['root', 'opening']) {
+    for (const hadRoot of [false, true]) {
+      for (const when of ['before', 'after', 'long after']) {
+        const over = hadRoot ? 'over an earlier root' : 'where there was none';
+        test(`the ${what} of a dead run, sent ${over}, lands ${when} this run's own`, async () => {
+          const { scope, store } = await journal();
+          const last = (await tipOf(store)).root.tip.seq;
+          const to = listedStore();
+          if (hadRoot) await carried(store, to, scope);
+          const isOpening = (key) => key.endsWith(`${String(last + 1).padStart(12, '0')}.json`);
+          const { view, land } = dying(to, what === 'root' ? (key) => key === EPOCH_KEY : isOpening);
+          const dead = carryOf(store, view, scope);
+          await dead.requireUnused(keysBelow(to));
+          await dead.follow();
+          await assert.rejects(dead.open());
+          if (when === 'before') await land();
+          await carried(store, to, scope);
+          const { root } = await tipOf(to);
+          if (when === 'after') await land();
+          const { seq } = await catalogOf(to, scope).commit(request([createPicture(scope, 'p/4', 4)]));
+          if (when === 'long after') await land();
+          const now = (await tipOf(to)).root;
+          assert.deepEqual([now.epoch, now.tip.seq], [root.epoch, seq], 'the epoch of the run that went on');
+          assert.deepEqual(await pathsOf(to, scope), ['p/1', 'p/2', 'p/3', 'p/4']);
+        });
+      }
     }
   }
-}
+});
 
 test('a root a run finds is never trusted, whatever it says', async () => {
   const { scope, store } = await journal();
@@ -272,10 +283,12 @@ test('followed again, only what is new is read and sent', async () => {
   const { scope, store } = await journal(20);
   const to = listedStore();
   let calls = 0;
-  const counted = (name, inner) => (key, ...rest) => {
-    if (key.includes('/journal/')) calls += 1;
-    return inner[name](key, ...rest);
-  };
+  const counted =
+    (name, inner) =>
+    (key, ...rest) => {
+      if (key.includes('/journal/')) calls += 1;
+      return inner[name](key, ...rest);
+    };
   const from = { ...store, get: counted('get', store) };
   const there = { ...to, get: counted('get', to), putCreateOnly: counted('putCreateOnly', to) };
   const carry = carryOf(from, there, scope);
