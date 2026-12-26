@@ -12,6 +12,7 @@
 import { bindingsOf } from '../bindings/records.js';
 import { isValidId } from '../content/paths.js';
 import { type Channel, type ContentEntry, channelPrefix } from '../publish/records.js';
+import { type BoundVersion, boundVersion } from './bound-versions.js';
 import { INSPECTED_DOMAINS, type TargetRef, parsePublicObject, usesTarget } from './keys.js';
 import type { ObjectRole } from './graph-model.js';
 import { membersOf } from './record-members.js';
@@ -31,7 +32,8 @@ export interface EntryObject {
  * One unit of a walk over an entry. `unreadable`: the entry names something here that no grammar allows.
  * `inconsistent`: it describes a file it does not list. `work`: a unit that names nothing.
  */
-export type EntryPart = EntryObject | { kind: 'unreadable' } | { kind: 'inconsistent' } | { kind: 'work' };
+export type EntryPart =
+  EntryObject | BoundVersion | { kind: 'unreadable' } | { kind: 'inconsistent' } | { kind: 'work' };
 
 const UNREADABLE: EntryPart = Object.freeze({ kind: 'unreadable' });
 const INCONSISTENT: EntryPart = Object.freeze({ kind: 'inconsistent' });
@@ -181,13 +183,20 @@ export function* publicObjects(entry: ContentEntry, channel: Channel): Iterable<
   yield* mediaObjects(entry, channel);
 }
 
-/** The uses records an entry's bindings name, for the domains an inspection reads. */
-export function* boundRecords(entry: ContentEntry): Iterable<EntryPart> {
+/** The catalog versions `metadata.assets` binds, each with its file. */
+function* catalogVersions(versions: unknown, channel: Channel): Iterable<EntryPart> {
+  if (!isObject(versions)) return yield UNREADABLE;
+  for (const name of membersOf(versions)) yield boundVersion(name, versions[name], channel) ?? UNREADABLE;
+}
+
+/** What an entry's bindings name: the uses record of each domain, and the versions of catalog items. */
+export function* boundRecords(entry: ContentEntry, channel: Channel): Iterable<EntryPart> {
   const bindings = bindingsOf(entry.metadata) as Record<string, unknown>;
   for (const domain of INSPECTED_DOMAINS) {
     const binding = bindings[domain];
     if (binding === undefined) continue;
     const target = usesTarget(domain, isObject(binding) ? binding.uses : null);
     yield target === null ? UNREADABLE : plain('uses', target);
+    if (domain === 'assets' && isObject(binding)) yield* catalogVersions(binding.versions, channel);
   }
 }

@@ -4,13 +4,17 @@
 // Two reference types:
 // - TargetRef: a validated key with its class (`record`, `public-object`, `private-object`). It grants nothing: it is
 //   what node identity and the retention scan match.
-// - ProbeRef: permission to `head` one public object, made only from a `public-object` target.
+// - ProbeRef: permission to `head` one stored object: a public one, or the private original of a bound catalog version.
+//   Never a record, and never permission to read: no bytes of an original pass an inspection.
 // Both are issued here and checked again at run time (an object of the same shape made elsewhere is refused).
 import { IMAGE_EXTENSIONS } from '@foliwake/release-formats/constants';
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
 
+import { BINDING_DOMAINS, type BindingDomain } from '../bindings/records.js';
 import { REFERENCE_IMAGE_EXTENSIONS } from '../content/reference-images.js';
+import { type KeyClass, isPrivateKey, storedKeyOf } from '../files/key-class.js';
 import type { Channel } from '../publish/records.js';
+import type { Digest } from '../shared/canonical.js';
 
 export type TargetClass = 'record' | 'public-object' | 'private-object';
 
@@ -28,9 +32,9 @@ export interface ProbeRef {
   readonly key: string;
 }
 
-/** The binding domains whose uses records an inspection reads. `assets` belongs to the catalog layer. */
-export const INSPECTED_DOMAINS = Object.freeze(['entities'] as const);
-export type InspectedDomain = (typeof INSPECTED_DOMAINS)[number];
+/** The binding domains whose uses records an inspection reads. */
+export const INSPECTED_DOMAINS = BINDING_DOMAINS;
+export type InspectedDomain = BindingDomain;
 
 /** Longer than any key a grammar below allows. */
 const MAX_KEY_LENGTH = 200;
@@ -69,6 +73,11 @@ function target(cls: TargetClass, key: string, kind: PublicObjectKind | null): T
 
 const isPlainKey = (key: unknown): key is string =>
   typeof key === 'string' && key.length > 0 && key.length <= MAX_KEY_LENGTH;
+
+const CATALOG_KEY = /^catalog\/v1\/(epoch|genesis|journal\/ep_[0-9a-z]{20}\/\d{12})\.json$/;
+
+/** Whether `key` is one of the media catalog's journal: read by the catalog itself, through the boundary. */
+export const isCatalogKey = (key: unknown): key is string => isPlainKey(key) && CATALOG_KEY.test(key);
 
 /** Whether `key` is a record key an inspection may read. */
 export function isRecordKey(key: unknown): key is string {
@@ -124,15 +133,40 @@ export function usesTarget(domain: string, digest: unknown): TargetRef | null {
   return recordTarget(`bindings/v1/${domain}/uses/${digest.slice('sha256:'.length)}.json`);
 }
 
+/** Whose uses record a target is: its domain and digest; null for any other record. */
+export function usesRecordOf({ key }: TargetRef): { domain: InspectedDomain; digest: Digest } | null {
+  const domain = INSPECTED_DOMAINS.find((each) => key.startsWith(`bindings/v1/${each}/uses/`));
+  if (domain === undefined) return null;
+  return { domain, digest: `sha256:${key.slice(-'.json'.length - 64, -'.json'.length)}` };
+}
+
+/** Whether `key` is that of an original: 64 hex and the extension of an image. */
+function isOriginalKey(key: string): boolean {
+  const name = key.slice(storedKeyOf('private', '', '').length);
+  const extensions: readonly string[] = IMAGE_EXTENSIONS;
+  return isPrivateKey(key) && HEX_NAME.test(name.slice(0, 64)) && extensions.includes(name.slice(64));
+}
+
+/** The target of the file behind a bound catalog version, by its key class; null for what no grammar allows. */
+export function originalTarget(keyClass: KeyClass, name: string, channel: Channel): TargetRef | null {
+  const key = storedKeyOf(keyClass, name, '');
+  if (keyClass === 'media') return parsePublicObject(key, channel);
+  return isPlainKey(key) && isOriginalKey(key) ? target('private-object', key, null) : null;
+}
+
+/** Whether an inspection may ask for the headers of `key`. */
+export const isProbeKey = (key: string): boolean =>
+  isOriginalKey(key) || (parsePublicObject(key, 'preview') ?? parsePublicObject(key, 'live')) !== null;
+
 /** Whether `ref` was issued here (not merely shaped like a target). */
 export function isTargetRef(ref: unknown): ref is TargetRef {
   return typeof ref === 'object' && ref !== null && issuedTargets.has(ref as TargetRef);
 }
 
-/** Permission to `head` a public object. Throws for a record, a private object or a ref not issued here. */
+/** Permission to `head` a stored object. Throws for a record or a ref not issued here. */
 export function probeOf(ref: TargetRef): ProbeRef {
-  if (!isTargetRef(ref) || ref.class !== 'public-object') {
-    throw new TypeError('only an issued public-object target can be probed');
+  if (!isTargetRef(ref) || ref.class === 'record') {
+    throw new TypeError('only an issued target of a stored object can be probed');
   }
   const probe: ProbeRef = Object.freeze({ key: ref.key });
   issuedProbes.add(probe);

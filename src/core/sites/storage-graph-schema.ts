@@ -60,7 +60,16 @@ const stopReason = z.enum([
   'client-gone',
 ]);
 
-const role = z.enum(['body', 'markdown', 'data-file', 'companion', 'reference-image', 'image-copy', 'uses']);
+const role = z.enum([
+  'body',
+  'markdown',
+  'data-file',
+  'companion',
+  'reference-image',
+  'image-copy',
+  'uses',
+  'original',
+]);
 
 const reason = z.strictObject({
   reason: z.enum(['live', 'history', 'preview', 'operation', 'migration-preview']),
@@ -81,6 +90,7 @@ const reasonCounts = z.strictObject({
 const problem = z.enum([
   'OBJECT_MISSING',
   'OBJECT_CHECK_FAILED',
+  'OBJECT_SIZE_DIFFERS',
   'RECORD_MISSING',
   'RECORD_TOO_LARGE',
   'RECORD_INVALID',
@@ -89,16 +99,29 @@ const problem = z.enum([
   'PAGE_NOT_IN_RELEASE',
 ]);
 
+/** A media catalog item at the version a page is bound to. */
+const item = z.strictObject({
+  id: z.string(),
+  version: count,
+  kind: z.string(),
+  ext: z.string(),
+  bytes: count,
+  /** What the catalog says of the item today, for a caller who may read it. No part of the release. */
+  now: z.strictObject({ title: z.string(), path: z.string(), version: count }).optional(),
+});
+
 const node = z.strictObject({
   id: z.string(),
-  kind: z.enum(['page', 'entry', 'record', 'object']),
+  kind: z.enum(['page', 'entry', 'record', 'object', 'item']),
   column: count,
   label: z.string().optional(),
   path: z.string().optional(),
   inRelease: z.boolean().optional(),
   facts: z.record(z.string(), z.string()).optional(),
   roles: z.array(role).optional(),
-  /** The first source names, and how many there are. */
+  /** Of a node of the kind `item`. */
+  item: item.optional(),
+  /** The first source names, or for an item the references pages name it by, and how many there are. */
   names: z.array(z.string()).optional(),
   nameCount: count.optional(),
   key: z.string().optional(),
@@ -115,7 +138,7 @@ const edge = z.strictObject({
   id: z.string(),
   from: z.string(),
   to: z.string(),
-  kind: z.enum(['record', 'in-record', 'body', 'markdown', 'lists', 'companion', 'uses']),
+  kind: z.enum(['record', 'in-record', 'body', 'markdown', 'lists', 'companion', 'uses', 'binds', 'original']),
   roles: z.array(role).optional(),
 });
 
@@ -133,7 +156,7 @@ const release = z.strictObject({
 });
 
 const diffState = z.enum(['complete', 'incomplete', 'unavailable', 'not-requested']);
-const changedField = z.enum(['rendering', 'source', 'markdown', 'path', 'title', 'inRelease', 'roles']);
+const changedField = z.enum(['rendering', 'source', 'markdown', 'assets', 'path', 'title', 'inRelease', 'roles']);
 
 const diff = z.strictObject({
   schema: z.literal('foliwake.storage-graph-diff/1'),
@@ -192,6 +215,8 @@ const coverage = z.strictObject({
     problems: z.array(z.string()),
   }),
   diff: z.strictObject({ state: diffState }),
+  /** Whether the catalog told what the items are now; absent: the answer shows no item. */
+  catalog: z.strictObject({ state: z.enum(['read', 'unread', 'not-allowed']) }).optional(),
   release: membership,
 });
 

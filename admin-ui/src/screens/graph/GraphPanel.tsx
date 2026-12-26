@@ -1,10 +1,12 @@
 // What the selected card stands for: its state, the pages that use it, why it is kept and its storage keys. Beside
 // the canvas on a wide window, in a drawer below 1024 px.
-import type { ReactNode } from 'react';
-
 import type { GraphNode, StorageGraph } from '../../api/storage-graph-types';
-import { type Card, type PageUses, stateOf } from './drawn-graph';
+import { type Card, type PageUses, storedOf, versionsOf } from './drawn-graph';
+import { StoredFile } from './StoredFile';
+import { CatalogNow, WhatWasBound } from './ItemFacts';
+import { versionChange } from './graph-item-text';
 import { ChangeBadge, StateLine } from './GraphCard';
+import { Part } from './GraphPart';
 import { cardTitle, keptBy, keptByScope, kindName, kindNote, problemTexts, sizeText, stateText } from './graph-text';
 
 import { CopyButton } from '@/components/copy-button';
@@ -15,48 +17,17 @@ const CHANGED_FIELDS: Record<string, string> = {
   rendering: 'What the page shows',
   source: 'Its source',
   markdown: 'Its Markdown',
+  assets: 'Its pictures from the media catalog',
   path: 'Its address',
   title: 'Its title',
   inRelease: 'Whether the release has it',
   roles: 'What it is used as',
 };
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-1.5">
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
-  const state = stateOf(node);
-  const size = typeof node.size === 'number' ? sizeText(node.size) : null;
-  const moreNames = (node.nameCount ?? 0) - (node.names?.length ?? 0);
-  const facts = [removed ? null : stateText(state), size, node.contentType].filter(Boolean).join(' · ');
-  return (
-    <li className="grid gap-0.5 border-b py-2 last:border-0" data-key={node.key} data-state={state}>
-      {node.names?.map((name) => (
-        <span key={name} className="text-sm wrap-anywhere">
-          {name}
-        </span>
-      ))}
-      {moreNames > 0 ? <span className="text-muted-foreground text-xs">and {moreNames} more names</span> : null}
-      <span className={cn(monoClass, 'select-all')}>{node.key}</span>
-      <span className="flex items-center justify-between gap-3 text-xs">
-        <span className={state === 'missing' && !removed ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
-          {facts}
-        </span>
-        <CopyButton text={node.key!} label={`the key ${node.key}`} />
-      </span>
-    </li>
-  );
-}
-
 function StorageKeys({ card }: { card: Card }) {
-  const stored = card.members.filter((node) => node.key !== undefined);
-  if (stored.length === 0) return null;
+  const stored = storedOf(card);
+  // The list of many pictures has the key of each beside its name.
+  if (stored.length === 0 || versionsOf(card).length > 1) return null;
   // The missing ones first: they are why someone opens this list.
   const ordered = [...stored].sort((a, b) => Number(b.presence === 'missing') - Number(a.presence === 'missing'));
   return (
@@ -133,6 +104,13 @@ interface UsesProps {
   testId: string;
 }
 
+/** Two versions of one picture have one name: the number tells them apart. */
+function VersionNumber({ card }: { card: Card }) {
+  const [only, ...more] = versionsOf(card);
+  if (only === undefined || more.length > 0) return null;
+  return <span className="text-muted-foreground font-normal">version {only.item!.version}</span>;
+}
+
 /** What a page is stored as and uses, each a way to its card: on a phone the lines run off the screen. */
 function Uses({ title, cards, onSelect, testId }: UsesProps) {
   if (cards.length === 0) return null;
@@ -151,6 +129,7 @@ function Uses({ title, cards, onSelect, testId }: UsesProps) {
             >
               <span className="flex items-center gap-2 text-sm font-medium">
                 {card.kind === 'entry' ? kindName(card.kind) : cardTitle(card)}
+                <VersionNumber card={card} />
                 {card.change === null ? null : <ChangeBadge change={card.change} />}
               </span>
               <StateLine card={card} />
@@ -172,11 +151,11 @@ function Changes({ card, graph }: { card: Card; graph: StorageGraph }) {
       {card.change === 'changed' ? (
         <ul className="grid gap-1 text-sm">
           {fields.map((field) => (
-            <li key={field}>{CHANGED_FIELDS[field]} changed</li>
+            <li key={field}>{card.kind === 'item' ? 'Its file' : CHANGED_FIELDS[field]} changed</li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm">{texts[card.change]}</p>
+        <p className="text-sm">{versionChange(card, graph) ?? texts[card.change]}</p>
       )}
     </Part>
   );
@@ -193,7 +172,7 @@ export interface GraphPanelProps {
 }
 
 export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
-  const problems = problemTexts(card);
+  const problems = problemTexts(card, graph);
   const note = kindNote(card.kind);
   const page = card.kind === 'page' ? card.members[0]! : null;
   return (
@@ -221,6 +200,8 @@ export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
         ) : null}
       </div>
       <Changes card={card} graph={graph} />
+      <WhatWasBound card={card} graph={graph} />
+      <CatalogNow card={card} graph={graph} />
       <Uses title="Uses" cards={uses?.now ?? []} onSelect={onSelect} testId="graph-uses" />
       <Uses
         title="Used only in the version before"

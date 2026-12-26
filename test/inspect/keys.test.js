@@ -11,11 +11,14 @@ import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
 import { REFERENCE_IMAGE_EXTENSIONS } from '../../dist/content/reference-images.js';
 import {
   PUBLIC_MEDIA_EXTENSIONS,
+  isProbeKey,
   isProbeRef,
   isRecordKey,
+  originalTarget,
   parsePublicObject,
   probeOf,
   recordTarget,
+  usesRecordOf,
   usesTarget,
 } from '../../dist/inspect/keys.js';
 
@@ -73,31 +76,49 @@ test('record grammars: exactly the records an inspection reads', () => {
     `content-releases/cr_${H}.json`,
     `preview/content-releases/cr_${H}.json`,
     `bindings/v1/entities/uses/${H}.json`,
+    `bindings/v1/assets/uses/${H}.json`,
     `bindings/v1/evidence/sr_${'1'.repeat(32)}.json`,
   ];
   for (const key of allowed) assert.equal(isRecordKey(key), true, key);
   const refused = [
     'refs/other.json',
-    `bindings/v1/assets/uses/${H}.json`,
+    `bindings/v1/other/uses/${H}.json`,
     `bindings/v1/entities/usage/sr_${'1'.repeat(32)}.json`,
     `code-releases/cd_${H}.json`,
     'history/named-versions.json',
-    `catalog/v1/root.json`,
+    `catalog/v1/epoch.json`,
+    `private/${H}.png`,
     `media/${H}.webp`,
   ];
   for (const key of refused) assert.equal(isRecordKey(key), false, key);
 });
 
-test('a uses record is a record target; only entities uses records are read', () => {
-  const target = usesTarget('entities', `sha256:${H}`);
-  assert.deepEqual({ ...target }, { class: 'record', key: `bindings/v1/entities/uses/${H}.json`, kind: null });
-  assert.equal(usesTarget('assets', `sha256:${H}`), null);
+test('a uses record is a record target, of each binding domain and of no other', () => {
+  for (const domain of ['entities', 'assets']) {
+    const target = usesTarget(domain, `sha256:${H}`);
+    assert.deepEqual({ ...target }, { class: 'record', key: `bindings/v1/${domain}/uses/${H}.json`, kind: null });
+    assert.deepEqual(usesRecordOf(target), { domain, digest: `sha256:${H}` });
+  }
+  assert.equal(usesRecordOf(recordTarget('site.json')), null);
+  assert.equal(usesTarget('other', `sha256:${H}`), null);
   assert.equal(usesTarget('entities', H), null);
 });
 
-test('probes are made only from issued public-object targets', () => {
+test('the original of a bound version: a private image key, or a delivered file by the public grammar', () => {
+  const original = originalTarget('private', `${H}.png`, 'live');
+  assert.deepEqual({ ...original }, { class: 'private-object', key: `private/${H}.png`, kind: null });
+  assert.equal(originalTarget('media', `${H}.csv`, 'live').class, 'public-object');
+  const refused = [`${H}.csv`, `${H}.svg`, `${H}`, `${'A'.repeat(64)}.png`, `derived/${H}.png`, `../${H}.png`, ''];
+  for (const name of refused) assert.equal(originalTarget('private', name, 'live'), null, name);
+  for (const key of ['site.json', `private/derived/${H}.png`, `private/${H}.csv`, `catalog/v1/epoch.json`]) {
+    assert.equal(isProbeKey(key), false, key);
+  }
+});
+
+test('probes are made only from issued targets of stored objects', () => {
   const media = parsePublicObject(`media/${H}.webp`, 'live');
   assert.equal(isProbeRef(probeOf(media)), true);
+  assert.equal(isProbeRef(probeOf(originalTarget('private', `${H}.png`, 'live'))), true);
   assert.throws(() => probeOf(recordTarget('site.json')), TypeError);
   assert.throws(() => probeOf(usesTarget('entities', `sha256:${H}`)), TypeError);
   assert.throws(() => probeOf({ class: 'public-object', key: media.key, kind: 'media' }), TypeError, 'a look-alike');

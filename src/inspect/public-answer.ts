@@ -7,7 +7,7 @@
 import type { BudgetReport, PublicDiff, PublicEdge, PublicNode, StorageGraph } from './graph-json.js';
 import { InspectError } from './stop.js';
 
-/** How the caller hides a site's private values. IDs, storage keys and page paths passed a grammar and stay. */
+/** How the caller hides a site's private values. IDs, storage keys, page and item paths passed a grammar and stay. */
 export interface Disclosure {
   /** Free text: a title, a content type. */
   text(value: string): string;
@@ -24,11 +24,18 @@ export interface AnswerRules {
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
 
-function shownNode(node: PublicNode, { text, name }: Disclosure): PublicNode {
+type Item = NonNullable<PublicNode['item']>;
+
+const shownItem = ({ now, ...bound }: Item, { text }: Disclosure): Item =>
+  now === undefined ? bound : { ...bound, now: { ...now, title: text(now.title) } };
+
+function shownNode(node: PublicNode, disclosure: Disclosure): PublicNode {
+  const { text, name } = disclosure;
   return {
     ...node,
     ...(node.label === undefined ? {} : { label: text(node.label) }),
     ...(node.names === undefined ? {} : { names: node.names.map(name) }),
+    ...(node.item === undefined ? {} : { item: shownItem(node.item, disclosure) }),
     ...(node.contentType === undefined ? {} : { contentType: text(node.contentType) }),
   };
 }

@@ -314,6 +314,14 @@ export class PhaseQueue {
   }
 }
 
+/** `work`, or the stop of its phase: a call in flight is not waited for, and its late answer changes nothing. */
+export async function withinPhase<T>(queue: PhaseQueue, work: Promise<T>): Promise<T> {
+  const stopped = queue.whenStopped().then((reason) => {
+    throw new InspectStop(reason);
+  });
+  return Promise.race([work, stopped]);
+}
+
 /** The call's promise; a call that throws before it returns one is a rejected promise. */
 function started<T>(call: (scope: LaneScope) => Promise<T>, scope: LaneScope): Promise<T> {
   try {

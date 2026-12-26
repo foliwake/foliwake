@@ -2,7 +2,8 @@
 // checked. Presence, "kept by" and "not checked" mean exactly what core's document means by them: an object that was
 // not checked is never called missing, and nothing is ever called unused. Pure: test/admin-ui/drawn-graph.test.js.
 import type { GraphCoverage, GraphNode, RetentionKind, StopReason, StorageGraph } from '../../api/storage-graph-types';
-import { type Card, type CardKind, type CardState, comparisonOf } from './drawn-graph';
+import { type Card, type CardKind, type CardState, comparisonOf, storedOf, versionsOf } from './drawn-graph';
+import { itemConsequences, itemOverline, itemProblemText, itemTitle } from './graph-item-text';
 
 export const COLUMN_TITLES = ['Page', 'Its record and body', 'Images and other files'] as const;
 
@@ -16,7 +17,10 @@ const KIND_NAMES: Record<CardKind, [string, string]> = {
   'reference-image': ['Reference image', 'reference images'],
   'data-file': ['Data file', 'data files'],
   companion: ['Prepared file', 'prepared files'],
+  item: ['Catalog picture', 'catalog pictures'],
+  original: ['Private original', 'private originals'],
   uses: ['Private uses record', 'private uses records'],
+  'asset-uses': ['Private uses record', 'private uses records'],
 };
 
 const KIND_NOTES: Partial<Record<CardKind, string>> = {
@@ -29,7 +33,10 @@ const KIND_NOTES: Partial<Record<CardKind, string>> = {
   'reference-image': 'An image of the site code that the page shows.',
   'data-file': 'A file the page links to.',
   companion: 'A file prepared next to a data file, for example a zip of it.',
+  item: 'A picture of the media catalog, at the version the page was built with.',
+  original: 'The file behind a version of a catalog picture. Private: visitors get copies made from it.',
   uses: 'Which collection entries the page was made from. Private: never served.',
+  'asset-uses': 'Which catalog pictures the page was made from, and how it names them. Private: never served.',
 };
 
 export const kindName = (kind: CardKind): string => KIND_NAMES[kind][0];
@@ -51,6 +58,7 @@ const capital = (text: string): string => text[0]!.toUpperCase() + text.slice(1)
 export function cardTitle(card: Card): string {
   const first = card.members[0]!;
   if (card.pageTitle !== null) return card.pageTitle;
+  if (first.item && versionsOf(card).length === 1) return itemTitle(first.item, first.names);
   if (card.members.length > 1) return capital(KIND_NAMES[card.kind][1]);
   if (first.names?.length) return lastPart(first.names[0]!);
   return kindName(card.kind);
@@ -69,11 +77,12 @@ export function sizeOf(members: readonly GraphNode[]): string | null {
 }
 
 const count = (card: Card, presence: GraphNode['presence']): number =>
-  card.members.filter((node) => node.presence === presence).length;
+  storedOf(card).filter((node) => node.presence === presence).length;
 
 const NODE_STATE: Record<CardState, string> = {
   ok: 'Present',
   missing: 'Missing',
+  replaced: 'Other file in its place',
   failed: 'Check failed',
   invalid: 'Record problem',
   unchecked: 'Not checked',
@@ -92,10 +101,12 @@ const REST: readonly [GraphNode['presence'], string][] = [
   ['unsupported', 'cannot be checked'],
 ];
 
+const GROUP_WORDS: Partial<Record<CardKind, string>> = { 'image-copy': 'copies', item: 'originals' };
+
 /** How many of a group are in each state: "3 of 6 copies · 1 missing · 2 not checked". Nobody speaks for the others. */
 function groupState(card: Card): string {
-  const total = card.members.length;
-  const what = card.kind === 'image-copy' ? 'copies' : 'files';
+  const total = storedOf(card).length;
+  const what = GROUP_WORDS[card.kind] ?? 'files';
   const rest = REST.map(([presence, text]) => [count(card, presence), text] as const).filter(([n]) => n > 0);
   const [first] = rest;
   if (first === undefined) return `${total} of ${total} ${what}`;
@@ -113,26 +124,37 @@ function usersText({ change, pages, pagesBefore }: Card): string {
 /** What stands above a card's title: what it is, its stored name, or for several files how many pages use them. */
 export function cardOverline(card: Card): string {
   const first = card.members[0]!;
+  if (first.item && versionsOf(card).length === 1) return itemOverline(first.item);
   if (card.members.length > 1) return usersText(card);
   return !first.key || first.names?.length ? kindName(card.kind) : shortKey(first.key);
+}
+
+function ownState(card: Card): string {
+  if (card.kind === 'item' && versionsOf(card).length === 1) {
+    return card.state === 'none' || card.state === 'invalid'
+      ? NODE_STATE[card.state]
+      : `Original: ${NODE_STATE[card.state].toLowerCase()}`;
+  }
+  return card.members.length > 1 ? groupState(card) : NODE_STATE[card.state];
 }
 
 /** The state line of a card: "Present · 9.1 kB", "1 of 6 copies missing". A removed object was not looked at. */
 export function cardState(card: Card): string {
   if (card.change === 'removed') return 'Used by the version before';
   if (card.kind === 'entry' && card.state === 'none') return 'Part of the release record';
-  const state = card.members.length > 1 ? groupState(card) : NODE_STATE[card.state];
+  const state = ownState(card);
   const size = card.state === 'ok' ? sizeOf(card.members) : null;
   return [state, size].filter(Boolean).join(' · ');
 }
 
 const PROBLEM_TEXTS: Record<string, string> = {
   OBJECT_MISSING: 'The release names this file, but it is not in the storage.',
+  OBJECT_SIZE_DIFFERS: 'The storage holds a file of another size in its place.',
   OBJECT_CHECK_FAILED: 'The storage did not answer the check. The file may still be there.',
   RECORD_MISSING: 'The release names this record, but it is not in the storage.',
   RECORD_TOO_LARGE: 'This record is larger than the inspector reads.',
   RECORD_INVALID: 'This record holds something it should not; that part was left out.',
-  RECORD_INCONSISTENT: 'The record describes a file that its list of files does not have.',
+  RECORD_INCONSISTENT: 'The records of this page contradict each other: one names something the other does not.',
   MERGE_CONFLICT: 'Two records say different things about it.',
   PAGE_NOT_IN_RELEASE: 'This release does not have the page.',
 };
@@ -140,12 +162,18 @@ const PROBLEM_TEXTS: Record<string, string> = {
 const UNREADABLE_PAGE =
   'What the release says about this page cannot be read, or two pages claim its ID, so what it uses is not known.';
 
-/** What is wrong with the members, each said once. */
-export function problemTexts(card: Card): string[] {
+/**
+ * What is wrong with the members, each said once, and what it means in this graph. Of a card for many pictures nothing
+ * is said here: each of them has texts of its own (picturesOf).
+ */
+export function problemTexts(card: Card, graph: StorageGraph): string[] {
+  if (versionsOf(card).length > 1) return [];
   const codes = new Set(card.members.flatMap((node) => (node.problems ?? []).map((problem) => problem.code)));
   const textOf = (code: string) =>
-    card.kind === 'page' && code === 'RECORD_INVALID' ? UNREADABLE_PAGE : (PROBLEM_TEXTS[code] ?? code);
-  return [...codes].map(textOf);
+    card.kind === 'page' && code === 'RECORD_INVALID'
+      ? UNREADABLE_PAGE
+      : (itemProblemText(card, code) ?? PROBLEM_TEXTS[code] ?? code);
+  return [...[...codes].map(textOf), ...itemConsequences(card, graph)];
 }
 
 const REASON_ORDER: readonly RetentionKind[] = ['live', 'preview', 'migration-preview', 'operation', 'history'];
@@ -187,9 +215,10 @@ function reasonText(kind: RetentionKind, members: readonly GraphNode[]): string 
  * that was checked uses them.
  */
 export function keptBy(card: Card): string[] {
-  const total = card.members.length;
+  const stored = storedOf(card);
+  const total = stored.length;
   return REASON_ORDER.flatMap((kind) => {
-    const having = card.members.filter((node) => (node.referencedBy?.counts[kind] ?? 0) > 0);
+    const having = stored.filter((node) => (node.referencedBy?.counts[kind] ?? 0) > 0);
     if (having.length === 0) return [];
     const some = having.length === total ? '' : ` (${having.length} of these ${total})`;
     return [`${reasonText(kind, having)}${some}`];

@@ -955,6 +955,10 @@ took.
   (not of its account). Whole, `Cache-Control: no-store`; the caller checks the SHA-256.
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
+- The storage graph (`sites.storageGraph`) names the keys of the originals its pages are bound to, and asks the store
+  whether each is there and for its size, never for its bytes. It needs `storage.inspect`, as for the other private keys
+  it names. What the catalog says of an item now, its title, path and current version, it adds only after the check of
+  §9, apart from what the release bound (`item.now`), and reads it within its own time through a handle that only reads.
 - A release never lists a `private/` key in `media`, and nothing that names bytes by hash alone (a batch check, a
   link to a file) can name one.
 - The same bytes may exist in both classes. They are then two objects, on purpose.

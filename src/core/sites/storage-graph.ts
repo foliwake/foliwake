@@ -9,6 +9,7 @@ import { StorageInspector } from '../../inspect/storage-graph.js';
 import { assertCredentials } from '../../sites/config.js';
 import { CoreFailure, type CoreError } from '../errors.js';
 import { requireSiteAccess } from '../grants.js';
+import { itemsNow } from '../media/items-now.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { fieldScrubberFor, localScrubberFor, scrubberFor } from '../scrub.js';
 import type { CoreContext } from '../trpc.js';
@@ -71,6 +72,7 @@ async function readGraph(ctx: CoreContext, input: Input, of: CoreSite, signal?: 
     refresh: input.refresh,
     limits,
     disclosure: disclosureOf(ctx.runtime, of),
+    itemsNow: (ids, reading) => itemsNow(ctx, of, ids, reading),
     signal,
   });
 }

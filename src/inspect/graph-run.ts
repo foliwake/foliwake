@@ -157,7 +157,8 @@ export class GraphBuild {
     const { budget, lanes, inspection, latch, state } = this.context;
     const queue = lanes.queue('presence', { deadline: budget.phaseDeadline(budget.limits.presenceShare) });
     this.#write((after) => (after.presence = queue));
-    const context = { storage: inspection.forPhase(queue), latch, signal: lanes.signal };
+    const onUnusable = () => budget.unusable();
+    const context = { storage: inspection.forPhase(queue), latch, signal: lanes.signal, onUnusable };
     const run = checkPresence(state.graph!.nodes.values(), context);
     await Promise.race([run.all, queue.whenStopped()]);
     return run;

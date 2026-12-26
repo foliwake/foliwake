@@ -1,5 +1,6 @@
 // The public JSON of the storage graph, `foliwake.storage-graph/1`: what core answers, the CLI prints and the
 // dashboard draws. No positions, absolute paths, buckets or endpoints.
+import type { BoundItem } from './bound-versions.js';
 import type { ChangedField } from './graph-diff.js';
 import type {
   EdgeKind,
@@ -10,6 +11,7 @@ import type {
   RetentionKind,
   RetentionReason,
 } from './graph-model.js';
+import type { ItemNow, ItemsNowState } from './items-now.js';
 import type { PresenceCounts } from './presence.js';
 import type { Covered, RetentionPart } from './retention-scan.js';
 import type { ResolvedSelector } from './selectors.js';
@@ -27,7 +29,12 @@ export interface PublicNode {
   inRelease?: boolean;
   facts?: Record<string, string>;
   roles?: ObjectRole[];
-  /** Source names of a data file, as the pages' records give them: the first few, and how many there are. */
+  /** What the release bound, and apart from it (`now`) what the catalog says of the item today. */
+  item?: BoundItem & { now?: ItemNow };
+  /**
+   * Source names of a data file, or the references pages name a catalog version by, as the pages' records give them:
+   * the first few, and how many there are.
+   */
   names?: string[];
   nameCount?: number;
   key?: string;
@@ -107,6 +114,8 @@ export interface Coverage {
     problems: string[];
   };
   diff: { state: DiffState };
+  /** Whether the catalog told what its items are now (`item.now`); absent: the answer shows no item. */
+  catalog?: { state: ItemsNowState };
   release: Membership;
 }
 

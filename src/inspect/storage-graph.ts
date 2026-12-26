@@ -10,7 +10,8 @@ import type { StorageGraph } from './graph-json.js';
 import { projectGraph, usedOf } from './graph-project.js';
 import { type BuildRequest, GraphBuild, type Pinned } from './graph-run.js';
 import { type Disclosure, publicAnswer, requireRoom } from './public-answer.js';
-import { newState } from './graph-state.js';
+import { drawnItems, newState } from './graph-state.js';
+import { type AskItems, type ItemsNow, UNREAD, askItemsNow, itemIdsOf, withItemsNow } from './items-now.js';
 import { Lanes } from './lanes.js';
 import { InspectSlots, Latch, type Slot, answerWithin } from './lifetimes.js';
 import type { InspectLimits } from './limits.js';
@@ -22,6 +23,8 @@ export interface StorageGraphRequest extends BuildRequest {
   refresh: boolean;
   /** Hides what the site keeps private, in every answer. */
   disclosure: Disclosure;
+  /** What the catalog says of the items shown, for this caller; absent: it is not asked. */
+  itemsNow?: AskItems | undefined;
   /** The client's: its abort ends the build. */
   signal?: AbortSignal | undefined;
 }
@@ -51,6 +54,8 @@ function cacheKey(request: StorageGraphRequest, { bindingCreatedAt, refs, intent
 /** What a request answers with: the whole answer, as read. */
 interface Read {
   answer: StorageGraph;
+  /** What its items are now, for this request alone. */
+  now: ItemsNow;
   /** It was kept from an earlier request. */
   kept: boolean;
   /** The build ended by itself. */
@@ -101,20 +106,29 @@ export class StorageInspector {
       kept = request.refresh || key === null ? null : this.#cache.get(key);
       return kept !== null;
     };
-    const build = new GraphBuild({ request, budget, lanes, inspection, latch, state, pinned }).run();
-    const snapshot = (stoppedBy: StopReason | null): Read => {
-      if (kept !== null) return { answer: kept, kept: true, ended: false };
+    const project = (stoppedBy: StopReason | null): StorageGraph => {
       const observedAt = new Date().toISOString();
       const input = { site: request.site.id, channel: request.channel, state, budget, stoppedBy, observedAt };
-      return { answer: projectGraph(input), kept: false, ended: stoppedBy === null };
+      return kept ?? projectGraph(input);
     };
+    let now = UNREAD;
+    const run = async (): Promise<void> => {
+      await new GraphBuild({ request, budget, lanes, inspection, latch, state, pinned }).run();
+      const asking = { ask: request.itemsNow, inspection, lanes, budget };
+      const said = await askItemsNow(kept === null ? drawnItems(state) : itemIdsOf(kept), asking);
+      latch.write(() => void (now = said));
+    };
+    const snapshot = (stoppedBy: StopReason | null): Read => {
+      return { answer: project(stoppedBy), now, kept: kept !== null, ended: kept === null && stoppedBy === null };
+    };
+    const build = run();
     const read = await answerWithin({ build, lanes, latch, slot, clock: this.#clock, snapshot });
     if (read.ended && key !== null && isCacheable(read.answer, budget.usable)) this.#cache.set(key, read.answer);
     return this.#given(request, budget, read);
   }
 
-  #given({ disclosure }: StorageGraphRequest, budget: RequestBudget, { answer, kept }: Read): StorageGraph {
+  #given({ disclosure }: StorageGraphRequest, budget: RequestBudget, { answer, now, kept }: Read): StorageGraph {
     const rules = { disclosure, outputBytes: budget.limits.outputBytes };
-    return publicAnswer(answer, kept ? { ...rules, kept: usedOf(budget) } : rules);
+    return publicAnswer(withItemsNow(answer, now), kept ? { ...rules, kept: usedOf(budget) } : rules);
   }
 }
