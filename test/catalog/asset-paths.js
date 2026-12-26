@@ -29,12 +29,12 @@ function lose(memory, kind) {
 /**
  * A site whose page `signs` shows one picture twice; `plain` and `extra` show none. `late`: runs once, between the
  * preparation of the next operation and its live write. `last`: runs after the last check, right before each live
- * write. `losing`: the kind whose next live write is lost.
+ * write. `losing`: the kind whose next live write is lost. `preview`: runs once, right before the next preview write.
  */
 export async function pathSite() {
   const memory = createMemoryStore();
   const { store, faults } = faultyStore(memory);
-  const armed = { late: null, last: null, losing: null };
+  const armed = { late: null, last: null, losing: null, preview: null };
   const hooks = {
     afterPrepared: async (intent) => {
       const { late } = armed;
@@ -42,16 +42,22 @@ export async function pathSite() {
       armed.late = null;
       await late(intent);
     },
-    beforeCas: (intent) => {
-      if (intent.channel === 'live') armed.last?.();
+    beforeCas: async (intent) => {
+      if (intent.channel === 'preview') return beforePreview();
+      await armed.last?.();
       if (armed.losing !== null && lose(memory, armed.losing)(intent)) armed.losing = null;
     },
+  };
+  const beforePreview = async () => {
+    const { preview } = armed;
+    armed.preview = null;
+    await preview?.();
   };
   const pages = { signs: SIGNS, plain: 'No pictures.', extra: 'None here.' };
   const site = await assetSite({ pages, store, options: { hooks } });
   const item = await site.editor.create('signs/arm', await picture(40, 20, RED), { en: 'An arm.' });
   const version = (await site.editor.itemOf(item)).versions[0];
-  return Object.assign(site, { armed, faults, item, version });
+  return Object.assign(site, { armed, faults, item, memory, version });
 }
 
 export const publish = (site, pages, preview) =>
@@ -82,12 +88,15 @@ async function leftLive(site) {
 
 const previewedSigns = async (site) => (await site.entries('preview')).signs;
 
-/** The operation runs into a lost live write, `change` happens, and recovery resolves it. */
+/** The operation runs into a lost live write, `change` happens, and the recovery of a new publisher resolves it. */
 async function recovered(site, kind, start, change) {
   site.armed.losing = kind;
   const unknown = await start();
   assert.equal(unknown.state, 'commit_unknown', JSON.stringify(unknown));
   await change();
+  const before = site.publisher;
+  await site.reopen();
+  assert.notEqual(site.publisher, before);
   return (await site.publisher.recover()).operations[0];
 }
 
@@ -97,6 +106,29 @@ async function changedLate(site, start, change) {
   const result = await start();
   assert.equal(site.armed.late, null, 'the change came between the preparation and the live write');
   return result;
+}
+
+/** Another publication lands right before the first live write, which is lost; `change` happens; it rebases. */
+async function rebased(site, start, change) {
+  const other = await site.another();
+  const seen = [];
+  site.armed.last = async () => {
+    site.armed.last = null;
+    done(await other.publish({ ...by, pages: ['extra'] }));
+    seen.push('first write lost');
+    site.armed.late = async (intent) => {
+      assert.equal(intent.rebase_count, 1);
+      seen.push('changed');
+      await change();
+    };
+  };
+  try {
+    const result = await start();
+    assert.deepEqual(seen, ['first write lost', 'changed']);
+    return result;
+  } finally {
+    other.close();
+  }
 }
 
 /**
@@ -130,17 +162,7 @@ export const PATHS = {
       const preview = await previewed(site);
       return [await previewedSigns(site), () => publish(site, ['signs'], preview)];
     },
-    async run(site, start, change) {
-      const other = await site.another();
-      try {
-        return await changedLate(site, start, async () => {
-          done(await other.publish({ ...by, pages: ['extra'] }));
-          await change();
-        });
-      } finally {
-        other.close();
-      }
-    },
+    run: rebased,
   },
   'the recovery of a reviewed publication': {
     async prepare(site) {

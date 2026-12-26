@@ -1,9 +1,10 @@
 // Whether what a bound page needs is still stored, asked before every live write (docs/contracts/media-catalog.md
 // §7.4): its uses record, and the original of every version it binds, at its size.
-import type { AssetVersion } from '../content/page-assets.js';
+import type { AssetUse, AssetVersion } from '../content/page-assets.js';
+import { onceEach } from '../shared/once-each.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
-import { OriginalUnavailable, requireOriginal } from './asset-objects.js';
+import { OriginalUnavailable, objectKeyOf, requireOriginal } from './asset-objects.js';
 import { type StoredAssetBinding, readAssetUses } from './reviewed-assets.js';
 
 type ObjectStore = Pick<Store, 'get'> & Partial<Pick<Store, 'head'>>;
@@ -21,14 +22,29 @@ async function isStored(store: ObjectStore, version: AssetVersion): Promise<bool
   }
 }
 
-/** The references of a bound page whose original is no longer stored, sorted; null when its uses record is gone. */
-export async function missingAssets(store: ObjectStore, binding: StoredAssetBinding): Promise<string[] | null> {
-  const uses = await readAssetUses(store, binding);
-  if (uses === null) return null;
-  const missing = new Set<string>();
-  for (const [name, version] of Object.entries(binding.versions)) {
-    if (await isStored(store, version)) continue;
-    for (const { as, to } of uses) if (to === name) missing.add(as);
+/** One pass over the bound pages of an operation. Pages that share a uses record or an original ask for it once. */
+export interface AssetAvailability {
+  /** The uses record of a bound page; null when it is gone. */
+  usesOf(binding: StoredAssetBinding): Promise<AssetUse[] | null>;
+  /** Its references whose original is no longer stored, sorted; null when its uses record is gone. */
+  missing(binding: StoredAssetBinding): Promise<string[] | null>;
+}
+
+export function assetAvailability(store: ObjectStore): AssetAvailability {
+  const records = onceEach<AssetUse[] | null>();
+  const originals = onceEach<boolean>();
+  const usesOf = (binding: StoredAssetBinding) => records(binding.uses, () => readAssetUses(store, binding));
+
+  async function missing(binding: StoredAssetBinding): Promise<string[] | null> {
+    const uses = await usesOf(binding);
+    if (uses === null) return null;
+    const gone = new Set<string>();
+    for (const [name, version] of Object.entries(binding.versions)) {
+      if (await originals(objectKeyOf(version), () => isStored(store, version))) continue;
+      for (const { as, to } of uses) if (to === name) gone.add(as);
+    }
+    return [...gone].sort();
   }
-  return [...missing].sort();
+
+  return { usesOf, missing };
 }

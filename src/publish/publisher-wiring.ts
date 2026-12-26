@@ -127,7 +127,7 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
     ...precommitSteps(core),
     ...reviewed,
     ...expectedPreview(core, { ...code, ...reviewed, tableOnlyChange: tableOnlyChangeOf(collections) }),
-    ...reviewedBindings(core),
+    ...reviewedBindings(core, code),
     ...migration,
     ...reviewRecheck(core, { ...code, ...migration }),
   };

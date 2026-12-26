@@ -23,7 +23,9 @@ A page's status follows the release view (`GET /api/sites/:id/release`):
 | `live-only` | On live, not in the preview (publishing does not remove it) | no |
 
 While new code waits in the preview (`preview_update: migration` with code live does not run), a page differs from
-live by its text (source digest and path), as in the release view.
+live by its path and by what it is made from: its source digest, and its bindings digest (the collection versions, the
+catalog pictures and the values it took). So a page whose text, collection data or pictures a publication would
+change is never `same`. The release view says the same.
 
 `edited` is true when the page's source changed in the selected snapshot after the preview was built: the edit
 was fetched (a sync, a push) and a new preview would show it. Edits not fetched yet are `sources.pending`'s.

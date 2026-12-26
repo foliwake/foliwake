@@ -912,7 +912,8 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   reads them from the store. A storage that does not answer this question is a failure of the store, not a refusal:
   a first attempt fails (`PUBLISH_STORE_FAILED`), and an unknown commit stays unknown until recovery gets an answer. A
   full rollback asks only for the uses records of the pages it changes, before its commit and in its recovery; one that
-  is gone refuses it (`PUBLISH_BINDING_UNAVAILABLE`).
+  is gone refuses it (`PUBLISH_BINDING_UNAVAILABLE`). A conditional write that the store adapter sends again within the
+  deadline of that one write is the same write, so the question is not asked again; it and the write are never atomic.
 - **A migration shows what is current.** Its preview binds the current versions, so a live page may show other pictures
   after it than before. The result of the preview names those pages, and an automatic release (`code deploy` with
   `codeRelease: auto`) holds when there is one (gate `data`, as for collections): the preview stays, for a person to

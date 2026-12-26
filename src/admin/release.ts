@@ -31,6 +31,7 @@ import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
 import { type LiveDelivery, liveDelivery } from './release-delivery.js';
+import { samePageInputs } from '../bindings/review.js';
 import { waitingPages } from './release-waiting.js';
 import { type RecordedPreview, recordedPreview } from '../operations/recorded-preview.js';
 
@@ -250,9 +251,9 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   const LEFT_OUT = 'This page was omitted from the latest preview update.';
   const pageLink = (base: string | null, pagePath: string | null): string | null => (base && pagePath ? joinPageUrl(base, pagePath) : null);
   // New code waits in preview (src/publish/pending-code.ts): its pages render with code live does not
-  // run, so a page differs from live by its text (source and path), and publishing builds it on live code.
+  // run, so a page differs from live by its path and by what it is made from (its source, the collections and
+  // pictures it is bound to), and publishing builds it on live code.
   const pendingCode = live !== null && preview !== null && preview.update === 'migration' && preview.code !== null && preview.code !== live.code ? preview.code : null;
-  const sameText = (a: { path: string; entry: Entry }, b: { path: string; entry: Entry }) => a.path === b.path && a.entry.source_digest !== null && a.entry.source_digest === b.entry.source_digest;
   const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
   const shared = sharedParts(chrome, preview?.entries ?? null, live?.entries ?? null);
   const livePaths = new Set([...(live?.entries.values() ?? [])].map((e) => e.path));
@@ -263,7 +264,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
   const pages: ReleasePageView[] = [];
   for (const { path, entry } of preview?.entries.values() ?? []) {
     const current = live?.entries.get(entry.page_id) ?? null;
-    const state: PageStatus = !current ? 'new' : current.path !== path ? 'moved' : (pendingCode ? sameText(current, { path, entry }) : sameEntry(current.entry, entry)) ? 'same' : 'changed';
+    const state: PageStatus = !current ? 'new' : current.path !== path ? 'moved' : (pendingCode ? samePageInputs(current.entry, entry) : sameEntry(current.entry, entry)) ? 'same' : 'changed';
     pages.push({
       pageId: entry.page_id,
       title: titleOf(entry) ?? titleOf(current?.entry),

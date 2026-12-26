@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { bindingRoots, isRetained } from '../../dist/bindings/retention.js';
-import { compareWithReview, sameBindings } from '../../dist/bindings/review.js';
+import { compareWithReview, sameBindings, samePageInputs } from '../../dist/bindings/review.js';
 import { evidenceKey, putBindingRecord, usesKey } from '../../dist/bindings/store.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 
@@ -70,4 +70,17 @@ test('the retention walk: uses records, each version once through its domain, an
   assert.ok(roots.keys.has(evidenceKey(sr)));
   assert.ok(isRetained(roots, `d/${CV('a')}/sha256-anything.json`));
   assert.equal(isRetained(roots, `v/${CV('f')}`), false);
+});
+
+test('pages of other code are the same when their source and bindings are; an unknown source never is', () => {
+  const digest = (digit) => `sha256:${digit.repeat(64)}`;
+  const page = (source, uses) => ({
+    source_digest: source,
+    metadata: uses === undefined ? null : { title: uses, entities: { versions: { events: 'cv_1' }, uses } },
+  });
+  assert.equal(samePageInputs(page('a', digest('1')), page('a', digest('1'))), true);
+  assert.equal(samePageInputs(page('a', digest('1')), page('a', digest('2'))), false);
+  assert.equal(samePageInputs(page('a', digest('1')), page('a')), false);
+  assert.equal(samePageInputs(page('a'), page('b')), false);
+  assert.equal(samePageInputs(page(null), page(null)), false);
 });

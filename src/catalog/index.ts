@@ -34,11 +34,10 @@ export {
   storedOriginals,
 } from './asset-objects.js';
 export { badReference, unknownAsset } from './asset-problems.js';
-export { missingAssets } from './asset-availability.js';
+export { type AssetAvailability, assetAvailability } from './asset-availability.js';
 export {
   type ReviewedAssetsOptions,
   type ReviewedUses,
-  readAssetUses,
   readReviewedUses,
   reviewedAssets,
 } from './reviewed-assets.js';

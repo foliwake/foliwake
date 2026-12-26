@@ -1,6 +1,8 @@
 // Content operations on live, moved from index.ts: the page list check, the request's precommit
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
+import { usesKey } from '../bindings/store.js';
+import type { Digest } from '../shared/canonical.js';
 import { snapshotItem } from './preview-evidence.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
@@ -270,7 +272,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
         : null;
       const compilation = live.sr.code_release;
       // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
-      const pins = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : {};
+      const pins = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : null;
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, ...pins }),
       );
@@ -294,6 +296,9 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       timings.count('pages.prepared', prepared.length);
       timings.count('pages.changing', changing.length);
       const session = uploadSession(referencedObjects(live.cr, '')); // the live release's objects: read first
+      for (const digest of pins?.reviewedAssets.verified ?? []) {
+        session.markVerified(usesKey('assets', digest as Digest), digest);
+      }
       await timings.phase('upload.content', () =>
         forEachBounded(
           changing.flatMap((p) => p.uploads),

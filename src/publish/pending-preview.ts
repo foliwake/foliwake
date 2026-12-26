@@ -73,7 +73,8 @@ export interface PendingSteps<L extends Live> {
 const PENDING_KEPT = 'The new code is still waiting in preview for its release; live is unchanged.';
 const LIVE_CHANGED = 'Live changed since this migration was prepared, and a migration never rebases. Prepare it again and review it. Live is unchanged.';
 const ids = (cr: ContentReleaseRecord) => new Set(Object.values(cr.entries).map((entry) => entry.page_id));
-const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
+/** The preview landed: only then its message may say what it holds. */
+export const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
 
 /** Why the reviewed pages and their code do not fit (`CODE: message`); null when they do. */
 async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'checkedArtifact'>, sr: SiteReleaseRecord, cr: ContentReleaseRecord): Promise<string | null> {

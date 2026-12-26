@@ -13,16 +13,17 @@
 // Entries without a binding read nothing more, so a site without collections and catalog pictures is unchanged.
 import { bindingsOf } from '../bindings/records.js';
 import { readUses } from '../bindings/store.js';
-import { missingAssets, readAssetUses } from '../catalog/index.js';
+import { type AssetAvailability, assetAvailability } from '../catalog/index.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { missingVersions } from '../collections/entity-objects.js';
 import { codeCollection, versionFit, versionsByCollection } from '../collections/rules-fit.js';
 import { readVersionRecord } from '../collections/version-store.js';
-import { mapBounded } from '../shared/bounded.js';
+import { onceEach } from '../shared/once-each.js';
 import type { Store } from '../store/types.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentEntry } from './records.js';
+import type { PublisherSteps } from './step-types.js';
 
 type BoundEntry = Pick<ContentEntry, 'page_id' | 'metadata'>;
 
@@ -33,46 +34,59 @@ function named(pages: readonly string[]): string {
 }
 
 type ObjectStore = Pick<Store, 'get'> & Partial<Pick<Store, 'head'>>;
+type ForEachBounded = PublisherSteps['forEachBounded'];
 
 const NO_RECORD = 'the record of what it shows';
 
 const quoted = (names: readonly string[]) => names.map((name) => `"${name}"`).join(', ');
 
+/** Reads each record once: pages of one pass often share theirs. */
+function recordsOnce(store: ObjectStore): Pick<Store, 'get'> {
+  const once = onceEach<Awaited<ReturnType<Store['get']>>>();
+  return { get: (key) => once(key, () => store.get(key)) };
+}
+
 /** Why the entities of an entry cannot go live now, or null: a bound version or the uses record is gone. */
-async function missingEntities(store: ObjectStore, { metadata }: BoundEntry): Promise<string | null> {
+async function missingEntities(records: Pick<Store, 'get'>, { metadata }: BoundEntry): Promise<string | null> {
   const binding = bindingsOf(metadata).entities;
   if (binding === undefined) return null;
-  const missing = await missingVersions(store, binding.versions);
+  const missing = await missingVersions(records, binding.versions);
   if (missing.length > 0) return `the version of ${quoted(missing)} it shows`;
-  return (await readUses(store, 'entities', binding.uses)) === null ? NO_RECORD : null;
+  return (await readUses(records, 'entities', binding.uses)) === null ? NO_RECORD : null;
 }
 
 /** Why the pictures of an entry cannot go live now, or null: an original or the uses record is gone. */
-async function missingPictures(store: ObjectStore, { metadata }: BoundEntry): Promise<string | null> {
+async function missingPictures(assets: AssetAvailability, { metadata }: BoundEntry): Promise<string | null> {
   if (metadata.assets === undefined) return null;
-  const missing = await missingAssets(store, metadata.assets);
+  const missing = await assets.missing(metadata.assets);
   if (missing === null) return NO_RECORD;
   return missing.length > 0 ? `the original of ${quoted(missing)}` : null;
 }
 
-const missingObject = async (store: ObjectStore, entry: BoundEntry) =>
-  (await missingEntities(store, entry)) ?? (await missingPictures(store, entry));
-
-/** How many entries are checked at once. */
-const CHECKS = 8;
-
-/** The entries `check` finds something missing for, as a message names them. */
-async function problemsIn(entries: readonly BoundEntry[], check: (entry: BoundEntry) => Promise<string | null>) {
-  const found = await mapBounded(entries, CHECKS, async (entry) => {
+/** What `check` finds missing in the entries, as a message names it; at most the store's limit of requests at once. */
+async function problemsIn(
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+  check: (entry: BoundEntry) => Promise<string | null>,
+): Promise<string[]> {
+  const found = new Map<BoundEntry, string>();
+  await forEachBounded(entries, async (entry) => {
     const what = await check(entry);
-    return what === null ? [] : [`"${entry.page_id}" (${what} is no longer stored)`];
+    if (what !== null) found.set(entry, `"${entry.page_id}" (${what} is no longer stored)`);
   });
-  return found.flat();
+  return entries.flatMap((entry) => found.get(entry) ?? []);
 }
 
 /** Refuses entries whose bound objects the store no longer has (PUBLISH_BINDING_UNAVAILABLE). */
-export async function refuseUnavailableBindings(store: ObjectStore, entries: readonly BoundEntry[]) {
-  const problems = await problemsIn(entries, (entry) => missingObject(store, entry));
+export async function refuseUnavailableBindings(
+  store: ObjectStore,
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+): Promise<void> {
+  const [records, assets] = [recordsOnce(store), assetAvailability(store)];
+  const check = async (entry: BoundEntry) =>
+    (await missingEntities(records, entry)) ?? (await missingPictures(assets, entry));
+  const problems = await problemsIn(entries, forEachBounded, check);
   if (problems.length === 0) return;
   throw new PublishError(
     'PUBLISH_BINDING_UNAVAILABLE',
@@ -85,10 +99,15 @@ export async function refuseUnavailableBindings(store: ObjectStore, entries: rea
  * Refuses a full rollback to entries whose asset uses records are gone: what they show could not be told any more.
  * No original is read: the rollback serves the variants the release already has.
  */
-export async function refuseUnrecordedRollback(store: ObjectStore, entries: readonly BoundEntry[]) {
-  const problems = await problemsIn(entries, async ({ metadata }) => {
+export async function refuseUnrecordedRollback(
+  store: ObjectStore,
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+): Promise<void> {
+  const assets = assetAvailability(store);
+  const problems = await problemsIn(entries, forEachBounded, async ({ metadata }) => {
     if (metadata.assets === undefined) return null;
-    return (await readAssetUses(store, metadata.assets)) === null ? NO_RECORD : null;
+    return (await assets.usesOf(metadata.assets)) === null ? NO_RECORD : null;
   });
   if (problems.length === 0) return;
   throw new PublishError(

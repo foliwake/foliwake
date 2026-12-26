@@ -193,6 +193,7 @@ export function createUploadSession(
   const verifiedKeys = new Map<string, string>(); // key → SHA-256 verified there by this operation
   const inflight = new Map<string, { digest: string; done: Promise<boolean> }>(); // key → its first check/upload
   const once = (key: string, digest: string, run: () => Promise<boolean>): Promise<boolean> => {
+    if (verifiedKeys.get(key) === digest) return Promise.resolve(true); // stored, and its bytes compared
     const pending = inflight.get(key);
     if (pending && pending.digest === digest) return pending.done;
     const done = run().then((ok) => {

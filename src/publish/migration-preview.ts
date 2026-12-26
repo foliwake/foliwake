@@ -25,7 +25,7 @@ import {
   refuseOtherContractCode,
   refuseUnequalContracts,
 } from './migration-rules.js';
-import { pendingPreviewOps } from './pending-preview.js';
+import { pendingPreviewOps, succeeded } from './pending-preview.js';
 import type { PreviewComposition, previewChecks, previewCopies } from './preview-compose.js';
 import type { RebasePreviewSteps, previewSiteRelease } from './preview-op.js';
 import type { precommitSteps } from './publish-op.js';
@@ -178,6 +178,7 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
     for (const p of prepared) entries[p.path] = p.entry;
     assertMigrationPair(withoutProblems(entries), artifact); // pages with problems are shown, and refused by the commit
     const out = await commitMigrationPreview(intent, prepared, entries, artifact, []);
+    if (!succeeded(out)) return out; // a conflict or an unknown outcome says itself what to do
     const leftOut = sourcePages.filter((pageId) => !intent.pages.includes(pageId));
     const pictures = changedPictures(
       live,

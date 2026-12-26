@@ -261,7 +261,7 @@ export function expectedPreview(
     }
     const sr = await readRecord('site-release', siteReleaseKey(current.ref.site_release, PREVIEW_PREFIX));
     const pendingCode = isPendingCode(sr, live.sr.code_release) ? sr.code_release : null;
-    // New code waiting: the pages are built on live code, so a branch host that ran the waiting code showed another pair.
+    // New code waiting: the pages are built on live code, so a branch host with the waiting code showed another pair.
     if (pendingCode) refuseOtherBranchCode(expect, live.sr.code_release);
     else refuseUnreviewedPair(expect, sr, live.sr.code_release);
     return {
@@ -274,7 +274,7 @@ export function expectedPreview(
   return { checkExpectedPreview };
 }
 
-export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef'> & {
+export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef' | 'forEachBounded'> & {
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
 
@@ -288,7 +288,7 @@ function preparedOf(intent: PublishIntent) {
  * of the pages still in the store; and bound pages still as reviewed (structured-content.md §6.7).
  */
 export function reviewRecheck({ store, readRecord }: PublisherCore, steps: RecheckSteps) {
-  const { liveCode, readRef, refuseChangedMigrationPreview } = steps;
+  const { liveCode, readRef, forEachBounded, refuseChangedMigrationPreview } = steps;
 
   // The review comparison of bound pages again, with the pending state of the code that goes live now.
   async function compareBoundAgain(intent: PublishIntent, expect: ExpectedVersion, reviewed: SiteReleaseRecord) {
@@ -309,10 +309,17 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     const from = required(required(intent.base, 'base', intent).site_release, 'base site release', intent);
     const base = await readRecord('site-release', siteReleaseKey(from));
     const live = await readRecord('content-release', contentReleaseKey(base.content_release));
-    const changed = new Set(changedPages(live, back));
+    const changed = new Set(
+      changedPages(
+        live,
+        back,
+        withPictures.map((entry) => entry.page_id),
+      ),
+    );
     await refuseUnrecordedRollback(
       store,
       withPictures.filter((entry) => changed.has(entry.page_id)),
+      forEachBounded,
     );
   }
 
@@ -325,7 +332,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
       const cr = await readRecord('content-release', contentReleaseKey(target.content_release));
-      await refuseUnavailableBindings(store, Object.values(cr.entries)); // also before a recovery resends the CAS
+      await refuseUnavailableBindings(store, Object.values(cr.entries), forEachBounded);
       return;
     }
     if (intent.kind === 'rollback_full') return checkRollback(intent, target);
@@ -333,6 +340,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     await refuseUnavailableBindings(
       store,
       preparedOf(intent).map((p) => p.entry),
+      forEachBounded,
     );
     const expect = intent.expect;
     if (!expect) return;
