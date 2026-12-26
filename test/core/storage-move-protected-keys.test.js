@@ -1,8 +1,8 @@
 // The keys of a founding that lost its writer in a storage move (src/operations/storage-move/protected-keys.ts, docs/
-// contracts/media-catalog.md §2.4): no step reads, records, copies, checks or removes one, whichever side it is on, also
-// when an earlier version recorded it for the copy. They stay where they are, that storage takes no site again, and the
-// site can found its catalog on the storage it moved to. Real moves on local folders and the local SeaweedFS. (A catalog
-// that moves: storage-move-catalog.test.js.)
+// contracts/media-catalog.md §2.4): no step reads, records, copies, checks or removes one, whichever side it is on,
+// also when an earlier version recorded it for the copy. They stay where they are, that storage takes no site again,
+// and the site can found its catalog on the storage it moved to. Real moves on local folders and the local SeaweedFS.
+// (A catalog that moves: storage-move-catalog.test.js.)
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -180,7 +180,7 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
     });
   }
 
-  test('a storage where a founding was lost takes the site back no more; it founds its catalog where it is', async () => {
+  test('a storage where a founding was lost takes the site back no more', async () => {
     const first = await catalogSiteOf(file(), 'b');
     const held = heldWrite(first, GENESIS_KEY);
     const asked = request([createPicture(scopeOf(first), 'lost/one')]);

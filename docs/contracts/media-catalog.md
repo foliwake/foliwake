@@ -202,7 +202,8 @@ unseen. It may land after another site moved in, also after that site founded a 
 which no genesis and no root names; no reader reaches it, no founding meets its key, and a move carries only the chain.
 The storage counts as used from then on, as it should.
 
-An **adoption** of a site's own storage with its catalog, by a server that lost its state, is no move and is not refused.
+An **adoption** of a site's own storage with its catalog, by a server that lost its state, is no move and is not
+refused.
 
 **The switch.** All but the last pass runs without a lock and may run again; the rest runs under the locks:
 
@@ -216,17 +217,18 @@ An **adoption** of a site's own storage with its catalog, by a server that lost 
 | entry | the site's entry names the new storage | the switch is done; the next run sweeps |
 | sweep | the new storage: late files and receipts | the next run sweeps again |
 
-- The opening is `{"op": "epoch.open", "previous", "last_seq", "last_entry"}` after the tip of the old storage's root, by
-  the principal that asked for the move, with a new request id at the later of the server's time and journal time. It is
-  judged by replay before it is written. The new root has one generation more than the old storage's. A journal at its
-  last sequence or generation is refused before the fence (`STORAGE_MOVE_JOURNAL_FULL`).
+- The opening is `{"op": "epoch.open", "previous", "last_seq", "last_entry"}` after the tip of the old storage's root,
+  by the principal that asked for the move, with a new request id at the later of the server's time and journal time.
+  It is judged by replay before it is written. The new root has one generation more than the old storage's. A journal
+  at its last sequence or generation is refused before the fence (`STORAGE_MOVE_JOURNAL_FULL`).
 - The root is written create-only, or over the token of the root read right before, and only under the locks. So the
-  root a dead run sent either lands first and is written over, or lands later and loses, also when the site is live there.
+  root a dead run sent either lands first and is written over, or lands later and loses, also when the site is live
+  there.
 - **After the fence** the root of the old storage is read once more. A root that a dead writer sent may have landed
   right before the fence, and somebody may have been shown it: then the last pass, the opening and the root are made
   again. One that lands later is shown to nobody (below).
-- Nothing else after the fence needs the new storage. A journal that a reader refuses, there or here, or that is not read
-  within a reader's budget, stops the move before the fence (`STORAGE_MOVE_JOURNAL_DAMAGED`,
+- Nothing else after the fence needs the new storage. A journal that a reader refuses, there or here, or that is not
+  read within a reader's budget, stops the move before the fence (`STORAGE_MOVE_JOURNAL_DAMAGED`,
   `STORAGE_MOVE_JOURNAL_NOT_READY`). A run after a fence reads the whole journal before it takes the locks.
 - **Without a root** there is nothing to carry: a store that §2.3 calls empty is moved without its opening and genesis,
   and the catalog is founded anew; one that it calls damaged is refused.
@@ -241,18 +243,18 @@ again with the same id, and it is applied at most once. The move does not look f
 copied and read back, and its SHA-256 and size are those the receipt is about, the format is added to the receipt in the
 new storage. A receipt there of other bytes is left alone.
 
-**The fence of reads and writes.** Every write of a catalog runs inside the site's state lease, as every other writer of
-a site's storage does. The engine has one way to a commit, and it takes the lease. Inside it the writer checks that the
-site's state binding and the site's entry both name the storage of its settings. The binding alone would not do: from the
-fence on it names the new storage, and a cancel may take that back. The entry is read from the record the move itself
-commits (the site database, or the project file), never from a copy kept in memory. A read or a status makes the same
-two checks before it looks and once more when it knows its answer, and compares since when the state is bound. When one
-of them names other storage, or changed meanwhile, the call is refused (`STORAGE_MOVED`, `submitted: false`); when one
-cannot be read, the call fails and gives no answer.
+**The fence of reads and writes.** Every write of a catalog runs inside the site's state lease, as every other writer
+of a site's storage does. The engine has one way to a commit, and it takes the lease. Inside it the writer checks that
+the site's state binding and the site's entry both name the storage of its settings. The binding alone would not do:
+from the fence on it names the new storage, and a cancel may take that back. The entry is read from the record the
+move itself commits (the site database, or the project file), never from a copy kept in memory. A read or a status
+makes the same two checks before it looks and once more when it knows its answer, and compares since when the state is
+bound. When one of them names other storage, or changed meanwhile, the call is refused (`STORAGE_MOVED`,
+`submitted: false`); when one cannot be read, the call fails and gives no answer.
 
 The lease is given back only after every call the write made through its writer has ended, also one that the write did
-not wait for because it failed or was in a hurry; no further call is taken meanwhile. The move's last pass, its fence and
-the site's entry are written under the same lease. So:
+not wait for because it failed or was in a hurry; no further call is taken meanwhile. The move's last pass, its fence
+and the site's entry are written under the same lease. So:
 
 - a write that comes first ends before the last pass, which carries it over;
 - a write that comes after the fence, also from a process with older settings, is refused before anything is sent,
@@ -261,13 +263,13 @@ the site's entry are written under the same lease. So:
 - a writer that dies in the lease is a dead holder, whose lease the move takes over. What it had sent may still land
   later, as may a write abandoned at its deadline.
 
-A server that serves one site from several processes gives them one state folder. **A server with another state folder**
-shares neither the lease nor the binding. It can rely on the journal itself: its commits and those of others exclude each
-other by the root, and while its settings and the entry name one storage it reads that storage's journal. If it reads
-the entry from the same site database, it is refused once the entry is written. It cannot rely on the fence: what it
-commits to the old storage between the move's last look at the root and the entry is lost, though it was answered. Such a
-server must not write while the site moves; if it has an entry of its own, it stays on the old storage until that entry
-is changed.
+A server that serves one site from several processes gives them one state folder. **A server with another state
+folder** shares neither the lease nor the binding. It can rely on the journal itself: its commits and those of others
+exclude each other by the root, and while its settings and the entry name one storage it reads that storage's journal.
+If it reads the entry from the same site database, it is refused once the entry is written. It cannot rely on the
+fence: what it commits to the old storage between the move's last look at the root and the entry is lost, though it
+was answered. Such a server must not write while the site moves; if it has an entry of its own, it stays on the old
+storage until that entry is changed.
 
 **Storage resets.** A reset empties a storage and uses the same keys again, so a write of the old catalog that its
 writer gave up waiting for could land among the records of the new one, and no wait bounds that. A reset is therefore

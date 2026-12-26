@@ -169,7 +169,9 @@ test('a lone opening of a dead founder lands after another site moved in and fou
   }
 });
 
-/** A store as a run that dies has it: its first write `isHeld` names leaves, and lands at `land`; no other call does. */
+/**
+ * A store as a run that dies has it: its first write `isHeld` names leaves, and lands at `land`; no other call does.
+ */
 function dying(store, isHeld) {
   let write = null;
   const call =
@@ -264,7 +266,7 @@ test('a journal at its last generation is refused before anything is sent', asyn
   assert.equal(to.keys.size, 0);
 });
 
-test('a new storage that does not give the journal in the time of a reader is refused, and may be tried again', async () => {
+test('a new storage too slow for a reader is refused, and may be tried again', async () => {
   const { scope, store } = await journal();
   const to = listedStore();
   let time = 0;

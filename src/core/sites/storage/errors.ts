@@ -73,7 +73,8 @@ const ERRORS = [
     code: 'STORAGE_MOVE_JOURNAL_DAMAGED',
     category: 'conflict',
     message:
-      'The media catalog cannot be read as a whole, here or in the new storage. Nothing was switched. Cancel this move.',
+      'The media catalog cannot be read as a whole, here or in the new storage. Nothing was switched. ' +
+      'Cancel this move.',
   },
   {
     code: 'STORAGE_MOVE_JOURNAL_FULL',

@@ -453,8 +453,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       a bucket by hand to use it again: a write still on its way could reach it.
     - Cancelling a move, or removing the old copy, leaves the records of the catalog there (below `catalog/v1/`). Once
       the move is over, delete that bucket or folder yourself, whole.
-    - Between the last two steps of a switch, reads of the catalog are refused like its changes (`STORAGE_MOVED`). A move
-      that stopped there keeps them refused until it is resumed or cancelled.
+    - Between the last two steps of a switch, reads of the catalog are refused like its changes (`STORAGE_MOVED`). A
+      move that stopped there keeps them refused until it is resumed or cancelled.
     - A change that a process was still saving when it died, or that was answered with no outcome, can miss a move. Its
       request, sent again with the same id, is applied; the move itself says nothing.
     - A move reads the whole journal, from both storages, with the time a server gives one read (two minutes). A journal

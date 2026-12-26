@@ -8,9 +8,9 @@
 // or not. The journal's own `openCatalog` is not exported by this module's index, and test/catalog/write-path.test.js
 // holds every other source file to it.
 //
-// The binding alone does not say which storage is the site's: between the fence of a move and its last step it names the
-// new one, and a cancel may still take that back. So every call also asks the site's entry, the very record a move
-// commits: a write inside the lease, a read before it looks and again once it knows its answer.
+// The binding alone does not say which storage is the site's: between the fence of a move and its last step it names
+// the new one, and a cancel may still take that back. So every call also asks the site's entry, the very record a
+// move commits: a write inside the lease, a read before it looks and again once it knows its answer.
 //
 // A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
 // that is harmless: a storage a site with a catalog left never serves a site again (./journal/carry.ts). A reset would

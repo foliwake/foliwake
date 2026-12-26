@@ -9,7 +9,8 @@ import type {
   StorageKind,
 } from '../../../api/storage-types';
 
-export type CheckOutcome = 'pass' | 'missing' | 'permission' | 'bad-key' | 'not-empty' | 'used' | 'foreign' | 'space' | 'failed';
+export type CheckOutcome =
+  'pass' | 'missing' | 'permission' | 'bad-key' | 'not-empty' | 'used' | 'foreign' | 'space' | 'failed';
 
 /** A refusal of the check itself (core's error code and message), shown instead of a step list. */
 export interface CheckRefusal {

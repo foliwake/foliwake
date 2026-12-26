@@ -2,7 +2,8 @@
 // never held a record of a catalog: marked as used first, then given the authenticated chain, entry by entry, then
 // proved there by the journal's own reader with the limits of any other reader. `follow` does that and may run again
 // after more was saved: only what is new is read then. `open` writes the opening of a new epoch and the root. It runs
-// under the site's locks alone, so that a run that lost its move never writes over the root of a site that is live there.
+// under the site's locks alone, so that a run that lost its move never writes over the root of a site that is live
+// there.
 //
 // Nothing found in the new storage is ever trusted: each run opens an epoch of its own, over whatever root an earlier
 // run left. The storage the site is on is only read.
@@ -177,7 +178,9 @@ export class JournalCarry {
 
   readonly #deadline = (): number => this.#options.clock.now() + this.#options.readMs;
 
-  /** The old storage's root as an ordinary reader takes it; null when it holds no journal, or an unfinished founding. */
+  /**
+   * The old storage's root as an ordinary reader takes it; null when it holds no journal, or an unfinished founding.
+   */
   #sourceRoot(): Promise<ObservedRoot | null> {
     return judged(async () => {
       const deadline = this.#deadline();
@@ -269,8 +272,9 @@ export class JournalCarry {
   }
 
   /**
-   * Writes the root only over the one it read right before, or where there was none. A root that a dead run sent and that
-   * lands meanwhile makes this write lose, and is written over; one that lands later finds another root than it read.
+   * Writes the root only over the one it read right before, or where there was none. A root that a dead run sent and
+   * that lands meanwhile makes this write lose, and is written over; one that lands later finds another root than it
+   * read.
    */
   #replaceRoot(root: RootRecord) {
     const { to, clock } = this.#options;

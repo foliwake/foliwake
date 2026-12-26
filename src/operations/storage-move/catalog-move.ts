@@ -1,6 +1,6 @@
-// The media catalog of a site whose storage moves (docs/contracts/media-catalog.md §2.4): the steps of the catalog's own
-// module (src/catalog/journal/carry.ts) at their places in a run, with their failures as the move's. No other step of a
-// move touches a key of a catalog (./protected-keys.ts).
+// The media catalog of a site whose storage moves (docs/contracts/media-catalog.md §2.4): the steps of the catalog's
+// own module (src/catalog/journal/carry.ts) at their places in a run, with their failures as the move's. No other
+// step of a move touches a key of a catalog (./protected-keys.ts).
 import { type CarryProblem, JournalCarry, JournalCarryError, markFounding } from '../../catalog/index.js';
 import { bucketAdmin } from '../../store/bucket-admin.js';
 import { openStore } from '../../store/index.js';
@@ -52,8 +52,8 @@ export class CatalogMove {
   }
 
   /**
-   * Copies and proves what the catalog holds now; false when a stop ended it (under the locks none may). The storage counts as one a catalog was
-   * founded in from before its mark: it is never reset (src/catalog/founding.ts).
+   * Copies and proves what the catalog holds now; false when a stop ended it (under the locks none may). The storage
+   * counts as one a catalog was founded in from before its mark: it is never reset (src/catalog/founding.ts).
    */
   follow({ mayStop }: { mayStop: boolean }): Promise<boolean> {
     const { store, run, ports } = this.#input;

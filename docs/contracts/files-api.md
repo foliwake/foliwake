@@ -288,7 +288,8 @@ copy sessions and claims: an upload in flight starts again on the new storage. R
 ([media-catalog.md](media-catalog.md) §2.4). An answer that a file is stored (a whole-file PUT, a completion, a batch
 with a `present` object) is given only while the site's settings still name the store it went to and its binding holds
 (otherwise `503 STORAGE_MOVED`), and while its `files` setting is the one the request was judged by (otherwise
-`503 FILES_SETTINGS_CHANGED`). The client asks the batch check again, which answers by the kinds and limits of that moment.
+`503 FILES_SETTINGS_CHANGED`). The client asks the batch check again, which answers by the kinds and limits of
+that moment.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

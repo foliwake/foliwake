@@ -184,7 +184,7 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
       return steps.find(({ id }) => id === 'empty').code;
     });
 
-  test('cancelled after its epoch was opened: the site goes on where it was, and nobody may go there again', async () => {
+  test('cancelled after its fence: the site goes on where it was, and nobody may go there again', async () => {
     const { file } = fixtures[2].project;
     const from = await storeOf(file, 'a');
     await save(file, 'a', 'one');

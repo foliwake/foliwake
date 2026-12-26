@@ -22,7 +22,9 @@ export interface ProbeStep {
   /** null: not run (an earlier step stopped the check), or not needed yet. */
   ok: boolean | null;
   message?: string;
-  /** What failed, as a stable code (`empty`: STORAGE_TARGET_NOT_EMPTY, STORAGE_TARGET_USED or STORAGE_TARGET_FOREIGN). */
+  /**
+   * What failed, as a stable code (`empty`: STORAGE_TARGET_NOT_EMPTY, STORAGE_TARGET_USED or STORAGE_TARGET_FOREIGN).
+   */
   code?: string;
   variable?: KeyVariable;
   provider?: { status: number; code: string | null };

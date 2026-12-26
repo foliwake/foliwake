@@ -1,6 +1,6 @@
 // The keys no step of a storage move touches but the catalog's own (./catalog-move.ts): those of the media catalog
-// (docs/contracts/media-catalog.md §2.4). They say that a storage was used, and a write still on its way may add to them,
-// so a cancel and the removal of an old copy leave them: such a storage never takes a site again.
+// (docs/contracts/media-catalog.md §2.4). They say that a storage was used, and a write still on its way may add to
+// them, so a cancel and the removal of an old copy leave them: such a storage never takes a site again.
 //
 // The rule is held in one place: every place of a move is opened guarded (./bounded-read.ts), so the plan of a copy,
 // the copy, the check, the sweep, a cancel and the removal of an old copy are never shown such a key and cannot name

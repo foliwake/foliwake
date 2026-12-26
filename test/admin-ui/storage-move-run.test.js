@@ -253,6 +253,7 @@ test('done: the result on the summary, the summary read again, the old copy kept
   assert.match(old, /The old copy is kept/);
   assert.match(old, /The copy on this server’s disk stays as it was today at \d\d:\d\d; nothing was deleted/);
   assert.match(old, /Moving back to it and removing it come in the next update\./);
+  assert.match(old, /with a media catalog cannot move back/);
   assert.equal(await page.getByRole('button', { name: /Move back|Remove old copy/ }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Move storage…' }).isDisabled(), true);
   await context.close();
