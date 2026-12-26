@@ -254,20 +254,24 @@ for (const keepSite of [true, false]) {
   }
 }
 
-test('a name removed while the server is asked: the page is of one reading, and the next one has no picture', T, async () => {
-  const state = { now: await versionOf(1, await picture(95, 30, { r: 9, g: 0, b: 9 })), reads: [] };
-  state.during = () => writeFile(contentFile('a.md'), page('a', 'No picture.'));
-  const get = await start(linkTo(state), { keepSite: true });
-  try {
-    const src = srcOf(await (await get('/a')).text());
-    assert.equal((await get(src)).status, 200, 'the page that shows it is the present one');
-    assert.doesNotMatch(await (await get('/a')).text(), /<img/);
-    assert.equal((await get(src)).status, 404);
-  } finally {
-    await writeFile(contentFile('a.md'), asked('signs/arm'));
-    await settled();
-  }
-});
+test(
+  'a name removed while the server is asked: the page is of one reading, and the next one has no picture',
+  T,
+  async () => {
+    const state = { now: await versionOf(1, await picture(95, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+    state.during = () => writeFile(contentFile('a.md'), page('a', 'No picture.'));
+    const get = await start(linkTo(state), { keepSite: true });
+    try {
+      const src = srcOf(await (await get('/a')).text());
+      assert.equal((await get(src)).status, 200, 'the page that shows it is the present one');
+      assert.doesNotMatch(await (await get('/a')).text(), /<img/);
+      assert.equal((await get(src)).status, 404);
+    } finally {
+      await writeFile(contentFile('a.md'), asked('signs/arm'));
+      await settled();
+    }
+  },
+);
 
 test('a kept site asks once a page load: a failure is its answer, and the next load asks again', T, async () => {
   mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });

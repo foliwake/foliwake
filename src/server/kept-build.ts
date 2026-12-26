@@ -26,7 +26,12 @@ export interface KeptBuildOptions<T> {
  * Answers the build of the present inputs. A failed build is not kept: the next call builds again. Inputs that
  * keep changing are built as they are after one wait, and that build is not kept either.
  */
-export function createKeptBuild<T>({ observe, build, isPresent = () => true, settleMs }: KeptBuildOptions<T>): () => Promise<T> {
+export function createKeptBuild<T>({
+  observe,
+  build,
+  isPresent = () => true,
+  settleMs,
+}: KeptBuildOptions<T>): () => Promise<T> {
   let kept: { key: string; value: T } | null = null;
   let running: { key: string; result: Promise<T> } | null = null;
   let looking: Promise<ObservedInputs> | null = null;
