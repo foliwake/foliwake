@@ -1,8 +1,9 @@
 // Google for `foliwake drive to-docs`, run by the site owner on their own computer: one OAuth consent in the
 // browser (installed-app flow, loopback redirect, PKCE; the token stays in memory and is never stored), the
 // upload of the Word file into the lesson folder with conversion to Google Docs, and the converted document
-// read back (documents.get without suggestions, its images from their short-lived contentUri), and the named ranges
-// that carry its invisible IDs (batchUpdate, only at the revision read).
+// read back (documents.get without suggestions, its images from their short-lived contentUri), the named ranges
+// that carry its invisible IDs (batchUpdate, only at the revision read), and --replace-content: the Word file
+// written into an existing document (files.update, the same file ID).
 // Scope `drive.file`: the tool sees only the files it creates. It never reads or changes anything else.
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -12,6 +13,7 @@ export const SCOPE_DRIVE_FILE = 'https://www.googleapis.com/auth/drive.file';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType';
+const UPDATE_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const DOCS_URL = 'https://docs.googleapis.com/v1/documents';
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DOC_MIME = 'application/vnd.google-apps.document';
@@ -90,13 +92,21 @@ async function exchangeCode(client: OAuthClient, code: string, verifier: string,
   return json.access_token;
 }
 
+/** A Drive multipart upload body: the file's metadata, then the Word file. */
+function multipartDocx(metadata: Record<string, unknown>, bytes: Uint8Array): { body: Buffer; contentType: string } {
+  const boundary = `foliwake-${randomBytes(8).toString('hex')}`;
+  const json = `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`;
+  const file = `--${boundary}\r\ncontent-type: ${DOCX_MIME}\r\n\r\n`;
+  const end = `\r\n--${boundary}--\r\n`;
+  const body = Buffer.concat([Buffer.from(json + file), Buffer.from(bytes), Buffer.from(end)]);
+  return { body, contentType: `multipart/related; boundary=${boundary}` };
+}
+
 /** Uploads the Word file into `folderId` as a Google Docs document named `name`; returns its ID. */
 export async function uploadAsDoc(token: string, upload: { name: string; folderId: string; bytes: Uint8Array }, fetchImpl: FetchLike = fetch): Promise<string> {
-  const boundary = `foliwake-${randomBytes(8).toString('hex')}`;
-  const metadata = JSON.stringify({ name: upload.name, mimeType: DOC_MIME, parents: [upload.folderId] });
-  const head = `--${boundary}\r\ncontent-type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\ncontent-type: ${DOCX_MIME}\r\n\r\n`;
-  const body = Buffer.concat([Buffer.from(head), Buffer.from(upload.bytes), Buffer.from(`\r\n--${boundary}--\r\n`)]);
-  const headers = { authorization: `Bearer ${token}`, 'content-type': `multipart/related; boundary=${boundary}` };
+  const metadata = { name: upload.name, mimeType: DOC_MIME, parents: [upload.folderId] };
+  const { body, contentType } = multipartDocx(metadata, upload.bytes);
+  const headers = { authorization: `Bearer ${token}`, 'content-type': contentType };
   const response = await fetchImpl(UPLOAD_URL, { method: 'POST', headers, body });
   const json = (await response.json().catch(() => null)) as { id?: unknown; mimeType?: unknown } | null;
   if (!response.ok || typeof json?.id !== 'string') throw new Error(`Google Drive refused the upload (HTTP ${response.status}); check the folder ID and that you can add files to it`);
@@ -104,9 +114,17 @@ export async function uploadAsDoc(token: string, upload: { name: string; folderI
   return json.id;
 }
 
-/** The document as the Drive folder reader reads it (one tab, suggestions left out). */
-export async function readDocument(token: string, id: string, fetchImpl: FetchLike = fetch): Promise<Record<string, any>> {
-  const url = `${DOCS_URL}/${encodeURIComponent(id)}?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS`;
+/** How documents.get shows suggestions: left out (as the Drive folder reader reads), or marked inline. */
+export type SuggestionsView = 'PREVIEW_WITHOUT_SUGGESTIONS' | 'SUGGESTIONS_INLINE';
+
+/** The document as the Drive folder reader reads it (one tab, suggestions left out), or with `view`. */
+export async function readDocument(
+  token: string,
+  id: string,
+  fetchImpl: FetchLike = fetch,
+  view: SuggestionsView = 'PREVIEW_WITHOUT_SUGGESTIONS',
+): Promise<Record<string, any>> {
+  const url = `${DOCS_URL}/${encodeURIComponent(id)}?includeTabsContent=true&suggestionsViewMode=${view}`;
   const response = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error(`Google Docs did not return document ${id} (HTTP ${response.status})`);
   return (await response.json()) as Record<string, any>;
@@ -124,6 +142,22 @@ export async function readImages(document: Record<string, any>, fetchImpl: Fetch
     out.set(id, new Uint8Array(await response.arrayBuffer()));
   }
   return out;
+}
+
+/**
+ * Replaces the content of Google Docs document `id` with the Word file (Drive files.update, converted by Google):
+ * the same file ID, a new revision in its history. Drive takes no revision precondition here: the caller checks
+ * the revision just before.
+ */
+export async function replaceWithDocx(token: string, id: string, bytes: Uint8Array, fetchImpl: FetchLike = fetch) {
+  const url = `${UPDATE_URL}/${encodeURIComponent(id)}?uploadType=multipart&supportsAllDrives=true&fields=id,mimeType`;
+  const { body, contentType } = multipartDocx({}, bytes);
+  const headers = { authorization: `Bearer ${token}`, 'content-type': contentType };
+  const response = await fetchImpl(url, { method: 'PATCH', headers, body });
+  const json = (await response.json().catch(() => null)) as { id?: unknown; mimeType?: unknown } | null;
+  if (!response.ok) throw new Error(`Google Drive refused to replace document ${id} (HTTP ${response.status})`);
+  if (json?.id !== id) throw new Error(`Google Drive answered file ${String(json?.id)}, not document ${id}`);
+  if (json.mimeType !== DOC_MIME) throw new Error(`Google Drive left document ${id} as ${String(json.mimeType)}`);
 }
 
 /**

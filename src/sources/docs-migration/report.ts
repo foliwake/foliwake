@@ -25,7 +25,12 @@ function noteLines(notes: PageNote[]): string[] {
   return lines;
 }
 
-function differenceLines(what: string, found: Difference[], pictures: PictureNote[], notes: PageNote[] = []): string[] {
+export function differenceLines(
+  what: string,
+  found: Difference[],
+  pictures: PictureNote[],
+  notes: PageNote[] = [],
+): string[] {
   const head = found.length === 0 ? [`${what}: the same page.`] : [`${what}: the pages differ in ${found.length} place${found.length === 1 ? '' : 's'}.`];
   const shown = found.slice(0, MAX_SHOWN).map((d) => {
     const why = d.pictures ? `\n    Pictures: ${d.pictures}` : '';
@@ -50,7 +55,26 @@ export function reportLines(report: ToDocsReport): string[] {
   }
   if (report.docx) lines.push(`Word file: ${report.docx}`);
   if (report.stamped !== null) lines.push(`IDs stamped on the uploaded document (invisible named ranges): ${report.stamped}.`);
-  if (report.remote !== null) lines.push(...differenceLines(`Uploaded document ${report.documentId}`, report.remote, report.pictures.remote, report.notes.remote));
+  if (report.revisionId !== null) lines.push(`Document ${report.documentId} is at revision ${report.revisionId}.`);
+  lines.push(...inPlaceLines(report));
+  if (report.remote !== null) {
+    lines.push(...differenceLines(remoteName(report), report.remote, report.pictures.remote, report.notes.remote));
+  }
   if (report.archived) lines.push(`Markdown file moved to ${report.archived}. The next sync lets the document take over the page.`);
   return lines;
+}
+
+/** The document read back: uploaded, or written in place (--replace-content), or left as it was. */
+function remoteName(report: ToDocsReport): string {
+  if (report.inPlace === null) return `Uploaded document ${report.documentId}`;
+  return report.inPlace.written ? `Document ${report.documentId} as written` : `Document ${report.documentId}`;
+}
+
+/** --replace-content: whether the document was written, and its revisions before and after. */
+function inPlaceLines(report: ToDocsReport): string[] {
+  const done = report.inPlace;
+  if (!done?.written) return [];
+  const id = report.documentId;
+  const revisions = `revision ${done.revisionBefore} → ${done.revisionAfter ?? 'not read back'}`;
+  return [`Document ${id} written in place (the same file ID; ${revisions}; Drive keeps the earlier version).`];
 }
