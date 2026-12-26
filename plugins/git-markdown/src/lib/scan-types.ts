@@ -16,7 +16,7 @@ export type PageItem = {
   file: string;
   /** Set for an item that can only be an error result. */
   problem: ItemProblem | null;
-  /** The Markdown bytes, kept only with a Drive art folder (fingerprints.ts). */
+  /** The Markdown bytes (fingerprints.ts); null for an item with a problem. */
   bytes: Uint8Array | null;
 };
 

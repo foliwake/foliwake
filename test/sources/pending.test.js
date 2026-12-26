@@ -40,6 +40,19 @@ describe('pendingChanges', () => {
     assert.deepEqual(counts, { changed: 0, new: 0, removed: 0, unknown: 0 });
   });
 
+  test('a pinned revision (a commit) says nothing about one item: another one is unknown, never changed', () => {
+    const pinned = { items: [item('a', { revision: 'c1' }), item('b', { revision: 'c1' }), item('c', { revision: 'c1' })], fingerprints: { a: 'fp-a', b: 'fp-b' }, consistency: 'immutable-revision' };
+    const at = (revision) => [
+      { nativeId: 'a', revision, path: 'a.md', fingerprint: 'fp-a' },
+      { nativeId: 'b', revision, path: 'b.md', fingerprint: 'fp-b2' },
+      { nativeId: 'c', revision, path: 'c.md', fingerprint: 'fp-c' }, // the base recorded no fingerprint for it
+    ];
+    const next = pendingChanges(at('c2'), pinned);
+    assert.deepEqual(new Map(next.changes.map((c) => [c.nativeId, c.kind])), new Map([['b', 'changed'], ['c', 'unknown']]));
+    const same = pendingChanges(at('c1'), pinned);
+    assert.deepEqual(same.changes.map((c) => c.nativeId), ['b'], 'the same commit: the same page');
+  });
+
   test('nothing selected yet: every listed item is new', () => {
     const { counts, changes } = pendingChanges([{ nativeId: 'x', revision: null, path: 'x.md' }], null);
     assert.deepEqual(counts, { changed: 0, new: 1, removed: 0, unknown: 0 });

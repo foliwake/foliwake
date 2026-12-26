@@ -5,7 +5,8 @@
 //   listed item whose revision did not move is kept; a kept item is NOT verified for publication.
 // - incremental (the default of every other sync, admin and CLI): nothing is requested. An item is
 //   kept only when the plugin lists the same content fingerprint for it as the base recorded
-//   (ItemDescriptor.fingerprint); such an item is confirmed, i.e. verified like a read one. Items
+//   (ItemDescriptor.fingerprint); such an item is confirmed, i.e. verified like a read one. The revision
+//   of a pinned source (a commit) names the whole source, so another commit alone reads nothing. Items
 //   without a fingerprint are read. A changed page takes a media file from the base when its
 //   media fingerprint is unchanged.
 // - requested by fingerprint (fast preview, E1): a caller names items of a plugin without scoped
@@ -115,6 +116,13 @@ export async function planScope(site: SourceSite, source: SourceConfig, resolved
 }
 
 /**
+ * Whether the plan keeps items by fingerprint and their revision is the pinned one of the whole source (a commit):
+ * that revision moves with every change anywhere, so only the fingerprint tells whether an item changed.
+ */
+const pinnedByFingerprint = (plan: ScopePlan): boolean =>
+  plan.incremental && plan.baseline.manifest.consistency === 'immutable-revision';
+
+/**
  * Why a listed item is read in a scoped or incremental update (empty: it may be kept), and whether
  * keeping it is confirmed by an unchanged content fingerprint.
  */
@@ -122,15 +130,17 @@ export function readReasons(plan: ScopePlan, item: ItemDescriptor, before: Snaps
   const why: ReadReason[] = [];
   if (requested.has(item.nativeId)) why.push('requested');
   if (!before || before.page_id !== pageId) return { why: [...why, 'new'], confirmed: false };
-  if (item.revision === null || before.revision === null) why.push('revision-unknown');
-  else if (item.revision !== before.revision) why.push('revision-changed');
-  // A reported document path that is not the base's: the item moved, so it is read (its mapping and page path may change).
-  if (item.path !== undefined && item.path !== before.document) why.push('document-moved');
   const now = item.fingerprint ?? null;
   const was = plan.record.fingerprints?.items[item.nativeId] ?? null;
+  const sameContent = now !== null && now === was;
+  const vouched = sameContent && pinnedByFingerprint(plan);
+  if (item.revision === null || before.revision === null) why.push('revision-unknown');
+  else if (item.revision !== before.revision && !vouched) why.push('revision-changed');
+  // A reported document path that is not the base's: the item moved, so it is read (its mapping and page path may change).
+  if (item.path !== undefined && item.path !== before.document) why.push('document-moved');
   if (now !== null && was !== null && now !== was) why.push('fingerprint-changed');
   else if (plan.incremental && (now === null || was === null)) why.push('fingerprint-unknown');
-  return { why, confirmed: why.length === 0 && now !== null && now === was };
+  return { why, confirmed: why.length === 0 && sameContent };
 }
 
 /** The reason an incremental plan cannot be used for this scan (null: usable). */

@@ -73,6 +73,21 @@ Only on a site with the `files` setting. The engine tells `create()` the site's 
   Drive art folder or `_art/` is a page error (`SOURCE_UNSUPPORTED`). `.json` is requested once for both the art
   manifest and the records.
 
+## Incremental sync
+
+Every page lists a fingerprint (`gm-art1:…`, `src/lib/fingerprints.ts`), with and without `driveImages`. A sync reads
+only the pages whose fingerprint changed, and `foliwake source pending` names only those. It covers:
+
+- the Markdown bytes and the path of the page, and the operation limits;
+- every image the page can reference: the Git entries on the path, or with `driveImages` the prefix and the Drive
+  listing (file ID, `sha256Checksum`, `md5Checksum`, size, `headRevisionId`), and every variant of its art keys;
+- every data file it links (its pointer in its place when the commit has one) and an MP3's narration sidecar.
+
+The commit is not part of it: a commit that touches none of these reads no page. The kept pages are recorded at the new
+commit, as a full read records them. A page has no fingerprint, and is read after every commit, when one of its data
+files has a companion record (the companions it names are known only by reading it) or when a Drive image has no
+`sha256Checksum`. `foliwake source pending` counts such a page as `unknown` after another commit.
+
 ## Images from a Google Drive folder (`driveImages`)
 
 Text in Git, art in Drive. Optional settings:
@@ -87,7 +102,7 @@ Text in Git, art in Drive. Optional settings:
 - **Verification:** a download is accepted only with the checksum the listing gave (`sha256Checksum`, else `md5Checksum`). A mismatch (a file still being saved) is downloaded again, up to 3 downloads 4 s apart (`createPlugin({ settle })` changes this in tests), and never accepted under a newer listing; then `SOURCE_CHANGED` (retryable). Drive's `mimeType` is not trusted; the extension types the image.
 - **Errors:** missing, case-different or trashed → `CONTENT_IMAGE_NOT_FOUND` at the page and line; two items with one name, a file without checksum (a Google file) → `SOURCE_UNSUPPORTED`; a shortcut → `CONTENT_IMAGE_NOT_FOUND`; too big → `SOURCE_LIMIT_EXCEEDED`; a folder that is missing or not shared fails `checkConnection` and the scan with the Drive code (`SOURCE_UNAVAILABLE`, `SOURCE_FORBIDDEN`, `SOURCE_UNAUTHORIZED`, `SOURCE_RATE_LIMITED`).
 - **Media revision:** `null` (a Drive file is not part of the pinned commit). The snapshot pins the bytes, and the page's `observed` values `drive_art_<n>` record, per image, `[path, fileId, sha256Checksum, md5Checksum, size, headRevisionId]`, stored in the snapshot manifest with the item. Preview and publication use that snapshot.
-- **Incremental sync** (`src/lib/fingerprints.ts`): only with `driveImages`, items list a fingerprint (`gm-art1:…`) over the Markdown bytes, its path, the limits, the prefix and every image the page can reference (Drive: file ID, `sha256Checksum`, `md5Checksum`, size, `headRevisionId`; Git: the tree entries on the path). Drive images get the media fingerprint `drive-sha256:<sha256>:<size>:<fileId>`. So a sync of an unchanged commit and folder keeps every page and downloads nothing, and after a new commit an unchanged Drive image is taken from the base snapshot. An image without `sha256Checksum` leaves its page and itself without a fingerprint (read and downloaded every sync). A plain Git source lists no fingerprints, as before.
+- **Incremental sync:** see [Incremental sync](#incremental-sync). Drive images get the media fingerprint `drive-sha256:<sha256>:<size>:<fileId>`, so a sync of an unchanged folder downloads nothing, also after a new commit. An image without `sha256Checksum` leaves its page and itself without a fingerprint (read and downloaded every sync).
 - **Committed art:** files committed below the prefix are ignored: a log warning names them, and a page that references one gets the warning `CONTENT_IMAGE_IGNORED`. The engine still downloads them (its `include` filter has no path exclusion).
 - **Secrets:** the Google code (token provider, approved `op.fetch`, runtime secrets, Drive client) is `@foliwake/google-docs`, loaded only when `driveImages` is set. Every part of a service-account JSON key (private key, key ID, PEM body lines and their escaped forms; `constituentSecrets` of `@foliwake/google-docs/secrets`, shared with google-drive-markdown) and every access token is registered with `registerSecret` before any request.
 - **Binding:** the Drive folder is **not** part of the binding (decision 2026-11-29): the binding guards what native IDs mean, and they come from the commit only. Another `folderId` or `prefix` changes the configuration digest, so the next sync reads every page and downloads every image.

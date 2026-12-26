@@ -11,16 +11,20 @@
 // Per listed item, the same evidence an incremental sync uses (scope-plan.ts readReasons):
 // - both fingerprints known: equal → unchanged, different → `changed`;
 // - otherwise both revisions known (Google-native files: Drive `version`):
-//   equal → unchanged, different → `changed`;
+//   equal → unchanged, different → `changed`, or `unknown` when the revision is the pinned one of the whole
+//   source (a commit), which moves with every change anywhere;
 // - otherwise → `unknown` (known only after the fetch);
 // - a document path other than the snapshot's → `changed` (moved or renamed);
 // - not in the snapshot → `new`; in the snapshot but no longer listed → `removed`.
 // The editor's name (`modifiedBy`) and the time (`modifiedAt`) are passed through for display only.
+import type { DataSettings } from '../files/kinds.js';
+import { dataSyncOptions } from '../sites/file-settings.js';
 import { openStateReadOnly } from './state-db.js';
 import { type ListedSource, listSourceItems } from './list-items.js';
 import type { ItemDescriptor } from './plugin-api.js';
 import { readAcquisitionRecord } from './scoped.js';
-import { type SnapshotItem, type SourceSite, findSource, isWorkingFolder, readManifest, readSelection, snapshotDir } from './snapshots.js';
+import type { SnapshotItem, SnapshotManifest, SourceSite } from './snapshots.js';
+import { findSource, isWorkingFolder, readManifest, readSelection, snapshotDir } from './snapshots.js';
 import { sourceBusy } from './sync-wait.js';
 import type { SyncOptions } from './coordinator.js';
 
@@ -50,6 +54,8 @@ export interface PendingCounts {
 export interface PendingBase {
   items: readonly Pick<SnapshotItem, 'native_id' | 'page_id' | 'path' | 'document' | 'revision'>[];
   fingerprints: Readonly<Record<string, string>> | null;
+  /** `immutable-revision`: an item's revision is the pinned one of the whole source (a commit). */
+  consistency: SnapshotManifest['consistency'];
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -74,7 +80,7 @@ export function pendingChanges(listed: readonly ItemDescriptor[], base: PendingB
       changes.push(shown(item, 'new', undefined));
       continue;
     }
-    const kind = itemKind(item, was, base?.fingerprints?.[item.nativeId] ?? null);
+    const kind = itemKind(item, was, base!);
     if (kind !== null) changes.push(shown(item, kind, was));
   }
   for (const was of base?.items ?? []) {
@@ -88,12 +94,14 @@ export function pendingChanges(listed: readonly ItemDescriptor[], base: PendingB
 }
 
 /** null: unchanged. */
-function itemKind(item: ItemDescriptor, was: PendingBase['items'][number], recorded: string | null): PendingKind | null {
+function itemKind(item: ItemDescriptor, was: PendingBase['items'][number], base: PendingBase): PendingKind | null {
   if (item.path !== undefined && was.document !== '' && item.path !== was.document) return 'changed';
   const now = item.fingerprint ?? null;
+  const recorded = base.fingerprints?.[item.nativeId] ?? null;
   if (now !== null && recorded !== null) return now === recorded ? null : 'changed';
-  if (item.revision !== null && was.revision !== null) return item.revision === was.revision ? null : 'changed';
-  return 'unknown';
+  if (item.revision === null || was.revision === null) return 'unknown';
+  if (item.revision === was.revision) return null;
+  return base.consistency === 'immutable-revision' ? 'unknown' : 'changed';
 }
 
 /** One source's pending answer (GET /api/sites/:id/pending, `foliwake source pending`). */
@@ -122,7 +130,8 @@ export async function pendingBase(site: Pick<SourceSite, 'stateDir'>, sourceId: 
   if (!selection) return null;
   const manifest = await readManifest(site, sourceId, selection.snapshot);
   const { record } = await readAcquisitionRecord(snapshotDir(site, sourceId, selection.snapshot), manifest, selection.snapshot);
-  return { items: manifest.items, fingerprints: record?.fingerprints?.items ?? null };
+  const { items, consistency } = manifest;
+  return { items, fingerprints: record?.fingerprints?.items ?? null, consistency };
 }
 
 /** Whether a sync of the source runs now in any process (read-only; false when the database does not exist). */
@@ -144,8 +153,15 @@ export type PendingOptions = Omit<SyncOptions, 'hooks' | 'currentConfigDigest' |
   list?: (site: SourceSite, sourceId: string) => Promise<ListedSource>;
 };
 
+/** A site whose sources are checked; `data`: its data setting, which the plugins are told as a sync tells them. */
+export type PendingSite = SourceSite & { data?: DataSettings | undefined };
+
 /** The pending edits of one source. Never throws for a source problem (status `unavailable`). */
-export async function sourcePending(site: SourceSite, sourceId: string, options: PendingOptions): Promise<SourcePending> {
+export async function sourcePending(
+  site: PendingSite,
+  sourceId: string,
+  options: PendingOptions,
+): Promise<SourcePending> {
   const source = findSource(site, sourceId);
   const now = (options.now ?? (() => new Date()))().toISOString();
   const answer = (status: SourcePending['status'], code: string | null, reason: string | null, extra: Partial<SourcePending> = {}): SourcePending => ({ source: source.id, status, code, reason, checkedAt: now, retryAfterMs: null, counts: { ...NONE }, changes: [], ...extra });
@@ -153,7 +169,9 @@ export async function sourcePending(site: SourceSite, sourceId: string, options:
   if (isWorkingFolder(source)) return answer('unsupported', 'WORKING_FOLDER', 'a local folder is read when the preview is prepared');
   if (source.plugin === 'cli-push') return answer('unsupported', 'CLI_PUSH', 'pages arrive when `foliwake preview` runs in the project folder');
   if (await syncRunning(site, source.id)) return answer('busy', 'SOURCE_SYNC_BUSY', 'a sync of this source is running');
-  const listed = await (options.list ?? ((s, id) => listSourceItems(s, id, options)))(site, source.id);
+  // A page's fingerprint covers the data files the plugin is told about: the same ones as in a sync.
+  const listing = { ...dataSyncOptions(site.data), ...options };
+  const listed = await (options.list ?? ((s, id) => listSourceItems(s, id, listing)))(site, source.id);
   if (!listed.ok) return answer('unavailable', listed.code, listed.message, { retryAfterMs: listed.retryAfterMs });
   let base: PendingBase | null;
   try {

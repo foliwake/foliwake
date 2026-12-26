@@ -205,7 +205,7 @@ test('settings: driveImages is validated; a source without it never loads Google
   const scanOp = makeOp();
   const { items } = await scanAll(plain.session, { op: scanOp });
   assert.deepEqual(scanOp.fetchCalls, []);
-  assert.equal(items[0].fingerprint, undefined, 'a plain Git source lists no fingerprints (unchanged behaviour)');
+  assert.match(items[0].fingerprint, /^gm-art1:[0-9a-f]{64}$/, 'a plain Git source lists fingerprints too');
 });
 
 test('with driveImages, a relative path into _art/ (the folder of art keys) is refused at the page', async () => {
