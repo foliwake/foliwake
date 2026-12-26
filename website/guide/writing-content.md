@@ -87,6 +87,9 @@ When you like the picture, send it and keep the page as it is:
 foliwake asset add .foliwake/drafts/signs/left-arm.png --as signs/left-arm --update
 ```
 
+To see which drafts were not sent yet, for example before you commit the page, run `foliwake asset drafts`. It names each
+one and the command that sends it. `foliwake preview` and `foliwake publish` remind you of them too.
+
 **Only you see drafts.** A preview and a publication take the picture from the catalog, so a page with a new name cannot
 be previewed before you send the picture, and a changed draft you forgot to send leaves the old one on the site. The files
 stay in the folder until you remove them. New projects keep the folder out of Git; in an older one add `.foliwake/` to
