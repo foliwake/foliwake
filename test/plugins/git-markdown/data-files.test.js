@@ -318,7 +318,11 @@ const INPUTS = [
   { name: 'a pointer added beside the real file', change: { 'audio/a.mp3.ptr': '{"pointer":1}' }, changed: ['talk'] },
   { name: 'a narration sidecar', change: { 'audio/a.mp3.source.json': '{"a":1}' }, changed: ['talk'] },
   { name: 'a companion record', change: { 'data/schools.geojson.companions.json': RECORD }, changed: ['schools'] },
-  { name: 'a second file with one native id', change: { 'copy.md': page('other', 'Copy', 'Text.') }, changed: ['other'] },
+  {
+    name: 'a second file with one native id',
+    change: { 'copy.md': page('other', 'Copy', 'Text.') },
+    changed: ['other'],
+  },
 ];
 
 function treeWith(change) {

@@ -126,5 +126,13 @@ describe('git-markdown + driveImages through the engine', () => {
     assert.equal(fourth.downloads, 0, 'an unchanged Drive image is reused by its media fingerprint');
     const four = await selectedFiles(site);
     assert.ok((await readFile(path.join(four.filesDir, 'art/ge/car.png'))).equals(CAR_V2));
+
+    // A commit that touches no page: nothing is read, and the page keeps the Drive version it was made with.
+    await forge.repos.commit(PROJECT, { 'query.yaml': 'a: 1\n' });
+    const fifth = await syncCounting(site);
+    assert.equal(fifth.result.status, 'selected', `${fifth.result.code}: ${fifth.result.message}`);
+    assert.deepEqual([fifth.result.scope.read, fifth.downloads], [[], 0]);
+    const [kept] = (await selectedFiles(site)).manifest.items;
+    assert.deepEqual(kept.observed, four.manifest.items[0].observed);
   });
 });

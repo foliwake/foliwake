@@ -160,7 +160,10 @@ test('each commit: exactly its pages wait and are read, and a full read gives th
       assert.deepEqual(Object.fromEntries(changes.map((c) => [c.nativeId, c.kind])), waiting);
       const synced = await source.sync();
       assert.equal(synced.scope.fallback, null);
-      assert.deepEqual(synced.scope.read.map((r) => r.nativeId), read);
+      assert.deepEqual(
+        synced.scope.read.map((r) => r.nativeId),
+        read,
+      );
       assert.deepEqual(synced.scope.confirmed, synced.scope.retained, 'a kept page is verified, as a read one');
       const manifest = await readManifest(source.site, 'docs', synced.snapshot);
       const revisions = new Set(manifest.items.map((item) => item.revision));
@@ -188,5 +191,8 @@ test('a page with a companion record has no fingerprint: unknown after another c
   assert.deepEqual(counts, { ...NOTHING, unknown: 1 });
   assert.equal(changes[0].nativeId, 'schools');
   const synced = await source.sync();
-  assert.deepEqual(synced.scope.read.map((r) => r.nativeId), ['schools']);
+  assert.deepEqual(
+    synced.scope.read.map((r) => r.nativeId),
+    ['schools'],
+  );
 });
