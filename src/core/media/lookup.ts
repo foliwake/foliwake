@@ -53,6 +53,16 @@ export function requireVersion(item: CatalogItem, n: number): ItemVersion {
 export const readableItems = (media: Media, state: CatalogState): CatalogItem[] =>
   allItems(state).filter((item) => mayUse(media, item, 'read'));
 
+/** The items with these IDs that the caller may read, as they are now. */
+export function readableByIds(
+  who: Pick<Media, 'grant' | 'site'>,
+  state: CatalogState,
+  ids: readonly string[],
+): CatalogItem[] {
+  const items = ids.map((id) => state.items[id]).filter((item) => item !== undefined);
+  return items.filter((item) => mayUse(who, item, 'read'));
+}
+
 /** The item a client's name means (a path, a former path, `~<id>`), for a caller who may do `action` to it. */
 export function requireItem(media: Media, state: CatalogState, name: string, action: MediaAction): CatalogItem {
   const item = name.startsWith('~') ? (state.items[name.slice(1)] ?? null) : itemAt(state, name);

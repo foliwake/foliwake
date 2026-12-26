@@ -51,8 +51,11 @@ function objectFields(node: GraphNode): Partial<PublicNode> {
   return { key: node.target.key, size: node.size, referencedBy: referencedBy(node) };
 }
 
-function nameFields({ names }: GraphNode): Partial<PublicNode> {
-  return names.size === 0 ? {} : { names: firstOf(names, MAX_NAMES), nameCount: names.size };
+function nameFields({ kind, names }: GraphNode): Partial<PublicNode> {
+  if (names.size === 0) return {};
+  // References come from records that answer in any order.
+  const ordered = kind === 'item' ? [...names].sort() : names;
+  return { names: firstOf(ordered, MAX_NAMES), nameCount: names.size };
 }
 
 export function publicNode(node: GraphNode): PublicNode {
@@ -65,6 +68,7 @@ export function publicNode(node: GraphNode): PublicNode {
     ...(node.inRelease === null ? {} : { inRelease: node.inRelease }),
     ...(Object.keys(node.facts).length === 0 ? {} : { facts: node.facts }),
     ...(node.roles.size === 0 ? {} : { roles: rolesInOrder(node.roles) }),
+    ...(node.item === null ? {} : { item: { ...node.item } }),
     ...nameFields(node),
     ...objectFields(node),
     presence: node.presence,

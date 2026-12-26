@@ -14,8 +14,8 @@ import type { RequestBudget } from './budget.js';
 import {
   type InspectedDomain,
   type ProbeRef,
+  isProbeKey,
   isProbeRef,
-  parsePublicObject,
   recordTarget,
   usesTarget,
 } from './keys.js';
@@ -46,7 +46,7 @@ export interface InspectStorage {
   /** The reads of the binding check (binding-checks.ts), through this boundary. */
   readonly bindingReads: BindingReads;
   openIntents(): IntentsRead;
-  /** Existence of a public object. Never a get. */
+  /** Existence and size of a stored object. Never a get. */
   head(probe: ProbeRef): Promise<HeadAnswer>;
 }
 
@@ -81,10 +81,10 @@ const KEYS = {
   evidence: (id: string) => `bindings/v1/evidence/${id}.json`,
 };
 
-/** A probe whose key still passes a public grammar; anything else is refused before any call, and counted. */
+/** A probe whose key still passes a grammar of stored objects; anything else is refused before any call, and counted. */
 function probeKey(budget: RequestBudget, probe: ProbeRef): string {
   const key = isProbeRef(probe) ? probe.key : null;
-  if (key !== null && (parsePublicObject(key, 'preview') ?? parsePublicObject(key, 'live')) !== null) return key;
+  if (key !== null && isProbeKey(key)) return key;
   budget.refusedKey();
   throw KEY_REFUSED('probe');
 }

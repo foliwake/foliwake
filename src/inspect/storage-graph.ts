@@ -11,6 +11,7 @@ import { projectGraph, usedOf } from './graph-project.js';
 import { type BuildRequest, GraphBuild, type Pinned } from './graph-run.js';
 import { type Disclosure, publicAnswer, requireRoom } from './public-answer.js';
 import { newState } from './graph-state.js';
+import { type AskItems, withItemsNow } from './items-now.js';
 import { Lanes } from './lanes.js';
 import { InspectSlots, Latch, type Slot, answerWithin } from './lifetimes.js';
 import type { InspectLimits } from './limits.js';
@@ -22,6 +23,8 @@ export interface StorageGraphRequest extends BuildRequest {
   refresh: boolean;
   /** Hides what the site keeps private, in every answer. */
   disclosure: Disclosure;
+  /** What the catalog says of the items shown, for this caller; absent: it is not asked. */
+  itemsNow?: AskItems | undefined;
   /** The client's: its abort ends the build. */
   signal?: AbortSignal | undefined;
 }
@@ -110,7 +113,8 @@ export class StorageInspector {
     };
     const read = await answerWithin({ build, lanes, latch, slot, clock: this.#clock, snapshot });
     if (read.ended && key !== null && isCacheable(read.answer, budget.usable)) this.#cache.set(key, read.answer);
-    return this.#given(request, budget, read);
+    const asking = { ask: request.itemsNow, clock: this.#clock, timeLeft: budget.timeLeft() };
+    return this.#given(request, budget, { ...read, answer: await withItemsNow(read.answer, asking) });
   }
 
   #given({ disclosure }: StorageGraphRequest, budget: RequestBudget, { answer, kept }: Read): StorageGraph {

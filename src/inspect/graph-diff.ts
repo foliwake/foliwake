@@ -4,7 +4,8 @@
 import type { ReleaseGraph } from './graph-build.js';
 import { type GraphEdge, type GraphNode, rolesInOrder } from './graph-model.js';
 
-export type ChangedField = 'rendering' | 'source' | 'markdown' | 'path' | 'title' | 'inRelease' | 'roles';
+/** `assets`: which catalog versions the page is bound to, or how it names them. */
+export type ChangedField = 'rendering' | 'source' | 'markdown' | 'assets' | 'path' | 'title' | 'inRelease' | 'roles';
 
 export interface GraphDiff {
   added: string[];
@@ -19,6 +20,7 @@ function comparable(node: GraphNode): Record<ChangedField, string | null> {
     rendering: node.facts.rendering ?? null,
     source: node.facts.source ?? null,
     markdown: node.facts.markdown ?? null,
+    assets: node.facts.assets ?? null,
     path: node.path,
     title: node.label,
     inRelease: node.inRelease === null ? null : String(node.inRelease),

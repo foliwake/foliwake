@@ -1,10 +1,11 @@
-// Whether the drawn objects are in the store. Public objects are checked with `head`, never read; the few private
-// records a page names (uses records) are read as records. Checks run in the presence phase's queue: when its share of
+// Whether the drawn objects are in the store. Stored objects, public or the private original of a catalog version, are
+// checked with `head`, never read; the few private records a page names (uses records) are read as records. Checks run in the presence phase's queue: when its share of
 // the time or the number of checks runs out, the rest stay `unchecked`, and nothing of them is guessed.
+import { referencesIn } from './bound-versions.js';
 import type { InspectStorage } from './boundary.js';
 import type { GraphNode } from './graph-model.js';
 import type { Latch } from './lifetimes.js';
-import { probeOf } from './keys.js';
+import { probeOf, usesRecordOf } from './keys.js';
 import type { RecordRead } from './record-reads.js';
 import { InspectStop } from './stop.js';
 
@@ -31,7 +32,7 @@ export interface PresenceCounts {
   records: RecordCounts;
 }
 
-const isCheckable = (node: GraphNode): boolean => node.target?.class === 'public-object';
+const isCheckable = (node: GraphNode): boolean => node.target !== null && node.target.class !== 'record';
 const isNamedRecord = (node: GraphNode): boolean => node.target?.class === 'record' && node.kind === 'object';
 const isUnreadRecord = (node: GraphNode): boolean => isNamedRecord(node) && node.presence === 'unchecked';
 
@@ -53,8 +54,12 @@ async function checkObject(node: GraphNode, { storage, latch, signal }: Presence
     if (answer.status !== 'present') return;
     node.size = answer.size;
     node.contentType = answer.contentType;
+    if (node.expectedSize !== null && node.expectedSize !== answer.size) node.problems.add('OBJECT_SIZE_DIFFERS');
   });
 }
+
+/** The drawn catalog versions, by node ID: their references stand in the uses records. */
+type Items = ReadonlyMap<string, GraphNode>;
 
 const PRESENCE_OF_READ = {
   ok: ['present', null],
@@ -64,16 +69,19 @@ const PRESENCE_OF_READ = {
   failed: ['failed', 'OBJECT_CHECK_FAILED'],
 } as const satisfies Record<RecordRead['status'], unknown>;
 
-async function checkRecord(node: GraphNode, { storage, latch, signal }: PresenceContext): Promise<void> {
-  const digest = `sha256:${node.target!.key.slice(-'.json'.length - 64, -'.json'.length)}`;
-  const read = await storage.usesRecord('entities', digest);
+async function checkRecord(node: GraphNode, items: Items, { storage, latch, signal }: PresenceContext): Promise<void> {
+  const { domain, digest } = usesRecordOf(node.target!)!;
+  const read = await storage.usesRecord(domain, digest);
   if (signal.aborted && read.status === 'failed') return;
+  const references = domain === 'assets' && read.status === 'ok' ? referencesIn(read, digest) : [];
   latch.write(() => {
     const [presence, problem] = PRESENCE_OF_READ[read.status];
     node.presence = presence;
     node.presenceBy = 'read';
     if (problem !== null) node.problems.add(problem);
     if (read.status === 'ok' || read.status === 'too-large') node.size = read.size;
+    if (references === null) node.problems.add('RECORD_INVALID');
+    for (const { as, to } of references ?? []) items.get(`item:${to}`)?.names.add(as);
   });
 }
 
@@ -97,7 +105,8 @@ export interface PresenceRun {
 /** Starts the checks of every drawn object. */
 export function checkPresence(nodes: Iterable<GraphNode>, context: PresenceContext): PresenceRun {
   const drawn = [...nodes].sort(byColumn);
-  const records = drawn.filter(isUnreadRecord).map((node) => unlessStopped(checkRecord(node, context)));
+  const items = new Map(drawn.filter((node) => node.item !== null).map((node) => [node.id, node]));
+  const records = drawn.filter(isUnreadRecord).map((node) => unlessStopped(checkRecord(node, items, context)));
   const objects = drawn.filter(isCheckable).map((node) => unlessStopped(checkObject(node, context)));
   return { all: Promise.all([...records, ...objects]) };
 }

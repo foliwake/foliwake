@@ -76,7 +76,7 @@ test('only allowlisted record keys are read, and only issued probes are headed',
     await assert.rejects(storage.records.get(key), { code: 'INSPECT_KEY_REFUSED' });
   }
   await assert.rejects(storage.siteRelease('live', 'sr_not-an-id'), { code: 'INSPECT_KEY_REFUSED' });
-  await assert.rejects(storage.usesRecord('assets', `sha256:${HEX(1)}`), { code: 'INSPECT_KEY_REFUSED' });
+  await assert.rejects(storage.usesRecord('other', `sha256:${HEX(1)}`), { code: 'INSPECT_KEY_REFUSED' });
   await assert.rejects(storage.head({ key: `media/${HEX(1)}.webp` }), { code: 'INSPECT_KEY_REFUSED' });
   const target = parsePublicObject(`media/${HEX(2)}.webp`, 'live');
   assert.equal((await storage.head(probeOf(target))).status, 'missing');
