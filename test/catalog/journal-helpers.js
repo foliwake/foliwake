@@ -3,7 +3,14 @@
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 import { StoreError } from '@foliwake/versioned-repository/store';
 
-import { EPOCH_KEY, entryKey, newItemId, newRequestId, requestTime } from '../../dist/catalog/index.js';
+import {
+  EPOCH_KEY,
+  entryKey,
+  newItemId,
+  newRequestId,
+  requestTime,
+  timeOfRequestId,
+} from '../../dist/catalog/index.js';
 import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 
 export const BY = 'acct_0123456789abcdef';
@@ -77,11 +84,14 @@ export async function tipOf(store) {
   return { root, entry: await recordAt(store, entryKey(root.epoch, root.tip.seq)) };
 }
 
+/** The time of an entry is the one in its request id, which may be of an earlier second; now without an id. */
+const timeOf = (id) => (id === undefined ? requestTime(new Date()) : timeOfRequestId(id));
+
 /**
  * Writes a candidate at `tip + 1` past the engine's writer (no preflight): what a writer that stopped before its root
  * write leaves, or with `edit`, damage. The root is not moved.
  */
-export async function writeCandidate(store, scope, changes, { at = requestTime(new Date()), id, by = BY, edit } = {}) {
+export async function writeCandidate(store, scope, changes, { id, at = timeOf(id), by = BY, edit } = {}) {
   const { root } = await tipOf(store);
   const requestRecord = { id: id ?? newRequestId(at), at, by, payload: digestRecord(changes) };
   const fields = { scope, epoch: root.epoch, seq: root.tip.seq + 1, prev: root.tip.entry };
