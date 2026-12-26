@@ -31,7 +31,8 @@ export const FIXTURE_MEDIA_PROCEDURES = {
   },
   'media.get': ({ item }) => PICTURES.find(({ id, path }) => item === `~${id}` || item === path),
   'media.uses': ({ item }) => {
-    const { id = '', current = 1 } = PICTURES.find((picture) => item === `~${picture.id}` || item === picture.path) ?? {};
+    const { id = '', current = 1 } =
+      PICTURES.find((picture) => item === `~${picture.id}` || item === picture.path) ?? {};
     const none = { pages: 0, versions: [] };
     return { item: id, current, live: none, preview: none, total: 0, pages: [] };
   },
