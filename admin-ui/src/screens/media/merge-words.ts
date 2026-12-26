@@ -96,8 +96,10 @@ function mergeAlt(base: AltText, draft: DraftWords, theirs: AltText): AltDraft &
   if (!isTyped && isSameAlt(altOfDraft(base, draft), base)) {
     return { rows: altRows(theirs), isDecoration: theirs === '', conflicts: [] };
   }
-  // "Decoration" and half-typed rows are about the whole alt text: they cannot be merged language by language.
-  if (isTyped || draft.isDecoration || theirs === '' || theirs === null) {
+  // "Decoration", half-typed rows, and one text without a language beside texts by language are about the whole alt
+  // text: they cannot be merged language by language.
+  const isOtherForm = typeof altOf(draft.rows) !== typeof theirs;
+  if (isTyped || draft.isDecoration || theirs === '' || theirs === null || isOtherForm) {
     if (!isTyped && isSameAlt(altOfDraft(base, draft), theirs)) return { ...mine, conflicts: [] };
     const all = Object.entries(mapOf(theirs)).map(([language, text]) => (language ? `${language}: ${text}` : text));
     return { ...mine, conflicts: [{ field: 'alt', language: '*', theirs: all.join('\n') || null }] };
@@ -142,7 +144,9 @@ export function mergeAgain(base: Words, draft: DraftWords, open: readonly WordCo
   const merged = mergeWords(base, draft, theirs);
   const isNew = (old: WordConflict) =>
     !merged.conflicts.some((each) => each.field === old.field && each.language === old.language);
+  const isWhole = merged.conflicts.some(({ field, language }) => field === 'alt' && language === '*');
   const kept = open.filter(isNew).flatMap((old) => {
+    if (old.field === 'alt' && isWhole) return []; // the newer one is about every text
     if (old.language === '*') return [old];
     const now = theirsAt(old, theirs);
     return now === mineAt(old, merged.draft) ? [] : [{ ...old, theirs: now }];
@@ -154,7 +158,9 @@ export function mergeAgain(base: Words, draft: DraftWords, open: readonly WordCo
 export function takeTheirs(draft: DraftWords, conflict: WordConflict, theirs: Words): DraftWords {
   if (conflict.field === 'title') return { ...draft, title: theirs.title };
   if (conflict.language === '*') return { ...draft, rows: altRows(theirs.alt), isDecoration: theirs.alt === '' };
-  const others = draft.rows.filter(({ language }) => language !== conflict.language);
+  // An empty row without a language only stands for "nothing written yet".
+  const written = draft.rows.filter(({ language, text }) => language !== '' || text !== '');
+  const others = written.filter(({ language }) => language !== conflict.language);
   const rows = conflict.theirs === null ? others : [...others, { language: conflict.language, text: conflict.theirs }];
   return { ...draft, rows: rows.length === 0 ? altRows(null) : rows };
 }

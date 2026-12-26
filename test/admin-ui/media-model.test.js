@@ -86,6 +86,8 @@ const ALT_MERGES = [
   ['theirs only', 'a', 'a', { en: 'a' }, { en: 'a' }, []],
   ['mine a text, theirs decoration', 'a', 'b', '', 'b', ['*']],
   ['mine decoration, theirs a language', { en: 'a' }, '', { en: 'a', ka: 'b' }, '', ['*']],
+  ['mine another text, theirs by language', 'a', 'b', { en: 'a', ka: 'c' }, 'b', ['*']],
+  ['mine by language, theirs another text', 'a', { en: 'a', ka: 'c' }, 'b', { en: 'a', ka: 'c' }, ['*']],
 ];
 for (const [name, base, mine, theirs, merged, languages] of ALT_MERGES) {
   test(`two people change the alt text, ${name}`, () => {
@@ -125,6 +127,23 @@ test('a conflict nobody decided stays open over a still newer picture, and their
   ]);
   const taken = again.conflicts.reduce((draft, conflict) => takeTheirs(draft, conflict, third), again.draft);
   assert.deepEqual([taken.title, altOfDraft(third.alt, taken)], ['theirs', { en: 'd' }]);
+});
+
+test('whatever two people did to the alt text, each answer to the conflicts can be saved', async () => {
+  const { altProblem } = await importSource('screens/media/alt-rows.ts');
+  const forms = [null, '', 'a', 'b', { en: 'a' }, { en: 'b' }, { en: 'a', ka: 'c' }, { ka: 'c' }];
+  for (const base of forms)
+    for (const mine of forms)
+      for (const [second, third] of forms.flatMap((a) => forms.map((b) => [a, b]))) {
+        const first = mergeWords(words('t', base), draftOf(words('t', mine)), words('t', second));
+        const later = words('t', third);
+        const again = mergeAgain(words('t', second), first.draft, first.conflicts, later);
+        const theirs = again.conflicts.reduce((draft, conflict) => takeTheirs(draft, conflict, later), again.draft);
+        for (const { rows, isDecoration } of [again.draft, theirs]) {
+          const what = JSON.stringify({ base, mine, second, third, rows });
+          assert.ok(isDecoration || altProblem(rows) === null, what);
+        }
+      }
 });
 
 test('rows still being typed are never dropped by a change that left the alt text alone', () => {

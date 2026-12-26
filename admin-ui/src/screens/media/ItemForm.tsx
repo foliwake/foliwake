@@ -43,7 +43,9 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
   const isChanged = Object.keys(edit).length > 0;
   const isReady = conflicts.length === 0 && altWrong === null && !isEmptyTitle;
   const canSave = isChanged && isReady && !changing.isOpen;
-  useHold(isChanged ? UNSAVED : null);
+  // Words that are on their way have a hold of their own (use-change.ts).
+  const isAsSent = JSON.stringify(edit) === JSON.stringify(sent.current);
+  useHold(isChanged && !(changing.isOpen && isAsSent) ? UNSAVED : null);
 
   // Another change of the picture (a new version, a rename, this form's own save) brings a newer one.
   useEffect(() => {
@@ -88,7 +90,7 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
       {altWrong ? <FieldError>{altWrong}</FieldError> : null}
       <TagField tags={draft.tags} setTags={(tags) => type({ tags })} />
       <WordConflicts conflicts={conflicts} onDecide={decide} />
-      <ChangeProblem changing={changing}>
+      <ChangeProblem changing={changing} isAsSent={isAsSent}>
         {isOutdated ? (
           <button type="button" className={textButtonClass} onClick={() => void readNewest()}>
             Read the newest and keep what I typed

@@ -81,6 +81,33 @@ const BETWEEN = [
   ['a lost right', failure(403, 'ROLE_FORBIDS')],
   ['moved storage', failure(503, 'STORAGE_MOVED')],
   ['a stopped catalog', failure(500, 'CATALOG_INTEGRITY')],
+  ['a site bound to other storage', failure(409, 'SITE_BINDING_CONFLICT')],
+  ['a site that is not there', failure(404, 'SITE_UNKNOWN')],
+  ['a refusal this dashboard does not know', failure(422, 'SOMETHING_NEW')],
+];
+
+/** Refusals of a request the catalog looked up and does not have. */
+const DECISIVE = [
+  failure(404, 'CATALOG_UNKNOWN_ITEM'),
+  failure(409, 'CATALOG_ITEM_CHANGED'),
+  failure(409, 'CATALOG_ITEM_EXISTS'),
+  failure(409, 'CATALOG_NAME_TAKEN'),
+  failure(409, 'CATALOG_NAME_IS_ALIAS'),
+  failure(409, 'CATALOG_SAME_PATH'),
+  failure(409, 'CATALOG_KIND_DIFFERS'),
+  failure(422, 'CATALOG_JOURNAL_FULL'),
+  failure(409, 'MEDIA_DUPLICATE'),
+];
+
+/** What the first send answers, what the catalog says of the request then, and the outcome. */
+const LOOKED_UP = [
+  ['a lost answer of a change that was void', LOST, 'void', 'refused'],
+  ['a lost answer of a change that waits', LOST, 'pending', 'unknown'],
+  ['a lost answer nobody knows of', LOST, 'unknown', 'unknown'],
+  ['a busy catalog that saved it', failure(429, 'CATALOG_BUSY'), 'applied', 'saved'],
+  ['storage out of reach', failure(503, 'STORE_UNAVAILABLE'), 'unknown', 'unknown'],
+  ['a damaged catalog that saved it', failure(500, 'CATALOG_INTEGRITY'), 'applied', 'saved'],
+  ['a damaged catalog that cannot tell', failure(500, 'CATALOG_INTEGRITY'), LOST, 'unknown'],
 ];
 
 for (const [name, change] of Object.entries(CHANGES)) {
@@ -105,12 +132,27 @@ for (const [name, change] of Object.entries(CHANGES)) {
   });
 
   test(`${name}: what the catalog decides ends the doubt`, async () => {
-    const server = serverOf([{ throws: LOST }, { throws: failure(409, 'CATALOG_ITEM_CHANGED') }]);
-    const { run, change: sent } = runOf(change, server);
-    assert.equal((await run.run()).kind, 'unknown');
-    const { kind, retry } = await run.run();
-    assert.deepEqual([kind, retry], ['refused', false]);
-    requireSame(server, sent, 2);
+    for (const error of DECISIVE) {
+      const server = serverOf([{ throws: LOST }, { throws: error }]);
+      const { run, change: sent } = runOf(change, server);
+      assert.equal((await run.run()).kind, 'unknown');
+      const { kind, retry } = await run.run();
+      assert.deepEqual([kind, retry], ['refused', false], error.code);
+      requireSame(server, sent, 2);
+    }
+  });
+
+  test(`${name}: after a first answer that settles nothing the catalog is asked`, async () => {
+    for (const [what, throws, asked, kind] of LOOKED_UP) {
+      const { run } = runOf(change, serverOf([{ throws }], { ask: [asked] }));
+      assert.equal((await run.run()).kind, kind, what);
+    }
+  });
+
+  test(`${name}: a first refusal is not looked up`, async () => {
+    const server = serverOf([{ throws: failure(409, 'CATALOG_NAME_TAKEN') }]);
+    server.calls.ask = () => assert.fail('asked about a change that was refused');
+    assert.equal((await runOf(change, server).run.run()).kind, 'refused');
   });
 
   test(`${name}: an id too old to be applied is refused only when the catalog has no record of it`, async () => {
@@ -188,16 +230,21 @@ for (const name of ['upload', 'replace']) {
     requireSame(server, change, 1);
   });
 
-  test(`${name}: bytes that fail on a later try do not make an unknown change a failed one`, async () => {
+  test(`${name}: bytes are sent again only when the catalog says that it has neither them nor the change`, async () => {
     const gone = failure(404, 'MEDIA_FILE_NOT_STORED');
-    const answers = [{ throws: LOST }, { throws: gone }, { throws: LOST }, {}];
-    const server = serverOf(answers, { ask: ['unknown', 'unknown'], store: [undefined, undefined, LOST] });
+    const server = serverOf([{ throws: LOST }, { throws: gone }, {}], { ask: ['unknown'], store: [undefined, LOST] });
     const { run, change } = runOf(CHANGES[name], server);
-    assert.equal((await run.run()).kind, 'unknown');
-    assert.deepEqual([(await run.run()).kind, run.state.retry], ['refused', true], 'the storage lost the bytes');
-    assert.equal((await run.run()).kind, 'unknown', 'stored and sent again, and its answer lost');
-    assert.equal(run.stop(), false);
-    assert.equal((await run.run()).kind, 'saved');
-    requireSame(server, change, 4);
+    const steps = [];
+    for (let step = 1; step <= 4; step += 1) {
+      const { kind, retry } = await run.run();
+      steps.push([kind, retry, server.stored.length, server.arrived.length]);
+    }
+    assert.deepEqual(steps, [
+      ['unknown', undefined, 1, 1],
+      ['refused', true, 1, 2],
+      ['refused', true, 2, 2], // the bytes failed, and nothing was sent
+      ['saved', undefined, 3, 3],
+    ]);
+    requireSame(server, change, 3);
   });
 }

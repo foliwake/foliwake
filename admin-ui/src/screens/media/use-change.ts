@@ -1,6 +1,6 @@
 // One change a dialog or form makes, by the state machine of change-run.ts, and the hold on the way out while its
 // outcome is open. Another change can be made only when the last one is known to be saved or not saved.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { ChangePayloads, ChangeProcedure, MediaItem } from '../../api/media-types';
@@ -24,6 +24,8 @@ export interface Changing {
   state: ChangeState;
   /** The bytes or the change are on their way. */
   isRunning: boolean;
+  /** It was sent, and its outcome is not known. */
+  isSent: boolean;
   /** Its outcome is not known: nothing else may be sent in its place. */
   isOpen: boolean;
   /** Makes a change and runs it; `store` brings its bytes first. Does nothing while the last one is open. */
@@ -46,6 +48,8 @@ export function useChange(core: CoreClient, site: string, onSaved: (item: MediaI
   const saved = useRef(onSaved);
   saved.current = onSaved;
   const { leave } = useHold(HOLDS[state.kind] ?? null);
+  // Whatever closes the dialog or form: a change that was not sent yet is not sent any more.
+  useEffect(() => () => void run.current?.stop(), []);
 
   const calls = useMemo(() => {
     const go = async (made: ChangeRun) => {
@@ -68,5 +72,6 @@ export function useChange(core: CoreClient, site: string, onSaved: (item: MediaI
   }, [core, site]);
 
   const isRunning = state.kind === 'storing' || state.kind === 'sending';
-  return { state, isRunning, isOpen: isRunning || state.kind === 'unknown', leave, ...calls };
+  const isSent = state.kind === 'sending' || state.kind === 'unknown';
+  return { state, isRunning, isSent, isOpen: isRunning || isSent, leave, ...calls };
 }

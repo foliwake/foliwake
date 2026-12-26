@@ -26,7 +26,7 @@ import { LoadFailed } from './shell/LoadFailed';
 import { CenterScreen, SignIn } from './shell/SignIn';
 import { fallbackSite, readLastSite, rememberSite } from './shell/site-memory';
 import { ProjectProblems, SiteUnavailable, Toast } from './shell/workspace-notices';
-import { useRoute } from './shell/use-route';
+import { replaceHash, useRoute } from './shell/use-route';
 import { Workspace } from './shell/Workspace';
 import { SiteScreen, screenLabel } from './site-screens';
 
@@ -126,7 +126,7 @@ export function App() {
   // Default route: the last site's (or the first site's) Pages; never a fallback for an unknown ID.
   useEffect(() => {
     if (phase.kind !== 'ready' || route.kind !== 'none' || !shownSite) return;
-    window.history.replaceState(null, '', siteHash(shownSite));
+    replaceHash(siteHash(shownSite));
     show();
   }, [phase.kind, route.kind, shownSite, show]);
 

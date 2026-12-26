@@ -126,7 +126,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
   const upload = useUpload({ api, core, site }, folder, dropped, onSaved);
   const counts = countsOf(upload.rows, folder);
   const hasRows = upload.rows.length > 0;
-  const { leave } = useHold(holdOf(upload, counts));
+  const { leave } = useHold(holdOf(upload, counts), upload.stop);
   const close = () => leave(onClose);
   return (
     <Modal

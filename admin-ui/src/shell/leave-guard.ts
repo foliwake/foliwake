@@ -2,23 +2,40 @@
 // outcome is not known. A screen holds the way out while it has such work (`useHold`), and every way out asks here
 // first: the hash (Back, a link, another site) in shell/use-route.ts, closing the tab in this file, and Escape or the
 // close button of the dialog or drawer that holds it (`leave` of its hold). One dialog asks (LeaveDialog.tsx).
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 export interface LeaveQuestion {
-  /** What is lost, in a sentence. */
-  text: string;
+  /** What is lost, a sentence for each thing held. */
+  texts: string[];
   proceed: () => void;
   stay: () => void;
 }
 
+export interface Hold {
+  text: string;
+  /** Runs at once when the person leaves: ends what was not sent yet. */
+  onLeave?: (() => unknown) | undefined;
+}
+
+/** A wish to leave that waits for an answer: past every hold, or past the one with this id. */
+interface Asked {
+  proceed: () => void;
+  id: string | undefined;
+}
+
 export class LeaveGuard {
-  readonly #holds = new Map<string, string>();
+  readonly #holds = new Map<string, Hold>();
+  #asked: Asked | null = null;
   #question: LeaveQuestion | null = null;
   readonly #listeners = new Set<() => void>();
 
-  hold(id: string, text: string): () => void {
-    this.#holds.set(id, text);
-    return () => void this.#holds.delete(id);
+  hold(id: string, hold: Hold): () => void {
+    this.#holds.set(id, hold);
+    this.#lookAgain();
+    return () => {
+      if (this.#holds.get(id) === hold) this.#holds.delete(id);
+      this.#lookAgain();
+    };
   }
 
   get isHeld(): boolean {
@@ -34,21 +51,57 @@ export class LeaveGuard {
    * what it was asked about, so nothing asks twice.
    */
   leave(proceed: () => void, id?: string): void {
-    const ids = id === undefined ? [...this.#holds.keys()] : [id].filter((each) => this.#holds.has(each));
-    const [first] = ids;
-    if (first === undefined) return proceed();
-    const letGo = () => {
-      for (const each of ids) this.#holds.delete(each);
-      this.#ask(null);
-      proceed();
-    };
-    this.#ask({ text: this.#holds.get(first)!, proceed: letGo, stay: () => this.#ask(null) });
+    this.#asked = { proceed, id };
+    this.#look();
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
   };
+
+  /**
+   * What is held can change while the question is open (a change is sent, or saved). The question says what holds now,
+   * and is over when nothing does. A hold that is only replaced is gone for a moment, so this waits for the new one.
+   */
+  #lookAgain(): void {
+    if (this.#asked !== null) queueMicrotask(() => this.#look());
+  }
+
+  #look(): void {
+    if (this.#asked === null) return;
+    const held = this.#heldFor(this.#asked);
+    if (held.length === 0) return this.#letGo();
+    const texts = [...new Set(held.map(([, { text }]) => text))];
+    // An answer counts for the question it was given to: one that was replaced meanwhile is not on the screen yet.
+    const question: LeaveQuestion = {
+      texts,
+      proceed: () => this.#question === question && this.#letGo(),
+      stay: () => this.#question === question && this.#stay(),
+    };
+    this.#ask(question);
+  }
+
+  #heldFor({ id }: Asked): [string, Hold][] {
+    return [...this.#holds].filter(([each]) => id === undefined || each === id);
+  }
+
+  #letGo(): void {
+    const asked = this.#asked;
+    if (asked === null) return;
+    this.#asked = null;
+    for (const [id, { onLeave }] of this.#heldFor(asked)) {
+      this.#holds.delete(id);
+      onLeave?.();
+    }
+    this.#ask(null);
+    asked.proceed();
+  }
+
+  #stay(): void {
+    this.#asked = null;
+    this.#ask(null);
+  }
 
   #ask(question: LeaveQuestion | null): void {
     this.#question = question;
@@ -72,11 +125,19 @@ export function useTabGuard(guard: LeaveGuard): void {
   }, [guard]);
 }
 
-/** Holds the way out while `text` is not null; `leave` asks about this hold alone, for its own close button. */
-export function useHold(text: string | null): { leave: (proceed: () => void) => void } {
+/**
+ * Holds the way out while `text` is not null; `leave` asks about this hold alone, for its own close button. `onLeave`
+ * runs at once when the person leaves in spite of it.
+ */
+export function useHold(text: string | null, onLeave?: () => unknown): { leave: (proceed: () => void) => void } {
   const guard = useContext(LeaveGuardContext);
   const id = useId();
-  useEffect(() => (text === null ? undefined : guard.hold(id, text)), [guard, id, text]);
+  const latest = useRef(onLeave);
+  latest.current = onLeave;
+  useEffect(
+    () => (text === null ? undefined : guard.hold(id, { text, onLeave: () => latest.current?.() })),
+    [guard, id, text],
+  );
   const leave = useCallback((proceed: () => void) => guard.leave(proceed, id), [guard, id]);
   return useMemo(() => ({ leave }), [leave]);
 }

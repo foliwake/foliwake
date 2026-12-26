@@ -36,7 +36,7 @@ export function MoveDialog({ core, site, item, onSaved, onClose }: ItemDialogPro
   const taken = state.kind === 'refused' ? PATH_REFUSALS[state.code] : undefined;
   const isSame = path === item.path;
   const error = pathProblem(path) ?? taken;
-  const typed = useHold(isSame ? null : 'The new path you typed is not saved.');
+  const typed = useHold(isSame || changing.isSent ? null : 'The new path you typed is not saved.');
   const close = closeChange(changing, () => typed.leave(onClose));
   function submit(event: FormEvent) {
     event.preventDefault();

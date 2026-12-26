@@ -25,7 +25,9 @@ export function LeaveDialog() {
         </>
       }
     >
-      <p>{question.text}</p>
+      {question.texts.map((text) => (
+        <p key={text}>{text}</p>
+      ))}
     </Modal>
   );
 }

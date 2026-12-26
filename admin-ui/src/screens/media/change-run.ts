@@ -42,10 +42,23 @@ export interface ChangeCalls {
 
 /** Refusals that pass: another writer holds the site, its storage just moved, or too many requests. */
 const PASSING: ReadonlySet<string> = new Set(['STATE_LOCKED', 'STORAGE_MOVED', 'RATE_LIMITED']);
-/** Answers that say nothing about what the catalog decided, whatever their status. */
-const UNDECIDED: ReadonlySet<string> = new Set([...PASSING, 'CATALOG_BUSY']);
-/** The statuses of a refusal the catalog decides on its state: unknown item, conflict, refused. */
-const DECIDED: ReadonlySet<number> = new Set([404, 409, 422]);
+/**
+ * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11): the
+ * only ones that end the doubt about a request that was sent before. Any other refusal, whatever its status, can come
+ * from before the catalog was asked: the session, the site, its storage.
+ */
+const DECIDED: ReadonlySet<string> = new Set([
+  'CATALOG_UNKNOWN_ITEM',
+  'CATALOG_ITEM_CHANGED',
+  'CATALOG_ITEM_EXISTS',
+  'CATALOG_NAME_TAKEN',
+  'CATALOG_NAME_IS_ALIAS',
+  'CATALOG_SAME_PATH',
+  'CATALOG_KIND_DIFFERS',
+  'CATALOG_JOURNAL_FULL',
+  'MEDIA_DUPLICATE',
+  'MEDIA_FILE_NOT_STORED',
+]);
 
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 const codeOf = (error: unknown): string => (error instanceof ApiError ? error.code : 'ERROR');
@@ -58,8 +71,7 @@ function isLost(error: unknown): boolean {
 }
 
 /** Whether the failure says that the catalog did not take this request. */
-const isDecided = (error: unknown): boolean =>
-  error instanceof ApiError && DECIDED.has(error.status) && !UNDECIDED.has(error.code);
+const isDecided = (error: unknown): boolean => error instanceof ApiError && DECIDED.has(error.code);
 
 const VOID_TEXT = 'The catalog did not take this change. Open the picture again and repeat it.';
 const EXPIRED = 'CATALOG_REQUEST_EXPIRED';
@@ -136,7 +148,7 @@ export class ChangeRun {
     try {
       await this.#calls.store!(this.#storing.signal);
     } catch (error) {
-      return this.#isOpen ? { kind: 'unknown', message: textOf(error) } : refusal(error, true);
+      return refusal(error, true); // bytes are only sent while no change is open
     }
     if (this.#state.kind === 'stopped') return this.#state;
     this.#isStored = true;
