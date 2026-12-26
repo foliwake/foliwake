@@ -83,8 +83,9 @@ export function PublishConfirm({
               <Alert variant="warning" data-testid="confirm-pending-edits">
                 <AlertDescription>
                   <p>
-                    {label.long === 'Google Drive' ? 'Drive' : label.long} has{' '}
-                    {plural(one.waiting, waitingNoun(one))} newer than this preview; {one.waiting === 1 ? 'it does' : 'they do'} not go live with this publication.
+                    {label.long === 'Google Drive' ? 'Drive' : label.long} has {plural(one.waiting, waitingNoun(one))}{' '}
+                    newer than this preview; {one.waiting === 1 ? 'it does' : 'they do'} not go live with this
+                    publication.
                   </p>
                 </AlertDescription>
               </Alert>

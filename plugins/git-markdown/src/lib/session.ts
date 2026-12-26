@@ -3,7 +3,6 @@
 // checkConnection only resolves the branch. Without the engine's repository access every operation fails
 // closed with SOURCE_UNSUPPORTED; a RepositoryFailure's code, retryability and wait are passed on unchanged.
 import { randomBytes } from 'node:crypto';
-import { setImmediate } from 'node:timers/promises';
 
 import type {
   ConnectionResult,
@@ -103,7 +102,7 @@ function listedItem(scan: Scan, item: PageItem): ItemDescriptor {
 
 /** Lets timers and cancellation run between the pages of a batch: a fingerprint parses the page. */
 async function breathe(op: OperationContext): Promise<void> {
-  await setImmediate();
+  await new Promise((resolve) => setImmediate(resolve));
   if (op.signal.aborted) throw codedError('SOURCE_CANCELLED', 'the operation was cancelled', { retryable: false });
 }
 

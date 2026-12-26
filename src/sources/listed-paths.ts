@@ -8,9 +8,10 @@
 //   else the document path without `.md`. The hash stays over [source, native ID], so the head never
 //   decides identity, and an existing binding is never recomputed.
 // An item without `path` is unchanged: read, mapped after the read, its head from the native ID.
+import type { SourceConfig } from './config.js';
 import type { BindRequest } from './identity.js';
 import { JobFailure } from './job-errors.js';
-import { mapDocument, ruleFieldNames, type CompiledRule } from './mappings.js';
+import { compileRules, mapDocument, ruleFieldNames, type CompiledRule } from './mappings.js';
 import { checkDocumentPath } from './materialized.js';
 import type { ItemDescriptor } from './plugin-api.js';
 
@@ -37,6 +38,11 @@ export function ignoresPath(rules: readonly CompiledRule[], sourceId: string): (
     rules.length > 0 &&
     checkDocumentPath(document) === null &&
     mapDocument(rules, document, sourceId, fields).kind === 'ignore';
+}
+
+/** SessionContext `ignoresPath` of a source; absent without mappings. */
+export function sourceIgnores({ id, mappings }: Pick<SourceConfig, 'id' | 'mappings'>) {
+  return mappings && ignoresPath(compileRules(mappings), id);
 }
 
 /**
