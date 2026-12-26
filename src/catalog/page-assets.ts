@@ -8,7 +8,7 @@ import type {
   AssetProblem,
   BoundAsset,
   PageAssets,
-  UncheckedAsset,
+  ShownAsset,
 } from '../content/page-assets.js';
 import type { MediaDescription } from '../media/index.js';
 import { factsOf } from './asset-facts.js';
@@ -137,7 +137,7 @@ export function boundAssets({ catalog, names, maxBytes, describe }: BoundAssetsO
   return { resolve, describe: (asset, place) => describe(requireBound(asset), place) };
 }
 
-function requireBound(asset: BoundAsset | UncheckedAsset): BoundAsset {
+function requireBound(asset: ShownAsset): BoundAsset {
   if (asset.kind === 'bound') return asset;
   throw new Error('page assets: a preview shows bound versions only');
 }

@@ -24,7 +24,7 @@ export {
 } from './site-catalog.js';
 export { type AssetBoundPage, mediaUpdatedPages } from './media-updated.js';
 export { type AssetBinding, ASSET_USES_SCHEMA, type BoundAssetPage, assetBinding } from './asset-binding.js';
-export { type AssetFacts, boundTo, factsOf } from './asset-facts.js';
+export { type AssetFacts, boundTo, factsOf, historyOf } from './asset-facts.js';
 export {
   ASSET_OBJECTS,
   OriginalUnavailable,
@@ -56,5 +56,14 @@ export {
   siteAssetCatalog,
   siteAssets,
 } from './site-assets.js';
-export { LocalAssets, type LocalPicture, type LocalPictures, unaskedAssets } from './local/assets.js';
-export { type AssetLink, type AssetServer, type AssetSource, type NamedItem, ownAssets } from './local/server.js';
+export { type DraftUse, LocalAssets, type LocalPicture, type LocalPictures, unaskedAssets } from './local/assets.js';
+export { DRAFTS_FOLDER, observeDrafts } from './local/draft-files.js';
+export { type DraftSource, localDrafts } from './local/drafts.js';
+export {
+  type AssetLink,
+  type AssetServer,
+  type AssetSource,
+  type NamedItem,
+  VersionsUnknown,
+  ownAssets,
+} from './local/server.js';

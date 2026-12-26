@@ -64,6 +64,34 @@ storage, the page is not published (`PUBLISH_BINDING_UNAVAILABLE`); preview it a
 error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
 `CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
 
+#### Try a picture before you upload it {#draft-pictures}
+
+Write the reference first, then save the picture in the folder `.foliwake/drafts` of your project, under the same name:
+`.foliwake/drafts/signs/left-arm.png` is shown for `asset:signs/left-arm`. `foliwake dev` shows it at the next page load,
+without a server or a sign-in; with `--watch` the page reloads each time you save another attempt. If the page text and
+the site code are in two folders, the drafts belong to the site code, where you run `foliwake dev`.
+
+A small list in the corner of the page names the drafts in use and what each one is:
+
+| It says | It means |
+| --- | --- |
+| new | The media catalog has no picture of this name yet. |
+| different | The catalog has the name with another picture. The page shows your draft. |
+| matches version 2 | Your file is an earlier version of the picture. The page shows the version the catalog has now. |
+| not verified | The server gave no answer, or cannot tell all earlier versions. The page shows your draft. |
+| invalid | The file cannot be used: it is broken, too large, animated, a link, or named wrongly, or there are two for one name. |
+
+When you like the picture, send it and keep the page as it is:
+
+```bash
+foliwake asset add .foliwake/drafts/signs/left-arm.png --as signs/left-arm --update
+```
+
+**Only you see drafts.** A preview and a publication take the picture from the catalog, so a page with a new name cannot
+be previewed before you send the picture, and a changed draft you forgot to send leaves the old one on the site. The files
+stay in the folder until you remove them. New projects keep the folder out of Git; in an older one add `.foliwake/` to
+`.gitignore`.
+
 ### Data files {#data-files}
 
 On a site with data files (`"files": {}` in the site entry, see

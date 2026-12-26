@@ -11,9 +11,7 @@ import {
   type AssetNote,
   type AssetPlace,
   type AssetStep,
-  type AssetUse,
-  type BoundAsset,
-  type UncheckedAsset,
+  type ShownAsset,
   isAssetReference,
   placeKey,
 } from './page-assets.js';
@@ -26,7 +24,7 @@ export interface ImageLookupFacts extends AssetStep {
   absoluteFile: string;
   report: Report;
   describeMedia: (mediaSource: string) => Promise<MediaDescription>;
-  describeAsset: (asset: BoundAsset | UncheckedAsset, place: AssetPlace) => Promise<MediaDescription>;
+  describeAsset: (asset: ShownAsset, place: AssetPlace) => Promise<MediaDescription>;
   /** The page result so far: its `country` field picks the variant of an art key, its language an item's alt text. */
   result: Pick<PageResult, 'fields' | 'id' | 'lang' | 'source'>;
   /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
@@ -87,13 +85,16 @@ const NO_ALT_FIX =
   'Give the picture a description in the media catalog, for every page that shows it, or describe it here: ' +
   '`![what the image shows](asset:…)`. If it is only decorative, put a space between the brackets: `![ ](asset:…)`.';
 
-/** The item's alt text where the author wrote none; the use then says that the page took it. */
-function itemAlt(asset: BoundAsset, use: AssetUse, language: string) {
+/**
+ * The item's alt text where the author wrote none; `took` is told when the page takes it. Undefined: nobody knows the
+ * item's alt text here, and its absence is not the author's to fix yet.
+ */
+function itemAlt(alt: string | null | undefined, took: (alt: string) => void = () => {}) {
   return (written: MarkdownAlt): MarkdownAlt => {
     if (!written.missing) return written;
-    const alt = asset.alt(language);
+    if (alt === undefined) return { text: written.text, missing: false };
     if (alt === null || alt.trim() === '') return { ...written, fix: NO_ALT_FIX };
-    use.took.alt = alt;
+    took(alt);
     return { text: alt, missing: false };
   };
 }
@@ -112,12 +113,11 @@ async function assetImage(
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
   const description = await facts.describeAsset(asset, place);
   if (!description.ok) return refusedDescription(description);
-  // Nobody knows the item's alt text here: its absence is not the author's to fix yet.
-  if (asset.kind === 'unchecked') {
-    return { ok: true, description, altFor: ({ text }) => ({ text, missing: false }) };
-  }
+  if (asset.kind === 'unchecked') return { ok: true, description, altFor: itemAlt(undefined) };
+  const alt = asset.alt(lang ?? SHELL_LANG);
+  if (asset.kind === 'draft') return { ok: true, description, altFor: itemAlt(alt) };
   const use = facts.assetUses.add(place, at, asset);
-  return { ok: true, description, altFor: itemAlt(asset, use, lang ?? SHELL_LANG) };
+  return { ok: true, description, altFor: itemAlt(alt, (text) => (use.took.alt = text)) };
 }
 
 /** The picture an image reference names, or the problem to report at it. */

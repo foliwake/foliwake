@@ -8,10 +8,11 @@ import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
 import { decodeCursor, encodeCursor } from './cursor.js';
 import { currentOf, lookUpNames, readableItems, requireItem } from './lookup.js';
-import type { ItemList, ItemView, RequestView, ResolvedNames, listInput } from './schemas.js';
-import { rowOf, viewOf } from './view.js';
+import type { ItemList, ItemView, RequestView, ResolvedNames, listInput, resolveInput } from './schemas.js';
+import { rowOf, versionsOf, viewOf } from './view.js';
 
 type ListInput = z.output<typeof listInput>;
+type ResolveInput = z.output<typeof resolveInput>;
 
 const DEFAULT_LIMIT = 50;
 
@@ -47,14 +48,17 @@ export async function getItem(media: Media, name: string): Promise<ItemView> {
   return viewOf(media, requireItem(media, state, name, 'read'));
 }
 
-/** What the names in a page's references mean now: each item with its current version, or the nearest names. */
-export async function resolveNames(media: Media, names: readonly string[]): Promise<ResolvedNames> {
+/**
+ * What the names in a page's references mean now: each item with its current version, or the nearest names. `versions`:
+ * with the files of its versions, which the state has at hand. A name given twice is one name.
+ */
+export async function resolveNames(media: Media, { names, versions = false }: ResolveInput): Promise<ResolvedNames> {
   const { state } = await media.catalog.read();
   const answers: ResolvedNames['names'] = [];
-  const found = lookUpNames(media, state, names);
+  const found = lookUpNames(media, state, [...new Set(names)]);
   for (let at = 0; at < found.length; at += SIZES_AT_ONCE) {
     const some = found.slice(at, at + SIZES_AT_ONCE);
-    answers.push(...(await Promise.all(some.map((each) => resolvedName(media, each)))));
+    answers.push(...(await Promise.all(some.map((each) => resolvedName(media, each, versions)))));
   }
   return { maxBytes: imageLimitOf(media.config), names: answers };
 }
@@ -62,11 +66,14 @@ export async function resolveNames(media: Media, names: readonly string[]): Prom
 /** How many receipts are read at once for the sizes of pictures. */
 const SIZES_AT_ONCE = 16;
 
-async function resolvedName(media: Media, { name, item, near }: ReturnType<typeof lookUpNames>[number]) {
+type LookedUp = ReturnType<typeof lookUpNames>[number];
+
+async function resolvedName(media: Media, { name, item, near }: LookedUp, withVersions: boolean) {
   if (item === null) return { name, item, near };
   const facts = await imageFactsOf(media.store, currentOf(item));
   const size = facts && { width: facts.width, height: facts.height };
-  return { name, item: { ...rowOf(media, item), size }, near };
+  const history = withVersions ? versionsOf(media, item) : {};
+  return { name, item: { ...rowOf(media, item), size, ...history }, near };
 }
 
 /** What became of a request, by its id alone. */

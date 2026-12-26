@@ -5,8 +5,10 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AssetFacts, AssetLink, AssetServer, NamedItem } from '../catalog/index.js';
-import { OriginalUnavailable } from '../catalog/index.js';
+import { OriginalUnavailable, VersionsUnknown } from '../catalog/index.js';
+import type { CoreError } from '../core/errors.js';
 import type { ResolvedNames } from '../core/media/schemas.js';
+import { UNKNOWN_KEY } from '../core/unknown-key.js';
 import type { Site } from '../sites/config.js';
 
 interface Connection {
@@ -52,16 +54,41 @@ type Resolved = ResolvedNames['names'][number];
 
 function namedItem({ name, item, near }: Resolved): NamedItem {
   if (item === null) return { name, item, near };
-  const { id, path: at, kind, alt, current, size } = item;
+  const { id, path: at, kind, alt, current, size, versions, versionsComplete } = item;
   const { n, sha256, ext, bytes } = current;
   // An original is of the private class; what a page is built from is told by the server that builds it.
   const version = { sha256, ext, kind, bytes, class: 'private' as const };
   const facts: AssetFacts = { id, path: at, n, version, alt };
-  return { name, item: { ...facts, size }, near };
+  return { name, item: { ...facts, size, versions, versionsComplete }, near };
+}
+
+interface NamesInput {
+  site: string;
+  names: readonly string[];
+  versions?: true;
 }
 
 interface MediaCaller {
-  media: { resolve(input: { site: string; names: readonly string[] }): Promise<ResolvedNames> };
+  media: { resolve(input: NamesInput): Promise<ResolvedNames> };
+}
+
+/**
+ * Whether a server refused the question because it holds a word it does not know (core/errors.ts). It says so of the
+ * whole question, and `versions` is the one word that older servers lack. A refusal without details may be that too.
+ */
+function isUnknownWord(error: unknown): boolean {
+  const refused = (error as { coreError?: CoreError } | null)?.coreError;
+  if (refused?.code !== 'INVALID_INPUT') return false;
+  return refused.fields?.some(({ path: at, message }) => at === '' && message === UNKNOWN_KEY) ?? true;
+}
+
+/** Asks with the versions of the items. */
+async function askWithVersions({ media }: MediaCaller, input: NamesInput): Promise<ResolvedNames> {
+  try {
+    return await media.resolve({ ...input, versions: true });
+  } catch (error) {
+    throw isUnknownWord(error) ? new VersionsUnknown() : error;
+  }
 }
 
 /** The most names one request may hold (core `media.resolve`), and the most characters of them in its address. */
@@ -101,8 +128,9 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
     title: origin,
     signIn: JSON.stringify([origin, site, token]),
     firstRequest,
-    async resolve(names) {
-      const answer = await caller.media.resolve({ site, names });
+    async resolve(names, { versions }) {
+      const input = { site, names };
+      const answer = await (versions ? askWithVersions(caller, input) : caller.media.resolve(input));
       return { names: answer.names.map(namedItem), maxBytes: answer.maxBytes };
     },
     async original({ id, n }) {

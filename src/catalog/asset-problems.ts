@@ -32,7 +32,7 @@ export const notAPicture = (reference: string, kind: string): AssetProblem =>
     'Name an item that is a picture.',
   );
 
-const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+export const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 export const overLimit = (reference: string, bytes: number, maxBytes: number): AssetProblem =>
   problem(
@@ -40,6 +40,9 @@ export const overLimit = (reference: string, bytes: number, maxBytes: number): A
     `Image ${JSON.stringify(reference)} is ${megabytes(bytes)}; the limit is ${megabytes(maxBytes)}.`,
     'Add a smaller version of the item, or raise the image limit of the site.',
   );
+
+/** `foliwake dev`: a file of the drafts folder claims the name and cannot be shown for it. */
+export const badDraft = (message: string, fix: string): AssetProblem => problem('CONTENT_ASSET_DRAFT', message, fix);
 
 /** The name means another item than in the snapshot selected now: nobody is given another picture unasked. */
 export const reboundAsset = (reference: string, before: string, now: string): AssetProblem =>

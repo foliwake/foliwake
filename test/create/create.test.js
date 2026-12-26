@@ -98,6 +98,15 @@ test("React: its files only with react; the engine's release keeps React's whole
   }
 });
 
+test('a new project keeps the local state of the engine out of Git, the drafts of pictures with it', async () => {
+  for (const template of TEMPLATES) {
+    const ignored = fileOf(await planned(template), '.gitignore')
+      .bytes.toString('utf8')
+      .split('\n');
+    assert.ok(ignored.includes('.foliwake/'), template);
+  }
+});
+
 test("the engine's sample loader is create-foliwake's starter loader (no drift)", async () => {
   const starter = fileOf(await planned('minimal'), 'scripts/components.js').bytes.toString('utf8');
   assert.equal(readFileSync(path.join(REPO, 'scripts/components.js'), 'utf8'), starter);

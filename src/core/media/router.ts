@@ -43,7 +43,7 @@ export const mediaRouter = router({
   resolve: procedure
     .input(resolveInput)
     .output(resolvedSchema)
-    .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
+    .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input)),
   /** The subfolders of a folder, with what is below them. */
   tree: procedure
     .input(treeInput)

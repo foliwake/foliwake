@@ -23,6 +23,7 @@ import { STORE_FAILURE_TEXTS, storeErrorOf } from '../store/failure-text.js';
 import { engineError } from './operations/engine-errors.js';
 import { catalogFailure } from './media/errors.js';
 import { isStorageErrorCode, storageRefusal } from './sites/storage/errors.js';
+import { UNKNOWN_KEY } from './unknown-key.js';
 
 const TRPC_CODE_BY_CATEGORY = {
   invalid: 'BAD_REQUEST',
@@ -241,7 +242,7 @@ const INPUT_ISSUE_MESSAGES: Readonly<Record<string, string>> = {
   too_big: 'is too long',
   invalid_format: 'has the wrong format',
   invalid_value: 'is not one of the allowed values',
-  unrecognized_keys: 'holds an unknown key',
+  unrecognized_keys: UNKNOWN_KEY,
 };
 
 function invalidInput(cause: ZodError): CoreFailure {

@@ -14,6 +14,18 @@ export interface AssetFacts {
   alt: AltText | null;
 }
 
+/** The file of one version of an item. */
+export type VersionFile = Pick<AssetVersion, 'sha256' | 'ext'> & { n: number };
+
+/** The most versions of one item an answer about names tells: with the most names of one, that bounds the answer. */
+export const HISTORY_MAX = 50;
+
+/** The files of the newest versions of an item, the oldest first, and whether those are all. */
+export function historyOf({ versions }: CatalogItem): { versions: VersionFile[]; versionsComplete: boolean } {
+  const newest = versions.slice(-HISTORY_MAX).map(({ n, sha256, ext }) => ({ n, sha256, ext }));
+  return { versions: newest, versionsComplete: newest.length === versions.length };
+}
+
 export function factsOf(item: CatalogItem): AssetFacts {
   const { id, path, kind, fields, current: n } = item;
   const { sha256, ext, bytes, class: keyClass } = item.versions.find((version) => version.n === n)!;

@@ -2,6 +2,9 @@
 // (docs/contracts/media-catalog.md §6.2). The build asks once, for the names of all its pages, and what it is told is
 // its answer: a name is checked as at a sync; without an answer every such picture is a placeholder, and the page says
 // why once. Another build has another one of these: nothing is kept from an earlier build.
+//
+// `foliwake dev` also brings the author's drafts (§6.3): a name with a draft is shown from its file, with an answer and
+// without one. A draft never becomes a bound version, so nothing of a page says it was there.
 import { isDeepStrictEqual } from 'node:util';
 
 import type {
@@ -10,18 +13,23 @@ import type {
   AssetPlace,
   AssetVersion,
   BoundAsset,
+  DraftAsset,
   PageAssets,
+  ShownAsset,
   UncheckedAsset,
 } from '../../content/page-assets.js';
 import type { PageResult } from '../../content/page.js';
 import type { MediaDescription } from '../../media/index.js';
 import { OriginalUnavailable } from '../asset-objects.js';
-import { badReference, unknownAsset } from '../asset-problems.js';
+import { altIn } from '../asset-facts.js';
+import { badDraft, badReference, unknownAsset } from '../asset-problems.js';
 import { UNSEEN } from '../page-assets.js';
 import { nameOf, textOf } from '../references.js';
 import { usableAsset } from '../usable.js';
+import { type JudgedDraft, judged } from './draft-state.js';
+import type { Draft, DraftPicture, DraftSource } from './drafts.js';
 import { ANSWER_LIVES_MS, type Answer, askFor, isSameAnswer, untold } from './question.js';
-import type { AssetSource, LocalAsset } from './server.js';
+import type { AssetServer, AssetSource, LocalAsset } from './server.js';
 
 /** A picture a page shows, and how its bytes are had when they are not here. */
 export interface LocalPicture {
@@ -30,6 +38,8 @@ export interface LocalPicture {
   /** Null: known only from the bytes. */
   size: LocalAsset['size'];
   read: () => Promise<Buffer>;
+  /** The name it is a draft of: no answer of a server allows or forbids it, and it is kept nowhere. Null: no draft. */
+  draft: string | null;
 }
 
 /** The pictures as `foliwake dev` shows them; `page check` shows none. */
@@ -46,6 +56,8 @@ export interface LocalAssetsOptions {
   source: AssetSource;
   /** Null: nothing is shown, only checked. */
   pictures?: LocalPictures | null;
+  /** The drafts of the project, for `foliwake dev`; absent: they count nowhere. */
+  drafts?: DraftSource | null;
   now?: () => number;
 }
 
@@ -62,6 +74,22 @@ function answerFor(names: readonly string[], early: Told): Told {
   return { ...early, answer: untold('the pages changed meanwhile.') };
 }
 
+/** A draft a page names, and the pages that do, by their files. */
+export interface DraftUse extends JudgedDraft {
+  sources: ReadonlySet<string>;
+}
+
+const pictureOfDraft = (name: string, { version, size, read }: DraftPicture): LocalPicture => ({
+  reference: `asset:${name}`,
+  ...{ version, size, read, draft: name },
+});
+
+const draftAsset = ({ name, item }: JudgedDraft): DraftAsset => ({
+  kind: 'draft',
+  name,
+  alt: (language) => (item ? altIn(item.alt, language) : item),
+});
+
 export class LocalAssets implements PageAssets {
   readonly #options: LocalAssetsOptions;
   /** An answer that was had before the build began (`again`). */
@@ -75,24 +103,44 @@ export class LocalAssets implements PageAssets {
   #isWhole = true;
   /** What the pages were given, by bound version (`<item>@<n>`). */
   readonly #given = new Map<string, LocalPicture>();
+  /** The drafts of the names, each with the pages it is on. */
+  #drafts: ReadonlyMap<string, JudgedDraft & { sources: Set<string> }> = new Map();
 
   constructor(options: LocalAssetsOptions, early: Told | null = null) {
     this.#options = options;
     this.#early = early;
   }
 
-  /** `none`: there was no answer, or it counts no more. */
-  standing(): 'present' | 'old' | 'none' {
+  /**
+   * What the answer is worth now. `none`: there was no answer, or it counts no more. `old`: it has to be asked for
+   * again, for its time is over or the folder has another server, site or sign-in now.
+   */
+  async standing(): Promise<'present' | 'old' | 'none'> {
     if (this.#told === null) return 'present';
     if (this.#isLost || this.#told.answer.kind === 'untold') return 'none';
-    return this.#now() - this.#told.askedAt < ANSWER_LIVES_MS ? 'present' : 'old';
+    if (this.#now() - this.#told.askedAt >= ANSWER_LIVES_MS) return 'old';
+    return (await this.#answerer()) === null ? 'old' : 'present';
+  }
+
+  /** The server of the folder as it is now, when it is the one that gave the answer; else null. */
+  async #answerer(): Promise<AssetServer | null> {
+    const answer = this.#told?.answer;
+    const link = await this.#options.source().catch(() => null);
+    if (answer?.kind !== 'told' || link?.kind !== 'server') return null;
+    return link.server.signIn === answer.signIn ? link.server : null;
   }
 
   async prepare(references: readonly string[]): Promise<void> {
     const names = references.map(nameOf).flatMap((name) => (typeof name === 'string' ? [] : [textOf(name)]));
     if (names.length === 0) return;
     this.#names = [...new Set(names)].sort();
-    this.#told = this.#early === null ? await this.#ask() : answerFor(this.#names, this.#early);
+    const paths = this.#names.filter((name) => !name.startsWith('~')); // an id is an item of the catalog, never a draft
+    const drafts = (await this.#options.drafts?.read(paths)) ?? new Map<string, Draft>();
+    const told = this.#early === null ? await this.#ask(drafts.size > 0) : answerFor(this.#names, this.#early);
+    this.#told = told;
+    this.#drafts = new Map(
+      [...drafts].map(([name, draft]) => [name, { ...judged(name, draft, told.answer), sources: new Set() }]),
+    );
   }
 
   /**
@@ -101,7 +149,7 @@ export class LocalAssets implements PageAssets {
    */
   async again(): Promise<LocalAssets> {
     if (this.#told === null) return this;
-    const told = await this.#ask();
+    const told = await this.#ask(this.#drafts.size > 0);
     if (!this.#isWhole || !isSameAnswer(told.answer, this.#told.answer)) return new LocalAssets(this.#options, told);
     this.#told = told;
     this.#isLost = false;
@@ -112,14 +160,20 @@ export class LocalAssets implements PageAssets {
     return (this.#options.now ?? Date.now)();
   }
 
-  async #ask(): Promise<Told> {
+  /** `versions`: a draft is compared with them. */
+  async #ask(versions: boolean): Promise<Told> {
     const askedAt = this.#now();
-    return { answer: await askFor(this.#options.source, this.#names, () => this.#now()), askedAt };
+    const question = { names: this.#names, versions };
+    return { answer: await askFor(this.#options.source, question, () => this.#now()), askedAt };
   }
 
-  async resolve({ reference }: AssetPlace): Promise<AssetAnswer> {
+  async resolve({ reference, source }: AssetPlace): Promise<AssetAnswer> {
     const name = nameOf(reference);
     if (typeof name === 'string') return badReference(reference, name);
+    const draft = this.#drafts.get(textOf(name));
+    draft?.sources.add(source);
+    if (draft?.state === 'invalid') return badDraft(draft.says, draft.fix!);
+    if (draft?.shows) return draftAsset(draft);
     const answer = this.#told?.answer;
     if (answer?.kind === 'untold') return unchecked(answer.note);
     const known = answer?.names.get(textOf(name));
@@ -132,12 +186,14 @@ export class LocalAssets implements PageAssets {
 
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
     const { version, size } = item;
-    this.#given.set(`${id}@${n}`, { reference, version, size, read: () => this.#read(item) });
+    const read = () => this.#read(item);
+    this.#given.set(`${id}@${n}`, { reference, version, size, read, draft: null });
   }
 
-  async describe(asset: BoundAsset | UncheckedAsset, { reference }: AssetPlace): Promise<MediaDescription> {
+  async describe(asset: ShownAsset, { reference }: AssetPlace): Promise<MediaDescription> {
     const { pictures = null } = this.#options;
     if (pictures === null) return UNSEEN;
+    if (asset.kind === 'draft') return pictures.describe(this.#draftPicture(asset.name)!);
     const placeholder = pictures.placeholder(reference);
     if (asset.kind === 'unchecked') return placeholder;
     const shown = await pictures.describe(this.#given.get(`${asset.item}@${asset.n}`)!);
@@ -145,18 +201,33 @@ export class LocalAssets implements PageAssets {
     return shown;
   }
 
-  /** The pictures that finished pages really show. */
-  shownBy(pages: readonly PageResult[]): LocalPicture[] {
-    const bound = pages.flatMap(({ body, assets }) => (body === null ? [] : Object.keys(assets?.versions ?? {})));
-    return [...new Set(bound)].map((version) => this.#given.get(version)!);
+  /** The picture a page shows for a name with a draft; null: not the draft's. */
+  #draftPicture(name: string): LocalPicture | null {
+    const shows = this.#drafts.get(name)?.shows ?? null;
+    return shows && pictureOfDraft(name, shows);
   }
 
-  /** The bytes, asked for as the folder is linked and signed in now. Only a lost file is about this picture alone. */
+  /** The pictures that finished pages really show. */
+  shownBy(pages: readonly PageResult[]): LocalPicture[] {
+    const finished = pages.filter(({ body }) => body !== null);
+    const bound = new Set(finished.flatMap(({ assets }) => Object.keys(assets?.versions ?? {})));
+    const sources = new Set(finished.map(({ source }) => source));
+    const used = this.draftsInUse().filter((draft) => [...draft.sources].some((source) => sources.has(source)));
+    const drafts = used.map(({ name }) => this.#draftPicture(name)).filter((picture) => picture !== null);
+    return [...[...bound].map((version) => this.#given.get(version)!), ...drafts];
+  }
+
+  /** The drafts of the names on pages, whatever their state, by name. */
+  draftsInUse(): DraftUse[] {
+    return [...this.#drafts.values()].filter(({ sources }) => sources.size > 0);
+  }
+
+  /** The bytes, from the server whose item it is. Only a lost file is about this picture alone. */
   async #read(item: LocalAsset): Promise<Buffer> {
     try {
-      const link = await this.#options.source();
-      if (link.kind === 'unasked') throw new Error(link.why);
-      return await link.server.original(item);
+      const server = await this.#answerer();
+      if (server === null) throw new Error('the folder has another link or sign-in now');
+      return await server.original(item);
     } catch (error) {
       if (!(error instanceof OriginalUnavailable)) this.#isLost = true;
       throw error;

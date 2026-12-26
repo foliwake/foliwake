@@ -17,7 +17,7 @@ export interface KeptBuildOptions<T> {
   observe: () => ObservedInputs | Promise<ObservedInputs>;
   build: () => Promise<T>;
   /** Whether a kept result still counts although no input changed; absent: always. */
-  isPresent?: (value: T) => boolean;
+  isPresent?: (value: T) => boolean | Promise<boolean>;
   /** How long a call waits, once, for inputs that changed a moment ago. */
   settleMs: number;
   /** The result for the same inputs when the kept one no longer counts: itself, or another one; absent: `build`. */
@@ -66,7 +66,8 @@ export function createKeptBuild<T>({
     let waited = false;
     for (;;) {
       const inputs = await look();
-      if (kept?.key === inputs.key && isPresent(kept.value)) return kept.value;
+      const found = kept;
+      if (found?.key === inputs.key && (await isPresent(found.value))) return found.value;
       if (running?.key === inputs.key) return running.result;
       if (!inputs.settled && !waited) {
         waited = true;

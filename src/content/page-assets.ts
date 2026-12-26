@@ -78,6 +78,21 @@ export interface UncheckedAsset {
   note: AssetNote;
 }
 
+/**
+ * `foliwake dev` only: a picture of the author's own drafts folder, shown in the place of the item it is a draft of. It
+ * is no use of an item, so nothing of it is recorded in the page; no other build has one.
+ */
+export interface DraftAsset {
+  kind: 'draft';
+  /** The name it stands for: `signs/left-arm`. */
+  name: string;
+  /** The alt text of the item with that name; null: there is none; undefined: nobody could be asked. */
+  alt(language: string): string | null | undefined;
+}
+
+/** What a place that takes an image may be given. */
+export type ShownAsset = BoundAsset | UncheckedAsset | DraftAsset;
+
 export interface AssetProblem {
   kind: 'problem';
   code: string;
@@ -85,14 +100,14 @@ export interface AssetProblem {
   fix: string;
 }
 
-export type AssetAnswer = BoundAsset | UncheckedAsset | AssetProblem;
+export type AssetAnswer = ShownAsset | AssetProblem;
 
 /** How the references of a build are resolved, and what the pictures behind them look like. */
 export interface PageAssets {
   /** Told every item the pages of a build name, before the first is resolved (buildSite), to look them up together. */
   prepare?(references: readonly string[]): Promise<void>;
   resolve(place: AssetPlace): Promise<AssetAnswer>;
-  describe(asset: BoundAsset | UncheckedAsset, place: AssetPlace): Promise<MediaDescription>;
+  describe(asset: ShownAsset, place: AssetPlace): Promise<MediaDescription>;
 }
 
 /** The answer of a build that has no catalog at all: never a placeholder, so that nothing unbound is published. */

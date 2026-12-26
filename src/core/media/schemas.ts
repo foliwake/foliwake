@@ -99,7 +99,12 @@ export const listInput = z.strictObject({
 /** The names of one request of `media.resolve`. */
 export const RESOLVE_MAX = 200;
 
-export const resolveInput = z.strictObject({ site: siteId, names: z.array(itemName).min(1).max(RESOLVE_MAX) });
+export const resolveInput = z.strictObject({
+  site: siteId,
+  names: z.array(itemName).min(1).max(RESOLVE_MAX),
+  /** Tell the files of each item's versions too, to compare a local file with. */
+  versions: z.boolean().optional(),
+});
 
 /** The most files one plan is asked for: a query travels in its address. */
 const PLAN_FILES_MAX = 20;
@@ -149,12 +154,20 @@ export const itemRow = z.object({ ...itemFields, current: z.object(versionFields
 export const resolvedSchema = z.object({
   /** The site's limit of an image, in bytes: a page may not show a larger one. */
   maxBytes: z.number(),
-  /** One answer for each name, in the order asked. */
+  /** One answer for each name, in the order asked; a name given twice has one. */
   names: z.array(
     z.object({
       name: z.string(),
       /** The item the name means, as in a list; null when there is none the caller may read. */
-      item: itemRow.extend({ size: z.object({ width: z.number(), height: z.number() }).nullable() }).nullable(),
+      item: itemRow
+        .extend({
+          size: z.object({ width: z.number(), height: z.number() }).nullable(),
+          /** Only when asked for: the files of its newest 50 versions, the oldest of them first. */
+          versions: z.array(z.object({ n: z.number(), sha256: z.string(), ext: z.string() })).optional(),
+          /** With `versions`: false when the item has earlier ones too, which are not told. */
+          versionsComplete: z.boolean().optional(),
+        })
+        .nullable(),
       /** For an unknown path: up to three existing names nearest to it. */
       near: z.array(z.string()),
     }),

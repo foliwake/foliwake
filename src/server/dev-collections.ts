@@ -12,6 +12,7 @@ import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/cod
 import type { DevCollections } from '../collections/dev-inputs.js';
 import { isCodePicture } from '../collections/site-code.js';
 import { BASE_HEADERS, NotFound } from './local-code.js';
+import { type Observed, type PolledFiles, watchPolled } from './polled-files.js';
 
 /** Whether a request names a code picture of the collections; never without the setting. */
 export function isPictureRequest(collections: DevCollections | null, segments: readonly string[]): boolean {
@@ -82,20 +83,13 @@ export async function serveCollectionPicture(
   }
 }
 
-type Observed = Map<string, string>;
-
 async function observe(collections: DevCollections): Promise<Observed> {
-  const observed: Observed = new Map();
+  const observed = new Map<string, string>();
   for (const file of await collections.files()) {
     const info = await stat(file).catch(() => null);
     if (info?.isFile()) observed.set(file, `${info.size}:${info.mtimeMs}`);
   }
   return observed;
-}
-
-function changes(before: Observed, now: Observed): string[] {
-  const names = new Set([...before.keys(), ...now.keys()]);
-  return [...names].filter((file) => before.get(file) !== now.get(file)).sort();
 }
 
 /** A changed file as the reload event names it: relative to the code root, else its name only (no local path). */
@@ -105,49 +99,12 @@ function shownFile(codeRoot: string, file: string): string {
   return relative.split(path.sep).join('/');
 }
 
-/** Polling interval without one given: the content rescan of `dev --watch`. */
-const DEFAULT_INTERVAL_MS = 1000;
-/** The shortest interval polled: a smaller one is raised to it, so a poll never runs back to back. */
-export const MIN_INTERVAL_MS = 100;
-
-export interface CollectionWatch {
+export interface CollectionWatch extends Omit<PolledFiles, 'observe'> {
   codeRoot: string;
-  /** As the content watcher's `rescanIntervalMs`: 0 turns polling off; at least MIN_INTERVAL_MS otherwise. */
-  intervalMs?: number | undefined;
-  onChange: (files: string[]) => void;
-  onError: (error: unknown) => void;
-}
-
-/** The interval polled, or null when polling is off; refuses what the content watcher refuses. */
-function intervalOf(intervalMs: number | undefined): number | null {
-  const value = intervalMs ?? DEFAULT_INTERVAL_MS;
-  if (!Number.isFinite(value) || value < 0)
-    throw new TypeError('watchCollections: `intervalMs` must be a non-negative number');
-  return value === 0 ? null : Math.max(value, MIN_INTERVAL_MS);
 }
 
 /** Starts polling the collection files; the files present now are the baseline. Resolves with the stop. */
-export async function watchCollections(collections: DevCollections, watch: CollectionWatch): Promise<() => void> {
-  const interval = intervalOf(watch.intervalMs);
-  if (interval === null) return () => {};
-  let known = await observe(collections);
-  let stopped = false;
-  let running = false;
-  const tick = async (): Promise<void> => {
-    const now = await observe(collections);
-    const changed = changes(known, now);
-    known = now;
-    if (changed.length > 0 && !stopped) watch.onChange(changed.map((file) => shownFile(watch.codeRoot, file)));
-  };
-  const timer = setInterval(() => {
-    if (running || stopped) return;
-    running = true;
-    tick()
-      .catch(watch.onError)
-      .finally(() => (running = false));
-  }, interval);
-  return () => {
-    stopped = true;
-    clearInterval(timer);
-  };
+export function watchCollections(collections: DevCollections, watch: CollectionWatch): Promise<() => void> {
+  const onChange = (files: string[]) => watch.onChange(files.map((file) => shownFile(watch.codeRoot, file)));
+  return watchPolled({ ...watch, observe: () => observe(collections), onChange });
 }
