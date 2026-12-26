@@ -363,6 +363,7 @@ async function recordReads(facts: SelectFacts): Promise<void> {
         read_by: { ...(existing?.read_by ?? {}), ...ours },
         confirmed_by: { ...(existing?.confirmed_by ?? {}), ...confirmedOurs },
         ...(acquired.record.fingerprints ? { fingerprints: acquired.record.fingerprints } : {}),
+        ...(acquired.record.edits ? { edits: acquired.record.edits } : {}),
       }),
     );
   } else {

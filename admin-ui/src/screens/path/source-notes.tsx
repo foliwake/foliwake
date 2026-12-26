@@ -105,7 +105,7 @@ export function SourceNotes({ props, short }: { props: PathStripProps; short: st
       <SourceRows site={props.site} rows={rows} />
       {one.counts.unknown > 0 && one.state !== 'running' ? (
         <p className="text-muted-foreground text-xs" data-testid="pending-unknown">
-          {plural(one.counts.unknown, 'file')} without a checksum: known after the fetch
+          {plural(one.counts.unknown, 'file')} not compared: known after the fetch
         </p>
       ) : null}
       {one.state !== 'running' ? <FileList files={one.files} sourceNames={rowNames(rows)} /> : null}

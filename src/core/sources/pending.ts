@@ -24,6 +24,8 @@ const change = z.object({
   kind: z.enum(['changed', 'new', 'removed', 'unknown']),
   modifiedAt: z.string().nullable(),
   modifiedBy: z.object({ name: z.string() }).nullable(),
+  /** A table that collections read, not a page. */
+  table: z.literal(true).optional(),
 });
 
 export const pendingSchema = z.object({

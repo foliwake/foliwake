@@ -68,6 +68,21 @@ export function emptyScopeReport(requested: string[] | null, previous: Selection
   };
 }
 
+/** What of a snapshot's making is not the source's any more (null: nothing): a sync then keeps none of it. */
+export function otherMaking(
+  m: SnapshotManifest,
+  source: SourceConfig,
+  resolved: Extract<PluginSource, { ok: true }>,
+  configDigest: Digest,
+): string | null {
+  const { registered } = resolved;
+  if (m.plugin !== source.plugin) return 'plugin';
+  if (m.packageVersion !== registered.packageVersion) return 'packageVersion';
+  if (m.normalizationVersion !== registered.normalizationVersion) return 'normalizationVersion';
+  if (m.config_digest !== configDigest) return 'source configuration';
+  return m.consistency === registered.descriptor.capabilities.readMode ? null : 'consistency';
+}
+
 /**
  * The selection captured at accept as a baseline, and whether a requested scope or an
  * incremental sync can be merged into it. Never fails the job: an ineligible one reads every item
@@ -103,8 +118,7 @@ export async function planScope(site: SourceSite, source: SourceConfig, resolved
   if (!previous) return refuse('SCOPED_NO_BASELINE', 'the source has no selected snapshot yet; the first acquisition reads every item');
   if (!baseline) return refuse('SCOPED_BASELINE_CORRUPT', `the manifest of the selected snapshot ${previous.snapshot} cannot be read; every item is read`);
   const m = baseline.manifest;
-  const registered = resolved.registered;
-  const incompatible = m.plugin !== source.plugin ? 'plugin' : m.packageVersion !== registered.packageVersion ? 'packageVersion' : m.normalizationVersion !== registered.normalizationVersion ? 'normalizationVersion' : m.config_digest !== configDigest ? 'source configuration' : m.consistency !== registered.descriptor.capabilities.readMode ? 'consistency' : null;
+  const incompatible = otherMaking(m, source, resolved, configDigest);
   if (incompatible) return refuse('SCOPED_BASELINE_INCOMPATIBLE', `the selected snapshot was made with another ${incompatible}; every item is read`);
   const { record, problem: recordProblem } = await readAcquisitionRecord(snapshotDir(site, source.id, previous.snapshot), m, previous.snapshot);
   if (!record) return refuse('SCOPED_BASELINE_NO_RECORD', `${recordProblem ?? 'no acquisition record'}; every item is read (this sync records one)`);

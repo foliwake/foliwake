@@ -882,6 +882,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   minute later while the tab is visible, or at **Check now**; until then its steps and its result show the earlier
   state. «N pages waiting» counts the edits of sources that can be checked and the pages a sync already fetched; the
   edits of a local folder, or of a project not pushed yet, are only known when the preview is updated.
+- The check for waiting edits (`foliwake source pending`, the Pages screen) names a changed table of a collection only
+  for a Git source; a changed table file or Sheet in Google Drive is not counted: update the source to take it in. A Git
+  page whose data file has a companion record is counted as unknown after every commit, and so is every page of a Git
+  source whose last snapshot has no recorded fingerprints (made by an older version), until its next sync.
 - «Update this page» (fast preview) is on each page row of the Pages table and the tree view, and
   in the page drawer. It syncs the page's own source for that page, then previews that page; a page that is new
   upstream is in no selected snapshot yet, so it is found only by updating the whole preview. Core has no single

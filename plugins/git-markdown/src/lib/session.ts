@@ -100,7 +100,22 @@ function listedItem(scan: Scan, item: PageItem): ItemDescriptor {
   };
 }
 
-/** listItems: one batch of the scan's items from `cursor`, with fingerprints when there is a Drive art folder. */
+/** Lets timers and cancellation run between the pages of a batch: a fingerprint parses the page. */
+async function breathe(op: OperationContext): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+  if (op.signal.aborted) throw codedError('SOURCE_CANCELLED', 'the operation was cancelled', { retryable: false });
+}
+
+/**
+ * The fingerprint of an item: with a Drive art folder a sync keeps pages by it; without one it is for the check of
+ * waiting edits only, because the commit is cheap to read again.
+ */
+async function fingerprintOf(scan: Scan, item: PageItem, op: OperationContext): Promise<Partial<ItemDescriptor>> {
+  const value = scan.ignoresPath(item.path) ? null : await listedFingerprint(scan, item, op);
+  return scan.art ? { fingerprint: value } : { editFingerprint: value };
+}
+
+/** listItems: one batch of the scan's items from `cursor`, each with its fingerprint or null. */
 async function listItems(tools: SessionTools, scanId: string, cursor: string | null, op: OperationContext) {
   const scan = tools.scanOf(scanId);
   if (op.signal.aborted) throw codedError('SOURCE_CANCELLED', 'the operation was cancelled', { retryable: false });
@@ -111,8 +126,8 @@ async function listItems(tools: SessionTools, scanId: string, cursor: string | n
   const complete = end >= scan.items.length;
   const items: ItemDescriptor[] = [];
   for (const item of slice) {
-    const fingerprint = scan.art ? { fingerprint: await listedFingerprint(scan, item, op) } : {};
-    items.push({ ...listedItem(scan, item), ...fingerprint });
+    await breathe(op);
+    items.push({ ...listedItem(scan, item), ...(await fingerprintOf(scan, item, op)) });
   }
   const batch: ItemBatch = { items, next: complete ? null : String(end), complete };
   return batch;
@@ -170,6 +185,7 @@ export function createSession(
       handles: new Map(),
       data: new Set(),
       dataExtensions,
+      ignoresPath: ctx.ignoresPath ?? (() => false),
       tableFiles: ctx.tableFiles ?? [],
       art,
       keys,

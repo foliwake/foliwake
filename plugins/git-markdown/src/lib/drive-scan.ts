@@ -51,9 +51,9 @@ export function shadowedWarnings(
   );
 }
 
-/** The fingerprint of a listed item (only with a Drive art folder), or null. */
+/** The fingerprint of a listed item, or null when it has a problem or an input that cannot be covered. */
 export async function listedFingerprint(scan: Scan, item: PageItem, op: OperationContext): Promise<string | null> {
-  if (!scan.art || item.problem || item.bytes === null) return null;
+  if (item.problem || item.bytes === null) return null;
   const sameId = scan.byNativeId.get(item.nativeId)?.length ?? 0;
   const input = { path: item.path, file: item.file, bytes: item.bytes, sameId };
   const { art, keys, dataExtensions } = scan;

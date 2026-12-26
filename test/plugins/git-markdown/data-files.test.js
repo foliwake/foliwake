@@ -256,7 +256,20 @@ for (const [what, entry, code, message] of UNREADABLE) {
   });
 }
 
-// Incremental sync with a Drive art folder (fingerprints.ts): a page's fingerprint covers its data files.
+// Incremental sync (fingerprints.ts): a page's fingerprint covers its data files, with and without a Drive art folder.
+// Without the folder it is an `editFingerprint`, for the check of waiting edits only: a sync keeps no page by it.
+const listedBy = (field) => (items) => Object.fromEntries(items.map((item) => [item.nativeId, item[field] ?? null]));
+const fingerprintsIn = listedBy('fingerprint');
+
+async function plainFingerprints(gitTree, { dataExtensions = DATA, limits, ...rest } = {}) {
+  const context = { ...rest, ...(dataExtensions ? { dataExtensions } : {}) };
+  const { session } = await open(gitTree, GH, { context });
+  const op = () => makeOp(limits ? { limits: { ...makeOp().limits, ...limits } } : {});
+  const { items } = await scanAll(session, { op: op(), listOp: op() });
+  assert.ok(items.every((item) => !('fingerprint' in item)));
+  return listedBy('editFingerprint')(items);
+}
+
 async function listedFingerprints(gitTree, dataExtensions) {
   const tree = new DriveTree({ 'ge/car.png': PNG });
   const drive = makeDrive(tree, SA);
@@ -265,7 +278,7 @@ async function listedFingerprints(gitTree, dataExtensions) {
   const { session } = await open(gitTree, settings, { credentials: { serviceAccountKey: SA.json }, context });
   const op = () => makeOp({ fetch: drive.fetch });
   const { items } = await scanAll(session, { op: op(), listOp: op() });
-  return Object.fromEntries(items.map((item) => [item.nativeId, item.fingerprint ?? null]));
+  return fingerprintsIn(items);
 }
 
 test('fingerprints: a data file edit changes the page; pages without data links keep theirs', async () => {
@@ -288,8 +301,81 @@ test('fingerprints: a data file edit changes the page; pages without data links 
   assert.equal(withRecord.schools, null, 'a companion record: no fingerprint, the page is read again');
 });
 
-// The listing covers the folders on the way (their tree ids), so an edit of the real file beside a pointer still
-// changes its folder's id: at worst a page read again, never a change missed.
+// Each case: a change of the tree, and the pages whose fingerprint it changes (null: a page without one).
+const TALK = { 'talk.md': page('talk', 'Talk', '[Listen](./audio/a.mp3)'), 'audio/a.mp3': 'ID3-bytes' };
+const PLAIN_TREE = {
+  ...TALK,
+  'map.md': MAP,
+  'other.md': page('other', 'Other', '![Other](img/other.png)'),
+  'img/logo.png': PNG,
+  'img/other.png': PNG,
+  'data/schools.geojson': GEOJSON,
+};
+const INPUTS = [
+  { name: 'a removed picture', change: { 'img/other.png': null }, changed: ['other'] },
+  { name: 'a picture that became an LFS pointer', change: { 'img/other.png': LFS }, changed: ['other'] },
+  { name: 'a picture that became a link', change: { 'img/other.png': { symlink: 'logo.png' } }, changed: ['other'] },
+  { name: 'a pointer added beside the real file', change: { 'audio/a.mp3.ptr': '{"pointer":1}' }, changed: ['talk'] },
+  { name: 'a narration sidecar', change: { 'audio/a.mp3.source.json': '{"a":1}' }, changed: ['talk'] },
+  { name: 'a companion record', change: { 'data/schools.geojson.companions.json': RECORD }, changed: ['schools'] },
+  {
+    name: 'a second file with one native id',
+    change: { 'copy.md': page('other', 'Copy', 'Text.') },
+    changed: ['other'],
+  },
+];
+
+function treeWith(change) {
+  const entries = Object.entries({ ...PLAIN_TREE, ...change });
+  return Object.fromEntries(entries.filter(([, value]) => value !== null));
+}
+
+const changedIds = (before, after) => Object.keys(before).filter((id) => after[id] !== before[id]);
+
+for (const { name, change, changed } of INPUTS) {
+  test(`fingerprints of a plain Git source: ${name}`, async () => {
+    const before = await plainFingerprints(PLAIN_TREE);
+    for (const value of Object.values(before)) assert.match(value, /^gm-art1:/);
+    assert.deepEqual(changedIds(before, await plainFingerprints(treeWith(change))), changed);
+  });
+}
+
+test('fingerprints of a plain Git source: null where an input cannot be covered', async () => {
+  const recorded = await plainFingerprints(treeWith({ 'data/schools.geojson.companions.json': RECORD }));
+  assert.equal(recorded.schools, null, 'the companions a record names');
+  const twice = await plainFingerprints(treeWith({ 'copy.md': page('other', 'Copy', 'Text.') }));
+  assert.equal(twice.other, null, 'two files with one native id');
+});
+
+test('fingerprints: the operation limits and the data extensions are inputs', async () => {
+  const before = await plainFingerprints(PLAIN_TREE);
+  const limited = await plainFingerprints(PLAIN_TREE, { limits: { maxMediaBytes: 5 << 20 } });
+  assert.deepEqual(changedIds(before, limited).sort(), Object.keys(before).sort());
+  const withoutData = await plainFingerprints(PLAIN_TREE, { dataExtensions: null });
+  assert.deepEqual(changedIds(before, withoutData).sort(), ['schools', 'talk']);
+});
+
+test('a page the path mappings leave out is not looked into', async () => {
+  const listed = await plainFingerprints(PLAIN_TREE, { ignoresPath: (path) => path === 'map.md' });
+  assert.deepEqual([listed.schools, typeof listed.other], [null, 'string']);
+});
+
+test('a cancellation stops a batch between two pages', async () => {
+  const { session } = await open(PLAIN_TREE, GH);
+  const handle = await session.beginScan({ kind: 'all' }, makeOp());
+  const controller = new AbortController();
+  setImmediate(() => controller.abort());
+  const listing = session.listItems(handle.scanId, null, makeOp({ signal: controller.signal }));
+  await assert.rejects(listing, { code: 'SOURCE_CANCELLED' });
+});
+
+test('fingerprints: a folder named like a pointer does not hide the real data file', async () => {
+  const folder = { 'audio/a.mp3.ptr/keep.txt': 'x' };
+  const before = await plainFingerprints(treeWith(folder));
+  const after = await plainFingerprints(treeWith({ ...folder, 'audio/a.mp3': 'ID3-other' }));
+  assert.deepEqual(changedIds(before, after), ['talk']);
+});
+
 test('fingerprints: a pointer is the input of its data file: a pointer-only change is a change', async () => {
   const talk = { 'talk.md': page('talk', 'Talk', '[Listen](./audio/a.mp3)'), 'audio/a.mp3': 'ID3-bytes' };
   const pointed = { ...talk, 'audio/a.mp3.ptr': '{"pointer":1}' };

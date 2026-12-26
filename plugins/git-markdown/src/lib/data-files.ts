@@ -29,7 +29,7 @@ type ByPath = Map<string, RepositoryEntry>;
  * file's code, so a record or sidecar the source cannot read is an error of the page, never silently left out.
  * Only a folder (or nothing) counts as absent.
  */
-function isPresent(byPath: ByPath, relative: string): boolean {
+export function isPresent(byPath: ByPath, relative: string): boolean {
   const entry = byPath.get(relative);
   return entry !== undefined && entry.type !== 'tree';
 }

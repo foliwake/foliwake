@@ -136,6 +136,8 @@ export interface AcquisitionRecord {
   confirmed_by?: Record<string, number>;
   /** Incremental sync: the content fingerprints this snapshot was acquired with (absent: none recorded, the next sync reads every item). */
   fingerprints?: AcquisitionFingerprints;
+  /** Native ID → the `editFingerprint` listed when the item was read: for the pending check, never for a sync. */
+  edits?: Record<string, string>;
 }
 
 /** See AcquisitionRecord.fingerprints. */
@@ -159,10 +161,13 @@ export function acquisitionRecordText(record: AcquisitionRecord): string {
   const confirmedBy = sortedMap(record.confirmed_by);
   const fp = record.fingerprints;
   const fingerprints = fp ? { authoring_default: fp.authoring_default, items: sortedMap(fp.items)!, media: sortedMap(fp.media)! } : undefined;
-  return canonicalJson({ schema: ACQUISITION_SCHEMA, snapshot: record.snapshot, access: record.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}) });
+  const edits = record.edits ? { edits: sortedMap(record.edits)! } : {};
+  return canonicalJson({ schema: ACQUISITION_SCHEMA, snapshot: record.snapshot, access: record.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits });
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const strings = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((v) => typeof v === 'string');
 const SEVERITIES = new Set(['error', 'warning']);
 
 function isDiagnostic(value: unknown): value is SourceDiagnostic {
@@ -200,11 +205,14 @@ export async function readAcquisitionRecord(snapshotDir: string, manifest: Pick<
   let fingerprints: AcquisitionFingerprints | undefined;
   if (parsed.fingerprints !== undefined) {
     const fp = parsed.fingerprints;
-    const strings = (value: unknown): value is Record<string, string> => isRecord(value) && Object.values(value).every((v) => typeof v === 'string');
     if (!isRecord(fp) || !(fp.authoring_default === null || typeof fp.authoring_default === 'string') || !strings(fp.items) || !strings(fp.media)) return { record: null, problem: 'the acquisition record has malformed fingerprints' };
     fingerprints = { authoring_default: fp.authoring_default, items: fp.items, media: fp.media };
   }
-  return { record: { schema: ACQUISITION_SCHEMA, snapshot, access: parsed.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}) }, problem: null };
+  if (parsed.edits !== undefined && !strings(parsed.edits)) {
+    return { record: null, problem: 'the acquisition record has malformed edits' };
+  }
+  const edits = parsed.edits === undefined ? {} : { edits: parsed.edits };
+  return { record: { schema: ACQUISITION_SCHEMA, snapshot, access: parsed.access, items, ...(readBy ? { read_by: readBy } : {}), ...(confirmedBy ? { confirmed_by: confirmedBy } : {}), ...(fingerprints ? { fingerprints } : {}), ...edits }, problem: null };
 }
 
 /** Every local image a document references must be among the item's recorded media (null: consistent). */

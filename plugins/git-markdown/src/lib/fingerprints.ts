@@ -1,6 +1,6 @@
-// Content fingerprints of a git-markdown source with a Drive art folder (contract §6 "Incremental sync"):
-// an item's covers everything readPage and readMedia use for it in one scan (see itemFingerprint). A Drive
-// image without a sha256Checksum, or one that cannot be resolved, leaves the page without one.
+// Content fingerprints of a git-markdown source (contract §6 "Incremental sync"): an item's covers everything
+// readPage and readMedia use for it in one scan (see itemFingerprint), never the commit itself. With a Drive art
+// folder, a Drive image without a sha256Checksum, or one that cannot be resolved, leaves the page without one.
 import { createHash } from 'node:crypto';
 
 import type { OperationContext, RepositoryEntry } from 'foliwake/plugin-api';
@@ -15,6 +15,7 @@ import {
 } from 'foliwake/plugin-helpers';
 
 import type { ArtKeys } from './art-keys.js';
+import { isPresent } from './data-files.js';
 import type { DriveImage } from './drive-files.js';
 import type { DriveImages } from './drive-images.js';
 
@@ -32,7 +33,8 @@ export type FingerprintInput = {
 
 export type FingerprintScan = {
   byPath: Map<string, RepositoryEntry>;
-  art: DriveImages;
+  /** The Drive art folder of the scan, or null: every image comes from the commit. */
+  art: DriveImages | null;
   keys: ArtKeys | null;
   op: OperationContext;
   /** SessionContext `dataExtensions`; null: the site has no data files. */
@@ -50,12 +52,17 @@ export function mediaFingerprint(image: DriveImage): string | null {
   return `drive-sha256:${image.sha256}:${image.size ?? 'unknown'}:${image.id}`;
 }
 
-/** The Git entries of `relative` and of each folder on the way (null where there is none). */
+/**
+ * The Git entries of `relative` and of each folder on the way (null where there is none). A folder counts by its
+ * type only: its tree ID also changes with files beside this one, which the page does not use.
+ */
 function gitListing(byPath: Map<string, RepositoryEntry>, relative: string): unknown[] {
   const segments = relative.split('/');
   return segments.map((_, i) => {
     const entry = byPath.get(segments.slice(0, i + 1).join('/'));
-    return entry ? [entry.type, entry.mode, entry.oid, entry.size, entry.lfsPointer] : null;
+    if (!entry) return null;
+    if (entry.type === 'tree') return [entry.type];
+    return [entry.type, entry.mode, entry.oid, entry.size, entry.lfsPointer];
   });
 }
 
@@ -97,7 +104,8 @@ function dataListing(item: FingerprintInput, scan: FingerprintScan): unknown[] |
     const sidecar = narrationSidecarOf(ref.path);
     const narration = isNarrationSidecar(sidecar) ? gitListing(scan.byPath, sidecar) : null;
     const pointer = pointerPathOf(ref.path);
-    const offered = scan.byPath.has(pointer) ? pointer : ref.path; // the pointer stands for the file (file-layer §4)
+    // The pointer stands for the file (file-layer §4), by the rule readPage offers it with.
+    const offered = isPresent(scan.byPath, pointer) ? pointer : ref.path;
     listed.push([offered, gitListing(scan.byPath, offered), narration]);
   }
   return listed;
@@ -105,7 +113,7 @@ function dataListing(item: FingerprintInput, scan: FingerprintScan): unknown[] |
 
 /**
  * The fingerprint of a listed page item, or null when it cannot be given. It covers the Markdown bytes, the
- * path, how many files carry the native ID, the limits, the art prefix, every image the document can reference
+ * path, how many files carry the native ID, the limits, the art prefix (if any), every image it can reference
  * (Drive listing, Git entries on the way, or art key variants) and its data files (dataListing).
  */
 export async function itemFingerprint(item: FingerprintInput, scan: FingerprintScan): Promise<string | null> {
@@ -113,7 +121,7 @@ export async function itemFingerprint(item: FingerprintInput, scan: FingerprintS
   if (item.sameId !== 1) return null;
   const images: unknown[] = [];
   for (const ref of imageReferences(item.bytes, item.path, { authoringDefault: null })) {
-    if (!art.owns(ref.path)) {
+    if (!art?.owns(ref.path)) {
       images.push([ref.path, 'git', gitListing(byPath, ref.path)]);
       continue;
     }
@@ -133,7 +141,7 @@ export async function itemFingerprint(item: FingerprintInput, scan: FingerprintS
   if (data === null) return null;
   const { maxPageBytes, maxMediaBytes } = op.limits;
   const bytes = createHash('sha256').update(item.bytes).digest('hex');
-  const inputs = [item.path, item.file, bytes, maxPageBytes, maxMediaBytes, art.prefix, images];
+  const inputs = [item.path, item.file, bytes, maxPageBytes, maxMediaBytes, art?.prefix ?? null, images];
   // Data files only when the page links some: every other page keeps the fingerprint it had.
   return digest(data.length === 0 ? inputs : [...inputs, ['data', data]]);
 }

@@ -48,6 +48,7 @@ function FileRow({ change, names }: { change: WaitingFile; names: SourceNames })
       <span className="truncate font-mono" title={change.path}>
         {name}
       </span>
+      {change.table ? <span className="text-muted-foreground shrink-0">(table)</span> : null}
       {KIND[change.kind] ? <span className="text-muted-foreground shrink-0">({KIND[change.kind]})</span> : null}
       <SourceTag file={change} names={names} />
       {edited ? <span className="text-muted-foreground ml-auto shrink-0 truncate">{edited}</span> : null}

@@ -45,6 +45,11 @@ export interface ItemDescriptor {
    */
   fingerprint?: string | null;
   /**
+   * Optional: what `fingerprint` covers, for the check of waiting edits only (`foliwake source pending`). A sync
+   * records it and never keeps an item by it: every item listed without `fingerprint` is read.
+   */
+  editFingerprint?: string | null;
+  /**
    * Optional, display only (pending edits, `foliwake source pending`, and diagnostics that name several
    * items for one page path): when the item was last changed upstream (ISO 8601, as the provider reports
    * it). Never stored, never compared: the engine decides by fingerprint and revision.

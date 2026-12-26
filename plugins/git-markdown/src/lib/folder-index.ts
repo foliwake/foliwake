@@ -61,8 +61,7 @@ async function readCandidate(
   op: OperationContext,
   entry: RepositoryEntry,
   file: string,
-  keepBytes: boolean,
-): Promise<{ nativeId: string; bytes: Uint8Array | null } | [string, ItemProblem]> {
+): Promise<{ nativeId: string; bytes: Uint8Array } | [string, ItemProblem]> {
   let bytes: Uint8Array;
   try {
     bytes = await repository.read(entry.path, op.limits.maxPageBytes);
@@ -73,7 +72,7 @@ async function readCandidate(
   }
   if (isLfsPointer(bytes)) return ['file', lfsProblem(file)];
   const id = frontMatterId(bytes);
-  if (isValidPageId(id)) return { nativeId: id, bytes: keepBytes ? bytes : null };
+  if (isValidPageId(id)) return { nativeId: id, bytes };
   // A file without a valid id still appears, so it is reported, never dropped.
   const message = `${file} has no valid front-matter \`id\`; the id is the page's stable identity`;
   return ['file', { code: 'CONTENT_ID_INVALID', message, fix: ID_FIX }];
@@ -106,7 +105,7 @@ async function addEntry(
   };
   const early = entryProblem(entry, file, op);
   if (early) return addProblem(early);
-  const read = await readCandidate(repository, op, entry, file, driveArt !== null);
+  const read = await readCandidate(repository, op, entry, file);
   if (Array.isArray(read)) return addProblem(read);
   walk.pages.push({ nativeId: read.nativeId, path: entry.path, file, problem: null, bytes: read.bytes });
 }

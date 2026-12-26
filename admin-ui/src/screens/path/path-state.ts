@@ -67,6 +67,8 @@ export interface Step1 {
   /** Every page waiting: `total` (0 when not known) and `fetched`. */
   waiting: number;
   counts: { changed: number; new: number; removed: number; unknown: number };
+  /** How many of the waiting files are tables that collections read, not pages. */
+  tables: number;
   /** Every waiting file of every source, latest edit first. */
   files: Array<PendingChange & { source: string }>;
   /** Sources that answered with a problem or cannot be checked (one line each). */
@@ -138,7 +140,8 @@ export function step1(input: StripInput): Step1 {
   const rebuild = rebuildReasons(view);
   const fetchedElsewhere = !input.runningPreview && rebuild.some((b) => b.code === 'SNAPSHOT_CHANGED');
   const button = step1Button({ input, state, waiting, rebuild: rebuild.length > 0, notes, label });
-  return { state, total, fetched, waiting, counts, files, notes, fetchedElsewhere, button };
+  const tables = files.filter((file) => file.table).length;
+  return { state, total, fetched, waiting, counts, tables, files, notes, fetchedElsewhere, button };
 }
 
 /** Why no preview can be started now (null: it can). */
@@ -221,7 +224,7 @@ const UNSUPPORTED_TEXT: Readonly<Record<string, string>> = {
   CLI_PUSH: "can't be checked (CLI push)",
 };
 
-/** «2 changed · 1 new · 3 removed» of one source: zero parts left out, files without a checksum «unchecked». */
+/** «2 changed · 1 new · 3 removed» of one source: zero parts left out, files not compared «unchecked». */
 export function rowCountText(counts: Counts): string {
   const parts: Array<[number, string]> = [
     [counts.changed, 'changed'],

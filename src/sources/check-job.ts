@@ -20,6 +20,8 @@ import { type Checked, validateConnectionResult } from './validate.js';
 
 /** What a check job hands its work (`withCheckJob`): the resolved source and the job's own operations. */
 export interface CheckJob {
+  /** The job itself, for the table reading a check shares with a sync. */
+  job: JobContext;
   source: SourceConfig;
   credentials: Readonly<Record<string, string>>;
   redact: (text: string) => string;
@@ -91,6 +93,7 @@ export async function withCheckJob<T>(site: Pick<SourceSite, 'id' | 'sources'>, 
     acquisition: null,
   };
   const check: CheckJob = {
+    job,
     source,
     credentials: credentials.values,
     redact,

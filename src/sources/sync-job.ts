@@ -27,6 +27,7 @@ import type { PluginSource, SourceConfig } from './config.js';
 import type { OperationContext, RedactingLogger, SourceDiagnostic } from './plugin-api.js';
 import type { LoadedPlugin } from './registry.js';
 import { type CheckedSession, SESSION_METHODS, checkSession } from './checked-session.js';
+import { sourceIgnores } from './listed-paths.js';
 import { itemCacheScope, sessionContext } from './session-context.js';
 import { JobFailure, isMissingFolder } from './job-errors.js';
 import { pluginFailure } from './plugin-failure.js';
@@ -221,6 +222,7 @@ export async function openSession(
     repository: { get: () => job.repositoryRequest, set: (request) => (job.repositoryRequest = request) },
     itemCache: itemCacheScope(job.stateDir, job.source, resolved.registered, cache),
     dataExtensions: job.options.dataExtensions,
+    ignoresPath: sourceIgnores(job.source),
     ...sessionTables(job.tables?.requests),
   });
   let created: unknown;

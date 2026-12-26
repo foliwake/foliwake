@@ -62,6 +62,11 @@ export interface SessionContext {
    */
   dataExtensions?: readonly string[];
   /**
+   * Whether the source's path mappings leave a document out (its source-relative path). The engine drops such an
+   * item unread, so a plugin may list it without looking into it. Absent without mappings.
+   */
+  ignoresPath?: (path: string) => boolean;
+  /**
    * The table files of this source that the site's collections name (source-relative posix paths, sorted), known
    * while create() runs so that a plugin can choose what to download; each is then read with `readTableFile`.
    * Absent when the site reads no table from this source.

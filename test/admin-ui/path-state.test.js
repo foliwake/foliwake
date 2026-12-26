@@ -141,6 +141,13 @@ describe('step 1: the source', () => {
     assert.equal(step1(input({ pending: p, unusable: true })).button.disabled, true);
   });
 
+  test('a changed table alone: an edit waits, not a page, and the preview can be updated', () => {
+    const table = { nativeId: 'table:data/x.json', pageId: null, path: 'data/x.json', kind: 'changed', modifiedAt: null, modifiedBy: null, table: true };
+    const one = step1(input({ pending: pendingOf(answer({ counts: counts(1), changes: [table] })) }));
+    assert.deepEqual([one.state, one.tables, one.button.label, one.button.disabled], ['pending', 1, 'Update preview (1)', false]);
+    assert.equal(statusLine(one, 'Git'), '1 edit waiting: 1 changed');
+  });
+
   test('a local folder only: unsupported, the fetch allowed', () => {
     const one = step1(input({ sources: [{ ...drive, id: 'local', plugin: 'local-markdown', mode: 'working-folder' }], pending: pendingOf(answer({ source: 'local', status: 'unsupported', code: 'WORKING_FOLDER' })) }));
     assert.deepEqual([one.state, one.button.disabled], ['unsupported', false]);
@@ -152,6 +159,7 @@ describe('step 1: the source', () => {
     assert.equal(countLine(counts(0, 0, 2)), '2 pages waiting: 2 removed');
     assert.equal(countLine(counts(), 4), '4 pages waiting: 4 fetched, not in the preview yet');
     assert.equal(countLine(counts(1), 2), '3 pages waiting: 1 changed · 2 fetched, not in the preview yet');
+    assert.equal(countLine(counts(1, 0, 0, 2)), '3 pages waiting: 1 changed · 2 unchecked');
     assert.equal(countLine(counts()), null);
     assert.deepEqual(sourceLabel([drive]), { long: 'Google Drive', short: 'Drive' });
     assert.deepEqual(sourceLabel([{ ...drive, plugin: 'drupal', displayName: 'CMS' }]), { long: 'CMS', short: 'CMS' });

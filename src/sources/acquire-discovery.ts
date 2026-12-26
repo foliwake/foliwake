@@ -162,7 +162,8 @@ async function listAll(
           'SOURCE_INVALID_OUTPUT',
           `discovery listed item ${JSON.stringify(redact(item.nativeId))} twice`,
         );
-      if (leaks(item.nativeId) || leaks(item.revision) || leaks(item.title) || leaks(item.fingerprint))
+      const fingerprints = [item.fingerprint, item.editFingerprint];
+      if ([item.nativeId, item.revision, item.title, ...fingerprints].some(leaks))
         throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a listed item contains a credential value');
       if (scan.consistency === 'immutable-revision' && item.revision !== null && item.revision !== scan.revision)
         throw new JobFailure(
