@@ -13,7 +13,7 @@ import { CompareButton, Steps, Turns, VersionSelect, Zoom } from './ViewerBar';
 import type { Listing } from './use-shown';
 import { useSettled, useViewer } from './use-viewer';
 import { onViewerKey } from './use-viewer-keys';
-import { percentOf } from './view-math';
+import { isFit, percentOf } from './view-math';
 import { isReduced, reducedText, spokenState } from './viewer-words';
 
 import { useModal } from '@/components/drawer';
@@ -44,7 +44,9 @@ interface HeadProps {
   onClose: () => void;
 }
 
-function Head({ viewing: { id, item, n }, title, site, onClose }: HeadProps) {
+function Head({ viewing, title, site, onClose }: HeadProps) {
+  const { id, item, main } = viewing;
+  const { n } = main;
   const version = versionIn(item, n);
   const download = useDownload(site);
   return (
@@ -122,22 +124,23 @@ function Notes({ viewing: { item, panes, failure } }: { viewing: Viewing }) {
 }
 
 function Foot({ viewing, total }: { viewing: Viewing; total: number }) {
-  const { item, n, pair, isNarrow, place, actions, main, view, compare, pick, setVersion } = viewing;
+  const { item, pair, isNarrow, place, actions, main, view, compare, choose } = viewing;
+  const { n, copy, frame } = main;
   const version = versionIn(item, n);
   return (
     <footer className={FOOT}>
       <Steps place={place} total={total} previous={actions.previous} next={actions.next} />
       {item && item.versions.length > 1 ? (
         <div className="flex items-center gap-2">
-          {pair && isNarrow ? <Turns pair={pair} n={n} onTurn={setVersion} /> : null}
-          {pair ? null : <VersionSelect item={item} label="Version" n={n} onPick={(to) => pick(0, to)} />}
+          {pair && isNarrow ? <Turns pair={pair} n={n} onTurn={choose} /> : null}
+          {pair ? null : <VersionSelect item={item} label="Version" n={n} onPick={choose} />}
           <CompareButton isOn={pair !== null} onClick={compare} />
         </div>
       ) : null}
       <Zoom
-        percent={main.frame && percentOf(view, main.frame)}
-        isFit={view.side === null}
-        isReduced={main.copy.kind === 'ready' && version !== null && isReduced(version, main.copy)}
+        percent={frame && percentOf(view, frame)}
+        isFit={frame === null || isFit(view, frame)}
+        isReduced={copy.kind === 'ready' && version !== null && isReduced(version, copy)}
         onStep={actions.zoom}
         onFit={actions.fit}
         onReal={actions.real}
@@ -161,14 +164,15 @@ export function Viewer({ core, site, start, listing, onClose }: ViewerProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useModal(ref, undefined);
   const viewing = useViewer(core, site, start, listing);
-  const { id, item, row, panes, main, view, place, actions } = viewing;
+  const { id, item, row, panes, main, view, place, failure, actions } = viewing;
   const title = item?.title ?? row?.title ?? 'Picture';
   const alt = item ? spokenAlt(item.alt, item.title) : title;
   const state = {
     title,
     versions: panes.map(({ n }) => n),
     percent: main.frame && percentOf(view, main.frame),
-    isFit: view.side === null,
+    isFit: main.frame !== null && isFit(view, main.frame),
+    hasFailed: failure !== null || panes.some(({ copy }) => copy.kind === 'failed'),
     place,
     total: listing.total,
   };

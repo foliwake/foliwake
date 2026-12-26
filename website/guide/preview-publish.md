@@ -120,8 +120,9 @@ phone the rail opens from the menu button.
     and down change the version in the same place, and **Compare versions** puts two side by side. A picture larger than
     1600 pixels is shown reduced, and the window says so.
   - **Where it stands**: the pages of the live site and of the preview that show the picture, and which version each
-    shows. A new version is in the catalog at once, but visitors see it only after you preview its pages and publish
-    them. A page that was never previewed is not listed.
+    shows. A new version is in the catalog at once; the pages that use the picture have to be previewed and published
+    to show it. A page that is no longer in its source is marked: a new preview does not change it. A page that was
+    never previewed is not listed.
   - The arrow beside each version downloads the original file as it was uploaded.
 
   A page shows a picture by its reference, `asset:<path>`, which the details of the picture let you copy

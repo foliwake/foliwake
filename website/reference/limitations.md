@@ -465,11 +465,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       be missed or seen twice.
     - Where a picture stands (`media.uses`, and the details on the Media page) is told of the live site and the preview
       only. It does not know pages that were never previewed, drafts on a computer, branch previews and earlier versions
-      of the site, and it does not say where on a page the picture is. A live page that left its source stays in the
-      preview, and is counted, but keeps its version until it is unpublished. At most 200 pages are named; all are counted. The list of pictures has
-      no such count, and no filter for pictures no page shows.
-    - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin coloured lines can look
-      duller than they are. Download the original to judge them. Two versions are compared by eye; nothing marks what
+      of the site, and it does not say where on a page the picture is. Whether a page is still in its source is told from
+      the last sync; a page in a working folder is not told. That a page has its source does not mean that it still
+      names the picture: only a new preview shows that. At most 200 pages are named; all are counted. The list of
+      pictures has no such count, and no filter for pictures no page shows.
+    - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
+      colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
       differs. `foliwake asset` has no command that downloads an original yet.
     - No import or removal of an item, and no rights by folder or for an organisation library.
     - The dashboard's Media page has a folder, one tag and a text to narrow the list by, in path order only: no other

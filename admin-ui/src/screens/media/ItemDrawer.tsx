@@ -4,7 +4,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 
 import type { CoreClient } from '../../api/core';
 import type { PictureOf } from '../../api/media-files';
-import type { MediaItem, SizedVersion } from '../../api/media-types';
+import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { LeaveGuardContext } from '../../shell/leave-guard';
@@ -57,6 +57,18 @@ function useItem(core: CoreClient, site: string, id: string) {
   }, [read]);
   const show = (saved: MediaItem | null) => (saved === null ? void read() : setItem(saved));
   return { item, failure, read, show };
+}
+
+/**
+ * Reads the picture again when its pages were told for a later revision of it: one screen shows one picture. Not under an
+ * open dialog, where a person decides about the picture they see.
+ */
+function useNewer(item: MediaItem | null, uses: MediaUses | null, isBusy: boolean, read: () => void) {
+  const isOutdated = item !== null && uses !== null && uses.item === item.id && uses.rev > item.rev;
+  const rev = uses?.rev;
+  useEffect(() => {
+    if (isOutdated && !isBusy) read();
+  }, [isOutdated, isBusy, rev]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** The words of a picture for an account that may only look. */
@@ -155,6 +167,11 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   /** The version the viewer was opened with. */
   const [looking, setLooking] = useState<number | null>(null);
   const using = useUses(core, site, item);
+  const isBusy = dialog !== null || looking !== null;
+  useNewer(item, using.uses, isBusy, () => {
+    void read();
+    onChanged();
+  });
   const where = useRef<HTMLDivElement>(null);
   const guard = useContext(LeaveGuardContext);
   const saved = (next: MediaItem | null) => {

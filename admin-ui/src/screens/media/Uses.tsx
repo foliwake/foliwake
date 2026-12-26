@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { MediaItem, UsedOnPage, UsingPage } from '../../api/media-types';
 import { siteHash } from '../../routes';
 import type { Using } from './use-uses';
-import { NOT_KNOWN, NOWHERE, channelText, nextStep, reachText, showsEarlier } from './uses-words';
+import { NOT_KNOWN, NOWHERE, channelText, goneText, nextStep, reachText, showsEarlier } from './uses-words';
 
 import { ICON } from '@/components/icons';
 import { Note } from '@/components/note';
@@ -51,6 +51,7 @@ function PageRow({ site, page, current }: { site: string; page: UsingPage; curre
       <span className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <Channel name="Live" used={page.live} current={current} />
         <Channel name="Preview" used={page.preview} current={current} />
+        {page.source === 'gone' ? <span>no longer in its source</span> : null}
       </span>
     </li>
   );
@@ -87,6 +88,7 @@ function PageList({
 
 function Told({ site, current, uses }: { site: string; current: number; uses: NonNullable<Using['uses']> }) {
   const step = nextStep(uses, current);
+  const gone = goneText(uses.sources.gone);
   return (
     <>
       {uses.total === 0 ? (
@@ -105,7 +107,7 @@ function Told({ site, current, uses }: { site: string; current: number; uses: No
       )}
       {step ? (
         <Note title={step.state}>
-          {step.todo}{' '}
+          {step.todo} {gone}{' '}
           <a className={linkClass} href={siteHash(site, 'pages')}>
             Open Pages
           </a>
@@ -119,11 +121,13 @@ function Told({ site, current, uses }: { site: string; current: number; uses: No
 
 function Unread({ using }: { using: Using }) {
   if (using.failure === null) return <p className="text-muted-foreground">Looking for its pages…</p>;
+  const isChanging = using.failure.code === 'MEDIA_SITE_CHANGING';
   return (
     <p className="text-warning">
-      The pages that show it could not be read: {using.failure.message}{' '}
+      {isChanging ? '' : 'The pages that show it could not be read: '}
+      {using.failure.message}{' '}
       <button type="button" className={textButtonClass} onClick={using.read}>
-        Try again
+        {isChanging ? 'Check again' : 'Try again'}
       </button>
     </p>
   );

@@ -16,7 +16,7 @@ import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaUpdates, seeMedia } from './data-updated.js';
-import { type ChannelSides, sidesOf } from './channel-sides.js';
+import { type ChannelSides, type Chrome, chromeOf, sidesOf } from './channel-sides.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
@@ -59,6 +59,8 @@ async function sourcesOf(site: CredentialedSite): Promise<(pageId: string) => st
 /** What a view is made of, except what the media catalog says now. */
 interface ViewFacts extends ChannelSides {
   refs: Refs;
+  /** The header and footer of the preview's code; undefined when they could not be read. */
+  chrome: Chrome | undefined;
   edited: Awaited<ReturnType<typeof editedPages>>;
   collections: DataUpdates;
   sourceOf: Awaited<ReturnType<typeof sourcesOf>>;
@@ -71,7 +73,9 @@ async function readFacts(
   refs: Refs,
   selections: Selections | null,
 ): Promise<ViewFacts> {
-  const { preview, live, chrome } = await sidesOf(runtime, site.id, store, refs);
+  const reads = { runtime, site: site.id, store };
+  const { preview, live } = await sidesOf(reads, refs);
+  const chrome = await chromeOf(reads, preview).catch(() => undefined);
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
   const pinned = selections === null ? null : pinnedOf(selections);
@@ -83,7 +87,14 @@ async function readFacts(
 function viewOf(facts: ViewFacts, media: DataUpdates): Omit<PagesView, 'links'> {
   const { refs, preview, live, chrome, edited, collections, sourceOf } = facts;
   const data = bothUpdates(collections, media);
-  const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
+  const rows = pageRows({
+    preview,
+    live,
+    chrome: chrome ?? null,
+    sourceOf,
+    edited: edited.pages,
+    dataUpdated: data.pages,
+  });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
   const known = { editsKnown: edited.known, dataKnown: data.known, dataKeep: data.keep };
@@ -121,8 +132,9 @@ async function markedView(runtime: CoreRuntime, { site, store, key, facts }: Fac
   const { catalog } = siteAssets(site, store);
   const build = async () => viewOf(facts, await mediaUpdates({ catalog, store }, facts.preview, seen));
   const view = await keptOr(runtime, site.id, viewKey, build);
-  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
-  if (!keepsView(view)) forgetKept(runtime, site.id, viewKey);
+  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept;
+  // nor is one whose header and footer could not be read.
+  if (!keepsView(view) || facts.chrome === undefined) forgetKept(runtime, site.id, viewKey);
   return view;
 }
 
@@ -146,6 +158,6 @@ export async function readView(
   const facts = await keptOr(runtime, siteId, key, () => readFacts(runtime, site, store, refs, selections));
   const view = await markedView(runtime, { site, store, key, facts });
   const { known, keep } = facts.collections;
-  if (!known || !keep) forgetKept(runtime, siteId, key);
+  if (!known || !keep || facts.chrome === undefined) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
 }

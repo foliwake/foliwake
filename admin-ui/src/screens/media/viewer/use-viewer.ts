@@ -8,8 +8,20 @@ import { usePhone } from '../../../shell/use-phone';
 import { type Copy, useCopies } from './use-copies';
 import { type Listing, useShown } from './use-shown';
 import type { ViewerActions } from './use-viewer-keys';
-import { type Frame, FIT, type Point, type Size, type View, longSide, moved, resized, zoomed } from './view-math';
-import { type Pair, pairFor, versionBeside } from './version-pair';
+import { inWindow } from './shown-model';
+import {
+  type Frame,
+  FIT,
+  type Point,
+  type Size,
+  type View,
+  frameOf,
+  longSide,
+  moved,
+  resized,
+  zoomed,
+} from './view-math';
+import { type Pair, versionBeside } from './version-pair';
 import { originalSize } from './viewer-words';
 
 /** How much one press of a zoom button enlarges. */
@@ -55,19 +67,19 @@ function useView() {
 export function useViewer(core: CoreClient, site: string, start: { item: MediaItem; n: number }, listing: Listing) {
   const isNarrow = usePhone();
   const shown = useShown(core, site, start, listing);
-  const { id, item, n, pair, setPair, setVersion } = shown;
+  const { id, item, n, pair, take } = shown;
   const { view, setView, actionsFor } = useView();
   const [stage, setStage] = useState<Size | null>(null);
 
-  // On a phone the two compared versions take turns in one place.
-  const versions = pair === null || isNarrow ? [n] : [pair.left, pair.right];
+  const versions = inWindow(shown, isNarrow);
   const wanted = [...versions, ...versionsNear(item, n, pair)];
   const copyOf = useCopies(wanted.map((version) => ({ site, item: id, version })));
   const copies = versions.map((version) => copyOf({ site, item: id, version }));
+  const ready = copies.filter((copy) => copy.kind === 'ready');
   const most = mostOf(item, copies);
   const panes = versions.map((version, index): Pane => {
     const copy = copies[index]!;
-    const frame = copy.kind === 'ready' && stage ? { picture: copy, stage, most } : null;
+    const frame = copy.kind === 'ready' && stage ? frameOf(copy, ready, stage, most) : null;
     return { n: version, copy, frame };
   });
   const main = panes.at(-1)!;
@@ -87,20 +99,23 @@ export function useViewer(core: CoreClient, site: string, start: { item: MediaIt
       if (item === null || (pair !== null && !isNarrow)) return;
       const inPair = pair && (by === 1 ? pair.right : pair.left);
       const to = inPair ?? versionBeside(item, n, by);
-      if (to !== null) setVersion(to);
+      if (to !== null) take({ kind: 'choose', n: to });
     },
   };
-  const compare = () => {
-    const made = pair === null && item !== null ? pairFor(item, n) : null;
-    setPair(made);
-    if (made) setVersion(made.right);
+  return {
+    ...shown,
+    isNarrow,
+    view,
+    setView,
+    setStage,
+    panes,
+    main,
+    actions,
+    compare: () => take({ kind: 'compare', isNarrow }),
+    choose: (to: number) => take({ kind: 'choose', n: to }),
+    /** Another version in one of the panes. */
+    pick: (pane: number, to: number) => take({ kind: 'pick', pane, n: to }),
   };
-  /** Another version in one of the panes. */
-  const pick = (pane: number, to: number) => {
-    if (pair !== null) setPair(pane === 0 ? { ...pair, left: to } : { ...pair, right: to });
-    if (pair === null || pane === 1) setVersion(to);
-  };
-  return { ...shown, isNarrow, view, setView, setStage, panes, main, actions, compare, pick };
 }
 
 const SETTLED_MS = 400;

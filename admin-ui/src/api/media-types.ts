@@ -62,6 +62,8 @@ export interface UsingPage {
   title: string | null;
   path: string;
   shared: 'header' | 'footer' | null;
+  /** Whether its source still has the page: only then does a new preview build it again. */
+  source: 'has' | 'gone' | 'unknown';
   live: UsedOnPage | null;
   preview: UsedOnPage | null;
 }
@@ -70,8 +72,11 @@ export interface UsingPage {
 export interface MediaUses {
   item: string;
   current: number;
+  rev: number;
   live: ChannelUses | null;
   preview: ChannelUses | null;
+  /** The preview's pages that show it, by whether their source still has them. */
+  sources: { has: number; gone: number; unknown: number };
   total: number;
   /** At most 200 of them. */
   pages: UsingPage[];

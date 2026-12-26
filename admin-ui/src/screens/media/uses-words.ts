@@ -26,45 +26,52 @@ export const isBehind = (channel: ChannelUses | null, current: number): boolean 
 export const showsEarlier = (used: UsedOnPage, current: number): boolean => used.versions.some((n) => n < current);
 
 export interface NextStep {
-  /** What shows the earlier version still. */
+  /** What shows an earlier version still. */
   state: string;
   todo: string;
 }
 
-/** What is left to do until every page shows the current version; null when they do. */
+/** The step that is left while some page shows an earlier version; null when none does. */
 export function nextStep({ live, preview }: Pick<MediaUses, 'live' | 'preview'>, current: number): NextStep | null {
-  if (isBehind(preview, current)) {
-    const state = `Version ${current} is in the catalog, not on every page yet.`;
-    return { state, todo: 'Preview the pages again, then publish them.' };
-  }
-  if (!isBehind(live, current)) return null;
-  if (preview?.versions.some(({ n }) => n === current)) {
-    return { state: `The preview shows version ${current}.`, todo: 'The live site shows it after you publish.' };
-  }
-  return {
-    state: 'The live site shows an earlier version.',
-    todo: 'It changes when its pages are previewed and published.',
-  };
+  const places = [
+    ...(isBehind(live, current) ? ['live site'] : []),
+    ...(isBehind(preview, current) ? ['preview'] : []),
+  ];
+  if (places.length === 0) return null;
+  const verb = places.length === 1 ? 'has' : 'have';
+  const state = `Version ${current} is the current one in the catalog. The ${places.join(' and the ')} still ${verb} an earlier one.`;
+  return { state, todo: 'Preview and publish the pages that use it.' };
 }
 
-const verb = (n: number, one: string, many: string): string => (n === 1 ? one : many);
+const are = (pages: number): string => (pages === 1 ? 'is' : 'are');
+const show = (pages: number): string => (pages === 1 ? 'shows' : 'show');
+const them = (pages: number): string => (pages === 1 ? 'it' : 'them');
 
-/** What a new version will reach, said before it is made. */
-export function reachText({ live, preview, pages, total }: MediaUses): string {
+/** Pages a new preview does not build again: said wherever pages are asked to be previewed. */
+export function goneText(gone: number): string | null {
+  if (gone === 0) return null;
+  return `${countOf(gone)} ${are(gone)} no longer in ${gone === 1 ? 'its' : 'their'} source: a new preview does not change ${them(gone)}.`;
+}
+
+/** The pages of the live site that show it, and do not in the preview. */
+const onlyLive = (pages: number): string | null =>
+  pages === 0 ? null : `${countOf(pages)} ${show(pages)} it on the live site only, not in the preview.`;
+
+/** Where the pages stand that a new version is made for, said before it is made. */
+export function reachText({ preview, sources, pages, total }: MediaUses): string {
   if (total === 0) return NOWHERE;
-  const reached = preview === null ? (live?.pages ?? 0) : preview.pages;
-  const left = total - reached;
-  const parts: string[] = [];
-  if (reached > 0) {
-    const they = verb(reached, 'It changes', 'They change');
-    parts.push(`It stands on ${countOf(reached)}. ${they} when you preview and publish.`);
-  }
-  if (left > 0) {
-    const who =
-      reached > 0 ? `${left} more, only on the live site,` : `It stands on ${countOf(left)} of the live site only:`;
-    const keeps = reached > 0 ? verb(left, 'keeps its version', 'keep their version') : 'the version there stays';
-    parts.push(`${who} ${keeps} until the preview shows the picture there too.`);
-  }
-  if (pages.some(({ shared }) => shared !== null)) parts.push('A header or footer is among them: other pages show it.');
-  return parts.join(' ');
+  const { has, gone, unknown } = sources;
+  const next = has + unknown;
+  const isTold = unknown === 0;
+  const texts = [
+    next > 0 && isTold
+      ? `${countOf(next)} in the preview ${show(next)} it and ${are(next)} still in the source.`
+      : null,
+    next > 0 && !isTold ? `${countOf(next)} in the preview ${show(next)} it.` : null,
+    next > 0 ? `Preview and publish ${them(next)} to change the picture there.` : null,
+    goneText(gone),
+    onlyLive(total - (preview?.pages ?? 0)),
+    pages.some(({ shared }) => shared !== null) ? 'A header or footer is among them: other pages show it.' : null,
+  ];
+  return texts.filter((text) => text !== null).join(' ');
 }

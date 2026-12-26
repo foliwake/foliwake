@@ -25,6 +25,7 @@ import { sendFilesFailure } from './files-failure.js';
 import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
 import { ORIGINALS_PER_MINUTE, originalAsked } from './media-routes.js';
+import { sendOriginal } from './original-answer.js';
 import { SECURITY_HEADERS } from './wire.js';
 
 const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
@@ -101,13 +102,10 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
     if (!originals.hit(grant.principal)) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this account; wait a minute.');
     }
-    const { name, bytes } = await readOriginal({ runtime, grant }, asked);
-    const headers = {
-      'Content-Length': String(bytes.byteLength),
-      'Content-Disposition': `attachment; filename="${name}"`,
-    };
-    res.writeHead(200, { ...PRIVATE_FILE, ...headers });
-    res.end(bytes);
+    await sendOriginal(res, {
+      read: (signal) => readOriginal({ runtime, grant }, asked, signal),
+      headersOf: ({ name }) => ({ ...PRIVATE_FILE, 'Content-Disposition': `attachment; filename="${name}"` }),
+    });
   }
 
   async function picture(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {

@@ -29,14 +29,18 @@ interface Spoken {
   versions: readonly number[];
   percent: number | null;
   isFit: boolean;
+  /** A picture in the window, or its versions, could not be read. */
+  hasFailed: boolean;
   place: number | null;
   total: number;
 }
 
 /** What a screen reader is told when the picture, its version or its zoom changed. */
-export function spokenState({ title, versions, percent, isFit, place, total }: Spoken): string {
+export function spokenState({ title, versions, percent, isFit, hasFailed, place, total }: Spoken): string {
   const shown = versions.length === 1 ? `version ${versions[0]}` : `versions ${versions.join(' and ')} compared`;
   const where = place === null ? [] : [`picture ${place} of ${total}`];
-  const zoom = percent === null ? 'loading' : `${isFit ? 'fits the window, ' : ''}zoom ${percent}%`;
-  return [title, ...where, shown, zoom].join(', ');
+  const loading = hasFailed ? [] : ['loading'];
+  const zoom = percent === null ? loading : [`${isFit ? 'fits the window, ' : ''}zoom ${percent}%`];
+  const failed = hasFailed ? ['could not be loaded'] : [];
+  return [title, ...where, shown, ...zoom, ...failed].join(', ');
 }

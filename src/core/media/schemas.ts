@@ -230,6 +230,8 @@ const channelUses = z.object({
   versions: z.array(z.object({ n: z.number(), pages: z.number() })),
 });
 
+const sourceState = z.enum(['has', 'gone', 'unknown']);
+
 const usedOnPage = z.object({
   path: z.string(),
   /** The versions the page shows there, the earliest first. */
@@ -245,6 +247,11 @@ const usingPage = z.object({
   path: z.string(),
   /** The site's header or footer, which other pages show; not a page of its own. */
   shared: z.enum(CHROME_SLOTS).nullable(),
+  /**
+   * Whether what its source brought last still has the page: a new preview builds only such a page again. `unknown`: it
+   * may be in a working folder, which is read by the preview itself, or its source cannot be read.
+   */
+  source: sourceState,
   /** Null: the page is not there, or does not show the item there. */
   live: usedOnPage.nullable(),
   preview: usedOnPage.nullable(),
@@ -254,9 +261,13 @@ export const usesSchema = z.object({
   item: z.string(),
   /** The number of the current version, read after the releases. */
   current: z.number(),
+  /** The revision of the item at that moment. */
+  rev: z.number(),
   /** Null: there is no such release yet. */
   live: channelUses.nullable(),
   preview: channelUses.nullable(),
+  /** The preview's pages that show it, by whether their source still has them. */
+  sources: z.object({ has: z.number(), gone: z.number(), unknown: z.number() }),
   /** How many pages show the item on the live site, in the preview or in both. */
   total: z.number(),
   /** The first 200 of them, in path order. */
@@ -313,6 +324,7 @@ export type ItemList = z.infer<typeof listSchema>;
 export type ItemUses = z.infer<typeof usesSchema>;
 export type ChannelUses = z.infer<typeof channelUses>;
 export type UsingPage = z.infer<typeof usingPage>;
+export type SourceState = z.infer<typeof sourceState>;
 export type UsedOnPage = z.infer<typeof usedOnPage>;
 export type Change = z.infer<typeof changeSchema>;
 export type ResolvedNames = z.infer<typeof resolvedSchema>;

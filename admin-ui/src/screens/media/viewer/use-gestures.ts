@@ -2,7 +2,7 @@
 // click between the whole picture and its real size.
 import { useEffect, useRef, type PointerEvent, type RefObject } from 'react';
 
-import { type Frame, type Point, type View, FIT, longSide, moved, resized, zoomed } from './view-math';
+import { type Frame, type Point, type View, FIT, isFit, longSide, moved, resized, zoomed } from './view-math';
 
 export type ChangeView = (change: (view: View, frame: Frame) => View) => void;
 
@@ -71,7 +71,7 @@ export function useGestures(ref: RefObject<HTMLElement | null>, change: ChangeVi
   const onPointerUp = (event: PointerEvent<HTMLElement>) => void fingers.current.delete(event.pointerId);
   const onDoubleClick = (event: React.MouseEvent<HTMLElement>) => {
     const at = fromMiddle(event.currentTarget, event);
-    change((view, frame) => (view.side === null ? resized(view, frame, longSide(frame.picture), at) : FIT));
+    change((view, frame) => (isFit(view, frame) ? resized(view, frame, longSide(frame.picture), at) : FIT));
   };
   return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onDoubleClick };
 }

@@ -34,7 +34,8 @@ export const FIXTURE_MEDIA_PROCEDURES = {
     const { id = '', current = 1 } =
       PICTURES.find((picture) => item === `~${picture.id}` || item === picture.path) ?? {};
     const none = { pages: 0, versions: [] };
-    return { item: id, current, live: none, preview: none, total: 0, pages: [] };
+    const sources = { has: 0, gone: 0, unknown: 0 };
+    return { item: id, current, rev: 1, live: none, preview: none, sources, total: 0, pages: [] };
   },
   'media.tree': ({ folder }) =>
     folder === undefined

@@ -1109,14 +1109,25 @@ its uses record key and its bindings digest.
 - **An older server** does not know `versions` and refuses the whole question: `INVALID_INPUT` with a field of the path ""
   that "holds an unknown key". A client then asks the same without it, after another look at its link. An answer without
   `versions` means that the history is not known, never that there is none.
-- **Where an item stands.** `media.uses` tells it from the two content releases that live and the preview name now: an
-  entry shows the item when its `metadata.assets.versions` (§7.1) has a key of it. Nothing else is read: no page body, no
-  uses record and no list of the storage. A release record is read once and kept with those of the Pages answers.
+- **Where an item stands.** `media.uses` tells it from the two content releases that live and the preview name: an entry
+  shows the item when its `metadata.assets.versions` (§7.1) has a key of it. No page body, no uses record and no list of
+  the storage is read.
   - `live` and `preview` count the pages that show the item and tell the versions they show (a page that shows two counts
     at both); `null` means that there is no such release. `pages` has at most 200 of them in path order, each with its
     title, its path, the address to look at it and the versions it shows in each channel; `null` for a channel means that
     the page is not there or does not show the item there. `total` counts all.
-  - `current` is read after the releases, so no page shows a newer version than it.
+  - **One moment.** The two refs are read before the releases and again at the end. When one of them moved, everything is
+    read once more; when it moved again, the answer is `MEDIA_SITE_CHANGING` (busy, retryable). The catalog is read
+    between the two, after the releases, so `current` and `rev`, the revision of the item, are never older than what a
+    page shows. A client that has an earlier revision of the item reads the item again.
+  - **A header or footer** has no address of its own. The address told is a page of the same channel that shows it, by
+    the code of that channel; without such a page it is `null`.
+  - **Sources.** A new preview builds a page again only while its source still has it. `source` says so of each page, and
+    `sources` counts it for the pages of the preview that show the item: `has` and `gone` from what each source brought
+    last, `unknown` when the page may be in a working folder or a source cannot be read. A page that has its source may
+    still have dropped the picture since: no answer says that a page will show a version.
+  - A release record, once read, is kept with those of the Pages answers for some time (the last few values of a site);
+    one that could not be read is not. Each request reads the refs and the catalog.
   - It names pages that are not live, so it needs the right to read the site's pages (`read`, as `pages.list`) as well.
   - It cannot tell a page that was never previewed, a draft on a computer, a branch preview, or a release that is neither
     live nor the preview; nor at which places of a page the item stands. That a uses record is missing is not told here:
@@ -1179,8 +1190,9 @@ preview host of the same domain, cannot make the browser send anything here.
 - Thumbnails are made at the request and not stored.
 - **A picture to look at closely** is the `detail` thumbnail; there is no larger profile, and the original is not used for
   it. An image of up to 1,600 pixels is shown with all its pixels, which covers drawn signs and scenes made for the web;
-  a larger one is reduced, and the dashboard says so with both sizes. It is a lossy copy: the shape of a line one or two
-  pixels thin is kept, its colour can be duller. Who has to judge that opens the original.
+  a larger one is reduced, and the dashboard says so with both sizes. It is a lossy copy (WebP, quality 80)
+  and promises nothing about single pixels: thin lines and their colours can differ from the original. Who has to judge
+  them opens the original.
 - **An original** is read by item and version, never by hash, at the address the API has for it (§8), on the dashboard's
   own listener:
 
@@ -1193,5 +1205,7 @@ preview host of the same domain, cannot make the browser send anything here.
   `Content-Disposition: attachment` with a file name (the last segment of the item's path as it is now, the version, the
   extension of its format: `left-arm-v2.png`), `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
   same-origin`. The refusals are those of §8, `404 MEDIA_ORIGINAL_MISSING` for a file that is gone or damaged among them;
-  the limit of 1,200 requests a minute counts an account. This is the engine's authenticated API: §8 holds, and no
+  the limit of 1,200 requests a minute counts an account. At most four originals are in the memory of a server process
+  at once, those asked for with a sign-in key among them; the next ones wait. A client that goes away, or takes no byte
+  for 30 seconds, ends its request, the read from the storage included. This is the engine's authenticated API: §8 holds, and no
   origin, broker or preview host reads a private key.

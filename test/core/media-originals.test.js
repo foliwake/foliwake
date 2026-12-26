@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
@@ -301,7 +302,8 @@ test('a folder that names two hundred long paths asks in requests the server rea
 
 test('the limit of requests counts a key, not its account', async () => {
   const asked = async (handle, token) => {
-    const response = { setHeader() {}, writeHead: (status) => (response.status = status), end() {} };
+    const response = new Writable({ write: (chunk, encoding, done) => done() });
+    Object.assign(response, { setHeader() {}, setTimeout() {}, writeHead: (status) => (response.status = status) });
     const req = { method: 'GET', complete: true, headers: { authorization: `Bearer ${token}` } };
     await handle(req, response, `/api/sites/a/media/items/${item.id}/versions/1`);
     return response.status ?? response.statusCode;

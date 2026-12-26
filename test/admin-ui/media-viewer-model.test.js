@@ -5,35 +5,36 @@ import { test } from 'node:test';
 
 import { importSource } from './ts-source.js';
 
-const { FIT, boxOf, canMove, fitSide, moved, percentOf, resized, zoomed } = await importSource(
+const { FIT, boxOf, canMove, frameOf, isFit, moved, percentOf, resized, zoomed } = await importSource(
   'screens/media/viewer/view-math.ts',
 );
+const { inWindow, mainOf, next } = await importSource('screens/media/viewer/shown-model.ts');
 const { pairFor, versionBeside } = await importSource('screens/media/viewer/version-pair.ts');
-const { reducedText } = await importSource('screens/media/viewer/viewer-words.ts');
+const { reducedText, spokenState } = await importSource('screens/media/viewer/viewer-words.ts');
 const words = await importSource('screens/media/uses-words.ts');
 
 const STAGE = { width: 1000, height: 500 };
-const frameOf = (width, height, most = Math.max(width, height)) => ({
-  picture: { width, height },
-  stage: STAGE,
-  most,
-});
+const size = (width, height) => ({ width, height });
+/** The frame of a picture that is alone in the window. */
+const alone = (width, height, most = Math.max(width, height)) =>
+  frameOf(size(width, height), [size(width, height)], STAGE, most);
 
 test('a picture fits whole, in the middle, and a small one is not enlarged', () => {
-  assert.deepEqual(boxOf(FIT, frameOf(2000, 1000)), { width: 1000, height: 500, left: 0, top: 0 });
-  assert.deepEqual(boxOf(FIT, frameOf(100, 50)), { width: 100, height: 50, left: 450, top: 225 });
-  assert.equal(percentOf(FIT, frameOf(100, 50)), 100);
-  assert.equal(percentOf(FIT, frameOf(2000, 1000)), 50);
+  assert.deepEqual(boxOf(FIT, alone(2000, 1000)), { width: 1000, height: 500, left: 0, top: 0 });
+  assert.deepEqual(boxOf(FIT, alone(100, 50)), { width: 100, height: 50, left: 450, top: 225 });
+  assert.equal(percentOf(FIT, alone(100, 50)), 100);
+  assert.equal(percentOf(FIT, alone(2000, 1000)), 50);
 });
 
 test('a smaller version fits at the size of the largest one, so that both lie on each other', () => {
-  assert.deepEqual(boxOf(FIT, frameOf(400, 200, 1600)), boxOf(FIT, frameOf(1600, 800, 1600)));
-  assert.equal(percentOf(FIT, frameOf(400, 200, 1600)), 250, 'and its zoom says that it is enlarged');
-  assert.equal(boxOf(resized(FIT, frameOf(400, 200, 1600), 400), frameOf(400, 200, 1600)).width, 400, 'real size');
+  const small = alone(400, 200, 1600);
+  assert.deepEqual(boxOf(FIT, small), boxOf(FIT, alone(1600, 800, 1600)));
+  assert.equal(percentOf(FIT, small), 250, 'and its zoom says that it is enlarged');
+  assert.equal(boxOf(resized(FIT, small, 400), small).width, 400, 'real size');
 });
 
 test('a zoom keeps what is under the pointer, and a picture never leaves the window', () => {
-  const frame = frameOf(2000, 1000);
+  const frame = alone(2000, 1000);
   const at = { x: 250, y: -125 };
   const view = zoomed(FIT, frame, 4, at);
   const box = boxOf(view, frame);
@@ -44,12 +45,35 @@ test('a zoom keeps what is under the pointer, and a picture never leaves the win
 });
 
 test('the zoom ends at eight times the pixels and at the whole picture', () => {
-  const frame = frameOf(2000, 1000);
+  const frame = alone(2000, 1000);
   assert.equal(percentOf(zoomed(FIT, frame, 1000), frame), 800);
   assert.deepEqual(zoomed(zoomed(FIT, frame, 3), frame, 0.01), FIT);
   assert.equal(moved(FIT, frame, { x: 10, y: 10 }), FIT);
   assert.deepEqual([canMove(FIT, frame), canMove(zoomed(FIT, frame, 2), frame)], [false, true]);
-  assert.equal(fitSide(frameOf(500, 1000)), 500);
+});
+
+test('a view keeps to the limits of the version it is used for', () => {
+  const [large, small] = [alone(1600, 800, 1600), alone(400, 200, 1600)];
+  const closest = zoomed(FIT, large, 1000);
+  assert.equal(percentOf(closest, large), 800);
+  assert.equal(percentOf(closest, small), 800, 'not 3200');
+  assert.ok(percentOf(zoomed(closest, small, 0.5), small) < 800, 'and zooming out makes it smaller');
+  assert.equal(percentOf(zoomed(closest, small, 1.5), small), 800, 'zooming in never makes it smaller');
+  assert.equal(percentOf(closest, large), 800, 'the larger version is as it was');
+  const real = resized(FIT, small, 400);
+  assert.equal(isFit(real, large), true, 'smaller than whole is whole');
+  const tiny = alone(20, 10, 1600);
+  assert.equal(percentOf(FIT, tiny), 800, 'also what fits is no larger');
+});
+
+test('two versions in one window have the same limits, whatever their pixels', () => {
+  const pictures = [size(400, 200), size(1600, 900)];
+  const [left, right] = pictures.map((picture) => frameOf(picture, pictures, STAGE, 1600));
+  const long = (view, frame) => boxOf(view, frame).width;
+  for (const view of [FIT, zoomed(FIT, right, 3), zoomed(FIT, right, 1000), resized(FIT, left, 1)]) {
+    assert.ok(Math.abs(long(view, left) - long(view, right)) < 0.001);
+    assert.ok(percentOf(view, left) <= 800);
+  }
 });
 
 const itemWith = (...numbers) => ({ current: numbers.at(-1), versions: numbers.map((n) => ({ n })) });
@@ -59,6 +83,40 @@ test('a comparison is the version and the one before; the first one is compared 
   assert.deepEqual(pairFor(itemWith(1, 2, 3), 1), { left: 1, right: 3 });
   assert.equal(pairFor(itemWith(1), 1), null);
   assert.deepEqual([versionBeside(itemWith(1, 2), 2, 1), versionBeside(itemWith(1, 2), 2, -1)], [null, 1]);
+});
+
+const rows = { a: itemWith(1, 2, 3), b: itemWith(1, 2) };
+const opened = (asked, id) => ({ kind: 'open', asked, id, n: rows[id].current });
+const read = (asked, id) => ({ kind: 'read', asked, item: rows[id] });
+const after = (steps, from = { asked: 0, id: 'a', item: rows.a, failure: null, n: 3, pair: null }) =>
+  steps.reduce(next, from);
+
+test('an answer counts only for the question asked last', () => {
+  const back = [opened(1, 'b'), opened(2, 'a'), opened(3, 'b')];
+  const chosen = after([...back, read(3, 'b'), { kind: 'choose', n: 1 }]);
+  assert.deepEqual([chosen.id, chosen.n], ['b', 1]);
+  assert.equal(next(chosen, read(1, 'b')), chosen, 'the first answer for b comes late');
+  assert.equal(next(chosen, { kind: 'failed', asked: 1, failure: { code: 'X', message: 'x' } }), chosen);
+  assert.equal(after([...back, read(2, 'a')]).item, null, 'nor is another picture shown');
+});
+
+test('the main version is the one on the right, on a phone the one in the window', () => {
+  const pair = after([{ kind: 'compare', isNarrow: true }]);
+  assert.deepEqual([pair.pair, inWindow(pair, true), inWindow(pair, false)], [{ left: 2, right: 3 }, [3], [2, 3]]);
+  const turned = next(pair, { kind: 'choose', n: 2 });
+  assert.deepEqual([mainOf(turned, true), mainOf(turned, false)], [2, 3], 'also when the window gets wider');
+  const ended = next(turned, { kind: 'compare', isNarrow: false });
+  assert.deepEqual([ended.pair, ended.n], [null, 3], 'what was named the main one stays');
+  assert.equal(next(turned, { kind: 'compare', isNarrow: true }).n, 2);
+  const picked = after([{ kind: 'pick', pane: 0, n: 1 }], turned);
+  assert.deepEqual([picked.pair, mainOf(picked, false)], [{ left: 1, right: 3 }, 3]);
+  assert.equal(mainOf(next(picked, { kind: 'pick', pane: 1, n: 2 }), false), 2);
+});
+
+test('a picture that could not be loaded is said to be one, not to be loading', () => {
+  const state = { title: 'a', versions: [2], percent: null, isFit: false, hasFailed: false, place: 1, total: 9 };
+  assert.equal(spokenState(state), 'a, picture 1 of 9, version 2, loading');
+  assert.equal(spokenState({ ...state, hasFailed: true }), 'a, picture 1 of 9, version 2, could not be loaded');
 });
 
 test('a reduced copy says so, also when nobody knows the size of the original', () => {
@@ -74,37 +132,49 @@ const channel = (...versions) => ({
   pages: versions.reduce((sum, [, pages]) => sum + pages, 0),
   versions: versions.map(([n, pages]) => ({ n, pages })),
 });
-const using = (live, preview, total, pages = []) => ({ live, preview, total, pages });
-
 const STEPS = [
-  ['all pages show it', channel([2, 3]), channel([2, 3]), null],
-  ['the preview is behind', channel([1, 3]), channel([2, 1], [1, 2]), /Preview the pages again/],
-  ['only live is behind', channel([1, 3]), channel([2, 3]), /after you publish/],
-  ['live is behind, and the preview shows it nowhere', channel([1, 3]), channel(), /previewed and published/],
+  ['every page shows the current version', channel([2, 3]), channel([2, 3]), null],
+  ['the preview is behind', channel([2, 3]), channel([2, 1], [1, 2]), /The preview still has an earlier one/],
+  ['live is behind', channel([1, 3]), channel([2, 3]), /The live site still has an earlier one/],
+  ['live is behind, the preview shows it elsewhere', channel([1, 1]), channel([2, 1]), /The live site still has/],
+  ['both are behind', channel([1, 3]), channel([1, 3]), /The live site and the preview still have an earlier one/],
   ['no release at all', null, null, null],
 ];
 for (const [name, live, preview, expected] of STEPS) {
   test(`what is left to do: ${name}`, () => {
     const step = words.nextStep({ live, preview }, 2);
-    if (expected === null) assert.equal(step, null);
-    else assert.match(step.todo, expected);
+    if (expected === null) return assert.equal(step, null);
+    assert.match(step.state, expected);
+    assert.equal(step.todo, 'Preview and publish the pages that use it.');
   });
 }
 
+const from = ({ has = 0, gone = 0, unknown = 0 }, onlyLive = 0, pages = []) => ({
+  live: null,
+  preview: { pages: has + gone + unknown, versions: [] },
+  sources: { has, gone, unknown },
+  total: has + gone + unknown + onlyLive,
+  pages,
+});
 const REACHES = [
-  [using(null, null, 0), words.NOWHERE],
-  [using(null, channel([1, 1]), 1), 'It stands on 1 page. It changes when you preview and publish.'],
-  [using(channel([1, 2]), channel([1, 3]), 3), 'It stands on 3 pages. They change when you preview and publish.'],
-  [using(channel([1, 2]), null, 2), 'It stands on 2 pages. They change when you preview and publish.'],
-  [using(channel([1, 2]), channel([1, 3]), 4), /3 pages[.].* 1 more, only on the live site, keeps its version/],
-  [using(channel([1, 2]), channel(), 2), /2 pages of the live site only: the version there stays/],
-  [using(null, channel([1, 1]), 1, [{ shared: 'header' }]), /A header or footer is among them/],
+  [from({}), words.NOWHERE],
+  [
+    from({ has: 1 }),
+    '1 page in the preview shows it and is still in the source. Preview and publish it to change the picture there.',
+  ],
+  [
+    from({ has: 2, gone: 1 }),
+    '2 pages in the preview show it and are still in the source. Preview and publish them to change the picture ' +
+      'there. 1 page is no longer in its source: a new preview does not change it.',
+  ],
+  [from({ unknown: 3 }), '3 pages in the preview show it. Preview and publish them to change the picture there.'],
+  [from({ gone: 2 }), '2 pages are no longer in their source: a new preview does not change them.'],
+  [from({}, 2), '2 pages show it on the live site only, not in the preview.'],
+  [{ ...from({}, 1), preview: null }, '1 page shows it on the live site only, not in the preview.'],
 ];
-test('what a new version will reach', () => {
-  for (const [uses, expected] of REACHES) {
-    if (typeof expected === 'string') assert.equal(words.reachText(uses), expected);
-    else assert.match(words.reachText(uses), expected);
-  }
+test('where a new version is needed, counted by what a preview can change', () => {
+  for (const [uses, expected] of REACHES) assert.equal(words.reachText(uses), expected);
+  assert.match(words.reachText(from({ has: 1 }, 0, [{ shared: 'header' }])), /A header or footer is among them/);
 });
 
 test('the versions of a channel, in words', () => {

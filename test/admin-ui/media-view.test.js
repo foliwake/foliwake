@@ -6,6 +6,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 
+import sharp from 'sharp';
+
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { fileOf } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
@@ -17,6 +19,7 @@ const WIDE = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const RED = '#b3201f';
 const BLUE = '#1f4fb3';
+const GREEN = '#1f8a3f';
 
 describe('Media, looked at closely', { timeout: 280_000 }, () => {
   let t;
@@ -59,6 +62,22 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
   const boxOf = (of = page) => picture(of).first().boundingBox();
   const focused = (of = page) => of.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
+  /** The colour of the rim that a pane really shows, from a picture of the screen. */
+  async function rimIn(pane, of = page) {
+    const stage = viewer(of).getByTestId('viewer-stage').nth(pane);
+    await of.waitForFunction((n) => document.querySelectorAll('[data-testid=viewer-picture]').length > n, pane);
+    const [frame, box] = [await stage.boundingBox(), await picture(of).nth(pane).boundingBox()];
+    const { data, info } = await sharp(await stage.screenshot())
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const scale = info.width / frame.width;
+    const [x, y] = [box.x - frame.x + box.width * (320 / 1200), box.y - frame.y + box.height * (370 / 800)];
+    const at = (Math.round(y * scale) * info.width + Math.round(x * scale)) * info.channels;
+    const [red, green, blue] = data.subarray(at, at + 3);
+    return red > green && red > blue ? 'red' : green > blue ? 'green' : 'blue';
+  }
+
   async function openItem(item, of = page) {
     await of.evaluate(() => (window.location.hash = '#/sites/a/media'));
     await of.locator(`[data-item="${item.path}"]`).getByRole('link').click();
@@ -80,7 +99,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const catalog = catalogOf(t);
     pages = pagesOf(t.operator);
     bytes.first = await sign('40', RED);
-    bytes.second = await sign('50', RED);
+    bytes.second = await sign('50', GREEN);
     items = {
       limit: await catalog.create('signs/speed-limit', bytes.first, 'A round sign with a red rim: at most 40.'),
       large: await catalog.create('signs/tunnel', await sign('4,5 m', BLUE, 3000), 'A blue sign with a height.'),
@@ -107,7 +126,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const uses = drawer().getByTestId('media-uses');
     await uses.getByText('1 page, version 1', { exact: true }).waitFor();
     await uses.getByText('2 pages: version 2 on 1, version 1 on 1').waitFor();
-    await uses.getByText(/Version 2 is in the catalog, not on every page yet/).waitFor();
+    await uses
+      .getByText(/Version 2 is the current one.* The live site and the preview still have an earlier one/)
+      .waitFor();
+    await uses.getByText(/Preview and publish the pages that use it/).waitFor();
     assert.match(await uses.getByRole('link', { name: 'Open Pages' }).getAttribute('href'), /#\/sites\/a\/pages$/);
     const row = uses.locator('[data-page="speed"]');
     assert.match(await row.getByRole('link', { name: 'speed', exact: true }).getAttribute('href'), /\/pages\/speed$/);
@@ -133,6 +155,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     assert.deepEqual([box.width, box.height], [WIDE.width, WIDE.height]);
     assert.equal(await picture().getAttribute('alt'), 'A round sign with a red rim: at most 40.');
     await told('speed-limit, picture 1 of 3, version 2, fits the window');
+    assert.equal(await rimIn(0), 'green');
     assert.equal(await viewer().getByTestId('viewer-notes').count(), 0, 'not reduced');
     await shot('viewer-1440-light');
     await press('Escape');
@@ -147,6 +170,12 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await press('1');
     assert.equal(await zoom(), '100%');
     assert.equal((await boxOf()).width, 1200, 'one pixel of the picture is one of the screen');
+    await press('ArrowDown');
+    await showsVersion(/^Version 1 ·/);
+    assert.equal(await rimIn(0), 'red', 'the other version is really there');
+    await press('ArrowUp');
+    await showsVersion(/^Version 2 ·/);
+    assert.equal(await rimIn(0), 'green');
     for (let i = 0; i < 2; i += 1) await press('+');
     assert.equal(await zoom(), '225%');
     const before = await boxOf();
@@ -212,7 +241,14 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     for (const side of ['left', 'right']) values.push(await viewer().getByLabel(`Version on the ${side}`).inputValue());
     assert.deepEqual(values, ['1', '2']);
     await page.waitForFunction(() => document.querySelectorAll('[data-testid=viewer-picture]').length === 2);
-    await shot('compare-1440-light');
+    assert.deepEqual([await rimIn(0), await rimIn(1)], ['red', 'green'], 'each pane shows its own version');
+    await viewer().getByLabel('Version on the left').selectOption('2');
+    await viewer().getByLabel('Version on the right').selectOption('1');
+    await showsVersion(/^Version 1 ·/);
+    assert.deepEqual([await rimIn(0), await rimIn(1)], ['green', 'red']);
+    await viewer().getByRole('button', { name: 'Download the original of version 1' }).waitFor();
+    await viewer().getByLabel('Version on the left').selectOption('1');
+    await viewer().getByLabel('Version on the right').selectOption('2');
     await press('1');
     await press('Shift+ArrowLeft');
     const inStage = (index) =>
@@ -295,26 +331,65 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await closeAll();
   });
 
+  test('a picture that cannot be loaded is told once, and never as loading', async () => {
+    const url = /\/versions\/2\/thumb\/detail$/;
+    const body = JSON.stringify({ error: { code: 'MEDIA_ORIGINAL_MISSING', message: 'The picture cannot be read.' } });
+    await page.route(url, (route) => route.fulfill({ status: 404, contentType: 'application/json', body }));
+    await openItem(items.limit);
+    await drawer().getByTestId('media-look').click();
+    await viewer().getByRole('alert').getByText('The picture cannot be read.').waitFor();
+    await told('version 2, could not be loaded');
+    await page.unroute(url);
+    await closeAll();
+  });
+
+  test('a version made meanwhile by somebody else is shown everywhere at once', async () => {
+    const url = /\/api\/rpc\/media[.]uses/;
+    let other = null;
+    await page.route(url, async (route) => {
+      other ??= catalogOf(t).replace('signs/way', await sign('8', RED, 600));
+      await other;
+      await route.continue();
+    });
+    await openItem(items.unused);
+    await drawer().getByTestId('media-versions').getByText('Version 2').waitFor();
+    assert.match(await drawer().getByTestId('media-versions').locator('li').first().innerText(), /Current/);
+    await page.unroute(url);
+    await closeAll();
+  });
+
+  test('a site that is being changed says so and is asked again', async () => {
+    const url = /\/api\/rpc\/media[.]uses/;
+    const coreError = { code: 'MEDIA_SITE_CHANGING', message: 'The site is being previewed or published right now.' };
+    const body = JSON.stringify({ error: { message: '', code: -32000, data: { code: '', coreError } } });
+    await page.route(url, (route) => route.fulfill({ status: 429, contentType: 'application/json', body }));
+    await page.evaluate((hash) => (window.location.hash = hash), `#/sites/a/media/${items.limit.id}`);
+    await drawer().getByText('The site is being previewed or published right now.').waitFor();
+    await page.unroute(url);
+    await drawer().getByRole('button', { name: 'Check again' }).click();
+    await drawer().getByTestId('media-pages').waitFor();
+    await closeAll();
+  });
+
   test('replacing and restoring say before how many pages they reach, and after what is left to do', async () => {
     await openItem(items.limit);
     await drawer().getByRole('button', { name: 'Replace…' }).click();
     const replace = page.getByTestId('media-replace');
     await replace.getByLabel('New picture', { exact: true }).setInputFiles(fileFor('60.png', await sign('60', RED)));
-    await replace.getByText('It stands on 2 pages. They change when you preview and publish.').waitFor();
+    await replace.getByText(/^2 pages in the preview show it and are still in the source[.]/).waitFor();
     await shot('replace-1440-light');
     await replace.getByRole('button', { name: 'Replace with version 3' }).click();
     await replace.waitFor({ state: 'detached' });
     const uses = drawer().getByTestId('media-uses');
-    await uses.getByText(/Version 3 is in the catalog, not on every page yet/).waitFor();
+    await uses.getByText(/Version 3 is the current one/).waitFor();
     await drawer().getByRole('button', { name: 'Restore version 1' }).click();
     const restore = page.getByTestId('media-restore');
-    await restore.getByText('It stands on 2 pages. They change when you preview and publish.').waitFor();
+    await restore.getByText(/^2 pages in the preview show it and are still in the source[.]/).waitFor();
     await restore.getByRole('button', { name: 'Cancel' }).click();
     await pages.preview();
     await closeAll();
     await openItem(items.limit);
-    await uses.getByText('The preview shows version 3.').waitFor();
-    await uses.getByText(/The live site shows it after you publish/).waitFor();
+    await uses.getByText(/The live site still has an earlier one/).waitFor();
     await pages.publish(['speed', 'town']);
     await closeAll();
     await openItem(items.limit);
@@ -350,6 +425,13 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await showsVersion(/^Version 2 ·/, phone);
     await picture(phone).waitFor();
     assert.deepEqual(await boxOf(phone), place);
+    await dialog.getByRole('button', { name: 'Version 2', exact: true }).tap();
+    await phone.setViewportSize({ width: 900, height: 844 });
+    await phone.getByLabel('Version on the right').waitFor();
+    await showsVersion(/^Version 3 ·/, phone);
+    await dialog.getByRole('button', { name: 'Download the original of version 3' }).waitFor();
+    await phone.setViewportSize(PHONE);
+    await showsVersion(/^Version 2 ·/, phone);
     await shot('compare-390-light', phone);
     await dialog.getByRole('button', { name: 'Fit' }).tap();
     const fits = await boxOf(phone);
@@ -383,7 +465,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
         const file = fileFor('70.png', await sign('70', RED));
         const replace = shown.getByTestId('media-replace');
         await replace.getByLabel('New picture', { exact: true }).setInputFiles(file);
-        await replace.getByText(/It stands on 2 pages/).waitFor();
+        await replace.getByText(/^2 pages in the preview show it/).waitFor();
         await shot(`replace-${width}-${scheme}`, shown);
         await shown.context().close();
         const looking = await open(viewport, scheme);

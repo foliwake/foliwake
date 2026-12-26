@@ -19,11 +19,16 @@ export interface View {
   y: number;
 }
 
-/** What a view is told from: the picture, the window, and the long side a picture that fits has at most. */
+/** What a view is told from. All versions in the window have the same limits, so that they stay as large as each other. */
 export interface Frame {
   picture: Size;
   stage: Size;
-  most: number;
+  /** The long side with which every version in the window is seen whole. */
+  fits: number;
+  /** The long side can be from here … */
+  least: number;
+  /** … to here. */
+  greatest: number;
 }
 
 export const FIT: View = { side: null, x: 0.5, y: 0.5 };
@@ -38,13 +43,31 @@ const shownAs = (picture: Size, side: number): Size => {
   return { width: picture.width * scale, height: picture.height * scale };
 };
 
-/** The long side of a picture that just fits; never longer than `most`. */
-export function fitSide({ picture, stage, most }: Frame): number {
+/** The long side of a picture that just fits. */
+function fitSide(picture: Size, stage: Size): number {
   const scale = Math.min(stage.width / picture.width, stage.height / picture.height);
-  return Math.min(most, Math.max(1, scale * longSide(picture)));
+  return Math.max(1, scale * longSide(picture));
 }
 
-export const sideOf = (view: View, frame: Frame): number => view.side ?? fitSide(frame);
+/**
+ * The frame of a picture that is in the window with `pictures`, itself among them. `most`: the long side a picture that
+ * fits has at most, so that a small one is not enlarged more than its larger versions need.
+ */
+export function frameOf(picture: Size, pictures: readonly Size[], stage: Size, most: number): Frame {
+  const smallest = Math.min(...pictures.map(longSide));
+  const greatest = smallest * CLOSEST;
+  const fits = Math.min(most, greatest, ...pictures.map((each) => fitSide(each, stage)));
+  return { picture, stage, fits, least: Math.min(fits, smallest), greatest: Math.max(fits, greatest) };
+}
+
+const within = (side: number, { least, greatest }: Frame): number => Math.min(greatest, Math.max(least, side));
+
+/** The long side on the screen. A view made for another version is held to the limits of this one. */
+export const sideOf = (view: View, frame: Frame): number =>
+  view.side === null ? frame.fits : within(view.side, frame);
+
+/** Whether the picture is seen as large as it fits. */
+export const isFit = (view: View, frame: Frame): boolean => Math.abs(sideOf(view, frame) - frame.fits) < 0.5;
 
 /** Keeps the window filled: a side that is shorter than the window stays in its middle. */
 function kept(at: number, shown: number, stage: number): number {
@@ -63,12 +86,10 @@ export function zoomed(view: View, frame: Frame, factor: number, at: Point = { x
   return resized(view, frame, sideOf(view, frame) * factor, at);
 }
 
-/** Gives the picture this long side, from its real size, or the size that fits when that is smaller, up to the closest. */
+/** Gives the picture this long side, within the limits of its frame. */
 export function resized(view: View, frame: Frame, wanted: number, at: Point = { x: 0, y: 0 }): View {
-  const fits = fitSide(frame);
-  const real = longSide(frame.picture);
-  const side = Math.min(Math.max(wanted, Math.min(fits, real)), Math.max(fits, real * CLOSEST));
-  if (Math.abs(side - fits) < 0.5) return FIT;
+  const side = within(wanted, frame);
+  if (Math.abs(side - frame.fits) < 0.5) return FIT;
   const before = shownAs(frame.picture, sideOf(view, frame));
   const after = shownAs(frame.picture, side);
   const point = { x: view.x + at.x / before.width, y: view.y + at.y / before.height };
@@ -78,8 +99,9 @@ export function resized(view: View, frame: Frame, wanted: number, at: Point = { 
 /** Moves the picture with the hand, by pixels of the screen. */
 export function moved(view: View, frame: Frame, by: Point): View {
   if (view.side === null) return view;
-  const shown = shownAs(frame.picture, view.side);
-  return placed(view.side, { x: view.x - by.x / shown.width, y: view.y - by.y / shown.height }, frame);
+  const side = sideOf(view, frame);
+  const shown = shownAs(frame.picture, side);
+  return placed(side, { x: view.x - by.x / shown.width, y: view.y - by.y / shown.height }, frame);
 }
 
 /** Where the picture is drawn in the window. */

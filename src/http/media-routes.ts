@@ -9,6 +9,7 @@ import type { CoreRuntime } from '../core/runtime.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import { type BearerGrants, bearerGrant, keyMarkOf } from './bearer-grant.js';
 import { sendFilesFailure } from './files-failure.js';
+import { sendOriginal } from './original-answer.js';
 import { SECURITY_HEADERS } from './wire.js';
 
 const ORIGINAL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})$/;
@@ -31,6 +32,12 @@ export function originalAsked(pathname: string): OriginalRequest | null {
 /** Requests of one key a minute: the first look at a page with some hundred pictures asks for each once. */
 export const ORIGINALS_PER_MINUTE = 1200;
 
+const FILE_HEADERS = {
+  ...SECURITY_HEADERS,
+  'content-type': 'application/octet-stream',
+  'content-disposition': 'attachment',
+};
+
 export interface MediaRoutesOptions extends BearerGrants {
   runtime: CoreRuntime;
   perMinute?: number;
@@ -48,14 +55,10 @@ export function mediaRoutes({ runtime, perMinute = ORIGINALS_PER_MINUTE, ...keys
     if (!limit.hit(keyMarkOf(req))) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this key; wait a minute.');
     }
-    const { bytes } = await readOriginal({ runtime, grant }, request);
-    res.writeHead(200, {
-      ...SECURITY_HEADERS,
-      'content-type': 'application/octet-stream',
-      'content-length': String(bytes.byteLength),
-      'content-disposition': 'attachment',
+    await sendOriginal(res, {
+      read: (signal) => readOriginal({ runtime, grant }, request, signal),
+      headersOf: () => FILE_HEADERS,
     });
-    res.end(bytes);
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {

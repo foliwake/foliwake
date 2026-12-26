@@ -29,6 +29,6 @@ export async function thumbnailOf(ctx: CoreContext, request: ThumbnailRequest): 
   const version = requireVersion(requireItem(media, state, `~${request.item}`, 'read'), request.version);
   const etag = `"${THUMBNAIL_VERSION}-${request.profile}-${version.sha256}"`;
   const bytes = (signal: AbortSignal) =>
-    encodeThumbnail(() => originalBytes(media.store, version), { profile: request.profile, signal });
+    encodeThumbnail(() => originalBytes(media.store, version, signal), { profile: request.profile, signal });
   return { etag, bytes };
 }
