@@ -13,6 +13,8 @@ import sharp from 'sharp';
 
 import { LocalAssets, OriginalUnavailable } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
+import { devFiles } from '../../dist/server/dev-files.js';
+import { createDevSite } from '../../dist/server/dev-site.js';
 import { createDevServer } from '../../dist/server/server.js';
 import { page, picture } from '../catalog/asset-site.js';
 
@@ -58,7 +60,7 @@ const linkTo = (state) => async () => {
 const UNASKED = { kind: 'unasked', why: 'This folder is not linked to a site.', fix: 'Link it.' };
 const serverOf = (state) => ({
   title: 'https://cms.test',
-  signIn: '',
+  signIn: state.signIn ?? '',
   firstRequest: (names) => names,
   async resolve(names) {
     state.asked = (state.asked ?? 0) + 1;
@@ -293,6 +295,60 @@ test('a kept site asks once a page load: a failure is its answer, and the next l
   assert.equal(state.asked, 2, 'a picture does not ask');
   assert.equal(await shown(), src);
   assert.equal(state.asked, 3);
+});
+
+const PICTURE = /src="\/_dev\/assets\/[0-9a-f]{2}\//;
+const PLACEHOLDER = /src="\/_dev\/asset-placeholder/;
+const TIMED_OUT = { names: new Error('timed out') };
+/** A kept site is loaded after 30 seconds: how it was built, what is new, the builds that makes, what the page shows. */
+const RENEWALS = {
+  'the same answer': [{}, {}, 0, PICTURE],
+  'the same answer to another sign-in': [{}, { signIn: 'other' }, 0, PICTURE],
+  'another answer': [{}, { isReplaced: true }, 1, PICTURE],
+  'no answer': [{}, TIMED_OUT, 1, PLACEHOLDER],
+  'no answer again': [TIMED_OUT, {}, 0, PLACEHOLDER],
+  'an answer after none': [TIMED_OUT, { names: undefined }, 1, PICTURE],
+  'another page': [{}, { edits: true }, 1, PICTURE],
+};
+for (const [index, [name, [first, then, builds, shows]]] of Object.entries(RENEWALS).entries()) {
+  test(`a kept site after 30 seconds, ${name}: one question, ${builds} build(s)`, T, async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+    const colour = { r: 9, g: 9, b: 9 };
+    const next = await versionOf(2, await picture(120 + index, 30, colour));
+    const state = { now: await versionOf(1, await picture(110 + index, 30, colour)), reads: [], ...first };
+    let built = 0;
+    const collections = { inputs: async () => [], entities: async () => ((built += 1), null) }; // read once a build
+    const files = devFiles({ cwd, contentRoot: path.join(cwd, 'content'), data: null, collections });
+    const site = createDevSite({ ...files, assetSource: linkTo(state), log: () => {}, keep: true });
+    await site.current();
+    assert.deepEqual([built, state.asked], [1, 1]);
+    Object.assign(state, then, then.isReplaced ? { now: next } : {});
+    if (then.edits) await writeFile(contentFile('b.md'), page('b', 'New.'));
+    mock.timers.tick(31_000);
+    try {
+      const { body } = (await site.current()).site.pages.find(({ id }) => id === 'a');
+      assert.deepEqual([built, state.asked], [1 + builds, 2]);
+      assert.match(body, shows);
+      const isShown = (await site.pictureOf(state.now.facts.version)) !== null;
+      assert.equal(isShown, body.includes(state.now.facts.version.sha256));
+      if (isShown) await site.current();
+      assert.deepEqual([built, state.asked], [1 + builds, 2], 'the time is that of the last question');
+    } finally {
+      await rm(contentFile('b.md'), { force: true });
+    }
+  });
+}
+
+test('a picture that a page could not show when it was made: the same answer builds the page again', T, async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+  const now = await versionOf(1, await picture(130, 30, { r: 9, g: 9, b: 9 }));
+  now.facts.size = null; // its page needs the bytes
+  const state = { now, reads: [], fails: new OriginalUnavailable('unread') };
+  const get = await start(linkTo(state), { keepSite: true });
+  assert.match(await (await get('/a')).text(), PLACEHOLDER);
+  state.fails = undefined;
+  mock.timers.tick(31_000);
+  assert.match(await (await get('/a')).text(), PICTURE);
 });
 
 test('the picture of another project of the same user is not shown, linked or not', T, async () => {
