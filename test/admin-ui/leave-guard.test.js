@@ -70,3 +70,23 @@ test('when nothing is held any more the question is over, and the way goes on on
   question.proceed();
   assert.deepEqual(calls, ['left']);
 });
+
+test('an answer to a question that was replaced meanwhile does nothing', async () => {
+  const { guard, calls, release, proceed } = guardWith('not sent', 'typed');
+  guard.leave(proceed);
+  const first = guard.question;
+  release[0]();
+  guard.hold('change', { text: 'sent' });
+  await turn();
+  first.proceed();
+  first.stay();
+  assert.deepEqual([calls, textsOf(guard)], [[], ['typed', 'sent']]);
+
+  guard.leave(() => calls.push('elsewhere'), 'change');
+  const second = guard.question;
+  guard.leave(proceed);
+  second.proceed();
+  assert.deepEqual([calls, textsOf(guard)], [[], ['typed', 'sent']]);
+  guard.question.proceed();
+  assert.deepEqual(calls, ['typed', 'left']);
+});

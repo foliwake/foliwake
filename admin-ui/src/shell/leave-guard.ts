@@ -73,7 +73,13 @@ export class LeaveGuard {
     const held = this.#heldFor(this.#asked);
     if (held.length === 0) return this.#letGo();
     const texts = [...new Set(held.map(([, { text }]) => text))];
-    this.#ask({ texts, proceed: () => this.#letGo(), stay: () => this.#stay() });
+    // An answer counts for the question it was given to: one that was replaced meanwhile is not on the screen yet.
+    const question: LeaveQuestion = {
+      texts,
+      proceed: () => this.#question === question && this.#letGo(),
+      stay: () => this.#question === question && this.#stay(),
+    };
+    this.#ask(question);
   }
 
   #heldFor({ id }: Asked): [string, Hold][] {
