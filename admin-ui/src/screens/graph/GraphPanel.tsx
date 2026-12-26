@@ -1,7 +1,8 @@
 // What the selected card stands for: its state, the pages that use it, why it is kept and its storage keys. Beside
 // the canvas on a wide window, in a drawer below 1024 px.
 import type { GraphNode, StorageGraph } from '../../api/storage-graph-types';
-import { type Card, type PageUses, stateOf, versionsOf } from './drawn-graph';
+import { type Card, type PageUses, storedOf, versionsOf } from './drawn-graph';
+import { StoredFile } from './StoredFile';
 import { CatalogNow, WhatWasBound } from './ItemFacts';
 import { versionChange } from './graph-item-text';
 import { ChangeBadge, StateLine } from './GraphCard';
@@ -23,39 +24,10 @@ const CHANGED_FIELDS: Record<string, string> = {
   roles: 'What it is used as',
 };
 
-function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
-  const state = stateOf(node);
-  const size = typeof node.size === 'number' ? sizeText(node.size) : null;
-  const moreNames = (node.nameCount ?? 0) - (node.names?.length ?? 0);
-  const facts = [removed ? null : stateText(state), size, node.contentType].filter(Boolean).join(' · ');
-  return (
-    <li className="grid gap-0.5 border-b py-2 last:border-0" data-key={node.key} data-state={state}>
-      {node.names?.map((name) => (
-        <span key={name} className="text-sm wrap-anywhere">
-          {name}
-        </span>
-      ))}
-      {moreNames > 0 ? <span className="text-muted-foreground text-xs">and {moreNames} more names</span> : null}
-      <span className={cn(monoClass, 'select-all')}>{node.key}</span>
-      <span className="flex items-center justify-between gap-3 text-xs">
-        <span
-          className={
-            (state === 'missing' || state === 'replaced') && !removed
-              ? 'text-destructive font-semibold'
-              : 'text-muted-foreground'
-          }
-        >
-          {facts}
-        </span>
-        <CopyButton text={node.key!} label={`the key ${node.key}`} />
-      </span>
-    </li>
-  );
-}
-
 function StorageKeys({ card }: { card: Card }) {
-  const stored = card.members.filter((node) => node.key !== undefined);
-  if (stored.length === 0) return null;
+  const stored = storedOf(card);
+  // The list of many pictures has the key of each beside its name.
+  if (stored.length === 0 || versionsOf(card).length > 1) return null;
   // The missing ones first: they are why someone opens this list.
   const ordered = [...stored].sort((a, b) => Number(b.presence === 'missing') - Number(a.presence === 'missing'));
   return (

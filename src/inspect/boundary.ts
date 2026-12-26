@@ -21,7 +21,7 @@ import {
   recordTarget,
   usesTarget,
 } from './keys.js';
-import type { PhaseQueue } from './lanes.js';
+import { type PhaseQueue, withinPhase } from './lanes.js';
 import { type IntentsRead, readOpenIntents, readStateBindingWithin } from './local-reads.js';
 import { type RecordRead, type RecordReadContext, meteredGet, readRecord } from './record-reads.js';
 import { openReadOnlyStore } from './open-store.js';
@@ -123,22 +123,24 @@ function placeFields(store: ReadPrimitives): object {
 
 /**
  * The journal of the media catalog, read by the catalog itself. Nothing is dispatched once the phase or the build has
- * stopped, whenever the catalog comes to ask, and a call in flight is aborted by either side. These reads are not
+ * stopped, whenever the catalog comes to ask; a call in flight is aborted then, and no longer waited for by the
+ * catalog, whose queue others wait in. These reads are not
  * charged to the record budget: a journal has no length an inspection could know before.
  */
 function catalogReads({ store, budget, queue }: RecordReadContext): Pick<Store, 'get'> {
+  const ended = new AbortController();
+  void queue.whenStopped().then((reason) => ended.abort(new InspectStop(reason)));
   const get: Store['get'] = async (key, options) => {
     if (!isCatalogKey(key)) {
       budget.refusedKey();
       throw KEY_REFUSED('catalog key');
     }
-    return queue.run(
+    const signals = options?.signal ? [ended.signal, options.signal] : [ended.signal];
+    const call = queue.run(
       () => null,
-      ({ signal, track }) => {
-        const either = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
-        return trackedStore(store, { signal: either, track }).get(key);
-      },
+      ({ track }) => trackedStore(store, { signal: AbortSignal.any(signals), track }).get(key),
     );
+    return withinPhase(queue, call);
   };
   return { ...placeFields(store), get };
 }

@@ -203,15 +203,17 @@ function cardOf(id: string, members: GraphNode[], pages: PagesOf, change: CardCh
 }
 
 /**
- * Item node ID → its private originals: one, or two when records contradict each other. The same bytes may stand
- * behind two versions, and then in both cards.
+ * Item node ID → its private originals in the release shown: one, or two when its records contradict each other; for a
+ * version only the release before used, those it had there. The same bytes may stand behind two versions, and then in
+ * both cards. An original that is in none stands for itself.
  */
-function originalsOf({ nodes, edges }: Everything): Map<string, GraphNode[]> {
+function originalsOf({ nodes, edges, changes }: Everything): Map<string, GraphNode[]> {
   const originals = new Map(nodes.filter((node) => kindOf(node) === 'original').map((node) => [node.id, node]));
   const ofItem = new Map<string, GraphNode[]>();
-  for (const { kind, from, to } of edges) {
+  for (const { kind, from, to, change } of edges) {
     const original = originals.get(to);
-    if (kind !== 'original' || original === undefined) continue;
+    const isElsewhere = change === 'removed' && changes.get(from) !== 'removed';
+    if (kind !== 'original' || original === undefined || isElsewhere) continue;
     ofItem.set(from, [...new Set([...(ofItem.get(from) ?? []), original])]);
   }
   return ofItem;
@@ -253,6 +255,16 @@ function cardsOf(all: Everything): Card[] {
     if (own) card.pageTitle = titles.get(`page:${pageOf(card.id)}`) ?? null;
   }
   return cards.sort((a, b) => a.column - b.column || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+}
+
+/** The pictures a card stands for, each as a card of its own: what is true of one is said of that one only. */
+export function picturesOf(card: Card, graph: StorageGraph): Card[] {
+  const originals = originalsOf(everything(graph));
+  const pictures = versionsOf(card).map((node) => {
+    const members = [node, ...(originals.get(node.id) ?? [])];
+    return { ...card, id: node.id, members, state: worst(members.map(stateOf)) };
+  });
+  return pictures.sort((a, b) => Number(isProblem(b.state)) - Number(isProblem(a.state)));
 }
 
 /** A line is in both versions unless every use it stands for is only in one of them. */

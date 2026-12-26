@@ -10,7 +10,7 @@ import type { ReleaseGraph } from './graph-build.js';
 import { diffGraphs, noChange } from './graph-diff.js';
 import { pageId } from './graph-model.js';
 import type { BuildState } from './graph-state.js';
-import type { PhaseQueue } from './lanes.js';
+import { type PhaseQueue, withinPhase } from './lanes.js';
 import type { RecordMemory } from './record-memory.js';
 import { type PageLookup, ReleaseContent, contentKey, releaseContentOf } from './release-content.js';
 import { readSiteRelease } from './release-resolve.js';
@@ -34,14 +34,6 @@ export interface ComparisonContext {
   /** Told of everything in the release before that cannot be used. */
   onUnusable(): void;
   write(write: (state: BuildState) => void): void;
-}
-
-/** `work`, or the stop of its phase: a call in flight is not waited for, and its late answer changes nothing. */
-async function withinPhase<T>(queue: PhaseQueue, work: Promise<T>): Promise<T> {
-  const stopped = queue.whenStopped().then((reason) => {
-    throw new InspectStop(reason);
-  });
-  return Promise.race([work, stopped]);
 }
 
 /** The content of the release before; the selected one itself when they share it; null: it cannot be used. */

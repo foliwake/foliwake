@@ -4,10 +4,12 @@ import type { ReactNode } from 'react';
 
 import type { StorageGraph } from '../../api/storage-graph-types';
 import { siteHash } from '../../routes';
-import { type Card, stateOf, versionsOf } from './drawn-graph';
-import { itemTitle, nowText } from './graph-item-text';
-import { sizeText, stateText } from './graph-text';
+import { type Card, picturesOf, storedOf, versionsOf } from './drawn-graph';
+import { itemTitle, nowText, versionChange } from './graph-item-text';
+import { problemTexts, sizeText } from './graph-text';
+import { StateLine } from './GraphCard';
 import { Part } from './GraphPart';
+import { StoredFile } from './StoredFile';
 
 import { linkClass, monoClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
@@ -27,22 +29,43 @@ const Mono = ({ children }: { children: ReactNode }) => (
 
 const releaseTitle = ({ change }: Card): string => (change === 'removed' ? 'In the version before' : 'In this release');
 
-/** The pictures of a card that stands for many: each by its name, with its version and what became of its file. */
+const MediaLink = ({ site, id }: { site: string; id: string }) => (
+  <a className={linkClass} href={siteHash(site, 'media', id)}>
+    Open in Media
+  </a>
+);
+
+/** One of many pictures: everything that is said of it stands with its name. */
+function OnePicture({ picture, graph }: { picture: Card; graph: StorageGraph }) {
+  const { item, names } = picture.members[0]!;
+  const texts = [
+    ...problemTexts(picture, graph),
+    versionChange(picture, graph),
+    nowText(item!, graph.coverage.catalog?.state),
+  ];
+  return (
+    <li className="grid gap-1 border-b py-2 text-sm last:border-0" data-picture={picture.id}>
+      <span className="font-medium wrap-anywhere">
+        {itemTitle(item!, names)} <span className="text-muted-foreground font-normal">version {item!.version}</span>
+      </span>
+      <StateLine card={picture} />
+      {texts.map((text) => (text === null ? null : <p key={text}>{text}</p>))}
+      {item!.now === undefined ? null : <MediaLink site={graph.site} id={item!.id} />}
+      <ul>
+        {storedOf(picture).map((node) => (
+          <StoredFile key={node.id} node={node} removed={picture.change === 'removed'} />
+        ))}
+      </ul>
+    </li>
+  );
+}
+
 function ManyPictures({ card, graph }: { card: Card; graph: StorageGraph }) {
-  const originalOf = (id: string) => {
-    const to = graph.edges.filter((edge) => edge.kind === 'original' && edge.from === id).map((edge) => edge.to);
-    return card.members.filter((node) => to.includes(node.id));
-  };
   return (
     <Part title={releaseTitle(card)}>
-      <ul className="grid gap-1.5" data-testid="items-bound">
-        {versionsOf(card).map(({ id, item, names }) => (
-          <li key={id} className="text-sm wrap-anywhere">
-            {itemTitle(item!, names)}
-            <span className="text-muted-foreground block text-xs">
-              {[`version ${item!.version}`, ...originalOf(id).map((node) => stateText(stateOf(node)))].join(' · ')}
-            </span>
-          </li>
+      <ul className="border-y" data-testid="items-bound">
+        {picturesOf(card, graph).map((picture) => (
+          <OnePicture key={picture.id} picture={picture} graph={graph} />
         ))}
       </ul>
     </Part>
@@ -95,9 +118,7 @@ export function CatalogNow({ card, graph }: { card: Card; graph: StorageGraph })
       </p>
       {item.now === undefined ? null : (
         <p className="text-sm">
-          <a className={linkClass} href={siteHash(graph.site, 'media', item.id)}>
-            Open in Media
-          </a>
+          <MediaLink site={graph.site} id={item.id} />
         </p>
       )}
     </Part>

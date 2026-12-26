@@ -79,6 +79,55 @@ test('a catalog that hangs: unread in time; the slot is held until the call ends
   assert.equal(stateOf(await site.ask(readNow)), 'read', 'the slot is free again');
 });
 
+test('a read that waited for its turn gets what is left of the time, and frees the queue of others then', async () => {
+  const { store } = await folderStore();
+  let slow = null;
+  const site = await siteOver(store, { hold: (key) => (inCatalog(key) ? slow : null) });
+  assert.equal(stateOf(await site.ask(readNow)), 'read', 'the process has the state');
+  const seen = { kind: store.kind, root: store.root };
+  const first = gate();
+  const ahead = readCatalogWithin(SCOPE, { ...seen, get: async (key) => (await first.opened, store.get(key)) }, 5000);
+  const hanging = gate();
+  slow = hanging.opened;
+  setTimeout(first.open, 600); // of a phase of 800 ms
+  const began = Date.now();
+  const answer = site.ask(readNow, { limits: { timeMs: 1000 } });
+  await ahead;
+  const others = readCatalogWithin(SCOPE, { ...seen, get: (key) => store.get(key) }, 5000);
+  await others;
+  const waited = Date.now() - began;
+  assert.ok(waited < 1100, `another read of this process ran after ${waited} ms`);
+  assert.equal(stateOf(await answer), 'unread');
+  hanging.open();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  store.close();
+});
+
+test('a read whose turn does not come in time is refused, and never runs', async () => {
+  const { store } = await folderStore();
+  await siteOver(store);
+  const seen = { kind: store.kind, root: store.root };
+  const { opened, open } = gate();
+  const ahead = readCatalogWithin(SCOPE, { ...seen, get: async (key) => (await opened, store.get(key)) }, 5000);
+  const never = () => assert.fail('a store call');
+  await assert.rejects(readCatalogWithin(SCOPE, { ...seen, get: never }, 50), { code: 'CATALOG_BUSY' });
+  open();
+  await ahead;
+  store.close();
+});
+
+test('an answer that comes after the deadline by the clock is dropped, also when no timer ran yet', async () => {
+  const site = await siteOver(createMemoryStore());
+  const graph = await site.ask(
+    async () => {
+      for (const until = performance.now() + 450; performance.now() < until;);
+      return { state: 'read', items: new Map() };
+    },
+    { limits: { timeMs: 500 } },
+  );
+  assert.equal(stateOf(graph), 'unread');
+});
+
 const LATE = {
   'the time was up': { limits: { timeMs: 300 } },
   'the client was gone': { signal: AbortSignal.timeout(300) },

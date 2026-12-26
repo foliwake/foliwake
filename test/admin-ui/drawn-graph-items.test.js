@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 import { importSource } from './ts-source.js';
 
-const { drawnGraph, onlyProblems } = await importSource('screens/graph/drawn-graph.ts');
+const { drawnGraph, onlyProblems, picturesOf } = await importSource('screens/graph/drawn-graph.ts');
 const text = await importSource('screens/graph/graph-text.ts');
 const { nowText, versionChange } = await importSource('screens/graph/graph-item-text.ts');
 const EXAMPLE = JSON.parse(await readFile(new URL('../fixtures/inspect/graph-example.json', import.meta.url), 'utf8'));
@@ -122,6 +122,58 @@ test('more than five pictures of the same pages share a card; one that is missin
   assert.equal(text.cardState(card), '1 of 6 originals missing');
   assert.deepEqual(text.keptBy(card), ['The live version']);
 });
+
+test('many pictures: each has its own state, key and advice, and the group says none of them', () => {
+  const versions = [1, 2, 3, 4, 5, 6].map((i) => `as_${String(i).padStart(20, '0')}`);
+  const pairs = versions.map((id, i) => {
+    const current = { now: { title: id, path: `p/${i}`, version: i === 0 ? 2 : 1 } };
+    const item = { ...version(1, { id, ...current }), id: `item:${id}@1`, names: [`asset:p/${i}`] };
+    return [item, original(`f${i}`, { referencedBy: LIVE_AND_PREVIEW, ...(i === 0 || i === 4 ? gone : {}) })];
+  });
+  const lines = pairs.flatMap(([item, file]) => [joined(item, file), line('entry:one', item.id, 'binds')]);
+  const graph = documentOf(pairs.flat(), { pages: ['one'], lines });
+  const card = drawnGraph(graph).cards.find(({ kind }) => kind === 'item');
+  assert.deepEqual(text.problemTexts(card, graph), []);
+  const pictures = picturesOf(card, graph);
+  assert.deepEqual(
+    pictures.map(({ members }) => members.map(({ id }) => id)),
+    [0, 4, 1, 2, 3, 5].map((i) => pairs[i].map(({ id }) => id)),
+    'those with a problem first, each with its own file',
+  );
+  const said = pictures.map((picture) => text.problemTexts(picture, graph).join(' '));
+  assert.match(said[0], AGAIN);
+  assert.doesNotMatch(said[0], /Media page/, 'a newer version is current: nothing to replace');
+  assert.match(said[1], FIRST);
+  assert.deepEqual(said.slice(2), ['', '', '', '']);
+});
+
+// Item A is version 2 in both releases, with another file in each; `other`: an item of now that uses the former file.
+for (const formerIsUsed of [false, true]) {
+  test(`one version with another file before${formerIsUsed ? ', which another picture uses now' : ''}`, () => {
+    const id = 'as_00000000000000000009';
+    const [item, other] = [version(2), { ...version(1, { id }), id: `item:${id}@1` }];
+    const [file, former] = [original('y'), original('x', formerIsUsed ? gone : { presence: 'unchecked', size: null })];
+    const lines = [joined(item, file), ...(formerIsUsed ? [joined(other, former)] : [])];
+    const baseEdges = [joined(item, former)];
+    const diff = {
+      state: 'complete',
+      nodes: {
+        added: [file.id],
+        removed: formerIsUsed ? [] : [former.id],
+        changed: [{ id: item.id, fields: ['assets'] }],
+      },
+      edges: { added: [lines[0].id], removed: [baseEdges[0].id] },
+      baseNodes: formerIsUsed ? [] : [former],
+      baseEdges,
+    };
+    const nodes = formerIsUsed ? [item, file, other, former] : [item, file];
+    const drawn = drawnGraph(documentOf(nodes, { lines, diff }));
+    assert.deepEqual(cardOf(drawn, item.id).members, [item, file]);
+    assert.equal(cardOf(drawn, item.id).state, 'ok');
+    if (formerIsUsed) assert.equal(cardOf(drawn, other.id).state, 'missing');
+    else assert.equal(cardOf(drawn, former.id).change, 'removed');
+  });
+}
 
 const AGAIN = /cannot be published before a new preview/;
 const FIRST = /so replace the picture on the Media page first/;

@@ -49,12 +49,10 @@ const brokenOf = ({ members }: Card): GraphNode[] =>
 /** Of a broken version that is current now: a new preview would take the same file again. */
 function replaceFirst({ kind, members }: Card): string[] {
   if (kind !== 'item') return [];
-  const items = members.flatMap(({ item }) => (item === undefined ? [] : [item]));
-  if (items.some(({ now, version }) => now?.version === version)) {
-    return ['It is the current version, so replace the picture on the Media page first.'];
-  }
-  const isUnknown = items.some(({ now }) => now === undefined);
-  return isUnknown ? ['If it is still the current version, replace the picture on the Media page first.'] : [];
+  const { now, version } = members[0]!.item!;
+  if (now === undefined) return ['If it is still the current version, replace the picture on the Media page first.'];
+  if (now.version !== version) return [];
+  return ['It is the current version, so replace the picture on the Media page first.'];
 }
 
 /**
@@ -80,9 +78,8 @@ const listOf = (versions: readonly number[]): string =>
 
 /** For a version that came or went: which other version of the same picture stands on the other side. */
 export function versionChange({ members, change }: Card, { nodes, diff }: StorageGraph): string | null {
-  const items = members.flatMap(({ item }) => (item === undefined ? [] : [item]));
-  const [item] = items;
-  if (item === undefined || items.length > 1 || diff === undefined) return null;
+  const [{ item }, second] = members as [GraphNode, GraphNode | undefined];
+  if (item === undefined || second?.item !== undefined || diff === undefined) return null;
   const others = numbersOf(change === 'removed' ? nodes : diff.baseNodes, item.id);
   if (others.length === 0) return null;
   return change === 'removed'

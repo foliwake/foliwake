@@ -32,11 +32,7 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
   async function open(viewport, colorScheme) {
     const context = await browser.newContext({ viewport, colorScheme, hasTouch: viewport === PHONE });
     const page = await context.newPage();
-    // The Media page asks for the small picture of the original this test removes: that one alone is not found.
-    const isRemoved = (m) => /404/.test(m.text()) && m.location().url.includes(site.items.night.id);
-    page.on('console', (m) => {
-      if (m.type() === 'error' && !isRemoved(m)) problems.push(`${m.text()} ${m.location().url}`);
-    });
+    page.on('console', (m) => m.type() === 'error' && problems.push(`${m.text()} ${m.location().url}`));
     page.on('pageerror', (error) => problems.push(String(error)));
     await signInBrowser(page, admin);
     await page.getByTestId('pages-panel').waitFor();
@@ -134,6 +130,56 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
     assert.match(await panel(page).innerText(), /Its pictures from the media catalog changed/);
   });
 
+  /** The answer as if the page showed six pictures: copies of its one, the second without its original. */
+  function withSix(graph) {
+    const isPicture = ({ kind, roles }) => kind === 'item' || roles?.includes('original');
+    const [item, original] = graph.nodes.filter(isPicture);
+    const add = (from, to, kind) => graph.edges.push({ id: `${from}→${to}#${kind}`, from, to, kind });
+    for (let i = 1; i < 6; i += 1) {
+      const id = `as_${String(i).padStart(20, '0')}`;
+      const key = `private/${String(i).repeat(64)}.png`;
+      const now = { ...item.item.now, title: `Picture ${i}`, path: `museum/${i}` };
+      const copy = { ...item, id: `item:${id}@1`, item: { ...item.item, id, now }, names: [`asset:museum/${i}`] };
+      const broken = i === 1 ? { presence: 'missing', size: null, problems: [{ code: 'OBJECT_MISSING' }] } : {};
+      graph.nodes.push(copy, { ...original, id: `object:${key}`, key, ...broken });
+      add('entry:charts', copy.id, 'binds');
+      add(copy.id, `object:${key}`, 'original');
+    }
+    return graph;
+  }
+
+  test('six pictures share a card, whose panel says everything of each beside its name', async () => {
+    const url = '**/api/rpc/sites.storageGraph**';
+    for (const [name, view] of Object.entries(views)) {
+      const [response] = await Promise.all([
+        view.waitForResponse((r) => r.url().includes('sites.storageGraph') && r.status() === 200),
+        show(view, 'charts'),
+      ]);
+      const json = await response.json();
+      withSix((Array.isArray(json) ? json[0] : json).result.data);
+      await view.route(url, (route) => route.fulfill({ json }));
+      await show(view, 'charts');
+      await select(view, view.locator('[data-card][data-kind="item"]'));
+      const pictures = panel(view).locator('[data-picture]');
+      assert.equal(await pictures.count(), 6);
+      const first = await pictures.first().innerText();
+      assert.match(first, /museum\/1 version 1[\s\S]*Original: missing[\s\S]*replace the picture on the Media page/);
+      assert.match(first, /Open in Media[\s\S]*private\/1{64}/);
+      assert.doesNotMatch(await pictures.nth(1).innerText(), /missing|new preview/);
+      await shot(`06-many-pictures-${name}`, view);
+      await closePanel(view);
+      await view.unroute(url);
+    }
+  });
+
+  test('from the panel to the picture in Media', async () => {
+    const page = views['1280-light'];
+    await show(page, 'boats');
+    await select(page, card(page, site.items.dunes, 1));
+    await panel(page).getByRole('link', { name: 'Open in Media' }).click();
+    await page.getByTestId('media-drawer').getByText('museum/dunes').first().waitFor();
+  });
+
   test('an original and a uses record that are gone: red, and what that means', async () => {
     const page = views['1280-light'];
     const { night } = site.items;
@@ -164,14 +210,6 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
       const wide = await view.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.ok(wide <= 0, `${name}: no sideways scroll`);
     }
-  });
-
-  test('from the panel to the picture in Media', async () => {
-    const page = views['1280-light'];
-    await show(page, 'boats');
-    await select(page, card(page, site.items.dunes, 1));
-    await panel(page).getByRole('link', { name: 'Open in Media' }).click();
-    await page.getByTestId('media-drawer').getByText('museum/dunes').first().waitFor();
   });
 
   test('no console error on the way', () => assert.deepEqual(problems, []));

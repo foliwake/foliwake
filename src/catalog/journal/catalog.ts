@@ -42,7 +42,8 @@ export interface CatalogOptions {
 }
 
 export interface Catalog {
-  read(): Promise<CatalogRead>;
+  /** `withinMs`: the longest the call may take, its wait for a turn included; one whose turn comes later is refused. */
+  read(withinMs?: number): Promise<CatalogRead>;
   /** `hooks`: the caller's decision on the state its entry would follow, and what the entry left. */
   commit(request: CommitRequest, hooks?: CommitHooks): Promise<CommitAnswer>;
   /** `payload` null: whatever payload the id was sent with. */
@@ -140,9 +141,9 @@ async function currentRoot(context: Context, deadline: number) {
   return { root: null as ObservedRoot | null, absent };
 }
 
-async function readState(context: Context): Promise<CatalogRead> {
+async function readState(context: Context, until: number): Promise<CatalogRead> {
   requireUnlatched(context.state);
-  const deadline = context.clock.now() + context.budgets.readinessMs;
+  const deadline = Math.min(until, context.clock.now() + context.budgets.readinessMs);
   try {
     const { root } = await currentRoot(context, deadline);
     if (root === null) return { state: new Replay(context.scope).toState(), root: null };
@@ -151,6 +152,16 @@ async function readState(context: Context): Promise<CatalogRead> {
   } catch (error) {
     throw readFailure(context.state, error);
   }
+}
+
+const readExpired = () =>
+  new CatalogError('CATALOG_BUSY', 'The read waited for its turn until its deadline and did not run.');
+
+/** A read by its turn in the queue; with `withinMs`, under one deadline from the moment it was asked for. */
+function readInTurn(context: Context, withinMs?: number): Promise<CatalogRead> {
+  if (withinMs === undefined) return context.queue.run(() => readState(context, Infinity));
+  const at = context.clock.now() + withinMs;
+  return context.queue.run(() => readState(context, at), { at, clock: context.clock, answer: readExpired });
 }
 
 function requireStatusRequest(id: unknown, payload: unknown): void {
@@ -242,7 +253,7 @@ export function openCatalog(options: CatalogOptions, internals: CatalogInternals
   const { olderBatch, onPhase } = internals;
   const context: Context = { store, scope, clock, budgets, now, founding, ...share, olderBatch, onPhase };
   return {
-    read: () => context.queue.run(() => readState(context)),
+    read: (withinMs) => readInTurn(context, withinMs),
     commit: (request, hooks) => commitRequest(context, request, hooks),
     status: async (id, payload) => {
       requireStatusRequest(id, payload);

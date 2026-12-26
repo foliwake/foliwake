@@ -10,7 +10,7 @@ import type { Store } from '../store/types.js';
 import type { Inspection } from './boundary.js';
 import type { RequestBudget } from './budget.js';
 import type { PublicNode, StorageGraph } from './graph-json.js';
-import type { Lanes } from './lanes.js';
+import { type Lanes, withinPhase } from './lanes.js';
 
 export interface ItemNow {
   title: string;
@@ -28,7 +28,7 @@ export interface ItemsNow {
   items: ReadonlyMap<string, ItemNow>;
 }
 
-/** How the catalog may be read for an inspection. */
+/** How the catalog may be read for an inspection: `withinMs` from the moment of the question. */
 export interface CatalogReading {
   reads: Pick<Store, 'get'>;
   withinMs: number;
@@ -51,10 +51,13 @@ export async function askItemsNow(ids: readonly string[], asking: AskingNow): Pr
   const { ask, inspection, lanes, budget } = asking;
   if (ask === undefined || ids.length === 0 || lanes.checkDeadline() !== null) return UNREAD;
   const withinMs = budget.limits.catalogShare * budget.timeLeft();
-  const queue = lanes.queue('catalog', { deadline: budget.clock.now() + withinMs });
+  const deadline = budget.clock.now() + withinMs;
+  const queue = lanes.queue('catalog', { deadline });
   const reading = { reads: inspection.forPhase(queue).catalogReads(), withinMs };
   try {
-    return await Promise.race([ask(ids, reading), queue.whenStopped().then(() => UNREAD)]);
+    const said = await withinPhase(queue, ask(ids, reading));
+    // By the clock, not by the timer: work that held the process may have run past the deadline unnoticed.
+    return budget.clock.now() < deadline ? said : UNREAD;
   } catch {
     return UNREAD;
   } finally {

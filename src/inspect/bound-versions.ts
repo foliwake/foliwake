@@ -2,7 +2,8 @@
 // (`metadata.assets.versions`), each with its stored file, and the references its uses record holds. Both are read as
 // what they are, records of another time: anything that no grammar allows is unreadable, never repeated.
 import { bindingsOf } from '../bindings/records.js';
-import { CATALOG_KINDS, isItemIdOf } from '../catalog/index.js';
+import { CATALOG_KINDS, isItemIdOf, nameOf } from '../catalog/index.js';
+import { isAssetReference } from '../content/page-assets.js';
 import type { KeyClass } from '../files/key-class.js';
 import type { Channel, ContentEntry } from '../publish/records.js';
 import { type Digest, digestBytes } from '../shared/canonical.js';
@@ -41,11 +42,18 @@ function readName(name: string): { id: string; version: number } | null {
 
 const isSize = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-/** The key class of a file by its kind (contract §8); null when the kind, its format or its class is another. */
-function classOf({ kind, ext, class: keyClass }: Record<string, unknown>): KeyClass | null {
-  const known = typeof kind === 'string' ? CATALOG_KINDS.get(kind) : undefined;
-  if (known === undefined || typeof ext !== 'string' || !known.exts.includes(ext)) return null;
-  return keyClass === known.class ? known.class : null;
+interface FileOfKind {
+  kind: string;
+  ext: string;
+  keyClass: KeyClass;
+}
+
+/** The kind of a file with the format and key class that kind has (contract §8); null when one of them is another. */
+function fileOfKind({ kind, ext, class: keyClass }: Record<string, unknown>): FileOfKind | null {
+  if (typeof kind !== 'string' || typeof ext !== 'string') return null;
+  const known = CATALOG_KINDS.get(kind);
+  if (known === undefined || !known.exts.includes(ext) || keyClass !== known.class) return null;
+  return { kind, ext, keyClass: known.class };
 }
 
 /** One member of `metadata.assets.versions`; null when it cannot be read. */
@@ -53,9 +61,9 @@ export function boundVersion(name: string, value: unknown, channel: Channel): Bo
   const named = readName(name);
   if (named === null || !isObject(value)) return null;
   const { sha256, bytes } = value;
-  const [kind, ext] = [String(value.kind), String(value.ext)];
-  const keyClass = classOf(value);
-  if (keyClass === null || typeof sha256 !== 'string' || !HEX64.test(sha256) || !isSize(bytes)) return null;
+  const file = fileOfKind(value);
+  if (file === null || typeof sha256 !== 'string' || !HEX64.test(sha256) || !isSize(bytes)) return null;
+  const { kind, ext, keyClass } = file;
   const original = originalTarget(keyClass, `${sha256}.${ext}`, channel);
   return original === null ? null : { kind: 'version', item: { ...named, kind, ext, bytes }, original };
 }
@@ -66,8 +74,11 @@ export interface Reference {
   to: string;
 }
 
+/** Whether `text` is a reference of a form pages may use (contract §6). */
+const namesAnItem = (text: string): boolean => isAssetReference(text) && typeof nameOf(text) === 'object';
+
 const isReference = (row: unknown): row is Reference =>
-  isObject(row) && typeof row.as === 'string' && typeof row.to === 'string';
+  isObject(row) && typeof row.as === 'string' && namesAnItem(row.as) && typeof row.to === 'string';
 
 /** The references of a uses record; null when its bytes are not those of its name, or it is no such record. */
 export function referencesIn({ body, value }: { body: Buffer; value: unknown }, digest: Digest): Reference[] | null {
@@ -76,7 +87,7 @@ export function referencesIn({ body, value }: { body: Buffer; value: unknown }, 
   return Array.isArray(uses) && uses.every(isReference) ? uses : null;
 }
 
-/** The versions an entry binds, by the names its record gives them; null: it has no such list. */
+/** The versions an entry binds, by the names its record gives them; null: it has no such list, and is damaged. */
 function boundNames(entry: ContentEntry): Set<string> | null {
   const versions: unknown = bindingsOf(entry.metadata).assets?.versions;
   return isObject(versions) ? new Set(membersOf(versions)) : null;
@@ -90,5 +101,5 @@ export const usesRecordIs = (entry: ContentEntry, digest: string): boolean =>
 export function bindsTheSame(entry: ContentEntry, references: readonly Reference[]): boolean {
   const bound = boundNames(entry);
   const used = new Set(references.map(({ to }) => to));
-  return bound === null || (bound.size === used.size && [...used].every((name) => bound.has(name)));
+  return bound !== null && bound.size === used.size && [...used].every((name) => bound.has(name));
 }

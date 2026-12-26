@@ -162,8 +162,12 @@ const PROBLEM_TEXTS: Record<string, string> = {
 const UNREADABLE_PAGE =
   'What the release says about this page cannot be read, or two pages claim its ID, so what it uses is not known.';
 
-/** What is wrong with the members, each said once, and what it means in this graph. */
+/**
+ * What is wrong with the members, each said once, and what it means in this graph. Of a card for many pictures nothing
+ * is said here: each of them has texts of its own (picturesOf).
+ */
 export function problemTexts(card: Card, graph: StorageGraph): string[] {
+  if (versionsOf(card).length > 1) return [];
   const codes = new Set(card.members.flatMap((node) => (node.problems ?? []).map((problem) => problem.code)));
   const textOf = (code: string) =>
     card.kind === 'page' && code === 'RECORD_INVALID'

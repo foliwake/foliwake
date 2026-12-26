@@ -105,9 +105,10 @@ function writerOf(catalog: Catalog): { writer: CatalogWriter; end: () => Promise
 }
 
 /**
- * Reads the catalog of a site through a handle that can only read, for a caller with a time of its own: no store call
- * begins `withinMs` after the read got its turn. The handle may refuse sooner (its owner stopped); a refused read
- * is an unknown one and leaves the state of the process as it was.
+ * Reads the catalog of a site through a handle that can only read, for a caller with a time of its own: `withinMs` from
+ * now, the wait for a turn included. The handle may refuse sooner (its owner stopped). A refused read is an unknown
+ * one: it never latches the catalog. As after any read that did not end, a root it accepted before stays the last one
+ * this process accepted (contract §5), and a state it was bringing up to date may be dropped, to be replayed again.
  */
 export async function readCatalogWithin(
   scope: { org: string; site: string },
@@ -115,7 +116,7 @@ export async function readCatalogWithin(
   withinMs: number,
 ): Promise<CatalogRead> {
   // A read calls nothing but `get`: the store's writes are the commit protocol's (test/catalog/write-path.test.js).
-  return openCatalog({ store: reads as Store, scope, budgets: { readinessMs: withinMs } }).read();
+  return openCatalog({ store: reads as Store, scope }).read(withinMs);
 }
 
 /** What a test gives a site's catalog beside the site: shorter budgets, a process of its own. */

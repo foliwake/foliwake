@@ -92,7 +92,8 @@ A [picture of the media catalog](/guide/writing-content#media-catalog) has a car
 the version the page was built with, named as the page names it. The card says whether the private original of that
 version is in the storage; the private uses record, which lists the catalog pictures of a page, stands beside it. When
 one of them is missing it is red, and the panel says whether the current preview needs it: then its pages cannot be
-published before a new preview. More than five pictures that the same pages use share one card. Select a card to see the item, the version and the original's storage key, and apart from them, under **In the
+published before a new preview. More than five pictures that the same pages use share one card, whose
+panel lists each of them with its version, its original and storage key, and a link to it in Media. Select a card to see the item, the version and the original's storage key, and apart from them, under **In the
 media catalog now**, the title and path the picture has today and which version is current. In a comparison, a page
 that shows a newer version of a picture than before is marked as changed. The new version is marked as added when none
 of the pages you look at used it before, and the old one as removed when none of them uses it any more.

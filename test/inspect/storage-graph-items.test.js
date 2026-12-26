@@ -156,7 +156,7 @@ describe('what is wrong', () => {
       const site = await one({ releases: [{ '/start': damaged }] });
       const graph = await site.ask(['start']);
       const names = Object.keys(assets.versions ?? {}).sort();
-      const isRenamed = names.length > 0 && !names.includes(name);
+      const isRenamed = !names.includes(name);
       const codes = isRenamed ? ['RECORD_INVALID', 'RECORD_INCONSISTENT'] : ['RECORD_INVALID'];
       assert.deepEqual(codesOf(nodeOf(graph, 'entry:start')), codes);
       assert.equal(graph.coverage.retention.live, 'incomplete', 'the scan reads it by the same rule');
@@ -165,6 +165,52 @@ describe('what is wrong', () => {
       assert.deepEqual(asked, change === DAMAGE['no list of versions'] ? [] : [originalKey(TOWN)]);
     });
   }
+
+  const VALUES = { null: null, 'an object': { toString: null }, 'an array': ['image'], 'a truth value': true };
+  const FIELDS = ['sha256', 'ext', 'kind', 'bytes', 'class'];
+  test('a value of another type in any field of a binding, or in its place: a damaged record, never a failure', async () => {
+    const entry = start(1, [ARM]);
+    const { assets } = entry.metadata;
+    const versionWith = (field, value) => ({ [name]: { ...assets.versions[name], [field]: value } });
+    const damaged = (value) => [
+      value,
+      { ...assets, uses: value },
+      { ...assets, versions: value },
+      { ...assets, versions: { [name]: value } },
+      ...FIELDS.map((field) => ({ ...assets, versions: versionWith(field, value) })),
+    ];
+    for (const [what, value] of Object.entries(VALUES)) {
+      for (const [i, binding] of damaged(value).entries()) {
+        const broken = { ...entry, metadata: { ...entry.metadata, assets: binding } };
+        const graph = await (await siteWith({ releases: [{ '/start': broken }], lists: [[ARM]] })).ask(['start']);
+        assert.ok(codesOf(nodeOf(graph, 'entry:start')).includes('RECORD_INVALID'), `${what}, place ${i}`);
+        assert.equal(graph.coverage.retention.live, 'incomplete', `${what}, place ${i}`);
+      }
+    }
+  });
+
+  test('a page without a list of versions gives no references to a version another page binds', async () => {
+    const entry = start(1, [ARM_BY_ID]);
+    const { versions: _versions, ...assets } = entry.metadata.assets;
+    for (const versions of [undefined, null, []]) {
+      const listed = versions === undefined ? assets : { ...assets, versions };
+      const broken = { ...entry, metadata: { ...entry.metadata, assets: listed } };
+      const releases = [{ '/start': broken, '/maps': maps(2, [ARM]) }];
+      const graph = await (await siteWith({ releases, lists: [[ARM_BY_ID], [ARM]] })).ask(['start', 'maps']);
+      assert.deepEqual(nodeOf(graph, versionNode(ARM)).names, [ARM.as]);
+      assert.ok(codesOf(nodeOf(graph, 'entry:start')).includes('RECORD_INVALID'));
+    }
+  });
+
+  test('a uses record with a text that is no reference is damaged', async () => {
+    for (const as of ['', 'signals/arm-left', 'asset:', 'asset:Arm Left', 'asset:~as_1', 'asset:@org/x', 'asset:a@2']) {
+      const pictures = [{ ...ARM, as }];
+      const releases = [{ '/start': start(1, pictures) }];
+      const graph = await (await siteWith({ releases, lists: [pictures] })).ask(['start']);
+      assert.deepEqual(codesOf(objectOf(graph, usesKeyOf(pictures))), ['RECORD_INVALID'], as);
+      assert.equal(nodeOf(graph, versionNode(ARM)).names, undefined, as);
+    }
+  });
 
   const LIARS = {
     'another file of the same size': { file: 777, bytes: 42 },
