@@ -82,7 +82,8 @@ test('integrity unchanged: other bytes under an expected key are refused; a miss
   const refused = await bad.preview({ pages: ['help'] });
   assert.equal(refused.state, 'failed');
   assert.equal(refused.code, 'PUBLISH_STORE_FAILED');
-  assert.match(refused.message, /already holds different bytes/);
+  assert.match(refused.message, /holds a missing or unexpected record/);
+  assert.doesNotMatch(refused.message, /media\//);
   bad.close();
 
   // A store where the expected object is gone (until it is written again): it is uploaded create-only.

@@ -77,8 +77,8 @@ async function fileImage(facts: ImageLookupFacts, reference: string): Promise<Fo
 }
 
 /** Says a remark once a page, at the first reference it is about. */
-function noteOnce({ report, assetNotes }: ImageLookupFacts, note: AssetNote | undefined, at: SourcePosition): void {
-  if (note === undefined || assetNotes.has(note.message)) return;
+function noteOnce({ report, assetNotes }: ImageLookupFacts, note: AssetNote, at: SourcePosition): void {
+  if (assetNotes.has(note.message)) return;
   assetNotes.add(note.message);
   report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix);
 }
@@ -109,7 +109,7 @@ async function assetImage(
   const place: AssetPlace = { reference: reference.trim(), occ: occurrence, source, pageId: id };
   const asset = await facts.assets.resolve(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
-  noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
   const description = await facts.describeAsset(asset, place);
   if (!description.ok) return refusedDescription(description);
   // Nobody knows the item's alt text here: its absence is not the author's to fix yet.

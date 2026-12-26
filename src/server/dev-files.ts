@@ -2,7 +2,7 @@
 // content folder, the code pictures of collections, and pictures of the media catalog.
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 
-import { type AssetLink, type LocalAssets, localAssets } from '../catalog/index.js';
+import { type AssetSource, type LocalAssets, localAssets } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { LocalMediaProvider } from '../media/index.js';
@@ -17,7 +17,7 @@ export interface DevFilesOptions {
   data: DataSettings | null;
   collections: DevCollections | null;
   /** Who answers about the pictures of the media catalog; null: nobody. */
-  assetLink: AssetLink | null;
+  assetSource: AssetSource | null;
 }
 
 export interface DevFiles extends DevFilesOptions {
@@ -29,9 +29,9 @@ export interface DevFiles extends DevFilesOptions {
 
 /** One long-lived provider of each kind: decode validation is memoised, variants are cached on disk. */
 export function devFiles(options: DevFilesOptions): DevFiles {
-  const { cwd, contentRoot, data, assetLink } = options;
+  const { cwd, contentRoot, data, assetSource } = options;
   const pictures = devPictures(cwd);
-  const assets = assetLink === null ? null : localAssets({ link: assetLink, pictures });
+  const assets = assetSource === null ? null : localAssets({ source: assetSource, pictures });
   return { ...options, media: devMediaProvider(cwd, contentRoot, data), pictures, assets };
 }
 

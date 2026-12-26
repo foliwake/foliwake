@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { objectKeyOf } from '../../dist/catalog/index.js';
-import { CHANGES, PATHS, pathSite, publish } from './asset-paths.js';
+import { CHANGES, PATHS, pathSite, publish, usesKeyOf } from './asset-paths.js';
 import { ORIGINAL_FAULTS, T, codeOf, done, picture, previewed } from './asset-site.js';
 
 const by = { requestedBy: 'test' };
@@ -61,6 +61,49 @@ test('a storage that does not answer at the recovery leaves the outcome unknown,
     site.faults.clear();
     done((await site.publisher.recover()).operations[0]);
     await assertLiveAs(site, expected);
+  } finally {
+    await site.close();
+  }
+});
+
+/** Path → how it ends when the uses record holds other bytes: the store is damaged, and its key is told to nobody. */
+const DAMAGED = {
+  'a reviewed publication': ['failed', 'PUBLISH_STORE_FAILED'],
+  'a reviewed publication, changed right before its live write': ['failed', 'PUBLISH_STORE_FAILED'],
+  'a migration commit': ['failed', 'PUBLISH_STORE_FAILED'],
+  'a full rollback': ['failed', 'PUBLISH_STORE_FAILED'],
+  'the recovery of a reviewed publication': ['commit_unknown', 'PUBLISH_COMMIT_UNKNOWN'],
+};
+for (const [path, [state, code]] of Object.entries(DAMAGED)) {
+  test(`${path}, other bytes in the uses record: ${state}, and no key is told`, T, async () => {
+    const site = await pathSite();
+    try {
+      const [expected, start] = await PATHS[path].prepare(site);
+      const key = usesKeyOf(expected);
+      const result = await PATHS[path].run(site, start, () => site.faults.set(key, Buffer.from('other')));
+      assert.deepEqual([result.state, codeOf(result)], [state, code], JSON.stringify(result));
+      assert.doesNotMatch(JSON.stringify(result), /private\/|bindings\//);
+      assert.equal((await site.entries('live')).signs, undefined);
+    } finally {
+      await site.close();
+    }
+  });
+}
+
+test('the check after the commit names delivered files only, whatever else is gone by then', T, async () => {
+  const site = await pathSite();
+  try {
+    const { prepare } = PATHS['a reviewed publication'];
+    const [expected, start] = await prepare(site);
+    site.armed.last = () => {
+      for (const key of [...expected.media, usesKeyOf(expected), objectKeyOf(site.version)]) {
+        site.faults.set(key, 'missing');
+      }
+    };
+    const result = await start();
+    done(result);
+    assert.deepEqual(result.objectWarnings, [{ code: 'RELEASE_OBJECT_MISSING', keys: [...expected.media].sort() }]);
+    assert.doesNotMatch(JSON.stringify(result), /private\/|bindings\//);
   } finally {
     await site.close();
   }

@@ -70,8 +70,6 @@ export interface BoundAsset {
   version: AssetVersion;
   /** The item's alt text in a language; null when it has none. */
   alt(language: string): string | null;
-  /** Said once a page, e.g. that the server could not be asked now. */
-  note?: AssetNote;
 }
 
 /** Local work only: a reference nobody could check. The page shows a placeholder and says why. */
@@ -91,7 +89,7 @@ export type AssetAnswer = BoundAsset | UncheckedAsset | AssetProblem;
 
 /** How the references of a build are resolved, and what the pictures behind them look like. */
 export interface PageAssets {
-  /** Told every item a page names, before the first is resolved, so that they can be looked up together. */
+  /** Told every item the pages of a build name, before the first is resolved (buildSite), to look them up together. */
   prepare?(references: readonly string[]): Promise<void>;
   resolve(place: AssetPlace): Promise<AssetAnswer>;
   describe(asset: BoundAsset | UncheckedAsset, place: AssetPlace): Promise<MediaDescription>;
@@ -215,10 +213,9 @@ interface NamingPage {
 }
 
 /** Reads which items a page names, and where; its section metadata must have left the tree (it is literal). */
-export async function readAssetNames(step: AssetStep, tree: Root, result: NamingPage): Promise<void> {
+export function readAssetNames(step: AssetStep, tree: Root, result: NamingPage): void {
   const named = namedAssets(tree, result.fields?.image);
   if (named.length === 0) return;
   result.assetNames = named;
   step.occurrences = assetOccurrences(tree);
-  await step.assets.prepare?.(named.map(({ reference }) => reference));
 }

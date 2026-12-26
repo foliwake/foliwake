@@ -30,6 +30,7 @@ import {
 } from '@foliwake/versioned-repository/store';
 import { isSharedMediaKey } from '@foliwake/versioned-repository/foliwake-records';
 
+import { toldFailure } from './told-failure.js';
 import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
@@ -235,7 +236,7 @@ async function recheck(store: Store, keys: readonly string[], forEach: ForEachBo
     try {
       if ((await head(key)).status !== 'ok') found.missing.push(key);
     } catch (error) {
-      found.unchecked.push({ key, reason: error instanceof Error ? error.message : String(error) });
+      found.unchecked.push({ key, reason: toldFailure(error) ?? 'no answer' });
     }
   });
   found.missing.sort();

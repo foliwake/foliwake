@@ -16,7 +16,7 @@ import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
-import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaMark, mediaUpdates } from './data-updated.js';
+import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaUpdates, seeMedia } from './data-updated.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
@@ -124,11 +124,11 @@ interface FactsNow {
 
 /** The view with what the media catalog says now; kept while what that was told from is the same. */
 async function markedView(runtime: CoreRuntime, { site, store, key, facts }: FactsNow) {
-  const mark = await mediaMark(store, facts.preview).catch(() => undefined);
-  if (mark === undefined) return viewOf(facts, UNTOLD);
-  const viewKey = JSON.stringify([key, mark]);
+  const seen = await seeMedia(store, facts.preview).catch(() => undefined);
+  if (seen === undefined) return viewOf(facts, UNTOLD);
+  const viewKey = JSON.stringify([key, seen]);
   const { catalog } = siteAssets(site, store);
-  const build = async () => viewOf(facts, await mediaUpdates(catalog, store, facts.preview));
+  const build = async () => viewOf(facts, await mediaUpdates({ catalog, store }, facts.preview, seen));
   const view = await keptOr(runtime, site.id, viewKey, build);
   // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
   if (!keepsView(view)) forgetKept(runtime, site.id, viewKey);

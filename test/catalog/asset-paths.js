@@ -13,7 +13,7 @@ const BLUE = { r: 10, g: 10, b: 200 };
 /** One page with two uses of one picture: the item's alt text, and the author's own. */
 const SIGNS = '![](asset:signs/arm)\n\n![My words](asset:signs/arm)';
 
-const usesKeyOf = ({ metadata }) => `bindings/v1/assets/uses/${metadata.assets.uses.slice('sha256:'.length)}.json`;
+export const usesKeyOf = ({ metadata }) => `bindings/v1/assets/uses/${metadata.assets.uses.slice('sha256:'.length)}.json`;
 
 /** The next live write of `kind` is lost before it lands, and the reference is unreadable right after. */
 function lose(memory, kind) {
@@ -27,12 +27,13 @@ function lose(memory, kind) {
 
 /**
  * A site whose page `signs` shows one picture twice; `plain` and `extra` show none. `late`: runs once, between the
- * preparation of the next operation and its live write. `losing`: the kind whose next live write is lost.
+ * preparation of the next operation and its live write. `last`: runs after the last check, right before each live
+ * write. `losing`: the kind whose next live write is lost.
  */
 export async function pathSite() {
   const memory = createMemoryStore();
   const { store, faults } = faultyStore(memory);
-  const armed = { late: null, losing: null };
+  const armed = { late: null, last: null, losing: null };
   const hooks = {
     afterPrepared: async (intent) => {
       const { late } = armed;
@@ -41,6 +42,7 @@ export async function pathSite() {
       await late(intent);
     },
     beforeCas: (intent) => {
+      if (intent.channel === 'live') armed.last?.();
       if (armed.losing !== null && lose(memory, armed.losing)(intent)) armed.losing = null;
     },
   };

@@ -59,7 +59,7 @@ function inputsOf({ cwd, contentRoot, collections, assets }: DevSiteOptions) {
     code: (): ObservedInputs => observeFiles({ trees: codeTrees, files: codeFiles, ...ignored }),
     async site(): Promise<ObservedInputs> {
       const tables = (await collections?.inputs()) ?? [];
-      // An item of the media catalog is an input no file shows: asked again once its answer is old (catalog/local).
+      // An item of the media catalog is an input no file shows: asked again when the answer is old or missing.
       const items = (await assets?.renewed()) ?? 0;
       const files = observeFiles({ trees: [...codeTrees, content], files: [...codeFiles, ...tables], ...ignored });
       return items === 0 ? files : { ...files, key: `${files.key}:${items}` };
@@ -108,7 +108,6 @@ export function createDevSite(options: DevSiteOptions): DevSite {
 
   async function build(): Promise<BuiltSite> {
     const code = await readCode();
-    await assets?.renewed(); // also when nothing is kept: every build then starts with answers that are not old
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
     const site = await buildSite({

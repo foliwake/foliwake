@@ -64,11 +64,18 @@ export interface CheckedAssetsOptions {
   before?: () => Promise<NameMap>;
 }
 
+export type NameMeaning = { kind: 'item'; item: string } | AssetProblem;
+
+export interface CheckedAssets extends PageAssets {
+  /** What a name that no page shows is kept as (keptName). */
+  meaning(reference: string): Promise<NameMeaning | null>;
+}
+
 /**
  * Names resolved now and checked, for a sync and for `page check`: the item exists, is a picture and within the site's
  * limit, and is the one the reference meant before. No bytes are read: they passed their check when they were stored.
  */
-export function checkedAssets(options: CheckedAssetsOptions): PageAssets {
+export function checkedAssets(options: CheckedAssetsOptions): CheckedAssets {
   const { catalog, maxBytes, suggest } = options;
   const items = onceRead(catalog);
   const earlier = once(options.before ?? (async (): Promise<NameMap> => ({})));
@@ -81,7 +88,22 @@ export function checkedAssets(options: CheckedAssetsOptions): PageAssets {
     if (known !== item.id) return reboundAsset(reference, known, item.id);
     return usableAsset(factsOf(item), reference, maxBytes);
   };
-  return { resolve, describe: async () => UNSEEN };
+  const meaning = async (reference: string) => keptName(reference, await earlier(), await items());
+  return { resolve, describe: async () => UNSEEN, meaning };
+}
+
+/**
+ * What a name is kept as that no page shows (a block the live code does not know). It means what it meant before, or
+ * the item it names now, whatever else is wrong with that item: who shows it later checks it. Null: nothing yet.
+ * `items` null: there is no catalog to ask.
+ */
+export function keptName(reference: string, before: NameMap, items: AssetIndex | null): NameMeaning | null {
+  const name = nameOf(reference);
+  if (typeof name === 'string') return badReference(reference, name);
+  const known = Object.hasOwn(before, reference) ? before[reference]!.item : null;
+  const now = items?.find(name)?.id ?? known;
+  if (now === null) return null;
+  return known === null || known === now ? { kind: 'item', item: now } : reboundAsset(reference, known, now);
 }
 
 /** Which items the references of a page mean: the map of its source's snapshot; null for a working folder. */

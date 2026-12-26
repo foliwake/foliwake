@@ -11,7 +11,7 @@ import { after, afterEach, before, mock, test } from 'node:test';
 
 import sharp from 'sharp';
 
-import { ServerRefused, localAssets } from '../../dist/catalog/index.js';
+import { OriginalUnavailable, localAssets } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { createDevServer } from '../../dist/server/server.js';
 import { page, picture } from '../catalog/asset-site.js';
@@ -50,31 +50,29 @@ async function versionOf(n, bytes) {
   return { facts: { id: ID, path: 'signs/arm', n, version, alt: 'An arm.', size: { width, height } }, bytes };
 }
 
-const MEMORY = { origin: 'https://cms.test', site: 's' };
-const refusal = (about) => new ServerRefused('no access', about);
+/** Who answers about one item, `state.now`; `state.fails`: its failure of originals, `state.names` of names. */
+const linkTo = (state) => async () => {
+  if (state.unasked) return UNASKED;
+  return { kind: 'server', server: serverOf(state) };
+};
+const UNASKED = { kind: 'unasked', why: 'This folder is not linked to a site.', fix: 'Link it.' };
+const serverOf = (state) => ({
+  title: 'https://cms.test',
+  async resolve(names) {
+    if (state.names) throw state.names;
+    const item = state.now?.facts ?? null;
+    return { names: names.map((name) => ({ name, item, near: [] })), maxBytes: 1_000_000 };
+  },
+  async original({ n }) {
+    state.reads.push(n);
+    await state.held;
+    if (state.fails) throw state.fails;
+    return state.sends ?? state.now.bytes;
+  },
+});
 
-/** A server that knows one item, `state.now`; `state.fails`: its failure of originals, `state.names` of names. */
-function linkTo(state) {
-  const assets = {
-    title: 'https://cms.test',
-    memory: state.memory ?? null,
-    async resolve(names) {
-      if (state.names) throw state.names;
-      const item = state.now?.facts ?? null;
-      return { names: names.map((name) => ({ name, item, near: [] })), maxBytes: 1_000_000 };
-    },
-    async original({ n }) {
-      state.reads.push(n);
-      await state.held;
-      if (state.fails) throw state.fails;
-      return state.sends ?? state.now.bytes;
-    },
-  };
-  return { kind: 'server', server: assets };
-}
-
-async function start(assetLink, options = {}) {
-  server = createDevServer({ cwd, assetLink, log: () => {}, ...options });
+async function start(assetSource, options = {}) {
+  server = createDevServer({ cwd, assetSource, log: () => {}, ...options });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return (at) => fetch(`http://127.0.0.1:${server.address().port}${at}`);
 }
@@ -113,7 +111,7 @@ for (const [index, [name, lost]] of Object.entries(LOST).entries()) {
 }
 
 test('a folder that is not linked shows a placeholder and one warning', T, async () => {
-  const get = await start({ kind: 'unasked', why: 'This folder is not linked to a site.', fix: 'Link it.' });
+  const get = await start(async () => UNASKED);
   const src = srcOf(await (await get('/a')).text());
   assert.match(await (await get(src)).text(), /<svg.*asset:signs\/arm/);
   const diagnostics = await (await get('/_dev/diagnostics')).text();
@@ -122,7 +120,7 @@ test('a folder that is not linked shows a placeholder and one warning', T, async
 });
 
 test('the text of a placeholder is only text', T, async () => {
-  const get = await start({ kind: 'unasked', why: 'x', fix: 'y' });
+  const get = await start(async () => UNASKED);
   const response = await get(`/_dev/asset-placeholder.svg?name=${encodeURIComponent('<script>alert(1)</script>')}`);
   assert.doesNotMatch(await response.text(), /<script/);
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
@@ -167,38 +165,33 @@ test('two requests for sizes of one picture fetch it once', T, async () => {
 });
 
 /**
- * What the server answers now, after a run in which it told the item and its picture was fetched. Then: the codes of
- * `page check`, what the page of the dev server shows, and what a request for the earlier picture's address gets.
+ * What is answered now, after a time in which the item was told and its picture was fetched. Then: the codes of `page
+ * check`, what the next page shows, and what a request for the picture's address gets.
  */
 const ANSWERS = {
   yes: [{}, [], 'picture', 200],
-  'no: the name is unknown': [{ now: null }, ['CONTENT_ASSET_UNKNOWN'], 'error', 404],
-  'no: the site is refused': [{ names: refusal('site') }, ['CONTENT_ASSET_UNCHECKED'], 'placeholder', 404],
-  'no answer': [{ names: new Error('timed out') }, ['CONTENT_ASSET_UNCHECKED'], 'picture', 200],
-  'no answer, and nothing kept from before': [
-    { names: new Error('timed out'), memory: { origin: 'https://other.test', site: 's' } },
-    ['CONTENT_ASSET_UNCHECKED'],
-    'placeholder',
-    404,
-  ],
+  'the name is unknown': [{ now: null }, ['CONTENT_ASSET_UNKNOWN'], 'error', 404],
+  'the server refuses': [{ names: new Error('ROLE_FORBIDS') }, ['CONTENT_ASSET_UNCHECKED'], 'placeholder', 404],
+  'no answer': [{ names: new Error('timed out') }, ['CONTENT_ASSET_UNCHECKED'], 'placeholder', 404],
+  'signed out since': [{ unasked: true }, ['CONTENT_ASSET_UNCHECKED'], 'placeholder', 404],
 };
 for (const [index, [name, [answer, codes, shows, status]]] of Object.entries(ANSWERS).entries()) {
-  test(`${name}: page check, the page and the picture agree`, T, async () => {
-    const now = await versionOf(1, await picture(50 + index, 30, { r: 9, g: 0, b: 9 }));
-    const state = { now, reads: [], memory: { ...MEMORY, site: `answers-${index}` } };
-    let get = await start(linkTo(state));
+  test(`${name}: page check, the page and the picture of a running server agree`, T, async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+    const state = { now: await versionOf(1, await picture(50 + index, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+    const get = await start(linkTo(state), { keepSite: index % 2 === 0 });
     const src = srcOf(await (await get('/a')).text());
     assert.equal((await get(src)).status, 200);
-    await new Promise((resolve) => server.close(resolve));
 
     Object.assign(state, answer);
+    mock.timers.tick(31_000);
+    assert.equal((await get(src)).status, status, 'before a page is loaded');
     const contentRoot = path.join(cwd, 'content');
-    const checked = await buildSite({ cwd, contentRoot, assets: localAssets({ link: linkTo(state) }) });
+    const checked = await buildSite({ cwd, contentRoot, assets: localAssets({ source: linkTo(state) }) });
     assert.deepEqual(
       checked.diagnostics.map(({ code }) => code),
       codes,
     );
-    get = await start(linkTo(state));
     const response = await get('/a');
     const html = await response.text();
     const shown = response.status === 500 ? 'error' : srcOf(html) === src ? 'picture' : 'placeholder';
@@ -208,25 +201,38 @@ for (const [index, [name, [answer, codes, shows, status]]] of Object.entries(ANS
 }
 
 const READS = {
-  'no: the site is refused while a picture is read': [refusal('site'), 404],
-  'no: this picture is refused': [refusal('picture'), 200],
-  'no answer while a picture is read': [new Error('timed out'), 200],
+  'the file of a picture is lost': [new OriginalUnavailable('missing'), 200],
+  'the storage did not answer for it': [new OriginalUnavailable('unread'), 200],
+  'the site is unknown': [new Error('it answered 404 for a picture'), 404],
+  'no answer': [new Error('timed out'), 404],
 };
 for (const [index, [name, [fails, next]]] of Object.entries(READS).entries()) {
-  test(
-    `${name}: a placeholder; after it ${next === 404 ? 'nothing is shown any more' : 'it is asked again'}`,
-    T,
-    async () => {
-      const now = await versionOf(1, await picture(70 + index, 30, { r: 9, g: 0, b: 9 }));
-      const state = { now, reads: [], fails };
-      const get = await start(linkTo(state));
-      const src = srcOf(await (await get('/a')).text());
-      assert.equal((await get(src)).headers.get('content-type'), 'image/svg+xml');
-      state.fails = undefined;
-      assert.equal((await get(src)).status, next);
-    },
-  );
+  const after = next === 404 ? 'no picture is shown until a page asks again' : 'it is asked for again';
+  test(`${name} while a picture is read: a placeholder; ${after}`, T, async () => {
+    const now = await versionOf(1, await picture(70 + index, 30, { r: 9, g: 0, b: 9 }));
+    const state = { now, reads: [], fails };
+    const get = await start(linkTo(state), { keepSite: true });
+    const src = srcOf(await (await get('/a')).text());
+    assert.equal((await get(src)).headers.get('content-type'), 'image/svg+xml');
+    state.fails = undefined;
+    assert.equal((await get(src)).status, next);
+    assert.equal(srcOf(await (await get('/a')).text()), src);
+    assert.equal((await get(src)).status, 200);
+  });
 }
+
+test('a picture that no page names any more is not shown', T, async () => {
+  const state = { now: await versionOf(1, await picture(90, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+  const get = await start(linkTo(state));
+  const file = path.join(cwd, 'content/a.md');
+  const src = srcOf(await (await get('/a')).text());
+  assert.equal((await get(src)).status, 200);
+  await writeFile(file, page('a', 'No picture.'));
+  await get('/a');
+  assert.equal((await get(src)).status, 404);
+  await writeFile(file, page('a', '![](asset:signs/arm)'));
+  await new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
+});
 
 test('the picture of another project of the same user is not shown, linked or not', T, async () => {
   const state = { now: await versionOf(1, await picture(80, 30, { r: 9, g: 0, b: 9 })), reads: [] };
@@ -234,7 +240,7 @@ test('the picture of another project of the same user is not shown, linked or no
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}${src}`)).status, 200);
   await new Promise((resolve) => server.close(resolve));
   const other = { now: await versionOf(1, await picture(81, 30, { r: 9, g: 0, b: 9 })), reads: [] };
-  for (const link of [{ kind: 'unasked', why: 'x', fix: 'y' }, linkTo(other)]) {
+  for (const link of [async () => UNASKED, linkTo(other)]) {
     const get = await start(link);
     await get('/a');
     assert.equal((await get(src)).status, 404);

@@ -1,5 +1,5 @@
 // The options of the local development server (server.ts, which re-exports them).
-import type { AssetLink } from '../catalog/index.js';
+import type { AssetSource } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
@@ -23,7 +23,7 @@ export interface DevServerOptions {
   /** The site's collections (setting `collections`): references resolved as `page check` does them. Absent: none. */
   collections?: DevCollections | null;
   /** Who answers about items of the media catalog (dev-assets.ts); absent: a page that names one is an error. */
-  assetLink?: AssetLink | null;
+  assetSource?: AssetSource | null;
   /** Keep the built site until a file it was built from changes (`--watch`). Default: build it for every request. */
   keepSite?: boolean;
 }

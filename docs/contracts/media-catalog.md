@@ -720,9 +720,10 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   (a path was freed and taken by another item) is refused (`CONTENT_ASSET_REBOUND`, naming both items): the author
   confirms by editing the reference.
 - The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields and
-  the page image, also in a block the live code does not know, which other code may read later. Such a reference is
-  held to the item it meant like any other (`CONTENT_ASSET_REBOUND`); one that means nothing now is left out, and a
-  preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
+  the page image, also in a block the live code does not know, which other code may read later. Such a name keeps the
+  item it was last known to mean, whatever is wrong with that item now (its kind, its size, that it is gone); it may not
+  come to mean another one (`CONTENT_ASSET_REBOUND`) and must be of a valid form (`CONTENT_ASSET_INVALID`). A name that
+  never meant an item is left out, and a preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
 - One check says whether an item may be shown, at a sync, a preview, `page check` and in `foliwake dev`: it is a
   picture, and within the site's limit of an image.
 - A working folder (a source without snapshots) has no map: its names are resolved when it is read.
@@ -739,34 +740,33 @@ A reference by path is resolved to an **id** when its source is synced, and the 
 `foliwake dev` and `page check` resolve the references of a working folder through one resolver (`src/catalog/local/`).
 They ask the site's own catalog where its storage is at hand, else the server the folder is linked to
 (`.foliwake/connection.json` in the code root) with the sign-in this computer keeps for it: `media.resolve` for names
-(§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture.
+(§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture. The link and the
+sign-in are read again before each of these questions.
 
-An answer is a "yes" (an item), a "no" (an unknown name; a refusal: `401`, `403`, or a site the person may not see), or
-no answer (no connection, a timeout, a server that fails). They are never taken for one another:
+There is one answer for the whole folder: for the names of exactly the pages of the present build, as the Markdown
+parser reads them, asked together in as few requests as the length of an address allows. Text in code, hidden files and
+files that are no pages are not looked at. The answer is replaced as a whole or not at all.
 
-| The folder | A name | Said |
+| The answer | A name | Said |
 | --- | --- | --- |
-| linked, "yes" | is checked as at a sync | the same errors |
-| linked, the name is unknown | is an error | `CONTENT_ASSET_UNKNOWN`, with up to three of the nearest names, former paths included |
-| linked, the site is refused | is a placeholder with the name | one warning a page, `CONTENT_ASSET_UNCHECKED` |
-| linked, no answer, known from before, and its picture on this computer | is used as it was last told | one warning a page, `CONTENT_ASSET_UNCHECKED`: "as of <time>" |
-| linked, no answer, not known or its picture not here | is a placeholder | a warning for each name, `CONTENT_ASSET_UNCHECKED` |
-| linked, not signed in | is a placeholder | one warning a page: sign in |
-| not linked | is a placeholder; **no server is asked**, also not the one this computer is signed in to | one warning a page: link the folder |
+| there is one | is checked as at a sync | the same errors; `CONTENT_ASSET_UNKNOWN` with up to three of the nearest names, former paths included |
+| there is none: a refusal, no sign-in, no connection, a timeout, any failure of any of its requests | is a placeholder, every one of them | one warning a page that says why, `CONTENT_ASSET_UNCHECKED` |
+| the folder is not linked; **no server is asked**, also not the one this computer is signed in to | is a placeholder | one warning a page: link the folder |
 
 - A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
-- Only names that a page names are asked for: the pages of the build, as the Markdown parser reads them. Text in code,
-  hidden files and files that are no pages are not looked at.
-- Answers are remembered in `<user cache>/bindings/<server origin>/<site>.json` for work without the server. A "no" is
-  kept too: an unknown name is taken out, a refusal or a missing sign-in forgets the whole site.
+- **Nothing about names is kept on disk, and no earlier answer is used in the place of a missing one.** Without an answer
+  the next page load asks again.
+- An answer is asked for again when the names of the pages are others, and at the first request 30 seconds or more after
+  it was asked. So `foliwake dev`, with `--watch` or without, shows a changed item, or that access is gone, at the first
+  page load at least 30 seconds after the last answer. Nobody is asked while no page is loaded, and an open page does
+  not reload by itself for a change of the catalog. With `--watch` the kept site is built again only when an answer
+  differs.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
-  project of the person and is **no permission**: the dev server answers a picture only while the present answer of its
-  own site lets a page of its folder show it, and `404` otherwise. Each original is fetched once, however many ask.
+  project of the person and is **no permission**: the dev server answers a picture only while the present answer lets a
+  page of its folder show it, and `404` otherwise. Each original is fetched once, however many ask.
+- A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
+  bytes than its SHA-256) shows a placeholder. Any other failure ends the whole answer.
 - `page check` reads no original.
-- **How old an answer may be.** All names are asked for again at the first request 30 seconds or more after the last
-  question. So `foliwake dev`, with `--watch` or without, shows a changed item at the first page load at least 30
-  seconds after the last answer. Nobody is asked while no page is loaded, and an open page does not reload by itself
-  for a change of the catalog. With `--watch` the kept site is built again only when an answer differs.
 
 ## 7. Release bindings
 
@@ -919,11 +919,13 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 ### 7.5 "Data updated"
 
 A page of the preview is marked as data updated ([pages-api.md](pages-api.md)) when one of its bound versions is not
-the current one of its item, when an alt text it took reads differently now, or when its uses record is gone. Told from
-the bindings and the state of the catalog alone, with no sync and nothing rendered. The answer is kept for that preview,
-that state of the catalog and the records that are gone: each request reads the catalog's root and asks for each such
-page whether its record is there. A preview without items costs neither. Not told: an alt text an item was given after a
-page was built without one, since a binding records what a page took.
+the current one of its item, when an alt text it took reads differently now, or when its uses record is gone. Told
+from the bindings and the state of the catalog alone, with no sync and nothing rendered. The answer is kept for that
+preview, that state of the catalog and the records that are gone, as they were seen together: each request reads the
+catalog's root and asks for each such page whether its record is there, and an answer during which one of them changed
+is not kept. A preview without items costs neither. When a part cannot be told, no page is marked and `dataKnown` is
+false. Not told: an alt text an item was given after a page was built without one, since a binding records what a page
+took.
 
 ## 8. Key classes
 

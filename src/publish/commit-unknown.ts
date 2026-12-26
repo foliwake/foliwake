@@ -14,6 +14,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type Channel, refKey } from './records.js';
 import type { PublisherSteps } from './step-types.js';
+import { toldFailure } from './told-failure.js';
 import { StoreError } from '../store/errors.js';
 import { canonicalJson } from '../shared/canonical.js';
 import type { Store } from '../store/types.js';
@@ -115,7 +116,7 @@ export function unknownCas({ store, db, ts }: PublisherCore, steps: UnknownCasSt
         return result(intent, {
           state: 'commit_unknown',
           code: 'PUBLISH_COMMIT_UNKNOWN',
-          message: `Cannot resolve CAS outcome yet (${error.message}); run recover()`,
+          message: `Cannot resolve CAS outcome yet (${toldFailure(error)}); run recover()`,
         });
       }
       if (chain && chain.visited.some((item) => item.id === required(intent.target, 'target', intent).site_release)) {

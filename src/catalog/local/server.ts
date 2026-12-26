@@ -1,10 +1,6 @@
 // Who answers about the items a working folder names (docs/contracts/media-catalog.md §6.2): the site's own catalog,
 // where its storage is at hand, or the server the folder is linked to. `foliwake dev` and `page check` ask through this
 // one interface.
-//
-// An answer is one of three, and they are never confused: "yes" (an item), "no" (an unknown name, or ServerRefused),
-// and no answer (any other failure: no connection, a timeout, a server that fails). Only without an answer may what was
-// known before be used (./view.ts).
 import { type AssetFacts, factsOf } from '../asset-facts.js';
 import type { AssetCatalog } from '../page-assets.js';
 import { AssetIndex, nameIn } from '../references.js';
@@ -26,31 +22,12 @@ export interface NamesAnswer {
   maxBytes: number;
 }
 
-/** The server's "no": it was reached and does not let this person see the site's pictures, or this one. */
-export class ServerRefused extends Error {
-  constructor(
-    message: string,
-    /** `site`: nothing of the site may be shown any more; `picture`: only the one asked for. */
-    readonly about: 'site' | 'picture',
-  ) {
-    super(message);
-  }
-}
-
-/** Where answers are remembered. */
-export interface MemoryPlace {
-  origin: string;
-  site: string;
-}
-
 export interface AssetServer {
   /** How messages name it. */
   title: string;
-  /** Where answers are remembered for work without it; null: they are not. */
-  memory: MemoryPlace | null;
-  /** Throws ServerRefused for a "no"; any other error is no answer, and its message is shown. */
+  /** What all these names mean, or an error whose message is shown: no part of an answer counts. */
   resolve(names: readonly string[]): Promise<NamesAnswer>;
-  /** The original of a version, with the same two failures; its SHA-256 is checked by the caller. */
+  /** The original of a version; OriginalUnavailable when only its file cannot be had. The caller checks its SHA-256. */
   original(version: ItemVersionRef): Promise<Buffer>;
 }
 
@@ -59,6 +36,9 @@ export type ItemVersionRef = Pick<AssetFacts, 'id' | 'n' | 'version'>;
 
 /** Where the pictures of a working folder come from; `unasked`: nobody is asked, and why. */
 export type AssetLink = { kind: 'server'; server: AssetServer } | { kind: 'unasked'; why: string; fix: string };
+
+/** Tells who answers at this moment: the link of the folder and the sign-in as they are now. */
+export type AssetSource = () => Promise<AssetLink>;
 
 export interface OwnAssetsOptions {
   catalog: AssetCatalog;
@@ -72,7 +52,6 @@ export interface OwnAssetsOptions {
 export function ownAssets({ catalog, original, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
-    memory: null,
     async resolve(names) {
       const index = new AssetIndex((await catalog.read()).state);
       const answers = names.map((name) => {

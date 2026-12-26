@@ -1,6 +1,7 @@
 // The select and bootstrap operations of the branch manager, moved from index.ts: request checks against the
 // committed branch ref, then an intent driven through the CAS state machine (branch-cas.ts), then the readable host.
 import { type CodeReleaseId, type SiteReleaseRecord, optionalPropertyOf, trustRecord } from '../publish/records.js';
+import { storeFailure } from '../publish/told-failure.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import { supersededMessage } from './deletion.js';
@@ -113,7 +114,7 @@ function selectStep(core: SelectCore & { requirePrepared: ReturnType<typeof requ
         return failure(branch, 'BRANCH_SUPERSEDED', supersededMessage(branch, ordered, stored));
       }
     } catch (error) {
-      if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', `Store failure: ${error.message}`);
+      if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }
     // A retired branch is revived: base = the retired ref, parent = its head.
@@ -185,7 +186,7 @@ function bootstrapStep(core: SelectCore) {
       codeRelease = record.code_release;
       sourceRevision = await liveSourceRevision(store, record, codeRelease);
     } catch (error) {
-      if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', `Store failure: ${error.message}`);
+      if (error instanceof StoreError) return failure(branch, 'BRANCH_STORE_FAILED', storeFailure(error));
       throw error;
     }
     const intent = newIntent('branch_bootstrap', {

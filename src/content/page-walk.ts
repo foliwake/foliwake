@@ -107,7 +107,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
-  if (dialect !== 'blocks-v3') await readAssetNames(assetStep, tree, result);
+  if (dialect !== 'blocks-v3') readAssetNames(assetStep, tree, result);
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
@@ -122,7 +122,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
     if (dialect === 'blocks-v3') {
       sectionLayout = readSections(tree, text, anchors, report);
-      await readAssetNames(assetStep, tree, result);
+      readAssetNames(assetStep, tree, result);
     }
     resolve();
     await prepareData(sectionLayout);

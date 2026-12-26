@@ -19,6 +19,7 @@ import { liveRefRecord } from './records.js';
 import { purgerTarget } from './refresh-rows.js';
 import type { recordSizeGate } from './size-gate.js';
 import type { PublisherSteps } from './step-types.js';
+import { toldFailure } from './told-failure.js';
 import * as timings from '../observability/timings.js';
 import { canonicalJson } from '../shared/canonical.js';
 import { writeProvenance } from '../sources/provenance.js';
@@ -101,7 +102,7 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
     await hook('beforeCas', intent);
     const outcome = await timings.phase('cas', () => writeRefOnce(store, refWrite));
     if (outcome.status === 'unknown') {
-      db.saveIntent(intent, ts(), 'commit_unknown', `CAS outcome unknown: ${outcome.cause.message}`);
+      db.saveIntent(intent, ts(), 'commit_unknown', `CAS outcome unknown: ${toldFailure(outcome.cause)}`);
       return resolveUnknown(intent);
     }
     if (outcome.status === 'applied') {

@@ -7,6 +7,7 @@ import { compileGlob, globMatches } from '@foliwake/release-formats/query';
 import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
 import { createLocalMediaProvider, type MediaProvider } from '../media/index.js';
 import { stateDir } from '@foliwake/release-formats/brand';
+import type { PageAssets } from './page-assets.js';
 import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
@@ -61,7 +62,7 @@ export interface BuildSiteOptions {
   /** Where data files are described (a publication's hashed addresses); absent: the content folder (dev links). */
   dataProvider?: DataProvider | undefined;
   /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
-  assets?: ProcessPageOptions['assets'];
+  assets?: PageAssets | null;
 }
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
@@ -235,8 +236,35 @@ async function eachFile(files: readonly string[], process: (file: string) => Pro
   };
   const lanes = await Promise.allSettled(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
   for (const ended of lanes) if (ended.status === 'rejected') throw ended.reason;
-  return entries.sort((a, b) => compareText(a.result.source, b.result.source));
+  return entries;
 }
+
+type CompileFile = (file: string, assets: PageAssets | null) => Promise<ProcessedPage>;
+
+const compilerOf =
+  (cache: PageCache | null, site: Omit<Parameters<typeof fileOptions>[0], 'assets'>): CompileFile =>
+  (file, assets) =>
+    processFile(cache, fileOptions({ ...site, assets }, file));
+
+/**
+ * The pages of a build. Who has to be told all item names at once (PageAssets.prepare) needs them before a page is laid
+ * out: every page is then read without a catalog first, and the ones that name an item are made again with the answer.
+ */
+async function pagesOf(files: readonly string[], assets: PageAssets | null, compile: CompileFile) {
+  if (assets?.prepare === undefined) return eachFile(files, (file) => compile(file, assets));
+  const entries = await eachFile(files, (file) => compile(file, null));
+  const naming = files.filter((_, at) => entries[at]!.result.assetNames !== undefined);
+  await assets.prepare(entries.flatMap(({ result }) => (result.assetNames ?? []).map(({ reference }) => reference)));
+  const again = new Map<string, ProcessedPage>();
+  await eachFile(naming, async (file) => {
+    const page = await compile(file, assets);
+    again.set(file, page);
+    return page;
+  });
+  return entries.map((entry, at) => again.get(files[at]!) ?? entry);
+}
+
+const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.source, b.result.source);
 
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
@@ -270,10 +298,10 @@ export async function buildSite({
     return { pages: [], diagnostics: [diagnostic] };
   }
 
-  const pageData = dataOptions(root, data, dataProvider);
-  const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, assets, ...pageData };
-  const entries = await eachFile(files, (file) => processFile(pageCache, { ...fileOptions(options, file), ...compile }));
+  const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+  const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
+  const entries = (await pagesOf(files, assets, compileFile)).sort(bySource);
 
   addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({
     message: `Page ID ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,

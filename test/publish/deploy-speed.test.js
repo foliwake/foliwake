@@ -138,6 +138,6 @@ test('integrity unchanged: a live object holding other bytes than its address na
   fake.objects.set(mediaKey, { body: other, etag: `"${(await import('node:crypto')).createHash('md5').update(other).digest('hex')}"` });
   const refused = await site.publisher.commitMigration({ preview: rebuilt.siteRelease, requestedBy: 'test' }).catch((error) => ({ state: 'threw', error }));
   assert.ok(!['committed', 'done'].includes(refused.state), JSON.stringify(refused));
-  assert.match(JSON.stringify(refused.error?.message ?? refused), /different bytes|integrity/i);
+  assert.match(JSON.stringify(refused.error?.message ?? refused), /holds a missing or unexpected record/);
   assert.deepEqual(await readJson(store, 'refs/live.json'), before);
 });

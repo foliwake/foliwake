@@ -400,7 +400,8 @@ const EXPECT = {
     assert.deepEqual(sent(r, 'publish'), [LIVE_IF, LIVE_IF]);
     sameBytes(r, 'publish');
     ok(r, 'publish', 'committed', 2);
-    assert.equal(at(r, 'publish').result.message, 'CAS outcome unknown: injected ambiguous before putIfMatch refs/live.json', 'the commit_unknown note');
+    const note = 'CAS outcome unknown: The storage of this site did not answer clearly.';
+    assert.equal(at(r, 'publish').result.message, note, 'the commit_unknown note');
   },
   'publish: initial CAS unavailable → identical resend': (r) => {
     assert.deepEqual(sent(r, 'publish'), [LIVE_IF, LIVE_IF]);
@@ -461,7 +462,7 @@ const EXPECT = {
   'publish: a non-retryable store error on the CAS → commit_unknown (guarded); recover resends and commits': (r) => {
     assert.deepEqual(sent(r, 'publish'), [LIVE_IF]);
     assert.equal(at(r, 'publish').result.code, 'PUBLISH_COMMIT_UNKNOWN');
-    assert.match(at(r, 'publish').result.message, /injected integrity/);
+    assert.match(at(r, 'publish').result.message, /holds a missing or unexpected record/);
     assert.deepEqual(sent(r, 'recover'), [LIVE_IF]);
     assert.deepEqual(writesOf(at(r, 'recover').cas)[0].body, writesOf(at(r, 'publish').cas)[0].body);
     assert.deepEqual(states(r, 'recover'), ['committed']);

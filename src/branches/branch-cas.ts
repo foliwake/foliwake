@@ -4,6 +4,7 @@
 // before an identical resend; recovery never sends a CAS that was not sent. One module, write order unchanged.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { toldFailure } from '../publish/told-failure.js';
 import { StoreError } from '../store/errors.js';
 import { putRecordAt } from '@foliwake/versioned-repository/foliwake-records';
 import type { Store } from '../store/types.js';
@@ -118,7 +119,7 @@ function driveSteps(
       if (error instanceof StoreError) {
         db.transition(intent, 'failed', ts(), {
           code: 'BRANCH_STORE_FAILED',
-          message: `Store failure before the CAS: ${error.message}`,
+          message: `Store failure before the CAS: ${toldFailure(error)}`,
         });
         return outcome(intent);
       }
@@ -133,7 +134,7 @@ function driveSteps(
       status = await sendCas(intent);
     } catch (error) {
       if (!(error instanceof StoreError)) throw error;
-      db.transition(intent, 'commit_unknown', ts(), { message: error.message });
+      db.transition(intent, 'commit_unknown', ts(), { message: toldFailure(error) });
       return resolveUnknown(intent);
     }
     if (status === 'applied') {
@@ -302,7 +303,7 @@ function recoverStep(core: Pick<CasCore, 'db' | 'ts'> & { resolveUnknown: Resolv
         }
       } catch (error) {
         if (!(error instanceof StoreError)) throw error;
-        results.push(outcome(intent, { message: `Store failure during recovery: ${error.message}` }));
+        results.push(outcome(intent, { message: `Store failure during recovery: ${toldFailure(error)}` }));
       }
     }
     return results;

@@ -16,6 +16,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { OperationId } from '../publish/records.js';
+import { storeFailure } from '../publish/told-failure.js';
 import { canonicalBytes } from '../shared/canonical.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
@@ -175,8 +176,8 @@ export function createRemove({ store, db, defaultBranch, ts, newOperationId, isD
         ...(state === 'noop' ? { message: `Branch ${branch} is already deleted.` } : {}),
       };
     } catch (error) {
-      if (error instanceof StoreError) return failed('BRANCH_STORE_FAILED', `Store failure: ${error.message}; re-run the delete.`, label);
-      throw error;
+      if (!(error instanceof StoreError)) throw error;
+      return failed('BRANCH_STORE_FAILED', `${storeFailure(error)} Re-run the delete.`, label);
     }
   };
 }

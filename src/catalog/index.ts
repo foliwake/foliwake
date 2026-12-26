@@ -49,6 +49,8 @@ export {
   type NameMap,
   boundAssets,
   checkedAssets,
+  type CheckedAssets,
+  keptName,
 } from './page-assets.js';
 export { AssetIndex, type AssetName, nameOf } from './references.js';
 export {
@@ -59,6 +61,5 @@ export {
   siteAssetCatalog,
   siteAssets,
 } from './site-assets.js';
-export { type LocalAssets, type LocalPicture, type LocalPictures, localAssets } from './local/assets.js';
-export { forgetSite } from './local/memory.js';
-export { type AssetLink, type AssetServer, type NamedItem, ServerRefused, ownAssets } from './local/server.js';
+export { type LocalAssets, type LocalPicture, type LocalPictures, localAssets, unaskedAssets } from './local/assets.js';
+export { type AssetLink, type AssetServer, type AssetSource, type NamedItem, ownAssets } from './local/server.js';
