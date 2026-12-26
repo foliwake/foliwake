@@ -758,17 +758,21 @@ the question takes 30 seconds, there is no answer.
 - A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
 - **Nothing about names is kept on disk, and no earlier answer is used in the place of a missing one.** Without an answer
   the next page load asks again.
-- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed, or until
-  its answer is 30 seconds old or missing. So it shows a changed item, or that access is gone, at the first page load at
-  least 30 seconds after the last question. A page load asks at most once. Nobody is asked while nothing is loaded, and
-  an open page does not reload by itself for a change of the catalog.
+- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed. When its
+  answer is 30 seconds old, or missing, and no file changed, the next page load asks again: with the same answer the
+  site stays, with the time of this question; from another answer, or none, the next site is built. So it shows a changed
+  item, or that access is gone, at the first page load at least 30 seconds after the last question. A page load asks at
+  most once. Nobody is asked while nothing is loaded, and an open page does not reload by itself for a change of the
+  catalog.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
   project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
   present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
-  pages, shows none. A request for a picture whose answer is 30 seconds old builds the site again first. Each original is fetched once, however many ask.
+  pages, shows none. A request for a picture whose answer is 30 seconds old
+  renews the site first, as a page load does. Each original is fetched once, however many ask.
 - A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
   bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
-  page load.
+  page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
+  another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
 
 ## 7. Release bindings

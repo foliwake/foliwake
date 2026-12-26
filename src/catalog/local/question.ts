@@ -10,9 +10,15 @@ export const ANSWER_LIVES_MS = 30_000;
 export type Answer =
   { kind: 'told'; names: ReadonlyMap<string, NamedItem>; maxBytes: number } | { kind: 'untold'; note: AssetNote };
 
+/** Whether pages made from one answer are the pages the other one makes. */
+export const isSameAnswer = (a: Answer, b: Answer): boolean => textOf(a) === textOf(b);
+
+const textOf = (answer: Answer): string =>
+  JSON.stringify(answer.kind === 'told' ? [answer.maxBytes, ...answer.names] : answer.note);
+
 const ASK_LATER = 'Load the page again when the server can be reached and lets you in; the page itself is fine.';
 
-const untold = (why: string, fix = ASK_LATER): Answer => ({
+export const untold = (why: string, fix = ASK_LATER): Answer => ({
   kind: 'untold',
   note: { message: `Pictures of the media catalog are not shown: ${why}`, fix },
 });
