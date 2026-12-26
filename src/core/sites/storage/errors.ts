@@ -48,6 +48,13 @@ const ERRORS = [
     message: 'The new storage already holds files. Choose an empty bucket.',
   },
   {
+    code: 'STORAGE_TARGET_USED',
+    category: 'conflict',
+    message:
+      'A media catalog was kept in this storage before, and it cannot be used again, also not to move back. ' +
+      'Choose a new, empty bucket.',
+  },
+  {
     code: 'STORAGE_TARGET_FOREIGN',
     category: 'conflict',
     message: 'The new storage holds another Foliwake site.',
@@ -63,10 +70,23 @@ const ERRORS = [
     message: 'The new storage did not pass its check; check it again to see which step fails. Nothing was changed.',
   },
   {
-    code: 'STORAGE_MOVE_CATALOG',
-    category: 'refused',
+    code: 'STORAGE_MOVE_JOURNAL_DAMAGED',
+    category: 'conflict',
     message:
-      "This site's storage holds a media catalog, and a storage move does not support one yet. Nothing was changed.",
+      'The media catalog cannot be read as a whole, here or in the new storage. Nothing was switched. ' +
+      'Cancel this move.',
+  },
+  {
+    code: 'STORAGE_MOVE_JOURNAL_FULL',
+    category: 'refused',
+    message: 'The media catalog takes no more changes, so its storage cannot move. Cancel this move.',
+  },
+  {
+    code: 'STORAGE_MOVE_JOURNAL_NOT_READY',
+    category: 'conflict',
+    message:
+      'A storage did not give the media catalog in the time a server waits for it. Resume the move, or cancel it.',
+    retryable: true,
   },
   {
     code: 'STORAGE_MOVE_CONFIRMATION_MISMATCH',

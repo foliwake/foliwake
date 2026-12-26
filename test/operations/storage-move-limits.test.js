@@ -25,6 +25,8 @@ after(() => {
 
 const LARGE = 'media/large.fwix';
 const SMALL = ['blobs/a', 'blobs/b'];
+/** The catalog's part of a sweep, for a site without one. */
+const NO_CATALOG = { keepLate: async () => {} };
 const QUIET = { progress: () => {}, log: () => {}, settingsFollow: async () => true };
 const PASS = { mutable: 'skip', retryDelayMs: 1 };
 let placeNo = 0;
@@ -128,7 +130,8 @@ describe('objects over the limit of a storage move', () => {
       await listTargetOnce(store.ledger, move.id, to.place.admin);
       await store.ledger.markCopied(move.id, LARGE, { size: OBJECT_LIMIT + 1, sha256: 'a'.repeat(64), wrote: true });
       await store.ledger.markVerified(move.id, LARGE);
-      await sweep({ store, run: move, ports: QUIET, from: from.place, to: to.place, pass: { retryDelayMs: 1 } });
+      const places = { from: from.place, to: to.place };
+      await sweep({ store, run: move, ports: QUIET, ...places, pass: { retryDelayMs: 1 }, catalog: NO_CATALOG });
       assert.deepEqual(readRun(store.db, move.id).warnings, []);
       const verified = await store.ledger.objectsIn(move.id, 'verified', '', 10);
       assert.deepEqual(
@@ -146,7 +149,8 @@ describe('objects over the limit of a storage move', () => {
     const ports = { ...QUIET, log: (line) => logged.push(line) };
     await moveWith(async (store, move) => {
       await listTargetOnce(store.ledger, move.id, to.place.admin);
-      await sweep({ store, run: move, ports, from: from.place, to: to.place, pass: { retryDelayMs: 1 } });
+      const places = { from: from.place, to: to.place };
+      await sweep({ store, run: move, ports, ...places, pass: { retryDelayMs: 1 }, catalog: NO_CATALOG });
       const { warnings } = readRun(store.db, move.id);
       assert.deepEqual(
         warnings.map(({ code }) => code),

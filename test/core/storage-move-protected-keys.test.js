@@ -1,7 +1,8 @@
-// The keys of a media catalog in a storage move (src/operations/storage-move/protected-keys.ts, docs/contracts/
-// media-catalog.md §2.4): no step reads, records, copies, checks or removes one, whichever side it is on, also when an
-// earlier version recorded it for the copy. What a founding that lost its writer left stays where it is, and the site
-// can found its catalog on whatever storage it uses. Real moves on local folders and the local SeaweedFS.
+// The keys of a founding that lost its writer in a storage move (src/operations/storage-move/protected-keys.ts, docs/
+// contracts/media-catalog.md §2.4): no step reads, records, copies, checks or removes one, whichever side it is on,
+// also when an earlier version recorded it for the copy. They stay where they are, that storage takes no site again,
+// and the site can found its catalog on the storage it moved to. Real moves on local folders and the local SeaweedFS.
+// (A catalog that moves: storage-move-catalog.test.js.)
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -175,11 +176,11 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
       const target = s3Target(config.bucket);
       const check = await core((caller) => caller.sites.checkStorageTarget({ site: 'a', target }));
       const empty = check.steps.find(({ id }) => id === 'empty');
-      assert.equal(empty.code, 'STORAGE_TARGET_NOT_EMPTY', JSON.stringify(check.steps));
+      assert.equal(empty.code, 'STORAGE_TARGET_USED', JSON.stringify(check.steps));
     });
   }
 
-  test('a move back meets what a lost founding left there, and the site founds its catalog', async () => {
+  test('a storage where a founding was lost takes the site back no more', async () => {
     const first = await catalogSiteOf(file(), 'b');
     const held = heldWrite(first, GENESIS_KEY);
     const asked = request([createPicture(scopeOf(first), 'lost/one')]);
@@ -188,7 +189,8 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
     await assert.rejects(lost, { code: 'CATALOG_BUSY' });
     ok(await move('b', s3Target(await freshBucket(made))), 'move');
     assert.equal((await held.land()).status, 'created', 'genesis landed in the old storage');
-    ok(await move('b', BACK), 'move back');
+    await assert.rejects(move('b', BACK), /STORAGE_TARGET_USED/);
+    ok(await removePrevious('b'), 'removal');
     assert.deepEqual(touched, []);
     await requireFounds('b');
   });

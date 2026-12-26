@@ -33,6 +33,10 @@ export const cancelStorageMoveResultSchema = z.object({
   refsRestored: z.number(),
   /** Refs of the kept old copy changed since by someone else than the move: left as they are. */
   refsLeftChanged: z.number(),
+  /**
+   * The storage it was moving to did not answer: nothing was deleted there, and what the move copied is still there.
+   */
+  destinationLeft: z.boolean(),
 });
 export type CancelStorageMoveResult = z.output<typeof cancelStorageMoveResultSchema>;
 export const cancelStorageMoveOperationSchema = operationSchemaOf(cancelStorageMoveResultSchema);

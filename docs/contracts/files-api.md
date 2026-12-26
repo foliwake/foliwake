@@ -284,11 +284,12 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 
 Records are written create-only or over the token read; nothing is locked and nothing is deleted (file-layer §11). A
 receipt is written only after the object was read and hashed whole (never on a content ETag). A storage move does not
-copy these records: an upload in flight starts again on the new storage, and receipts are checked again there. An
-answer that a file is stored (a whole-file PUT, a completion, a batch with a `present` object) is given only while the
-site's settings still name the store it went to and its binding holds (otherwise `503 STORAGE_MOVED`), and while its
-`files` setting is the one the request was judged by (otherwise `503 FILES_SETTINGS_CHANGED`). The client asks the batch
-check again, which answers by the kinds and limits of that moment.
+copy sessions and claims: an upload in flight starts again on the new storage. Receipts move with their bytes
+([media-catalog.md](media-catalog.md) §2.4). An answer that a file is stored (a whole-file PUT, a completion, a batch
+with a `present` object) is given only while the site's settings still name the store it went to and its binding holds
+(otherwise `503 STORAGE_MOVED`), and while its `files` setting is the one the request was judged by (otherwise
+`503 FILES_SETTINGS_CHANGED`). The client asks the batch check again, which answers by the kinds and limits of
+that moment.
 
 ## Store port (`@foliwake/versioned-repository/store`)
 

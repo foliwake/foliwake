@@ -101,6 +101,43 @@ export async function writeReceipt(store: Store, file: DeclaredFile, facts?: Fil
   if (facts !== undefined) await requireFacts(store, file, facts);
 }
 
+/** The receipt at `key` when it is one of the bytes its key names; null for none, or a record that is not one. */
+export async function receiptOf(store: Store, key: string): Promise<Receipt | null> {
+  const receipt = (await readRecord<Receipt>(store, key))?.value;
+  if (!receipt || receiptKey(receipt.sha256) !== key || !Array.isArray(receipt.checked)) return null;
+  return receipt;
+}
+
+/** The checks of two receipts of the same bytes, each format once: the newer check, else the one that is there. */
+function mergedChecks(there: readonly CheckedAs[], more: readonly CheckedAs[]): CheckedAs[] {
+  const newer = more.filter((entry) => {
+    const known = there.find(({ format }) => format === entry.format);
+    return known === undefined || known.checker < entry.checker;
+  });
+  return [...there.filter(({ format }) => !newer.some((entry) => entry.format === format)), ...newer];
+}
+
+/**
+ * Adds the checks of `receipt` to the one a store has of the same bytes, whoever writes it meanwhile. A receipt of
+ * other bytes there is left alone: one of the two is wrong, and the next check of the object tells.
+ */
+export async function mergeReceipt(store: Store, receipt: Receipt): Promise<void> {
+  const key = receiptKey(receipt.sha256);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const found = await readRecord<Receipt>(store, key);
+    if (found === null) {
+      if (await createRecord(store, key, receipt)) return;
+      continue;
+    }
+    const there = found.value;
+    if (there.sha256 !== receipt.sha256 || there.bytes !== receipt.bytes || !Array.isArray(there.checked)) return;
+    const checked = mergedChecks(there.checked, receipt.checked);
+    if (isDeepStrictEqual(checked, there.checked)) return;
+    if (await replaceRecord(store, key, { ...there, checked }, found.token)) return;
+  }
+  throw new StoreError('unavailable', `the receipt of ${receipt.sha256} kept changing`);
+}
+
 async function requireFacts(store: Store, file: DeclaredFile, facts: FileFacts): Promise<void> {
   const found = await readRecord<Receipt>(store, receiptKey(file.sha256));
   if (found !== null && covers(found.value, file, facts)) return;

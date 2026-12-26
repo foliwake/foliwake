@@ -10,12 +10,21 @@ import { existsSync } from 'node:fs';
 import { writeStoreBinding } from '../../sites/binding.js';
 import { fileBucketRoot, isFileEndpoint } from '../../sites/storage-config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
+import { CatalogMove } from './catalog-move.js';
 import { copyPass } from './copy.js';
 import { recordStorageCheck, recordStorageUsage } from './ledger.js';
 import { listSource, listTargetOnce } from './listing.js';
 import { addWarning, finishRun, markRun, setCreatedTarget, setRunState } from './move-runs.js';
-import { type MoveContext, type MoveTotals, type RunOutcome, moveTestHooks, phaseReached } from './run-types.js';
+import {
+  type MoveContext,
+  type MoveInput,
+  type MoveTotals,
+  type RunOutcome,
+  moveTestHooks,
+  phaseReached,
+} from './run-types.js';
 import { dropProtectedRows } from './protected-keys.js';
+import { moveReceipts } from './receipts.js';
 import type { MoveCounts } from './records.js';
 import { saveTargetRefs } from './saved-refs.js';
 import { sweep } from './sweep.js';
@@ -40,6 +49,8 @@ async function bindTarget(context: MoveContext): Promise<void> {
   // The record names this site and the new storage; an existing one must name the same (a resumed move).
   const site = { id: run.site, storageTarget: run.toTarget, stateDir: ports.site.stateDir, dbPath: '', store: config };
   await writeStoreBinding(openStore(config), site, { createdAt: new Date().toISOString(), adopted: false });
+  // Asked again now that no other site can take the storage: the check of the plan is long ago.
+  await context.catalog.requireUnused();
   await phaseReached('bound');
 }
 
@@ -79,6 +90,12 @@ async function verifyStep(context: MoveContext): Promise<boolean> {
   return checked.stopped;
 }
 
+/** Carries the media catalog over without a lock: the switch then reads only what was saved since. */
+function followCatalog({ catalog, ports }: MoveContext): Promise<boolean> {
+  ports.progress('switch', 'switch: copying the media catalog');
+  return catalog.follow({ mayStop: true });
+}
+
 /** Copies and checks what appeared since, a few rounds, until a round finds little. */
 async function converge(context: MoveContext): Promise<boolean> {
   const { store, run, from, to, ports } = context;
@@ -94,6 +111,8 @@ async function converge(context: MoveContext): Promise<boolean> {
     if ((await verifyPass(store.ledger, run.id, from, to, context.pass)).stopped) return true;
     if (delta.added + delta.changed <= SMALL_DELTA_OBJECTS && bytes <= SMALL_DELTA_BYTES) break;
   }
+  if (!(await followCatalog(context))) return true;
+  await moveReceipts(context);
   await phaseReached('converged');
   return false;
 }
@@ -141,13 +160,19 @@ async function finish(context: MoveContext) {
   return { totals, caches };
 }
 
+/** A run after a fence: nobody writes the site now, but the locks are not held for the long read of the catalog. */
+async function afterFence(context: MoveContext): Promise<boolean> {
+  await context.catalog.requireUnused();
+  return !(await followCatalog(context));
+}
+
 /** Runs the move from where its row is to the end, or to a stop. */
-export async function runMove(context: MoveContext): Promise<RunOutcome> {
-  const [from, to] = moveTestHooks.places?.(context.from, context.to) ?? [context.from, context.to];
-  const run = { ...context, from, to };
+export async function runMove(input: MoveInput): Promise<RunOutcome> {
+  const [from, to] = moveTestHooks.places?.(input.from, input.to) ?? [input.from, input.to];
+  const run: MoveContext = { ...input, from, to, catalog: new CatalogMove(input) };
   dropProtectedRows(run.store.db, run.run.id);
   if (!run.run.committedAt) {
-    if (!run.run.fencedAt && (await beforeSwitch(run))) return { stopped: true };
+    if (await (run.run.fencedAt ? afterFence(run) : beforeSwitch(run))) return { stopped: true };
     if ((await switchStorage(run)) === 'stopped') return { stopped: true };
   }
   if (!run.run.sweptAt) {

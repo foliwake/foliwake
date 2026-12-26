@@ -213,8 +213,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     (`FILE_ORIGINAL_ANIMATED`); upload one frame as a still image.
   - Facts are an image's width and height only (`frames` is always 1): no duration of audio, no perceptual hash.
   - The pixel budget of the check is the image pipeline's default (40 million pixels); a site cannot change it.
-  - A storage move copies originals but not their receipts and facts (no receipt is moved yet); they are made again
-    when the original is checked again on the new storage.
   - Nothing deletes an original.
 - <a id="missing-source-folders"></a>`foliwake dev` checks that the folders of `local-markdown` sources exist only when
   it starts. With one source, its pages answer 404 while the folder is gone and come back with it. With several
@@ -449,8 +447,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       deletes of the stopped run can no longer land; until then the site is not bound, and a first code release or an
       adoption is refused (`SITE_RESET_UNFINISHED`). The minute is an assumption about the storage service, as for a
       cancelled storage move: a service that applied a delete even later could remove a file stored since.
-    - Cancelling a storage move, or removing the old copy, leaves the keys of a catalog that was begun there and never
-      used (below `catalog/v1/`, a few small records). Such a storage is then no empty target for a move.
+    - The storage of a site with a catalog moves only to new, empty storage. A storage that ever held a catalog takes no
+      site again (`STORAGE_TARGET_USED`): not the one the site left, so there is no moving back, and not the one a
+      cancelled move had begun to carry the catalog to. To go back, make a new bucket and move there. Do not empty such
+      a bucket by hand to use it again: a write still on its way could reach it.
+    - Cancelling a move, or removing the old copy, leaves the records of the catalog there (below `catalog/v1/`). Once
+      the move is over, delete that bucket or folder yourself, whole.
+    - Between the last two steps of a switch, reads of the catalog are refused like its changes (`STORAGE_MOVED`). A
+      move that stopped there keeps them refused until it is resumed or cancelled.
+    - A change that a process was still saving when it died, or that was answered with no outcome, can miss a move. Its
+      request, sent again with the same id, is applied; the move itself says nothing.
+    - A move reads the whole journal, from both storages, with the time a server gives one read (two minutes). A journal
+      that the new storage does not give in that time does not move there (`STORAGE_MOVE_JOURNAL_NOT_READY`).
+    - A server with another state folder does not take part in the locks of a move. It must not change the catalog while
+      the site moves: such a change can be lost.
     - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds
       the site's lease: other writes of the site wait for that moment.
     - Repeating a request after its item was changed again reads the journal from its first entry to give the first
@@ -461,10 +471,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Nothing probes beyond its own reads, and nothing verifies a journal at start or daily: damage of history that no
       read touches stays unseen until a cold replay reads it.
     - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and
-      restart them after), no repair, and no storage move of a site with a catalog: such a move is refused
-      (`STORAGE_MOVE_CATALOG`) at its plan, its acceptance, a retry, a resume and its switch, as long as its switch
-      could still happen. The last check and every catalog write hold the same lease. A server killed while it
-      founded a catalog can leave the first record of one that was never used: such a site is refused its move too.
+      restart them after), and no repair.
     - Writers of one catalog are not served in turn: under sustained contention one writer can lose every round until
       it answers `CATALOG_BUSY`, and its caller sends the request again with the same id.
     - A deadline bounds the calls the engine waits for, not a store that blocks the process: a filesystem store call
@@ -541,8 +548,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     copied before. Nothing is switched in either case: keep the present storage and cancel the unfinished move
     (`sites.cancelStorageMove`). Such a site can move once a move streams large files, which is not built yet.
   - After the switch, a file of that size that still reached the old storage stays there with a warning
-    (`STORAGE_MOVE_LATE_LARGE_FILE`); add it again. A move also leaves validation receipts behind, so every file behind
-    a pointer is checked again.
+    (`STORAGE_MOVE_LATE_LARGE_FILE`); add it again. The record that a file passed its check moves with the file.
   - The whole check stops at 1 GiB of unpacked records, or 8 times the file if that is more
     (`CONTENT_DATA_TOO_LARGE`). Files that compress more than 16 times can reach this bound below 64 MiB.
   - The whole check of a file up to 64 MiB takes up to a minute of processor time, measured on a laptop. It runs

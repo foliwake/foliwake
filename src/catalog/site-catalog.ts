@@ -1,18 +1,20 @@
 // The media catalog of a site, and the one way the engine writes it (docs/contracts/media-catalog.md §2.4). A write
 // runs inside the site's state lease with the site's binding checked there, like every other writer of the site's
 // storage, so it and the switch of a storage move exclude each other:
-//   the write first   the move's guard, under the same lease, finds the journal: the move fails (STORAGE_MOVE_CATALOG);
+//   the write first   it ends before the move's last pass, under the same lease, which carries it over;
 //   the switch first  the state binding names the new storage, and the write is refused (STORAGE_MOVED).
 // `commit` exists only for the writer that `write` hands to its work. The writer admits calls while the work runs;
 // then it takes no more, and the lease is given back only after every call it admitted has ended, awaited by the work
 // or not. The journal's own `openCatalog` is not exported by this module's index, and test/catalog/write-path.test.js
 // holds every other source file to it.
 //
+// The binding alone does not say which storage is the site's: between the fence of a move and its last step it names
+// the new one, and a cancel may still take that back. So every call also asks the site's entry, the very record a
+// move commits: a write inside the lease, a read before it looks and again once it knows its answer.
+//
 // A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
-// the journal makes that harmless: a root is only ever written after genesis is known to be stored, and the guard sees
-// genesis; an opening or genesis that lands late stays in the old storage, since no step of a move touches a key of the
-// catalog (operations/storage-move/protected-keys.ts). A reset would use the same keys again, so it is refused for a
-// storage a founding was ever begun in (./founding.ts).
+// that is harmless: a storage a site with a catalog left never serves a site again (./journal/carry.ts). A reset would
+// use the same keys again, so it is refused for a storage a founding was ever begun in (./founding.ts).
 import { SiteBindingError, readStateBinding } from '../sites/binding-records.js';
 import { type GuardedSite, guardStateBinding, hasStorageMoved } from '../sites/binding-guard.js';
 import { withStateLease } from '../sources/snapshots.js';
@@ -34,6 +36,8 @@ export interface CatalogSite {
   store: Store;
   /** The storage these settings name; the state binding must name the same. */
   storageTarget: string;
+  /** The storage the site's entry names now, read from where a storage move writes it: never a copy kept in memory. */
+  entryTarget: () => Promise<string | null>;
   stateDir: string;
   dbPath: string;
   lockWaitMs?: number | undefined;
@@ -42,6 +46,7 @@ export interface CatalogSite {
 /** What the work of one write may do: read the catalog and commit to it, with nobody else writing the site. */
 export type CatalogWriter = Pick<Catalog, 'read' | 'status' | 'commit'>;
 
+/** Its reads answer from the site's storage; one that a storage move overtook is refused (STORAGE_MOVED). */
 export interface SiteCatalog {
   read(): Promise<CatalogRead>;
   status(id: string, payload: Digest | null): Promise<RequestStatus>;
@@ -66,14 +71,36 @@ export async function unlessMoved<T>(site: GuardedSite, open: () => Promise<T>):
     return await open();
   } catch (error) {
     if (!(await hasStorageMoved(site))) throw error;
-    throw new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
+    throw moved();
   }
 }
 
-/** Refuses a write of settings that name other storage than the site's state is bound to; called inside the lease. */
-async function requireBinding(site: CatalogSite): Promise<void> {
-  if ((await readStateBinding(site.stateDir)) === null) throw new SiteBindingError('SITE_NOT_ADOPTED', NOT_BOUND);
+const moved = () => new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
+
+/**
+ * Refuses settings that name other storage than the site's state binding or its entry; what cannot be read refuses too.
+ * Answers since when the storage is the site's: null while the state is bound to none.
+ */
+async function requireStorage(site: CatalogSite): Promise<string | null> {
   await unlessMoved(site, () => guardStateBinding(site));
+  if ((await site.entryTarget()) !== site.storageTarget) throw moved();
+  return (await readStateBinding(site.stateDir))?.created_at ?? null;
+}
+
+/** Refuses a write unless the state is bound to the storage and the entry names it; called inside the lease. */
+async function requireBinding(site: CatalogSite): Promise<void> {
+  if ((await requireStorage(site)) === null) throw new SiteBindingError('SITE_NOT_ADOPTED', NOT_BOUND);
+}
+
+/**
+ * What `look` finds in the storage of `site`, if that was the site's storage from before it looked until its answer was
+ * known. What lands in a storage after the site left it is no part of the catalog, and an answer could tell of it.
+ */
+async function whileThere<T>(site: CatalogSite, look: () => Promise<T>): Promise<T> {
+  const since = await requireStorage(site);
+  const seen = await unlessMoved(site, look);
+  if ((await requireStorage(site)) !== since) throw moved();
+  return seen;
 }
 
 /** A writer whose calls end inside its lease: `end` takes no more calls and waits for every one it admitted. */
@@ -124,9 +151,9 @@ export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: Si
     }
   };
   return {
-    read: () => catalog.read(),
-    status: (id, payload) => catalog.status(id, payload),
-    itemAfter: (id, seq) => catalog.itemAfter(id, seq),
+    read: () => whileThere(site, () => catalog.read()),
+    status: (id, payload) => whileThere(site, () => catalog.status(id, payload)),
+    itemAfter: (id, seq) => whileThere(site, () => catalog.itemAfter(id, seq)),
     write: (work) =>
       withStateLease(
         site,

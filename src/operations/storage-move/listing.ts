@@ -8,7 +8,9 @@ import {
   MoveError,
   OBJECT_LIMIT,
   OBJECT_TOO_LARGE,
+  RECEIPTS,
   isMovedKey,
+  isReceiptKey,
 } from './records.js';
 
 async function* movedObjects(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
@@ -26,10 +28,20 @@ export function listSource(ledger: MoveLedger, moveId: string, source: BucketAdm
 /**
  * Records every key the target held before the move: run once per move, before the first write (the copy
  * refuses to start without it). Later runs (a resume) do nothing, so what this move wrote is never taken for
- * the target's own; a key recorded here stays the target's own whatever pass first lists it in the source.
+ * the target's own; a key recorded here stays the target's own whatever pass first lists it in the source. The list
+ * says itself that it names receipts too: a cancel takes none away on the word of a list that does not (./cancel.ts).
  */
 export function listTargetOnce(ledger: MoveLedger, moveId: string, target: BucketAdmin): Promise<number> {
-  return ledger.recordTargetKeys(moveId, movedObjects(target.list()));
+  return ledger.recordTargetKeys(moveId, writtenObjects(target.list()));
+}
+
+/** What a move may have written, by its keys: the objects it copies and the receipts it merges. */
+async function* writtenObjects(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<{ key: string }[]> {
+  yield [{ key: RECEIPTS }];
+  for await (const page of pages) {
+    const kept = page.filter(({ key }) => isMovedKey(key) || isReceiptKey(key));
+    if (kept.length > 0) yield kept;
+  }
 }
 
 const TOO_LARGE_ADVICE =

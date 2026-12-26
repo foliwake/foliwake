@@ -14,8 +14,8 @@ import { cn } from '@/lib/utils';
 export function FirstUploadWarning() {
   return (
     <Note title="The first upload is a decision." warning>
-      It starts the site’s media catalog. The storage of a site with a catalog cannot be reset yet, and it cannot be
-      moved to another place yet. Pictures cannot be deleted yet either.
+      It starts the site’s media catalog. The storage of a site with a catalog cannot be reset yet, and it moves only to
+      a new, empty bucket, never back to one it left. Pictures cannot be deleted yet either.
     </Note>
   );
 }

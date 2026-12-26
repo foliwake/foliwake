@@ -12,6 +12,7 @@ import type { PassOptions } from '../../../operations/storage-move/copy.js';
 import type { RunPorts } from '../../../operations/storage-move/run-types.js';
 import type { JsonObject } from '../../../sites/store/types.js';
 import { toCoreFailure } from '../../errors.js';
+import { organizationOf } from '../../grants.js';
 import type { WorkContext } from '../../operations/executor.js';
 import { readSiteEntry, writeSiteEntry } from '../../sources/site-entry.js';
 import { withoutValues } from '../../../operations/storage-move/provider-answer.js';
@@ -103,7 +104,13 @@ export function movePorts(work: WorkContext, store: MoveStore, run: MoveRun, pla
   };
   const ports: RunPorts = {
     operation: work.operation.id,
-    site: { id: run.site, stateDir: settings.stateDir, dbPath: settings.dbPath, lockWaitMs: settings.lockWaitMs },
+    site: {
+      org: organizationOf(work.site),
+      id: run.site,
+      stateDir: settings.stateDir,
+      dbPath: settings.dbPath,
+      lockWaitMs: settings.lockWaitMs,
+    },
     deployLock: deployLockOf(settings.stateDir),
     ...places,
     shouldStop,

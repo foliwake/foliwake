@@ -73,12 +73,28 @@ export async function refusePreviousInUse(runtime: CoreRuntime, run: MoveRun): P
 
 /**
  * Refused (STORAGE_TARGET_FOREIGN) unless the storage a move went to is still only its copy: no site uses it,
- * and its `site.json`, if there, names this site there. Checked before a cancel restores or deletes anything.
+ * and its `site.json`, if there, names this site there. Checked before a cancel restores or deletes anything. A storage
+ * that does not answer refuses nothing: the site must get back to its own without it.
  */
 export async function refuseTargetTaken(runtime: CoreRuntime, run: MoveRun): Promise<void> {
   if (await storageInUse(runtime, run.toTarget)) throw storageRefusal('STORAGE_TARGET_FOREIGN');
-  const { target, place } = await runPlace(runtime, run, 'to');
-  if ((await siteRecordOf(target, place)) === 'foreign') throw storageRefusal('STORAGE_TARGET_FOREIGN');
+  const reached = await reachedTarget(runtime, run);
+  if (reached?.record === 'foreign') throw storageRefusal('STORAGE_TARGET_FOREIGN');
+}
+
+/**
+ * The storage a move went to, opened, with whose its `site.json` says it is; null when it cannot be asked (it is gone,
+ * its keys were taken back). A cancel then gives the site its own storage back and leaves the other as it is.
+ */
+export async function reachedTarget(runtime: CoreRuntime, run: MoveRun) {
+  try {
+    const { target, place } = await runPlace(runtime, run, 'to');
+    return { target, place, record: await siteRecordOf(target, place) };
+  } catch (error) {
+    const reason = error instanceof Error ? error.name : 'unknown error';
+    runtime.logDetail(`storage move ${run.id}: the storage it was moving to did not answer (${reason})`);
+    return null;
+  }
 }
 
 /** Refused unless the old storage holds this site's old copy (or nothing any more: it was removed). */

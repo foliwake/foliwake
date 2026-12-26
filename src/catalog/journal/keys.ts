@@ -4,6 +4,8 @@
 export const CATALOG_PREFIX = 'catalog/v1/';
 /** The root: epoch, opening, generation, state and tip of the journal. */
 export const EPOCH_KEY = `${CATALOG_PREFIX}epoch.json`;
+/** The mark of a storage a move carried a catalog to (contract §2.4): it serves no other lifetime of one. */
+export const USED_KEY = `${CATALOG_PREFIX}used.json`;
 /** The founding identity of the journal, created once. */
 export const GENESIS_KEY = `${CATALOG_PREFIX}genesis.json`;
 

@@ -20,6 +20,7 @@ import { type BucketAdmin, bucketAdmin } from '../../store/bucket-admin.js';
 import { checkStoreCapabilities, deleteProbeObject, ensureBucket, openStore, probeKeys } from '../../store/index.js';
 import type { S3StoreOptions } from '../../store/s3.js';
 import type { Store } from '../../store/types.js';
+import { holdsCatalogKey } from '../../catalog/journal/presence.js';
 import { PROBE_STEPS } from './probe-types.js';
 import type { KeyVariable, ProbeOptions, ProbeReport, ProbeStep, ProbeStepId, ProbeSubject } from './probe-types.js';
 import { STEP_TEXTS } from './probe-texts.js';
@@ -124,36 +125,44 @@ async function checkReach(run: Run): Promise<boolean> {
   return true;
 }
 
-/** Whether the bucket holds anything but test files and `site.json` (the current storage: one page). */
-async function holdsOtherObjects(run: Run): Promise<boolean> {
-  for await (const page of run.admin.list()) {
-    if (page.some((item) => !item.key.startsWith(PROBE_PREFIX) && item.key !== SITE_JSON)) return true;
-    if (run.options.mode === 'current') return false;
-  }
-  return false;
+/** What the bucket holds beside test files and `site.json`: other files, keys of a media catalog. */
+interface Contents {
+  other: boolean;
+  catalog: boolean;
 }
 
-async function checkList(run: Run): Promise<boolean | null> {
+/** The contents of the bucket (of the current storage: whether it can be listed, one page). */
+async function contentsOf(run: Run): Promise<Contents> {
+  let other = false;
+  for await (const page of run.admin.list()) {
+    other ||= page.some((item) => !item.key.startsWith(PROBE_PREFIX) && item.key !== SITE_JSON);
+    if (other || run.options.mode === 'current') break;
+  }
+  return { other, catalog: other && run.options.mode === 'target' && (await holdsCatalogKey(run.admin)) };
+}
+
+async function checkList(run: Run): Promise<Contents | null> {
   if (run.folderLater) {
     set(run, 'list', { ok: true, message: STEP_TEXTS.emptyOk });
-    return false;
+    return { other: false, catalog: false };
   }
   try {
-    const other = await holdsOtherObjects(run);
+    const contents = await contentsOf(run);
     set(run, 'list', { ok: true, message: STEP_TEXTS.listOk });
-    return other;
+    return contents;
   } catch (error) {
     failed(run, 'list', STEP_TEXTS.listFailed, error);
     return null;
   }
 }
 
-async function checkEmpty(run: Run, other: boolean): Promise<boolean> {
+async function checkEmpty(run: Run, { other, catalog }: Contents): Promise<boolean> {
   const binding = run.folderLater ? null : await readSiteBinding(run.store).catch(() => 'unreadable' as const);
   if (binding === 'unreadable') return failEmpty(run, 'STORAGE_TARGET_FOREIGN', STEP_TEXTS.emptyForeign);
   if (binding) {
     const own = binding.site === run.subject.siteId && binding.storage_target === run.subject.storageTarget;
     if (!own) return failEmpty(run, 'STORAGE_TARGET_FOREIGN', STEP_TEXTS.emptyForeign);
+    if (catalog) return failEmpty(run, 'STORAGE_TARGET_USED', STEP_TEXTS.emptyUsed);
     // This site's copy, but only a recorded move may go on from it: anything else is refused like any files.
     const recorded = (await run.options.ownCopyRecorded?.(binding)) ?? false;
     if (!recorded) return failEmpty(run, 'STORAGE_TARGET_NOT_EMPTY', STEP_TEXTS.emptyOwnUnrecorded);
@@ -161,6 +170,7 @@ async function checkEmpty(run: Run, other: boolean): Promise<boolean> {
     set(run, 'empty', { ok: true, message: STEP_TEXTS.emptyOwn });
     return true;
   }
+  if (catalog) return failEmpty(run, 'STORAGE_TARGET_USED', STEP_TEXTS.emptyUsed);
   if (other) return failEmpty(run, 'STORAGE_TARGET_NOT_EMPTY', STEP_TEXTS.emptyNot);
   set(run, 'empty', { ok: true, message: STEP_TEXTS.emptyOk });
   return true;
@@ -291,9 +301,9 @@ function runOf(subject: ProbeSubject, options: ProbeOptions): Run {
 /** Runs the steps in order until one fails. */
 async function runSteps(run: Run): Promise<void> {
   if (!checkEnv(run) || !(await checkReach(run))) return;
-  const other = await checkList(run);
-  if (other === null) return;
-  if (run.options.mode === 'target' && !(await checkEmpty(run, other))) return;
+  const contents = await checkList(run);
+  if (contents === null) return;
+  if (run.options.mode === 'target' && !(await checkEmpty(run, contents))) return;
   await checkWrites(run);
   const stopped = run.report.steps.some((step) => step.ok === false);
   if (!stopped && run.report.steps.some((step) => step.id === 'space')) await checkSpace(run);

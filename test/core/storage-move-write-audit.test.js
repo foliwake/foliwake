@@ -45,17 +45,18 @@ import {
  *   binding  `site.json`, create-only, written at a site's first release or adoption: never copied (the
  *            move writes the new storage's own);
  *   move     the move's own writes to the new storage (and a cancelled move back's refs put back into the
- *            old copy, which no site uses then);
+ *            old copy, which no site uses then); its writes of the catalog go through the catalog's own file;
  *   probe    test files under `_probe/`: never copied;
  *   sweep    outside the lease: the sweep copies a write-once object, warns about a changed ref;
- *   upload   outside the lease: upload records (sessions, claims, receipts: records.ts isMovedKey) are not moved;
+ *   upload   outside the lease: upload sessions and claims are not moved (records.ts isMovedKey), receipts are merged
+ *            into the new storage's for the objects the move checked, in the sweep once more (receipts.ts);
  *            the media objects uploads write are write-once, copied by the passes and the sweep, and an answer that
  *            a file is stored is given only while the storage is still the site's (src/http/files-routes.ts
  *            requireSameStorage), so a write that missed the sweep is uploaded again;
- *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), and never
- *            copied: a move of a site with a catalog is refused, so what a move could meet is a late write of a
- *            bootstrap that lost its writer (catalog-write-fence.test.js, storage-move-protected-keys.test.js,
- *            docs/contracts/media-catalog.md §2.4).
+ *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), copied by
+ *            steps of its own, last under the lease; what lands later lands in a storage no site uses again
+ *            (docs/contracts/media-catalog.md §2.4, storage-move-catalog-schedules.test.js,
+ *            catalog-write-fence.test.js).
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.

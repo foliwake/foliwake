@@ -1,8 +1,6 @@
-// The keys no step of a storage move touches: those of the media catalog (docs/contracts/media-catalog.md §2.4). A site
-// with a catalog is not moved, so what a storage of a move may still hold or get is an opening or genesis of a founding
-// that lost its writer. It must never reach the journal the site may have founded on its other storage, and it is not
-// removed either: genesis can land after its opening was deleted, and a storage used again would then hold a genesis
-// that names nothing.
+// The keys no step of a storage move touches but the catalog's own (./catalog-move.ts): those of the media catalog
+// (docs/contracts/media-catalog.md §2.4). They say that a storage was used, and a write still on its way may add to
+// them, so a cancel and the removal of an old copy leave them: such a storage never takes a site again.
 //
 // The rule is held in one place: every place of a move is opened guarded (./bounded-read.ts), so the plan of a copy,
 // the copy, the check, the sweep, a cancel and the removal of an old copy are never shown such a key and cannot name
