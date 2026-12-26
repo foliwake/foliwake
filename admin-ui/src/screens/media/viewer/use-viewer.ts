@@ -6,9 +6,10 @@ import { DETAIL_SIDE } from '../../../api/media-files';
 import type { MediaItem } from '../../../api/media-types';
 import { usePhone } from '../../../shell/use-phone';
 import { type Copy, useCopies } from './use-copies';
-import { type Listing, type Pair, pairFor, useShown, versionBeside } from './use-shown';
+import { type Listing, useShown } from './use-shown';
 import type { ViewerActions } from './use-viewer-keys';
 import { type Frame, FIT, type Point, type Size, type View, longSide, moved, resized, zoomed } from './view-math';
+import { type Pair, pairFor, versionBeside } from './version-pair';
 import { originalSize } from './viewer-words';
 
 /** How much one press of a zoom button enlarges. */

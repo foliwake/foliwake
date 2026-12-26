@@ -111,7 +111,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     assert.match(await uses.getByRole('link', { name: 'Open Pages' }).getAttribute('href'), /#\/sites\/a\/pages$/);
     const row = uses.locator('[data-page="speed"]');
     assert.match(await row.getByRole('link', { name: 'speed', exact: true }).getAttribute('href'), /\/pages\/speed$/);
-    assert.match(await row.innerText(), /\/speed[\s\S]*Live: version 1 \(earlier\)[\s\S]*Preview: version 1 \(earlier\)/);
+    assert.match(
+      await row.innerText(),
+      /\/speed[\s\S]*Live: version 1 \(earlier\)[\s\S]*Preview: version 1 \(earlier\)/,
+    );
     assert.match(await uses.locator('[data-page="town"]').innerText(), /Live: not shown[\s\S]*Preview: version 2/);
     await uses.getByText(/pages that were never previewed, and drafts/).waitFor();
     const versions = drawer().getByTestId('media-versions').locator('li');
@@ -183,7 +186,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     assert.ok(Math.abs((await placeUnder()) - before) < 0.01, 'what is under the pointer stays there');
     const zoomed = await boxOf();
     await page.mouse.wheel(30, 0);
-    await page.waitForFunction((x) => document.querySelector('[data-testid=viewer-picture]').offsetLeft < x, zoomed.x - 20);
+    await page.waitForFunction(
+      (x) => document.querySelector('[data-testid=viewer-picture]').offsetLeft < x,
+      zoomed.x - 20,
+    );
     const wheeled = await boxOf();
     assert.equal(Math.round(zoomed.x - wheeled.x), 30);
     await page.mouse.down();
@@ -193,6 +199,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     assert.deepEqual([dragged.x - wheeled.x, dragged.y - wheeled.y].map(Math.round), [50, 20]);
     await page.mouse.dblclick(at.x, at.y);
     assert.equal(await viewer().getByRole('button', { name: 'Fit' }).getAttribute('aria-pressed'), 'true');
+    await page.mouse.click(at.x, at.y);
+    await press('1');
+    assert.equal(await zoom(), '100%', 'the keys work after a click on the picture');
+    await press('0');
   });
 
   test('two versions side by side: the current and the one before, at one zoom and place', async () => {
@@ -276,7 +286,9 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const url = /\/api\/rpc\/media[.]uses/;
     await page.route(url, (route) => route.abort());
     await page.evaluate((hash) => (window.location.hash = hash), `#/sites/a/media/${items.limit.id}`);
-    await drawer().getByText(/The pages that show it could not be read/).waitFor();
+    await drawer()
+      .getByText(/The pages that show it could not be read/)
+      .waitFor();
     await page.unroute(url);
     await drawer().getByRole('button', { name: 'Try again' }).click();
     await drawer().getByTestId('media-pages').waitFor();
@@ -301,7 +313,8 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await pages.preview();
     await closeAll();
     await openItem(items.limit);
-    await uses.getByText('The preview shows version 3. The live site shows it after you publish.').waitFor();
+    await uses.getByText('The preview shows version 3.').waitFor();
+    await uses.getByText(/The live site shows it after you publish/).waitFor();
     await pages.publish(['speed', 'town']);
     await closeAll();
     await openItem(items.limit);
@@ -323,7 +336,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const dialog = viewer(phone);
     for (const button of await dialog.getByRole('button').all()) {
       const box = await button.boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= PHONE.width, `${await button.getAttribute('aria-label')} is cut off`);
+      assert.ok(
+        box.x >= 0 && box.x + box.width <= PHONE.width,
+        `${await button.getAttribute('aria-label')} is cut off`,
+      );
       assert.ok(box.height >= 44, `${await button.innerText()} is too small for a finger`);
     }
     await dialog.getByRole('button', { name: 'Compare versions' }).tap();
@@ -346,7 +362,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await touch('touchStart', apart(30));
     for (const gap of [45, 60, 75, 90]) await touch('touchMove', apart(gap));
     await touch('touchEnd', []);
-    await phone.waitForFunction((width) => document.querySelector('[data-testid=viewer-picture]').offsetWidth > width, fits.width * 2);
+    await phone.waitForFunction(
+      (width) => document.querySelector('[data-testid=viewer-picture]').offsetWidth > width,
+      fits.width * 2,
+    );
     await phone.context().close();
   });
 

@@ -56,7 +56,17 @@ function PageRow({ site, page, current }: { site: string; page: UsingPage; curre
   );
 }
 
-function PageList({ site, pages, total, current }: { site: string; pages: UsingPage[]; total: number; current: number }) {
+function PageList({
+  site,
+  pages,
+  total,
+  current,
+}: {
+  site: string;
+  pages: UsingPage[];
+  total: number;
+  current: number;
+}) {
   const [isWhole, setIsWhole] = useState(false);
   const shown = isWhole ? pages : pages.slice(0, FIRST);
   return (
@@ -94,7 +104,8 @@ function Told({ site, current, uses }: { site: string; current: number; uses: No
         </dl>
       )}
       {step ? (
-        <Note title={step}>
+        <Note title={step.state}>
+          {step.todo}{' '}
           <a className={linkClass} href={siteHash(site, 'pages')}>
             Open Pages
           </a>

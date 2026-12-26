@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Columns2, Maximize, Minus, Plus } from 'luci
 import type { ReactNode } from 'react';
 
 import type { MediaItem } from '../../../api/media-types';
-import { type Pair, numbersOf } from './use-shown';
+import { type Pair, numbersOf } from './version-pair';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -44,7 +44,11 @@ interface StepsProps {
 export function Steps({ place, total, previous, next }: StepsProps) {
   if (place === null) return null;
   return (
-    <div role="group" aria-label="Pictures of the list" className="flex items-center gap-1 [&_[aria-disabled=true]]:opacity-40">
+    <div
+      role="group"
+      aria-label="Pictures of the list"
+      className="flex items-center gap-1 [&_[aria-disabled=true]]:opacity-40"
+    >
       <IconButton label="Previous picture" onClick={previous}>
         <ChevronLeft aria-hidden="true" />
       </IconButton>

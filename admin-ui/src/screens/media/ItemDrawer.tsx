@@ -218,7 +218,9 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     <>
       {body}
       {dialog === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
-      {dialog === 'replace' && change ? <ReplaceDialog {...change} api={api} using={using} onClose={closeDialog} /> : null}
+      {dialog === 'replace' && change ? (
+        <ReplaceDialog {...change} api={api} using={using} onClose={closeDialog} />
+      ) : null}
       {typeof dialog === 'object' && dialog && change ? (
         <RestoreDialog {...change} version={dialog} using={using} onClose={closeDialog} />
       ) : null}

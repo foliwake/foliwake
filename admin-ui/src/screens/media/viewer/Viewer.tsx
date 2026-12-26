@@ -22,7 +22,7 @@ import { trapTab } from '@/lib/focus-trap';
 import { cn } from '@/lib/utils';
 
 const DIALOG = cn(
-  'bg-background text-foreground fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none border-0 p-0',
+  'bg-background text-foreground fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none border-0 p-0 outline-none',
   'open:flex open:flex-col',
 );
 const HEAD = 'bg-card flex items-center gap-3 border-b px-4 py-2 max-sm:gap-2 max-sm:px-3';
@@ -176,7 +176,8 @@ export function Viewer({ core, site, start, listing, onClose }: ViewerProps) {
   const close = () => onClose(id);
   // A button that had the focus can go with the picture it was about; without a focus inside, no key would arrive.
   useEffect(() => {
-    if (!ref.current?.contains(document.activeElement)) ref.current?.querySelector<HTMLElement>('[data-close]')?.focus();
+    if (!ref.current?.contains(document.activeElement))
+      ref.current?.querySelector<HTMLElement>('[data-close]')?.focus();
   });
   const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
     trapTab(event, ref.current);
@@ -185,6 +186,8 @@ export function Viewer({ core, site, start, listing, onClose }: ViewerProps) {
   return (
     <dialog
       ref={ref}
+      // A click on the picture puts the focus here, so the keys go on working.
+      tabIndex={-1}
       className={DIALOG}
       aria-label={`${title}, looked at closely`}
       data-testid="media-viewer"

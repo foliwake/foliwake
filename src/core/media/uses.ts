@@ -79,7 +79,14 @@ export function usesIn(item: CatalogItem, { preview, live, chrome, bases, scrub 
     const entry = (inPreview.entries.get(id) ?? onLive.entries.get(id))!;
     const title = entry.title === null ? null : scrub(entry.title);
     const shared = parts.get(entry.path)?.slot ?? null;
-    return { id, title, path: entry.path, shared, live: useIn(onLive, id, parts), preview: useIn(inPreview, id, parts) };
+    return {
+      id,
+      title,
+      path: entry.path,
+      shared,
+      live: useIn(onLive, id, parts),
+      preview: useIn(inPreview, id, parts),
+    };
   };
   const ids = new Set([...inPreview.shown.keys(), ...onLive.shown.keys()]);
   const pages = [...ids].map(pageOf).sort(byPath);

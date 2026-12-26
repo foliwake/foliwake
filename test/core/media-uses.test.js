@@ -70,10 +70,13 @@ test('the pages of the preview and of live, with title, path, link and version',
   await publish(['one']);
   const answer = await uses('signs/arm');
   assert.deepEqual(versionsOf(answer), { one: [[1], [1]], two: [undefined, [1]] });
-  assert.deepEqual([answer.live, answer.preview], [
-    { pages: 1, versions: [{ n: 1, pages: 1 }] },
-    { pages: 2, versions: [{ n: 1, pages: 2 }] },
-  ]);
+  assert.deepEqual(
+    [answer.live, answer.preview],
+    [
+      { pages: 1, versions: [{ n: 1, pages: 1 }] },
+      { pages: 2, versions: [{ n: 1, pages: 2 }] },
+    ],
+  );
   const [one] = answer.pages;
   assert.deepEqual([one.title, one.path, one.shared, one.live.path], ['one', '/one', null, '/one']);
   const listed = (await core.pages.list({ site: 'a' })).pages.find(({ id }) => id === 'one');

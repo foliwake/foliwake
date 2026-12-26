@@ -271,6 +271,13 @@ Tab goes through every card in reading order and moves a card outside the canvas
 where text keeps the 12 px floor, or as near it as the canvas allows; the drawing library (`@xyflow/react`) is loaded
 with this screen only.
 
+### The picture viewer
+
+A picture of Media over the whole window, on the muted neutral of an empty picture frame: no scrim and no black room, the
+tones of the theme stay. A bar above names the picture, its version and its size; one below has the list, the versions and
+the zoom. Two versions lie at one zoom and place, beside each other, or on a phone one after the other in one place. What
+is not shown pixel for pixel is said in words between the picture and the lower bar.
+
 ## Do's and Don'ts
 
 ### Do:

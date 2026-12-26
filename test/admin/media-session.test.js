@@ -165,7 +165,12 @@ test('a damaged original is said to be one, as a file and as a picture, without 
 test('the limit of originals counts an account', async () => {
   const handle = sessionMediaRoutes({ runtime: t.runtime, originalsPerMinute: 1 });
   const asked = async (role) => {
-    const response = { headersSent: false, setHeader() {}, end() {}, writeHead: (code) => (response.statusCode = code) };
+    const response = {
+      headersSent: false,
+      setHeader() {},
+      end() {},
+      writeHead: (code) => (response.statusCode = code),
+    };
     await handle({ method: 'GET', complete: true, headers: {} }, response, originalPath(item), grantOf(role));
     return response.statusCode;
   };

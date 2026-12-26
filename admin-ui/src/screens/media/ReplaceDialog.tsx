@@ -55,7 +55,15 @@ function Side({ title, facts, children }: { title: string; facts: string; childr
   );
 }
 
-export function ReplaceDialog({ api, core, site, item, using, onSaved, onClose }: ItemDialogProps & { api: AdminApi; using: Using }) {
+export function ReplaceDialog({
+  api,
+  core,
+  site,
+  item,
+  using,
+  onSaved,
+  onClose,
+}: ItemDialogProps & { api: AdminApi; using: Using }) {
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);

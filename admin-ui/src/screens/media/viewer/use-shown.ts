@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CoreClient } from '../../../api/core';
 import type { MediaItem, MediaRow } from '../../../api/media-types';
 import { type Failure, failureOf } from '../use-media';
+import type { Pair } from './version-pair';
 
 /** The list a picture was opened from, as far as it is read. */
 export interface Listing {
@@ -12,28 +13,6 @@ export interface Listing {
   total: number;
   /** Reads the next pictures of it; null when all are there. */
   more: (() => void) | null;
-}
-
-/** Two versions beside each other: `n` on the right, an earlier one on the left. */
-export interface Pair {
-  left: number;
-  right: number;
-}
-
-/** The versions of a picture by their number, the earliest first. */
-export const numbersOf = (item: MediaItem): number[] => item.versions.map(({ n }) => n).sort((a, b) => a - b);
-
-/** `by` versions on from `n`; null when there is none. */
-export function versionBeside(item: MediaItem, n: number, by: number): number | null {
-  const numbers = numbersOf(item);
-  return numbers[numbers.indexOf(n) + by] ?? null;
-}
-
-/** What to compare a version with: the one before it; the first version with the current one. */
-export function pairFor(item: MediaItem, n: number): Pair | null {
-  if (item.versions.length < 2) return null;
-  const before = versionBeside(item, n, -1);
-  return before === null ? { left: n, right: item.current } : { left: before, right: n };
 }
 
 interface Shown {
