@@ -1,6 +1,6 @@
-// What the Pages answers cost at the store, seen by a proxy before it: two reads a request on a kept view, and the root of
-// the media catalog as a third only while the preview shows one of its pictures (src/core/pages/view.ts). And an answer
-// told without a page's uses record is not kept.
+// What the Pages answers cost at the store, seen by a proxy before it: two reads a request on a kept view; only while the
+// preview shows pictures of the media catalog also its root, and one question for each page with one
+// (src/core/pages/view.ts). And a uses record that is lost, or there again, is told at the next request.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -44,17 +44,31 @@ test('a preview without catalog pictures: the refs only, although the site has a
   assert.deepEqual(await readsOfList(), REFS);
 });
 
-test('a preview with one: the root of the catalog too', T, async () => {
+test('a preview with one: the root of the catalog too, and whether the uses record is there', T, async () => {
   await writeFile(path.join(t.project.root, 'a-content', 'town.md'), page('town', '![](asset:maps/town)'));
   await preview();
   await readsOfList();
-  assert.deepEqual(await readsOfList(), [`GET ${EPOCH_KEY}`, ...REFS]);
+  const [root, live, now, record, ...more] = await readsOfList();
+  assert.deepEqual([root, live, now, more], [`GET ${EPOCH_KEY}`, ...REFS, []]);
+  assert.match(record, /^HEAD bindings\/v1\/assets\/uses\/[0-9a-f]{64}\.json$/);
 });
 
-test('a page whose uses record is missing is marked, and no longer once it is there again', T, async () => {
-  await preview(); // a view that was not told yet
-  t.proxy.rule('GET', /^bindings\/v1\/assets\/uses\//, { times: 2, status: 404 });
+test('a page whose uses record is lost is marked at once, and no longer once it is there again', T, async () => {
+  assert.deepEqual(await marked(), [], 'an answer that is kept');
+  const record = /^bindings\/v1\/assets\/uses\//;
+  t.proxy.rule('HEAD', record, { times: 2, status: 404 });
+  t.proxy.rule('GET', record, { times: 2, status: 404 });
   assert.deepEqual(await marked(), ['town']);
-  assert.deepEqual(await marked(), ['town'], 'asked again, not kept');
+  assert.deepEqual(await marked(), ['town']);
+  t.proxy.clear();
   assert.deepEqual(await marked(), []);
+});
+
+test('a root of the catalog that cannot be read leaves the list, with marks unknown', T, async () => {
+  t.proxy.rule('GET', new RegExp(`^${EPOCH_KEY}$`), { times: 20, status: 403 });
+  const { pages, dataKnown } = await t.operator.pages.list({ site: 'a' });
+  t.proxy.clear();
+  assert.equal(dataKnown, false);
+  assert.ok(pages.some(({ id }) => id === 'town'));
+  assert.equal((await t.operator.pages.list({ site: 'a' })).dataKnown, true);
 });

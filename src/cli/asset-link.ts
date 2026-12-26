@@ -85,7 +85,7 @@ export function requestsOf(names: readonly string[]): string[][] {
 }
 
 /** The categories of a core error that are a "no" to this person; any other failure is no answer. */
-const REFUSALS: ReadonlySet<unknown> = new Set(['unauthorized', 'forbidden', 'not_found', 'refused']);
+const REFUSALS: ReadonlySet<unknown> = new Set(['unauthorized', 'forbidden', 'not_found']);
 
 /** A failure of a call as what it says: a "no" of the server, or no answer. */
 function answerOf(error: unknown): unknown {

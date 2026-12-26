@@ -114,9 +114,11 @@ export function devPictures(cwd: string): DevPictures {
 
   function hold({ version, read }: LocalPicture): Promise<void> {
     const place = placeOf(version);
-    const running = fetching.get(place) ?? keepOriginal(folder, version, read);
-    fetching.set(place, running);
-    return running.finally(() => fetching.delete(place));
+    const running = fetching.get(place);
+    if (running !== undefined) return running;
+    const started = keepOriginal(folder, version, read).finally(() => fetching.delete(place));
+    fetching.set(place, started);
+    return started;
   }
 
   async function describe(picture: LocalPicture): Promise<MediaDescription> {

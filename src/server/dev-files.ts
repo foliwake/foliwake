@@ -39,10 +39,10 @@ export interface FileRequest {
   headers: IncomingHttpHeaders;
 }
 
-/** Answers a request for one of these files; false for any other path. */
 /** Who says which pictures of the media catalog may be shown now; null: none. */
 type ServedFiles = DevFiles & { assets: LocalAssets | null };
 
+/** Answers a request for one of these files; false for any other path. */
 export async function serveDevFile(res: ServerResponse, files: ServedFiles, request: FileRequest) {
   const { cwd, contentRoot, data, collections, media, pictures, assets } = files;
   const { path, segments, query, method, headers } = request;

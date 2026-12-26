@@ -81,7 +81,7 @@ async function exists(store: Reader, key: string): Promise<boolean> {
 }
 
 /** The pages whose uses record the store does not have now. Sorted. */
-async function missingPages(store: Reader, domain: BindingDomain, digests: ReadonlyMap<string, Digest>) {
+export async function missingPages(store: Reader, domain: BindingDomain, digests: ReadonlyMap<string, Digest>) {
   const distinct = [...new Set(digests.values())];
   const found = await boundedMap(distinct, EXISTENCE_CONCURRENCY, (digest) => exists(store, usesKey(domain, digest)));
   return [...digests]

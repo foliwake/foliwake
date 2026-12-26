@@ -912,12 +912,11 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 ### 7.5 "Data updated"
 
 A page of the preview is marked as data updated ([pages-api.md](pages-api.md)) when one of its bound versions is not
-the current one of its item, or when an alt text it took reads differently now. Told from the bindings and the state of
-the catalog alone, with no sync and nothing rendered; the answer is kept for that preview and that state of the
-catalog, and a preview without items costs no read of the catalog. A page whose uses record cannot be read when it is
-asked for is marked too, and that answer is not kept. A record that is lost later, under a kept answer, is not told
-here: every publication checks the records of its pages (§7.4). Not told: an alt text an item was given after a page
-was built without one, since a binding records what a page took.
+the current one of its item, when an alt text it took reads differently now, or when its uses record is gone. Told from
+the bindings and the state of the catalog alone, with no sync and nothing rendered. The answer is kept for that preview,
+that state of the catalog and the records that are gone: each request reads the catalog's root and asks for each such
+page whether its record is there. A preview without items costs neither. Not told: an alt text an item was given after a
+page was built without one, since a binding records what a page took.
 
 ## 8. Key classes
 

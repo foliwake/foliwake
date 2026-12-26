@@ -2,9 +2,9 @@
 // counts, and the releases they come from. Each request reads the two refs and the selection files;
 // the rest is built once per preview, live and selected snapshots (view-cache.ts), so a request on a
 // site of thousands of pages costs two store reads and work on the kept view. A preview that shows
-// pictures of the media catalog costs a third, the catalog's root, and its marks are told again when
-// the catalog changed.
-import { EPOCH_KEY, siteAssets } from '../../catalog/index.js';
+// pictures of the media catalog costs more: the catalog's root, and for each page with such a picture
+// the question whether its uses record is there. Its marks are told again when one of these changed.
+import { siteAssets } from '../../catalog/index.js';
 import { siteReading } from '../../collections/reading.js';
 import { readChrome } from '../../operations/shell-chrome.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
@@ -13,11 +13,10 @@ import { siteLinks } from '../../sites/urls.js';
 import { readIdentityFile } from '../../sources/identity.js';
 import { openStore } from '../../store/index.js';
 import type { Store } from '../../store/types.js';
-import { digestBytes } from '../../shared/canonical.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
-import { type DataUpdates, bindsMedia, bothUpdates, dataUpdatedPages, mediaUpdates } from './data-updated.js';
+import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaMark, mediaUpdates } from './data-updated.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
@@ -100,12 +99,6 @@ function viewOf(facts: ViewFacts, media: DataUpdates): Omit<PagesView, 'links'> 
   return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
 }
 
-/** What the media catalog's one mutable record holds now: it changes with every change of the catalog; null: none. */
-async function catalogMark(store: Pick<Store, 'get'>): Promise<string | null> {
-  const root = await store.get(EPOCH_KEY);
-  return root.status === 'ok' ? digestBytes(root.body) : null;
-}
-
 /** Whether a built view may be kept for its releases and selections; else the next request builds it again. */
 export function keepsView(view: Pick<PagesView, 'dataKnown' | 'dataKeep'>): boolean {
   return view.dataKnown && view.dataKeep;
@@ -119,6 +112,27 @@ function pinnedOf(selections: Selections) {
 function linkBases(site: CredentialedSite): LinkBases {
   const links = siteLinks(site);
   return { preview: links.preview.base, live: links.live.base };
+}
+
+interface FactsNow {
+  site: CredentialedSite;
+  store: Store;
+  /** What `facts` are kept for. */
+  key: string;
+  facts: ViewFacts;
+}
+
+/** The view with what the media catalog says now; kept while what that was told from is the same. */
+async function markedView(runtime: CoreRuntime, { site, store, key, facts }: FactsNow) {
+  const mark = await mediaMark(store, facts.preview).catch(() => undefined);
+  if (mark === undefined) return viewOf(facts, UNTOLD);
+  const viewKey = JSON.stringify([key, mark]);
+  const { catalog } = siteAssets(site, store);
+  const build = async () => viewOf(facts, await mediaUpdates(catalog, store, facts.preview));
+  const view = await keptOr(runtime, site.id, viewKey, build);
+  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
+  if (!keepsView(view)) forgetKept(runtime, site.id, viewKey);
+  return view;
 }
 
 /**
@@ -139,14 +153,7 @@ export async function readView(
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
   const facts = await keptOr(runtime, siteId, key, () => readFacts(site, store, refs, selections));
-  // The catalog is asked only for a preview that shows its pictures: other sites pay no read for it.
-  const mark = bindsMedia(facts.preview) ? await catalogMark(store) : null;
-  const viewKey = JSON.stringify([key, mark]);
-  const catalog = siteAssets(site, store).catalog;
-  const build = async () => viewOf(facts, await mediaUpdates(catalog, store, facts.preview));
-  const view = await keptOr(runtime, siteId, viewKey, build);
-  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
-  if (!keepsView(view)) forgetKept(runtime, siteId, viewKey);
+  const view = await markedView(runtime, { site, store, key, facts });
   const { known, keep } = facts.collections;
   if (!known || !keep) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
