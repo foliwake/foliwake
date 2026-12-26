@@ -10,6 +10,7 @@ import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './blocks.js';
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
+import { type AssetStep, readAssetNames } from './page-assets.js';
 import { headingAnchors } from './page-heading-anchors.js';
 import { type PageReferences, type ResolvedReferences, resolveReferences } from './reference-resolve.js';
 import type { SiteBlockImage } from './site-blocks.js';
@@ -67,8 +68,8 @@ export interface PageBlocksStep {
   diagnostics: Diagnostic[];
   /** The page's data links (page-data.ts), checked before any block reads its fields. */
   prepareData: (layout: SectionLayout | null) => Promise<void>;
-  /** Reads the media catalog items the page names (page-assets.ts), once no metadata is in the tree. */
-  readAssets: () => Promise<void>;
+  /** The page's media catalog items (page-assets.ts): their names are read once no metadata is in the tree. */
+  assetStep: AssetStep;
 }
 
 /** What the blocks of a page give the rest of processPage. */
@@ -95,7 +96,7 @@ const blockDiagnostic = (file: string, { position, ...issue }: BlockIssue): Diag
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
-  const { diagnostics, prepareData, readAssets } = step;
+  const { diagnostics, prepareData, assetStep } = step;
   // Markdown blocks (`authoring: blocks-v1` only): markers and owned children
   // become componentBlock nodes before the generic walk, which never sees
   // the owned children. Pages without the opt-in are not touched.
@@ -106,7 +107,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
-  if (dialect !== 'blocks-v3') await readAssets();
+  if (dialect !== 'blocks-v3') await readAssetNames(assetStep, tree, result);
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
@@ -121,7 +122,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
     if (dialect === 'blocks-v3') {
       sectionLayout = readSections(tree, text, anchors, report);
-      await readAssets();
+      await readAssetNames(assetStep, tree, result);
     }
     resolve();
     await prepareData(sectionLayout);

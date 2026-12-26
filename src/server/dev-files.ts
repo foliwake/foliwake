@@ -2,7 +2,7 @@
 // content folder, the code pictures of collections, and pictures of the media catalog.
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 
-import type { LocalAssets } from '../catalog/index.js';
+import { type AssetLink, type LocalAssets, localAssets } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { LocalMediaProvider } from '../media/index.js';
@@ -16,19 +16,24 @@ export interface DevFilesOptions {
   contentRoot: string;
   data: DataSettings | null;
   collections: DevCollections | null;
+  /** Who answers about the pictures of the media catalog; null: nobody. */
+  assetLink: AssetLink | null;
 }
 
 export interface DevFiles extends DevFilesOptions {
   media: LocalMediaProvider;
   pictures: DevPictures;
+  /** Says which pictures of the media catalog may be shown now; null: none. */
+  assets: LocalAssets | null;
 }
 
 /** One long-lived provider of each kind: decode validation is memoised, variants are cached on disk. */
-export const devFiles = (options: DevFilesOptions): DevFiles => ({
-  ...options,
-  media: devMediaProvider(options.cwd, options.contentRoot, options.data),
-  pictures: devPictures(options.cwd),
-});
+export function devFiles(options: DevFilesOptions): DevFiles {
+  const { cwd, contentRoot, data, assetLink } = options;
+  const pictures = devPictures(cwd);
+  const assets = assetLink === null ? null : localAssets({ link: assetLink, pictures });
+  return { ...options, media: devMediaProvider(cwd, contentRoot, data), pictures, assets };
+}
 
 export interface FileRequest {
   /** The path as asked, and its decoded segments. */
@@ -39,11 +44,8 @@ export interface FileRequest {
   headers: IncomingHttpHeaders;
 }
 
-/** Who says which pictures of the media catalog may be shown now; null: none. */
-type ServedFiles = DevFiles & { assets: LocalAssets | null };
-
 /** Answers a request for one of these files; false for any other path. */
-export async function serveDevFile(res: ServerResponse, files: ServedFiles, request: FileRequest) {
+export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest) {
   const { cwd, contentRoot, data, collections, media, pictures, assets } = files;
   const { path, segments, query, method, headers } = request;
   const [first, ...rest] = segments;

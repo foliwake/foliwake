@@ -195,7 +195,7 @@ function namedAssets(tree: Root, pageImage: unknown): NamedAsset[] {
 export interface AssetStep {
   assets: PageAssets;
   assetUses: AssetUses;
-  /** Filled by `assetNamesStep`, before a block takes its nodes out of the tree. */
+  /** Filled by `readAssetNames`, before a block takes its nodes out of the tree. */
   occurrences: AssetOccurrences;
   /** Remarks on the page's media that were made already. */
   assetNotes: Set<string>;
@@ -215,12 +215,10 @@ interface NamingPage {
 }
 
 /** Reads which items a page names, and where; its section metadata must have left the tree (it is literal). */
-export function assetNamesStep(step: AssetStep, tree: Root, result: NamingPage): () => Promise<void> {
-  return async () => {
-    const named = namedAssets(tree, result.fields?.image);
-    if (named.length === 0) return;
-    result.assetNames = named;
-    step.occurrences = assetOccurrences(tree);
-    await step.assets.prepare?.(named.map(({ reference }) => reference));
-  };
+export async function readAssetNames(step: AssetStep, tree: Root, result: NamingPage): Promise<void> {
+  const named = namedAssets(tree, result.fields?.image);
+  if (named.length === 0) return;
+  result.assetNames = named;
+  step.occurrences = assetOccurrences(tree);
+  await step.assets.prepare?.(named.map(({ reference }) => reference));
 }
