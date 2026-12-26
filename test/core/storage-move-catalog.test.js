@@ -134,7 +134,8 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
 
   // Each run is killed at its step, and the next one goes on: what holds in between is in the table of the contract.
   const STEPS = ['bound', 'copied', 'verified', 'converged', 'final', 'rebound', 'fenced', 'opened', 'activated'];
-  const DONE = ['entry-committed', 'committed', 'swept'];
+  // (A run after "entry-committed" goes on with the sweep; one that dies at "committed" is the same to the next one.)
+  const DONE = ['entry-committed', 'swept'];
 
   test('killed at every step: the site keeps one catalog, and no saved change is lost', async () => {
     const { file } = fixtures[1].project;
@@ -208,9 +209,11 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     const left = await keysOf(old);
     assert.ok(left.length > 0 && left.every((key) => key.startsWith(PREFIX)));
     const { isLeftoverOf } = await import('../../dist/catalog/journal/presence.js');
-    assert.equal(await isLeftoverOf(openStore(old), openStore(moved)), true);
+    const place = { store: openStore(old), admin: bucketAdmin(old) };
+    const scope = scopeOf(await catalogSiteOf(file, 'a'));
+    assert.equal(await isLeftoverOf(place, openStore(moved), scope), true);
     const other = await storeOf(file, 'b');
-    assert.equal(await isLeftoverOf(openStore(old), openStore(other)), false, 'not for a site without this journal');
+    assert.equal(await isLeftoverOf(place, openStore(other), scope), false, 'not for a site without this journal');
   });
 
   test('a kept old copy with a change of its own is refused; the site stays, and the move is cancelled', async () => {

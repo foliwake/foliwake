@@ -176,7 +176,7 @@ async function checkEmpty(run: Run, contents: Contents): Promise<boolean> {
 }
 
 const isOwnLeftover = async (run: Run): Promise<boolean> =>
-  (await run.options.catalogLeftover?.(run.store).catch(() => false)) ?? false;
+  (await run.options.catalogLeftover?.(run).catch(() => false)) ?? false;
 
 function failEmpty(run: Run, code: string, message: string): false {
   set(run, 'empty', { ok: false, message, code });

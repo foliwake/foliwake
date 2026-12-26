@@ -4,9 +4,9 @@
 // storage, after its fence (./catalog-move.ts).
 //
 // The rule is held in one place: every place of a move is opened guarded (./bounded-read.ts), in one of two ways.
-//   copied   for a run: the keys are listed while the storage holds genesis (without it, what is there is an opening that
-//            lost its founder, and names nothing); the root is not shown, and a call that would remove or replace one of
-//            these keys, or that names the root at all, is a fault of the caller
+//   copied   for a run: the keys are listed while the storage holds genesis (without it, what is there is an opening
+//            that lost its founder, and names nothing); the root is not shown, and a call that would remove or
+//            replace one of these keys, or that names the root at all, is a fault of the caller
 //   hidden   for a cancel and the removal of an old copy: no such key is shown, and none may be named. A write still on
 //            its way must not meet a storage that forgot its journal. A folder is removed whole only when it holds none
 //            (`mayRemoveFolder`).

@@ -10,11 +10,11 @@
 //
 // A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
 // the journal makes that harmless: the switch opens a new epoch in the new storage (./journal/reopen.ts), so what lands
-// late is under a closed epoch, in either storage. A reset would use the same keys again, so it is refused for a storage
-// a founding was ever begun in (./founding.ts).
+// late is under a closed epoch, in either storage. A reset would use the same keys again, so it is refused for a
+// storage a founding was ever begun in (./founding.ts).
 //
-// What the process keeps of the journal belongs to one lifetime of the storage as the site's, which the time of its state
-// binding names: a site that moved back starts from the store, not from the root it knew.
+// What the process keeps of the journal belongs to one lifetime of the storage as the site's, which the time of its
+// state binding names: a site that moved back starts from the store, not from the root it knew.
 import { SiteBindingError, readStateBinding } from '../sites/binding-records.js';
 import { type GuardedSite, guardStateBinding, hasStorageMoved } from '../sites/binding-guard.js';
 import { withStateLease } from '../sources/snapshots.js';
@@ -74,8 +74,9 @@ export async function unlessMoved<T>(site: GuardedSite, open: () => Promise<T>):
 }
 
 /**
- * What `look` finds in the storage of `site`, if that was still the site's storage when it had looked. What is stored in
- * a storage after the site left it is no part of the catalog, so an answer read then could tell of a change that is not.
+ * What `look` finds in the storage of `site`, if that was still the site's storage when it had looked. What is stored
+ * in a storage after the site left it is no part of the catalog, so an answer read then could tell of a change that is
+ * not.
  */
 async function whileThere<T>(site: CatalogSite, look: () => Promise<T>): Promise<T> {
   const seen = await unlessMoved(site, look);

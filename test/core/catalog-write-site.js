@@ -30,7 +30,8 @@ export function heldWrite(site, key) {
   const reached = new Promise((resolve) => (sent = resolve));
   const gate = new Promise((resolve) => (release = resolve));
   let landed = null;
-  // Without the caller's options (`count` arguments are the request's own): its deadline does not end a request that left.
+  // Without the caller's options (`count` arguments are the request's own): its deadline does not end a request that
+  // left.
   const holding =
     (name, count) =>
     async (...args) => {

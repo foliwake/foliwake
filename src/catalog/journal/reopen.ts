@@ -80,8 +80,8 @@ export class JournalReopening {
   }
 
   /**
-   * Reads the old storage's root, before the listing whose copy `check` then proves: a root is written after the entries
-   * it names, so that listing holds them all.
+   * Reads the old storage's root, before the listing whose copy `check` then proves: a root is written after the
+   * entries it names, so that listing holds them all.
    */
   async pin(): Promise<void> {
     this.#pinned = await this.#rootOf(this.#options.from);
@@ -178,8 +178,8 @@ export class JournalReopening {
   }
 
   /**
-   * The new storage's own root may name an entry of the chain (the copy the site left earlier), or an epoch opened after
-   * one that holds nothing (a move that was cancelled after its activation).
+   * The new storage's own root may name an entry of the chain (the copy the site left earlier), or an epoch opened
+   * after one that holds nothing (a move that was cancelled after its activation).
    */
   async #requireOnChain(theirs: RootRecord): Promise<void> {
     const link = this.#links[theirs.tip.seq];

@@ -2,7 +2,7 @@
 import type { StorageKind } from '../../shared/storage-kind.js';
 import type { StoreBindingRecord } from '../../sites/binding-records.js';
 import type { S3StoreOptions } from '../../store/s3.js';
-import type { Store } from '../../store/types.js';
+import type { CatalogPlace } from '../../catalog/journal/presence.js';
 
 export const PROBE_STEPS = [
   'env',
@@ -57,7 +57,7 @@ export interface ProbeOptions {
    * Whether a storage that holds nothing but keys of a media catalog may take the one of this site. Absent: such a
    * bucket is refused as not empty.
    */
-  catalogLeftover?: (storage: Store) => Promise<boolean>;
+  catalogLeftover?: (storage: CatalogPlace) => Promise<boolean>;
 }
 
 export interface ProbeReport {

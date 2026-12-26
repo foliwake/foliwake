@@ -201,8 +201,8 @@ Genesis is compared before anything is copied, the rest before the switch, once 
 locks. The root of the old storage is read before its last listing, so that every entry it names is in that listing,
 and again after the check: another root then stops the switch, and a resume starts it again. It is read once more after
 the fence: a root that a dead writer sent can land right before the fence, and somebody may have read it there. Then the
-last pass and its check run again, and the new epoch follows that root. A root that lands later is read by nobody: a read
-or a status of the catalog that ends after the fence is refused (`STORAGE_MOVED`), also one that began before it.
+last pass and its check run again, and the new epoch follows that root. A root that lands later is read by nobody: a
+read or a status of the catalog that ends after the fence is refused (`STORAGE_MOVED`), also one that began before it.
 
 **The switch**, under the locks, in this order:
 
@@ -237,7 +237,8 @@ most once. An entry that lands after the sweep stays in the old storage unseen.
 
 **Storage that was used before.** Neither a cancel nor the removal of an old copy removes a key below `catalog/v1/`: a
 write that is still on its way could then meet a storage that forgot its journal. Storage that holds nothing else is an
-empty target again, for this site only: its genesis is the genesis of the site's journal, or it has none and no root.
+empty target again, for this site only: its genesis is the genesis of the site's journal, or it has none and no root, and
+every record there names the site's scope (the genesis of another site could still land beside this site's journal).
 
 **What a process keeps** of a catalog (§5) belongs to a place, a scope and one lifetime of that place as the site's
 storage, which the time of the site's state binding names. After a move back a process so starts from the store, and not

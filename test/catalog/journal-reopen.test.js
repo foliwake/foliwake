@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { canonicalBytes } from '@foliwake/versioned-repository/canonical';
 
 import { EPOCH_KEY, GENESIS_KEY, JournalReopening, entryKey, requestTime } from '../../dist/catalog/index.js';
+import { isLeftoverOf } from '../../dist/catalog/journal/presence.js';
 import { quarantineKey } from '../../dist/catalog/journal/keys.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import {
@@ -377,6 +378,22 @@ test('a candidate that waited at the switch is kept too; its request, sent again
   assert.equal((await catalog.status(asked.id, null)).status, 'unknown');
   assert.equal((await catalog.commit(asked)).result, 'applied');
   assert.deepEqual(await pathsOf(to, scope), ['p/1', 'waited']);
+});
+
+test('what a founding that died left in a storage is no hindrance to its own site, and one to another', async () => {
+  const { scope, store } = await journal(1);
+  const { epoch } = await recordAt(store, GENESIS_KEY);
+  const left = listedStore();
+  await left.putCreateOnly(entryKey(epoch, 1), (await store.get(entryKey(epoch, 1))).body);
+  const list = async function* () {
+    yield [...left.keys].map((key) => ({ key, size: 1 }));
+  };
+  const place = { store: left, admin: { list } };
+  assert.equal(await isLeftoverOf(place, listedStore(), scope), true);
+  assert.equal(await isLeftoverOf(place, listedStore(), freshScope()), false);
+  await left.putCreateOnly(GENESIS_KEY, (await store.get(GENESIS_KEY)).body);
+  assert.equal(await isLeftoverOf(place, store, scope), true);
+  assert.equal(await isLeftoverOf(place, listedStore(), scope), false, 'the site has no such journal');
 });
 
 test('a storage that does not answer is no other history', async () => {

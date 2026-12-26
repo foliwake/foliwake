@@ -25,8 +25,8 @@ export class CatalogProcess {
   constructor(private readonly readsInFlight: number) {}
 
   /**
-   * The share of `scope` at the place `store` reaches, in one lifetime of that place as the scope's storage; made at its
-   * first use. A storage a site moved back to starts another lifetime: what was kept of the one before is let go.
+   * The share of `scope` at the place `store` reaches, in one lifetime of that place as the scope's storage; made at
+   * its first use. A storage a site moved back to starts another lifetime: what was kept of the one before is let go.
    */
   shareOf(store: Store, scope: CatalogScope, lifetime = ''): ScopeShare {
     const place = storePlace(store);

@@ -1,7 +1,7 @@
 // A site with a media catalog whose storage really moves (src/operations/storage-move/run.ts), without the rest of a
 // site: two storages, a state folder with its binding and database, and the storage "the site's entry" names. A run can
-// be stopped at each phase, and then resumed or cancelled. Every step is the engine's own; only the entry and the caches
-// are the test's. Beside it, writes a dead process sent, which land when the test says.
+// be stopped at each phase, and then resumed or cancelled. Every step is the engine's own; only the entry and the
+// caches are the test's. Beside it, writes a dead process sent, which land when the test says.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

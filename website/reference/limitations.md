@@ -459,8 +459,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A storage whose catalog says something else than the site's is refused as the new one
       (`STORAGE_MOVE_JOURNAL_DIVERGED`), for good: nothing merges two catalogs. A change of a dead process that is
       completed in a storage after the site left it has that effect, so the site cannot move back there.
-    - A move reads the whole journal from the new storage once before the switch, so it needs the memory and the time of a
-      first read of the catalog (below), and lists the entries of the old storage's last epoch at its end.
+    - A move reads the whole journal from the new storage once before the switch, so it needs the memory and the time of
+      a first read of the catalog (below), and lists the entries of the old storage's last epoch at its end.
     - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds
       the site's lease: other writes of the site wait for that moment.
     - Repeating a request after its item was changed again reads the journal from its first entry to give the first

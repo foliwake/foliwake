@@ -4,14 +4,14 @@
 // is not set stops the check before any request. Writes only test files under `_probe/`, and deletes them.
 import type { z } from 'zod';
 
-import { isLeftoverOf } from '../../../catalog/journal/presence.js';
+import { type CatalogPlace, isLeftoverOf } from '../../../catalog/journal/presence.js';
 import type { ProbeReport } from '../../../operations/storage-move/target-check.js';
 import { probeStorage } from '../../../operations/storage-move/target-check.js';
 import { readStorageFacts } from '../../../operations/storage-move/ledger.js';
 import { moveRecordedOnto } from '../../../operations/storage-move/move-runs.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { openStore } from '../../../store/open.js';
-import type { Store } from '../../../store/types.js';
+import { organizationOf } from '../../grants.js';
 import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
@@ -60,7 +60,8 @@ export async function probeTarget(runtime: CoreRuntime, current: SiteWithStorage
   const subject = probeSubjectOf(current.id, resolved.candidate, namesOf(resolved));
   const ownCopyRecorded = (binding: { storage_target: string }) =>
     withMoveStore(current.dbPath, ({ db }) => moveRecordedOnto(db, current.id, binding.storage_target));
-  const catalogLeftover = (storage: Store) => isLeftoverOf(storage, openStore(storeConfigOf(current)));
+  const scope = { org: organizationOf(current), site: current.id };
+  const catalogLeftover = (storage: CatalogPlace) => isLeftoverOf(storage, openStore(storeConfigOf(current)), scope);
   const known = { ownCopyRecorded, catalogLeftover };
   const options = { mode: 'target' as const, neededBytes: await neededBytes(current), ...known };
   const report = await probeStorage(subject, options);

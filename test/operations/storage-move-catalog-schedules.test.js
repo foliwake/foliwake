@@ -1,8 +1,8 @@
 // The media catalog in every schedule of a storage move (docs/contracts/media-catalog.md §2.4), by the engine's own run
 // over real storages: a run stopped after each of its steps and then resumed or cancelled, and read at each step by a
 // server with an empty disk and by one that runs all the while; writes of a dead process landing at each step, in the
-// storage the site leaves and in the one it moves back to. After each of them the site has one journal with every change
-// it answered for, and no storage lost or changed a record. No step waits for the clock.
+// storage the site leaves and in the one it moves back to. After each of them the site has one journal with every
+// change it answered for, and no storage lost or changed a record. No step waits for the clock.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -211,7 +211,11 @@ describe('a write of a dead process lands in the storage the site moves back to'
   }
 });
 
-const PAIRS = { 'two folders': [folder, folder], 'a folder and a bucket': [folder, bucket], 'two buckets': [bucket, bucket] };
+const PAIRS = {
+  'two folders': [folder, folder],
+  'a folder and a bucket': [folder, bucket],
+  'two buckets': [bucket, bucket],
+};
 
 describe('there and back, twice', { skip: env.skip, timeout: 600_000 }, () => {
   for (const [pair, kinds] of Object.entries(PAIRS)) {

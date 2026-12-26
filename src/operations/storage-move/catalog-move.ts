@@ -1,5 +1,5 @@
-// The media catalog of a site whose storage moves (docs/contracts/media-catalog.md §2.4): the steps of the catalog's own
-// module (src/catalog/journal/reopen.ts) at their places in a run, with their failures as the move's.
+// The media catalog of a site whose storage moves (docs/contracts/media-catalog.md §2.4): the steps of the catalog's
+// own module (src/catalog/journal/reopen.ts) at their places in a run, with their failures as the move's.
 import { JournalReopenError, JournalReopening, type ReopenProblem, markFounding } from '../../catalog/index.js';
 import { bucketAdmin } from '../../store/bucket-admin.js';
 import { openStore } from '../../store/index.js';
@@ -34,8 +34,8 @@ const FAILURES: Record<ReopenProblem, { code: MoveErrorCode; message: string; re
 const LATE_ENTRY = {
   code: 'STORAGE_MOVE_LATE_JOURNAL_ENTRY',
   message:
-    'A change of the media catalog that was being saved when the site switched was not carried over. If a change of a ' +
-    'picture is missing in Media, make it again.',
+    'A change of the media catalog that was being saved when the site switched was not carried over. ' +
+    'If a change of a picture is missing in Media, make it again.',
 };
 
 export class CatalogMove {
