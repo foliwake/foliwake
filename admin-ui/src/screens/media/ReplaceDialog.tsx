@@ -10,10 +10,12 @@ import { useHold } from '../../shell/leave-guard';
 import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
+import { Reach } from './Uses';
 import { currentOf, factsOf, nextNumber } from './Versions';
 import { HASH_NEEDS_HTTPS, canHash, storedFileOf } from './hash-file';
 import { EXTENSIONS, unusableFile } from './upload-rows';
 import { useChange } from './use-change';
+import type { Using } from './use-uses';
 
 import { Modal } from '@/components/modal';
 import { Note } from '@/components/note';
@@ -53,7 +55,7 @@ function Side({ title, facts, children }: { title: string; facts: string; childr
   );
 }
 
-export function ReplaceDialog({ api, core, site, item, onSaved, onClose }: ItemDialogProps & { api: AdminApi }) {
+export function ReplaceDialog({ api, core, site, item, using, onSaved, onClose }: ItemDialogProps & { api: AdminApi; using: Using }) {
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);
@@ -109,7 +111,7 @@ export function ReplaceDialog({ api, core, site, item, onSaved, onClose }: ItemD
         }}
       />
       <div className="grid grid-cols-2 gap-4">
-        <Side title={`Current · version ${current.n}`} facts={factsOf(current)}>
+        <Side title={`In the catalog · version ${current.n}`} facts={factsOf(current)}>
           <Thumb
             of={{ site, item: item.id, version: current.n }}
             alt="The current picture"
@@ -134,6 +136,7 @@ export function ReplaceDialog({ api, core, site, item, onSaved, onClose }: ItemD
           </Note>
         ) : null}
       </div>
+      <Reach using={using} />
       <p className="text-muted-foreground">
         The path, title, alt text and tags stay. Version {current.n} is kept, and you can restore it at any time.
       </p>

@@ -1,5 +1,5 @@
-// The bytes of pictures, outside core's JSON calls (src/http/session-media.ts): an original sent whole, and the small
-// picture of a version. Both carry the session's CSRF header, so a thumbnail is fetched, never named in an <img>.
+// The bytes of pictures, outside core's JSON calls (src/http/session-media.ts): an original sent and read whole, and the
+// small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never named in an <img>.
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
@@ -39,13 +39,25 @@ export async function sendOriginal(
   await send(api, `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`, { method: 'PUT', body, signal });
 }
 
+const versionPath = ({ site, item, version }: PictureOf): string =>
+  `/api/sites/${enc(site)}/media/items/${enc(item)}/versions/${version}`;
+
+/** The original of a version as it was uploaded, under the name the server gives the file. */
+export async function original(api: AdminApi, of: PictureOf): Promise<{ name: string; blob: Blob }> {
+  const response = await send(api, versionPath(of), { method: 'GET' });
+  const [, name = 'picture'] = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '') ?? [];
+  return { name, blob: await response.blob() };
+}
+
+/** The long side of a `detail` picture, at most (src/media/thumbnail.ts). */
+export const DETAIL_SIDE = 1600;
+
 /** A small picture of a version; the browser keeps it and asks the server every time whether it still may. */
 export async function thumbnail(
   api: AdminApi,
-  { site, item, version }: PictureOf,
+  of: PictureOf,
   profile: ThumbnailProfile,
   signal: AbortSignal,
 ): Promise<Blob> {
-  const path = `/api/sites/${enc(site)}/media/items/${enc(item)}/versions/${version}/thumb/${profile}`;
-  return (await send(api, path, { method: 'GET', signal })).blob();
+  return (await send(api, `${versionPath(of)}/thumb/${profile}`, { method: 'GET', signal })).blob();
 }

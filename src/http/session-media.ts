@@ -2,13 +2,16 @@
 //
 //   PUT …/api/sites/<site>/files/<sha256>.<ext>                                  an original, as with a sign-in key
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>/thumb/<grid|detail>     a small picture of a version
+//   GET …/api/sites/<site>/media/items/<id>/versions/<n>                         the original of a version, to keep
 //
 // The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before; core
-// checks the role: `files.write` for the upload, `media.read` for a thumbnail. Nothing else of the files API answers a
-// session, and nothing here sends an original.
+// checks the role: `files.write` for the upload, `media.read` for a thumbnail and an original. Nothing else of the files
+// API answers a session.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { refusal } from '../core/errors.js';
 import type { Grant } from '../core/grants.js';
+import { type OriginalRequest, readOriginal } from '../core/media/original.js';
 import { type ThumbnailRequest, thumbnailOf } from '../core/media/thumbnail.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { originalKindFor } from '../files/kinds.js';
@@ -16,10 +19,13 @@ import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { isThumbnailProfile } from '../media/thumbnail.js';
 import { goneSignal } from '../shared/gone-signal.js';
+import { RateLimit } from '../shared/rate-limit.js';
 import type { FilesLimits } from './files-limits.js';
 import { sendFilesFailure } from './files-failure.js';
 import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
+import { ORIGINALS_PER_MINUTE, originalAsked } from './media-routes.js';
+import { SECURITY_HEADERS } from './wire.js';
 
 const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
 const THUMBNAIL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})\/thumb\/([a-z]+)$/;
@@ -58,13 +64,24 @@ function thumbnailAsked(method: string, pathname: string): ThumbnailRequest | nu
 /** The browser keeps the picture and asks again every time, so a right that was taken away ends at the next look. */
 const PRIVATE_PICTURE = { 'Cache-Control': 'private, no-cache', 'Cross-Origin-Resource-Policy': 'same-origin' };
 
+/** A file to save, never to show: no type a browser would open, no copy kept, and no use by another site. */
+const PRIVATE_FILE = {
+  ...SECURITY_HEADERS,
+  'Content-Type': 'application/octet-stream',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
 export interface SessionMediaOptions {
   runtime: CoreRuntime;
   /** The limits of this server process, when another listener of it serves files too. */
   limits?: FilesLimits | undefined;
+  /** Originals one account may ask for in a minute. */
+  originalsPerMinute?: number;
 }
 
-export function sessionMediaRoutes({ runtime, limits }: SessionMediaOptions) {
+export function sessionMediaRoutes(options: SessionMediaOptions) {
+  const { runtime, limits, originalsPerMinute = ORIGINALS_PER_MINUTE } = options;
+  const originals = new RateLimit(originalsPerMinute, 60_000);
   const files = filesHandler({ runtime, largeChecks: NO_LARGE_CHECKS, ...(limits ? { limits } : {}) });
 
   async function thumbnail(req: IncomingMessage, res: ServerResponse, asked: ThumbnailRequest, grant: Grant) {
@@ -80,15 +97,35 @@ export function sessionMediaRoutes({ runtime, limits }: SessionMediaOptions) {
     res.end(body);
   }
 
+  async function original(res: ServerResponse, asked: OriginalRequest, grant: Grant) {
+    if (!originals.hit(grant.principal)) {
+      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this account; wait a minute.');
+    }
+    const { name, bytes } = await readOriginal({ runtime, grant }, asked);
+    const headers = {
+      'Content-Length': String(bytes.byteLength),
+      'Content-Disposition': `attachment; filename="${name}"`,
+    };
+    res.writeHead(200, { ...PRIVATE_FILE, ...headers });
+    res.end(bytes);
+  }
+
+  async function picture(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {
+    const method = req.method ?? 'GET';
+    const wanted = method === 'GET' ? originalAsked(pathname) : null;
+    if (wanted !== null) return original(res, wanted, grant);
+    const asked = thumbnailAsked(method, pathname);
+    if (asked === null) throw noRoute();
+    return thumbnail(req, res, asked, grant);
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {
     const method = req.method ?? 'GET';
     const sent = originalSent(method, pathname);
     // No answer to an original names an address.
     if (sent !== null) return files(req, res, sent, { grantFor: () => grant, origin: '' });
     try {
-      const asked = thumbnailAsked(method, pathname);
-      if (asked === null) throw noRoute();
-      await thumbnail(req, res, asked, grant);
+      await picture(req, res, pathname, grant);
     } catch (error) {
       sendFilesFailure(req, res, error, runtime);
     }

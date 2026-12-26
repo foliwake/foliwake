@@ -6,7 +6,6 @@
 // the question whether its uses record is there. Its marks are told again when one of these changed.
 import { siteAssets } from '../../catalog/index.js';
 import { siteReading } from '../../collections/reading.js';
-import { readChrome } from '../../operations/shell-chrome.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { siteLinks } from '../../sites/urls.js';
@@ -17,10 +16,11 @@ import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaUpdates, seeMedia } from './data-updated.js';
+import { type ChannelSides, sidesOf } from './channel-sides.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
-import { type Refs, type Side, readRefs, readSide } from './release-sides.js';
+import { type Refs, readRefs } from './release-sides.js';
 import { forgetKept, keptOr } from './view-cache.js';
 
 /** The bases the review links of pages are built from (src/sites/urls.ts); never with a credential. */
@@ -56,31 +56,22 @@ async function sourcesOf(site: CredentialedSite): Promise<(pageId: string) => st
   return (pageId) => byPage.get(pageId) ?? single;
 }
 
-async function sidesOf(store: Store, refs: Refs): Promise<{ preview: Side | null; live: Side | null }> {
-  const [preview, live] = await Promise.all([
-    refs.preview ? readSide(store, 'preview', refs.preview) : null,
-    refs.live ? readSide(store, 'live', refs.live) : null,
-  ]);
-  return { preview, live };
-}
-
 /** What a view is made of, except what the media catalog says now. */
-interface ViewFacts extends Awaited<ReturnType<typeof sidesOf>> {
+interface ViewFacts extends ChannelSides {
   refs: Refs;
-  chrome: Awaited<ReturnType<typeof readChrome>> | null;
   edited: Awaited<ReturnType<typeof editedPages>>;
   collections: DataUpdates;
   sourceOf: Awaited<ReturnType<typeof sourcesOf>>;
 }
 
 async function readFacts(
+  runtime: CoreRuntime,
   site: CredentialedSite,
   store: Store,
   refs: Refs,
   selections: Selections | null,
 ): Promise<ViewFacts> {
-  const { preview, live } = await sidesOf(store, refs);
-  const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
+  const { preview, live, chrome } = await sidesOf(runtime, site.id, store, refs);
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
   const pinned = selections === null ? null : pinnedOf(selections);
@@ -109,7 +100,7 @@ function pinnedOf(selections: Selections) {
   return Object.fromEntries(Object.entries(selections).map(([source, snapshot]) => [source, { snapshot }]));
 }
 
-function linkBases(site: CredentialedSite): LinkBases {
+export function linkBases(site: CredentialedSite): LinkBases {
   const links = siteLinks(site);
   return { preview: links.preview.base, live: links.live.base };
 }
@@ -152,7 +143,7 @@ export async function readView(
   }
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
-  const facts = await keptOr(runtime, siteId, key, () => readFacts(site, store, refs, selections));
+  const facts = await keptOr(runtime, siteId, key, () => readFacts(runtime, site, store, refs, selections));
   const view = await markedView(runtime, { site, store, key, facts });
   const { known, keep } = facts.collections;
   if (!known || !keep) forgetKept(runtime, siteId, key);

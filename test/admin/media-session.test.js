@@ -1,13 +1,16 @@
 // Pictures through a dashboard session, on a real `foliwake admin` and a real site: the session sends originals and
-// reads thumbnails with the rights of its account, only with the session's CSRF header from the dashboard's own origin,
-// and reaches no original and no other route of the files API.
+// reads thumbnails and originals by item and version with the rights of its account, only with the session's CSRF header
+// from the dashboard's own origin, and reaches nothing by its hash and no other route of the files API.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
 import sharp from 'sharp';
 
-import { fileOf, mediaSites, newRequest, png } from '../core/media-site.js';
+import { sessionMediaRoutes } from '../../dist/http/session-media.js';
+import { fileOf, grantOf, mediaSites, newRequest, png } from '../core/media-site.js';
 import { signIn, startAdmin } from './helpers.js';
 
 let t;
@@ -22,6 +25,7 @@ let item;
 const uploadPath = ({ sha256, ext }, site = 'a') => `/api/sites/${site}/files/${sha256}.${ext}`;
 const thumbPath = ({ id }, { n = 1, profile = 'grid', site = 'a' } = {}) =>
   `/api/sites/${site}/media/items/${id}/versions/${n}/thumb/${profile}`;
+const originalPath = ({ id }, { n = 1, site = 'a' } = {}) => `/api/sites/${site}/media/items/${id}/versions/${n}`;
 
 /** One request with exact headers and a binary body. */
 async function send(method, path, { headers, body } = {}) {
@@ -104,6 +108,7 @@ test('a browser that has the picture is asked for its right again, and sent noth
 const ROUTES = {
   upload: () => ['PUT', uploadPath(file), bytes],
   thumbnail: () => ['GET', thumbPath(item), undefined],
+  original: () => ['GET', originalPath(item), undefined],
 };
 const FAULTS = [
   ['no session', () => ({ origin: admin.origin }), 401, 'UNAUTHENTICATED'],
@@ -122,13 +127,60 @@ for (const [route, requestOf] of Object.entries(ROUTES)) {
   }
 }
 
-test('no route of a session sends an original or takes another file', async () => {
+test('an original comes as it was uploaded, as a file to save under a name of its own', async () => {
+  const got = await send('GET', originalPath(item), { headers: from(author) });
+  assert.equal(got.status, 200);
+  assert.equal(fileOf(got.body).sha256, file.sha256, 'the very bytes');
+  const expected = {
+    'content-disposition': 'attachment; filename="side-v1.jpg"',
+    'content-length': String(bytes.length),
+    'content-type': 'application/octet-stream',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'cross-origin-resource-policy': 'same-origin',
+  };
+  const told = Object.fromEntries(Object.keys(expected).map((name) => [name, got.headers.get(name)]));
+  assert.deepEqual(told, expected);
+  assert.equal(got.headers.get('access-control-allow-origin'), null);
+});
+
+test('a damaged original is said to be one, as a file and as a picture, without its key', async () => {
+  const db = new DatabaseSync(path.join(t.project.root, 'storage/site-a/foliwake-store.sqlite'));
+  const record = (value) =>
+    db.prepare('UPDATE objects SET sha256 = ? WHERE key = ?').run(value, `private/${file.sha256}.jpg`).changes;
+  try {
+    assert.equal(record('0'.repeat(64)), 1);
+    for (const at of [originalPath(item), thumbPath(item, { profile: 'detail' })]) {
+      const got = await send('GET', at, { headers: from(author) });
+      assert.deepEqual([got.status, got.json.error.code], [404, 'MEDIA_ORIGINAL_MISSING'], at);
+      assert.match(got.json.error.message, /cannot be read/);
+      assert.doesNotMatch(got.body.toString(), /private\//);
+    }
+  } finally {
+    record(file.sha256);
+    db.close();
+  }
+});
+
+test('the limit of originals counts an account', async () => {
+  const handle = sessionMediaRoutes({ runtime: t.runtime, originalsPerMinute: 1 });
+  const asked = async (role) => {
+    const response = { headersSent: false, setHeader() {}, end() {}, writeHead: (code) => (response.statusCode = code) };
+    await handle({ method: 'GET', complete: true, headers: {} }, response, originalPath(item), grantOf(role));
+    return response.statusCode;
+  };
+  assert.deepEqual([await asked('author'), await asked('author'), await asked('admin')], [200, 429, 200]);
+});
+
+test('no route of a session names bytes by their hash or takes another file', async () => {
   const text = Buffer.from('{}');
   const others = [
     ['GET', uploadPath(file)],
     ['PUT', uploadPath(fileOf(text, 'json')), text],
     ['POST', '/api/sites/a/files/batch', text],
-    ['GET', `/api/sites/a/media/items/${item.id}/versions/1`],
+    ['GET', originalPath(item, { n: 2 })],
+    ['GET', originalPath({ id: file.sha256.slice(0, 40) })],
+    ['PUT', originalPath(item), text],
     ['GET', thumbPath(item, { profile: 'original' })],
     ['GET', thumbPath({ id: file.sha256.slice(0, 40) })],
     ['GET', thumbPath(item, { n: 2 })],

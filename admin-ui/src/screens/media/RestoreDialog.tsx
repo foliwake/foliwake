@@ -3,14 +3,16 @@ import type { SizedVersion } from '../../api/media-types';
 import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { Thumb } from './Thumb';
+import { Reach } from './Uses';
 import { nextNumber } from './Versions';
 import { useChange } from './use-change';
+import type { Using } from './use-uses';
 
 import { Modal } from '@/components/modal';
 
-type RestoreDialogProps = ItemDialogProps & { version: SizedVersion };
+type RestoreDialogProps = ItemDialogProps & { version: SizedVersion; using: Using };
 
-export function RestoreDialog({ core, site, item, version, onSaved, onClose }: RestoreDialogProps) {
+export function RestoreDialog({ core, site, item, version, using, onSaved, onClose }: RestoreDialogProps) {
   const changing = useChange(core, site, (saved) => {
     onSaved(saved);
     onClose();
@@ -40,6 +42,7 @@ export function RestoreDialog({ core, site, item, version, onSaved, onClose }: R
         This adds version {next} with the picture of version {n}. Version {item.current} is kept. The path, title, alt
         text and tags stay as they are.
       </p>
+      <Reach using={using} />
       <ChangeProblem changing={changing} />
     </Modal>
   );
