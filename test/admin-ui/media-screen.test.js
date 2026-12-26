@@ -505,7 +505,11 @@ describe('Media', { timeout: 280_000 }, () => {
       },
     );
     await drawer().getByLabel('Title').fill('Third forest');
-    assert.equal(await drawer().getByRole('button', { name: 'Try again' }).count(), 0, 'it would save the words before');
+    assert.equal(
+      await drawer().getByRole('button', { name: 'Try again' }).count(),
+      0,
+      'it would save the words before',
+    );
     await saveWords().click();
     await drawer().getByRole('heading', { name: 'Third forest', exact: true }).waitFor();
     await closeDrawer();
