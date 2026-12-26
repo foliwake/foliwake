@@ -3,10 +3,10 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
-`media.*` of §11 over it for still images. It is written first so that the parts that follow are built against one
-text and one set of golden vectors (§10). A part marked **reserved** is named here so that later work does not collide
-with it; its rules are not fixed yet. A part marked **open** is a question that must be settled before the part that
-needs it is built.
+`media.*` of §11 over it for still images and the browser sessions of §12. It is written first so that the parts that
+follow are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so
+that later work does not collide with it; its rules are not fixed yet. A part marked **open** is a question that must
+be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
@@ -940,6 +940,9 @@ its uses record key and its bindings digest.
 | --- | --- | --- |
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
+| `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
+| `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
+| `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
 | `media.request` | `media.read` | what became of a request id: `applied`, `void`, `pending` or `unknown` |
 | `media.create` | `media.write` | a new item over a stored file, with its title, alt text and tags in the same entry |
 | `media.addVersion` | `media.write` | another stored file as the current version |
@@ -972,9 +975,35 @@ its uses record key and its bindings digest.
   `media.create` at a free path while another item shows the same file is refused naming an item the caller may read
   (`MEDIA_DUPLICATE`), unless `allowDuplicate` is set. A version may have bytes another item also has, or an older
   version of its own.
+- **The plan** judges each file by the same rule at one state, before a byte is sent: `new`, `unchanged` (the item at
+  the path shows this file), `taken` (the path names an item with another file), `duplicate` (another item shows it) or
+  `refused` with its problem (a size or kind the site does not take, a path the caller may not use). It names an item
+  only to a caller who may read it. It promises nothing: the create decides again.
 - **Unknown outcomes.** An error whose change may still have been saved says so in its message. The same request sent
   again, or `media.request`, tells.
 - **Tags** keep their duplicates and are sorted (§4.1).
 - **Cursors** name the path a list goes on after, with a digest of its site and filters; one of another list is refused
   (`CURSOR_INVALID`).
 - Nothing a file says about itself is answered but its width and height; EXIF is never read out.
+
+## 12. Browser sessions
+
+A person signed in to the dashboard uses the catalog with the rights of the account. The session's cookie alone is never
+enough: every request, reads included, carries the session's CSRF header and comes from the dashboard's own origin (`403
+CSRF`, `403 ORIGIN_REJECTED`). So a page on another host, also a live or
+preview host of the same domain, cannot make the browser send anything here.
+
+- **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
+- **An original** is sent as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
+- **A thumbnail** is read by item and version, never by hash:
+
+  ```http
+  GET /api/sites/<site>/media/items/<item id>/versions/<n>/thumb/<grid|detail>      (media.read)
+  ```
+
+  WebP, at most 320 (`grid`) or 1,600 (`detail`) pixels on the long side, turned as the picture is shown, never
+  enlarged, without any metadata. The access check of §9 comes first, for the item as it is now; then the version is
+  looked up (`404 MEDIA_VERSION_UNKNOWN`), then its original (`404 MEDIA_ORIGINAL_MISSING`). `Cache-Control: private,
+  no-cache` with an `ETag`: the browser keeps the picture and asks every time, and the check is made before a `304` too,
+  so a right that was taken away ends at the next request.
+- Thumbnails are made at the request and not stored. An original itself is not sent to a session.

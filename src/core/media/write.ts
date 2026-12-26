@@ -23,7 +23,8 @@ import {
 } from '../../catalog/index.js';
 import type { Media } from './access.js';
 import { answerUnavailable, voidRefusal } from './errors.js';
-import { itemOfRequest, occupantOf, refuseDuplicate, requireItem, showsFile } from './lookup.js';
+import { duplicateRefusal, itemOfRequest, occupantOf, requireItem, showsFile } from './lookup.js';
+import { placingOf } from './placing.js';
 import type { Change, StoredFile, addVersionInput, createInput, editInput, moveInput } from './schemas.js';
 import { requireStored, versionOfFile } from './stored-file.js';
 import { savedViewOf, viewOf } from './view.js';
@@ -140,9 +141,9 @@ export function createItem(media: Media, input: z.output<typeof createInput>): P
   const create: ItemChange = { op: 'item.create', item, kind: kindOfExt(version.ext)!, path, title, version };
   const edit: ItemChange[] = set === null ? [] : [{ op: 'item.edit', item, expect: { rev: 1 }, set }];
   const decide = (state: CatalogState) => {
-    const there = occupantOf(media, state, path);
-    if (there !== null && showsFile(there, version)) throw new Unchanged(there);
-    if (there === null && !allowDuplicate) refuseDuplicate(media, state, version);
+    const { outcome, item: met } = placingOf(media, state, path, version);
+    if (outcome === 'unchanged') throw new Unchanged(met);
+    if (outcome === 'duplicate' && !allowDuplicate) throw duplicateRefusal(met);
   };
   const payload = () => ({ item, changes: [create, ...edit] });
   return run(media, { request, outcome: 'created', file, payload, decide });

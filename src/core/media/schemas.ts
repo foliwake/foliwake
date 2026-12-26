@@ -96,6 +96,25 @@ export const listInput = z.strictObject({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
+/** The most files one plan is asked for: a query travels in its address. */
+const PLAN_FILES_MAX = 20;
+
+export const createPlanInput = z.strictObject({
+  site: siteId,
+  files: z
+    .array(z.strictObject({ path: itemPath, file: storedFile }))
+    .min(1)
+    .max(PLAN_FILES_MAX),
+});
+
+export const treeInput = z.strictObject({
+  site: siteId,
+  /** The folder whose subfolders are listed; absent: the top. */
+  folder: itemPath.optional(),
+});
+
+export const tagsInput = z.strictObject({ site: siteId });
+
 export const requestInput = z.strictObject({ site: siteId, request: requestId });
 
 const versionFields = {
@@ -164,6 +183,50 @@ export const requestSchema = z.object({
   reason: z.string().nullable(),
 });
 
+export const createPlanSchema = z.object({
+  files: z.array(
+    z.object({
+      /**
+       * What `media.create` would meet now. `new`: a new item. `unchanged`: the item at the path shows this file.
+       * `taken`: the path names an item with another file. `duplicate`: another item shows this file. `refused`: see
+       * `problem`.
+       */
+      outcome: z.enum(['new', 'unchanged', 'taken', 'duplicate', 'refused']),
+      /** The item it met; null for none, or for one the caller may not read. */
+      item: z.object({ id: z.string(), path: z.string() }).nullable(),
+      problem: z.object({ code: z.string(), message: z.string() }).nullable(),
+    }),
+  ),
+});
+
+const folderView = z.object({
+  name: z.string(),
+  path: z.string(),
+  /** Items below it, subfolders included. */
+  items: z.number(),
+  /** Its own immediate subfolders. */
+  folders: z.number(),
+});
+
+export const treeSchema = z.object({
+  folder: z.string().nullable(),
+  /** Items right in the folder. */
+  items: z.number(),
+  folders: z.array(folderView),
+});
+
+export const tagsSchema = z.object({
+  /** The most used first. */
+  tags: z.array(z.object({ tag: z.string(), items: z.number() })),
+  /** How many tags are in use; the list holds at most 200 of them. */
+  total: z.number(),
+});
+
+export type CreatePlan = z.infer<typeof createPlanSchema>;
+export type PlannedFile = CreatePlan['files'][number];
+export type FolderView = z.infer<typeof folderView>;
+export type MediaTree = z.infer<typeof treeSchema>;
+export type TagList = z.infer<typeof tagsSchema>;
 export type ItemRow = z.infer<typeof itemRow>;
 export type ItemView = z.infer<typeof itemSchema>;
 export type ItemList = z.infer<typeof listSchema>;

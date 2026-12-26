@@ -5,6 +5,7 @@ import type { Env } from '@foliwake/release-formats/brand';
 import type { ServerAuth } from '../auth/server-auth.js';
 import type { AdminHistory } from '../history/admin.js';
 import type { AdminRuntimeOptions } from './code-rollout.js';
+import type { FilesLimits } from '../http/files-limits.js';
 import type { HistoryListenerOptions } from './history-start.js';
 
 export interface AdminOptions {
@@ -44,6 +45,8 @@ export interface AdminOptions {
    * `<configDir>/.<configBasename>.admin-drafts/`). Created 0700 on first use; files 0600.
    */
   draftsDir?: string;
+  /** The files limits of this server process, when its API listener shares it (src/server/one-port). */
+  filesLimits?: FilesLimits;
   /** The installation's storage on its own disk (`file:` endpoint; the one-port server's data folder), if any. */
   localStorageRoot?: string | null;
 }

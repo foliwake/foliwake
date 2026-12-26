@@ -181,6 +181,20 @@ export async function assertRpcSplit(target, session, token) {
   assert.match(forged.body, /TOKEN_INVALID/);
 }
 
+/**
+ * A sign-in key reaches the API and a session the dashboard, but both count against the 120 whole files a minute of one
+ * account: after 60 of each, the next one of either is refused.
+ */
+export async function assertSharedFilesLimit(target, session, token) {
+  const url = `${target.origin}/api/sites/mytest/files/${'0'.repeat(64)}.png`;
+  const callers = [{ authorization: `Bearer ${token}` }, await dashboardHeaders(target, session)];
+  const put = async (headers) => (await fetch(url, { method: 'PUT', headers, body: 'x' })).status;
+  for (const headers of callers) {
+    for (let sent = 0; sent < 60; sent += 1) assert.notEqual(await put(headers), 429, `request ${sent}`);
+  }
+  for (const headers of callers) assert.equal(await put(headers), 429);
+}
+
 /** Runs this checkout's CLI as the signed-in computer: { code, out }. */
 /** `out`: everything the command printed; `stdout` alone is what `--json` answers. */
 function run(client, args, cwd = client.home) {

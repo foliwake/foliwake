@@ -24,6 +24,9 @@ const change = () => ({ site: 'a', request: newRequest(), item: item.path, rev: 
 const CALLS = {
   list: () => ({ site: 'a' }),
   get: () => ({ site: 'a', item: item.path }),
+  tree: () => ({ site: 'a' }),
+  tags: () => ({ site: 'a' }),
+  createPlan: () => ({ site: 'a', files: [{ path: 'rights/two', file }] }),
   request: () => ({ site: 'a', request: newRequest() }),
   create: () => ({ site: 'a', request: newRequest(), path: 'rights/two', file }),
   addVersion: () => ({ ...change(), file }),

@@ -1,0 +1,54 @@
+// How the routes of files and pictures refuse a request: one JSON shape, with the status of the refusal.
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+import { type CoreFailure, toCoreFailure } from '../core/errors.js';
+import type { CoreRuntime } from '../core/runtime.js';
+import { CheckUnfinished } from '../files/check-pool/unfinished.js';
+import { UploadProblem } from '../files/upload/problems.js';
+import { ClientGone } from '../shared/gone-signal.js';
+import { HttpRefusal, sendJson } from './wire.js';
+
+const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> = {
+  invalid: 400,
+  refused: 422,
+  not_found: 404,
+  unauthorized: 401,
+  forbidden: 403,
+  conflict: 409,
+  busy: 429,
+  unavailable: 503,
+  internal: 500,
+};
+
+/** How long a client waits before it sends a request again that found every check thread busy, in seconds. */
+const CHECK_RETRY_AFTER_S = 5;
+
+// A check without a verdict: nothing was stored and nothing refused, so the same request may be sent again.
+function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished): void {
+  const again = code === 'FILE_CHECK_BUSY' ? { retryAfter: CHECK_RETRY_AFTER_S } : {};
+  sendJson(res, 503, { error: { code, message, ...again } });
+}
+
+// Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
+export function sendFilesFailure(
+  req: IncomingMessage,
+  res: ServerResponse,
+  error: unknown,
+  runtime: CoreRuntime,
+): void {
+  if (!req.complete) req.resume();
+  if (res.headersSent || error instanceof ClientGone) return void res.destroy();
+  if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
+  if (error instanceof UploadProblem) {
+    if (typeof error.detail.retryAfter === 'number') res.setHeader('Retry-After', String(error.detail.retryAfter));
+    return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
+  }
+  if (error instanceof HttpRefusal) {
+    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+  }
+  const failure = toCoreFailure(error);
+  const { code, message, category } = failure.coreError;
+  if (category === 'internal')
+    runtime.logDetail(`files ${req.method} failed: ${String((failure.cause as Error)?.stack ?? failure)}`);
+  sendJson(res, STATUS_BY_CATEGORY[category], { error: { code, message } });
+}
