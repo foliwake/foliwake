@@ -33,7 +33,6 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import type { ArtUses } from './art-uses.js';
 import { type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
@@ -158,8 +157,6 @@ export interface ProcessPageOptions {
   data?: PageDataOptions | undefined;
   /** How `asset:` references are resolved (page-assets.ts); absent or null: a page that has one is an error. */
   assets?: PageAssets | null | undefined;
-  /** Told which file each art key of the page is (art-uses.ts); absent: nobody asks. Never with a page cache. */
-  artUses?: ArtUses | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -194,7 +191,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, artUses,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -256,7 +253,7 @@ export async function processPage({
     return finish();
   }
 
-  const assetStep = assetStepOf(assets, artUses);
+  const assetStep = assetStepOf(assets);
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
   const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, assetStep });
@@ -342,7 +339,7 @@ export function documentLinkUrls(text: string, authoringDefault: string | null =
   return rawLinkUrls(tree);
 }
 
-export function effectiveDialectOf(tree: Root, authoringDefault: string | null): string | null {
+function effectiveDialectOf(tree: Root, authoringDefault: string | null): string | null {
   const first = tree.children[0];
   if (first?.type !== 'yaml') return authoringDefault;
   return dialectOf(validateFrontMatter(first, ''), authoringDefault);

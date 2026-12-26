@@ -8,6 +8,8 @@
 //
 // A request the journal already has, committed or waiting to be, is not decided or checked again. Its answer is the
 // item as its entry left it: from the commit that applied it, or replayed at the sequence of its record.
+import { createHash } from 'node:crypto';
+
 import type { z } from 'zod';
 
 import {
@@ -16,7 +18,7 @@ import {
   type CatalogWriter,
   type EditSet,
   type ItemChange,
-  itemOfCreate,
+  crockford,
   kindOfExt,
 } from '../../catalog/index.js';
 import type { Media } from './access.js';
@@ -113,6 +115,14 @@ async function run(media: Media, work: Work): Promise<Change> {
   return { request, outcome, item: await savedViewOf(media, await itemLeft(media, done)) };
 }
 
+/** The id of the item a request creates: the same on every retry, and never of another request. */
+function itemIdOf({ site }: Media, request: string): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['catalog-item/1', site.id, request]))
+    .digest();
+  return `as_${crockford(digest, 20)}`;
+}
+
 /** The edit fields of an input, in the journal's form; null when it names none. */
 function editSetOf({ title, alt, tags }: Pick<z.output<typeof editInput>, 'title' | 'alt' | 'tags'>): EditSet | null {
   const set: EditSet = {
@@ -126,7 +136,7 @@ function editSetOf({ title, alt, tags }: Pick<z.output<typeof editInput>, 'title
 export function createItem(media: Media, input: z.output<typeof createInput>): Promise<Change> {
   const { request, path, file, title = path.split('/').at(-1)!, allowDuplicate = false } = input;
   const version = versionOfFile(file);
-  const item = itemOfCreate(media.site.id, request);
+  const item = itemIdOf(media, request);
   const set = editSetOf({ alt: input.alt, tags: input.tags });
   const create: ItemChange = { op: 'item.create', item, kind: kindOfExt(version.ext)!, path, title, version };
   const edit: ItemChange[] = set === null ? [] : [{ op: 'item.edit', item, expect: { rev: 1 }, set }];

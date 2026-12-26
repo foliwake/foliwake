@@ -1,10 +1,9 @@
 // The art manifests of a folder (`foliwake-art/1`; format and merge are the git-markdown plugin's): the source's own
 // one and, when given, a copy of the shared library. The source's entry wins for each key and variant.
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ImportError } from './plan.js';
+import { ImportError, sha256Of } from './plan.js';
 
 export interface ArtEntry {
   drive: string;
@@ -25,11 +24,9 @@ interface ManifestModule {
 
 export interface Manifests {
   table: ArtTable;
-  manifest: { file: string; sha256: string } | null;
-  library: { file: string; sha256: string } | null;
+  /** The SHA-256 of the source's own manifest and of the library, null for one that is not there. */
+  digests: [string | null, string | null];
 }
-
-export const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 async function manifestModule(): Promise<ManifestModule> {
   const specifier: string = '@foliwake/git-markdown/art-manifest';
@@ -69,7 +66,6 @@ export async function readManifests(
   const libraryTable: ArtTable = library === null ? new Map() : tableOf(libraryFile!, library);
   return {
     table: module.mergeArtTables(libraryTable, ownTable),
-    manifest: own && { file: ownName, sha256: sha256Of(own) },
-    library: library && { file: libraryFile!, sha256: sha256Of(library) },
+    digests: [own && sha256Of(own), library && sha256Of(library)],
   };
 }

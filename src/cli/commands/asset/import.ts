@@ -1,75 +1,44 @@
-// `foliwake asset import`: the pictures behind the art keys of a folder, brought into the media catalog of its site
-// (src/asset-import/). An engine command, because the art manifests and the pages are the engine's to read; the server,
-// the site and the sign-in are found as the other `asset` commands find them (@foliwake/cli).
+// `foliwake asset import`: a migration tool, run once from its branch and never part of a release. It brings the pictures
+// behind the art keys of a folder into the media catalog of its site, and writes their names into the pages.
+import path from 'node:path';
+
 import { Flags } from '@oclif/core';
 
 import type { Plan } from '../../../asset-import/plan.js';
-import type { ImportServer } from '../../../asset-import/server.js';
 import { DirectCommand } from '../../DirectCommand.js';
 import { UsageError } from '../../describe-error.js';
 
-const STEPS = ['plan', 'apply', 'verify', 'rewrite'] as const;
+const STEPS = ['verify', 'plan', 'apply', 'rewrite'] as const;
 
 type Flagged = Awaited<ReturnType<AssetImport['read']>>;
 
-/** Where the pictures are: named on the command line, or as the plan has it. */
-interface Folder {
-  source: string;
-  root: string;
-  library: string | null;
-}
-
 export default class AssetImport extends DirectCommand {
-  static summary = 'Bring the pictures behind art keys (`art:…`) into the media catalog: plan, apply, verify, rewrite';
+  static summary = 'Migration tool: move the pictures behind art keys (`art:…`) into the media catalog';
 
   static description = `\
-For a source whose pages name pictures by art key (\`![alt](art:signs/yield)\`), with an art manifest and the pictures \
-in "<root>/_art" (\`foliwake art pull\`). After it the pages can say \`asset:signs/yield\`. Only --rewrite changes pages.
+In this order:
+1. --verify: live and preview must be the same for every page. Else preview and publish first.
+2. --plan <file> --source <id> --root <folder>: writes the plan and changes nothing. Read what it prints.
+3. --apply <plan>: uploads each picture and creates its item. Run it again when it was stopped.
+4. --rewrite <plan>: writes the names into the pages of the working copy. Look at \`git diff\`, commit, push, sync the \
+source and preview the site.
+5. --verify again: every page must still be what is live. Then publish.
 
---plan <file> changes nothing on the server. First sync, preview and publish the source: a plan is made only when \
-this folder is what the site's preview was made from, and every page of the source is on live the same. It writes a \
-new file with every picture some page shows, the catalog path it goes to (the shared picture to "<key>", a country's \
-own to "<country>/<key>"), the item it will be, and every place that shows it. It prints what to look at: what is \
-already there, the same bytes under several names, entries no page uses, and whatever makes the plan impossible to \
-apply (exit status 1): a key without an entry, a picture that is missing or is not the one of its entry, one the site \
-does not take, two pictures for one path, a path that names another picture.
-
---apply <plan> uploads each picture and creates its item. It refuses a folder that changed since the plan, and a site \
-that was published since. A run that was stopped is run again and goes on; a finished one changes nothing. A picture \
-that cannot be created as planned is skipped and named (exit status 1). A plan creates items for 24 hours; after that \
-make a new one, which finds what is there.
-
---rewrite <plan> writes the new names into the pages of your working folder: the characters of each key and no other \
-byte. It builds the new pages in a copy first, and writes nothing unless every place then names its item. It refuses \
-pages that are not as planned, a git working copy with changes, items that are not in the catalog yet, and a key \
-written with escaped characters. Run it again when it was stopped. It never commits.
-
---verify <plan> is the proof: every place gets the item the plan names, with the bytes the art key had. One difference \
-is exit status 1. With --preview it asks this of the site's preview, made from the rewritten pages, and every page of \
-the source, art keys or not, must have the HTML that was live.
-
-Only still images are imported. Recordings and data files that pages link are listed, not imported.`;
-
-  static examples = [
-    '<%= config.bin %> asset import --plan import.json --source lessons --root ../lessons',
-    '<%= config.bin %> asset import --apply import.json',
-    '<%= config.bin %> asset import --verify import.json',
-    '<%= config.bin %> asset import --rewrite import.json',
-    '<%= config.bin %> asset import --verify import.json --preview',
-  ];
-
-  static enableJsonFlag = true;
+--verify compares what a visitor gets: the whole HTML of every page and its .plain.html on both hosts, and the stored \
+images each page lists. The password of the preview is read from the variable --preview-password-env names.`;
 
   static flags = {
     ...DirectCommand.configFlag,
+    verify: Flags.boolean({ description: 'compare every page of the live host with the preview host' }),
     plan: Flags.string({ description: 'write a new plan to this file', helpValue: '<file>' }),
     apply: Flags.string({ description: 'create the items of this plan', helpValue: '<plan>' }),
     rewrite: Flags.string({ description: 'write the names of this plan into the pages', helpValue: '<plan>' }),
-    verify: Flags.string({ description: 'compare every use of this plan', helpValue: '<plan>' }),
-    preview: Flags.boolean({ description: "with --verify: compare the site's preview instead of the catalog" }),
     source: Flags.string({ description: 'with --plan: the source of the project configuration whose pages these are' }),
-    root: Flags.string({ description: "the source's pages folder (default: this folder; with a plan, the plan's)" }),
-    library: Flags.string({ description: 'a copy of the shared art library manifest, when the source uses one' }),
+    root: Flags.string({ description: "with --plan: the source's pages folder (default: this folder)" }),
+    library: Flags.string({ description: 'with --plan: a copy of the shared art library manifest' }),
+    live: Flags.string({ description: 'with --verify: the live host (default: as the server links it)' }),
+    preview: Flags.string({ description: 'with --verify: the preview host (default: as the server links it)' }),
+    'preview-password-env': Flags.string({ description: "with --verify: the variable with the preview's password" }),
     server: Flags.string({
       description: "the server (default: the folder's link, $FOLIWAKE_SERVER, your default server)",
     }),
@@ -80,90 +49,78 @@ Only still images are imported. Recordings and data files that pages link are li
     return (await this.parse(AssetImport)).flags;
   }
 
-  async run(): Promise<unknown> {
+  async run(): Promise<void> {
     const flags = await this.read();
-    const named = STEPS.filter((step) => flags[step] !== undefined);
-    if (named.length !== 1) throw new UsageError('Name one step: --plan <file>, --apply, --rewrite or --verify <plan>.');
-    if (flags.preview && flags.verify === undefined) throw new UsageError('--preview goes with --verify.');
+    const steps = STEPS.filter((step) => flags[step] !== undefined && flags[step] !== false);
+    if (steps.length !== 1) throw new UsageError('Name one step: --verify, --plan, --apply or --rewrite.');
+    if (flags.verify) return this.verify(flags);
     if (flags.plan !== undefined) return this.plan(flags, flags.plan);
     const { readPlan } = await import('../../../asset-import/plan.js');
-    const plan = await readPlan((flags.apply ?? flags.rewrite ?? flags.verify)!);
-    const server = await this.serverOf(flags, plan);
-    if (flags.apply !== undefined) return this.apply(flags, server, plan);
-    if (flags.rewrite !== undefined) return this.rewrite(flags, server, plan, flags.rewrite);
-    return this.verify(server, plan, flags.preview);
+    const file = (flags.apply ?? flags.rewrite)!;
+    const plan = await readPlan(file);
+    return flags.apply === undefined ? this.rewrite(flags, plan, file) : this.apply(flags, plan);
   }
 
-  private async plan(flags: Flagged, file: string): Promise<Plan> {
+  private async verify(flags: Flagged): Promise<void> {
+    const { compareHosts } = await import('../../../asset-import/verify.js');
+    const server = await this.serverOf(flags);
+    const variable = flags['preview-password-env'];
+    const password = variable === undefined ? null : (process.env[variable] ?? null);
+    if (variable !== undefined && password === null) throw new UsageError(`The variable ${variable} is not set.`);
+    const links = (await server.pages()).pages.map((page) => page.links);
+    const hostOf = (channel: 'live' | 'preview') => {
+      const address = flags[channel] ?? links.find((link) => link[channel] !== null)?.[channel];
+      if (!address) throw new UsageError(`Name the host: --${channel} <address>.`);
+      return new URL(address).origin;
+    };
+    const hosts = { live: hostOf('live'), preview: hostOf('preview'), password };
+    this.log(`Comparing ${hosts.live} with ${hosts.preview}`);
+    const { paths, differences } = await compareHosts(server, hosts);
+    for (const difference of differences) this.log(`differs ${difference}`);
+    this.log(differences.length === 0 ? `All ${paths} path(s) are the same.` : `${differences.length} difference(s).`);
+    if (differences.length > 0) process.exitCode = 1;
+  }
+
+  private async plan(flags: Flagged, file: string): Promise<void> {
     if (flags.source === undefined) throw new UsageError('Name the source of the pages: --source <id>.');
-    const { default: path } = await import('node:path');
     const { makePlan } = await import('../../../asset-import/make-plan.js');
     const { writePlan } = await import('../../../asset-import/plan.js');
-    const { planLines } = await import('../../../asset-import/report.js');
+    const server = await this.serverOf(flags);
     const library = flags.library === undefined ? null : path.resolve(flags.library);
-    const folder = { source: flags.source, root: path.resolve(flags.root ?? '.'), library };
-    const server = await this.serverOf(flags, null);
-    const { inventory, source } = await this.inventoryOf(flags, server.site, folder);
-    const plan = await makePlan(server, source, inventory);
+    const input = { ...(await this.sourceOf(flags, server.site, flags.source)), root: path.resolve(flags.root ?? '.') };
+    const plan = await makePlan(server, { ...input, library });
     await writePlan(file, plan);
-    for (const line of planLines(plan)) this.log(line);
-    this.log(`Written to ${file}.`);
-    if (plan.blocked.length > 0) process.exitCode = 1;
-    return plan;
+    const { rows, pages, sameBytes, unused, blocked } = plan;
+    const there = rows.filter(({ request }) => request === null).length;
+    this.log(`${pages.length} page(s) name ${rows.length} picture(s): ${there} there already.`);
+    for (const paths of sameBytes) this.log(`same bytes: ${paths.join(', ')}`);
+    for (const entry of unused) this.log(`not used, not imported: ${entry}`);
+    for (const problem of blocked) this.log(`blocked: ${problem}`);
+    this.log(`Written to ${file}.${blocked.length > 0 ? ' It cannot be used.' : ''}`);
+    if (blocked.length > 0) process.exitCode = 1;
   }
 
-  private async apply(flags: Flagged, server: ImportServer, plan: Plan): Promise<unknown> {
+  private async apply(flags: Flagged, plan: Plan): Promise<void> {
     const { applyPlan } = await import('../../../asset-import/apply.js');
-    const { requireApplicable } = await import('../../../asset-import/plan.js');
-    const { appliedLine, outcomeLine } = await import('../../../asset-import/report.js');
-    requireApplicable(plan);
-    const folder = await this.plannedFolder(flags, plan);
-    const { inventory } = await this.inventoryOf(flags, plan.site, folder);
-    const rows = await applyPlan(server, plan, inventory, {
-      onRow: (outcome, done, of) => this.log(`[${done}/${of}] ${outcomeLine(outcome)}`),
-    });
-    this.log(appliedLine(rows));
-    if (rows.some(({ outcome }) => outcome === 'skipped')) process.exitCode = 1;
-    return { rows };
+    const server = await this.serverOf(flags, plan);
+    const done = await applyPlan(server, plan, (line) => this.log(line));
+    this.log(`${done} of ${plan.rows.length} item(s) are there.`);
+    await this.requireItems(server, plan);
   }
 
-  private async rewrite(flags: Flagged, server: ImportServer, plan: Plan, file: string): Promise<unknown> {
-    const { default: path } = await import('node:path');
-    const { verifyPlan } = await import('../../../asset-import/verify.js');
+  private async rewrite(flags: Flagged, plan: Plan, file: string): Promise<void> {
     const { rewritePages } = await import('../../../asset-import/rewrite.js');
-    const { rewrittenLines, verdictLines } = await import('../../../asset-import/report.js');
-    const verdict = await verifyPlan(server, plan);
-    if (verdict.differences.length > 0) {
-      for (const line of verdictLines(verdict)) this.log(line);
-      this.error('The pages would not show the pictures of the plan. Run --apply first. Nothing was written.', { exit: 1 });
-    }
-    const folder = await this.plannedFolder(flags, plan);
-    const input = { ...(await this.sourceOf(flags, plan.site, folder.source)), root: folder.root, library: folder.library };
-    const report = await rewritePages(input, plan, {
-      planFile: path.resolve(file),
-      onPage: (source, done, of) => this.log(`[${done}/${of}] rewritten ${source}`),
-    });
-    for (const line of rewrittenLines(report, file)) this.log(line);
-    return report;
+    await this.requireItems(await this.serverOf(flags, plan), plan);
+    const { source } = await this.sourceOf(flags, plan.site, plan.source);
+    await rewritePages(plan, source, path.resolve(file), (line) => this.log(line));
+    this.log('Nothing was committed. Next: look at `git diff`, commit, sync, preview, then `--verify`.');
   }
 
-  private async verify(server: ImportServer, plan: Plan, preview: boolean): Promise<unknown> {
-    const { verifyPlan } = await import('../../../asset-import/verify.js');
-    const { verdictLines } = await import('../../../asset-import/report.js');
-    const verdict = await verifyPlan(server, plan, { preview });
-    for (const line of verdictLines(verdict)) this.log(line);
-    if (verdict.differences.length > 0) process.exitCode = 1;
-    return verdict;
-  }
-
-  /** The folder of a plan, or the one the command line names in its place. */
-  private async plannedFolder(flags: Flagged, { content }: Plan): Promise<Folder> {
-    const { default: path } = await import('node:path');
-    return {
-      source: content.source,
-      root: flags.root === undefined ? content.folder : path.resolve(flags.root),
-      library: flags.library === undefined ? (content.library?.file ?? null) : path.resolve(flags.library),
-    };
+  private async requireItems(server: Awaited<ReturnType<AssetImport['serverOf']>>, plan: Plan): Promise<void> {
+    const { rowsNotThere } = await import('../../../asset-import/apply.js');
+    const missing = await rowsNotThere(server, plan);
+    if (missing.length === 0) return void this.log(`Each of the ${plan.rows.length} item(s) shows the planned bytes.`);
+    this.error(`Not as planned:\n${missing.join('\n')}`, { exit: 1 });
   }
 
   /** The site and its source, as the project configuration has them. */
@@ -176,15 +133,8 @@ Only still images are imported. Recordings and data files that pages link are li
     return { site, source: findSource(site, id) };
   }
 
-  /** The folder's pages and pictures. */
-  private async inventoryOf(flags: Flagged, siteId: string, { source: id, root, library }: Folder) {
-    const { takeInventory } = await import('../../../asset-import/inventory.js');
-    const { site, source } = await this.sourceOf(flags, siteId, id);
-    return { source, inventory: await takeInventory({ site, source, root, library }) };
-  }
-
   /** The server and site of the command line, else of the plan, else of the folder's link. */
-  private async serverOf(flags: Flagged, plan: Plan | null): Promise<ImportServer> {
+  private async serverOf(flags: Flagged, plan?: Plan) {
     const { resolveTarget, tokenFor } = await import('@foliwake/cli');
     const { connectionOf } = await import('../../asset-link.js');
     const { httpServer } = await import('../../../asset-import/server.js');
@@ -192,10 +142,11 @@ Only still images are imported. Recordings and data files that pages link are li
     if (origin === undefined) throw new UsageError('Name a server: --server <url>, or `foliwake login` first.');
     const site = flags.site ?? plan?.site ?? (await connectionOf(process.cwd()))?.site;
     if (site === undefined) throw new UsageError('Name the site: --site <id>, or run this in a linked folder.');
-    const token = tokenFor(origin);
-    if (token === null) {
-      throw new UsageError(`This computer is not signed in to ${origin}: run \`foliwake login ${origin}\`.`);
+    if (plan !== undefined && (plan.server !== origin || plan.site !== site)) {
+      throw new UsageError(`The plan is for the site ${plan.site} on ${plan.server}.`);
     }
+    const token = tokenFor(origin);
+    if (token === null) throw new UsageError(`Sign in first: \`foliwake login ${origin}\`.`);
     this.logToStderr(`Site ${site} on ${origin}`);
     return httpServer({ origin, site, token });
   }

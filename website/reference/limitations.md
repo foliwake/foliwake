@@ -443,7 +443,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
       or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
       be missed or seen twice.
-    - No usage count or removal of an item, and no rights by folder or for an organisation library.
+    - No usage count, import or removal of an item, and no rights by folder or for an organisation library.
     - The dashboard's Media page has a folder, one tag and a text to narrow the list by, in path order only: no other
       order, no filter for missing alt text, and no change of several pictures at once. It takes at most 100 files at a
       time and sends them one after another, each in one request. A batch that is closed is not kept: choose the files
@@ -454,21 +454,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
       opened for the first time. At most four are made at once in one server process. The browser keeps them and asks the
       server every time whether it still may show them. An original is not offered for download yet.
-    - <a id="asset-import"></a>`foliwake asset import` brings in the still images behind art keys, from the manifests and
-      the local `_art/` folder of one source. It lists recordings and data files that pages link and does not import
-      them. Images named by a relative path, files of a Drive folder that are not in `_art/`, and pictures of earlier
-      releases are not looked at. It does not rewrite the pages: change `art:` to the `asset:` names of the plan
-      yourself, all keys of a page at once.
-    - A plan of `asset import` creates items for 24 hours. For what was not created by then, make a new plan. A
-      manifest entry without a checksum stops the plan, since the local picture cannot be proven to be its file. So does
-      a picture named `.jpeg`: name it `.jpg` and publish that first.
-    - `asset import` needs live, the whole preview and your folder to be the same for every page of the source, and a
-      publish of any page of the site before `--apply` ended asks for a new plan. For a source without commits it
-      compares the Markdown files with those the preview was made from; a source whose connector writes the Markdown
-      itself (Google Docs, Drupal, or pages of a Drive folder that get their ids there) cannot be proven so and is
-      refused.
-    - `asset import --verify --preview` compares HTML, so do not update the server between the plan and that step: an
-      engine that renders or encodes differently makes every such page differ.
     - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
       they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
       (`STATE_LOCKED`) and may be sent again.

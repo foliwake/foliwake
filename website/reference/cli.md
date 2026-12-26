@@ -240,9 +240,9 @@ foliwake asset fetch --file content/a.mp3 --beside
 
 ### `foliwake asset import`
 
-Bring the pictures behind art keys (`art:…`) into the media catalog: plan, apply, verify, rewrite
+Migration tool: move the pictures behind art keys (`art:…`) into the media catalog
 
-For a source whose pages name pictures by art key (`![alt](art:signs/yield)`), with an art manifest and the pictures in "&lt;root&gt;/_art" (`foliwake art pull`). After it the pages can say `asset:signs/yield`. Only --rewrite changes pages. --plan &lt;file&gt; changes nothing on the server. First sync, preview and publish the source: a plan is made only when this folder is what the site's preview was made from, and every page of the source is on live the same. It writes a new file with every picture some page shows, the catalog path it goes to (the shared picture to "&lt;key&gt;", a country's own to "&lt;country&gt;/&lt;key&gt;"), the item it will be, and every place that shows it. It prints what to look at: what is already there, the same bytes under several names, entries no page uses, and whatever makes the plan impossible to apply (exit status 1): a key without an entry, a picture that is missing or is not the one of its entry, one the site does not take, two pictures for one path, a path that names another picture. --apply &lt;plan&gt; uploads each picture and creates its item. It refuses a folder that changed since the plan, and a site that was published since. A run that was stopped is run again and goes on; a finished one changes nothing. A picture that cannot be created as planned is skipped and named (exit status 1). A plan creates items for 24 hours; after that make a new one, which finds what is there. --rewrite &lt;plan&gt; writes the new names into the pages of your working folder: the characters of each key and no other byte. It builds the new pages in a copy first, and writes nothing unless every place then names its item. It refuses pages that are not as planned, a git working copy with changes, items that are not in the catalog yet, and a key written with escaped characters. Run it again when it was stopped. It never commits. --verify &lt;plan&gt; is the proof: every place gets the item the plan names, with the bytes the art key had. One difference is exit status 1. With --preview it asks this of the site's preview, made from the rewritten pages, and every page of the source, art keys or not, must have the HTML that was live. Only still images are imported. Recordings and data files that pages link are listed, not imported.
+In this order: 1. --verify: live and preview must be the same for every page. Else preview and publish first. 2. --plan &lt;file&gt; --source &lt;id&gt; --root &lt;folder&gt;: writes the plan and changes nothing. Read what it prints. 3. --apply &lt;plan&gt;: uploads each picture and creates its item. Run it again when it was stopped. 4. --rewrite &lt;plan&gt;: writes the names into the pages of the working copy. Look at `git diff`, commit, push, sync the source and preview the site. 5. --verify again: every page must still be what is live. Then publish. --verify compares what a visitor gets: the whole HTML of every page and its .plain.html on both hosts, and the stored images each page lists. The password of the preview is read from the variable --preview-password-env names.
 
 ```text
 foliwake asset import [flags]
@@ -253,24 +253,17 @@ foliwake asset import [flags]
 | `--apply <<plan>>` | create the items of this plan |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
 | `--debug` | print the underlying error, paths included, on stderr |
-| `--json` | Format output as json. |
-| `--library <value>` | a copy of the shared art library manifest, when the source uses one |
+| `--library <value>` | with --plan: a copy of the shared art library manifest |
+| `--live <value>` | with --verify: the live host (default: as the server links it) |
 | `--plan <<file>>` | write a new plan to this file |
-| `--preview` | with --verify: compare the site's preview instead of the catalog |
+| `--preview <value>` | with --verify: the preview host (default: as the server links it) |
+| `--preview-password-env <value>` | with --verify: the variable with the preview's password |
 | `--rewrite <<plan>>` | write the names of this plan into the pages |
-| `--root <value>` | the source's pages folder (default: this folder; with a plan, the plan's) |
+| `--root <value>` | with --plan: the source's pages folder (default: this folder) |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the plan's, else the folder's link) |
 | `--source <value>` | with --plan: the source of the project configuration whose pages these are |
-| `--verify <<plan>>` | compare every use of this plan |
-
-```bash
-foliwake asset import --plan import.json --source lessons --root ../lessons
-foliwake asset import --apply import.json
-foliwake asset import --verify import.json
-foliwake asset import --rewrite import.json
-foliwake asset import --verify import.json --preview
-```
+| `--verify` | compare every page of the live host with the preview host |
 
 ### `foliwake asset ls`
 

@@ -4,11 +4,10 @@ Status: **draft.** Of this document the engine implements the key classes of §8
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
 `media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to
-pictures (§6) and their release bindings (§7), from a preview to publication, migration and rollback; `foliwake asset
-import` (§13) brings the pictures of art keys into the catalog. It is written first so that the parts that follow are
-built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so that later
-work does not collide with it; its rules are not fixed yet. A part marked **open** is a question that must be settled
-before the part that needs it is built.
+pictures (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written
+first so that the parts that follow are built against one text and one set of golden vectors (§10). A part marked
+**reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
+**open** is a question that must be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
@@ -1037,7 +1036,6 @@ its uses record key and its bindings digest.
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
-| `media.pageUses` | `media.read` | the pages of one `source` in the release the preview or live shows, 100 at a time by path (`after`, `next`): the digest of each page's HTML, of a preview also that of its Markdown, and each occurrence of an item with its version and SHA-256 from the page's bindings (§7.1). `made` of a preview: the source's revision it was made from, and whether it made every page of the source anew. Without `source` the release alone. `release` is given back with the next question: `MEDIA_RELEASE_CHANGED` when the channel shows another one by then. Uses are `null` when their record is gone; an item the caller may not read is not named |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
@@ -1105,68 +1103,3 @@ preview host of the same domain, cannot make the browser send anything here.
   no-cache` with an `ETag`: the browser keeps the picture and asks every time, and the check is made before a `304` too,
   so a right that was taken away ends at the next request.
 - Thumbnails are made at the request and not stored. An original itself is not sent to a session.
-
-## 13. Importing art keys
-
-`foliwake asset import` brings the pictures that pages name by art key (`art:<key>`, a `foliwake-art/1` manifest and
-the files in `_art/`) into the catalog of their site. It is a client of §11 and of the files API with three steps; it
-has no job and no record on the server, and it never changes a page.
-
-### 13.1 The plan
-
-`--plan` reads the folder and the site and writes one file, `foliwake-asset-import/1`. It is never changed. The digest
-it carries guards against damage: it is the operator's own file, and is not protected from its owner.
-
-- **What it stands on.** The live release, as it is, by a chain of facts that the server or the folder tells. (1) The
-  folder is what the site's preview was made from: for a source with commits, `made.revision` is a commit of the
-  working copy, and the folder, which must be the source's own `subfolder`, does not differ from it; for any other
-  source, the SHA-256 of each page's file is that of the Markdown the preview was made from. (2) That preview made every
-  page of the source anew. (3) `channels.changes` names no page of the source as new, changed or only on live. So the
-  HTML this engine makes of the folder is the HTML on live, also when live was once made by an older encoder. Anything
-  else blocks the plan: the source is synced, previewed and published first.
-- **Pages**: every page of the source, with art keys or not, with the digest of its live HTML.
-- **Import rows**, one for each catalog path. The `default` picture of a key goes to `<key>`, a country's to
-  `<country>/<key>`. A row holds the picture's SHA-256 and size, the **request id** that will create the item and the
-  **item id** that follows from it (§11). A row without a request names an item that was at the path already, with
-  these very bytes: the plan says so, and a person sees it before anything is applied.
-- **Occurrence rows**, one for each place: the page's path, the occurrence id the place has once its key is written as
-  a name (§7.1), the key, the variant, and its import row. The generator itself tells them while it makes the page, so
-  the variant is the one the engine shows on that page.
-- **The content digest**, over the pages, the manifests, the pictures and every use as resolved.
-- **A plan is blocked** also when: a part of the folder or a page cannot be read; a key stands where the engine does not
-  show it; a used key has no entry, or its picture is not in the folder (a shared picture that stands in for a
-  country's missing one counts as missing); the bytes are not those of the entry, or the entry pins none; the site
-  does not take the picture (`media.createPlan`), or it is named `.jpeg`, which the catalog calls `.jpg`, so that its
-  address would change; two pictures would get one path; a path names another picture in the catalog. It says why, and
-  cannot be applied or verified.
-
-### 13.2 Applying it
-
-For each row: the original through the files API, then `media.create` with the request id of the plan. Before that the
-folder must give the same content digest and the pictures the same bytes. The live release must be the plan's before
-each row and after the last one; a publish meanwhile ends the run as not finished.
-
-- **What is done is read from the catalog by item id.** The id was fixed before a first request was sent, and only this
-  request makes an item of that id. So a run stopped anywhere, also after a create whose answer was lost, is run again
-  and goes on, whatever a person did to the item meanwhile. No progress record exists. Two runs at once make each item
-  once. The same path or the same bytes under another id never count as done.
-- **Twins of bytes are legitimate.** Every row is an item of its own, so `allowDuplicate` is always sent. The plan
-  names the twins it knows, for the person who reads it.
-- **A plan creates items for 24 hours**, as long as its request ids live (§3.2). After that a row that was not made is
-  skipped. A new plan names what is there by its id and makes the rest.
-- **A row that no longer holds is skipped and named**: its path was taken, or its picture is refused. Nothing is atomic
-  over the rows: a half-applied plan is a set of valid items.
-
-### 13.3 The proof
-
-- `--verify` succeeds only when every occurrence row holds: the row's path names **the item id of the plan**, and the
-  item's current version has the SHA-256 the old reference resolved to. It judges one state of the catalog: the names
-  are read until two readings in a row agree on every revision.
-- `--verify --preview`, after the pages were rewritten, compares **every page of the plan** with the site's preview: the
-  same id, path and HTML digest, and no page more. The address of a variant is the hash of its bytes, and the same
-  original gives the same variants, so an exact rewrite changes no byte of a page's HTML, and a picture in another place
-  does. The live side is what the plan holds, so a publish in between does not weaken it. The second check is each
-  occurrence: the item id and SHA-256 in the page's own bindings. It alone covers the page image, which is not in the
-  HTML digest.
-- An engine that encodes pictures differently, rolled out between the plan and the proof, shows as differing pages. It
-  is not told apart: do both with one engine.

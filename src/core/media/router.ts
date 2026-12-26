@@ -3,7 +3,6 @@
 import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
 import { tagsOf, treeOf } from './folders.js';
-import { readPageUses } from './page-uses.js';
 import { planCreate } from './placing.js';
 import { getItem, listItems, requestState, resolveNames } from './read.js';
 import {
@@ -18,8 +17,6 @@ import {
   listInput,
   listSchema,
   moveInput,
-  pageUsesInput,
-  pageUsesSchema,
   requestInput,
   requestSchema,
   resolveInput,
@@ -47,11 +44,6 @@ export const mediaRouter = router({
     .input(resolveInput)
     .output(resolvedSchema)
     .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
-  /** The pages of a source in the preview or in live, as they were built: their HTML, and what they took from here. */
-  pageUses: procedure
-    .input(pageUsesInput)
-    .output(pageUsesSchema)
-    .query(async ({ ctx, input }) => readPageUses(ctx.runtime, await openMedia(ctx, input.site, 'read'), input)),
   /** The subfolders of a folder, with what is below them. */
   tree: procedure
     .input(treeInput)

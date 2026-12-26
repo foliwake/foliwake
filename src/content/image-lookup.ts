@@ -6,7 +6,6 @@ import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
 import type { DescribedImage, MediaDescription } from '../media/index.js';
 import type { MarkdownAlt } from './image-alt.js';
-import { isArtReference } from './art-keys.js';
 import { IMAGE_FIXES, checkImageReference } from './media.js';
 import {
   type AssetNote,
@@ -67,30 +66,10 @@ const refusedDescription = ({ code, message }: { code: string; message: string }
   fix: IMAGE_FIXES[code] ?? null,
 });
 
-/** The occurrence of a place: its own, or that of the image in Markdown at its position. */
-function occurrenceOf(facts: ImageLookupFacts, { at, occ }: ReferencePlace): string {
-  const occurrence = occ ?? facts.occurrences.images.get(placeKey(at));
-  if (occurrence === undefined) throw new Error(`Generator bug: the image at ${placeKey(at)} has no occurrence`);
-  return occurrence;
-}
-
-/** Tells who asks about art keys which file this one is on this page; null: none. */
-function tellArtUse(facts: ImageLookupFacts, reference: string, place: ReferencePlace, file: string | null): void {
-  if (facts.artUses === undefined || !isArtReference(reference)) return;
-  const { source } = facts.result;
-  const occ = occurrenceOf(facts, place);
-  facts.artUses.shows({ source, occ, reference: reference.trim(), country: countryOf(facts), file });
-}
-
-async function fileImage(
-  facts: ImageLookupFacts,
-  reference: string,
-  place: ReferencePlace,
-): Promise<FoundImage | ImageProblem> {
+async function fileImage(facts: ImageLookupFacts, reference: string): Promise<FoundImage | ImageProblem> {
   const { contentRoot, absoluteFile, artRoot } = facts;
   const input = { contentRoot, sourceFile: absoluteFile, reference, country: countryOf(facts), artRoot };
   const checked = await checkImageReference(input);
-  tellArtUse(facts, reference, place, checked.ok ? checked.source : null);
   if (!checked.ok) return checked;
   const description = await facts.describeMedia(checked.source);
   if (!description.ok) return refusedDescription(description);
@@ -122,11 +101,12 @@ function itemAlt(asset: BoundAsset, use: AssetUse, language: string) {
 async function assetImage(
   facts: ImageLookupFacts,
   reference: string,
-  where: ReferencePlace,
+  { at, occ }: ReferencePlace,
 ): Promise<FoundImage | ImageProblem> {
-  const { at } = where;
+  const occurrence = occ ?? facts.occurrences.images.get(placeKey(at));
+  if (occurrence === undefined) throw new Error(`Generator bug: the image at ${placeKey(at)} has no occurrence`);
   const { source, id, lang } = facts.result;
-  const place: AssetPlace = { reference: reference.trim(), occ: occurrenceOf(facts, where), source, pageId: id };
+  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, source, pageId: id };
   const asset = await facts.assets.resolve(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
@@ -146,5 +126,5 @@ export function lookUpImage(
   reference: string,
   place: ReferencePlace,
 ): Promise<FoundImage | ImageProblem> {
-  return isAssetReference(reference) ? assetImage(facts, reference, place) : fileImage(facts, reference, place);
+  return isAssetReference(reference) ? assetImage(facts, reference, place) : fileImage(facts, reference);
 }

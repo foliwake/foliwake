@@ -64,33 +64,6 @@ storage, the page is not published (`PUBLISH_BINDING_UNAVAILABLE`); preview it a
 error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
 `CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
 
-#### Moving art keys into the catalog {#import-art-keys}
-
-Pages that name pictures by [art key](/guide/connect-git#art-keys-stable-picture-names) (`![Yield](art:signs/yield)`) can move to the media catalog
-in one go. First sync the source, preview the whole site and publish it, so that live, the preview and your working copy
-are the same. Fetch the pictures with `foliwake art pull`, sign in with `foliwake login`, and run in the project folder:
-
-```sh
-foliwake asset import --plan import.json --source lessons --root ../lessons
-foliwake asset import --apply import.json
-foliwake asset import --verify import.json
-```
-
-The plan changes nothing. Read what it prints: which pictures it will create, which entries no page uses, and what has
-to be put right first. The picture every country shares goes to `signs/yield`, a country's own to `ge/signs/yield`. When
-`--apply` is interrupted, run it again: it goes on where it stopped and creates nothing twice.
-
-Then write the new names into the pages. The `uses` of the plan say for every place which name it gets (`to`). Change
-all art keys of a page together, preview the site, and compare before you publish:
-
-```sh
-foliwake asset import --verify import.json --preview
-```
-
-It says whether every page of the source has exactly the HTML that was live and every place the picture it had, and
-names each one that does not. See also
-[what the import does not do](/reference/limitations#asset-import).
-
 ### Data files {#data-files}
 
 On a site with data files (`"files": {}` in the site entry, see

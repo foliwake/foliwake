@@ -1,7 +1,7 @@
 // Where the art keys of a page stand in its text, to the character: the destination of an image in Markdown, or of the
 // definition it goes through; the value of an image field of a component fence; the page image in the front matter.
-// Told by the parser of the generator (page.ts), so a key in code, in an alt text or in a title is none. For a tool
-// that changes these characters and nothing else (src/asset-import/rewrite-page.ts).
+// Told by the parser plugins of the generator (src/content/page.ts), so a key in code, in an alt text or in a title is
+// none.
 import { parseYaml } from '@foliwake/release-formats/yaml';
 import type { Definition, Image, ImageReference, Nodes, Root } from 'mdast';
 import remarkFrontmatter from 'remark-frontmatter';
@@ -9,13 +9,13 @@ import remarkParse from 'remark-parse';
 import { type Processor, unified } from 'unified';
 import { visitParents } from 'unist-util-visit-parents';
 
-import { artKeyOf } from './art-keys.js';
-import { definitionsOf } from './page-image-references.js';
-import { effectiveDialectOf } from './page.js';
-import { PAGE_IMAGE_FIELD } from './page-images.js';
-import { validateComponent } from './schemas.js';
-import { readSections } from './sections.js';
-import { remarkTables } from './tables.js';
+import { artKeyOf } from '../content/art-keys.js';
+import { validateFrontMatter } from '../content/frontmatter.js';
+import { definitionsOf } from '../content/page-image-references.js';
+import { PAGE_IMAGE_FIELD } from '../content/page-images.js';
+import { validateComponent } from '../content/schemas.js';
+import { readSections } from '../content/sections.js';
+import { remarkTables } from '../content/tables.js';
 
 /** A stretch of the text, end not included. */
 interface Span {
@@ -112,7 +112,9 @@ function yamlPlaces(text: string, node: Nodes & { value: string }, images: YamlI
 export function artPlaces(text: string, authoringDefault: string | null): ArtPlace[] {
   const { tree, destinations } = parseWithDestinations(text);
   // Section metadata is literal: nothing in it is an image.
-  if (effectiveDialectOf(tree, authoringDefault) === 'blocks-v3') readSections(tree, text, [], () => undefined);
+  const first = tree.children[0];
+  const own = first?.type === 'yaml' ? validateFrontMatter(first, '').authoring : null;
+  if ((own ?? authoringDefault) === 'blocks-v3') readSections(tree, text, [], () => undefined);
   const definitions = definitionsOf(tree);
   const places = new Map<number, ArtPlace>();
   const add = (place: ArtPlace) => places.set(place.start, place);
