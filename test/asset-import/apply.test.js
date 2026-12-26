@@ -1,5 +1,5 @@
 // The invariants of an import, over every point where it can be stopped and over what people do meanwhile
-// (docs/contracts/media-catalog.md §12):
+// (docs/contracts/media-catalog.md §13):
 //
 //   - after any stop, the same plan run again ends with exactly one item for each row, the one the plan names;
 //   - a run that has nothing left to do sends nothing;

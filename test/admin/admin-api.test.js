@@ -14,7 +14,7 @@ const SECURITY = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'same-origin',
   'x-frame-options': 'DENY',
-  'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'",
 };
 
 function assertSecurityHeaders(res, label) {

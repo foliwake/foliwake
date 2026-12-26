@@ -103,7 +103,7 @@ const keyOf = ({ sha256, ext }: OriginalName): string => `${sha256}.${ext}`;
  * The build, with the pictures of the media catalog that may be shown: those of the site built last, exchanged with it.
  * A build that failed shows none. `current`: the site as a page load has it.
  */
-function withPictures(compile: () => Promise<BuiltSite>, current: () => Promise<BuiltSite>) {
+function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, current: () => Promise<BuiltSite>) {
   let shown: { assets: LocalAssets; pictures: ReadonlyMap<string, LocalPicture> } | null = null;
   let begun = 0;
   let ended = 0;
@@ -118,10 +118,10 @@ function withPictures(compile: () => Promise<BuiltSite>, current: () => Promise<
     shown = assets && { assets, pictures: new Map(pictures.map((picture) => [keyOf(picture.version), picture])) };
   }
 
-  async function build(): Promise<BuiltSite> {
+  async function build(assets?: LocalAssets): Promise<BuiltSite> {
     const turn = ++begun;
     try {
-      const built = await compile();
+      const built = await compile(assets);
       show(turn, built);
       return built;
     } catch (error) {
@@ -130,7 +130,13 @@ function withPictures(compile: () => Promise<BuiltSite>, current: () => Promise<
     }
   }
 
-  /** A picture of an old answer is asked for: the site is made anew once, as for a page. */
+  /** The site for the same files with an answer of now: itself when its pages would be the same. */
+  async function again(site: BuiltSite): Promise<BuiltSite> {
+    const assets = (await site.assets?.again()) ?? null;
+    return assets === null || assets === site.assets ? site : build(assets);
+  }
+
+  /** A picture of an old answer is asked for: the site is renewed once, as for a page. */
   function renew(): Promise<unknown> {
     renewal ??= current()
       .catch(() => undefined)
@@ -144,7 +150,7 @@ function withPictures(compile: () => Promise<BuiltSite>, current: () => Promise<
     return shown?.assets.standing() === 'present' ? (shown.pictures.get(key) ?? null) : null;
   }
 
-  return { build, pictureOf };
+  return { build, again, pictureOf };
 }
 
 export function createDevSite(options: DevSiteOptions): DevSite {
@@ -159,8 +165,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return lastCode;
   }
 
-  async function compile(): Promise<BuiltSite> {
-    const assets = assetSource === null ? null : new LocalAssets({ source: assetSource, pictures });
+  const newAssets = () => (assetSource === null ? null : new LocalAssets({ source: assetSource, pictures }));
+
+  async function compile(assets = newAssets()): Promise<BuiltSite> {
     const code = await readCode();
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
@@ -185,12 +192,12 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return { site, code, assets };
   }
 
-  const { build, pictureOf } = withPictures(compile, () => current());
+  const { build, again, pictureOf } = withPictures(compile, () => current());
   const inputs = inputsOf(options);
   const settleMs = SETTLED_AFTER_MS + 1; // a change is settled once it is older
-  // A site whose answer about the media catalog is old, or missing, is built again although no file changed.
+  // A site whose answer about the media catalog is old, or missing, asks again although no file changed.
   const isPresent = ({ assets }: BuiltSite) => assets === null || assets.standing() === 'present';
-  const current = keep ? createKeptBuild({ observe: inputs.site, build, isPresent, settleMs }) : build;
+  const current = keep ? createKeptBuild({ observe: inputs.site, build, again, isPresent, settleMs }) : () => build();
   return {
     current,
     currentCode: keep ? createKeptBuild({ observe: inputs.code, build: readCode, settleMs }) : readCode,

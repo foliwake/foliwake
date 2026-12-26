@@ -33,6 +33,21 @@ export function sameBindings(reviewed: object, prepared: object): boolean {
   return bindingsDigest(reviewed) === bindingsDigest(prepared);
 }
 
+/** A page as far as it can be compared when other code rendered it: its source, and what it is bound to. */
+export interface PageInputs {
+  source_digest: string | null;
+  metadata: unknown;
+}
+
+/**
+ * Whether two versions of a page are made from the same: the same source, bound to the same versions and values. The
+ * one answer to "does this page differ" while new code waits, when its HTML differs by the code alone.
+ */
+export function samePageInputs(a: PageInputs, b: PageInputs): boolean {
+  if (a.source_digest === null || a.source_digest !== b.source_digest) return false;
+  return sameBindings(a.metadata ?? {}, b.metadata ?? {});
+}
+
 /** Compares a page prepared for publication with its reviewed entry. */
 export function compareWithReview(
   reviewed: ComparedPage,

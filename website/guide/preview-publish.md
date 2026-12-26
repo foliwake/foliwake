@@ -91,7 +91,7 @@ second and a half (Google's answers), a second view of an unchanged document a f
 The dashboard is part of the server: with the Docker package it is at the server's address (`http://localhost:8080`
 by default; `foliwake docker link` prints a sign-in link). See [accounts, roles and sign-in](/guide/accounts).
 
-A site has five screens in the rail on the left: Pages, Sources, Code, History and Settings. The site switcher at
+A site has six screens in the rail on the left: Pages, Media, Sources, Code, History and Settings. The site switcher at
 the top changes the site and remembers the last one; **All sites** and **Members** are under **Installation** at the
 foot of the rail. The account menu at the top right holds the theme, your signed-in computers and **Sign out**. On a
 phone the rail opens from the menu button.
@@ -112,6 +112,12 @@ phone the rail opens from the menu button.
   deploys and releases).
 - **Code**: the live frontend code, new code waiting for **Release**, the release policy, and **Roll back one
   step**.
+- **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
+  copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
+  one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
+  A page shows a picture by its reference, `asset:<path>`, which the details of the picture let you copy
+  ([limits](/reference/limitations#media-catalog)). The first upload starts the site's media
+  catalog; after that the site's storage can be neither reset nor moved for now.
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 
 ### Undo a publication, take a page off live

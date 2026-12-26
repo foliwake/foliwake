@@ -2,12 +2,16 @@
 // changes `media.write`; both are rights of people, never of a CI key.
 import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
+import { tagsOf, treeOf } from './folders.js';
 import { readPageUses } from './page-uses.js';
+import { planCreate } from './placing.js';
 import { getItem, listItems, requestState, resolveNames } from './read.js';
 import {
   addVersionInput,
   changeSchema,
   createInput,
+  createPlanInput,
+  createPlanSchema,
   editInput,
   getInput,
   itemSchema,
@@ -20,6 +24,10 @@ import {
   requestSchema,
   resolveInput,
   resolvedSchema,
+  tagsInput,
+  tagsSchema,
+  treeInput,
+  treeSchema,
 } from './schemas.js';
 import { addVersion, createItem, editItem, moveItem } from './write.js';
 
@@ -44,6 +52,21 @@ export const mediaRouter = router({
     .input(pageUsesInput)
     .output(pageUsesSchema)
     .query(async ({ ctx, input }) => readPageUses(await openMedia(ctx, input.site, 'read'), input)),
+  /** The subfolders of a folder, with what is below them. */
+  tree: procedure
+    .input(treeInput)
+    .output(treeSchema)
+    .query(async ({ ctx, input }) => treeOf(await openMedia(ctx, input.site, 'read'), input)),
+  /** The tags in use, the most used first. */
+  tags: procedure
+    .input(tagsInput)
+    .output(tagsSchema)
+    .query(async ({ ctx, input }) => tagsOf(await openMedia(ctx, input.site, 'read'))),
+  /** What `create` would meet for each file, by its path and hash, before a byte is sent. Writes nothing. */
+  createPlan: procedure
+    .input(createPlanInput)
+    .output(createPlanSchema)
+    .query(async ({ ctx, input }) => planCreate(await openMedia(ctx, input.site, 'write'), input)),
   /** What became of a change whose answer was lost. */
   request: procedure
     .input(requestInput)

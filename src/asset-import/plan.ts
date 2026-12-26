@@ -1,4 +1,4 @@
-// The plan of `foliwake asset import` (docs/contracts/media-catalog.md §12): one JSON file, written once and never
+// The plan of `foliwake asset import` (docs/contracts/media-catalog.md §13): one JSON file, written once and never
 // changed. It holds the request id of every item to create, and so the id of the item (src/catalog/request-item.ts),
 // before a first request is sent: a stopped run needs no record of its own to know which items are its work.
 import { readFile, writeFile } from 'node:fs/promises';

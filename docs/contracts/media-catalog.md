@@ -3,10 +3,10 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
-`media.*` of §11 over it for still images. Of contract B it implements references to pictures (§6) and their release
-bindings (§7), from a preview to publication, migration and rollback. `foliwake asset import` (§12) brings the pictures
-of art keys into the catalog. It is written first so that the parts that follow
-are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so that later
+`media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to
+pictures (§6) and their release bindings (§7), from a preview to publication, migration and rollback; `foliwake asset
+import` (§13) brings the pictures of art keys into the catalog. It is written first so that the parts that follow are
+built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so that later
 work does not collide with it; its rules are not fixed yet. A part marked **open** is a question that must be settled
 before the part that needs it is built.
 
@@ -759,17 +759,21 @@ the question takes 30 seconds, there is no answer.
 - A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
 - **Nothing about names is kept on disk, and no earlier answer is used in the place of a missing one.** Without an answer
   the next page load asks again.
-- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed, or until
-  its answer is 30 seconds old or missing. So it shows a changed item, or that access is gone, at the first page load at
-  least 30 seconds after the last question. A page load asks at most once. Nobody is asked while nothing is loaded, and
-  an open page does not reload by itself for a change of the catalog.
+- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed. When its
+  answer is 30 seconds old, or missing, and no file changed, the next page load asks again: with the same answer the
+  site stays, with the time of this question; from another answer, or none, the next site is built. So it shows a changed
+  item, or that access is gone, at the first page load at least 30 seconds after the last question. A page load asks at
+  most once. Nobody is asked while nothing is loaded, and an open page does not reload by itself for a change of the
+  catalog.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
   project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
   present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
-  pages, shows none. A request for a picture whose answer is 30 seconds old builds the site again first. Each original is fetched once, however many ask.
+  pages, shows none. A request for a picture whose answer is 30 seconds old
+  renews the site first, as a page load does. Each original is fetched once, however many ask.
 - A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
   bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
-  page load.
+  page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
+  another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
 
 ## 7. Release bindings
@@ -913,7 +917,8 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   reads them from the store. A storage that does not answer this question is a failure of the store, not a refusal:
   a first attempt fails (`PUBLISH_STORE_FAILED`), and an unknown commit stays unknown until recovery gets an answer. A
   full rollback asks only for the uses records of the pages it changes, before its commit and in its recovery; one that
-  is gone refuses it (`PUBLISH_BINDING_UNAVAILABLE`).
+  is gone refuses it (`PUBLISH_BINDING_UNAVAILABLE`). A conditional write that the store adapter sends again within the
+  deadline of that one write is the same write, so the question is not asked again; it and the write are never atomic.
 - **A migration shows what is current.** Its preview binds the current versions, so a live page may show other pictures
   after it than before. The result of the preview names those pages, and an automatic release (`code deploy` with
   `codeRelease: auto`) holds when there is one (gate `data`, as for collections): the preview stays, for a person to
@@ -1033,6 +1038,9 @@ its uses record key and its bindings digest.
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
 | `media.pageUses` | `media.read` | what up to 100 pages of the preview or of live, by path, took from the catalog, read from the bindings of the release (§7.1): each occurrence with its item, version and SHA-256, and the page's source digest. `release` of the answer is given back with the next question: `MEDIA_RELEASE_CHANGED` when the channel shows another one by then. Uses are `null` when their record is gone; an item the caller may not read is not named |
+| `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
+| `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
+| `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
 | `media.request` | `media.read` | what became of a request id: `applied`, `void`, `pending` or `unknown` |
 | `media.create` | `media.write` | a new item over a stored file, with its title, alt text and tags in the same entry |
 | `media.addVersion` | `media.write` | another stored file as the current version |
@@ -1065,6 +1073,10 @@ its uses record key and its bindings digest.
   `media.create` at a free path while another item shows the same file is refused naming an item the caller may read
   (`MEDIA_DUPLICATE`), unless `allowDuplicate` is set. A version may have bytes another item also has, or an older
   version of its own.
+- **The plan** judges each file by the same rule at one state, before a byte is sent: `new`, `unchanged` (the item at
+  the path shows this file), `taken` (the path names an item with another file), `duplicate` (another item shows it) or
+  `refused` with its problem (a size or kind the site does not take, a path the caller may not use). It names an item
+  only to a caller who may read it. It promises nothing: the create decides again.
 - **Unknown outcomes.** An error whose change may still have been saved says so in its message. The same request sent
   again, or `media.request`, tells.
 - **Tags** keep their duplicates and are sorted (§4.1).
@@ -1072,13 +1084,35 @@ its uses record key and its bindings digest.
   (`CURSOR_INVALID`).
 - Nothing a file says about itself is answered but its width and height; EXIF is never read out.
 
-## 12. Importing art keys
+## 12. Browser sessions
+
+A person signed in to the dashboard uses the catalog with the rights of the account. The session's cookie alone is never
+enough: every request, reads included, carries the session's CSRF header and comes from the dashboard's own origin (`403
+CSRF`, `403 ORIGIN_REJECTED`). So a page on another host, also a live or
+preview host of the same domain, cannot make the browser send anything here.
+
+- **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
+- **An original** is sent as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
+- **A thumbnail** is read by item and version, never by hash:
+
+  ```http
+  GET /api/sites/<site>/media/items/<item id>/versions/<n>/thumb/<grid|detail>      (media.read)
+  ```
+
+  WebP, at most 320 (`grid`) or 1,600 (`detail`) pixels on the long side, turned as the picture is shown, never
+  enlarged, without any metadata. The access check of §9 comes first, for the item as it is now; then the version is
+  looked up (`404 MEDIA_VERSION_UNKNOWN`), then its original (`404 MEDIA_ORIGINAL_MISSING`). `Cache-Control: private,
+  no-cache` with an `ETag`: the browser keeps the picture and asks every time, and the check is made before a `304` too,
+  so a right that was taken away ends at the next request.
+- Thumbnails are made at the request and not stored. An original itself is not sent to a session.
+
+## 13. Importing art keys
 
 `foliwake asset import` brings the pictures that pages name by art key (`art:<key>`, a `foliwake-art/1` manifest and
 the files in `_art/`) into the catalog of their site. It is a client of §11 and of the files API with three steps; it
 has no job and no record on the server, and it never changes a page.
 
-### 12.1 The plan
+### 13.1 The plan
 
 `--plan` reads the folder and the site and writes one file, `foliwake-asset-import/1`. It is never changed: it carries
 the digest of its own content, and a file of another content is refused.
@@ -1098,7 +1132,7 @@ the digest of its own content, and a file of another content is refused.
   entry pins none; the catalog does not take the picture; two pictures would get one path; a path names another picture
   in the catalog; a page that is live was made from other sources than the folder holds.
 
-### 12.2 Applying it
+### 13.2 Applying it
 
 For each row: the original through the files API, then `media.create` with the request id of the plan. Before that the
 folder must give the same content digest, the pictures the same bytes, and the live release must be the plan's.
@@ -1113,7 +1147,7 @@ folder must give the same content digest, the pictures the same bytes, and the l
   twin the plan did not know (`MEDIA_DUPLICATE`; for a twin it knew it sends `allowDuplicate`). Nothing is atomic over
   the rows: a half-applied plan is a set of valid items.
 
-### 12.3 The proof
+### 13.3 The proof
 
 `--verify` succeeds only when every occurrence row holds: the row's path names **the item id of the plan**, and the
 item's current version has the SHA-256 the old reference resolved to. With `--preview` the same is asked of the

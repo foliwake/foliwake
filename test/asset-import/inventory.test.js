@@ -1,5 +1,5 @@
 // What `asset import --plan` finds in a folder: every use as the engine resolves it, and each thing that makes a plan
-// impossible to apply (docs/contracts/media-catalog.md §12).
+// impossible to apply (docs/contracts/media-catalog.md §13).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';

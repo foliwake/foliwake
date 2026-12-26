@@ -10,8 +10,8 @@ const { ACTIVITY_TAB, SECTIONS, parseRoute, siteHash } = await importSource('rou
 const { fallbackSite } = await importSource('shell/site-memory.ts');
 
 describe('routes', () => {
-  test('the rail has the five site screens, in order', () => {
-    assert.deepEqual(Object.values(SECTIONS), ['Pages', 'Sources', 'Code', 'History', 'Settings']);
+  test('the rail has the six site screens, in order', () => {
+    assert.deepEqual(Object.values(SECTIONS), ['Pages', 'Media', 'Sources', 'Code', 'History', 'Settings']);
   });
 
   test('a canonical hash parses to its route without a replacement', () => {
@@ -54,6 +54,17 @@ describe('routes', () => {
     assert.equal(parseRoute('#/sites/learn/history/sr_01').route.sub, 'sr_01');
     assert.equal(parseRoute('#/sites/learn/settings/storage').route.sub, 'storage');
     assert.equal(parseRoute('#/sites/learn/settings/nope').canonical, '#/sites/learn/settings');
+  });
+
+  test('the image settings moved to Images, and their old address still works', () => {
+    const { route, canonical } = parseRoute('#/sites/learn/settings/media');
+    assert.deepEqual(route, { kind: 'site', siteId: 'learn', section: 'settings', sub: 'images' });
+    assert.equal(canonical, '#/sites/learn/settings/images');
+  });
+
+  test('a picture opens over Media', () => {
+    const { route, canonical } = parseRoute('#/sites/learn/media/as_1');
+    assert.deepEqual([route.section, route.sub, canonical], ['media', 'as_1', null]);
   });
 });
 

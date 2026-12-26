@@ -23,7 +23,10 @@ import { PublishError } from './errors.js';
 export type PinnedAssets = (media: PublishMediaProvider) => PageAssets;
 
 /** What the pages of a reviewed publication showed when they were reviewed (reviewed-bindings.ts). */
-export type ReviewedAssetUses = Omit<ReviewedAssetsOptions, 'describe'>;
+export interface ReviewedAssetUses extends Omit<ReviewedAssetsOptions, 'describe'> {
+  /** The digests of the uses records that were read, each checked: they are not sent again. */
+  verified: readonly string[];
+}
 
 export interface PinnedAssetsInput {
   reading: AssetReading | null | undefined;

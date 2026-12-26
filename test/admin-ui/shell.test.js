@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { launchBrowser } from '../helpers/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const NAV = ['Pages', 'Sources', 'Code', 'History', 'Settings'];
+const NAV = ['Pages', 'Media', 'Sources', 'Code', 'History', 'Settings'];
 
 let outDir;
 let server;
@@ -53,7 +53,7 @@ const rail = (page) => page.getByRole('navigation', { name: 'Site sections' });
 const focused = (page) => page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
 
 describe('dashboard shell', () => {
-  test('the rail: five destinations in order, the current one marked, one link each', async () => {
+  test('the rail: six destinations in order, the current one marked, one link each', async () => {
     const { page, context } = await signIn();
     assert.deepEqual(await rail(page).getByRole('link').allInnerTexts(), NAV);
     assert.equal(await rail(page).locator('[aria-current="page"]').innerText(), 'Pages');
@@ -66,7 +66,7 @@ describe('dashboard shell', () => {
     const stops = await rail(page)
       .locator('li')
       .evaluateAll((items) => items.map((li) => li.querySelectorAll('a, button, [tabindex]').length));
-    assert.deepEqual(stops, [1, 1, 1, 1, 1]);
+    assert.deepEqual(stops, [1, 1, 1, 1, 1, 1]);
     await context.close();
   });
 

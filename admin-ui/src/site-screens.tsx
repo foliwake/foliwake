@@ -6,6 +6,7 @@ import { ACTIVITY_TAB, SECTIONS, SETTINGS_TABS, type Route } from './routes';
 import { ActivityScreen } from './screens/Activity';
 import { CodeScreen } from './screens/code/CodeScreen';
 import { HistoryScreen } from './screens/history/HistoryScreen';
+import { MediaScreen } from './screens/media/MediaScreen';
 import { PagesScreen } from './screens/pages/PagesScreen';
 import { SettingsScreen } from './screens/Settings';
 import { SourcesScreen } from './screens/sources';
@@ -44,6 +45,8 @@ export function SiteScreen({ route, site }: { route: SiteRoute; site: SiteView }
         );
       }
       return <PagesScreen site={site} pageId={route.sub} />;
+    case 'media':
+      return <MediaScreen key={site.id} siteId={site.id} open={route.sub} />;
     case 'sources':
       return <SourcesScreen site={site} focus={route.sub} />;
     case 'code':

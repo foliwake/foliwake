@@ -4,6 +4,7 @@
 // preview, a page differs from live by its text (source and path), as the release view decides.
 import type { ChromeSlot, SiteChrome } from '@foliwake/release-formats/site-chrome';
 
+import { samePageInputs } from '../../bindings/review.js';
 import type { Side, SideEntry } from './release-sides.js';
 import { type SharedPart, sharedParts } from './shared-parts.js';
 
@@ -54,12 +55,12 @@ function codeWaits(preview: Side | null, live: Side | null): boolean {
   return preview.code !== null && preview.code !== live.code;
 }
 
-function statusOf(entry: SideEntry, current: SideEntry | undefined, byText: boolean): PageStatus {
+const inputsOf = ({ sourceDigest, bound }: SideEntry) => ({ source_digest: sourceDigest, metadata: bound });
+
+function statusOf(entry: SideEntry, current: SideEntry | undefined, byInputs: boolean): PageStatus {
   if (!current) return 'new';
   if (current.path !== entry.path) return 'moved';
-  const same = byText
-    ? entry.sourceDigest !== null && entry.sourceDigest === current.sourceDigest
-    : entry.rendering === current.rendering;
+  const same = byInputs ? samePageInputs(inputsOf(entry), inputsOf(current)) : entry.rendering === current.rendering;
   return same ? 'same' : 'changed';
 }
 
@@ -112,13 +113,13 @@ export const byKey = (a: PageRow, b: PageRow): number => (a.key < b.key ? -1 : a
 export function pageRows(facts: RowFacts): PageRow[] {
   const { preview, live } = facts;
   if (!preview) return [];
-  const byText = codeWaits(preview, live);
+  const byInputs = codeWaits(preview, live);
   const livePaths = new Set([...(live?.entries.values() ?? [])].map((entry) => entry.path));
   const shared = { parts: sharedParts(facts.chrome, preview, live), livePaths };
   const rows: PageRow[] = [];
   for (const [id, entry] of preview.entries) {
     const current = live?.entries.get(id);
-    const status = statusOf(entry, current, byText);
+    const status = statusOf(entry, current, byInputs);
     rows.push(rowOf(id, entry, { status, livePath: current?.path ?? null }, facts, shared));
   }
   for (const [id, entry] of live?.entries ?? []) {

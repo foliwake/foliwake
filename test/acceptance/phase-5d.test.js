@@ -285,7 +285,15 @@ async function storeProxy() {
 
 // ---------------------------------------------------------------- browser helpers
 
-async function openPage({ viewport = { width: 1280, height: 900 }, context: shared } = {}) {
+/** The site a `media.*` call of the browser names; null for any other request. */
+function mediaSiteOf(address) {
+  const url = new URL(address || 'about:blank');
+  if (!url.pathname.startsWith('/api/rpc/media.')) return null;
+  return JSON.parse(url.searchParams.get('input') ?? '{}').site ?? null;
+}
+
+/** `brokenStores`: sites whose storage is missing or refuses on purpose; Media answers them with a 503 it shows. */
+async function openPage({ viewport = { width: 1280, height: 900 }, context: shared, brokenStores = [] } = {}) {
   const context = shared ?? (await browser.newContext({ viewport }));
   const page = await context.newPage();
   const record = { test: currentTest, console: [], external: [], csp: [], bodies: [], html: [], storage: [], api: [], serverErrors: [] };
@@ -308,6 +316,7 @@ async function openPage({ viewport = { width: 1280, height: 900 }, context: shar
     // 503 HISTORY_UNAVAILABLE that the screen shows as its error (sites under test with a failing store);
     // the named-versions list (`/history/names`, §D) reads the same bucket and answers the same way.
     if (/status of 503/.test(m.text()) && /\/api\/sites\/[^/]+\/history(\/names)?(\?|$)/.test(m.location().url)) return;
+    if (/status of 503/.test(m.text()) && brokenStores.includes(mediaSiteOf(m.location().url))) return;
     // The failing request's address is kept in the message, so an unexpected refusal names its endpoint.
     record.console.push(`${m.type()}: ${m.text()}${/status of \d+/.test(m.text()) ? ` (${new URL(m.location().url || 'about:blank').pathname})` : ''}`);
   });
@@ -425,10 +434,10 @@ async function openSourceDetails(page, id) {
   return drawer;
 }
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
-// Redesign: five destinations; Settings has the tabs addresses | token | storage | delivery | media.
-const NAV = ['Pages', 'Sources', 'Code', 'History', 'Settings'];
-const SETTINGS_TABS = ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Media'];
-const SCREENS = ['pages', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/token', 'settings/storage', 'settings/delivery', 'settings/media'];
+// Redesign: six destinations; Settings has the tabs addresses | token | storage | delivery | images.
+const NAV = ['Pages', 'Media', 'Sources', 'Code', 'History', 'Settings'];
+const SETTINGS_TABS = ['Addresses', 'Preview token', 'Storage', 'Delivery & cache', 'Images'];
+const SCREENS = ['pages', 'media', 'sources', 'frontend', 'history', 'settings', 'settings/addresses', 'settings/token', 'settings/storage', 'settings/delivery', 'settings/images'];
 
 // ============================================================================
 // Store-independent suites: session, security, per-site problems, unavailable
@@ -681,7 +690,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
   });
 
   test('AC3 secrets are never displayed: credential fields show the variable name and set/missing only (HTML, API, browser storage, server output)', async () => {
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['beta'] }); // its bucket was never made
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/beta/settings/addresses');
     const previewToken = page.locator('[data-credential="previewTokenEnv"]');
@@ -747,7 +756,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
   });
 
   test('AC8 mobile viewport (390 × 844): sign-in, site switching and every screen are usable without horizontal scrolling', async () => {
-    const { page, context } = await openPage({ viewport: { width: 390, height: 844 } });
+    const { page, context } = await openPage({ brokenStores: ['alpha', 'beta'], viewport: { width: 390, height: 844 } });
     await signInPage(page, a, 'alpha');
     const fits = async (label) => {
       await page.locator('main h1').first().waitFor();
@@ -1585,7 +1594,7 @@ describe('dashboard acceptance: storage diagnostics under failure (SeaweedFS + t
   test('AC3 missing and invalid credential references, denied access: reported by variable name, nothing written, no value shown anywhere', async () => {
     const deniedBefore = await snapshotBucket(b.denied);
     const bucketsBefore = await ourBuckets();
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['denied'] });
     await signInPage(page, a, 'denied');
     await go(page, '#/sites/nocreds/settings/storage');
     await page.locator('[data-credential="storage.accessKeyEnv"] [data-credential-status="missing"]').waitFor();

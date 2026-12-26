@@ -16,6 +16,8 @@ import type { EntityMode } from './pin-prepare.js';
 import type { ReviewedAssetUses } from './pinned-assets.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentEntry } from './records.js';
+import type { PublisherSteps } from './step-types.js';
+import { onceEach } from '../shared/once-each.js';
 
 function refusal(problems: readonly ReviewProblem[], expect: ExpectedVersion): PublishError {
   const [first] = problems;
@@ -35,7 +37,10 @@ const unrecorded = (pageId: string, expect: ExpectedVersion) =>
   );
 
 /** The versions each selected, bound page of a reviewed preview is built from. */
-export function reviewedBindings({ store, readStoredRecord }: Pick<PublisherCore, 'store' | 'readStoredRecord'>) {
+export function reviewedBindings(
+  { store, readStoredRecord }: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
+  { forEachBounded }: Pick<PublisherSteps, 'forEachBounded'>,
+) {
   /**
    * The checked versions of each selected page whose reviewed entry has an entity binding; undefined when none has
    * one, so a publication of pages without bindings reads nothing more. Refuses a page that fails the check.
@@ -60,13 +65,15 @@ export function reviewedBindings({ store, readStoredRecord }: Pick<PublisherCore
     expect: ExpectedVersion,
   ): Promise<ReviewedAssetUses> {
     const pages = new Map<string, ReviewedUses>();
-    for (const { page_id: pageId, metadata } of entries) {
-      const uses = metadata.assets === undefined ? new Map() : await readReviewedUses(store, metadata.assets);
+    const records = onceEach<ReviewedUses | null>(); // pages may share one
+    await forEachBounded(entries, async ({ page_id: pageId, metadata: { assets } }) => {
+      const uses = assets === undefined ? new Map() : await records(assets.uses, () => readReviewedUses(store, assets));
       if (uses === null) throw unrecorded(pageId, expect);
       pages.set(pageId, uses);
-    }
+    });
+    const verified = entries.flatMap(({ metadata }) => metadata.assets?.uses ?? []);
     const missing = (pageId: string) => (pages.has(pageId) ? changedPage : notPreviewed)(pageId, expect);
-    return { pages, missing: ({ pageId, source }) => missing(pageId ?? source) };
+    return { pages, verified, missing: ({ pageId, source }) => missing(pageId ?? source) };
   }
 
   /** What the selected pages are built from: exactly what the reviewed preview showed. */

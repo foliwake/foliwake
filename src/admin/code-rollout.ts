@@ -7,6 +7,7 @@ import { coreSiteOf, openStatusReaderOf } from '../operations/core-sites.js';
 import { type CredentialedSite, type Site, assertCredentials } from '../sites/config.js';
 import { ApiError } from './errors.js';
 import { detailLog } from '../observability/logging.js';
+import { samePageInputs } from '../bindings/review.js';
 import { channel } from './release.js';
 import { releaseCode } from './live-code.js';
 import type { Store } from '../store/types.js';
@@ -99,7 +100,7 @@ export function adminRuntime(sites: () => Promise<Site[]>, options: AdminRuntime
   };
 }
 
-// What the pending preview changes besides the code: pages whose text differs from live go live
+// What the pending preview changes besides the code: pages whose text, collection data or pictures differ from live go live
 // with the release (the rebuild reads the current sources), new ones join, missing ones leave.
 async function pagesOf(site: Site) {
   assertCredentials({ file: site.configFile }, site);
@@ -116,7 +117,7 @@ async function pagesOf(site: Site) {
     if (Array.isArray(problems) && problems.length > 0) withProblems.push({ page: pageId, problems: problems.map(String) });
     const before = live.entries.get(pageId);
     if (!before) added.push(pageId);
-    else if (before.entry.source_digest !== entry.source_digest) changed.push(pageId);
+    else if (!samePageInputs(before.entry, entry)) changed.push(pageId);
   }
   const leaving = [...live.entries.keys()].filter((pageId) => !preview.entries.has(pageId));
   // The releases this summary was read from: Release is accepted only for exactly these.

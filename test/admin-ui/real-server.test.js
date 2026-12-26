@@ -80,7 +80,7 @@ async function openPage() {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
     // Expected API refusals of the flows under test (session ended, conflict, deliberate 403 probe).
     if (/status of (401|403|409|422)/.test(m.text()) && m.location().url.includes('/api/')) return;
-    record.console.push(`${m.type()}: ${m.text()}`);
+    record.console.push(`${m.type()}: ${m.text()} (${m.location().url})`);
   });
   page.on('pageerror', (e) => record.console.push(`pageerror: ${e.message}`));
   page.on('request', (r) => {

@@ -14,20 +14,19 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
-import { requireSiteAccess } from '../core/grants.js';
+import { type Grant, requireSiteAccess } from '../core/grants.js';
 import type { CoreRuntime, CoreSite } from '../core/runtime.js';
 import { verifyExistingOf } from '../publish/upload-session.js';
 import { goneSignal } from '../shared/gone-signal.js';
-import { RateLimit } from '../shared/rate-limit.js';
 import type { CheckRun } from '../files/check-format.js';
 import { DEFAULT_PART_BYTES, type FileSite, type UploadContext, checkPartBytes } from '../files/upload/context.js';
-import { BodyBudget } from '../files/upload/body-budget.js';
 import type { LargeChecking } from '../files/upload/large-checks.js';
 import { UploadProblem } from '../files/upload/problems.js';
+import { type FilesLimits, newFilesLimits } from './files-limits.js';
 import { sendFilesFailure } from './files-failure.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
-import { type FilesBudget, type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
+import { type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
 import { type BearerGrants, bearerGrant } from './bearer-grant.js';
 import { sendJson } from './wire.js';
 
@@ -39,9 +38,9 @@ export const FILES_READ_PROCEDURE = 'files.read';
 /** What a request needs of the caller's grant: reading for a download, writing for everything else. */
 const actionOf = (request: FilesRequest) => (request.kind === 'download' ? FILES_READ_PROCEDURE : FILES_PROCEDURE);
 
-export interface FilesRoutesOptions extends BearerGrants {
+/** The work of the routes, whoever says who asks: a bearer key here, a dashboard session (session-media.ts). */
+export interface FilesHandlerOptions {
   runtime: CoreRuntime;
-  publicOrigin: string;
   /** The site as uploads need it; default: its store and `files` setting, this process's scratch (files-site.ts). */
   fileSiteOf?(site: CoreSite): Promise<FileSite>;
   partBytes?: number;
@@ -51,19 +50,21 @@ export interface FilesRoutesOptions extends BearerGrants {
   checkPool?: CheckRun['pool'];
   /** A `stream` file over this size is large (check-format.ts isLargeStream); tests lower it to use small files. */
   largeOver?: number;
-  /** The bytes of originals' bodies held at once (body-budget.ts); default: a budget of this listener's own. */
-  originalBodies?: BodyBudget;
+  /** Whom this server process still serves, shared by its listeners (files-limits.ts); default: limits of its own. */
+  limits?: FilesLimits;
   now?(): number;
+}
+
+export interface FilesRoutesOptions extends FilesHandlerOptions, BearerGrants {
+  publicOrigin: string;
 }
 
 /** The work of one request: the site, the settings and who asks. */
 async function contextFor(
-  req: IncomingMessage,
   request: FilesRequest,
-  options: FilesRoutesOptions,
-  { limits, signal }: { limits: Limits; signal: AbortSignal },
+  options: FilesHandlerOptions,
+  { grant, limits, signal }: { grant: Grant; limits: FilesLimits; signal: AbortSignal },
 ) {
-  const grant = bearerGrant(req, options, actionOf(request));
   if (!limits[request.budget].hit(grant.principal)) {
     throw refusal('RATE_LIMITED', 'busy', 'Too many file requests from this key; wait a minute.');
   }
@@ -80,15 +81,6 @@ async function contextFor(
   const { largeChecks } = options;
   return { site: fileSite, settings, principal: grant.principal, run, largeChecks } satisfies UploadContext;
 }
-
-/** The rate limits per key, by budget: per server process (src/shared/rate-limit.ts). */
-type Limits = Record<FilesBudget, RateLimit>;
-
-/**
- * 120 batch checks and whole files a minute; 600 session requests (a part of 16 MiB each is 9.6 GB a minute, far above
- * any normal upload, while a client that sends rejected parts over and over is stopped).
- */
-const rateLimits = (): Limits => ({ files: new RateLimit(120, 60_000), sessions: new RateLimit(600, 60_000) });
 
 const STORAGE_MOVED = new UploadProblem(
   503,
@@ -120,29 +112,42 @@ async function requireSameSite(context: UploadContext, answer: unknown): Promise
   if (changed === 'files') throw FILES_CHANGED;
 }
 
-// A download answers the bytes, not JSON (files-download.ts).
-async function downloaded(res: ServerResponse, context: UploadContext, request: { sha256: string; ext: string }) {
-  await sendDownload(res, context, request);
-  return true;
+/** Who asks for one request (a refusal throws), and the origin the addresses in its answer are on. */
+export interface FilesCaller {
+  grantFor(procedure: string): Grant;
+  origin: string;
 }
 
-export function filesRoutes(options: FilesRoutesOptions) {
+/** Answers one request of the files routes, refusals included. */
+export function filesHandler(options: FilesHandlerOptions) {
   checkPartBytes(options.partBytes ?? DEFAULT_PART_BYTES);
-  const limits = rateLimits();
-  const bodies = options.originalBodies ?? new BodyBudget();
-  return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
-    const request = filesRequestOf(req.method ?? 'GET', pathname);
-    if (request === null) return false;
+  const limits = options.limits ?? newFilesLimits();
+  return async function answer(
+    req: IncomingMessage,
+    res: ServerResponse,
+    request: FilesRequest,
+    { grantFor: grantOf, origin }: FilesCaller,
+  ): Promise<void> {
     const signal = goneSignal(res);
     try {
-      const context = await contextFor(req, request, options, { limits, signal });
-      if (request.kind === 'download') return await downloaded(res, context, request);
-      const answer = await handleFiles(req, request, context, { origin: options.publicOrigin, bodies });
-      await requireSameSite(context, answer);
-      sendJson(res, 200, answer);
+      const context = await contextFor(request, options, { grant: grantOf(actionOf(request)), limits, signal });
+      if (request.kind === 'download') return await sendDownload(res, context, request);
+      const answered = await handleFiles(req, request, context, { origin, bodies: limits.originalBodies });
+      await requireSameSite(context, answered);
+      sendJson(res, 200, answered);
     } catch (error) {
       sendFilesFailure(req, res, error, options.runtime);
     }
+  };
+}
+
+export function filesRoutes(options: FilesRoutesOptions) {
+  const answer = filesHandler(options);
+  return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    const request = filesRequestOf(req.method ?? 'GET', pathname);
+    if (request === null) return false;
+    const grantOf = (procedure: string) => bearerGrant(req, options, procedure);
+    await answer(req, res, request, { grantFor: grantOf, origin: options.publicOrigin });
     return true;
   };
 }

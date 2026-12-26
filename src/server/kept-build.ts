@@ -20,6 +20,8 @@ export interface KeptBuildOptions<T> {
   isPresent?: (value: T) => boolean;
   /** How long a call waits, once, for inputs that changed a moment ago. */
   settleMs: number;
+  /** The result for the same inputs when the kept one no longer counts: itself, or another one; absent: `build`. */
+  again?: (value: T) => Promise<T>;
 }
 
 /**
@@ -31,6 +33,7 @@ export function createKeptBuild<T>({
   build,
   isPresent = () => true,
   settleMs,
+  again = () => build(),
 }: KeptBuildOptions<T>): () => Promise<T> {
   let kept: { key: string; value: T } | null = null;
   let running: { key: string; result: Promise<T> } | null = null;
@@ -46,8 +49,9 @@ export function createKeptBuild<T>({
   }
 
   async function run(inputs: ObservedInputs): Promise<T> {
+    const before = kept?.key === inputs.key ? kept : null;
     kept = null;
-    const value = await build();
+    const value = await (before === null ? build() : again(before.value));
     if (inputs.settled) kept = { key: inputs.key, value };
     return value;
   }

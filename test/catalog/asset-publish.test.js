@@ -19,8 +19,16 @@ async function assertLiveAs(site, expected) {
   assert.equal(signs.source_digest, expected.source_digest);
   assert.deepEqual(signs.media, expected.media);
   const html = await site.body(signs, '');
-  assert.match(html, /alt="An arm\."/);
-  assert.match(html, /alt="My words"/);
+  const alts = [...html.matchAll(/<img[^>]* alt="([^"]*)"/g)].map(([, alt]) => alt);
+  assert.deepEqual(alts, ['An arm.', 'My words']); // each occurrence its own, in the order of the page
+  const to = `${site.item}@1`;
+  assert.deepEqual(
+    (await site.uses(signs)).map(({ occ, to: bound, took }) => ({ occ, to: bound, took })),
+    [
+      { occ: 'body:image:1', to, took: { alt: 'An arm.' } },
+      { occ: 'body:image:2', to, took: {} },
+    ],
+  );
   assert.doesNotMatch(html + JSON.stringify(signs), /private\//);
 }
 
@@ -171,6 +179,45 @@ test('pages of two previews go live together, each with its own version of one i
     await site.close();
   }
 });
+
+/** Another preview lands first, or the preview write gets no answer: neither holds the pages of the migration. */
+const NOT_LANDED = {
+  'another preview was saved first': {
+    before: async (site, other) => done(await other.preview({ ...by, pages: ['plain'] })),
+    state: 'conflict',
+    says: /^Another preview was saved while this migration was prepared\. Prepare it again/,
+  },
+  'the write got no answer': {
+    before: async (site) => {
+      site.memory.injectFault({ op: 'putIfMatch', key: 'refs/preview.json', when: 'before', kind: 'ambiguous' });
+      site.memory.injectFault({ op: 'get', key: 'refs/preview.json', when: 'before', kind: 'unavailable' });
+    },
+    state: 'commit_unknown',
+    says: /run recover\(\)/,
+  },
+};
+for (const [how, { before, state, says }] of Object.entries(NOT_LANDED)) {
+  test(`a migration preview that did not land, ${how}: its message is its own`, T, async () => {
+    const site = await pathSite();
+    const other = await site.another();
+    try {
+      await previewed(site);
+      done(await publish(site, ['signs', 'plain']));
+      await site.editor.replace(site.item, await picture(44, 22, GREEN));
+      await site.workspace.write('styles/styles.css', '/* new */\n');
+      await site.workspace.commit('new code');
+      const { codeRelease } = await site.publisher.prepareCode(by);
+      site.armed.preview = () => before(site, other);
+      const result = await site.publisher.prepareMigration({ ...by, codeRelease });
+      assert.equal(result.state, state, JSON.stringify(result));
+      assert.match(result.message, says);
+      assert.doesNotMatch(result.message, /other pictures|page\(s\) built/);
+    } finally {
+      other.close();
+      await site.close();
+    }
+  });
+}
 
 /** What an author may do to a page after its review, each a changed occurrence. */
 const EDITS = {

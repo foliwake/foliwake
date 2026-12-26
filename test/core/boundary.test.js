@@ -27,7 +27,7 @@ const DATA_FILES = [];
 // Existing files above their ceiling, with their exact size. These numbers only go down: a change
 // that shortens one of them lowers its number here, so it cannot grow back. Never raise one.
 const LARGE_FILES = {
-  'admin-ui/src/App.tsx': 376,
+  'admin-ui/src/App.tsx': 358,
   'admin-ui/src/screens/Addresses.tsx': 320,
   'admin-ui/src/screens/addresses-managed.tsx': 317,
   'admin-ui/src/screens/setup/stages.tsx': 434,
@@ -38,7 +38,7 @@ const LARGE_FILES = {
   'packages/versioned-repository/src/foliwake-records/records.ts': 404,
   'packages/versioned-repository/src/store/s3.ts': 325,
   'src/admin/operations.ts': 480,
-  'src/admin/server.ts': 416,
+  'src/admin/server.ts': 406,
   'src/admin/sources.ts': 428,
   'src/admin/writes.ts': 444,
   'src/content/blocks.ts': 463,
@@ -47,7 +47,7 @@ const LARGE_FILES = {
   'src/content/site-blocks.ts': 477,
   'src/integration/server.ts': 515,
   'src/publish/code.ts': 235,
-  'src/server/server.ts': 306,
+  'src/server/server.ts': 295,
   'src/sources/acquisition/acquire.ts': 527,
   'src/sources/acquisition/cache.ts': 383,
   'src/sources/acquisition/ledger.ts': 374,
@@ -74,7 +74,7 @@ const LONGEST_FUNCTIONS = {
   'src/accounts/people.ts': 145,
   'src/admin/account-session.ts': 110,
   'src/admin/release.ts': 133,
-  'src/admin/server.ts': 326,
+  'src/admin/server.ts': 314,
   'src/auth/builtin.ts': 101,
   'src/branches/db.ts': 103,
   'src/branches/deletion.ts': 103,
@@ -94,8 +94,7 @@ const LONGEST_FUNCTIONS = {
   'src/publish/pending-preview.ts': 103,
   'src/server/code-watcher.ts': 125,
   'src/server/dev-reload.ts': 114,
-  'src/server/one-port/server.ts': 83,
-  'src/server/server.ts': 149,
+  'src/server/server.ts': 138,
   'src/shared/state-lock.ts': 89,
   'src/sites/addresses.ts': 89,
   'src/sites/context.ts': 97,
@@ -119,11 +118,11 @@ const LONGEST_FUNCTIONS = {
 
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.
 const LONGEST_COMPONENTS = {
-  'admin-ui/src/App.tsx': 329,
+  'admin-ui/src/App.tsx': 316,
   'admin-ui/src/people/MembersScreen.tsx': 185,
   'admin-ui/src/screens/Addresses.tsx': 281,
   'admin-ui/src/screens/Cdn.tsx': 142,
-  'admin-ui/src/screens/Media.tsx': 157,
+  'admin-ui/src/screens/Images.tsx': 152,
   'admin-ui/src/screens/Storage.tsx': 44,
   'admin-ui/src/screens/pages/PageDrawer.tsx': 196,
 };

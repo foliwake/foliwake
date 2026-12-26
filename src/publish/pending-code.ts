@@ -2,8 +2,8 @@
 // a `migration` preview whose code is not live. The preview is then the future live: content updates
 // are rebuilt on that code, and its release accepts only a live that moved on by content alone and
 // whose every change the preview already holds (the same page source at the same path).
-import { sameBindings } from '../bindings/review.js';
-import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, entryDigest, findEntry } from './records.js';
+import { samePageInputs } from '../bindings/review.js';
+import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, type SiteReleaseRecord, entryDigest } from './records.js';
 
 /** The preview holds new code that is not live: every page rebuilt against it, released only as one pair. */
 export const isPendingCode = (sr: Pick<SiteReleaseRecord, 'preview_update' | 'code_release'>, liveCode: CodeReleaseId): boolean => sr.preview_update === 'migration' && sr.code_release !== liveCode;
@@ -11,21 +11,29 @@ export const isPendingCode = (sr: Pick<SiteReleaseRecord, 'preview_update' | 'co
 /** Live content operations that change pages only; anything else (code, rollbacks, migrations) a pending release never goes over. */
 export const CONTENT_ONLY: ReadonlySet<string> = new Set(['content_publish', 'unpublish']);
 
-const pageIds = (cr: ContentReleaseRecord): Set<string> => new Set(Object.values(cr.entries).map((entry) => entry.page_id));
+type Placed = { path: string; entry: ContentEntry };
 
-/** Pages whose live version differs between two live content releases (path, rendering or presence). */
-export function changedPages(before: ContentReleaseRecord, now: ContentReleaseRecord): string[] {
-  const changed: string[] = [];
-  for (const pageId of new Set([...pageIds(before), ...pageIds(now)])) {
-    const a = findEntry(before, pageId);
-    const b = findEntry(now, pageId);
-    if (a === null || b === null) {
-      if (a !== b) changed.push(pageId);
-      continue;
-    }
-    if (a.path !== b.path || entryDigest(a.entry, before.html_contract) !== entryDigest(b.entry, now.html_contract)) changed.push(pageId);
-  }
-  return changed.sort();
+/** The pages of a release by ID. */
+function byPageId({ entries }: ContentReleaseRecord): Map<string, Placed> {
+  return new Map(Object.entries(entries).map(([path, entry]) => [entry.page_id, { path, entry }]));
+}
+
+/**
+ * Pages whose live version differs between two live content releases (path, rendering or presence), of `only` when it
+ * is given.
+ */
+export function changedPages(
+  before: ContentReleaseRecord,
+  now: ContentReleaseRecord,
+  only?: Iterable<string>,
+): string[] {
+  const [was, is] = [byPageId(before), byPageId(now)];
+  const isSame = (a: Placed | undefined, b: Placed | undefined): boolean => {
+    if (a === undefined || b === undefined) return a === b;
+    return a.path === b.path && entryDigest(a.entry, before.html_contract) === entryDigest(b.entry, now.html_contract);
+  };
+  const pages = new Set(only ?? [...was.keys(), ...is.keys()]);
+  return [...pages].filter((pageId) => !isSame(was.get(pageId), is.get(pageId))).sort();
 }
 
 /**
@@ -36,12 +44,13 @@ export function changedPages(before: ContentReleaseRecord, now: ContentReleaseRe
  * preview loses no live change.
  */
 export function liveChangesNotInPreview(before: ContentReleaseRecord, now: ContentReleaseRecord, preview: ContentReleaseRecord): string[] {
+  const [live, previewed] = [byPageId(now), byPageId(preview)];
   return changedPages(before, now).filter((pageId) => {
-    const atLive = findEntry(now, pageId);
-    const inPreview = findEntry(preview, pageId);
-    if (atLive === null) return inPreview !== null;
-    if (inPreview === null || inPreview.path !== atLive.path) return true;
-    return inPreview.entry.source_digest !== atLive.entry.source_digest || !sameBindings(inPreview.entry.metadata, atLive.entry.metadata);
+    const atLive = live.get(pageId);
+    const inPreview = previewed.get(pageId);
+    if (atLive === undefined) return inPreview !== undefined;
+    if (inPreview === undefined || inPreview.path !== atLive.path) return true;
+    return !samePageInputs(inPreview.entry, atLive.entry);
   });
 }
 
