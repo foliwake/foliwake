@@ -146,11 +146,11 @@ test('a folder that names two hundred long paths asks in requests the server rea
     await writeFile(path.join(folder, '.foliwake/connection.json'), JSON.stringify(connection));
     const env = { ...process.env, FOLIWAKE_SERVER: t.api.base, FOLIWAKE_TOKEN: t.key };
     const { server } = await projectAssetLink({ codeRoot: folder }, env);
-    const answer = await askFor(async () => ({ kind: 'server', server }), names, Date.now);
+    const answer = await askFor(async () => ({ kind: 'server', server }), { names }, Date.now);
     assert.deepEqual([...answer.names.keys()], names);
     assert.equal(answer.names.get('maps/old-town').item.id, item.id);
     const refused = await projectAssetLink({ codeRoot: folder }, { ...env, FOLIWAKE_TOKEN: 'fwk_revoked' });
-    await assert.rejects(refused.server.resolve(['maps/old-town']));
+    await assert.rejects(refused.server.resolve(['maps/old-town'], { versions: false }));
     // Only a lost file is about one picture; a refusal is about all of them.
     const isAboutSite = (error) => !(error instanceof OriginalUnavailable);
     const version = { id: item.id, n: 1, version: {} };

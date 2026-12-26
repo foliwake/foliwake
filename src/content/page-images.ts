@@ -8,14 +8,7 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
 import { type ImageLookupFacts, lookUpImage } from './image-lookup.js';
-import {
-  type AssetPlace,
-  type BoundAsset,
-  type PageAssets,
-  type UncheckedAsset,
-  fieldOccurrence,
-  placeKey,
-} from './page-assets.js';
+import { type AssetPlace, type PageAssets, type ShownAsset, fieldOccurrence, placeKey } from './page-assets.js';
 import { occurrenceId } from '../bindings/occurrences.js';
 import { ALT_MISSING, markdownAlt } from './image-alt.js';
 import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
@@ -43,7 +36,7 @@ export interface PageTaskFacts extends PageImageFacts {
 
 export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets) {
   // content-root-relative source, or the bound version of an item → description (§5.2, variants). Only successful
-  // descriptions are listed in `media`; a placeholder of a working folder is no picture of the page.
+  // descriptions are listed in `media`; a placeholder or a draft of a working folder is no picture of the page.
   const media = new Map<string, DescribedImage>();
   const images = new Set<string>(); // every valid local reference (original source paths)
   const described = new Map<string, MediaDescription>();
@@ -57,7 +50,7 @@ export function pageMedia(mediaProvider: MediaProvider, assets: PageAssets) {
     }
     return description;
   };
-  const describeAsset = async (asset: BoundAsset | UncheckedAsset, place: AssetPlace): Promise<MediaDescription> => {
+  const describeAsset = async (asset: ShownAsset, place: AssetPlace): Promise<MediaDescription> => {
     const description = await assets.describe(asset, place);
     if (description.ok && asset.kind === 'bound') media.set(`~${asset.item}@${asset.n}`, description);
     return description;

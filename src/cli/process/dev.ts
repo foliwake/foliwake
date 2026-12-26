@@ -1,7 +1,7 @@
 // `foliwake dev`: the working files with live diagnostics, and `dev --remote`: the deployed
 // site's content with this checkout's code. Server processes, not core operations: the dev
 // server checks pages itself (src/server).
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { BRAND } from '@foliwake/release-formats/brand';
@@ -103,6 +103,13 @@ async function devAssetSource(config: Site) {
   return () => assetLinkOf({ assetLink: projectAssetLink }, config, true);
 }
 
+/** Names the folder of draft pictures, when the project has one. */
+async function logDrafts(codeRoot: string, log: (line: string) => void): Promise<void> {
+  const { DRAFTS_FOLDER } = await import('../../catalog/index.js');
+  const folder = path.join(codeRoot, DRAFTS_FOLDER);
+  if (existsSync(folder)) log(`Draft pictures: ${folder}  (signs/arm.png there is shown for asset:signs/arm, here only)`);
+}
+
 export async function startDev(options: DevOptions, log: (line: string) => void, warn: (line: string) => void, onStop: OnStop): Promise<void> {
   // A local project (no storage) is enough: dev reads no store (src/sites/local-project.ts).
   const config = chooseSite(await loadProject(options.config), options.site);
@@ -131,6 +138,7 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching, collections, assetSource });
     const actual = propertyOf(server.address(), 'port');
     log(`Working files: http://${DEFAULT_HOST}:${actual}/  (diagnostics: http://${DEFAULT_HOST}:${actual}/_dev/diagnostics, blocks: http://${DEFAULT_HOST}:${actual}/_dev/blocks)`);
+    await logDrafts(config.codeRoot, log);
     if (liveReload === false) log('Edit files and refresh the browser (or start with --watch to reload automatically). Press Ctrl+C to stop.');
     else {
       const snapshot = !options.content && config.sources.length === 1 && !isWorkingFolder(config.sources[0]);

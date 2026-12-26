@@ -26,7 +26,8 @@ import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescr
 import { type BuiltSite, createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
 import { devFiles, serveDevFile } from './dev-files.js';
-import { watchCollections } from './dev-collections.js';
+import { withDrafts } from './dev-drafts.js';
+import { watchContent } from './dev-watching.js';
 
 const TAG = `[${BRAND.command}]`;
 
@@ -81,18 +82,15 @@ export function createDevServer({
   const serveCode = (res: ServerResponse, prefix: string, rest: string[], method: Method): Promise<void> => serveCodeFile(res, cwd, prefix, rest, method);
 
   async function serveDiagnostics(res: ServerResponse, method: Method): Promise<void> {
-    const site = await loadSite();
+    const built = await devSite.current();
+    const { site } = built;
     const errors = site.diagnostics.filter((d) => d.severity === 'error').length;
-    sendHtml(
-      res,
-      200,
-      renderDiagnosticsPage({
-        title: 'Content diagnostics',
-        intro: `${site.pages.length} page(s), ${site.diagnostics.length} diagnostic(s), ${errors} error(s).`,
-        diagnostics: site.diagnostics,
-      }),
-      method,
-    );
+    const html = renderDiagnosticsPage({
+      title: 'Content diagnostics',
+      intro: `${site.pages.length} page(s), ${site.diagnostics.length} diagnostic(s), ${errors} error(s).`,
+      diagnostics: site.diagnostics,
+    });
+    sendHtml(res, 200, withDrafts(html, built), method);
   }
 
   async function servePage(res: ServerResponse, rawPath: string, method: Method, built: BuiltSite): Promise<void> {
@@ -109,13 +107,14 @@ export function createDevServer({
     const failing = matches.filter(
       (page) => page.body == null || page.diagnostics.some((d) => d.severity === 'error'),
     );
-    if (failing.length > 0) return sendHtml(res, 500, failedPageHtml(rawPath, failing), method);
+    if (failing.length > 0) return sendHtml(res, 500, withDrafts(failedPageHtml(rawPath, failing), built, rawPath), method);
     // The stylesheets of the components on this page are linked by the shell, so they
     // apply at first paint (no flash of unstyled blocks); the loader reuses these links.
     // The descriptor: the one read with the site code (generated from block folders or the
     // hand-written file), else the file in the working directory, read each time.
     const descriptor = code.descriptor ?? (await readDescriptorFile(cwd));
-    sendHtml(res, 200, await localPageHtml(matches[0], lang, code, descriptor, site.pages), method);
+    const html = await localPageHtml(matches[0], lang, code, descriptor, site.pages);
+    sendHtml(res, 200, withDrafts(html, built, rawPath), method);
   }
 
   // `<page path>.plain.html`: the page's body without the shell, as preview and live serve it.
@@ -243,27 +242,9 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
     else created.loadSite().catch((error: unknown) => log(`${TAG} validation failed: ${propertyOf(error, 'message')}`));
   };
   try {
-    let contentStarted = false;
     if (watch || live) {
-      const { createContentSource } = await import('../source/index.js');
-      const source = createContentSource({
-        cwd: options.cwd,
-        contentRoot: options.contentRoot,
-        ...(rescanIntervalMs === undefined ? {} : { rescanIntervalMs }),
-        onChange: (change) => {
-          if (reload && !contentStarted) return; // the initial scan is the baseline, not a change
-          changed(change.events.map((event) => projectFile(event.file)));
-        },
-        onError: (error) => log(`${TAG} file watching: ${propertyOf(error, 'message')}; periodic rescans continue`),
-      });
-      stops.push(() => source.stop());
-      await source.start();
-      contentStarted = true;
-      if (options.collections) {
-        const onError = (error: unknown) => log(`${TAG} collection watching: ${propertyOf(error, 'message')}`);
-        const watching = { codeRoot: options.cwd, intervalMs: rescanIntervalMs, onChange: changed, onError };
-        stops.push(await watchCollections(options.collections, watching));
-      }
+      const skipsFirstScan = reload !== undefined;
+      await watchContent(options, { stops, rescanIntervalMs, skipsFirstScan, changed, log: (text) => log(`${TAG} ${text}`) });
     }
     if (live && reload) {
       const hub = reload;
@@ -287,9 +268,4 @@ export async function startDevServer({ port = DEFAULT_PORT, watch = false, resca
     throw error;
   }
   return server;
-}
-
-// A file named by a content-source event (cwd-relative); never an absolute path.
-function projectFile(file: string): string {
-  return path.isAbsolute(file) ? path.basename(file) : file.split(path.sep).join('/');
 }

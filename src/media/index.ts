@@ -23,9 +23,11 @@
 //     all the same) and describes `srcset` as CDN transform URLs of that file.
 import path from 'node:path';
 
+import type { ImageExtension } from '@foliwake/release-formats/constants';
+
 import { localMediaUrl } from '../content/media.js';
 import { SHARP_VERSIONS, validateDecode, variantOf, type SourceImage } from './encode.js';
-import { checkLimits, checkRelativePath, classifySharpError, inspect, sharpFailure } from './inspect.js';
+import { checkLimits, checkRelativePath, classifySharpError, inspect, inspectBytes, sharpFailure } from './inspect.js';
 import type { MediaDescription, MediaFailure, MediaLimits, MediaProvider } from './types.js';
 import { createVariantCache } from './variant-cache.js';
 
@@ -48,6 +50,8 @@ export interface LocalMediaProvider extends MediaProvider {
   readonly limits: Readonly<MediaLimits>;
   readonly stats: { cacheHits: number; cacheMisses: number };
   variant(request?: { relativePath?: string; width?: number }): Promise<VariantResult>;
+  /** The same of bytes that are no file of the content root; `ext` with the dot. */
+  variantOfBytes(image: { bytes: Buffer; ext: ImageExtension; width: number }): Promise<VariantResult>;
 }
 
 export type { BoundOriginal, MediaArtifact, PublishMediaProvider } from './publish-types.js';
@@ -104,6 +108,21 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
     return `${localMediaUrl(relativePath)}?w=${width}`;
   }
 
+  /** The variant of an inspected image; width must be a described one. */
+  async function variantFrom(source: SourceImage | MediaFailure, width: number | undefined): Promise<VariantResult> {
+    if (!source.ok) return { ok: false, code: source.code };
+    if (width === undefined || !source.widths.includes(width)) return { ok: false, code: 'MEDIA_VARIANT_UNKNOWN' };
+    try {
+      const { bytes, cached } = await variantOf(cache, source, width, activeLimits.maxPixels);
+      if (cached) stats.cacheHits++;
+      else stats.cacheMisses++;
+      return { ok: true, bytes, contentType: source.contentType };
+    } catch (error) {
+      stats.cacheMisses++;
+      return { ok: false, code: classifySharpError(error).code };
+    }
+  }
+
   return {
     kind: 'local',
     cacheDir,
@@ -126,18 +145,11 @@ export function createLocalMediaProvider({ contentRoot, cacheDir, limits }: { co
     async variant({ relativePath, width }: { relativePath?: string; width?: number } = {}): Promise<VariantResult> {
       checkRelativePath(relativePath);
       const { source } = await describeSource(relativePath);
-      if (!source.ok) return { ok: false, code: source.code };
-      if (width === undefined || !Number.isInteger(width) || !source.widths.includes(width)) return { ok: false, code: 'MEDIA_VARIANT_UNKNOWN' };
-      let variant;
-      try {
-        variant = await variantOf(cache, source, width, activeLimits.maxPixels);
-      } catch (error) {
-        stats.cacheMisses++;
-        return { ok: false, code: classifySharpError(error).code };
-      }
-      if (variant.cached) stats.cacheHits++;
-      else stats.cacheMisses++;
-      return { ok: true, bytes: variant.bytes, contentType: source.contentType };
+      return variantFrom(source, width);
+    },
+    async variantOfBytes({ bytes, ext, width }): Promise<VariantResult> {
+      const source = await inspectBytes({ bytes, ext, label: 'the picture', limits: activeLimits });
+      return variantFrom(source, width);
     },
   };
 }

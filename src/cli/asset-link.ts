@@ -52,16 +52,39 @@ type Resolved = ResolvedNames['names'][number];
 
 function namedItem({ name, item, near }: Resolved): NamedItem {
   if (item === null) return { name, item, near };
-  const { id, path: at, kind, alt, current, size } = item;
+  const { id, path: at, kind, alt, current, size, versions } = item;
   const { n, sha256, ext, bytes } = current;
   // An original is of the private class; what a page is built from is told by the server that builds it.
   const version = { sha256, ext, kind, bytes, class: 'private' as const };
   const facts: AssetFacts = { id, path: at, n, version, alt };
-  return { name, item: { ...facts, size }, near };
+  return { name, item: { ...facts, size, versions }, near };
+}
+
+interface NamesInput {
+  site: string;
+  names: readonly string[];
+  versions?: true;
 }
 
 interface MediaCaller {
-  media: { resolve(input: { site: string; names: readonly string[] }): Promise<ResolvedNames> };
+  media: { resolve(input: NamesInput): Promise<ResolvedNames> };
+}
+
+/** Whether a server refused what it was asked with, before it looked at anything. */
+const isRefusedInput = (error: unknown): boolean =>
+  (error as { coreError?: { code?: unknown } } | null)?.coreError?.code === 'INVALID_INPUT';
+
+/**
+ * Asks with the versions of the items. A server that does not know that part of the question refuses the whole of it:
+ * it is asked again without, and its answer then has no versions.
+ */
+async function askWithVersions({ media }: MediaCaller, input: NamesInput): Promise<ResolvedNames> {
+  try {
+    return await media.resolve({ ...input, versions: true });
+  } catch (error) {
+    if (!isRefusedInput(error)) throw error;
+    return media.resolve(input);
+  }
 }
 
 /** The most names one request may hold (core `media.resolve`), and the most characters of them in its address. */
@@ -101,8 +124,9 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
     title: origin,
     signIn: JSON.stringify([origin, site, token]),
     firstRequest,
-    async resolve(names) {
-      const answer = await caller.media.resolve({ site, names });
+    async resolve(names, { versions }) {
+      const input = { site, names };
+      const answer = await (versions ? askWithVersions(caller, input) : caller.media.resolve(input));
       return { names: answer.names.map(namedItem), maxBytes: answer.maxBytes };
     },
     async original({ id, n }) {

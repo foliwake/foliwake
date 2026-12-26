@@ -99,7 +99,12 @@ export const listInput = z.strictObject({
 /** The names of one request of `media.resolve`. */
 export const RESOLVE_MAX = 200;
 
-export const resolveInput = z.strictObject({ site: siteId, names: z.array(itemName).min(1).max(RESOLVE_MAX) });
+export const resolveInput = z.strictObject({
+  site: siteId,
+  names: z.array(itemName).min(1).max(RESOLVE_MAX),
+  /** Tell the file of every version of each item too, to compare a local file with. */
+  versions: z.boolean().optional(),
+});
 
 /** The most files one plan is asked for: a query travels in its address. */
 const PLAN_FILES_MAX = 20;
@@ -154,7 +159,13 @@ export const resolvedSchema = z.object({
     z.object({
       name: z.string(),
       /** The item the name means, as in a list; null when there is none the caller may read. */
-      item: itemRow.extend({ size: z.object({ width: z.number(), height: z.number() }).nullable() }).nullable(),
+      item: itemRow
+        .extend({
+          size: z.object({ width: z.number(), height: z.number() }).nullable(),
+          /** Only when asked for: the file of each version, the oldest first, the current one included. */
+          versions: z.array(z.object({ n: z.number(), sha256: z.string(), ext: z.string() })).optional(),
+        })
+        .nullable(),
       /** For an unknown path: up to three existing names nearest to it. */
       near: z.array(z.string()),
     }),

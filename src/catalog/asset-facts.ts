@@ -14,6 +14,12 @@ export interface AssetFacts {
   alt: AltText | null;
 }
 
+/** The file of one version of an item. */
+export type VersionFile = Pick<AssetVersion, 'sha256' | 'ext'> & { n: number };
+
+export const versionFilesOf = ({ versions }: CatalogItem): VersionFile[] =>
+  versions.map(({ n, sha256, ext }) => ({ n, sha256, ext }));
+
 export function factsOf(item: CatalogItem): AssetFacts {
   const { id, path, kind, fields, current: n } = item;
   const { sha256, ext, bytes, class: keyClass } = item.versions.find((version) => version.n === n)!;

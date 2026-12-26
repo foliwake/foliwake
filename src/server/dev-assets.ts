@@ -1,13 +1,15 @@
 // The pictures of the media catalog in `foliwake dev` (docs/contracts/media-catalog.md §6.2). A page is laid out from
 // the size the server tells; the original is fetched when a browser first asks for the picture, checked by its SHA-256
 // and kept in the user's cache folder, and the variants are made from it by the same local provider as those of the
-// content folder. A picture that cannot be had is a placeholder with its name. Only variants are answered, and only of
+// content folder. A draft (§6.3) is read from its own file each time and kept nowhere but as variants. A picture that
+// cannot be had is a placeholder with its name. Only variants are answered, and only of
 // pictures that the present site shows (dev-site.ts).
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { stateDir } from '@foliwake/release-formats/brand';
+import { isImageExtension } from '@foliwake/release-formats/constants';
 
 import type { LocalPicture, LocalPictures } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
@@ -21,7 +23,7 @@ import {
   variantWidths,
 } from '../media/index.js';
 import { sha256Hex } from '../shared/canonical.js';
-import { serveMediaVariant } from './dev-media.js';
+import { serveMediaVariant, serveVariantOfBytes } from './dev-media.js';
 import { escapeHtml } from './html.js';
 import { BASE_HEADERS, NotFound } from './local-code.js';
 
@@ -127,7 +129,8 @@ export function devPictures(cwd: string): DevPictures {
   }
 
   async function describe(picture: LocalPicture): Promise<MediaDescription> {
-    const early = (await isKept(folder, picture.version)) ? null : laidOut(picture);
+    const isHere = !picture.isDraft && (await isKept(folder, picture.version));
+    const early = isHere ? null : laidOut(picture);
     if (early !== null) return early;
     try {
       await hold(picture);
@@ -137,7 +140,17 @@ export function devPictures(cwd: string): DevPictures {
     return shownFromHere(await media.describe(placeOf(picture.version)));
   }
 
-  async function sendPicture(res: ServerResponse, picture: LocalPicture, { query, method }: PictureRequest) {
+  /** The variant of a draft; none when its file has other bytes by now: the page that names it is older. */
+  async function sendDraft(res: ServerResponse, { version, read }: LocalPicture, { query, method }: PictureRequest) {
+    const ext = `.${version.ext}`;
+    const bytes = await read().catch(() => null);
+    if (bytes === null || !isImageExtension(ext)) throw new NotFound();
+    await serveVariantOfBytes(res, media, { bytes, ext }, query, method);
+  }
+
+  async function sendPicture(res: ServerResponse, picture: LocalPicture, request: PictureRequest) {
+    if (picture.isDraft) return sendDraft(res, picture, request);
+    const { query, method } = request;
     try {
       await hold(picture);
     } catch {

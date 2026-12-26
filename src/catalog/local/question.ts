@@ -25,7 +25,14 @@ export const untold = (why: string, fix = ASK_LATER): Answer => ({
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-async function askAll(source: AssetSource, names: readonly string[], isLate: () => boolean): Promise<Answer> {
+/** What a build asks: the items `names` mean, each name given once; `versions`: with the versions of each. */
+export interface Question {
+  names: readonly string[];
+  versions?: boolean;
+}
+
+async function askAll(source: AssetSource, question: Question, isLate: () => boolean): Promise<Answer> {
+  const { names, versions = false } = question;
   const told = new Map<string, NamedItem>();
   let signIn: string | null = null;
   let maxBytes = 0;
@@ -36,7 +43,7 @@ async function askAll(source: AssetSource, names: readonly string[], isLate: () 
     if (signIn !== null && signIn !== server.signIn) return untold('the link or the sign-in changed meanwhile.');
     signIn = server.signIn;
     const some = server.firstRequest(names.slice(told.size));
-    const answer = await server.resolve(some);
+    const answer = await server.resolve(some, { versions });
     if (isLate()) return untold(`${server.title} took too long to answer.`);
     const items = new Map(answer.names.map((each) => [each.name, each]));
     for (const name of some) {
@@ -49,11 +56,11 @@ async function askAll(source: AssetSource, names: readonly string[], isLate: () 
   return { kind: 'told', names: told, maxBytes };
 }
 
-/** Asks for `names`, each given once; `now`: the clock. */
-export async function askFor(source: AssetSource, names: readonly string[], now: () => number): Promise<Answer> {
+/** Asks the question; `now`: the clock. */
+export async function askFor(source: AssetSource, question: Question, now: () => number): Promise<Answer> {
   const since = now();
   try {
-    return await askAll(source, names, () => now() - since >= ANSWER_LIVES_MS);
+    return await askAll(source, question, () => now() - since >= ANSWER_LIVES_MS);
   } catch (error) {
     return untold(`the server gave no answer: ${reasonOf(error)}`);
   }

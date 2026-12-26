@@ -1,7 +1,7 @@
 // Items as core answers them: the only way an item leaves core, so the access check is asked here for the very item that
 // is shown, be it one of the state, one a commit just left or one replayed from the journal's history. The facts of a version (width and height) come from the validation receipt beside its
 // bytes; nothing else the file holds, such as its EXIF, is ever read out.
-import type { CatalogItem, ItemVersion } from '../../catalog/index.js';
+import { type CatalogItem, type ItemVersion, type VersionFile, versionFilesOf } from '../../catalog/index.js';
 import type { ImageFacts } from '../../files/facts.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
@@ -26,6 +26,12 @@ const fieldsOf = ({ id, path, kind, title, fields, tags, rev }: CatalogItem) => 
 export function rowOf(media: Media, item: CatalogItem): ItemRow {
   requireShown(media, item);
   return { ...fieldsOf(item), current: versionOf(currentOf(item)) };
+}
+
+/** The file of each version, to compare a local file with: nothing is read for it. */
+export function historyOf(media: Media, item: CatalogItem): VersionFile[] {
+  requireShown(media, item);
+  return versionFilesOf(item);
 }
 
 async function viewWith(media: Media, item: CatalogItem, factsOf: ReadFacts): Promise<ItemView> {

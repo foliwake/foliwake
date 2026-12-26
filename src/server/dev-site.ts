@@ -5,7 +5,14 @@ import path from 'node:path';
 
 import { BRAND, stateDir } from '@foliwake/release-formats/brand';
 
-import { type AssetSource, LocalAssets, type LocalPicture, type LocalPictures } from '../catalog/index.js';
+import {
+  type AssetSource,
+  DRAFTS_FOLDER,
+  LocalAssets,
+  type LocalPicture,
+  type LocalPictures,
+  localDrafts,
+} from '../catalog/index.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { withEntities } from '../collections/local-entities.js';
 import { type BuildSiteOptions, type SiteResult, buildSite, formatDiagnostic } from '../content/index.js';
@@ -14,6 +21,7 @@ import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { CODE_ROOTS, CODE_ROOT_FILES } from '../publish/git.js';
 import type { DevServerOptions } from './dev-options.js';
 import { type OriginalName, type PictureOf } from './dev-assets.js';
+import { createDraftReporter } from './dev-drafts.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
 import { type ObservedTree, SETTLED_AFTER_MS, observeFiles } from './observed-files.js';
@@ -56,7 +64,10 @@ function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
   const codeFiles = CODE_ROOT_FILES.map((file) => path.join(cwd, file));
   // Pages and what they link are read inside the content root only, and links to folders are not listed for pages.
   const content: ObservedTree = { root: contentRoot, followLinks: false };
-  // The state folder is written by the build itself (image variants, block types).
+  // The author's drafts of pictures; and the link, whose server is the one they are compared with.
+  const drafts: ObservedTree = { root: path.join(cwd, DRAFTS_FOLDER), followLinks: false };
+  const link = path.join(cwd, BRAND.stateDirName, 'connection.json');
+  // The rest of the state folder is written by the build itself (image variants, block types).
   const ignored = {
     ignoredNames: new Set(['.git', '.DS_Store', BRAND.stateDirName]),
     ignoredPaths: new Set([stateDir(cwd)]),
@@ -65,7 +76,8 @@ function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
     code: (): ObservedInputs => observeFiles({ trees: codeTrees, files: codeFiles, ...ignored }),
     async site(): Promise<ObservedInputs> {
       const tables = (await collections?.inputs()) ?? [];
-      return observeFiles({ trees: [...codeTrees, content], files: [...codeFiles, ...tables], ...ignored });
+      const trees = [...codeTrees, content, drafts];
+      return observeFiles({ trees, files: [...codeFiles, link, ...tables], ...ignored });
     },
   };
 }
@@ -146,6 +158,8 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
 
   async function pictureOf(original: OriginalName): Promise<LocalPicture | null> {
     const key = keyOf(original);
+    const now = shown?.pictures.get(key);
+    if (now?.isDraft) return now; // no server is asked whether the author may see it
     if (shown?.assets.standing() === 'old' && shown.pictures.has(key)) await renew();
     return shown?.assets.standing() === 'present' ? (shown.pictures.get(key) ?? null) : null;
   }
@@ -157,7 +171,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   const { cwd, contentRoot, media, log, keep, collections, assetSource, pictures } = options;
   const { mapper = null, sourceRoots = null, data = null } = options;
   const report = createReporter(log);
+  const reportDrafts = createDraftReporter((text) => log(`${TAG} ${text}`));
   const writeTypes = createTypesWriter(cwd, log);
+  const drafts = localDrafts(cwd);
   let lastCode: SiteCode | null = null;
 
   async function readCode(): Promise<SiteCode> {
@@ -165,7 +181,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return lastCode;
   }
 
-  const newAssets = () => (assetSource === null ? null : new LocalAssets({ source: assetSource, pictures }));
+  const newAssets = () => (assetSource === null ? null : new LocalAssets({ source: assetSource, pictures, drafts }));
 
   async function compile(assets = newAssets()): Promise<BuiltSite> {
     const code = await readCode();
@@ -189,6 +205,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       site,
       otherIssues.map((issue) => `${issue.file}: ${issue.message}`),
     );
+    reportDrafts(site, assets);
     return { site, code, assets };
   }
 

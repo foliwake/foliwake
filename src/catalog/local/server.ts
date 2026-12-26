@@ -1,12 +1,18 @@
 // Who answers about the items a working folder names (docs/contracts/media-catalog.md §6.2): the site's own catalog,
 // where its storage is at hand, or the server the folder is linked to. `foliwake dev` and `page check` ask through this
 // one interface.
-import { type AssetFacts, factsOf } from '../asset-facts.js';
+import { type AssetFacts, type VersionFile, factsOf, versionFilesOf } from '../asset-facts.js';
+import type { CatalogItem } from '../journal/types.js';
 import type { AssetCatalog } from '../page-assets.js';
 import { AssetIndex, nameIn } from '../references.js';
 
-/** An item, with the size of its current picture as it is shown; null when nobody knows it without its bytes. */
-export type LocalAsset = AssetFacts & { size: { width: number; height: number } | null };
+/** An item as its server tells it. */
+export type LocalAsset = AssetFacts & {
+  /** The size of its current picture as it is shown; null when nobody knows it without its bytes. */
+  size: { width: number; height: number } | null;
+  /** The files of all its versions; absent: not asked for, or the server is older than the question. */
+  versions?: readonly VersionFile[] | undefined;
+};
 
 /** What one name (a path, a former path, `~<id>`) means now. */
 export interface NamedItem {
@@ -29,8 +35,8 @@ export interface AssetServer {
   signIn: string;
   /** The first of `names`, at least one: as many as one request holds. */
   firstRequest(names: readonly string[]): readonly string[];
-  /** What the names of one request mean, or an error whose message is shown. */
-  resolve(names: readonly string[]): Promise<NamesAnswer>;
+  /** What the names of one request mean, or an error whose message is shown. `versions`: with each item's versions. */
+  resolve(names: readonly string[], ask: { versions: boolean }): Promise<NamesAnswer>;
   /** The original of a version; OriginalUnavailable when only its file cannot be had. The caller checks its SHA-256. */
   original(version: ItemVersionRef): Promise<Buffer>;
 }
@@ -52,19 +58,25 @@ export interface OwnAssetsOptions {
   suggest: boolean;
 }
 
+/** An item of the state as an answer has it. */
+function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
+  const files = withVersions ? { versions: versionFilesOf(item) } : {};
+  return { ...factsOf(item), size: null, ...files };
+}
+
 /** The site's own catalog and storage as such a server. */
 export function ownAssets({ catalog, original, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
     signIn: '',
     firstRequest: (names) => names,
-    async resolve(names) {
+    async resolve(names, { versions }) {
       const index = new AssetIndex((await catalog.read()).state);
       const answers = names.map((name) => {
         const parsed = nameIn(name);
         const item = typeof parsed === 'string' ? null : index.find(parsed);
         const near = item === null && suggest && !name.startsWith('~') ? index.near(name) : [];
-        return { name, item: item && { ...factsOf(item), size: null }, near };
+        return { name, item: item && toldItem(item, versions), near };
       });
       return { names: answers, maxBytes };
     },
