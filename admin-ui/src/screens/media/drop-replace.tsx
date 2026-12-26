@@ -100,9 +100,7 @@ export function DropZone({ title, version }: { title: string; version: number })
         {isMany ? 'Only one file can replace a picture' : `Drop here to replace ${title}`}
       </p>
       <p className="text-muted-foreground max-w-xs text-sm">
-        {isMany
-          ? `You are dragging ${files} files.`
-          : `You see both pictures before version ${version} is saved.`}
+        {isMany ? `You are dragging ${files} files.` : `You see both pictures before version ${version} is saved.`}
       </p>
     </div>
   );

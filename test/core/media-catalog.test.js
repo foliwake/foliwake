@@ -250,7 +250,11 @@ describe('the list', () => {
     await core.media.addVersion({ ...change(renamed, 6), file: await stored() });
     await make('f', 7);
     const rest = await core.media.list({ ...asked, limit: 2, cursor: first.cursor });
-    assert.deepEqual([paths(rest), rest.cursor], [['order/d'], null], 'what became newer meanwhile comes first, not again');
+    assert.deepEqual(
+      [paths(rest), rest.cursor],
+      [['order/d'], null],
+      'what became newer meanwhile comes first, not again',
+    );
     const now = ['order/f', 'order/e', 'order/a', 'order/c', 'order/d'];
     assert.deepEqual(paths(await core.media.list(asked)), now);
     assert.deepEqual(paths(await core.media.list({ ...asked, tags: ['kept'] })), ['order/e', 'order/a', 'order/d']);

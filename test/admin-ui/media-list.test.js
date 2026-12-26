@@ -90,7 +90,8 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
 
   before(async () => {
     t = await mediaSites({ ids: ['a'] });
-    for (let i = 0; i < MANY; i += 1) await create(`signs/s${String(i).padStart(2, '0')}`, `${i}`, i, { alt: `Sign ${i}` });
+    for (let i = 0; i < MANY; i += 1)
+      await create(`signs/s${String(i).padStart(2, '0')}`, `${i}`, i, { alt: `Sign ${i}` });
     await create('signs/z-new', 'new', MANY, { tags: ['fresh'] });
     await create('scenes/road', 'road', MANY + 1, { alt: '' });
     admin = await startAdmin(t.project.file);
@@ -109,10 +110,16 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     await startsWith(['scenes/road', 'signs/z-new', 'signs/s59', 'signs/s58']);
     await shot('newest-1440-light');
     await page.getByRole('button', { name: 'Show more' }).click();
-    await page.getByTestId('media-results').getByText(`${MANY + 2} pictures`, { exact: true }).waitFor();
+    await page
+      .getByTestId('media-results')
+      .getByText(`${MANY + 2} pictures`, { exact: true })
+      .waitFor();
     const all = await shown();
     assert.deepEqual([all.length, new Set(all).size, all.at(-1)], [MANY + 2, MANY + 2, 'signs/s00']);
-    await page.getByTestId('media-folders').getByRole('button', { name: /^signs/ }).click();
+    await page
+      .getByTestId('media-folders')
+      .getByRole('button', { name: /^signs/ })
+      .click();
     await startsWith(['signs/z-new', 'signs/s59']);
     await openItem('signs/s59');
     await closeDrawer();
@@ -151,7 +158,9 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     await drawer().getByText('Saved', { exact: true }).waitFor();
     await closeDrawer();
     const empty = page.getByTestId('media-no-match');
-    await empty.getByText('Nothing left to describe: every picture has an alt text or is marked as decoration.').waitFor();
+    await empty
+      .getByText('Nothing left to describe: every picture has an alt text or is marked as decoration.')
+      .waitFor();
     await shot('without-alt-empty-1440-light');
     await page.getByLabel('Search pictures').fill('road');
     await empty.getByText('None of the pictures that fit is without an alt text.').waitFor();
@@ -192,14 +201,20 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     await drawer().getByTestId('drop-zone').getByText('Only one file can replace a picture').waitFor();
     await shot('drop-many-1440-light');
     await send(drawer(), 'drop', files);
-    await drawer().getByRole('alert').getByText(/You dropped 3, and nothing was changed/).waitFor();
+    await drawer()
+      .getByRole('alert')
+      .getByText(/You dropped 3, and nothing was changed/)
+      .waitFor();
     assert.equal(await page.getByTestId('media-replace').count(), 0);
     assert.equal(await page.getByTestId('media-upload').count(), 0);
     await shot('drop-many-said-1440-light');
     await drawer().getByRole('button', { name: 'Replace…' }).click();
     const replace = page.getByTestId('media-replace');
     await send(replace, 'drop', files);
-    await replace.getByRole('alert').getByText(/You dropped 3/).waitFor();
+    await replace
+      .getByRole('alert')
+      .getByText(/You dropped 3/)
+      .waitFor();
     await replace.getByRole('button', { name: 'Cancel' }).click();
   });
 
