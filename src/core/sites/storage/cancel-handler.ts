@@ -3,7 +3,8 @@
 //   restore  the state binding points at the site's storage again, if the move had fenced it (under the
 //            site's locks); a move back's refs of the old copy are put back as they were
 //   delete   every object the move added to the storage it was moving to, then its `site.json` (or the
-//            folder the move made); objects that storage held before the move stay
+//            folder the move made); objects that storage held before the move stay, and keys of a media catalog,
+//            by which it is never used again. A storage that does not answer is left as it is
 // Then the move is `cancelled` (with what was done) and its per-object rows go. Before anything: the storage
 // it was moving to must still be only this move's copy (no site uses it, its `site.json` names this site),
 // and the move's record of what that storage held before must still be there. The operation claims the row
@@ -23,8 +24,7 @@ import { refusal } from '../../errors.js';
 import type { Handler, Work, WorkContext } from '../../operations/executor.js';
 import type { Step } from '../../operations/schemas.js';
 import { storageError, storageRefusal } from './errors.js';
-import { runPlace } from './move-places.js';
-import { refuseTargetTaken } from './previous.js';
+import { reachedTarget, refuseTargetTaken } from './previous.js';
 import { switchFacts } from './move-reconcile.js';
 import { CANCEL_SIDE, claimSide, sideEndTestHooks, stillHolds } from './side-claim.js';
 import { type CancelStorageMoveResult, sideWork } from './side-schemas.js';
@@ -110,7 +110,9 @@ async function undo(work: WorkContext, store: MoveStore, run: MoveRun): Promise<
   requireBaseline(run);
   await refuseTargetTaken(work.runtime, run);
   const bindingRestored = await restoreBinding(work, store, run, holds);
-  const { target, place } = await runPlace(work.runtime, run, 'to');
+  const reached = await reachedTarget(work.runtime, run);
+  if (reached === null) return ended(work, store, run, { ...NOTHING_UNDONE, bindingRestored, destinationLeft: true });
+  const { target, place } = reached;
   const refs = run.ontoPrevious ? await restoreTargetRefs(store.db, run.id, place, holds) : NO_REFS;
   work.steps(stepsAt('delete'));
   // Deletes of an earlier cancel that stopped may still land: none of ours before they can't.
@@ -121,12 +123,21 @@ async function undo(work: WorkContext, store: MoveStore, run: MoveRun): Promise<
     if (!run.ontoPrevious) await removeTargetRecord(target, place, holds);
     return removed;
   });
-  const result = { site: run.site, move: run.id, deleted, bindingRestored, refsRestored: refs.restored };
-  const done = { ...result, refsLeftChanged: refs.changed };
-  holds();
-  endCancel(store, run, work.operation.id, done);
+  const undone = { deleted, refsRestored: refs.restored, refsLeftChanged: refs.changed };
+  return ended(work, store, run, { ...undone, bindingRestored, destinationLeft: false });
+}
+
+const NOTHING_UNDONE = { deleted: 0, refsRestored: 0, refsLeftChanged: 0 };
+
+type Undone = Omit<CancelStorageMoveResult, 'site' | 'move'>;
+
+/** Records that the cancel is over, and what it did; only while it is still this operation's. */
+async function ended(work: WorkContext, store: MoveStore, run: MoveRun, undone: Undone) {
+  const result: CancelStorageMoveResult = { site: run.site, move: run.id, ...undone };
+  stillHolds(store.db, CANCEL_SIDE, run.id, work);
+  endCancel(store, run, work.operation.id, result);
   await sideEndTestHooks.afterEnd?.('cancel');
-  return done;
+  return result;
 }
 
 const NO_REFS = { restored: 0, changed: 0 };

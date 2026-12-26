@@ -119,7 +119,7 @@ function mergedChecks(there: readonly CheckedAs[], more: readonly CheckedAs[]): 
 
 /**
  * Adds the checks of `receipt` to the one a store has of the same bytes, whoever writes it meanwhile. A receipt of
- * another size there is left alone: one of the two is wrong, and the next check of the object tells.
+ * other bytes there is left alone: one of the two is wrong, and the next check of the object tells.
  */
 export async function mergeReceipt(store: Store, receipt: Receipt): Promise<void> {
   const key = receiptKey(receipt.sha256);
@@ -130,7 +130,7 @@ export async function mergeReceipt(store: Store, receipt: Receipt): Promise<void
       continue;
     }
     const there = found.value;
-    if (there.bytes !== receipt.bytes || !Array.isArray(there.checked)) return;
+    if (there.sha256 !== receipt.sha256 || there.bytes !== receipt.bytes || !Array.isArray(there.checked)) return;
     const checked = mergedChecks(there.checked, receipt.checked);
     if (isDeepStrictEqual(checked, there.checked)) return;
     if (await replaceRecord(store, key, { ...there, checked }, found.token)) return;

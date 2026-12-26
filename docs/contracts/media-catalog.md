@@ -57,7 +57,7 @@ Records are JSON. Keys of this document are relative to a store, as in
 | `catalog/v1/genesis.json` | create-only, once | the founding identity of the journal (§2.2) |
 | `catalog/v1/journal/<epoch>/<seq>.json` | create-only | one entry (§3); committed once the root names it |
 | `catalog/v1/snapshots/…` | — | **reserved** for snapshots (§5); nothing writes or reads it yet |
-| `catalog/v1/quarantine/<seq>-<hex>.json` | create-only | an entry that came too late for a storage move (§2.4); no reader follows it |
+| `catalog/v1/used.json` | create-only, once | the mark of a storage a move carried the catalog to (§2.4) |
 
 `<seq>` is the sequence number in 12 decimal digits, zero-padded, from 1 to 999,999,999,999; no key is ever built for
 a sequence outside that range. Only the root is replaced in place; it is a mutable key of the store, and every other
@@ -166,103 +166,108 @@ read never writes, so neither a read nor a status (§3.6) finishes a bootstrap.
 ### 2.4 Storage moves
 
 A storage move copies a site to other storage and then points the site there, under the site's deploy lock and state
-lease. The new storage may be empty, or a copy the site left earlier. For a site with a catalog it keeps these
-invariants:
+lease. For a site with a catalog one rule carries the rest:
+
+**A storage serves one lifetime of a catalog.** A move goes only to storage that never held a record of a catalog; a
+storage that a site with a catalog left, or that a move carried one to, never takes a site again, this one or another.
+To go back, a site moves to new storage. A request that a process sent before it died can therefore land only where no
+reader looks any more, whenever it lands.
+
+The invariants of a move:
 
 1. **One home.** A journal is committed in one storage at a time: the one the site's state binding and its entry both
    name. No step of a move writes to the catalog of the storage the site is on.
-2. **A lifetime has its own epoch.** The switch opens a new epoch in the new storage (§2.2). A request that a process
-   sent before it died, to either storage, in this lifetime or in one before, so lands under an epoch that is closed,
-   or loses the conditional write of the root. It extends no journal.
-3. **The history is whole.** Before the switch the new storage holds every entry of the chain, byte for byte, and
-   genesis. That is proved there: the chain is walked and replayed from the new storage, from the root of the old one.
-4. **Nothing is replaced.** Keys below `catalog/v1/` but the root are written create-only by a move, and it never
-   removes or replaces one, in no step and in neither storage. Another content at such a key stops the move before its
-   switch.
-5. **Only the root activates.** The root of the new storage is written after the fence and before the site's entry names
-   the new storage, over the token of the root read there. Until then a move leaves that root as it is.
-6. **Nothing is lost silently.** An entry that reaches the old storage beyond the last one the new epoch names is no
-   part of the journal. It is kept in quarantine and the move says so.
+2. **The history is whole.** Before the switch the new storage holds genesis and every entry of the chain, byte for
+   byte. That is proved there by the journal's own reader (§2.3), with the time and the read limits of any other reader.
+3. **Nothing found is trusted.** Each run of a move opens an epoch of its own in the new storage, over whatever root an
+   earlier run left there.
+4. **Nothing answered is lost.** A change that was answered as saved, or that somebody was shown, is in the new storage
+   when the site goes on there.
 
-**What is copied.** While the old storage holds genesis, its keys below `catalog/v1/` but the root are listed, copied
-create-only, read back and compared like every other object of a move. Without genesis none is: an opening that lost
-its founder names nothing, and stays where it is. The root is never copied.
+**The mark.** `catalog/v1/used.json` is `{"schema": "catalog-used/1", "scope", "move", "at"}`: the scope, the id of the
+move and when it was asked for, so the same bytes in every run of one move. A move writes it create-only and knows it to
+be stored before it sends the first record of the journal. Two movers so exclude each other: whoever's mark stands owns
+the storage, and the other sends nothing. Nothing removes it: no cancel, no removal of an old copy, no reset.
 
-**The history in the new storage** is refused (`STORAGE_MOVE_JOURNAL_DIVERGED`, nothing switched) when
+A storage counts as **used** when it holds any key below `catalog/v1/`, with or without a mark: every storage a catalog
+was founded in holds one. Also when the site's own state says that it began a catalog there. Such a storage is refused
+(`STORAGE_TARGET_USED`) at the target check, the plan and the acceptance of a move, and once more by each run after the
+storage was bound to the site by its `site.json`, when no other site can take it any more. There, the mark of this very
+move is no refusal: the run goes on with it. A move of a site without a catalog writes no mark, and its storages can be
+used again.
 
-- its genesis is another one, or a copied key holds other bytes;
-- the walk from the old storage's root does not find the whole chain there, or replay refuses it;
-- its own root is damaged or unsupported, or names a tip that is not on the chain. One root is allowed beside those on
-  the chain: one whose tip is its opening and whose opening follows an entry of the chain. That epoch was opened by a
-  move that was cancelled, and holds nothing.
-- the old storage has no root and the new one has.
+**A founding needs no mark.** It knows its opening to be stored before it sends genesis, and genesis before the founding
+root (§3.5), so whenever one of those can still land, a key is there to be seen. Only a first opening can be on its way
+unseen. It may land after another site moved in, also after that site founded a catalog. It names an epoch of its own,
+which no genesis and no root names; no reader reaches it, no founding meets its key, and a move carries only the chain.
+The storage counts as used from then on, as it should.
 
-Genesis is compared before anything is copied, the rest before the switch, once without a lock and again under the
-locks. The root of the old storage is read before its last listing, so that every entry it names is in that listing,
-and again after the check: another root then stops the switch, and a resume starts it again. It is read once more after
-the fence: a root that a dead writer sent can land right before the fence, and somebody may have read it there. Then the
-last pass and its check run again, and the new epoch follows that root. A root that lands later is read by nobody: a
-read or a status of the catalog that ends after the fence is refused (`STORAGE_MOVED`), also one that began before it.
+An **adoption** of a site's own storage with its catalog, by a server that lost its state, is no move and is not refused.
 
-**The switch**, under the locks, in this order:
+**The switch.** All but the last pass runs without a lock and may run again; the rest runs under the locks:
 
 | Step | Written | Killed after it |
 | --- | --- | --- |
-| last pass, check of the history | the new storage: missing objects | nothing switched; the next run does the pass again |
-| fence | the state binding names the new storage | every write of the site is refused; the next run does the pass again and goes on |
-| opening | the new storage: the opening of a new epoch, create-only | the next run opens another epoch; this one is named by nothing |
-| activation | the new storage: its root, epoch and tip at that opening | the next run finds it (below) and goes on |
+| bind | the new storage: `site.json` | the next run binds and checks it again |
+| copy, proof | the new storage: the mark, genesis, the chain | the next run sends what is missing, proves it again |
+| last pass | the new storage: what was saved since | nothing switched; the next run goes on |
+| opening, root | the new storage: an epoch after the tip | nothing switched; the next run opens another |
+| fence | the state binding names the new storage | the site is refused; the next run goes on |
 | entry | the site's entry names the new storage | the switch is done; the next run sweeps |
-| sweep | the new storage: late files, receipts, quarantine | the next run sweeps again; each write is create-only or a merge |
+| sweep | the new storage: late files and receipts | the next run sweeps again |
 
-- The opening is `{"op": "epoch.open", "previous", "last_seq", "last_entry"}` after the tip of the old storage's root,
-  by the principal that asked for the move, with a new request id at the later of the server's time and journal time.
-  It is judged by replay before it is written. The new root has one generation more than the old storage's.
-- **Activated already**: the new storage's root names the old storage's epoch as `previous`, its opening follows the
-  very tip of the old storage's root, and its tip is that opening. Any other root there is written over: nobody can
-  have written to it since the fence, and what it named was checked before.
-- A journal at its last sequence or generation cannot be moved (`CATALOG_JOURNAL_FULL`).
-- **An unfinished bootstrap** (genesis without a root, §3.5) is copied with its genesis and opening, and no epoch is
-  opened: a founding root names no entry but the opening, and no writer sent another entry before that root was
-  known. The next commit finishes it in the new storage.
-- A **cancel** before the entry was written points the state binding back at the old storage, whose catalog the move
-  never wrote. What the move wrote below `catalog/v1/` in the new storage stays there.
+- The opening is `{"op": "epoch.open", "previous", "last_seq", "last_entry"}` after the tip of the old storage's root, by
+  the principal that asked for the move, with a new request id at the later of the server's time and journal time. It is
+  judged by replay before it is written. The new root has one generation more than the old storage's. A journal at its
+  last sequence or generation is refused before the fence (`STORAGE_MOVE_JOURNAL_FULL`).
+- The root is written create-only, or over the token of the root read right before, and only under the locks. So the
+  root a dead run sent either lands first and is written over, or lands later and loses, also when the site is live there.
+- **After the fence** the root of the old storage is read once more. A root that a dead writer sent may have landed
+  right before the fence, and somebody may have been shown it: then the last pass, the opening and the root are made
+  again. One that lands later is shown to nobody (below).
+- Nothing else after the fence needs the new storage. A journal that a reader refuses, there or here, or that is not read
+  within a reader's budget, stops the move before the fence (`STORAGE_MOVE_JOURNAL_DAMAGED`,
+  `STORAGE_MOVE_JOURNAL_NOT_READY`). A run after a fence reads the whole journal before it takes the locks.
+- **Without a root** there is nothing to carry: a store that §2.3 calls empty is moved without its opening and genesis,
+  and the catalog is founded anew; one that it calls damaged is refused.
+- A **cancel** before the entry was written points the state binding back at the old storage first, and does not need
+  the new one for that: when it does not answer, it is left as it is. A new storage with a mark stays used.
 
-**Late entries.** The sweep lists the old storage's entries under the epoch the new root names as `previous`. Each one
-above the last sequence its opening names is copied, create-only, to `catalog/v1/quarantine/<seq>-<hex of its
-SHA-256>.json` in the new storage, and the move warns (`STORAGE_MOVE_LATE_JOURNAL_ENTRY`). That holds for a candidate
-that waited there at the switch too: a switch closes the epoch and adopts nothing (§3.1 is for writers). The request of
-such an entry is unknown in the new storage (§3.6); its caller sends it again with the same id, and it is applied at
-most once. An entry that lands after the sweep stays in the old storage unseen.
+**What late requests can do.** A candidate that waits after the tip at the switch, or a request that lands in the old
+storage afterwards, is no part of the journal. Its request is unknown in the new storage (§3.6); its caller sends it
+again with the same id, and it is applied at most once. The move does not look for it and says nothing.
 
-**Storage that was used before.** Neither a cancel nor the removal of an old copy removes a key below `catalog/v1/`: a
-write that is still on its way could then meet a storage that forgot its journal. Storage that holds nothing else is an
-empty target again, for this site only: its genesis is the genesis of the site's journal, or it has none and no root, and
-every record there names the site's scope (the genesis of another site could still land beside this site's journal).
+**Receipts.** The validation receipt of a file ([files-api.md](files-api.md)) moves with its bytes: once an object was
+copied and read back, and its SHA-256 and size are those the receipt is about, the format is added to the receipt in the
+new storage. A receipt there of other bytes is left alone.
 
-**What a process keeps** of a catalog (§5) belongs to a place, a scope and one lifetime of that place as the site's
-storage, which the time of the site's state binding names. After a move back a process so starts from the store, and not
-from the root it knew.
+**The fence of reads and writes.** Every write of a catalog runs inside the site's state lease, as every other writer of
+a site's storage does. The engine has one way to a commit, and it takes the lease. Inside it the writer checks that the
+site's state binding and the site's entry both name the storage of its settings. The binding alone would not do: from the
+fence on it names the new storage, and a cancel may take that back. The entry is read from the record the move itself
+commits (the site database, or the project file), never from a copy kept in memory. A read or a status makes the same
+two checks before it looks and once more when it knows its answer, and compares since when the state is bound. When one
+of them names other storage, or changed meanwhile, the call is refused (`STORAGE_MOVED`, `submitted: false`); when one
+cannot be read, the call fails and gives no answer.
 
-**Receipts.** The validation receipt of a file ([files-api.md](files-api.md)) moves with its bytes: once the object it
-is about was copied and read back, the formats the receipt names for it are added to the receipt in the new storage. A
-receipt there of another size is left alone.
+The lease is given back only after every call the write made through its writer has ended, also one that the write did
+not wait for because it failed or was in a hurry; no further call is taken meanwhile. The move's last pass, its fence and
+the site's entry are written under the same lease. So:
 
-**The write fence.** Every write of a catalog runs inside the site's state lease with the site's binding checked there,
-as every other writer of a site's storage does. The engine has one way to a commit, and it takes the lease. The lease is
-given back only after every call the write made through its writer has ended, also one that the write did not wait for
-because it failed or was in a hurry; no further call is taken meanwhile. A server that serves one site from several
-processes gives them one state folder. The move's last pass, its fence, its activation and the site's entry are written
-under the same lease. So:
-
-- a write that comes first ends before the last pass, which copies it;
-- a write that comes after the fence, also from a process with older settings, finds the binding naming other storage:
-  it is refused before anything is sent (`STORAGE_MOVED`, `submitted: false`), whatever it meets at the storage it left:
-  a state bound to this site on other storage than the settings name is a move. A state of another site, a damaged
-  binding and a site that is not bound keep errors of their own. The same request sent again, with the site's settings
-  read again, is applied on the new storage;
+- a write that comes first ends before the last pass, which carries it over;
+- a write that comes after the fence, also from a process with older settings, is refused before anything is sent,
+  whatever it meets at the storage it left. The same request sent again, with the site's settings read again, is applied
+  on the new storage. A state of another site, a damaged binding and a site that is not bound keep errors of their own;
 - a writer that dies in the lease is a dead holder, whose lease the move takes over. What it had sent may still land
-  later, as may a write abandoned at its deadline: a late entry, or a root of the old storage nobody reads.
+  later, as may a write abandoned at its deadline.
+
+A server that serves one site from several processes gives them one state folder. **A server with another state folder**
+shares neither the lease nor the binding. It can rely on the journal itself: its commits and those of others exclude each
+other by the root, and while its settings and the entry name one storage it reads that storage's journal. If it reads
+the entry from the same site database, it is refused once the entry is written. It cannot rely on the fence: what it
+commits to the old storage between the move's last look at the root and the entry is lost, though it was answered. Such a
+server must not write while the site moves; if it has an entry of its own, it stays on the old storage until that entry
+is changed.
 
 **Storage resets.** A reset empties a storage and uses the same keys again, so a write of the old catalog that its
 writer gave up waiting for could land among the records of the new one, and no wait bounds that. A reset is therefore
@@ -678,19 +683,19 @@ no snapshot: no manifest, no shard and no way for a reader to take a state it di
 `catalog/v1/snapshots/…` are reserved for it.
 
 A process may keep what it replayed, but only as a cache of the replay. It keeps, for each place in a store and each
-scope it serves, and each lifetime of the place as the site's storage (§2.4): the last root it accepted (its bytes and
-token), the state it authenticated and applied through that root's tip, whether it checked genesis, and a latch. Every
-handle of the process that reaches the same place shares them: two S3 handles whose objects have one URL (the place is
-computed from the very URL the transport builds: the endpoint's origin, scheme and host in lower case and a default
-port dropped, then the path of the bucket's URL and the prefixes of views over it, each segment percent-encoded as a
-request carries it; so an endpoint that names the bucket and a bucket that names the prefix are one place, and a `/`
-encoded inside a bucket name is not a segment break; an endpoint with more than one spelling, such as a space, an
-escape, an empty or dot segment, a query or a fragment, is refused when the store is made), two views of a store with
-one prefix, two handles of one folder (compared by its real path; a folder not made yet by the real path of its nearest
+scope it serves: the last root it accepted (its bytes and token), the state it authenticated and applied through that
+root's tip, whether it checked genesis, and a latch. Every handle of the process that reaches the same place shares
+them: two S3 handles whose objects have one URL (the place is computed from the very URL the transport builds: the
+endpoint's origin, scheme and host in lower case and a default port dropped, then the path of the bucket's URL and the
+prefixes of views over it, each segment percent-encoded as a request carries it; so an endpoint that names the bucket
+and a bucket that names the prefix are one place, and a `/` encoded inside a bucket name is not a segment break; an
+endpoint with more than one spelling, such as a space, an escape, an empty or dot segment, a query or a fragment, is
+refused when the store is made), two views of a store with one
+prefix, two handles of one folder (compared by its real path; a folder not made yet by the real path of its nearest
 existing parent). A prefix with a `.` or `..` segment is refused: it would name another place than it says. Reads,
-statuses and commits of one place and scope run one after the other in the process (one queue), and callers get copies
-of the state. Any number of processes, on any number of machines, may serve one catalog: each commit is decided by the
-conditional write of the root.
+statuses and commits of one place and scope run one after the other in the process (one queue), and callers get
+copies of the state. Any number of processes, on any number of machines, may serve one
+catalog: each commit is decided by the conditional write of the root.
 
 - **Accepting a root.** A root the process wrote, or one that continues the last it accepted, is accepted at once,
   before the next store call. A process with no root accepts one only once its walk (§2.3) has authenticated its

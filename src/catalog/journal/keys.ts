@@ -4,6 +4,8 @@
 export const CATALOG_PREFIX = 'catalog/v1/';
 /** The root: epoch, opening, generation, state and tip of the journal. */
 export const EPOCH_KEY = `${CATALOG_PREFIX}epoch.json`;
+/** The mark of a storage a move carried a catalog to (contract §2.4): it serves no other lifetime of one. */
+export const USED_KEY = `${CATALOG_PREFIX}used.json`;
 /** The founding identity of the journal, created once. */
 export const GENESIS_KEY = `${CATALOG_PREFIX}genesis.json`;
 
@@ -22,10 +24,4 @@ export function entryKey(epoch: string, seq: number): string {
     throw new RangeError(`No catalog entry has the sequence ${seq}.`);
   }
   return `${CATALOG_PREFIX}journal/${epoch}/${String(seq).padStart(SEQ_DIGITS, '0')}.json`;
-}
-
-/** Where a storage move keeps a late entry of the journal key `key`: by its sequence and the hash of its bytes. */
-export function quarantineKey(key: string, digest: string): string {
-  const seq = key.slice(key.lastIndexOf('/') + 1).replace(/\.json$/, '');
-  return `${CATALOG_PREFIX}quarantine/${seq}-${digest.replace(/^sha256:/, '')}.json`;
 }

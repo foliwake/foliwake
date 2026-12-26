@@ -1,12 +1,10 @@
 // The switch of a storage move: under the site's deploy lock and state lease (every writer of the site
-// holds one of them), the last changes are copied and checked, then ordered writes point the site at
-// the new storage:
+// holds one of them), the last changes are copied and checked and the media catalog gets the epoch it goes on in
+// (./catalog-move.ts), then two ordered writes point the site at the new storage:
 //   1. the fence: the state binding names the new storage (../../sites/binding-rebind.ts). From here a
-//      process that still holds the old settings cannot write anywhere: its binding check fails. When a dead writer's
-//      root landed right before it, the last pass runs once more: a reader may have seen that change.
-//   2. the activation: the journal of the site's media catalog goes on in the new storage, in an epoch of its own
-//      (./catalog-move.ts).
-//   3. the commit: the site's entry names the new storage (the caller's port, revision-guarded).
+//      process that still holds the old settings cannot write anywhere: its binding check fails. When a change of the
+//      catalog that a dead writer sent landed right before it, the last pass runs once more: somebody may have read it.
+//   2. the commit: the site's entry names the new storage (the caller's port, revision-guarded).
 // A crash between them leaves live on the complete old copy and every write refused until a resume runs
 // the switch again. After the commit, the sweep copies what a writer outside the locks still put into the
 // old storage.
@@ -106,16 +104,14 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
   await finalPass(context);
   await phaseReached('final');
   await fence(context);
-  if (!(await context.catalog.isUnmoved())) await finalPass(context);
-  await context.catalog.activate(db);
+  if (!(await context.catalog.isCurrent())) await finalPass(context);
   await commit(context);
   return 'switched';
 }
 
 /** Every object of the source now, refs too, copied and checked; refs the source no longer has removed. */
 async function finalPass(context: MoveContext): Promise<void> {
-  const { store, run, from, to, pass, catalog } = context;
-  await catalog.pin();
+  const { store, run, from, to, pass } = context;
   await listSource(store.ledger, run.id, from.admin);
   const all = { ...pass, shouldStop: undefined };
   await copyPass(store.ledger, run.id, from, to, { ...all, mutable: 'copy' });
@@ -126,8 +122,9 @@ async function finalPass(context: MoveContext): Promise<void> {
     const message = 'A file of the current storage was not copied and checked before the switch; nothing was switched.';
     throw new MoveError(MOVE_INCOMPLETE, message, { retryable: true });
   }
-  await catalog.check();
-  await catalog.requireUnmoved();
+  await context.catalog.follow({ mayStop: false });
+  await context.catalog.open();
+  await phaseReached('opened');
 }
 
 async function fence(context: MoveContext): Promise<void> {

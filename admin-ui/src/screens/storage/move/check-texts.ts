@@ -9,7 +9,7 @@ import type {
   StorageKind,
 } from '../../../api/storage-types';
 
-export type CheckOutcome = 'pass' | 'missing' | 'permission' | 'bad-key' | 'not-empty' | 'foreign' | 'space' | 'failed';
+export type CheckOutcome = 'pass' | 'missing' | 'permission' | 'bad-key' | 'not-empty' | 'used' | 'foreign' | 'space' | 'failed';
 
 /** A refusal of the check itself (core's error code and message), shown instead of a step list. */
 export interface CheckRefusal {
@@ -54,6 +54,7 @@ export function checkOutcome(result: CheckStorageTargetResult): CheckOutcome {
   if (step.id === 'env' && step.variable) return 'missing';
   if (step.code === 'STORAGE_TARGET_FOREIGN') return 'foreign';
   if (step.code === 'STORAGE_TARGET_NOT_EMPTY') return 'not-empty';
+  if (step.code === 'STORAGE_TARGET_USED') return 'used';
   if (step.code === 'STORAGE_TARGET_NO_SPACE') return 'space';
   return providerOutcome(step) ?? 'failed';
 }
@@ -72,6 +73,7 @@ export function failedHeadline(outcome: CheckOutcome, step: ProbeStep | undefine
   if (outcome === 'bad-key') return 'The key was not accepted';
   if (outcome === 'permission') return (step && CANNOT[step.id]) ?? 'The key was refused';
   if (outcome === 'not-empty') return 'The bucket already holds files';
+  if (outcome === 'used') return 'The bucket was used before and cannot be used again';
   if (outcome === 'foreign') return 'The bucket holds another Foliwake site';
   if (outcome === 'space') return 'Not enough free disk space';
   return step ? `The check stopped at “${STEP_NAME[step.id]}”` : 'The check did not pass';

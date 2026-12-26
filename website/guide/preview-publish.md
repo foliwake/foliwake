@@ -116,7 +116,7 @@ phone the rail opens from the menu button.
   copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
   one again as a new version, and **Rename or move…** keeps the old path working. The originals are private, and
   [pages cannot use these pictures yet](/reference/limitations#media-catalog). The first upload starts the site's media
-  catalog; after that the site's storage can be moved, but not reset.
+  catalog; after that the site's storage cannot be reset, and it moves only to a new, empty bucket.
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 
 ### Undo a publication, take a page off live

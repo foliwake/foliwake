@@ -1,16 +1,17 @@
 // A storage move of a site with a media catalog, whole (docs/contracts/media-catalog.md §2.4): real sites, `a` on a
-// local folder and `b` on the local SeaweedFS. The catalog goes with the site and on from there, also in a process that
-// ran all the while and after a move back; a process killed at each step of a move is followed by a run that ends it;
-// a move cancelled after it opened its epoch leaves the site as it was, and its storage may be asked for again; storage
-// with another history is refused; receipts move with their bytes; and a reset stays refused.
+// local folder and `b` on the local SeaweedFS. The catalog goes with the site and on from there, also in a server that
+// ran all the while; a process killed at each step of a move is followed by a run that ends it; a storage that held the
+// catalog, cancelled or left, is refused to every site; a cancel gives a fenced site back its storage without the new
+// one; receipts move with their bytes; and a reset stays refused.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 
-import { EPOCH_KEY } from '../../dist/catalog/index.js';
+import { EPOCH_KEY, USED_KEY } from '../../dist/catalog/index.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createCaller, createOperatorCaller } from '../../dist/core/index.js';
+import { moveAcceptTestHooks } from '../../dist/core/sites/storage/move.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
 import { bucketAdmin } from '../../dist/store/bucket-admin.js';
@@ -102,7 +103,7 @@ const failAt = (phase) => (reached) => {
 
 describe('a storage move of a site with a media catalog', { skip: skipStore, timeout: 1_500_000 }, () => {
   for (const id of ['a', 'b']) {
-    test(`site ${id}: a server that runs all the while goes on with the catalog, there and back, twice`, async () => {
+    test(`site ${id}: a server that runs all the while goes on with the catalog, move after move`, async () => {
       const { file } = fixtures[0].project;
       await save(file, id, 'before/one');
       const runtime = createCliRuntime({ configFile: file, contentFolder: null, debug: false });
@@ -115,9 +116,12 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
       const runs = async (target) => ok(await finished(core, await startMove(core, id, target)), 'move');
       try {
         await rename('before/one', 'Before');
+        const fresh = async () => s3Target(await freshBucket(made));
         let title = 'Before';
-        for (const [turn, target] of [s3Target(await freshBucket(made)), BACK, BACK, BACK].entries()) {
+        for (const [turn, target] of [await fresh(), await fresh()].entries()) {
           await runs(target);
+          await assert.rejects(startMove(core, id, BACK), /STORAGE_TARGET_USED/);
+          await removeOld(file, id);
           assert.equal((await media.get({ site: id, item: 'before/one' })).title, title);
           title = `After move ${turn + 1}`;
           const { item } = await rename('before/one', title);
@@ -128,12 +132,12 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
         await closeCore(runtime);
       }
       const root = await recordAt((await catalogSiteOf(file, id)).store, EPOCH_KEY);
-      assert.equal(root.tip.seq, 3 + 4 * 2, 'an opening, a picture, a title; for each move an epoch and a title');
+      assert.equal(root.tip.seq, 3 + 2 * 2, 'an opening, a picture, a title; for each move an epoch and a title');
     });
   }
 
   // Each run is killed at its step, and the next one goes on: what holds in between is in the table of the contract.
-  const STEPS = ['bound', 'copied', 'verified', 'converged', 'final', 'rebound', 'fenced', 'opened', 'activated'];
+  const STEPS = ['bound', 'copied', 'verified', 'converged', 'opened', 'final', 'rebound', 'fenced'];
   // (A run after "entry-committed" goes on with the sweep; one that dies at "committed" is the same to the next one.)
   const DONE = ['entry-committed', 'swept'];
 
@@ -154,15 +158,14 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
       asked = { mode: 'resume', input: { site: 'a', move: id } };
       assert.equal((await storeOf(file, 'a')).bucket, DONE.includes(step) ? bucket : from.bucket, step);
       const isFenced = STEPS.indexOf(step) >= STEPS.indexOf('rebound');
-      if (isFenced) {
+      if (isFenced && !DONE.includes(step)) {
         await assert.rejects(save(file, 'a', `at/${step}`), { code: 'STORAGE_MOVED' }, step);
       } else {
         assert.equal((await save(file, 'a', `at/${step}`)).result, 'applied', step);
         saved.push(`at/${step}`);
       }
       const root = await readJsonKey(s3Config(bucket), EPOCH_KEY);
-      const isActive = step === 'activated' || DONE.includes(step);
-      if (!isActive) assert.equal(root, null, `${step}: the new storage has no root yet`);
+      if (STEPS.indexOf(step) < STEPS.indexOf('opened') && !DONE.includes(step)) assert.equal(root, null, step);
       assert.deepEqual(await pathsNow(file, 'a'), [...saved].sort(), step);
     }
     const resumed = withCore(file, async (core) => finished(core, await core.sites.resumeStorageMove(asked.input)));
@@ -171,68 +174,76 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     assert.deepEqual(await pathsNow(file, 'a'), [...saved, 'end'].sort());
     const [old, now] = [await readJsonKey(from, EPOCH_KEY), await readJsonKey(s3Config(bucket), EPOCH_KEY)];
     assert.deepEqual([now.previous, now.opening.seq], [old.epoch, old.tip.seq + 1], 'one epoch was opened after it');
-    assert.deepEqual(await keysOf(s3Config(bucket), `${PREFIX}quarantine/`), []);
   });
 
-  test('cancelled after its epoch was opened: the site goes on where it was, and may go there again', async () => {
+  /** What the target check of `site` says of a storage's contents. */
+  const emptyStep = (file, site, target) =>
+    withCore(file, async (core) => {
+      const { steps } = await core.sites.checkStorageTarget({ site, target });
+      return steps.find(({ id }) => id === 'empty').code;
+    });
+
+  test('cancelled after its epoch was opened: the site goes on where it was, and nobody may go there again', async () => {
     const { file } = fixtures[2].project;
     const from = await storeOf(file, 'a');
     await save(file, 'a', 'one');
     const target = s3Target(await freshBucket(made));
-    assert.equal((await move(file, 'a', target, failAt('activated'))).state, 'failed');
+    assert.equal((await move(file, 'a', target, failAt('fenced'))).state, 'failed');
     await assert.rejects(save(file, 'a', 'refused'), { code: 'STORAGE_MOVED' });
-    assert.equal(ok(await cancel(file, 'a'), 'cancel').result.bindingRestored, true);
+    const { result } = ok(await cancel(file, 'a'), 'cancel');
+    assert.deepEqual([result.bindingRestored, result.destinationLeft], [true, false]);
     assert.deepEqual(await storeOf(file, 'a'), from);
     const left = await keysOf(s3Config(target.bucket));
-    assert.ok(left.length > 0 && left.every((key) => key.startsWith(PREFIX)), 'only the catalog is left there');
+    assert.ok(left.includes(USED_KEY) && left.every((key) => key.startsWith(PREFIX)), 'only the catalog is left there');
     await save(file, 'a', 'two');
-
-    const foreign = await withCore(file, (core) => core.sites.checkStorageTarget({ site: 'b', target }));
-    assert.equal(
-      foreign.steps.find(({ id }) => id === 'empty').code,
-      'STORAGE_TARGET_NOT_EMPTY',
-      'not for another site',
-    );
-    ok(await move(file, 'a', target), 'the second move');
+    for (const site of ['a', 'b']) assert.equal(await emptyStep(file, site, target), 'STORAGE_TARGET_USED', site);
+    const plan = await withCore(file, (core) => core.sites.moveStoragePlan({ site: 'a', target }));
+    assert.equal(plan.problem.code, 'STORAGE_TARGET_USED');
+    ok(await move(file, 'a', s3Target(await freshBucket(made))), 'a move to new storage');
     await save(file, 'a', 'three');
     assert.deepEqual(await pathsNow(file, 'a'), ['one', 'three', 'two']);
   });
 
-  test('an old copy removed leaves its catalog; the site can move back onto that folder', async () => {
+  test('an old copy removed leaves its catalog, and its storage takes no site again', async () => {
     const { file } = fixtures[2].project;
-    const { previous } = await withCore(file, (core) => core.sites.storageSummary({ site: 'a' }));
-    assert.equal(previous.kind, 'local');
-    ok(await removeOld(file, 'a'), 'removal');
-    const moved = await storeOf(file, 'a');
-    // This installation has no folder of its own for sites: the folder is named as the move recorded it.
-    const old = { endpoint: fixtures[2].local, bucket: 'site-a', region: '', accessKeyId: '', secretAccessKey: '' };
-    const left = await keysOf(old);
+    await save(file, 'b', 'here');
+    const from = await storeOf(file, 'b');
+    ok(await move(file, 'b', s3Target(await freshBucket(made))), 'move');
+    ok(await removeOld(file, 'b'), 'removal');
+    const left = await keysOf(from);
     assert.ok(left.length > 0 && left.every((key) => key.startsWith(PREFIX)));
-    const { isLeftoverOf } = await import('../../dist/catalog/journal/presence.js');
-    const place = { store: openStore(old), admin: bucketAdmin(old) };
-    const scope = scopeOf(await catalogSiteOf(file, 'a'));
-    assert.equal(await isLeftoverOf(place, openStore(moved), scope), true);
-    const other = await storeOf(file, 'b');
-    assert.equal(await isLeftoverOf(place, openStore(other), scope), false, 'not for a site without this journal');
+    const target = s3Target(from.bucket);
+    for (const site of ['a', 'b']) assert.equal(await emptyStep(file, site, target), 'STORAGE_TARGET_USED', site);
   });
 
-  test('a kept old copy with a change of its own is refused; the site stays, and the move is cancelled', async () => {
+  test('a storage used between the plan and the run is refused by the run', async () => {
     const { file } = fixtures[2].project;
-    const from = await catalogSiteOf(file, 'b');
-    await save(file, 'b', 'shared');
-    ok(await move(file, 'b', s3Target(await freshBucket(made))), 'move');
-    const there = await storeOf(file, 'b');
-    // Past the engine: no writer of the site reaches the storage it left.
-    await catalogOf(from.store, scopeOf(from)).commit(request([createPicture(scopeOf(from), 'only/there')]));
-    const root = await recordAt(from.store, EPOCH_KEY);
-    const refused = await move(file, 'b', BACK);
-    assert.equal(refused.state, 'failed');
-    assert.match(JSON.stringify(refused.error), /STORAGE_MOVE_JOURNAL_DIVERGED/);
-    assert.deepEqual(await storeOf(file, 'b'), there);
+    const target = s3Target(await freshBucket(made));
+    const lone = 'catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000001.json';
+    moveAcceptTestHooks.afterRecord = async () => void (await openStore(s3Config(target.bucket)).putCreateOnly(lone, Buffer.from('{}')));
+    try {
+      const refused = await move(file, 'b', target);
+      assert.match(JSON.stringify(refused.error), /STORAGE_TARGET_USED/);
+    } finally {
+      moveAcceptTestHooks.afterRecord = undefined;
+    }
     ok(await cancel(file, 'b'), 'cancel');
-    assert.deepEqual(await recordAt(from.store, EPOCH_KEY), root, 'nothing of it was touched');
     await save(file, 'b', 'goes/on');
-    assert.deepEqual(await pathsNow(file, 'b'), ['goes/on', 'shared']);
+  });
+
+  test('the new storage is lost after the fence: a cancel gives the site its own back', async () => {
+    const { file } = fixtures[2].project;
+    const target = s3Target(await freshBucket(made));
+    const from = await storeOf(file, 'b');
+    assert.equal((await move(file, 'b', target, failAt('fenced'))).state, 'failed');
+    await deleteTestBucket({ ...seaweed, bucket: target.bucket });
+    await assert.rejects(save(file, 'b', 'refused'), { code: 'STORAGE_MOVED' });
+    const { result } = ok(await cancel(file, 'b'), 'cancel');
+    assert.deepEqual([result.bindingRestored, result.destinationLeft], [true, true]);
+    assert.deepEqual(await storeOf(file, 'b'), from);
+    await save(file, 'b', 'after/the-loss');
+    ok(await move(file, 'b', s3Target(await freshBucket(made))), 'a move after it');
+    assert.deepEqual(await pathsNow(file, 'b'), ['after/the-loss', 'goes/on', 'here']);
   });
 
   /** An object with a receipt of its check, as an upload leaves them. */
@@ -255,6 +266,10 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     });
     const song = await stored(from, 'song', 'media', 'mp3');
     const orphan = await stored(from, 'no bytes', 'media', 'mp3');
+    const damaged = await stored(from, 'true bytes', 'media', 'wav');
+    const wrong = `media/${damaged.receipt.sha256}.wav`;
+    await bucketAdmin(from).remove([wrong]);
+    await openStore(from).putCreateOnly(wrong, Buffer.from('fake bytes'));
     await bucketAdmin(from).remove([`media/${orphan.receipt.sha256}.mp3`]);
     ok(await removeOld(file, 'a'), 'removal of the earlier copy');
 
@@ -273,7 +288,9 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
     for (const { key, receipt } of [picture, song, late]) {
       assert.deepEqual(await readJsonKey(s3Config(second.bucket), key), receipt);
     }
-    assert.equal(await readJsonKey(s3Config(second.bucket), orphan.key), null, 'a receipt without its bytes stays');
+    for (const { key } of [orphan, damaged]) {
+      assert.equal(await readJsonKey(s3Config(second.bucket), key), null, 'a receipt without its very bytes stays');
+    }
   });
 
   test('a reset of the new storage is refused, as of the old one', async () => {

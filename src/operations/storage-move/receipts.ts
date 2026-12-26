@@ -9,21 +9,23 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { type CheckedAs, type Receipt, mergeReceipt, receiptOf } from '../../files/upload/receipts.js';
 import { runBounded } from './pool.js';
-import { COPY_CONCURRENCY, isReceiptKey } from './records.js';
+import { COPY_CONCURRENCY, RECEIPTS, isReceiptKey } from './records.js';
 import type { MoveContext } from './run-types.js';
 import { withRetries } from './transfer.js';
 
-const RECEIPTS = 'file-facts/';
-const VERIFIED_SQL = `SELECT 1 FROM storage_move_objects WHERE move_id = ? AND key = ? AND state = 'verified'`;
+const VERIFIED_SQL = `SELECT 1 FROM storage_move_objects
+  WHERE move_id = ? AND key = ? AND state = 'verified' AND sha256 = ? AND size = ?`;
 
 /** Where the bytes of a format of a receipt are: a data file, or an original (src/files/key-class.ts). */
 const keysOf = ({ sha256 }: Receipt, { format }: CheckedAs): string[] =>
   ['media', 'private'].map((folder) => `${folder}/${sha256}.${format}`);
 
-/** The formats of a receipt whose object is in the new storage, read back by this move. */
+/** The formats of a receipt whose object this move read back from the new storage as the bytes the receipt is about. */
 function movedFormats(db: DatabaseSync, moveId: string, receipt: Receipt): CheckedAs[] {
   const isVerified = db.prepare(VERIFIED_SQL);
-  return receipt.checked.filter((entry) => keysOf(receipt, entry).some((key) => isVerified.get(moveId, key)));
+  const { sha256, bytes } = receipt;
+  const isThere = (key: string) => isVerified.get(moveId, key, sha256, bytes) !== undefined;
+  return receipt.checked.filter((entry) => keysOf(receipt, entry).some(isThere));
 }
 
 /** Adds the receipts of the current storage to the new one's, for the objects that are there. */

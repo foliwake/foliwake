@@ -11,6 +11,7 @@ import { roleAllows } from '../permissions.js';
 import type { CoreSite } from '../runtime.js';
 import { boundStoreFor } from '../sites/bound-store.js';
 import { credentialedSite } from '../sites/settings.js';
+import { entryTargetOf } from '../sources/site-entry.js';
 import type { CoreContext } from '../trpc.js';
 
 export type MediaAction = 'read' | 'write';
@@ -50,6 +51,8 @@ export async function openMedia(ctx: CoreContext, siteId: string, action: MediaA
   const { store } = await unlessMoved(config, () => boundStoreFor(config));
   const { storageTarget, stateDir, dbPath, lockWaitMs } = config;
   const org = organizationOf(site);
-  const catalog = openSiteCatalog({ org, id: site.id, store, storageTarget, stateDir, dbPath, lockWaitMs });
+  const entryTarget = () => entryTargetOf(ctx.runtime, site.id);
+  const at = { org, id: site.id, store, storageTarget, entryTarget };
+  const catalog = openSiteCatalog({ ...at, stateDir, dbPath, lockWaitMs });
   return { grant: requireGrant(ctx.grant), site, config, store, catalog };
 }

@@ -2,6 +2,7 @@
 // name it at one moment, a catalog opened on it as a process of its own, and stores that hold one write back.
 import { newCatalogProcess } from '../../dist/catalog/journal/catalog.js';
 import { openSiteCatalog } from '../../dist/catalog/index.js';
+import { entryTargetOf } from '../../dist/core/sources/site-entry.js';
 import { openStore } from '../../dist/store/index.js';
 import { delegate } from '../catalog/journal-helpers.js';
 import { withCore } from './storage-move-site.js';
@@ -10,7 +11,9 @@ import { withCore } from './storage-move-site.js';
 export async function catalogSiteOf(file, id) {
   const settings = await withCore(file, (_core, runtime) => runtime.siteSettings(id));
   const { stateDir, dbPath, storageTarget } = settings;
-  return { org: settings.org ?? 'default', id, store: openStore(settings.store), storageTarget, stateDir, dbPath };
+  const entryTarget = () => withCore(file, (_core, runtime) => entryTargetOf(runtime, id));
+  const store = openStore(settings.store);
+  return { org: settings.org ?? 'default', id, store, storageTarget, entryTarget, stateDir, dbPath };
 }
 
 export const scopeOf = (site) => ({ org: site.org, site: site.id });

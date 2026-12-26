@@ -111,7 +111,7 @@ describe('Media', { timeout: 280_000 }, () => {
     const empty = page.getByTestId('media-empty');
     await empty.waitFor();
     assert.match(await empty.innerText(), /cannot be reset yet/);
-    assert.doesNotMatch(await empty.innerText(), /moved/, 'a catalog moves with its site');
+    assert.match(await empty.innerText(), /moves only to a new, empty bucket/);
     await shot('01-empty-light');
     await empty.getByRole('button', { name: 'Upload pictures' }).click();
     const dialog = page.getByTestId('media-upload');

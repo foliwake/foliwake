@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
 import { moveTestHooks } from '../../dist/operations/storage-move/run-types.js';
 import { closeSiteStores } from '../../dist/sites/store/open.js';
-import { bucketAdmin } from '../../dist/store/bucket-admin.js';
 import { closeLocalStores, openStore } from '../../dist/store/index.js';
 import { createPicture, recordAt, request, tipOf, writeCandidate } from '../catalog/journal-helpers.js';
 import { deleteTestBucket } from '../store/helpers.js';
@@ -185,7 +184,6 @@ const ROWS = [
     },
     answer: 'CATALOG_BUSY',
     move: 'succeeded',
-    late: 1,
   },
   ...['final', 'fenced'].map((phase) => ({
     name: `the root of an entry was sent before the switch and lands at "${phase}"`,
@@ -199,15 +197,14 @@ const ROWS = [
     carried: true,
   })),
   {
-    name: 'the root of an entry was sent before the switch and lands after the activation',
+    name: 'the root of an entry was sent before the switch and lands after the entry was committed',
     seeded: true,
     at: {
       converged: (run) => unanswered(run, EPOCH_KEY),
-      activated: (run) => run.held.land().then(({ status }) => assert.equal(status, 'ok')),
+      'entry-committed': (run) => run.held.land().then(({ status }) => assert.equal(status, 'ok')),
     },
     answer: 'CATALOG_BUSY',
     move: 'succeeded',
-    late: 1,
   },
   {
     name: 'a candidate waits at the switch',
@@ -220,7 +217,6 @@ const ROWS = [
     },
     answer: undefined,
     move: 'succeeded',
-    late: 1,
   },
   {
     name: 'the writer is killed before it sends genesis, holding the lease',
@@ -291,15 +287,6 @@ async function resume({ file, id }) {
 
 const rootIn = (store) => recordAt(store, EPOCH_KEY).catch(() => null);
 
-/** The entries a move kept in quarantine, and whether it said so. */
-async function lateOf({ file, id }, store) {
-  const { move } = await withCore(file, (core) => core.sites.storageMove({ site: id }));
-  const isWarned = (move.warnings ?? []).some(({ code }) => code === 'STORAGE_MOVE_LATE_JOURNAL_ENTRY');
-  const keys = [];
-  for await (const page of bucketAdmin(store).list({ prefix: 'catalog/v1/quarantine/' })) keys.push(...page);
-  return { kept: keys.length, isWarned };
-}
-
 /** The change is on the new storage before its request is sent again. */
 async function requireCarried(run) {
   const { state } = await freshCatalog(await catalogSiteOf(run.file, run.id)).read();
@@ -320,8 +307,7 @@ async function requireOneCatalog(run, moved, newStore) {
   const [left, root] = [await rootIn(run.old.store), await rootIn(now.store)];
   if (left === null) return;
   // What the old storage keeps is closed: the epoch the new one goes on from, or a founding that holds nothing.
-  if (root.previous === null) assert.deepEqual([left.epoch, left.tip.seq], [root.epoch, 1]);
-  else assert.equal(left.epoch, root.previous);
+  if (left.tip.seq > 1) assert.equal(left.epoch, root.previous);
 }
 
 describe('a catalog write and the switch of a storage move', { skip: skipStore, timeout: 1_500_000 }, () => {
@@ -353,8 +339,6 @@ describe('a catalog write and the switch of a storage move', { skip: skipStore, 
       assert.equal(after ?? (await run.answer), row.answer);
       if (row.resumed) assert.equal((await resume(run)).state, 'succeeded');
       const moved = row.move === 'succeeded' || row.resumed === true;
-      const late = row.late ?? 0;
-      if (moved) assert.deepEqual(await lateOf(run, s3Config(target.bucket)), { kept: late, isWarned: late > 0 });
       if (row.carried) await requireCarried(run);
       await requireOneCatalog(run, moved, openStore(s3Config(target.bucket)));
     });

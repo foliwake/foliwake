@@ -13,6 +13,7 @@ import { toCoreFailure, type CoreError } from '../../errors.js';
 import { openOperationTable } from '../../operations/table.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
+import { hasFounding } from '../../../catalog/index.js';
 import { storageError } from './errors.js';
 import { fingerprintOf, requireMovable } from './move.js';
 import { storeConfigOf } from './move-places.js';
@@ -111,6 +112,8 @@ async function problemOf(ctx: CoreContext, siteId: string, resolved: ResolvedTar
   if (run) return storageError('STORAGE_MOVING');
   // A move back goes onto the kept old copy (resolving it refused a site that keeps none).
   if (!resolved.ontoPrevious && (await keepsOldCopy(to.dbPath, siteId))) return storageError('STORAGE_PREVIOUS_KEPT');
+  const wasUsed = await withMoveStore(to.dbPath, ({ db }) => hasFounding(db, to.storageTarget));
+  if (wasUsed) return storageError('STORAGE_TARGET_USED');
   return to.missingCredentials.length > 0 ? storageError('STORAGE_KEYS_MISSING') : null;
 }
 

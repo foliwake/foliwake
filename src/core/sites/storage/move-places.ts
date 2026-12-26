@@ -64,16 +64,11 @@ export interface MovePlaces {
   toConfig: CredentialedSite['store'];
 }
 
-/** Both places of a run of a move, opened with the keys the site uses there. */
+/** Both places of a move, opened with the keys the site uses there. */
 export async function openPlaces(runtime: CoreRuntime, siteId: string, from: StoragePlace, to: StoragePlace) {
   const fromConfig = storeConfigOf(await settingsAt(runtime, siteId, from));
   const toConfig = storeConfigOf(await settingsAt(runtime, siteId, to));
-  const places: MovePlaces = {
-    from: placeOf(fromConfig, 'copied'),
-    to: placeOf(toConfig, 'copied'),
-    fromConfig,
-    toConfig,
-  };
+  const places: MovePlaces = { from: placeOf(fromConfig), to: placeOf(toConfig), fromConfig, toConfig };
   return places;
 }
 

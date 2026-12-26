@@ -44,10 +44,19 @@ const FILES = { 'refs/live.json': '{"live":1}', 'blobs/sha256/aa': 'a page' };
 class Stopped extends Error {}
 
 const targetOf = ({ endpoint, bucket }) => `${endpoint}/${bucket}`;
-const pathsOf = (state) =>
-  Object.values(state.items)
-    .map((item) => item.path)
-    .sort();
+
+/** The requests of the journal in `store` in the order of its chain, each entry once, voids too, openings left out. */
+export async function chainOf(store) {
+  const found = [];
+  let at = await recordAt(store, EPOCH_KEY).then((root) => root && { epoch: root.epoch, seq: root.tip.seq });
+  while (at !== null && at.seq > 0) {
+    const entry = await recordAt(store, entryKey(at.epoch, at.seq));
+    const [change] = entry.changes;
+    if (change.op !== 'epoch.open') found.unshift(entry.request.id);
+    at = { epoch: change.op === 'epoch.open' ? change.previous : at.epoch, seq: at.seq - 1 };
+  }
+  return found;
+}
 
 /** The bytes of every catalog key a storage holds, by key. */
 export async function catalogKeys(config) {
@@ -59,9 +68,9 @@ export async function catalogKeys(config) {
 }
 
 export class World {
-  /** The paths of the pictures whose change was answered `applied`. */
-  saved = [];
-  /** Request ids somebody was told are applied. */
+  /** The requests answered as applied, in the order of their answers: what the journal is to hold, and nothing else. */
+  log = [];
+  /** Request ids somebody was shown as applied. */
   told = new Set();
   #seen = new Map();
   #operations = 0;
@@ -81,7 +90,9 @@ export class World {
     const record = { createdAt: bound.createdAt, adopted: false };
     await writeStoreBinding(openStore(world.home), { ...fields, store: world.home }, record);
     for (const [key, text] of Object.entries(FILES)) await openStore(world.home).putCreateOnly(key, Buffer.from(text));
-    for (let n = 1; n <= pictures; n += 1) await world.save(`start/${n}`);
+    const server = world.server();
+    for (let n = 1; n <= pictures; n += 1) await world.save(`start/${n}`, server);
+    await world.requireNothingReplaced();
     return world;
   }
 
@@ -89,49 +100,47 @@ export class World {
     await rm(this.root, { recursive: true, force: true });
   }
 
-  /** The site as settings that name `config` have it. */
-  site(config = this.home) {
-    const { stateDir, dbPath } = this;
-    return { ...SCOPE, id: SITE, store: openStore(config), storageTarget: targetOf(config), stateDir, dbPath };
+  /** A server started now: its memory of the catalog, and the settings it read as it started, which it keeps. */
+  server({ stateDir = this.stateDir } = {}) {
+    const { home, dbPath } = this;
+    const entryTarget = async () => targetOf(this.home);
+    const place = { store: openStore(home), storageTarget: targetOf(home), entryTarget };
+    return openSiteCatalog({ ...SCOPE, id: SITE, ...place, stateDir, dbPath }, { process: newCatalogProcess() });
   }
 
-  /** The site's catalog in a server process: one of its own, or the one given. */
-  catalog(process = newCatalogProcess(), site = this.site()) {
-    return openSiteCatalog(site, { process });
+  /** A server whose disk is empty: it has the site's entry, and adopts the storage it names. */
+  async serverOnEmptyDisk() {
+    const stateDir = await mkdtemp(path.join(this.root, 'empty-'));
+    const bound = { site: SITE, storageTarget: targetOf(this.home), createdAt: new Date().toISOString() };
+    await writeFile(stateBindingPath(stateDir), canonicalBytes(stateBindingRecord(bound)));
+    return this.server({ stateDir });
   }
 
-  async save(name, process = undefined) {
+  async save(name, server) {
     const asked = request([createPicture(SCOPE, name)]);
-    await this.send(asked, process);
+    await this.send(asked, server);
     return asked;
   }
 
-  /** Sends a request with the settings read now; it is applied, now or by an earlier call. */
-  async send(asked, process = undefined) {
-    const answer = await this.catalog(process).write((writer) => writer.commit(asked));
+  /** Sends a request; it is applied, now or by an earlier call. */
+  async send(asked, server) {
+    const answer = await server.write((writer) => writer.commit(asked));
     assert.equal(answer.result, 'applied');
-    const { path: name } = asked.changes[0];
-    if (!this.saved.includes(name)) this.saved.push(name);
+    if (!this.log.includes(asked.id)) this.log.push(asked.id);
     return answer;
   }
 
-  /** A server whose disk is empty: it knows the site's entry, and so the storage, and nothing else. */
-  async coldPaths() {
-    return pathsOf((await catalogOf(openStore(this.home), SCOPE).read()).state);
-  }
-
-  /** What a running server is told: null when the site's storage is moving away from under it. */
-  async observe(process) {
-    const seen = await this.catalog(process)
-      .read()
-      .catch((error) => {
-        assert.equal(error.code, 'STORAGE_MOVED');
-        return null;
-      });
-    for (const [id, { result }] of Object.entries(seen?.state.requests ?? {})) {
-      if (result === 'applied') this.told.add(id);
-    }
-    return seen && pathsOf(seen.state);
+  /** The requests `server` shows as applied; null when it refuses, because the site's storage is or was moved. */
+  async observe(server) {
+    const seen = await server.read().catch((error) => {
+      assert.equal(error.code, 'STORAGE_MOVED');
+      return null;
+    });
+    if (seen === null) return null;
+    const { requests } = seen.state;
+    const applied = Object.keys(requests).filter((id) => requests[id].result === 'applied');
+    for (const id of applied) this.told.add(id);
+    return applied.filter((id) => this.log.includes(id)).sort((a, b) => requests[a].seq - requests[b].seq);
   }
 
   /** Starts a move to `to` and runs it, stopped at the phase `stopAt`; answers whether it ended. */
@@ -253,11 +262,13 @@ export class World {
     }
   }
 
-  /** Every change that was answered is there once, none was made up, and what somebody was told holds. */
+  /** The journal holds every change that was answered, in that order, once, nothing else, and all that was shown. */
   async requireWhole() {
-    assert.deepEqual(await this.coldPaths(), [...this.saved].sort());
-    const { state } = await catalogOf(openStore(this.home), SCOPE).read();
-    for (const id of this.told) assert.equal(state.requests[id]?.result, 'applied', `${id} was told applied`);
+    assert.deepEqual(await chainOf(openStore(this.home)), this.log);
+    assert.deepEqual(await this.observe(this.server()), this.log, 'a server started now');
+    assert.deepEqual(await this.observe(await this.serverOnEmptyDisk()), this.log, 'a server with an empty disk');
+    const { requests } = (await this.server().read()).state;
+    for (const id of this.told) assert.equal(requests[id]?.result, 'applied', `${id} was shown as applied`);
     await this.requireNothingReplaced();
   }
 }
@@ -303,12 +314,3 @@ export const HELD_WRITES = {
     return () => store.putIfMatch(EPOCH_KEY, next, token, 'application/json');
   },
 };
-
-/** The root and the quarantined keys of a storage. */
-export async function journalOf(config) {
-  const keys = [...(await catalogKeys(config)).keys()];
-  return {
-    root: await recordAt(openStore(config), EPOCH_KEY),
-    quarantine: keys.filter((key) => key.startsWith(`${CATALOG}quarantine/`)),
-  };
-}

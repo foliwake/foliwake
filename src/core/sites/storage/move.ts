@@ -21,6 +21,7 @@ import { requireGrant } from '../../grants.js';
 import { executorOf } from '../../operations/executor-of.js';
 import type { Operation } from '../../operations/schemas.js';
 import { readSiteEntry } from '../../sources/site-entry.js';
+import { hasFounding } from '../../../catalog/index.js';
 import { requireOwner } from '../reset-storage.js';
 import { refuseWhileKept, refuseWhileMoving } from './moving.js';
 import { probeTarget } from './check-target.js';
@@ -120,11 +121,13 @@ async function refuseDraining(current: SiteWithStorage, target: string): Promise
 
 /**
  * Refused while another move of the site is unfinished, or an earlier one keeps its old copy; a move back
- * needs that old copy, kept (not being removed), at the place it goes to.
+ * needs that old copy, kept (not being removed), at the place it goes to. And while the site ever began a media
+ * catalog there, whatever a listing of that storage shows (../../../catalog/founding.ts).
  */
 function refuseOtherMoves(db: DatabaseSync, move: NewMove): void {
   if (unfinishedRun(db, move.site)) throw storageRefusal('STORAGE_MOVING');
   if (drainingOnto(db, move.site, move.toTarget)) throw storageRefusal('STORAGE_MOVE_BUSY');
+  if (hasFounding(db, move.toTarget)) throw storageRefusal('STORAGE_TARGET_USED');
   const kept = keptRun(db, move.site);
   if (!move.ontoPrevious && kept) throw storageRefusal('STORAGE_PREVIOUS_KEPT');
   if (!move.ontoPrevious) return;

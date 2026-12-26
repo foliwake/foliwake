@@ -15,7 +15,6 @@ import { copyPass, forEachChunk } from './copy.js';
 import { type Row } from './move-ledger-rows.js';
 import { OBJECT_LIMIT, isMovedKey } from './records.js';
 import { refKeysOf } from './target-refs.js';
-import { isCatalogKey } from './protected-keys.js';
 import { moveReceipts } from './receipts.js';
 import { addWarning } from './move-runs.js';
 import type { MoveContext } from './run-types.js';
@@ -42,12 +41,9 @@ async function changedRefs(context: MoveContext, copied: Map<string, string>): P
   return changed;
 }
 
-/** A write-once object of the site's pages; late entries of the media catalog are not copied but quarantined. */
-const isLateFile = (key: string): boolean => isMovedKey(key) && !isMutableKey(key) && !isCatalogKey(key);
-
 async function* writeOnceOnly(pages: AsyncIterable<BucketObject[]>): AsyncGenerator<BucketObject[]> {
   for await (const page of pages) {
-    const kept = page.filter((item) => isLateFile(item.key));
+    const kept = page.filter((item) => isMovedKey(item.key) && !isMutableKey(item.key));
     if (kept.length > 0) yield kept;
   }
 }
@@ -80,7 +76,6 @@ export async function sweep(context: MoveContext): Promise<void> {
   await copyPass(store.ledger, run.id, from, to, { ...all, mutable: 'skip' });
   await verifyPass(store.ledger, run.id, from, to, all);
   await moveReceipts(context);
-  await context.catalog.keepLate();
   if (late > 0) ports.log(`storage move ${run.id}: ${late} late file(s) copied after the switch`);
   const changed = await changedRefs(context, refs);
   if (changed.length > 0) {

@@ -447,20 +447,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       deletes of the stopped run can no longer land; until then the site is not bound, and a first code release or an
       adoption is refused (`SITE_RESET_UNFINISHED`). The minute is an assumption about the storage service, as for a
       cancelled storage move: a service that applied a delete even later could remove a file stored since.
-    - A storage move takes the catalog along. A change that was still being saved by a process that died or gave up
-      waiting may miss the switch: it is not part of the catalog then. If it reached the old storage before the move
-      ended, the move keeps it below `catalog/v1/quarantine/` and warns (`STORAGE_MOVE_LATE_JOURNAL_ENTRY`); later it
-      stays in the old storage without a word. Its request, sent again with the same id, is applied. Nothing shows what
-      is in quarantine or puts it back yet.
-    - Between the first and the last write of a switch, reads of the catalog are refused like its changes
-      (`STORAGE_MOVED`). A move that stopped there keeps them refused until it is resumed or cancelled.
-    - Cancelling a storage move, or removing the old copy, leaves the records of the catalog there (below `catalog/v1/`)
-      and, on a local disk, their folder. Nothing removes them yet. Only the same site can move to that storage again.
-    - A storage whose catalog says something else than the site's is refused as the new one
-      (`STORAGE_MOVE_JOURNAL_DIVERGED`), for good: nothing merges two catalogs. A change of a dead process that is
-      completed in a storage after the site left it has that effect, so the site cannot move back there.
-    - A move reads the whole journal from the new storage once before the switch, so it needs the memory and the time of
-      a first read of the catalog (below), and lists the entries of the old storage's last epoch at its end.
+    - The storage of a site with a catalog moves only to new, empty storage. A storage that ever held a catalog takes no
+      site again (`STORAGE_TARGET_USED`): not the one the site left, so there is no moving back, and not the one a
+      cancelled move had begun to carry the catalog to. To go back, make a new bucket and move there. Do not empty such
+      a bucket by hand to use it again: a write still on its way could reach it.
+    - Cancelling a move, or removing the old copy, leaves the records of the catalog there (below `catalog/v1/`). Once
+      the move is over, delete that bucket or folder yourself, whole.
+    - Between the last two steps of a switch, reads of the catalog are refused like its changes (`STORAGE_MOVED`). A move
+      that stopped there keeps them refused until it is resumed or cancelled.
+    - A change that a process was still saving when it died, or that was answered with no outcome, can miss a move. Its
+      request, sent again with the same id, is applied; the move itself says nothing.
+    - A move reads the whole journal, from both storages, with the time a server gives one read (two minutes). A journal
+      that the new storage does not give in that time does not move there (`STORAGE_MOVE_JOURNAL_NOT_READY`).
+    - A server with another state folder does not take part in the locks of a move. It must not change the catalog while
+      the site moves: such a change can be lost.
     - A picture without a record of its check, or with `FOLIWAKE_VERIFY_EXISTING=1`, is decoded while the change holds
       the site's lease: other writes of the site wait for that moment.
     - Repeating a request after its item was changed again reads the journal from its first entry to give the first

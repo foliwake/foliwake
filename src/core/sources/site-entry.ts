@@ -2,6 +2,7 @@
 // site database (CoreRuntime.siteEntries, revisions are numbers) or a project file
 // (CoreRuntime.siteEntryFile, revisions are `sha256:` of the file). One string revision for both.
 import { SiteWriteError } from '../../sites/site-writes.js';
+import { storageTarget } from '../../sites/storage-config.js';
 import type { JsonObject } from '../../sites/store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
@@ -34,6 +35,13 @@ export async function readSiteEntry(runtime: CoreRuntime, siteId: string): Promi
   const found = await runtime.siteEntryFile.read(siteId);
   if (!found) throw notFound();
   return { ...found, stored: false };
+}
+
+/** The storage a site's entry names now, as its settings name it (`storageTarget`); null when it names none. */
+export async function entryTargetOf(runtime: CoreRuntime, siteId: string): Promise<string | null> {
+  const { storage } = (await readSiteEntry(runtime, siteId)).entry;
+  const { endpoint, bucket } = (storage ?? {}) as { endpoint?: unknown; bucket?: unknown };
+  return typeof endpoint === 'string' && typeof bucket === 'string' ? storageTarget({ endpoint, bucket }) : null;
 }
 
 async function writeToDatabase(

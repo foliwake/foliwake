@@ -8,12 +8,12 @@ export type { CommitAnswer, CommitHooks } from './journal/answers.js';
 export { type CommitRequest, MAX_CHANGES, MAX_ENTRY_BYTES, payloadOf } from './journal/admission.js';
 export type { Budgets } from './journal/clock.js';
 export { crockford, newItemId, newRequestId, requestTime } from './journal/ids.js';
-export { CATALOG_PREFIX, EPOCH_KEY, GENESIS_KEY, MAX_GENERATION, MAX_SEQ, entryKey } from './journal/keys.js';
+export { CATALOG_PREFIX, EPOCH_KEY, GENESIS_KEY, MAX_GENERATION, MAX_SEQ, USED_KEY, entryKey } from './journal/keys.js';
 export { voidCodeOf } from './journal/refusals.js';
 export { kindOfExt } from './rules/kinds.js';
 export { isItemIdOf, isPath, timeOfRequestId } from './rules/values.js';
 export type { RequestStatus, RootSummary } from './journal/status.js';
-export { JournalReopenError, JournalReopening, type ReopenProblem } from './journal/reopen.js';
+export { type CarryProblem, JournalCarry, JournalCarryError } from './journal/carry.js';
 export type * from './journal/types.js';
 export {
   type CatalogSite,

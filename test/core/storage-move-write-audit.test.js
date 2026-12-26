@@ -54,7 +54,7 @@ import {
  *            a file is stored is given only while the storage is still the site's (src/http/files-routes.ts
  *            requireSameStorage), so a write that missed the sweep is uploaded again;
  *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), copied by
- *            the final pass; what lands later is under an epoch the switch closed, and the sweep keeps it in quarantine
+ *            steps of its own, last under the lease; what lands later lands in a storage no site uses again
  *            (docs/contracts/media-catalog.md §2.4, storage-move-catalog-schedules.test.js,
  *            catalog-write-fence.test.js).
  */

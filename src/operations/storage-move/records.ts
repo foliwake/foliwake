@@ -5,7 +5,7 @@
 // The tables themselves are in ./move-ledger.ts; this file holds the shapes, the limits and the errors.
 import type { BucketAdmin } from '../../store/bucket-admin.js';
 import type { BoundedStore } from './bounded-read.js';
-import { isCatalogRoot } from './protected-keys.js';
+import { isProtectedKey } from './protected-keys.js';
 
 /** Where a move is (`storage_moves.state`). */
 export type MoveState =
@@ -155,21 +155,19 @@ export const OBJECT_LIMIT = IN_FLIGHT_BYTES;
 export const TRANSFER_TRIES = 3;
 
 /** A validation receipt (src/files/upload/receipts.ts): merged into the new storage's, never copied (./receipts.ts). */
-export const isReceiptKey = (key: string): boolean => key.startsWith('file-facts/');
+export const RECEIPTS = 'file-facts/';
+export const isReceiptKey = (key: string): boolean => key.startsWith(RECEIPTS);
 
 /**
  * Keys a move never copies as objects: probe objects, the bucket's own binding (the move writes the target's), the
  * sessions and claims of uploads (src/files/upload), which name the old storage's multipart uploads and change while
- * they run, so an upload in flight starts again on the new storage; receipts; and the root of the media catalog, which
- * the switch writes (./catalog-move.ts).
+ * they run, so an upload in flight starts again on the new storage; receipts; and the protected keys of the media
+ * catalog, which has steps of its own (./catalog-move.ts).
  */
 export function isMovedKey(key: string): boolean {
   if (key.startsWith('_probe/') || key.startsWith('uploads/') || key === 'site.json') return false;
-  return !isReceiptKey(key) && !isCatalogRoot(key);
+  return !isReceiptKey(key) && !isProtectedKey(key);
 }
-
-/** Every key a move may have written: what it copies and the receipts it merges. */
-export const isWrittenKey = (key: string): boolean => isMovedKey(key) || isReceiptKey(key);
 
 // ---------------------------------------------------------------- errors
 
@@ -190,15 +188,18 @@ export const MOVE_INCOMPLETE = 'STORAGE_MOVE_INCOMPLETE';
 /** Recovery took the move's operation (its process stalled); this run stops. */
 export const MOVE_CLAIM_LOST = 'STORAGE_MOVE_CLAIM_LOST';
 
-/** The new storage does not hold the history of the media catalog's journal as it is (media-catalog.md §2.4). */
-export const JOURNAL_DIVERGED = 'STORAGE_MOVE_JOURNAL_DIVERGED';
+/** The new storage held a media catalog before: it serves no other (media-catalog.md §2.4). */
+export const TARGET_USED = 'STORAGE_TARGET_USED';
+/** An ordinary reader refuses the media catalog, in the current storage or as it is in the new one. */
+export const JOURNAL_DAMAGED = 'STORAGE_MOVE_JOURNAL_DAMAGED';
 /** The media catalog's journal has no sequence left for the epoch a move opens. */
 export const JOURNAL_FULL = 'STORAGE_MOVE_JOURNAL_FULL';
-/** The catalog changed while it was copied, or a storage did not answer about it: the move goes on when resumed. */
+/** A storage did not give the media catalog in a reader's time: the move goes on when resumed. */
 export const JOURNAL_NOT_READY = 'STORAGE_MOVE_JOURNAL_NOT_READY';
 
 export type MoveErrorCode =
-  | typeof JOURNAL_DIVERGED
+  | typeof TARGET_USED
+  | typeof JOURNAL_DAMAGED
   | typeof JOURNAL_FULL
   | typeof JOURNAL_NOT_READY
   | typeof OBJECT_TOO_LARGE

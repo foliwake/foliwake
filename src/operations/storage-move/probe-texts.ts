@@ -22,6 +22,9 @@ export const STEP_TEXTS = {
   emptyNot: 'The bucket already holds files. Choose an empty bucket.',
   emptyOwnUnrecorded:
     'The bucket holds an earlier copy of this site that no move here started. Choose an empty bucket, or empty it.',
+  emptyUsed:
+    'A media catalog was kept in the bucket before, and it cannot be used again, also not to move back. ' +
+    'Choose a new, empty bucket.',
   emptyForeign: 'The bucket holds another Foliwake site.',
   writeOk: 'The key may write a test file.',
   writeFailed: 'The key may not write to the bucket.',

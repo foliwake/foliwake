@@ -52,7 +52,7 @@ export function OldCopyKept({ move }: { move: MoveView }) {
       <h3 className="text-sm font-semibold">The old copy is kept</h3>
       <p className="text-muted-foreground">
         The copy on {from} stays as it was {doneWhen(move.switchedAt ?? move.updatedAt)}; nothing was deleted from it.
-        Moving back to it and removing it come in the next update.
+        Moving back to it, for a site without a media catalog, and removing it come in the next update.
       </p>
     </div>
   );

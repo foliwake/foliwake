@@ -2,7 +2,6 @@
 import type { StorageKind } from '../../shared/storage-kind.js';
 import type { StoreBindingRecord } from '../../sites/binding-records.js';
 import type { S3StoreOptions } from '../../store/s3.js';
-import type { CatalogPlace } from '../../catalog/journal/presence.js';
 
 export const PROBE_STEPS = [
   'env',
@@ -23,7 +22,7 @@ export interface ProbeStep {
   /** null: not run (an earlier step stopped the check), or not needed yet. */
   ok: boolean | null;
   message?: string;
-  /** What failed, as a stable code (`empty`: STORAGE_TARGET_NOT_EMPTY or STORAGE_TARGET_FOREIGN). */
+  /** What failed, as a stable code (`empty`: STORAGE_TARGET_NOT_EMPTY, STORAGE_TARGET_USED or STORAGE_TARGET_FOREIGN). */
   code?: string;
   variable?: KeyVariable;
   provider?: { status: number; code: string | null };
@@ -53,11 +52,6 @@ export interface ProbeOptions {
    * be gone on from. Absent (no move records yet): such a bucket is refused as not empty.
    */
   ownCopyRecorded?: (binding: StoreBindingRecord) => Promise<boolean>;
-  /**
-   * Whether a storage that holds nothing but keys of a media catalog may take the one of this site. Absent: such a
-   * bucket is refused as not empty.
-   */
-  catalogLeftover?: (storage: CatalogPlace) => Promise<boolean>;
 }
 
 export interface ProbeReport {

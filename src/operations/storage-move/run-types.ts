@@ -80,11 +80,10 @@ export type MovePhase =
   | 'copied'
   | 'verified'
   | 'converged'
+  | 'opened'
   | 'final'
   | 'rebound'
   | 'fenced'
-  | 'opened'
-  | 'activated'
   | 'entry-committed'
   | 'committed'
   | 'swept';

@@ -8,13 +8,13 @@
 // or not. The journal's own `openCatalog` is not exported by this module's index, and test/catalog/write-path.test.js
 // holds every other source file to it.
 //
-// A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
-// the journal makes that harmless: the switch opens a new epoch in the new storage (./journal/reopen.ts), so what lands
-// late is under a closed epoch, in either storage. A reset would use the same keys again, so it is refused for a
-// storage a founding was ever begun in (./founding.ts).
+// The binding alone does not say which storage is the site's: between the fence of a move and its last step it names the
+// new one, and a cancel may still take that back. So every call also asks the site's entry, the very record a move
+// commits: a write inside the lease, a read before it looks and again once it knows its answer.
 //
-// What the process keeps of the journal belongs to one lifetime of the storage as the site's, which the time of its
-// state binding names: a site that moved back starts from the store, not from the root it knew.
+// A request the store has not answered may still land after its commit gave up and the lease is given back. In a move
+// that is harmless: a storage a site with a catalog left never serves a site again (./journal/carry.ts). A reset would
+// use the same keys again, so it is refused for a storage a founding was ever begun in (./founding.ts).
 import { SiteBindingError, readStateBinding } from '../sites/binding-records.js';
 import { type GuardedSite, guardStateBinding, hasStorageMoved } from '../sites/binding-guard.js';
 import { withStateLease } from '../sources/snapshots.js';
@@ -36,6 +36,8 @@ export interface CatalogSite {
   store: Store;
   /** The storage these settings name; the state binding must name the same. */
   storageTarget: string;
+  /** The storage the site's entry names now, read from where a storage move writes it: never a copy kept in memory. */
+  entryTarget: () => Promise<string | null>;
   stateDir: string;
   dbPath: string;
   lockWaitMs?: number | undefined;
@@ -69,25 +71,36 @@ export async function unlessMoved<T>(site: GuardedSite, open: () => Promise<T>):
     return await open();
   } catch (error) {
     if (!(await hasStorageMoved(site))) throw error;
-    throw new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
+    throw moved();
   }
 }
 
+const moved = () => new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
+
 /**
- * What `look` finds in the storage of `site`, if that was still the site's storage when it had looked. What is stored
- * in a storage after the site left it is no part of the catalog, so an answer read then could tell of a change that is
- * not.
+ * Refuses settings that name other storage than the site's state binding or its entry; what cannot be read refuses too.
+ * Answers since when the storage is the site's: null while the state is bound to none.
  */
-async function whileThere<T>(site: CatalogSite, look: () => Promise<T>): Promise<T> {
-  const seen = await unlessMoved(site, look);
-  if (await hasStorageMoved(site)) throw new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
-  return seen;
+async function requireStorage(site: CatalogSite): Promise<string | null> {
+  await unlessMoved(site, () => guardStateBinding(site));
+  if ((await site.entryTarget()) !== site.storageTarget) throw moved();
+  return (await readStateBinding(site.stateDir))?.created_at ?? null;
 }
 
-/** Refuses a write of settings that name other storage than the site's state is bound to; called inside the lease. */
+/** Refuses a write unless the state is bound to the storage and the entry names it; called inside the lease. */
 async function requireBinding(site: CatalogSite): Promise<void> {
-  if ((await readStateBinding(site.stateDir)) === null) throw new SiteBindingError('SITE_NOT_ADOPTED', NOT_BOUND);
-  await unlessMoved(site, () => guardStateBinding(site));
+  if ((await requireStorage(site)) === null) throw new SiteBindingError('SITE_NOT_ADOPTED', NOT_BOUND);
+}
+
+/**
+ * What `look` finds in the storage of `site`, if that was the site's storage from before it looked until its answer was
+ * known. What lands in a storage after the site left it is no part of the catalog, and an answer could tell of it.
+ */
+async function whileThere<T>(site: CatalogSite, look: () => Promise<T>): Promise<T> {
+  const since = await requireStorage(site);
+  const seen = await unlessMoved(site, look);
+  if ((await requireStorage(site)) !== since) throw moved();
+  return seen;
 }
 
 /** A writer whose calls end inside its lease: `end` takes no more calls and waits for every one it admitted. */
@@ -123,23 +136,14 @@ export interface SiteCatalogInternals extends CatalogInternals {
   budgets?: Partial<Budgets>;
 }
 
-/** Since when the storage of `site` is the site's; '' while its state is not bound to it. */
-async function lifetimeOf({ stateDir, storageTarget }: CatalogSite): Promise<string> {
-  const record = await readStateBinding(stateDir).catch(() => null);
-  return record?.storage_target === storageTarget ? record.created_at : '';
-}
-
 /** The catalog of `site`, in the store its settings name. */
 export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: SiteCatalogInternals = {}): SiteCatalog {
   const scope = { org: site.org, site: site.id };
-  const optionsNow = async () => {
-    const lifetime = await lifetimeOf(site);
-    return { store: site.store, scope, lifetime, ...(budgets ? { budgets } : {}) };
-  };
-  const catalogNow = async () => openCatalog(await optionsNow(), internals);
+  const options = { store: site.store, scope, ...(budgets ? { budgets } : {}) };
+  const catalog = openCatalog(options, internals);
   const leased = async <T>(founding: () => void, work: (writer: CatalogWriter) => Promise<T>): Promise<T> => {
     await requireBinding(site);
-    const { writer, end } = writerOf(openCatalog({ ...(await optionsNow()), founding }, internals));
+    const { writer, end } = writerOf(openCatalog({ ...options, founding }, internals));
     try {
       return await work(writer);
     } finally {
@@ -147,9 +151,9 @@ export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: Si
     }
   };
   return {
-    read: () => whileThere(site, async () => (await catalogNow()).read()),
-    status: (id, payload) => whileThere(site, async () => (await catalogNow()).status(id, payload)),
-    itemAfter: (id, seq) => whileThere(site, async () => (await catalogNow()).itemAfter(id, seq)),
+    read: () => whileThere(site, () => catalog.read()),
+    status: (id, payload) => whileThere(site, () => catalog.status(id, payload)),
+    itemAfter: (id, seq) => whileThere(site, () => catalog.itemAfter(id, seq)),
     write: (work) =>
       withStateLease(
         site,

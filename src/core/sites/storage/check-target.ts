@@ -4,19 +4,15 @@
 // is not set stops the check before any request. Writes only test files under `_probe/`, and deletes them.
 import type { z } from 'zod';
 
-import { type CatalogPlace, isLeftoverOf } from '../../../catalog/journal/presence.js';
 import type { ProbeReport } from '../../../operations/storage-move/target-check.js';
 import { probeStorage } from '../../../operations/storage-move/target-check.js';
 import { readStorageFacts } from '../../../operations/storage-move/ledger.js';
 import { moveRecordedOnto } from '../../../operations/storage-move/move-runs.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
-import { openStore } from '../../../store/open.js';
-import { organizationOf } from '../../grants.js';
 import type { CoreRuntime } from '../../runtime.js';
 import type { CoreContext } from '../../trpc.js';
 import { requireOwner } from '../reset-storage.js';
 import { storageRefusal } from './errors.js';
-import { storeConfigOf } from './move-places.js';
 import { type KeyNames, countUsage, kindOf, probeSubjectOf, siteWithStorage, type SiteWithStorage } from './place.js';
 import type { CheckStorageTargetResult, checkStorageTargetInput } from './schemas.js';
 import { type ResolvedTarget, resolveTarget } from './target.js';
@@ -60,10 +56,7 @@ export async function probeTarget(runtime: CoreRuntime, current: SiteWithStorage
   const subject = probeSubjectOf(current.id, resolved.candidate, namesOf(resolved));
   const ownCopyRecorded = (binding: { storage_target: string }) =>
     withMoveStore(current.dbPath, ({ db }) => moveRecordedOnto(db, current.id, binding.storage_target));
-  const scope = { org: organizationOf(current), site: current.id };
-  const catalogLeftover = (storage: CatalogPlace) => isLeftoverOf(storage, openStore(storeConfigOf(current)), scope);
-  const known = { ownCopyRecorded, catalogLeftover };
-  const options = { mode: 'target' as const, neededBytes: await neededBytes(current), ...known };
+  const options = { mode: 'target' as const, neededBytes: await neededBytes(current), ownCopyRecorded };
   const report = await probeStorage(subject, options);
   for (const line of report.detail) runtime.logDetail(`storage target check of ${current.id}: ${line}`);
   return report;
