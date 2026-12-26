@@ -137,4 +137,3 @@ export function artPlaces(text: string, authoringDefault: string | null): ArtPla
   });
   return [...places.values()].sort((a, b) => a.start - b.start);
 }
-

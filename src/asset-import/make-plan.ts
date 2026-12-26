@@ -1,5 +1,5 @@
-// `--plan`: every art key the pages of a folder name, the picture it is on each page by the page's country, and the item
-// that picture becomes. Reads only.
+// `--plan`: every art key the pages of a folder name, the picture it is on each page by the page's country, and the
+// item that picture becomes. Reads only.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -49,7 +49,11 @@ const targetOf = (key: string, variant: string) => (variant === ART_DEFAULT_VARI
 
 function isEntrysFile({ sha256, md5, size }: ArtEntry, bytes: Buffer): boolean {
   const md5Now = createHash('md5').update(bytes).digest('hex');
-  return (sha256 ?? sha256Of(bytes)) === sha256Of(bytes) && (md5 ?? md5Now) === md5Now && (size ?? bytes.length) === bytes.length;
+  return (
+    (sha256 ?? sha256Of(bytes)) === sha256Of(bytes) &&
+    (md5 ?? md5Now) === md5Now &&
+    (size ?? bytes.length) === bytes.length
+  );
 }
 
 async function readAny(root: string, variant: string, key: string) {
@@ -103,7 +107,8 @@ async function collect(input: PlanInput, table: ArtTable, authoring: string | nu
     const picture = tried.get(id);
     if (picture === undefined) return undefined;
     const other = pictures.get(picture.to);
-    if (other !== undefined && other !== picture) block(`${other.file} and ${picture.file} would both be ${picture.to}`);
+    if (other !== undefined && other !== picture)
+      block(`${other.file} and ${picture.file} would both be ${picture.to}`);
     pictures.set(picture.to, picture);
     return picture.to;
   }

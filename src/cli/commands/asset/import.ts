@@ -1,5 +1,5 @@
-// `foliwake asset import`: a migration tool, run once from its branch and never part of a release. It brings the pictures
-// behind the art keys of a folder into the media catalog of its site, and writes their names into the pages.
+// `foliwake asset import`: a migration tool, run once from its branch and never part of a release. It brings the
+// pictures behind the art keys of a folder into the media catalog of its site, and writes their names into the pages.
 import path from 'node:path';
 
 import { Flags } from '@oclif/core';

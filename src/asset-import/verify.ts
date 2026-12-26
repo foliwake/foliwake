@@ -80,7 +80,10 @@ function between(text: string, before: string, after: string): string | null {
 /** Image addresses of the CDN that resizes live images, as the preview host serves them. */
 function withoutCdn(html: string, cdn: string | null): string {
   if (cdn === null) return html;
-  const keys = html.split('/media/').slice(1).map((rest) => `media/${rest.slice(0, rest.search(/[^0-9a-z.]/))}`);
+  const keys = html
+    .split('/media/')
+    .slice(1)
+    .map((rest) => `media/${rest.slice(0, rest.search(/[^0-9a-z.]/))}`);
   return previewMediaUrls(Buffer.from(html), cdn, keys).toString();
 }
 

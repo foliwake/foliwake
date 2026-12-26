@@ -35,7 +35,7 @@ const PLACES = {
     '![A](@signs/yield@) ![B](@signs/yield-big@)\n\n![C](@signs/yield@)',
   'a definition that two images share': '![A][s] and ![B][s]\n\n[s]: @signs/yield@ "art:signs/yield"',
   'an image in a link, a list and a quote':
-    '[![A](@signs/yield@)](https://example.com/art:signs/yield)\n\n- one\n  - ![B](@signs/stop@)\n\n> ![C](@signs/stop@)',
+    '[![A](@signs/yield@)](https://a.org/art:signs/yield)\n\n- one\n  - ![B](@signs/stop@)\n\n> ![C](@signs/stop@)',
   'an image in a table': '| a | b |\n| - | - |\n| x | ![A](@signs/yield@) |',
   'a component field': FENCE('@signs/yield@'),
   'a component field in quotes': FENCE('"@signs/yield@"  # art:signs/yield'),
@@ -139,17 +139,29 @@ describe('a folder', () => {
 
   test('the plan has a row for each picture a page means, by its country', () => {
     assert.deepEqual(plan.blocked, []);
-    assert.deepEqual(plan.rows.map(({ to }) => to), ['ge/signs/stop', 'signs/stop', 'signs/yield']);
-    assert.deepEqual(plan.pages.map(({ source: file, names }) => [file, names]), [
-      ['a.md', { 'signs/yield': 'signs/yield' }],
-      ['b.md', { 'signs/stop': 'ge/signs/stop' }],
-      ['c.md', { 'signs/stop': 'signs/stop', 'signs/yield': 'signs/yield' }],
-    ]);
+    assert.deepEqual(
+      plan.rows.map(({ to }) => to),
+      ['ge/signs/stop', 'signs/stop', 'signs/yield'],
+    );
+    assert.deepEqual(
+      plan.pages.map(({ source: file, names }) => [file, names]),
+      [
+        ['a.md', { 'signs/yield': 'signs/yield' }],
+        ['b.md', { 'signs/stop': 'ge/signs/stop' }],
+        ['c.md', { 'signs/stop': 'signs/stop', 'signs/yield': 'signs/yield' }],
+      ],
+    );
   });
 
   const BLOCKS = {
-    "a country's picture is not there": [() => rm(place('_art/ge/signs/stop.png')), /signs\/stop \(ge\).*not in the folder/],
-    'a picture has other bytes': [() => writeFile(place('_art/ge/signs/stop.png'), 'else'), /not those of its manifest/],
+    "a country's picture is not there": [
+      () => rm(place('_art/ge/signs/stop.png')),
+      /signs\/stop \(ge\).*not in the folder/,
+    ],
+    'a picture has other bytes': [
+      () => writeFile(place('_art/ge/signs/stop.png'), 'else'),
+      /not those of its manifest/,
+    ],
     'a key has no entry': [() => writeFile(place('d.md'), `${front('d')}![x](art:no/where)\n`), /no\/where has no/],
   };
   for (const [what, [spoil, message]] of Object.entries(BLOCKS)) {
@@ -163,7 +175,10 @@ describe('a folder', () => {
     test(`apply killed ${when} goes on, and makes nothing twice`, async () => {
       const killed = { when, sha256: plan.rows[1].sha256 };
       const server = catalog(killed);
-      await assert.rejects(applyPlan(server, plan, () => {}), /killed/);
+      await assert.rejects(
+        applyPlan(server, plan, () => {}),
+        /killed/,
+      );
       killed.when = null;
       assert.equal(await applyPlan(server, plan, () => {}), 3);
       assert.deepEqual([...server.items.keys()].sort(), plan.rows.map(({ item }) => item).sort());
@@ -172,7 +187,10 @@ describe('a folder', () => {
   }
 
   test('rewrite killed after a page goes on; the difference is the keys', async () => {
-    await assert.rejects(rewrite(() => assert.fail('killed')), /killed/);
+    await assert.rejects(
+      rewrite(() => assert.fail('killed')),
+      /killed/,
+    );
     await writeFile(place('.b.md.new'), 'half');
     const said = [];
     await rewrite((line) => said.push(line));
