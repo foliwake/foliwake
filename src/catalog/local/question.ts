@@ -8,8 +8,7 @@ import type { AssetSource, NamedItem } from './server.js';
 export const ANSWER_LIVES_MS = 30_000;
 
 export type Answer =
-  | { kind: 'told'; names: ReadonlyMap<string, NamedItem>; maxBytes: number }
-  | { kind: 'untold'; note: AssetNote };
+  { kind: 'told'; names: ReadonlyMap<string, NamedItem>; maxBytes: number } | { kind: 'untold'; note: AssetNote };
 
 const ASK_LATER = 'Load the page again when the server can be reached and lets you in; the page itself is fine.';
 
