@@ -2,7 +2,8 @@
 // file is beside the answer of the catalog, what makes it an error, and which files are read at all.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, open, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, open, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
@@ -33,8 +34,8 @@ beforeEach(async () => {
 
 /** The address tells which picture a page shows. */
 const pictures = {
-  describe: async ({ version, isDraft }) => ({
-    ...{ ok: true, width: 1, height: 1, src: `/${isDraft ? 'draft' : 'catalog'}/${version.sha256}`, srcset: [] },
+  describe: async ({ version, draft: name }) => ({
+    ...{ ok: true, width: 1, height: 1, src: `/${name ? 'draft' : 'catalog'}/${version.sha256}`, srcset: [] },
   }),
   placeholder: (reference) => ({ ok: true, width: 1, height: 1, src: `/placeholder/${reference}`, srcset: [] }),
 };
@@ -62,6 +63,14 @@ const STATES = {
     ...['current', 'catalog', [], 'An arm.'],
   ],
   'no versions told': [() => ({ items: item([first], { history: false }) }), ...['unverified', 'draft', [], 'An arm.']],
+  'other bytes, and not all versions told': [
+    () => ({ items: item([first, second], { complete: false }) }),
+    ...['unverified', 'draft', [], 'An arm.'],
+  ],
+  'an earlier version, and not all told': [
+    () => ({ items: item([mine, second], { complete: false }) }),
+    ...['earlier', 'catalog', [], 'An arm.'],
+  ],
   'no versions told, the current bytes': [
     () => ({ items: item([mine], { history: false }) }),
     ...['current', 'catalog', [], 'An arm.'],
@@ -90,8 +99,8 @@ for (const [name, [state, expected, shows, codes, alt]] of Object.entries(STATES
     assert.match(page.body, new RegExp(`src="/${shows}/`));
     assert.ok(page.body.includes(`alt="${alt}"`), page.body);
     assert.deepEqual(
-      shown.map(({ isDraft }) => isDraft),
-      [shows === 'draft'],
+      shown.map(({ draft: name }) => name),
+      [shows === 'draft' ? 'signs/arm' : null],
     );
     if (shows === 'draft') assert.equal(page.assets, undefined, 'a draft is no use of an item');
   });
@@ -183,6 +192,25 @@ for (const [name, [make, says]] of Object.entries(INVALID)) {
   });
 }
 
+/** The files of the folder, the name a page uses, and the file it shows; `!`: the error it is instead. */
+const NAMED = {
+  'two dashes': [['a--b.png'], 'a--b', 'a--b.png'],
+  'a dash at the end': [['a-.png'], 'a-', 'a-.png'],
+  'a name that folds to it is another name': [['a--b.png', 'a-.png'], 'a-b', null],
+  'the exact file beside other spellings': [['A!b.png', 'a-b.png', 'a b.svg'], 'a-b', 'a-b.png'],
+  'the exact folder beside another spelling': [['Set/p.png', 'set-1/p.png'], 'set-1/p', 'set-1/p.png'],
+  'only another spelling': [['A b.png'], 'a-b', '!A b.png'],
+  'two exact files beside another spelling': [['a-b.gif', 'a-b.png', 'A b.png'], 'a-b', '!a-b.gif'],
+};
+for (const [name, [files, asked, shows]] of Object.entries(NAMED)) {
+  test(`which file a name means: ${name}`, T, async () => {
+    for (const file of files) await put(file);
+    const found = (await localDrafts(folder).read([asked])).get(asked) ?? null;
+    const shown = found && `${found.kind === 'bad' ? '!' : ''}${found.file.slice(DRAFTS.length + 1)}`;
+    assert.equal(shown, shows);
+  });
+}
+
 test('an id is the item of the catalog, whatever the drafts folder holds', T, async () => {
   await draft(folder, 'signs/arm.png', mine);
   await symlink(folder, path.join(folder, DRAFTS, 'all'));
@@ -239,9 +267,8 @@ test('of 480 drafts only the named ones are read, and again only when they chang
   const names = Array.from({ length: 480 }, (_, n) => `set/p${n}`);
   await Promise.all(names.map((name) => put(`${name}.png`)));
   await new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
-  const probe = await open(path.join(folder, DRAFTS, 'set/p0.png'));
-  const reads = t.mock.method(Object.getPrototypeOf(probe), 'readFile');
-  await probe.close();
+  const reads = t.mock.method(fs, 'open'); // the module's own object, which its named import follows
+  syncBuiltinESMExports();
   const drafts = localDrafts(folder);
   const readOnce = async (asked) => {
     const before = reads.mock.callCount();
@@ -254,6 +281,8 @@ test('of 480 drafts only the named ones are read, and again only when they chang
   await rename(path.join(folder, DRAFTS, 'set/p3.png'), path.join(folder, DRAFTS, 'set/p1.png'));
   assert.deepEqual(await readOnce(['set/p1', 'set/p2', 'set/p3']), [2, 2]);
   assert.equal((await drafts.read(['set/p2'])).get('set/p2').version.sha256, sha256(second));
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
 });
 
 test('the bytes of a draft are those its page was made with, or none', T, async () => {

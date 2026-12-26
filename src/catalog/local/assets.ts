@@ -29,7 +29,7 @@ import { usableAsset } from '../usable.js';
 import { type JudgedDraft, judged } from './draft-state.js';
 import type { Draft, DraftPicture, DraftSource } from './drafts.js';
 import { ANSWER_LIVES_MS, type Answer, askFor, isSameAnswer, untold } from './question.js';
-import type { AssetSource, LocalAsset } from './server.js';
+import type { AssetServer, AssetSource, LocalAsset } from './server.js';
 
 /** A picture a page shows, and how its bytes are had when they are not here. */
 export interface LocalPicture {
@@ -38,8 +38,8 @@ export interface LocalPicture {
   /** Null: known only from the bytes. */
   size: LocalAsset['size'];
   read: () => Promise<Buffer>;
-  /** A draft: no answer of a server allows or forbids it, and it is kept nowhere. */
-  isDraft: boolean;
+  /** The name it is a draft of: no answer of a server allows or forbids it, and it is kept nowhere. Null: no draft. */
+  draft: string | null;
 }
 
 /** The pictures as `foliwake dev` shows them; `page check` shows none. */
@@ -81,7 +81,7 @@ export interface DraftUse extends JudgedDraft {
 
 const pictureOfDraft = (name: string, { version, size, read }: DraftPicture): LocalPicture => ({
   reference: `asset:${name}`,
-  ...{ version, size, read, isDraft: true },
+  ...{ version, size, read, draft: name },
 });
 
 const draftAsset = ({ name, item }: JudgedDraft): DraftAsset => ({
@@ -111,11 +111,23 @@ export class LocalAssets implements PageAssets {
     this.#early = early;
   }
 
-  /** `none`: there was no answer, or it counts no more. */
-  standing(): 'present' | 'old' | 'none' {
+  /**
+   * What the answer is worth now. `none`: there was no answer, or it counts no more. `old`: it has to be asked for
+   * again, for its time is over or the folder has another server, site or sign-in now.
+   */
+  async standing(): Promise<'present' | 'old' | 'none'> {
     if (this.#told === null) return 'present';
     if (this.#isLost || this.#told.answer.kind === 'untold') return 'none';
-    return this.#now() - this.#told.askedAt < ANSWER_LIVES_MS ? 'present' : 'old';
+    if (this.#now() - this.#told.askedAt >= ANSWER_LIVES_MS) return 'old';
+    return (await this.#answerer()) === null ? 'old' : 'present';
+  }
+
+  /** The server of the folder as it is now, when it is the one that gave the answer; else null. */
+  async #answerer(): Promise<AssetServer | null> {
+    const answer = this.#told?.answer;
+    const link = await this.#options.source().catch(() => null);
+    if (answer?.kind !== 'told' || link?.kind !== 'server') return null;
+    return link.server.signIn === answer.signIn ? link.server : null;
   }
 
   async prepare(references: readonly string[]): Promise<void> {
@@ -175,7 +187,7 @@ export class LocalAssets implements PageAssets {
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
     const { version, size } = item;
     const read = () => this.#read(item);
-    this.#given.set(`${id}@${n}`, { reference, version, size, read, isDraft: false });
+    this.#given.set(`${id}@${n}`, { reference, version, size, read, draft: null });
   }
 
   async describe(asset: ShownAsset, { reference }: AssetPlace): Promise<MediaDescription> {
@@ -195,7 +207,7 @@ export class LocalAssets implements PageAssets {
     return shows && pictureOfDraft(name, shows);
   }
 
-  /** The pictures that finished pages really show, the drafts last. */
+  /** The pictures that finished pages really show. */
   shownBy(pages: readonly PageResult[]): LocalPicture[] {
     const finished = pages.filter(({ body }) => body !== null);
     const bound = new Set(finished.flatMap(({ assets }) => Object.keys(assets?.versions ?? {})));
@@ -210,12 +222,12 @@ export class LocalAssets implements PageAssets {
     return [...this.#drafts.values()].filter(({ sources }) => sources.size > 0);
   }
 
-  /** The bytes, asked for as the folder is linked and signed in now. Only a lost file is about this picture alone. */
+  /** The bytes, from the server whose item it is. Only a lost file is about this picture alone. */
   async #read(item: LocalAsset): Promise<Buffer> {
     try {
-      const link = await this.#options.source();
-      if (link.kind === 'unasked') throw new Error(link.why);
-      return await link.server.original(item);
+      const server = await this.#answerer();
+      if (server === null) throw new Error('the folder has another link or sign-in now');
+      return await server.original(item);
     } catch (error) {
       if (!(error instanceof OriginalUnavailable)) this.#isLost = true;
       throw error;

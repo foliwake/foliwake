@@ -9,7 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
-import { OriginalUnavailable } from '../../dist/catalog/index.js';
+import { OriginalUnavailable, historyOf } from '../../dist/catalog/index.js';
 import { askFor } from '../../dist/catalog/local/question.js';
 import { firstRequest, projectAssetLink } from '../../dist/cli/asset-link.js';
 import { siteAssetServer } from '../../dist/core/content/asset-link.js';
@@ -18,6 +18,7 @@ import { ciGrantOf } from '../../dist/http/ci-keys.js';
 import { mediaRoutes } from '../../dist/http/media-routes.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { page } from '../catalog/asset-site.js';
+import { draft as writeDraft } from '../catalog/draft-site.js';
 import { OWNER, keyFor } from '../http/helpers.js';
 import { fileOf, grantOf, mediaSites, newRequest, png, refusedWith } from './media-site.js';
 
@@ -173,35 +174,99 @@ async function withOlderServer(work) {
 }
 
 const NAMES = ['maps/old-town', 'maps/none'];
-const historyIn = ({ names }) => names.map(({ item: found }) => found && found.versions);
+const historyIn = ({ names }) =>
+  names.map(
+    ({ item: found }) => found && [found.versions, found.versionsComplete].filter((told) => told !== undefined),
+  );
 
 test('the files of all versions are told when asked for, by the server as by the storage at hand', async () => {
   const files = [bytes, second].map((each, i) => ({ n: i + 1, sha256: fileOf(each).sha256, ext: 'png' }));
   const input = { site: 'a', names: NAMES };
-  assert.deepEqual(historyIn(await t.author.media.resolve(input)), [undefined, null]);
-  assert.deepEqual(historyIn(await t.author.media.resolve({ ...input, versions: true })), [files, null]);
+  assert.deepEqual(historyIn(await t.author.media.resolve(input)), [[], null]);
+  assert.deepEqual(historyIn(await t.author.media.resolve({ ...input, versions: true })), [[files, true], null]);
   const project = await loadProjectConfig({ file: t.project.file });
   const own = siteAssetServer(project.sites.get('a'), true);
   await linkedTo(t.api.base, async (linked) => {
     for (const server of [own, linked]) {
-      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: true })), [files, null]);
-      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: false })), [undefined, null]);
+      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: true })), [[files, true], null]);
+      assert.deepEqual(historyIn(await server.resolve(NAMES, { versions: false })), [[], null]);
     }
   });
 });
 
+test('one answer tells at most 50 versions of an item, says so, and has a repeated name once', async () => {
+  const versions = Array.from({ length: 51 }, (_, i) => ({ n: i + 1, sha256: `${i}`, ext: 'png' }));
+  for (const [count, complete] of Object.entries({ 50: true, 51: false })) {
+    const told = historyOf({ versions: versions.slice(0, count) });
+    assert.deepEqual([told.versions.length, told.versionsComplete], [50, complete]);
+    assert.equal(told.versions.at(-1).n, Number(count), 'the newest ones');
+  }
+  const names = Array(200).fill('maps/old-town');
+  const { names: answers } = await t.author.media.resolve({ site: 'a', names, versions: true });
+  assert.equal(answers.length, 1);
+});
+
+const asked = (source, names = NAMES) => askFor(source, { names, versions: true }, Date.now);
+
 test('an older server refuses the question for versions and is asked once more without it', async () => {
   await withOlderServer((origin, requests) =>
     linkedTo(origin, async (server) => {
-      const answer = await server.resolve(NAMES, { versions: true });
-      assert.deepEqual(historyIn(answer), [undefined, null]);
-      assert.equal(answer.names[0].item.id, item.id);
+      const answer = await asked(async () => ({ kind: 'server', server }));
+      const items = [...answer.names.values()].map((named) => named.item);
+      assert.deepEqual([items[0].id, items[0].versions, items[1]], [item.id, undefined, null]);
       assert.deepEqual(
         requests.map((url) => url.includes('versions')),
         [true, false],
       );
     }),
   );
+});
+
+test('a folder linked anew while an older server refuses versions: it is not asked again', async () => {
+  await withOlderServer((origin, requests) =>
+    linkedTo(origin, async (server) => {
+      let looks = 0;
+      const other = { ...server, signIn: 'another site', resolve: () => assert.fail('part of an answer is kept') };
+      const answer = await asked(async () => ({ kind: 'server', server: (looks += 1) === 1 ? server : other }));
+      assert.equal(answer.kind, 'untold');
+      assert.match(answer.note.message, /changed meanwhile/);
+      assert.equal(requests.length, 1);
+    }),
+  );
+});
+
+test('a question that is wrong for another reason is refused as itself, and once', async () => {
+  let requests = 0;
+  const count = http.createServer(async (req, res) => {
+    requests += 1;
+    const answer = await fetch(`${t.api.base}${req.url}`, { headers: { authorization: req.headers.authorization } });
+    res.writeHead(answer.status, { 'content-type': answer.headers.get('content-type') }).end(await answer.text());
+  });
+  await new Promise((resolve) => count.listen(0, '127.0.0.1', resolve));
+  try {
+    await linkedTo(`http://127.0.0.1:${count.address().port}`, async (server) => {
+      const refused = server.resolve(['Not A Name'], { versions: true });
+      await assert.rejects(refused, ({ coreError }) => coreError?.code === 'INVALID_INPUT');
+      assert.equal(requests, 1);
+    });
+  } finally {
+    count.closeAllConnections();
+    count.close();
+  }
+});
+
+test('page check of a site with a draft for a name knows only the catalog', async () => {
+  const project = await loadProjectConfig({ file: t.project.file });
+  await writeDraft(project.sites.get('a').codeRoot, 'maps/drawn.png', bytes);
+  const at = path.join(t.project.root, 'a-content/drawn.md');
+  await writeFile(at, page('drawn', '![x](asset:maps/drawn)'));
+  try {
+    const { diagnostics } = await t.author.content.validate({ site: 'a', input: { kind: 'workspace' } });
+    const codes = diagnostics.filter(({ file }) => file.endsWith('drawn.md')).map(({ code }) => code);
+    assert.deepEqual(codes, ['CONTENT_ASSET_UNKNOWN']);
+  } finally {
+    await rm(at);
+  }
 });
 
 test('a folder that names two hundred long paths asks in requests the server reads', async () => {

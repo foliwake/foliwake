@@ -31,11 +31,14 @@ const PICTURES = '/_dev/assets/';
 const PLACEHOLDER = '/_dev/asset-placeholder.svg';
 const SIZE = { width: 960, height: 540 };
 
-/** The original an address names. */
-export type OriginalName = Pick<AssetVersion, 'sha256' | 'ext'>;
+/** Drafts have addresses of their own, with their names: two of the same bytes are two files. */
+const DRAFT_PICTURES = '/_dev/drafts/';
 
-/** The picture of an original when the present site shows it; else null. */
-export type PictureOf = (original: OriginalName) => Promise<LocalPicture | null>;
+/** The picture an address names: a version of the catalog by its original, or a draft by its name and bytes. */
+export type PictureName = Pick<AssetVersion, 'sha256' | 'ext'> & Pick<LocalPicture, 'draft'>;
+
+/** The picture of this name when the present site shows it; else null. */
+export type PictureOf = (name: PictureName) => Promise<LocalPicture | null>;
 
 export interface DevPictures extends LocalPictures {
   /** Answers a request for a picture that `pictureOf` has now; false for any other path. */
@@ -97,17 +100,24 @@ function sendPlaceholder(res: ServerResponse, name: string, method: string | und
 }
 
 /** The picture a page shows before its bytes are here: the variants its size will give. */
-function laidOut({ version, size }: LocalPicture): MediaDescription | null {
+function laidOut({ version, size, draft }: LocalPicture): MediaDescription | null {
   if (size === null) return null;
-  const url = (width: number) => `${PICTURES}${placeOf(version)}?w=${width}`;
+  const base = draft === null ? PICTURES : `${DRAFT_PICTURES}${draft}/`;
+  const file = draft === null ? placeOf(version) : `${version.sha256}.${version.ext}`;
+  const url = (width: number) => `${base}${file}?w=${width}`;
   const srcset = variantWidths(size.width, version.ext).map((width) => ({ width, url: url(width) }));
   return { ok: true, ...size, src: srcset.at(-1)!.url, srcset };
 }
 
-/** The version an address names: `<shard>/<sha256>.<ext>`, as placeOf writes it; null for any other. */
-function askedFor(place: string): OriginalName | null {
-  const match = /^([0-9a-f]{2})\/((?:\1)[0-9a-f]{62})\.([a-z0-9]{1,16})$/.exec(place);
-  return match === null ? null : { sha256: match[2]!, ext: match[3]! };
+const CATALOG_ADDRESS = new RegExp(`^${PICTURES}([0-9a-f]{2})/((?:\\1)[0-9a-f]{62})\\.([a-z0-9]{1,16})$`);
+const DRAFT_ADDRESS = new RegExp(`^${DRAFT_PICTURES}(.+)/([0-9a-f]{64})\\.([a-z0-9]{1,16})$`);
+
+/** The picture an address names, as laidOut writes it; null for any other address. */
+function askedFor(address: string): PictureName | null {
+  const version = CATALOG_ADDRESS.exec(address);
+  if (version !== null) return { draft: null, sha256: version[2]!, ext: version[3]! };
+  const draft = DRAFT_ADDRESS.exec(address);
+  return draft === null ? null : { draft: draft[1]!, sha256: draft[2]!, ext: draft[3]! };
 }
 
 export function devPictures(cwd: string): DevPictures {
@@ -129,7 +139,7 @@ export function devPictures(cwd: string): DevPictures {
   }
 
   async function describe(picture: LocalPicture): Promise<MediaDescription> {
-    const isHere = !picture.isDraft && (await isKept(folder, picture.version));
+    const isHere = picture.draft === null && (await isKept(folder, picture.version));
     const early = isHere ? null : laidOut(picture);
     if (early !== null) return early;
     try {
@@ -149,7 +159,7 @@ export function devPictures(cwd: string): DevPictures {
   }
 
   async function sendPicture(res: ServerResponse, picture: LocalPicture, request: PictureRequest) {
-    if (picture.isDraft) return sendDraft(res, picture, request);
+    if (picture.draft !== null) return sendDraft(res, picture, request);
     const { query, method } = request;
     try {
       await hold(picture);
@@ -164,8 +174,8 @@ export function devPictures(cwd: string): DevPictures {
       sendPlaceholder(res, request.query.get('name') ?? '', request.method);
       return true;
     }
-    if (!request.path.startsWith(PICTURES)) return false;
-    const asked = askedFor(request.path.slice(PICTURES.length));
+    if (![PICTURES, DRAFT_PICTURES].some((prefix) => request.path.startsWith(prefix))) return false;
+    const asked = askedFor(request.path);
     // The folder of originals is shared by every project of the user: what is there is no permission to show it.
     const picture = asked === null ? null : await pictureOf(asked);
     if (picture === null) throw new NotFound();

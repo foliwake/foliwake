@@ -1,7 +1,7 @@
 // Who answers about the items a working folder names (docs/contracts/media-catalog.md §6.2): the site's own catalog,
 // where its storage is at hand, or the server the folder is linked to. `foliwake dev` and `page check` ask through this
 // one interface.
-import { type AssetFacts, type VersionFile, factsOf, versionFilesOf } from '../asset-facts.js';
+import { type AssetFacts, type VersionFile, factsOf, historyOf } from '../asset-facts.js';
 import type { CatalogItem } from '../journal/types.js';
 import type { AssetCatalog } from '../page-assets.js';
 import { AssetIndex, nameIn } from '../references.js';
@@ -10,8 +10,10 @@ import { AssetIndex, nameIn } from '../references.js';
 export type LocalAsset = AssetFacts & {
   /** The size of its current picture as it is shown; null when nobody knows it without its bytes. */
   size: { width: number; height: number } | null;
-  /** The files of all its versions; absent: not asked for, or the server is older than the question. */
+  /** The files of its versions; absent: not asked for, or the server is older than the question. */
   versions?: readonly VersionFile[] | undefined;
+  /** False: it has earlier versions that are not told. */
+  versionsComplete?: boolean | undefined;
 };
 
 /** What one name (a path, a former path, `~<id>`) means now. */
@@ -28,6 +30,9 @@ export interface NamesAnswer {
   maxBytes: number;
 }
 
+/** A server older than the question for versions refused it: the same is asked again without them. */
+export class VersionsUnknown extends Error {}
+
 export interface AssetServer {
   /** How messages name it. */
   title: string;
@@ -35,7 +40,7 @@ export interface AssetServer {
   signIn: string;
   /** The first of `names`, at least one: as many as one request holds. */
   firstRequest(names: readonly string[]): readonly string[];
-  /** What the names of one request mean, or an error whose message is shown. `versions`: with each item's versions. */
+  /** What the names of one request mean, or an error whose message is shown. `versions`: with each item's versions, or VersionsUnknown. */
   resolve(names: readonly string[], ask: { versions: boolean }): Promise<NamesAnswer>;
   /** The original of a version; OriginalUnavailable when only its file cannot be had. The caller checks its SHA-256. */
   original(version: ItemVersionRef): Promise<Buffer>;
@@ -60,8 +65,7 @@ export interface OwnAssetsOptions {
 
 /** An item of the state as an answer has it. */
 function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
-  const files = withVersions ? { versions: versionFilesOf(item) } : {};
-  return { ...factsOf(item), size: null, ...files };
+  return { ...factsOf(item), size: null, ...(withVersions ? historyOf(item) : {}) };
 }
 
 /** The site's own catalog and storage as such a server. */

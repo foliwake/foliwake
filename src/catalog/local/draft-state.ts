@@ -51,6 +51,10 @@ function besideItem(draft: DraftPicture, item: LocalAsset): Verdict {
     return { state: 'unverified', says, fix: null, shows: draft, item };
   }
   const earlier = item.versions.findLast((each) => isSameFile(each, version));
+  if (earlier === undefined && item.versionsComplete === false) {
+    const says = `not verified: the server tells only the newest ${item.versions.length} versions of this picture`;
+    return { state: 'unverified', says, fix: null, shows: draft, item };
+  }
   if (earlier === undefined) {
     const says = `different from version ${item.n}, which the media catalog shows`;
     return { state: 'different', says, fix: null, shows: draft, item };

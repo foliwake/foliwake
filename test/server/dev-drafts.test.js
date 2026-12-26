@@ -3,7 +3,7 @@
 // by an open page; and the list of drafts stands in the dev pages alone.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, mock, test } from 'node:test';
@@ -48,7 +48,7 @@ async function start(state, options = {}) {
 }
 const pageOf = async (at = '/a') => (await getFrom(at)).text();
 const srcOf = (html) => /<img[^>]* src="([^"]+)"/.exec(html)?.[1].replaceAll('&amp;', '&') ?? null;
-const addressesOf = (html) => [...new Set(html.match(/\/_dev\/assets\/[^" ,]+/g) ?? [])];
+const addressesOf = (html) => [...new Set(html.match(/\/_dev\/drafts\/[^" ,]+/g) ?? [])];
 const settled = () => new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
 
 const OFFLINE = {
@@ -187,9 +187,64 @@ test('another link is another server: the draft is compared again at once', T, a
   await start(state, { keepSite: true });
   const bodies = async () => /data-draft-state="(\w+)"/.exec(await pageOf())?.[1] ?? null;
   assert.equal(await bodies(), null);
-  state.items = {};
-  await draft(cwd, '../connection.json', JSON.stringify({ server: 'https://other.test', site: 'b' }));
+  Object.assign(state, { items: {}, signIn: 'another site' });
   assert.equal(await bodies(), 'new');
+});
+
+/** What the folder is linked to after a page was loaded; what the address of its picture then answers. */
+const RELINKS = {
+  'the same link': [() => ({}), 200],
+  'another site without the picture': [() => ({ signIn: 'b', items: {} }), 404],
+  'another site that refuses': [() => ({ signIn: 'b', refuses: new Error('ROLE_FORBIDS') }), 404],
+  'another site with the same picture': [() => ({ signIn: 'b' }), 200],
+  'no link': [() => ({ unasked: true }), 404],
+};
+for (const keepSite of [true, false]) {
+  for (const [name, [change, status]] of Object.entries(RELINKS)) {
+    const how = keepSite ? 'the site kept' : 'every request a build';
+    test(`${name}, ${how}: a picture that is on this computer answers ${status} before a page load`, T, async () => {
+      const state = { items: { 'signs/arm': itemOf([first], { width: 60 }) }, signIn: 'a' };
+      await start(state, { keepSite });
+      const src = srcOf(await pageOf());
+      assert.equal((await getFrom(src)).status, 200);
+      Object.assign(state, change());
+      assert.equal((await getFrom(src)).status, status);
+    });
+  }
+}
+
+test('pictures of the same bytes are files of their own: a changed draft takes no other with it', T, async () => {
+  for (const name of ['arm', 'leg']) await draft(cwd, `signs/${name}.png`, first);
+  const names = ['arm', 'leg', 'same'].map((name) => `![x](asset:signs/${name})`);
+  await writePage(cwd, 'b', names.join('\n\n'));
+  await start({ items: { 'signs/same': itemOf([first], { at: 'signs/same', width: 60 }) } }, { keepSite: true });
+  const html = await pageOf('/b');
+  const shown = [...html.matchAll(/<img[^>]* src="([^"]+)"/g)].map(([, src]) => src);
+  assert.equal(new Set(shown).size, 3);
+  const statuses = () => Promise.all(shown.map(async (src) => (await getFrom(src)).status));
+  assert.deepEqual(await statuses(), [200, 200, 200]);
+  await draft(cwd, 'signs/leg.png', second);
+  assert.deepEqual(await statuses(), [200, 404, 200]);
+});
+
+test('with the rescans of the pages turned off an open page is still reloaded for a draft', T, async () => {
+  await settled();
+  const watching = { port: 0, watch: true, rescanIntervalMs: 0, liveReload: { debounceMs: 50, polling: true } };
+  const options = { contentRoot: path.join(cwd, 'content'), assetSource: linkTo({}), log: () => {} };
+  server = await startDevServer({ cwd, ...options, ...watching });
+  const events = [];
+  server.reload.onReload((event) => events.push(event));
+  await draft(cwd, 'signs/arm.png', first);
+  await until(() => events.length > 0, true, 'reloads');
+  assert.deepEqual(events[0].files, [`${DRAFTS}/signs/arm.png`]);
+});
+
+test('a kept site sees a drafts folder that becomes a link to nothing', T, async () => {
+  await draft(cwd, '../state', '');
+  await start({ items: { 'signs/arm': itemOf([first]) } }, { keepSite: true });
+  assert.equal((await getFrom('/a')).status, 200);
+  await symlink('nowhere', path.join(cwd, DRAFTS));
+  assert.match(await pageOf(), /CONTENT_ASSET_DRAFT/);
 });
 
 test('the list tells each draft with its state, its file and its pages', T, async () => {

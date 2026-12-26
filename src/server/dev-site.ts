@@ -7,11 +7,11 @@ import { BRAND, stateDir } from '@foliwake/release-formats/brand';
 
 import {
   type AssetSource,
-  DRAFTS_FOLDER,
   LocalAssets,
   type LocalPicture,
   type LocalPictures,
   localDrafts,
+  observeDrafts,
 } from '../catalog/index.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { withEntities } from '../collections/local-entities.js';
@@ -20,7 +20,7 @@ import { localReferences } from '../content/reference-resolve.js';
 import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { CODE_ROOTS, CODE_ROOT_FILES } from '../publish/git.js';
 import type { DevServerOptions } from './dev-options.js';
-import { type OriginalName, type PictureOf } from './dev-assets.js';
+import type { PictureName, PictureOf } from './dev-assets.js';
 import { createDraftReporter } from './dev-drafts.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
@@ -58,16 +58,21 @@ export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourc
   keep: boolean;
 }
 
+/** The same with the drafts of pictures, looked at as their reader does (catalog/local/draft-files.ts). */
+function withDraftFiles({ key, settled }: ObservedInputs, cwd: string): ObservedInputs {
+  const startedAt = Date.now();
+  const { files, newestChangeMs } = observeDrafts(cwd);
+  const drafts = JSON.stringify([...files]);
+  return { key: `${key} ${drafts}`, settled: settled && newestChangeMs < startedAt - SETTLED_AFTER_MS };
+}
+
 /** What a build reads, observed without reading it. */
 function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
   const codeTrees = CODE_ROOTS.map((root): ObservedTree => ({ root: path.join(cwd, root), followLinks: true }));
   const codeFiles = CODE_ROOT_FILES.map((file) => path.join(cwd, file));
   // Pages and what they link are read inside the content root only, and links to folders are not listed for pages.
   const content: ObservedTree = { root: contentRoot, followLinks: false };
-  // The author's drafts of pictures; and the link, whose server is the one they are compared with.
-  const drafts: ObservedTree = { root: path.join(cwd, DRAFTS_FOLDER), followLinks: false };
-  const link = path.join(cwd, BRAND.stateDirName, 'connection.json');
-  // The rest of the state folder is written by the build itself (image variants, block types).
+  // The state folder is written by the build itself (image variants, block types), but for the drafts of pictures.
   const ignored = {
     ignoredNames: new Set(['.git', '.DS_Store', BRAND.stateDirName]),
     ignoredPaths: new Set([stateDir(cwd)]),
@@ -76,8 +81,8 @@ function inputsOf({ cwd, contentRoot, collections }: DevSiteOptions) {
     code: (): ObservedInputs => observeFiles({ trees: codeTrees, files: codeFiles, ...ignored }),
     async site(): Promise<ObservedInputs> {
       const tables = (await collections?.inputs()) ?? [];
-      const trees = [...codeTrees, content, drafts];
-      return observeFiles({ trees, files: [...codeFiles, link, ...tables], ...ignored });
+      const seen = observeFiles({ trees: [...codeTrees, content], files: [...codeFiles, ...tables], ...ignored });
+      return withDraftFiles(seen, cwd);
     },
   };
 }
@@ -109,7 +114,7 @@ function createTypesWriter(cwd: string, log: (text: string) => void): (code: Sit
   };
 }
 
-const keyOf = ({ sha256, ext }: OriginalName): string => `${sha256}.${ext}`;
+const keyOf = ({ draft, sha256, ext }: PictureName): string => `${draft ?? ''} ${sha256}.${ext}`;
 
 /**
  * The build, with the pictures of the media catalog that may be shown: those of the site built last, exchanged with it.
@@ -127,7 +132,10 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
     ended = turn;
     const assets = built?.assets ?? null;
     const pictures = assets?.shownBy(built!.site.pages) ?? [];
-    shown = assets && { assets, pictures: new Map(pictures.map((picture) => [keyOf(picture.version), picture])) };
+    shown = assets && {
+      assets,
+      pictures: new Map(pictures.map((picture) => [keyOf({ ...picture, ...picture.version }), picture])),
+    };
   }
 
   async function build(assets?: LocalAssets): Promise<BuiltSite> {
@@ -156,12 +164,24 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
     return renewal;
   }
 
-  async function pictureOf(original: OriginalName): Promise<LocalPicture | null> {
-    const key = keyOf(original);
-    const now = shown?.pictures.get(key);
-    if (now?.isDraft) return now; // no server is asked whether the author may see it
-    if (shown?.assets.standing() === 'old' && shown.pictures.has(key)) await renew();
-    return shown?.assets.standing() === 'present' ? (shown.pictures.get(key) ?? null) : null;
+  /** The picture as the site shown now has it, and what its answer is worth; null: no page of it shows one. */
+  async function shownAs(key: string) {
+    for (;;) {
+      const now = shown;
+      const picture = now?.pictures.get(key);
+      if (!now || !picture) return null;
+      const standing = await now.assets.standing();
+      if (now === shown) return { picture, standing }; // else another site came meanwhile
+    }
+  }
+
+  async function pictureOf(name: PictureName): Promise<LocalPicture | null> {
+    const key = keyOf(name);
+    // No server is asked whether the author may see their own file.
+    if (name.draft !== null) return shown?.pictures.get(key) ?? null;
+    if ((await shownAs(key))?.standing === 'old') await renew();
+    const found = await shownAs(key);
+    return found?.standing === 'present' ? found.picture : null;
   }
 
   return { build, again, pictureOf };
@@ -212,8 +232,8 @@ export function createDevSite(options: DevSiteOptions): DevSite {
   const { build, again, pictureOf } = withPictures(compile, () => current());
   const inputs = inputsOf(options);
   const settleMs = SETTLED_AFTER_MS + 1; // a change is settled once it is older
-  // A site whose answer about the media catalog is old, or missing, asks again although no file changed.
-  const isPresent = ({ assets }: BuiltSite) => assets === null || assets.standing() === 'present';
+  // A site whose answer about the media catalog is old, missing or of another server asks again without a changed file.
+  const isPresent = async ({ assets }: BuiltSite) => assets === null || (await assets.standing()) === 'present';
   const current = keep ? createKeptBuild({ observe: inputs.site, build, again, isPresent, settleMs }) : () => build();
   return {
     current,

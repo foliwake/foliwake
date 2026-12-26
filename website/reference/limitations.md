@@ -443,10 +443,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
         does no harm.
       - The folder cannot be chosen, and folders beside the project are not searched.
-      - While a server is reachable but does not answer, a page load waits for it, up to 5 seconds, also when every
-        picture has a draft.
+      - A page load waits for the server also when every picture has a draft. Each request may take up to 5 seconds. A
+        site with many names needs several, and an older server is asked twice for the first of them. After about 30
+        seconds in all there is no answer.
+      - Each request for a size of a draft reads the whole file again.
       - A server older than this version does not tell earlier versions: a draft is then new, the current picture, or not
-        verified.
+        verified. A newer one tells the newest 50 versions of a picture, and a draft that matches none of them is not
+        verified when there are more.
     - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
       text that an item got after the page was previewed without one. The Pages list asks the storage once for
       each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.

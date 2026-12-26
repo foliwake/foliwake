@@ -54,5 +54,8 @@ export async function watchContent(watched: Watched, watching: ContentWatching):
     onError: (error: unknown) => log(`${what} watching: ${propertyOf(error, 'message')}`),
   });
   if (collections) stops.push(await watchCollections(collections, { codeRoot: cwd, ...polled('collection') }));
-  if (assetSource) stops.push(await watchPolled({ observe: () => observeDrafts(cwd), ...polled('draft') }));
+  if (!assetSource) return;
+  // Nothing else watches the drafts: they are polled also where the rescans of the pages are turned off (0).
+  const drafts = { ...polled('draft'), intervalMs: intervalMs || undefined };
+  stops.push(await watchPolled({ observe: async () => observeDrafts(cwd).files, ...drafts }));
 }

@@ -22,12 +22,16 @@ export const draft = (folder, file, bytes) => write(folder, `${DRAFTS}/${file}`,
 export const writePage = (folder, id, body, fields) => write(folder, `content/${id}.md`, page(id, body, fields));
 
 /** An item at `at` whose versions have these bytes, the last one the current. `history`: whether a server tells them. */
-export function itemOf(versions, { at = 'signs/arm', width = 40, alt = 'An arm.', history = true } = {}) {
+export function itemOf(
+  versions,
+  { at = 'signs/arm', width = 40, alt = 'An arm.', history = true, complete = true } = {},
+) {
   const files = versions.map((bytes, i) => ({ n: i + 1, sha256: sha256(bytes), ext: 'png' }));
   const { n, ...file } = files.at(-1);
   const version = { ...file, kind: 'image', bytes: versions.at(-1).length, class: 'private' };
   const told = { id: ID, path: at, n, version, alt, size: { width, height: 30 } };
-  return { bytes: versions.at(-1), told, files: history ? files : undefined };
+  const versionFields = { versions: files, versionsComplete: complete };
+  return { bytes: versions.at(-1), told, history: history ? versionFields : {} };
 }
 
 /**
@@ -41,19 +45,21 @@ export const linkTo = (state) => async () => {
 
 const serverOf = (state) => ({
   title: 'https://cms.test',
-  signIn: '',
+  signIn: state.signIn ?? '',
   firstRequest: (names) => names,
   async resolve(names, { versions }) {
     state.asked = [...(state.asked ?? []), { names, versions }];
     if (state.refuses) throw state.refuses;
     const told = (name) => {
       const item = state.items?.[name];
-      return item ? { ...item.told, ...(versions ? { versions: item.files } : {}) } : null;
+      return item ? { ...item.told, ...(versions ? item.history : {}) } : null;
     };
     return {
       names: names.map((name) => ({ name, item: told(name), near: [] })),
       maxBytes: state.maxBytes ?? 1_000_000,
     };
   },
-  original: async ({ id }) => Object.values(state.items).find(({ told }) => told.id === id).bytes,
+  async original({ id }) {
+    return Object.values(state.items).find(({ told }) => told.id === id).bytes;
+  },
 });

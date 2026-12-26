@@ -78,7 +78,7 @@ A small list in the corner of the page names the drafts in use and what each one
 | new | The media catalog has no picture of this name yet. |
 | different | The catalog has the name with another picture. The page shows your draft. |
 | matches version 2 | Your file is an earlier version of the picture. The page shows the version the catalog has now. |
-| not verified | The server gave no answer, or is too old to tell. The page shows your draft. |
+| not verified | The server gave no answer, or cannot tell all earlier versions. The page shows your draft. |
 | invalid | The file cannot be used: it is broken, too large, animated, a link, or named wrongly, or there are two for one name. |
 
 When you like the picture, send it and keep the page as it is:

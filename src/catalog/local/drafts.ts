@@ -1,10 +1,6 @@
 // The drafts that the pages of a build name, read and checked as an original is before it is stored
 // (docs/contracts/media-catalog.md §6.3): one still picture, decoded whole, within the limit of an original. One of
 // these lives as long as the dev server. A file is read again only when it changed, and one that no page names never.
-import { type BigIntStats, constants } from 'node:fs';
-import { type FileHandle, lstat, open } from 'node:fs/promises';
-import path from 'node:path';
-
 import type { AssetVersion } from '../../content/page-assets.js';
 import { bytesReader } from '../../files/byte-reader.js';
 import { memorySource } from '../../files/byte-source.js';
@@ -21,10 +17,10 @@ import {
   DRAFTS_FOLDER,
   claimsOn,
   extensionOfDraft,
-  isNamedExactly,
   isTakenFormat,
   listDrafts,
 } from './draft-files.js';
+import { DraftUnreachable, type Obstacle, readBelow } from './draft-path.js';
 
 /** A draft that can be shown. */
 export interface DraftPicture {
@@ -53,8 +49,6 @@ export interface DraftSource {
   read(names: readonly string[]): Promise<ReadonlyMap<string, Draft>>;
 }
 
-const shownFile = (file: string): string => path.posix.join(DRAFTS_FOLDER, file);
-
 const bad = (file: string, message: string, fix: string): BadDraft => ({ kind: 'bad', file, message, fix });
 
 const NO_LINKS = 'Put the picture itself there: a link is not followed.';
@@ -62,82 +56,44 @@ const NO_LINKS = 'Put the picture itself there: a link is not followed.';
 /** Why what claims `name` is no draft of it, before a file is opened; null when it may be one. */
 function claimProblem(name: string, { files, closed }: DraftClaim): BadDraft | null {
   if (closed !== null) {
-    const at = shownFile(closed.file);
-    if (closed.why === 'link') return bad(at, `${at} is a link, not a folder.`, NO_LINKS);
-    return bad(at, `The folder ${at} cannot be read.`, 'Allow yourself to read it.');
+    const { file, why } = closed;
+    if (why === 'link') return bad(file, `${file} is a link, or behind one.`, NO_LINKS);
+    return bad(file, `The folder ${file} cannot be read.`, 'Allow yourself to read it.');
   }
-  const [first] = files as [DraftFile];
-  const at = shownFile(first.file);
+  const [{ file, isExact, kind }] = files as [DraftFile];
   if (files.length > 1) {
-    const all = files.map(({ file }) => shownFile(file)).join(', ');
-    return bad(at, `${files.length} files are a draft of ${JSON.stringify(name)}: ${all}.`, 'Keep one of them.');
+    const all = files.map((each) => each.file).join(', ');
+    return bad(file, `${files.length} files are a draft of ${JSON.stringify(name)}: ${all}.`, 'Keep one of them.');
   }
-  if (!isTakenFormat(first.file)) {
-    const format = extensionOfDraft(first.file).slice(1).toUpperCase();
-    return bad(at, `${at} is a picture of the format ${format}, which no page shows.`, 'Export it as PNG or JPEG.');
+  if (!isTakenFormat(file)) {
+    const format = extensionOfDraft(file).slice(1).toUpperCase();
+    return bad(file, `${file} is a picture of the format ${format}, which no page shows.`, 'Export it as PNG or JPEG.');
   }
-  if (first.isLink) return bad(at, `${at} is a link, not a picture.`, NO_LINKS);
-  if (isNamedExactly(first)) return null;
-  const right = shownFile(`${name}${extensionOfDraft(first.file)}`);
-  return bad(at, `${at} is not named as its reference is written.`, `Rename it to ${right}.`);
+  if (kind === 'link') return bad(file, `${file} is a link, not a picture.`, NO_LINKS);
+  if (isExact) return null;
+  const right = `${DRAFTS_FOLDER}/${name}${extensionOfDraft(file)}`;
+  return bad(file, `${file} is not named as its reference is written.`, `Rename it to ${right}.`);
 }
 
 /** Two changes this close together may carry the same time on some file systems. */
-const SETTLED_AFTER_MS = 50;
-
-/** What is another text once the file changed. */
-const stateOf = ({ dev, ino, size, mtimeNs, ctimeNs }: BigIntStats): string =>
-  `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
-
-/** Runs `work` with the open file; a link that took its place is an error. */
-async function withFile<T>(file: string, work: (handle: FileHandle) => Promise<T>): Promise<T> {
-  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    return await work(handle);
-  } finally {
-    await handle.close();
-  }
-}
-
-async function bytesAgain(file: string, sha256: string): Promise<Buffer> {
-  const bytes = await withFile(file, (handle) => handle.readFile());
-  if (sha256Hex(bytes) !== sha256) throw new Error('the draft was changed after its page was made');
-  return bytes;
-}
+export const SETTLED_AFTER_MS = 50;
 
 const STILL_FIX = 'Save one frame as a still picture.';
 
-/** The draft in a file that is named as it has to be; throws when its check did not end. */
-async function pictureIn(file: string, shown: string, bytes: Buffer): Promise<Draft> {
-  const format = formatOf(imageKind, extensionOfDraft(shown))!; // isTakenFormat
-  const check = await checkFormat({ format, label: shown }, bytesReader(bytes), memorySource(bytes));
-  if (!check.ok) return bad(shown, check.message, check.code === 'FILE_ORIGINAL_ANIMATED' ? STILL_FIX : check.fix);
+/** The draft in the bytes of a file; throws when their check did not end. */
+async function pictureIn(codeRoot: string, file: string, bytes: Buffer): Promise<Draft> {
+  const format = formatOf(imageKind, extensionOfDraft(file))!; // isTakenFormat
+  const check = await checkFormat({ format, label: file }, bytesReader(bytes), memorySource(bytes));
+  if (!check.ok) return bad(file, check.message, check.code === 'FILE_ORIGINAL_ANIMATED' ? STILL_FIX : check.fix);
   const { width, height } = check.facts!.image!;
   const sha256 = sha256Hex(bytes);
   const version = { sha256, ext: format.ext.slice(1), kind: 'image', bytes: bytes.length, class: 'private' as const };
-  return { kind: 'picture', file: shown, version, size: { width, height }, read: () => bytesAgain(file, sha256) };
-}
-
-/** A draft, and whether the file will still give it as long as it has this state. */
-interface ReadDraft {
-  draft: Draft;
-  isSettled: boolean;
-}
-
-function tooLarge(shown: string, size: number): BadDraft {
-  const message = `${shown} is ${sizeText(size)}; a picture of the catalog is at most ${sizeText(ORIGINAL_MAX_BYTES)}.`;
-  return bad(shown, message, imageKind.tooLargeFix);
-}
-
-async function readDraft(file: string, shown: string): Promise<ReadDraft> {
-  return withFile(file, async (handle) => {
-    const before = await handle.stat({ bigint: true });
-    const isSettled = Date.now() - Number(before.ctimeMs) > SETTLED_AFTER_MS;
-    if (before.size > ORIGINAL_MAX_BYTES) return { draft: tooLarge(shown, Number(before.size)), isSettled };
-    const bytes = await handle.readFile();
-    const isWhole = stateOf(await handle.stat({ bigint: true })) === stateOf(before);
-    return { draft: await pictureIn(file, shown, bytes), isSettled: isSettled && isWhole };
-  });
+  const read = async () => {
+    const again = await readBelow(codeRoot, file, version.bytes);
+    if (sha256Hex(again.bytes) !== sha256) throw new DraftUnreachable('changed', file);
+    return again.bytes;
+  };
+  return { kind: 'picture', file, version, size: { width, height }, read };
 }
 
 /** How many files are read and checked at once: each is held in memory while it is. */
@@ -152,51 +108,60 @@ async function eachOf<T>(all: readonly T[], work: (one: T) => Promise<void>): Pr
   await Promise.all(Array.from({ length: AT_ONCE }, lane));
 }
 
-/** A file that gave no verdict now: it is asked again at the next build. */
-function unread(shown: string, error: unknown): BadDraft {
+const TOO_LARGE = `A picture of the catalog is at most ${sizeText(ORIGINAL_MAX_BYTES)}`;
+
+/** What is said of a file that cannot be read as a draft. */
+const OBSTACLES: Readonly<Record<Exclude<Obstacle, 'gone'>, [string, string]>> = {
+  link: ['is a link', NO_LINKS],
+  'no-file': ['is no regular file', 'Put the picture itself there.'],
+  'too-large': [`is too large. ${TOO_LARGE}`, imageKind.tooLargeFix],
+  changed: ['changed while it was read', 'Load the page again.'],
+};
+
+/** A file that gave no draft now, as an error of its name; null: it is gone. It is asked again at the next build. */
+function unread(file: string, error: unknown): BadDraft | null {
+  if (error instanceof DraftUnreachable) {
+    if (error.why === 'gone') return null;
+    const [says, fix] = OBSTACLES[error.why];
+    return bad(file, `${error.at} ${says}.`, fix);
+  }
   if (error instanceof CheckUnfinished) {
     const fix = 'Load the page again when the computer is less busy.';
-    return bad(shown, `${shown} is not checked: ${error.message}.`, fix);
+    return bad(file, `${file} is not checked: ${error.message}.`, fix);
   }
   const code = (error as NodeJS.ErrnoException).code;
   if (code === undefined) throw error;
-  return bad(shown, `${shown} cannot be read (${code}).`, 'Save it again as a file you may read.');
+  return bad(file, `${file} cannot be read (${code}).`, 'Save it again as a file you may read.');
 }
 
 export function localDrafts(codeRoot: string): DraftSource {
   /** What each file gave, with its state then. */
-  const known = new Map<string, { state: string; read: Promise<ReadDraft> }>();
+  const known = new Map<string, { state: string; draft: Promise<Draft> }>();
 
-  async function draftAt({ file }: DraftFile): Promise<Draft> {
-    const shown = shownFile(file);
-    const absolute = path.join(codeRoot, shown);
-    const state = stateOf(await lstat(absolute, { bigint: true }));
-    const before = known.get(absolute);
-    if (before?.state === state) return (await before.read).draft;
-    const read = readDraft(absolute, shown);
-    known.set(absolute, { state, read });
-    const forget = () => known.get(absolute)?.read === read && known.delete(absolute);
-    const { draft, isSettled } = await read.catch((error: unknown) => {
-      forget();
-      throw error;
-    });
-    if (!isSettled) forget();
+  async function readDraft({ file, state, changedMs }: DraftFile): Promise<Draft> {
+    const isSettled = Date.now() - changedMs > SETTLED_AFTER_MS;
+    const { bytes, state: readState } = await readBelow(codeRoot, file, ORIGINAL_MAX_BYTES);
+    const draft = await pictureIn(codeRoot, file, bytes);
+    if (!isSettled || readState !== state) known.delete(file);
     return draft;
   }
 
-  /** The draft of a file, null when it is gone; one that cannot be read is a bad one. */
-  async function draftOf(file: DraftFile): Promise<Draft | null> {
+  async function draftOf(listed: DraftFile): Promise<Draft | null> {
+    const { file, state } = listed;
+    const before = known.get(file);
+    const draft = before?.state === state ? before.draft : readDraft(listed);
+    known.set(file, { state, draft });
     try {
-      return await draftAt(file);
+      return await draft;
     } catch (error) {
-      const isGone = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      return isGone ? null : unread(shownFile(file.file), error);
+      known.delete(file);
+      return unread(file, error);
     }
   }
 
   return {
     async read(names) {
-      const claims = claimsOn(names, await listDrafts(codeRoot));
+      const claims = claimsOn(names, listDrafts(codeRoot));
       const found = new Map<string, Draft>();
       await eachOf([...claims], async ([name, claim]) => {
         const draft = claimProblem(name, claim) ?? (await draftOf(claim.files[0]!));

@@ -2,7 +2,7 @@
 // is a draft of `asset:signs/left-arm`. A file claims a name also when it cannot be its draft: with another spelling
 // (`Signs/Left arm.png`), in a format no page shows, or behind a link. Such a claim is an error where a page uses the
 // name, never the picture of the catalog in its place. Only names are read here, no file.
-import { lstat, readdir } from 'node:fs/promises';
+import { type BigIntStats, type Dirent, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 import { BRAND } from '@foliwake/release-formats/brand';
@@ -10,24 +10,33 @@ import { BRAND } from '@foliwake/release-formats/brand';
 import { imageKind } from '../../files/image.js';
 import { extensionsOf } from '../../files/kinds.js';
 import { isPath } from '../rules/values.js';
+import { DraftUnreachable, reach, standsAt, stateOf } from './draft-path.js';
 
 /** The one place of the drafts of a project, below its code root. */
 export const DRAFTS_FOLDER = `${BRAND.stateDirName}/drafts`;
 
-/** A picture file of the folder. */
+/** What has the name of a picture in the folder. */
 export interface DraftFile {
-  /** Below the drafts folder, `/`-separated. */
+  /** Below the code root: `.foliwake/drafts/signs/left-arm.png`. */
   file: string;
   /** The name it claims, in the letters of an item path. */
   claims: string;
-  isLink: boolean;
+  /** Whether it is named exactly as the name it claims. */
+  isExact: boolean;
+  /** Anything but a regular file, a link too, is an error for its name. */
+  kind: 'file' | 'link' | 'other';
+  /** Another text once it changed (draft-path.ts). */
+  state: string;
+  changedMs: number;
 }
 
 /** A place that cannot be looked into: it claims every name below it. */
 export interface ClosedFolder {
+  /** Below the code root. */
   file: string;
   /** The names below it start with this. */
   claims: string;
+  isExact: boolean;
   why: 'link' | 'unread';
 }
 
@@ -60,33 +69,62 @@ function foldedSegment(segment: string): string {
 
 const folded = (name: string): string => name.split('/').map(foldedSegment).join('/');
 
-/** Whether a file is named exactly as the name it claims. */
-export const isNamedExactly = ({ file, claims }: DraftFile): boolean => stemOf(file) === claims && isPath(claims);
+/** The name something in the folder stands for: its own when that is an item path, else what it may have meant. */
+function claimOf(name: string): Pick<DraftFile, 'claims' | 'isExact'> {
+  const isExact = isPath(name);
+  return { claims: isExact ? name : folded(name), isExact };
+}
 
-async function walk(folder: string, below: string, list: DraftList): Promise<void> {
-  const claims = below === '' ? '' : `${folded(below)}/`;
-  const entries = await readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT') list.closed.push({ file: below, claims, why: 'unread' });
-    return [];
-  });
+const kindOf = (info: BigIntStats): DraftFile['kind'] => {
+  if (info.isSymbolicLink()) return 'link';
+  return info.isFile() ? 'file' : 'other';
+};
+
+const below = (file: string): string => file.slice(DRAFTS_FOLDER.length + 1);
+
+function closedAt(file: string, why: ClosedFolder['why']): ClosedFolder {
+  if (below(file) === '') return { file, claims: '', isExact: true, why };
+  const { claims, isExact } = claimOf(below(file));
+  return { file, claims: `${claims}/`, isExact, why };
+}
+
+/** The entries of a folder below the code root; null when it is gone. */
+function entriesOf(codeRoot: string, folder: string): Dirent[] | null {
+  if (!reach(codeRoot, folder).isDirectory()) return null;
+  return readdirSync(path.join(codeRoot, folder), { withFileTypes: true });
+}
+
+function addFile(codeRoot: string, file: string, list: DraftList): void {
+  const info = standsAt(path.join(codeRoot, file));
+  if (info === null) return;
+  const claim = claimOf(stemOf(below(file)));
+  list.files.push({ file, ...claim, kind: kindOf(info), state: stateOf(info), changedMs: Number(info.ctimeMs) });
+}
+
+function walkEntries(codeRoot: string, folder: string, list: DraftList): void {
+  const entries = entriesOf(codeRoot, folder) ?? [];
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (entry.name.startsWith('.')) continue;
-    const file = below === '' ? entry.name : `${below}/${entry.name}`;
-    const isLink = entry.isSymbolicLink();
-    if (entry.isDirectory()) await walk(path.join(folder, entry.name), file, list);
-    else if (isPicture(file) && (entry.isFile() || isLink))
-      list.files.push({ file, claims: folded(stemOf(file)), isLink });
-    else if (isLink) list.closed.push({ file, claims: `${folded(file)}/`, why: 'link' });
+    const file = `${folder}/${entry.name}`;
+    if (entry.isDirectory()) walk(codeRoot, file, list);
+    else if (isPicture(file)) addFile(codeRoot, file, list);
+    else if (entry.isSymbolicLink()) list.closed.push(closedAt(file, 'link'));
   }
 }
 
-/** What the drafts folder of a project holds now; nothing without one. */
-export async function listDrafts(codeRoot: string): Promise<DraftList> {
+function walk(codeRoot: string, folder: string, list: DraftList): void {
+  try {
+    walkEntries(codeRoot, folder, list);
+  } catch (error) {
+    const why = error instanceof DraftUnreachable ? error.why : null;
+    if (why !== 'gone') list.closed.push(closedAt(folder, why === 'link' ? 'link' : 'unread'));
+  }
+}
+
+/** What the drafts folder of a project holds now; nothing without one, also behind a linked state folder. */
+export function listDrafts(codeRoot: string): DraftList {
   const list: DraftList = { files: [], closed: [] };
-  const root = path.join(codeRoot, DRAFTS_FOLDER);
-  const info = await lstat(root).catch(() => null);
-  if (info?.isSymbolicLink()) list.closed.push({ file: '', claims: '', why: 'link' });
-  if (info?.isDirectory()) await walk(root, '', list);
+  if (standsAt(path.join(codeRoot, DRAFTS_FOLDER)) !== null) walk(codeRoot, DRAFTS_FOLDER, list);
   return list;
 }
 
@@ -96,28 +134,33 @@ export interface DraftClaim {
   closed: ClosedFolder | null;
 }
 
-/** The claims on `names`; a name nobody claims is left out. */
-export function claimsOn(names: readonly string[], { files, closed }: DraftList): Map<string, DraftClaim> {
-  const byName = new Map<string, DraftFile[]>();
-  for (const file of files) byName.set(file.claims, [...(byName.get(file.claims) ?? []), file]);
-  const claims = names.map((name): [string, DraftClaim] => {
-    const above = closed.find((folder) => name.startsWith(folder.claims)) ?? null;
-    return [name, { files: byName.get(name) ?? [], closed: above }];
-  });
-  return new Map(claims.filter(([, claim]) => claim.files.length > 0 || claim.closed !== null));
+/** The claims on one name: what is named exactly so, else what may have been meant. */
+function claimOn(name: string, { files, closed }: DraftList): DraftClaim | null {
+  for (const isExact of [true, false]) {
+    const same = files.filter((file) => file.isExact === isExact && file.claims === name);
+    const above = closed.find((folder) => folder.isExact === isExact && name.startsWith(folder.claims)) ?? null;
+    if (same.length > 0 || above !== null) return { files: same, closed: above };
+  }
+  return null;
 }
 
-/** The files of the folder, each with a text that is another one once it changed. */
-export type ObservedDrafts = Map<string, string>;
+/** The claims on `names`; a name nobody claims is left out. */
+export function claimsOn(names: readonly string[], list: DraftList): Map<string, DraftClaim> {
+  const claims = names.map((name) => [name, claimOn(name, list)] as const);
+  return new Map(claims.filter((each): each is [string, DraftClaim] => each[1] !== null));
+}
 
-/** The pictures of the folder as they are now, by their path below the code root, for a watcher. */
-export async function observeDrafts(codeRoot: string): Promise<ObservedDrafts> {
-  const { files, closed } = await listDrafts(codeRoot);
-  const observed: ObservedDrafts = new Map(closed.map(({ file, why }) => [path.posix.join(DRAFTS_FOLDER, file), why]));
-  for (const { file } of files) {
-    const at = path.posix.join(DRAFTS_FOLDER, file);
-    const info = await lstat(path.join(codeRoot, at)).catch(() => null);
-    if (info !== null) observed.set(at, `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`);
-  }
-  return observed;
+/** The folder as a build will find it. */
+export interface ObservedDrafts {
+  /** Each file and closed folder, by its path below the code root, with a text that is another one once it changed. */
+  files: ReadonlyMap<string, string>;
+  newestChangeMs: number;
+}
+
+/** Looks at the folder as the reader does, for a watcher and for a kept site; reads no file. */
+export function observeDrafts(codeRoot: string): ObservedDrafts {
+  const { files, closed } = listDrafts(codeRoot);
+  const seen = new Map(closed.map(({ file, why }): [string, string] => [file, why]));
+  for (const { file, kind, state } of files) seen.set(file, `${kind} ${state}`);
+  return { files: seen, newestChangeMs: Math.max(0, ...files.map(({ changedMs }) => changedMs)) };
 }
