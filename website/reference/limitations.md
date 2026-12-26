@@ -1095,7 +1095,17 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   and a raster image of the site code (a reference image) counts as a copy. With `media.resize: "cdn"` only stored
   files are shown, not the sizes a CDN makes.
 - Not drawn: code releases and their files, query indexes, sitemaps, the versions of collection entries (their
-  private uses records are), and media catalog items with their private originals.
+  private uses records are).
+- Pictures of the [media catalog](#media-catalog): the graph draws the versions pages are bound to, their private
+  originals and the uses records, but no line from a picture to its stored copies, because the records do not say which
+  copies were made from which picture. It asks for the size of an original and never for its bytes, so a file with
+  other bytes of the same size is not noticed, and no small picture is shown. The reference a page names a picture by is
+  read from the uses record of the release you look at; a version only the release before used is named by its item ID.
+- The title and path a picture has now are read from the catalog after the graph, within the same 10 seconds but
+  outside the other limits: a server that has not read this catalog yet reads its journal first. When that takes too
+  long or fails, the graph is given without them and says so.
+- `foliwake inspect page` (0.21) lists the uses record of a page's catalog pictures. Of the pictures and their originals
+  it only names what a comparison added and removed, and counts missing originals; `--json` has everything.
 - «Kept by» is an explanation from references, not the verdict of a clean-up. It looks at the live version, the
   preview, open operations (unknown without a state database) and earlier versions, nearest first, until a limit
   ends it; the answer says how far it got.
@@ -1103,8 +1113,9 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   most 10 seconds, for at most 5 pages. What a limit left out is said, never guessed. Heap use is estimated, not
   enforced: one record is parsed at a time. Two steps over a record are not interrupted: parsing it, and listing the
   names of its members once per walk. For a record of 12 MiB, measured on one computer, parsing 55,000 pages took
-  50 ms and listing them 5 ms; for 1.4 million empty members it was 500 ms and 170 ms. All other work over a record
-  can stop at any point.
+  50 ms and listing them 5 ms; for 1.4 million empty members it was 500 ms and 170 ms. The uses record of catalog
+  pictures is also checked against its digest and read whole in one step. All other work over a record can stop at any
+  point.
 - Core lets a caller on the server itself raise the limits (up to 50 pages and 1,000
   versions deep), but nothing in this version uses that.
 - The history is walked anew by each request, at most 32 versions from the live one; an older version is answered as

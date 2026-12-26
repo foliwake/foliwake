@@ -19,13 +19,15 @@ export type StopReason =
   | 'store-failed'
   | 'client-gone';
 
-export type ObjectRole = 'body' | 'markdown' | 'data-file' | 'companion' | 'reference-image' | 'image-copy' | 'uses';
+export type ObjectRole =
+  'body' | 'markdown' | 'data-file' | 'companion' | 'reference-image' | 'image-copy' | 'uses' | 'original';
 
 export type Presence = 'present' | 'missing' | 'failed' | 'unsupported' | 'unchecked' | 'not-applicable';
 
 export type ProblemCode =
   | 'OBJECT_MISSING'
   | 'OBJECT_CHECK_FAILED'
+  | 'OBJECT_SIZE_DIFFERS'
   | 'RECORD_MISSING'
   | 'RECORD_TOO_LARGE'
   | 'RECORD_INVALID'
@@ -42,16 +44,28 @@ export interface RetentionReason {
   generation?: number;
 }
 
+/** A picture of the media catalog at the version a page is bound to. */
+export interface GraphItem {
+  id: string;
+  version: number;
+  kind: string;
+  ext: string;
+  bytes: number;
+  /** What the catalog says of it today: no part of the release. */
+  now?: { title: string; path: string; version: number };
+}
+
 export interface GraphNode {
   id: string;
-  kind: 'page' | 'entry' | 'record' | 'object';
+  kind: 'page' | 'entry' | 'record' | 'object' | 'item';
   column: number;
   label?: string;
   path?: string;
   inRelease?: boolean;
   facts?: Record<string, string>;
   roles?: ObjectRole[];
-  /** The first source names of a data file, and how many there are. */
+  item?: GraphItem;
+  /** The first source names of a data file, or the references to an item, and how many there are. */
   names?: string[];
   nameCount?: number;
   key?: string;
@@ -71,10 +85,10 @@ export interface GraphEdge {
   id: string;
   from: string;
   to: string;
-  kind: 'record' | 'in-record' | 'body' | 'markdown' | 'lists' | 'companion' | 'uses';
+  kind: 'record' | 'in-record' | 'body' | 'markdown' | 'lists' | 'companion' | 'uses' | 'binds' | 'original';
 }
 
-export type ChangedField = 'rendering' | 'source' | 'markdown' | 'path' | 'title' | 'inRelease' | 'roles';
+export type ChangedField = 'rendering' | 'source' | 'markdown' | 'assets' | 'path' | 'title' | 'inRelease' | 'roles';
 
 export interface GraphDiff {
   state: 'complete' | 'incomplete' | 'unavailable' | 'not-requested';
@@ -120,6 +134,8 @@ export interface GraphCoverage {
     };
     problems: string[];
   };
+  /** Whether the media catalog told what its items are now; absent: the graph shows none. */
+  catalog?: { state: 'read' | 'unread' | 'not-allowed' };
   release: 'current' | 'proven' | 'unverified' | 'beyond-capacity' | 'broken';
 }
 

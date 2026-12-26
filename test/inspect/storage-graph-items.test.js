@@ -75,7 +75,10 @@ describe('what is drawn', () => {
     const site = await one();
     const graph = await site.ask(['start']);
     const calls = site.spy.calls.filter(([, key]) => key.startsWith('private/'));
-    assert.deepEqual(calls.map(([name]) => name), ['head', 'head']);
+    assert.deepEqual(
+      calls.map(([name]) => name),
+      ['head', 'head'],
+    );
     assert.deepEqual(edgesTo(graph, `object:${copy(10)}`), ['entry:start lists']);
   });
 
@@ -84,7 +87,10 @@ describe('what is drawn', () => {
     const { versions } = start(1, [ARM, TOWN]).metadata.assets;
     for (const [name, version] of Object.entries(versions)) {
       const { keys } = await ASSET_OBJECTS.roots(null, name, version);
-      assert.deepEqual(keys.map((key) => edgesTo(graph, `object:${key}`)), [[`item:${name} original`]]);
+      assert.deepEqual(
+        keys.map((key) => edgesTo(graph, `object:${key}`)),
+        [[`item:${name} original`]],
+      );
     }
   });
 });
@@ -216,7 +222,10 @@ describe('what the catalog says now', () => {
       assert.equal(nodeOf(graph, versionNode(TOWN)).item.now, undefined, 'an item the catalog does not tell of');
       assert.deepEqual(graph.coverage.catalog, { state: 'read' });
     }
-    assert.deepEqual(asked, [[itemId(1), itemId(2)], [itemId(1), itemId(2)]]);
+    assert.deepEqual(asked, [
+      [itemId(1), itemId(2)],
+      [itemId(1), itemId(2)],
+    ]);
     const other = await site.ask(['start'], { itemsNow: async () => ({ state: 'not-allowed', items: new Map() }) });
     assert.equal(other.cached, true);
     assert.equal(nodeOf(other, versionNode(ARM)).item.now, undefined, 'a kept answer holds nothing another one saw');

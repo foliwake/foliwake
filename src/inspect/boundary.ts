@@ -11,14 +11,7 @@ import { type Channel, type ContentReleaseId, type SiteReleaseId, channelPrefix 
 import type { BindingReads } from '../sites/binding-checks.js';
 import type { S3StoreOptions } from '../store/s3.js';
 import type { RequestBudget } from './budget.js';
-import {
-  type InspectedDomain,
-  type ProbeRef,
-  isProbeKey,
-  isProbeRef,
-  recordTarget,
-  usesTarget,
-} from './keys.js';
+import { type InspectedDomain, type ProbeRef, isProbeKey, isProbeRef, recordTarget, usesTarget } from './keys.js';
 import type { PhaseQueue } from './lanes.js';
 import { type IntentsRead, readOpenIntents, readStateBindingWithin } from './local-reads.js';
 import { type RecordRead, type RecordReadContext, meteredGet, readRecord } from './record-reads.js';

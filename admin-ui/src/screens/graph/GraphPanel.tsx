@@ -1,10 +1,11 @@
 // What the selected card stands for: its state, the pages that use it, why it is kept and its storage keys. Beside
 // the canvas on a wide window, in a drawer below 1024 px.
-import type { ReactNode } from 'react';
-
 import type { GraphNode, StorageGraph } from '../../api/storage-graph-types';
 import { type Card, type PageUses, stateOf } from './drawn-graph';
+import { CatalogNow, WhatWasBound } from './ItemFacts';
+import { versionChange } from './graph-item-text';
 import { ChangeBadge, StateLine } from './GraphCard';
+import { Part } from './GraphPart';
 import { cardTitle, keptBy, keptByScope, kindName, kindNote, problemTexts, sizeText, stateText } from './graph-text';
 
 import { CopyButton } from '@/components/copy-button';
@@ -15,20 +16,12 @@ const CHANGED_FIELDS: Record<string, string> = {
   rendering: 'What the page shows',
   source: 'Its source',
   markdown: 'Its Markdown',
+  assets: 'Its pictures from the media catalog',
   path: 'Its address',
   title: 'Its title',
   inRelease: 'Whether the release has it',
   roles: 'What it is used as',
 };
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-1.5">
-      <h3>{title}</h3>
-      {children}
-    </section>
-  );
-}
 
 function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
   const state = stateOf(node);
@@ -45,7 +38,7 @@ function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
       {moreNames > 0 ? <span className="text-muted-foreground text-xs">and {moreNames} more names</span> : null}
       <span className={cn(monoClass, 'select-all')}>{node.key}</span>
       <span className="flex items-center justify-between gap-3 text-xs">
-        <span className={state === 'missing' && !removed ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
+        <span className={(state === 'missing' || state === 'replaced') && !removed ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
           {facts}
         </span>
         <CopyButton text={node.key!} label={`the key ${node.key}`} />
@@ -176,7 +169,7 @@ function Changes({ card, graph }: { card: Card; graph: StorageGraph }) {
           ))}
         </ul>
       ) : (
-        <p className="text-sm">{texts[card.change]}</p>
+        <p className="text-sm">{versionChange(card, graph) ?? texts[card.change]}</p>
       )}
     </Part>
   );
@@ -221,6 +214,8 @@ export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
         ) : null}
       </div>
       <Changes card={card} graph={graph} />
+      <WhatWasBound card={card} />
+      <CatalogNow card={card} graph={graph} />
       <Uses title="Uses" cards={uses?.now ?? []} onSelect={onSelect} testId="graph-uses" />
       <Uses
         title="Used only in the version before"

@@ -6,12 +6,17 @@
 // Image copies that the same pages use share one card ("6 of 6 copies"). The records do not say which copies were
 // made from one source image, so the card never claims to be one image.
 //
+// A picture of the media catalog is one card: the version pages are bound to, and with it its private original, whose
+// state is the state of the card.
+//
 // In a comparison, what pages use now and what they used in the version before are two sets, and stay two: objects
 // share a card only when both agree, a line says which of them it is from, and no list mixes them.
-import type { GraphDiff, GraphNode, ObjectRole, StorageGraph } from '../../api/storage-graph-types';
+import type { GraphDiff, GraphEdge, GraphNode, ObjectRole, StorageGraph } from '../../api/storage-graph-types';
 
-export type CardKind = 'page' | 'entry' | 'record' | ObjectRole;
-export type CardState = 'ok' | 'missing' | 'failed' | 'invalid' | 'unchecked' | 'unsupported' | 'absent' | 'none';
+/** `asset-uses`: the uses record of catalog pictures; `uses`: that of collection entries. */
+export type CardKind = 'page' | 'entry' | 'record' | 'item' | 'asset-uses' | ObjectRole;
+export type CardState =
+  'ok' | 'missing' | 'replaced' | 'failed' | 'invalid' | 'unchecked' | 'unsupported' | 'absent' | 'none';
 export type CardChange = 'added' | 'removed' | 'changed';
 
 export interface Card {
@@ -60,14 +65,21 @@ const COLUMN: Record<CardKind, Card['column']> = {
   'image-copy': 2,
   'data-file': 2,
   companion: 2,
+  item: 2,
+  original: 2,
   uses: 2,
+  'asset-uses': 2,
 };
 
 /** The order of the kinds inside a column. */
 const KIND_ORDER = Object.keys(COLUMN) as CardKind[];
 
-export const kindOf = (node: GraphNode): CardKind =>
-  node.kind === 'object' ? (node.roles?.[0] ?? 'image-copy') : node.kind;
+const ASSET_USES = 'bindings/v1/assets/uses/';
+
+export function kindOf(node: GraphNode): CardKind {
+  if (node.kind !== 'object') return node.kind;
+  return node.key?.startsWith(ASSET_USES) ? 'asset-uses' : (node.roles?.[0] ?? 'image-copy');
+}
 
 const hasProblem = (node: GraphNode, codes: readonly string[]): boolean =>
   (node.problems ?? []).some((problem) => codes.includes(problem.code));
@@ -75,6 +87,7 @@ const hasProblem = (node: GraphNode, codes: readonly string[]): boolean =>
 /** What is wrong with one object, or how far it was checked; the worst first. */
 export function stateOf(node: GraphNode): CardState {
   if (node.presence === 'missing') return 'missing';
+  if (hasProblem(node, ['OBJECT_SIZE_DIFFERS'])) return 'replaced';
   if (node.inRelease === false) return 'absent';
   if (hasProblem(node, ['RECORD_INVALID', 'RECORD_INCONSISTENT', 'RECORD_TOO_LARGE', 'MERGE_CONFLICT']))
     return 'invalid';
@@ -85,6 +98,7 @@ export function stateOf(node: GraphNode): CardState {
 
 const WORST: readonly CardState[] = [
   'missing',
+  'replaced',
   'invalid',
   'failed',
   'absent',
@@ -113,7 +127,7 @@ export function comparisonOf({ diff }: StorageGraph): GraphDiff | null {
 
 interface Everything {
   nodes: GraphNode[];
-  edges: { from: string; to: string; change: EdgeChange }[];
+  edges: { kind: GraphEdge['kind']; from: string; to: string; change: EdgeChange }[];
   /** Node ID → how the node changed. */
   changes: ReadonlyMap<string, CardChange>;
 }
@@ -131,8 +145,8 @@ function everything(graph: StorageGraph): Everything {
   const diff = comparisonOf(graph);
   const added = new Set(diff?.edges.added);
   const change = (id: string): EdgeChange => (added.has(id) ? 'added' : null);
-  const now = graph.edges.map(({ id, from, to }) => ({ from, to, change: change(id) }));
-  const gone = (diff?.baseEdges ?? []).map(({ from, to }) => ({ from, to, change: 'removed' as const }));
+  const now = graph.edges.map(({ id, kind, from, to }) => ({ kind, from, to, change: change(id) }));
+  const gone = (diff?.baseEdges ?? []).map(({ kind, from, to }) => ({ kind, from, to, change: 'removed' as const }));
   return { nodes: [...graph.nodes, ...(diff?.baseNodes ?? [])], edges: [...now, ...gone], changes: changesOf(diff) };
 }
 
@@ -181,10 +195,22 @@ function cardOf(id: string, members: GraphNode[], pages: PagesOf, change: CardCh
   };
 }
 
+/** Item node ID → its private original. The same bytes may stand behind two versions, and then in both cards. */
+function originalsOf({ nodes, edges }: Everything): Map<string, GraphNode> {
+  const originals = new Map(nodes.filter((node) => kindOf(node) === 'original').map((node) => [node.id, node]));
+  const lines = edges.filter(({ kind, to }) => kind === 'original' && originals.has(to));
+  return new Map(lines.map(({ from, to }) => [from, originals.get(to)!]));
+}
+
 /** Objects of one kind that the same pages use and used, and that changed the same way, by their shared key. */
-function groupsOf(all: Everything, pages: ReadonlyMap<string, PagesOf>): Map<string, GraphNode[]> {
+function groupsOf(
+  all: Everything,
+  pages: ReadonlyMap<string, PagesOf>,
+  inOthers: ReadonlySet<GraphNode>,
+): Map<string, GraphNode[]> {
   const groups = new Map<string, GraphNode[]>();
   for (const node of all.nodes) {
+    if (inOthers.has(node)) continue;
     const key = [kindOf(node), pages.get(node.id)!.key, all.changes.get(node.id) ?? 'same'].join('|');
     const group = groups.get(key);
     if (group === undefined) groups.set(key, [node]);
@@ -196,13 +222,15 @@ function groupsOf(all: Everything, pages: ReadonlyMap<string, PagesOf>): Map<str
 function cardsOf(all: Everything): Card[] {
   const pages = pagesByNode(all);
   const cards: Card[] = [];
-  for (const [key, members] of groupsOf(all, pages)) {
+  const originals = originalsOf(all);
+  const whole = (node: GraphNode) => [node, originals.get(node.id)].filter((each) => each !== undefined);
+  for (const [key, members] of groupsOf(all, pages, new Set(originals.values()))) {
     const first = members[0]!;
     const usedBy = pages.get(first.id)!;
     const change = all.changes.get(first.id) ?? null;
     const grouped = members.length >= (GROUP_FROM[kindOf(first)] ?? Infinity);
     if (grouped) cards.push(cardOf(`group:${key}`, members, usedBy, change));
-    else for (const member of members) cards.push(cardOf(member.id, [member], usedBy, change));
+    else for (const member of members) cards.push(cardOf(member.id, whole(member), usedBy, change));
   }
   const titles = new Map(all.nodes.map((node) => [node.id, node.label ?? null]));
   for (const card of cards) {

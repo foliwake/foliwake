@@ -88,6 +88,15 @@ sizes and the release records.
 4. Select a card to see its storage keys, size, the pages that use it and what keeps it: the live version, the
    preview, an unfinished operation or earlier versions.
 
+A [picture of the media catalog](/guide/writing-content#media-catalog) has a card of its own beside the stored copies:
+the version the page was built with, named as the page names it. The card says whether the private original of that
+version is in the storage; the private uses record, which lists the catalog pictures of a page, stands beside it. When
+one of them is missing it is red: visitors still see the page, but it cannot be published again until it is previewed
+anew. Select the card to see the item, the version and the original's storage key, and apart from them, under **In the
+media catalog now**, the title and path the picture has today and which version is current. In a comparison, a page
+that shows a newer version of a picture than before is marked as changed, with the new version added and the old one
+removed.
+
 **Older** and **Newer** step through the versions that were live, **Compare with the version before** marks what was
 added, changed and removed (a page that no longer uses a file is named apart from those that do), and **Only problems**
 hides everything that is fine. Looking at the graph never changes which pages are selected for publication. The address holds what you see, so

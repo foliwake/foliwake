@@ -20,12 +20,16 @@ const KIND_ICON: Record<CardKind, LucideIcon> = {
   'reference-image': ICON.media,
   'data-file': ICON.source,
   companion: ICON.deploy,
+  item: ICON.media,
+  original: Lock,
   uses: Lock,
+  'asset-uses': Lock,
 };
 
 export const STATE_TONE: Record<CardState, Tone> = {
   ok: 'ok',
   missing: 'failed',
+  replaced: 'failed',
   invalid: 'failed',
   failed: 'warning',
   absent: 'warning',
@@ -69,6 +73,7 @@ export type CardNode = Node<{ card: Card; near: boolean; dimmed: boolean; onOpen
 
 const FRAME: Partial<Record<CardState, string>> = {
   missing: 'border-destructive bg-danger-surface',
+  replaced: 'border-destructive bg-danger-surface',
   invalid: 'border-destructive bg-danger-surface',
   failed: 'border-warning',
   absent: 'border-warning',

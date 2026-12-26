@@ -32,7 +32,8 @@ export interface EntryObject {
  * One unit of a walk over an entry. `unreadable`: the entry names something here that no grammar allows.
  * `inconsistent`: it describes a file it does not list. `work`: a unit that names nothing.
  */
-export type EntryPart = EntryObject | BoundVersion | { kind: 'unreadable' } | { kind: 'inconsistent' } | { kind: 'work' };
+export type EntryPart =
+  EntryObject | BoundVersion | { kind: 'unreadable' } | { kind: 'inconsistent' } | { kind: 'work' };
 
 const UNREADABLE: EntryPart = Object.freeze({ kind: 'unreadable' });
 const INCONSISTENT: EntryPart = Object.freeze({ kind: 'inconsistent' });

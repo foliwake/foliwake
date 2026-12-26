@@ -152,8 +152,7 @@ export const releaseSource: GraphSource = {
 export const bindingsSource: GraphSource = {
   name: 'bindings',
   expands: ['entry'],
-  expand: async (node, { channel }, sink) =>
-    void (await emitParts(node, boundRecords(node.entry!, channel), sink)),
+  expand: async (node, { channel }, sink) => void (await emitParts(node, boundRecords(node.entry!, channel), sink)),
   referencesOf: (entry, channel, sink) => reference(boundRecords(entry, channel), sink),
 };
 
