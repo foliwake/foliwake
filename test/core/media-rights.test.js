@@ -25,6 +25,7 @@ const CALLS = {
   list: () => ({ site: 'a' }),
   get: () => ({ site: 'a', item: item.path }),
   resolve: () => ({ site: 'a', names: [item.path] }),
+  pageUses: () => ({ site: 'a', channel: 'preview', paths: ['/'] }),
   request: () => ({ site: 'a', request: newRequest() }),
   create: () => ({ site: 'a', request: newRequest(), path: 'rights/two', file }),
   addVersion: () => ({ ...change(), file }),

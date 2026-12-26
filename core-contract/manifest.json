@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "faa55bb150d0cc90",
+  "digest": "b9fb20ca1bc1bb3a",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -40,6 +40,7 @@
     "media.get": "query",
     "media.list": "query",
     "media.move": "mutation",
+    "media.pageUses": "query",
     "media.request": "query",
     "media.resolve": "query",
     "migration.commit": "mutation",

@@ -2,6 +2,7 @@
 // changes `media.write`; both are rights of people, never of a CI key.
 import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
+import { readPageUses } from './page-uses.js';
 import { getItem, listItems, requestState, resolveNames } from './read.js';
 import {
   addVersionInput,
@@ -13,6 +14,8 @@ import {
   listInput,
   listSchema,
   moveInput,
+  pageUsesInput,
+  pageUsesSchema,
   requestInput,
   requestSchema,
   resolveInput,
@@ -36,6 +39,11 @@ export const mediaRouter = router({
     .input(resolveInput)
     .output(resolvedSchema)
     .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
+  /** What pages of the preview or of live took from the catalog, from the bindings of their release. */
+  pageUses: procedure
+    .input(pageUsesInput)
+    .output(pageUsesSchema)
+    .query(async ({ ctx, input }) => readPageUses(await openMedia(ctx, input.site, 'read'), input)),
   /** What became of a change whose answer was lost. */
   request: procedure
     .input(requestInput)

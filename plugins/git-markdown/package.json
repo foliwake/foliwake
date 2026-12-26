@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "engines": { "node": ">=22" },
-  "exports": { ".": "./dist/index.js", "./art-tree": "./dist/lib/art-tree.js", "./package.json": "./package.json" },
+  "exports": { ".": "./dist/index.js", "./art-manifest": "./dist/lib/art-manifest.js", "./art-tree": "./dist/lib/art-tree.js", "./package.json": "./package.json" },
   "files": ["dist/", "!dist/**/*.map", "LICENSE"],
   "dependencies": { "@foliwake/google-docs": "workspace:*" },
   "peerDependencies": { "foliwake": "workspace:*" }

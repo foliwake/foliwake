@@ -238,6 +238,38 @@ foliwake asset fetch
 foliwake asset fetch --file content/a.mp3 --beside
 ```
 
+### `foliwake asset import`
+
+Bring the pictures behind art keys (`art:…`) into the media catalog: plan, apply, verify
+
+For a source whose pages name pictures by art key (`![alt](art:signs/yield)`), with an art manifest and the pictures in "&lt;root&gt;/_art" (`foliwake art pull`). After it the pages can say `asset:signs/yield`. It never changes a page. --plan &lt;file&gt; changes nothing on the server. It writes a new file with every picture some page shows, the catalog path it goes to (the shared picture to "&lt;key&gt;", a country's own to "&lt;country&gt;/&lt;key&gt;"), the item it will be, and every place that shows it. It prints what to look at: what is already there, the same bytes under several names, entries no page uses, and whatever makes the plan impossible to apply (exit status 1): a key without an entry, a picture that is missing or is not the one of its entry, two pictures for one path, a path that names another picture, a page that is not as it is live. --apply &lt;plan&gt; uploads each picture and creates its item. It refuses a folder that changed since the plan, and a site that was published since. A run that was stopped is run again and goes on; a finished one changes nothing. A picture that cannot be created as planned is skipped and named (exit status 1). A plan creates items for 24 hours; after that make a new one, which finds what is there. --verify &lt;plan&gt; is the proof: every place gets the item the plan names, with the bytes the art key had. One difference is exit status 1. With --preview the same is asked of the site's preview, made from the rewritten pages, as each page of it was built. Only still images are imported. Recordings and data files that pages link are listed, not imported.
+
+```text
+foliwake asset import [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--apply <<plan>>` | create the items of this plan |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--library <value>` | a copy of the shared art library manifest, when the source uses one |
+| `--plan <<file>>` | write a new plan to this file |
+| `--preview` | with --verify: compare the site's preview instead of the catalog |
+| `--root <value>` | the source's pages folder (default: this folder; with --apply, the plan's) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the plan's, else the folder's link) |
+| `--source <value>` | with --plan: the source of the project configuration whose pages these are |
+| `--verify <<plan>>` | compare every use of this plan |
+
+```bash
+foliwake asset import --plan import.json --source lessons --root ../lessons
+foliwake asset import --apply import.json
+foliwake asset import --verify import.json
+foliwake asset import --verify import.json --preview
+```
+
 ### `foliwake asset ls`
 
 The pictures in the site's media catalog

@@ -4,7 +4,8 @@ Status: **draft.** Of this document the engine implements the key classes of §8
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
 `media.*` of §11 over it for still images. Of contract B it implements references to pictures (§6) and their release
-bindings (§7), from a preview to publication, migration and rollback. It is written first so that the parts that follow
+bindings (§7), from a preview to publication, migration and rollback. `foliwake asset import` (§12) brings the pictures
+of art keys into the catalog. It is written first so that the parts that follow
 are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so that later
 work does not collide with it; its rules are not fixed yet. A part marked **open** is a question that must be settled
 before the part that needs it is built.
@@ -1031,6 +1032,7 @@ its uses record key and its bindings digest.
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
+| `media.pageUses` | `media.read` | what up to 100 pages of the preview or of live, by path, took from the catalog, read from the bindings of the release (§7.1): each occurrence with its item, version and SHA-256, and the page's source digest. `release` of the answer is given back with the next question: `MEDIA_RELEASE_CHANGED` when the channel shows another one by then. Uses are `null` when their record is gone; an item the caller may not read is not named |
 | `media.request` | `media.read` | what became of a request id: `applied`, `void`, `pending` or `unknown` |
 | `media.create` | `media.write` | a new item over a stored file, with its title, alt text and tags in the same entry |
 | `media.addVersion` | `media.write` | another stored file as the current version |
@@ -1069,3 +1071,51 @@ its uses record key and its bindings digest.
 - **Cursors** name the path a list goes on after, with a digest of its site and filters; one of another list is refused
   (`CURSOR_INVALID`).
 - Nothing a file says about itself is answered but its width and height; EXIF is never read out.
+
+## 12. Importing art keys
+
+`foliwake asset import` brings the pictures that pages name by art key (`art:<key>`, a `foliwake-art/1` manifest and
+the files in `_art/`) into the catalog of their site. It is a client of §11 and of the files API with three steps; it
+has no job and no record on the server, and it never changes a page.
+
+### 12.1 The plan
+
+`--plan` reads the folder and the site and writes one file, `foliwake-asset-import/1`. It is never changed: it carries
+the digest of its own content, and a file of another content is refused.
+
+- **Inputs.** The server and the site, the live release, the folder with its git commit (for people), the SHA-256 of
+  the manifests, and the **content digest**: over the pages, the manifests, the pictures and every use as resolved.
+- **Import rows**, one for each catalog path. The `default` picture of a key goes to `<key>`, a country's to
+  `<country>/<key>`. A row holds the picture's SHA-256 and size, the **request id** that will create the item and the
+  **item id** that follows from it (§11). A row without a request names an item that was at the path already, with
+  these very bytes: the plan says so, and a person sees it before anything is applied.
+- **Occurrence rows**, one for each place: the page's path, the occurrence id the place has once its key is written as
+  a name (§7.1), the key, the variant, and its import row. The generator itself tells them while it makes the page, so
+  the variant is the one the engine shows on that page.
+- **A plan is blocked**, says why, and cannot be applied, when: a page cannot be read or shares its path with another; a
+  key stands where the engine does not show it; a used key has no entry, or its picture is not in the folder (a shared
+  picture that stands in for a country's missing one counts as missing); the bytes are not those of the entry, or the
+  entry pins none; the catalog does not take the picture; two pictures would get one path; a path names another picture
+  in the catalog; a page that is live was made from other sources than the folder holds.
+
+### 12.2 Applying it
+
+For each row: the original through the files API, then `media.create` with the request id of the plan. Before that the
+folder must give the same content digest, the pictures the same bytes, and the live release must be the plan's.
+
+- **What is done is read from the catalog by item id.** The id was fixed before a first request was sent, and only this
+  request makes an item of that id. So a run stopped anywhere, also after a create whose answer was lost, is run again
+  and goes on, whatever a person did to the item meanwhile. No progress record exists. The same path or the same bytes
+  under another id never count as done.
+- **A plan creates items for 24 hours**, as long as its request ids live (§3.2). After that a row that was not made is
+  skipped. A new plan names what is there by its id and makes the rest.
+- **A row that no longer holds is skipped and named**: its path was taken, its picture is refused, or the bytes have a
+  twin the plan did not know (`MEDIA_DUPLICATE`; for a twin it knew it sends `allowDuplicate`). Nothing is atomic over
+  the rows: a half-applied plan is a set of valid items.
+
+### 12.3 The proof
+
+`--verify` succeeds only when every occurrence row holds: the row's path names **the item id of the plan**, and the
+item's current version has the SHA-256 the old reference resolved to. With `--preview` the same is asked of the
+bindings of the site's preview (`media.pageUses`) at each page and occurrence. That proves the rewritten pages, whatever
+became of the items since. One difference fails it.

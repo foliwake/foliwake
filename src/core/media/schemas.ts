@@ -101,6 +101,18 @@ export const RESOLVE_MAX = 200;
 
 export const resolveInput = z.strictObject({ site: siteId, names: z.array(itemName).min(1).max(RESOLVE_MAX) });
 
+/** The pages of one request of `media.pageUses`. */
+export const PAGE_USES_MAX = 100;
+
+export const pageUsesInput = z.strictObject({
+  site: siteId,
+  channel: z.enum(['preview', 'live']),
+  /** The release the caller read before: refused when the channel shows another one now (MEDIA_RELEASE_CHANGED). */
+  release: z.string().max(100).nullable().optional(),
+  /** Page paths: `/guide/signs`. */
+  paths: z.array(z.string().min(1).max(2000)).max(PAGE_USES_MAX),
+});
+
 export const requestInput = z.strictObject({ site: siteId, request: requestId });
 
 const versionFields = {
@@ -167,6 +179,39 @@ export const itemSchema = z.object({
   ),
 });
 
+export const pageUsesSchema = z.object({
+  /** The site release the channel shows; null when it has none. */
+  release: z.string().nullable(),
+  /** One answer for each path, in the order asked. */
+  pages: z.array(
+    z.object({
+      path: z.string(),
+      /** Null when the release has no page at the path. */
+      page: z
+        .object({
+          /** What the page was made from (releases-delivery.md, `source_digest`); null when it is not recorded. */
+          sourceDigest: z.string().nullable(),
+          /** The items it shows, in document order; null when the store no longer has the record of them. */
+          uses: z
+            .array(
+              z.object({
+                /** Where on the page: `body:image:1`. */
+                occ: z.string(),
+                /** The reference as written. This and what follows: null for an item the caller may not read. */
+                as: z.string().nullable(),
+                item: z.string().nullable(),
+                /** The number of the version the page was built from, and its file. */
+                version: z.number().nullable(),
+                sha256: z.string().nullable(),
+              }),
+            )
+            .nullable(),
+        })
+        .nullable(),
+    }),
+  ),
+});
+
 export const changeSchema = z.object({
   request: z.string(),
   /** `unchanged`: the item already was as asked, and nothing was written. */
@@ -189,5 +234,6 @@ export type ItemView = z.infer<typeof itemSchema>;
 export type ItemList = z.infer<typeof listSchema>;
 export type Change = z.infer<typeof changeSchema>;
 export type ResolvedNames = z.infer<typeof resolvedSchema>;
+export type PageUses = z.infer<typeof pageUsesSchema>;
 export type RequestView = z.infer<typeof requestSchema>;
 export type StoredFile = z.infer<typeof storedFile>;

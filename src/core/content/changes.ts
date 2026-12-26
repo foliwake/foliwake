@@ -1,8 +1,5 @@
 // The work of `content.changes`: the working pages compared with live by page id,
 // including referenced images.
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-
 import { BRAND } from '@foliwake/release-formats/brand';
 import { buildSite } from '../../content/index.js';
 import { checkedAssets, imageLimitOf, siteAssetCatalog } from '../../catalog/index.js';
@@ -12,9 +9,8 @@ import { readSiteCode } from '../../content/site-code.js';
 import { channelEntries } from '../../operations/channel-entries.js';
 import { type LiveSiteCode, readLiveSiteBlocks } from '../../operations/site-content.js';
 import type { SiteRefRecord } from '../../publish/records.js';
-import { readPageDataInputs } from '../../content/page-data-inputs.js';
+import { pageFolderDigest } from '../../content/page-digest.js';
 import type { DataSettings } from '../../files/kinds.js';
-import { pageInputDigest } from '../../shared/page-inputs.js';
 import { sourceRelativeImage } from '../../sources/snapshots.js';
 import { openStore, ensureBucket } from '../../store/index.js';
 import type { Store } from '../../store/types.js';
@@ -75,12 +71,8 @@ export async function comparePages(options: ComparePagesOptions): Promise<Compar
       state = 'invalid';
       detail = `${errors.length} error(s); \`${C} page check\` for details`;
     } else {
-      const markdownBytes = await readFile(path.join(contentRoot, page.source));
-      const images: Array<{ path: string; bytes: Buffer }> = [];
-      for (const image of page.images ?? []) images.push({ path: sourceRelativeImage(sourceRoots, page.source, image), bytes: await readFile(path.join(contentRoot, image)) });
       const rename = (file: string) => sourceRelativeImage(sourceRoots, page.source, file);
-      const data = await readPageDataInputs(contentRoot, page.data, rename);
-      const digest = pageInputDigest({ markdownBytes, images, mapped: page.mapped, data, assets: page.assets?.items });
+      const digest = await pageFolderDigest(contentRoot, page, rename);
       if (!current) state = 'new';
       else if (current.path !== page.path) {
         state = 'path changed';

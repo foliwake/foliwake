@@ -9,6 +9,8 @@ import { visitParents } from 'unist-util-visit-parents';
 import { occurrenceId } from '../bindings/occurrences.js';
 import type { MediaDescription } from '../media/index.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
+import { isArtReference } from './art-keys.js';
+import type { ArtUses } from './art-uses.js';
 import { definitionsOf, placedImageReferences } from './page-image-references.js';
 
 export const ASSET_SCHEME = 'asset:';
@@ -118,8 +120,8 @@ export interface AssetOccurrences {
 
 export const placeKey = ({ line, column }: SourcePosition): string => `${line}:${column}`;
 
-/** The places of a page that may name items, in document order. */
-function assetOccurrences(tree: Root): AssetOccurrences {
+/** The places of a page that may name items, in document order; `counts`: which references are such names. */
+function assetOccurrences(tree: Root, counts: (reference: string) => boolean): AssetOccurrences {
   const definitions = definitionsOf(tree);
   const images = new Map<string, string>();
   const fences = new Map<string, number>();
@@ -129,7 +131,7 @@ function assetOccurrences(tree: Root): AssetOccurrences {
     if (node.type === 'code' && node.lang === 'component') fences.set(key, fences.size + 1);
     if (node.type !== 'image' && node.type !== 'imageReference') return;
     const url = node.type === 'image' ? node.url : definitions.get(node.identifier)?.url;
-    if (url !== undefined && isAssetReference(url)) images.set(key, occurrenceId('body', 'image', images.size + 1));
+    if (url !== undefined && counts(url)) images.set(key, occurrenceId('body', 'image', images.size + 1));
   });
   return { images, fences };
 }
@@ -180,12 +182,12 @@ export interface NamedAsset extends SourcePosition {
 }
 
 /**
- * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): images in
+ * Every reference of a page that `counts`, whether or not the code it is compiled with shows it (a block it does not know): images in
  * Markdown and image fields of component fences, by the Markdown parser's own reading, and the page image.
  */
-function namedAssets(tree: Root, pageImage: unknown): NamedAsset[] {
+function namedImages(tree: Root, pageImage: unknown, counts: (reference: string) => boolean): NamedAsset[] {
   const front = typeof pageImage === 'string' ? [{ reference: pageImage, line: 1, column: 1 }] : [];
-  const named = [...front, ...placedImageReferences(tree)].filter(({ reference }) => isAssetReference(reference));
+  const named = [...front, ...placedImageReferences(tree)].filter(({ reference }) => counts(reference));
   return named.map((each) => ({ ...each, reference: each.reference.trim() }));
 }
 
@@ -197,25 +199,35 @@ export interface AssetStep {
   occurrences: AssetOccurrences;
   /** Remarks on the page's media that were made already. */
   assetNotes: Set<string>;
+  /** Told of the page's art keys (art-uses.ts); undefined: nobody asks. */
+  artUses: ArtUses | undefined;
 }
 
-export const assetStepOf = (assets: PageAssets | null | undefined): AssetStep => ({
+export const assetStepOf = (assets: PageAssets | null | undefined, artUses?: ArtUses): AssetStep => ({
   assets: assets ?? WITHOUT_CATALOG,
   assetUses: new AssetUses(),
   occurrences: { images: new Map(), fences: new Map() },
   assetNotes: new Set(),
+  artUses,
 });
 
 /** The page result as far as this step reads and fills it. */
 interface NamingPage {
+  source: string;
   fields?: Readonly<Record<string, unknown>> | undefined;
   assetNames?: NamedAsset[];
 }
 
+/** For who is told of art keys, a place has the occurrence it will have once its key is written as an item. */
+const isAssetOrArt = (reference: string): boolean => isAssetReference(reference) || isArtReference(reference);
+
 /** Reads which items a page names, and where; its section metadata must have left the tree (it is literal). */
 export function readAssetNames(step: AssetStep, tree: Root, result: NamingPage): void {
-  const named = namedAssets(tree, result.fields?.image);
+  const counts = step.artUses === undefined ? isAssetReference : isAssetOrArt;
+  const named = namedImages(tree, result.fields?.image, counts);
   if (named.length === 0) return;
-  result.assetNames = named;
-  step.occurrences = assetOccurrences(tree);
+  const assets = named.filter(({ reference }) => isAssetReference(reference));
+  if (assets.length > 0) result.assetNames = assets;
+  step.artUses?.names(result.source, named.map(({ reference }) => reference).filter(isArtReference));
+  step.occurrences = assetOccurrences(tree, counts);
 }

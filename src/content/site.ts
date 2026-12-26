@@ -64,6 +64,8 @@ export interface BuildSiteOptions {
   dataProvider?: DataProvider | undefined;
   /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
   assets?: PageAssets | null;
+  /** Told which file each art key of the pages is (page.ts `artUses`). Without `pageCache`: a kept page tells nothing. */
+  artUses?: ProcessPageOptions['artUses'];
 }
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
@@ -276,7 +278,7 @@ const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.so
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null,
+  assets = null, artUses,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -290,6 +292,8 @@ export async function buildSite({
   if (renderPages !== undefined && typeof renderPages !== 'function') {
     throw new TypeError('buildSite: `renderPages` must be a function');
   }
+
+  if (artUses && pageCache) throw new TypeError('buildSite: `artUses` needs every page made, without `pageCache`');
 
   let files: string[];
   try {
@@ -306,7 +310,7 @@ export async function buildSite({
   }
 
   const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, artUses };
   const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
   const entries = (await pagesOf(files, assets, compileFile)).sort(bySource);
 

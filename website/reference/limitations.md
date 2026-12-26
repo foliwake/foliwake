@@ -442,8 +442,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
       or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
       be missed or seen twice.
-    - No dashboard screen, usage count, import or removal of an item, and no rights by folder or for an organisation
-      library.
+    - No dashboard screen, usage count or removal of an item, and no rights by folder or for an organisation library.
+    - <a id="asset-import"></a>`foliwake asset import` brings in the still images behind art keys, from the manifests and
+      the local `_art/` folder of one source. It lists recordings and data files that pages link and does not import
+      them. Images named by a relative path, files of a Drive folder that are not in `_art/`, and pictures of earlier
+      releases are not looked at. It does not rewrite the pages: change `art:` to the `asset:` names of the plan
+      yourself, all keys of a page at once.
+    - A plan of `asset import` creates items for 24 hours. For what was not created by then, make a new plan. A
+      manifest entry without a checksum stops the plan, since the local picture cannot be proven to be its file.
+    - `asset import` compares the pages with live, not with the preview, and a publish of any page of the site between the
+      plan and the end of `--apply` asks for a new plan. It uses the site code of your project configuration, not the
+      code that is live.
     - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
       they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
       (`STATE_LOCKED`) and may be sent again.
