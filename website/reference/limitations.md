@@ -417,8 +417,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     text and tags, rename it, list and show. `foliwake asset` has the commands that use them (`@foliwake/cli` 0.21.0 and
     later). Not yet:
     - <a id="asset-references"></a>Pages can name pictures (`![…](asset:signs/left-arm)`, see
-      [writing content](/guide/writing-content#media-catalog)), up to a preview: a page that does cannot be published
-      yet (`PUBLISH_ASSETS_UNSUPPORTED`), nor can a migration whose pages do.
+      [writing content](/guide/writing-content#media-catalog)). Before a page goes live the storage is asked whether it
+      still has each original at its size; other bytes of the same size are found only when a build reads the original
+      from the storage.
+    - A migration shows the current version of every picture, never the one that is live, so a release of new code can
+      change pictures too. The preview names the pages, and an automatic release waits for a person.
+    - `foliwake publish` cannot be told which live release you saw (`--expect-live`): when other pages went live
+      meanwhile, yours are published on top of them, and only a change of the same page refuses it.
     - No reference names a version (`asset:…@2`), the library of an organisation or a file in a link, and no focus
       point is taken from an item. A pushed page (`foliwake preview` in a project folder) cannot say that a relative
       path of it means an item.

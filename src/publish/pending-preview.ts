@@ -5,7 +5,7 @@
 import type { CodeArtifact } from './code.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
-import { refreshedData } from './migration-data.js';
+import { changedPictures, refreshedData } from './migration-data.js';
 import type { PublishResult } from './publisher-types.js';
 import { CONTENT_ONLY, isPendingCode, liveChangesNotInPreview, problemsOf } from './pending-code.js';
 import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, PREVIEW_PREFIX, type SiteReleaseId, type SiteReleaseRecord, type TrustedRecords, contentReleaseKey, findEntry, siteReleaseKey } from './records.js';
@@ -37,6 +37,8 @@ export interface MigrationReview {
    * version (structured-content.md §6.8), sorted and never capped. A person reviews those before a release.
    */
   dataRefreshed: Array<{ collection: string; pages: string[] }>;
+  /** Every live page that shows other pictures of the media catalog than live does (media-catalog.md §7.4), sorted. */
+  picturesChanged: string[];
 }
 
 export interface PendingPreview {
@@ -71,7 +73,8 @@ export interface PendingSteps<L extends Live> {
 const PENDING_KEPT = 'The new code is still waiting in preview for its release; live is unchanged.';
 const LIVE_CHANGED = 'Live changed since this migration was prepared, and a migration never rebases. Prepare it again and review it. Live is unchanged.';
 const ids = (cr: ContentReleaseRecord) => new Set(Object.values(cr.entries).map((entry) => entry.page_id));
-const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
+/** The preview landed: only then its message may say what it holds. */
+export const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
 
 /** Why the reviewed pages and their code do not fit (`CODE: message`); null when they do. */
 async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'checkedArtifact'>, sr: SiteReleaseRecord, cr: ContentReleaseRecord): Promise<string | null> {
@@ -87,6 +90,27 @@ async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'ch
 /** Per collection, every page of the preview that shows data read again instead of its live version. */
 const dataRefreshedOf = (live: ContentReleaseRecord, cr: ContentReleaseRecord) =>
   refreshedData(Object.values(live.entries), Object.values(cr.entries)).map(({ collection, pages }) => ({ collection, pages }));
+
+/** Every page of the preview with problems, sorted by page. */
+function pagesWithProblems(cr: ContentReleaseRecord): MigrationReview['problems'] {
+  const found = Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0);
+  return found
+    .map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) }))
+    .sort((a, b) => a.page.localeCompare(b.page));
+}
+
+/** The pages of the preview beside those of live. */
+function reviewedPages(live: ContentReleaseRecord, cr: ContentReleaseRecord) {
+  const [inPreview, onLive] = [ids(cr), ids(live)];
+  return {
+    pages: Object.keys(cr.entries).length,
+    notBuilt: [...onLive].filter((id) => !inPreview.has(id)).sort(),
+    added: [...inPreview].filter((id) => !onLive.has(id)).sort(),
+    problems: pagesWithProblems(cr),
+    dataRefreshed: dataRefreshedOf(live, cr),
+    picturesChanged: changedPictures(Object.values(live.entries), Object.values(cr.entries)),
+  };
+}
 
 export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
   const { readRecord } = steps;
@@ -162,8 +186,6 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       const live = await steps.requireLive();
       const sr = await readRecord('site-release', siteReleaseKey(preview, PREVIEW_PREFIX));
       const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
-      const pages = Object.values(cr.entries).map((entry) => entry.page_id);
-      const livePages = Object.values(live.cr.entries).map((entry) => entry.page_id);
       const contract = await contractProblem(steps, sr, cr);
       return {
         preview,
@@ -172,12 +194,8 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
         sourceRevision: sr.source_revision ?? null,
         liveSiteRelease: live.srId,
         preparedOn: sr.live_site_release ?? null,
-        pages: pages.length,
-        notBuilt: livePages.filter((id) => !pages.includes(id)).sort(),
-        added: pages.filter((id) => !livePages.includes(id)).sort(),
-        problems: Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0).map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) })).sort((a, b) => a.page.localeCompare(b.page)),
         contract,
-        dataRefreshed: dataRefreshedOf(live.cr, cr),
+        ...reviewedPages(live.cr, cr),
       };
     },
 

@@ -32,7 +32,7 @@ For example, branch `berry-demo` of site `docs-site` in the `default` organisati
 
 A host name is one DNS label of at most 63 characters. When `<branch>--<site>--<org>` does not fit, even with the hashed form, the branch gets only `<branch>--<site>`, without the organisation. A site with its own branch host domain also uses the form without the organisation. `foliwake branch list` prints each branch's addresses.
 
-A page on a branch host answers with an `X-Publish-Expect: sr_…@cd_…` header. Publishing with that value is refused unless that code is the code going live. See [preview and publish](/guide/preview-publish#commands).
+A page on a branch host answers with an `X-Publish-Expect: sr_…@cd_…` header. Publishing with that value is refused unless that code is the code going live, and always while [new code waits](/guide/code-rollout#while-new-code-waits) in the preview: its pages were built by the waiting code, so no branch address shows what would go live. See [preview and publish](/guide/preview-publish#commands).
 
 ## Connect the repository
 

@@ -32,6 +32,7 @@ const bytesOf = (value) => Buffer.from(JSON.stringify(value));
 function entryOf(page, prefix) {
   const metadata = { title: page.title ?? null, description: null, components: [] };
   if (page.fields) metadata.fields = page.fields;
+  Object.assign(metadata, page.bindings);
   return {
     page_id: page.id,
     body: `sha256:${page.body ?? 'same'}`,

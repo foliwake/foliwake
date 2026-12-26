@@ -1,13 +1,16 @@
 // The media catalog items of a preparation's pages (docs/contracts/media-catalog.md §7.4): each reference's item is
-// bound to its current version once per operation, the image pipeline makes the variants from the private original of
-// exactly that version, and an operation that cannot read the catalog or an original is refused with nothing changed.
+// bound to its current version once per operation, or in a reviewed publication to what the review showed. The image
+// pipeline makes the variants from the private original of exactly that version, and an operation that cannot read the
+// catalog or an original is refused with nothing changed.
 import type { ImageExtension } from '@foliwake/release-formats/constants';
 
 import {
   type AssetReading,
   CatalogUnreadable,
   OriginalUnavailable,
+  type ReviewedAssetsOptions,
   boundAssets,
+  reviewedAssets,
   storedOriginals,
 } from '../catalog/index.js';
 import type { AssetPlace, BoundAsset, PageAssets } from '../content/page-assets.js';
@@ -18,6 +21,12 @@ import { PublishError } from './errors.js';
 
 /** The assets of a pin, once its media provider exists (snapshot.ts). */
 export type PinnedAssets = (media: PublishMediaProvider) => PageAssets;
+
+/** What the pages of a reviewed publication showed when they were reviewed (reviewed-bindings.ts). */
+export interface ReviewedAssetUses extends Omit<ReviewedAssetsOptions, 'describe'> {
+  /** The digests of the uses records that were read, each checked: they are not sent again. */
+  verified: readonly string[];
+}
 
 export interface PinnedAssetsInput {
   reading: AssetReading | null | undefined;
@@ -59,10 +68,14 @@ function describeWith(media: PublishMediaProvider, originalOf: ReturnType<typeof
 export function pinnedAssets(
   input: PinnedAssetsInput,
   intent: Pick<PublishIntent, 'inputs'>,
+  reviewed?: ReviewedAssetUses,
 ): PinnedAssets | undefined {
   const { reading: site, store, cacheDir, sourceRoots = null } = input;
   if (!site) return undefined;
   const originalOf = storedOriginals(store, cacheDir);
+  if (reviewed !== undefined) {
+    return (media) => reviewedAssets({ ...reviewed, describe: describeWith(media, originalOf) });
+  }
   const catalog = { read: () => reading(() => site.catalog.read()) };
   const names = site.names(intent.inputs ?? null, sourceRoots);
   const { maxBytes } = site;

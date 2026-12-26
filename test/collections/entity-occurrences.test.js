@@ -87,7 +87,7 @@ test('pending code: an outer term that gains an href changes the fields an entit
     assert.match(await site.body(entry, 'preview/'), /href="\/qld"/, 'the reviewed entity links to its page');
     const refused = await publishReviewed(site, ['history'], reviewed);
     assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
-    assert.match(refused.message, /would not show the entities the reviewed preview/);
+    assert.match(refused.message, /would not show the entities and pictures the reviewed preview/);
   } finally {
     await site.close();
   }

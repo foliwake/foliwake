@@ -75,7 +75,7 @@ test('code.deploy input: a full SHA and a positive sequence, nothing else', asyn
 describe('deployGates', () => {
   const input = { rev: SHA, codeRelease: CD('c'), previewRelease: SR('2') };
   const preview = { site_release: SR('2'), code_release: CD('c'), preview_update: 'migration', source_revision: `git:${SHA}` };
-  const review = { preview: SR('2'), codeRelease: CD('c'), migration: true, sourceRevision: `git:${SHA}`, liveSiteRelease: SR('1'), preparedOn: SR('1'), pages: 3, notBuilt: [], added: [], problems: [], contract: null, dataRefreshed: [] };
+  const review = { preview: SR('2'), codeRelease: CD('c'), migration: true, sourceRevision: `git:${SHA}`, liveSiteRelease: SR('1'), preparedOn: SR('1'), pages: 3, notBuilt: [], added: [], problems: [], contract: null, dataRefreshed: [], picturesChanged: [] };
   const failing = (gates) => gates.filter((g) => !g.ok).map((g) => g.gate);
   const scrub = (text) => text;
 
@@ -97,6 +97,9 @@ describe('deployGates', () => {
     const refreshed = deployGates(input, preview, { ...review, dataRefreshed: [{ collection: 'events', pages: ['history'] }] }, scrub);
     assert.deepEqual(failing(refreshed), ['data']);
     assert.match(refreshed.find((g) => g.gate === 'data').detail, /"events" \(history\)/);
+    const pictures = deployGates(input, preview, { ...review, picturesChanged: ['signs'] }, scrub);
+    assert.deepEqual(failing(pictures), ['data']);
+    assert.match(pictures.find((g) => g.gate === 'data').detail, /other pictures of the media catalog.*signs/);
   });
 });
 

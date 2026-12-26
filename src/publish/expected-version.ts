@@ -5,7 +5,7 @@ import type { ExpectedVersion, IntentTarget, PublishIntent, SourceInput } from '
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
-import { isPendingCode } from './pending-code.js';
+import { changedPages, isPendingCode } from './pending-code.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
   type CodeReleaseId,
@@ -23,7 +23,7 @@ import {
 import type { PreparedEntry } from './snapshot.js';
 import { boundPages } from '../bindings/records.js';
 import { compareWithReview } from '../bindings/review.js';
-import { refuseUnavailableBindings } from './binding-checks.js';
+import { refuseUnavailableBindings, refuseUnrecordedRollback } from './binding-checks.js';
 import type { PublisherSteps } from './step-types.js';
 
 const describeInput = (input: SourceInput | null | undefined): string =>
@@ -51,6 +51,19 @@ function refuseOtherBranchCode(expect: ExpectedVersion, finalCode: CodeReleaseId
   throw new PublishError(
     'PUBLISH_PREVIEW_CHANGED',
     `You reviewed preview ${expect.preview} on a branch host with code ${expect.code}, but publication would make it live with code ${finalCode}, which is not what you saw. Review it on the plain preview host and pass the X-Preview-Release it shows, or make code ${expect.code} live, prepare the preview again and review that. Nothing was published.`,
+  );
+}
+
+// While new code waits, the preview's stored bodies were compiled by it. A branch host puts them into the shell of its
+// own code, so no branch host shows what publication builds from the source under live code, also one that runs it.
+function refuseBranchReviewWhileCodeWaits(expect: ExpectedVersion, waiting: CodeReleaseId): void {
+  if (expect.code === undefined) return;
+  throw new PublishError(
+    'PUBLISH_PREVIEW_CHANGED',
+    `You reviewed preview ${expect.preview} on a branch host with code ${expect.code}, while new code ${waiting} ` +
+      'waits in that preview. Its pages were built by the waiting code, and publication builds them on live code, so ' +
+      'no branch host shows what would go live. Review the page in the preview and publish that, or first release ' +
+      'the waiting code or replace it with a preview on live code. Nothing was published.',
   );
 }
 
@@ -103,18 +116,26 @@ export interface ReviewedPreview {
   preparedPages: readonly string[] | null;
 }
 
+/** A page the reviewed preview does not have. */
+export function notPreviewed(pageId: string, expect: ExpectedVersion): PublishError {
+  return new PublishError(
+    'PUBLISH_NOT_PREVIEWED',
+    `Page "${pageId}" is not part of the reviewed preview ${expect.preview}. Preview it, review it, then publish. Nothing was published.`,
+  );
+}
+
 /** The message of a page whose prepared entry differs from its reviewed entry. */
-function changedPage(pageId: string, expect: ExpectedVersion, moved: string): PublishError {
+export function changedPage(pageId: string, expect: ExpectedVersion, moved = ''): PublishError {
   return new PublishError(
     'PUBLISH_PREVIEW_CHANGED',
     `Page "${pageId}" differs from the reviewed preview ${expect.preview}${moved}: its source changed after the preview was prepared. ${REVIEW_AGAIN}`,
   );
 }
 
-function changedEntities(pageId: string, expect: ExpectedVersion): PublishError {
+function changedBindings(pageId: string, expect: ExpectedVersion): PublishError {
   return new PublishError(
     'PUBLISH_PREVIEW_CHANGED',
-    `Page "${pageId}" would not show the entities the reviewed preview ${expect.preview} showed: a reference was added, removed or changed for the code that goes live. ${REVIEW_AGAIN}`,
+    `Page "${pageId}" would not show the entities and pictures the reviewed preview ${expect.preview} showed: a reference was added, removed or changed for the code that goes live. ${REVIEW_AGAIN}`,
   );
 }
 
@@ -157,12 +178,7 @@ export function comparePrepared(
   const { cr: previewCr, pendingCode } = reviewed;
   for (const p of prepared) {
     const found = findEntry(previewCr, p.entry.page_id);
-    if (!found) {
-      throw new PublishError(
-        'PUBLISH_NOT_PREVIEWED',
-        `Page "${p.entry.page_id}" is not part of the reviewed preview ${expect.preview}. Preview it, review it, then publish. Nothing was published.`,
-      );
-    }
+    if (!found) throw notPreviewed(p.entry.page_id, expect);
     const reviewedEntry = asReviewedEntry(found.entry);
     const sameEntry = () =>
       entryDigest(reviewedEntry, previewCr.html_contract) === entryDigest(p.entry, p.htmlContract);
@@ -172,7 +188,7 @@ export function comparePrepared(
       { pending: pendingCode !== null, sameEntry },
     );
     if (verdict === 'same') continue;
-    if (verdict === 'bindings') throw changedEntities(p.entry.page_id, expect);
+    if (verdict === 'bindings') throw changedBindings(p.entry.page_id, expect);
     const moved = found.path !== p.path ? ` (path ${found.path} → ${p.path})` : '';
     if (!pendingCode) refuseDifferent(p as PreparedEntry, reviewed, reviewedEntry, expect);
     throw changedPage(p.entry.page_id, expect, moved);
@@ -258,7 +274,7 @@ export function expectedPreview(
     }
     const sr = await readRecord('site-release', siteReleaseKey(current.ref.site_release, PREVIEW_PREFIX));
     const pendingCode = isPendingCode(sr, live.sr.code_release) ? sr.code_release : null;
-    if (pendingCode) refuseOtherBranchCode(expect, expect.code === pendingCode ? pendingCode : live.sr.code_release);
+    if (pendingCode) refuseBranchReviewWhileCodeWaits(expect, pendingCode);
     else refuseUnreviewedPair(expect, sr, live.sr.code_release);
     return {
       cr: await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX)),
@@ -270,7 +286,7 @@ export function expectedPreview(
   return { checkExpectedPreview };
 }
 
-export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef'> & {
+export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef' | 'forEachBounded'> & {
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
 
@@ -284,7 +300,7 @@ function preparedOf(intent: PublishIntent) {
  * of the pages still in the store; and bound pages still as reviewed (structured-content.md §6.7).
  */
 export function reviewRecheck({ store, readRecord }: PublisherCore, steps: RecheckSteps) {
-  const { liveCode, readRef, refuseChangedMigrationPreview } = steps;
+  const { liveCode, readRef, forEachBounded, refuseChangedMigrationPreview } = steps;
 
   // The review comparison of bound pages again, with the pending state of the code that goes live now.
   async function compareBoundAgain(intent: PublishIntent, expect: ExpectedVersion, reviewed: SiteReleaseRecord) {
@@ -297,6 +313,28 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     comparePrepared(prepared, { cr, pendingCode, preparedPages: null }, expect);
   }
 
+  // The pages a full rollback changes, found from the entries: target against the live it goes back from.
+  async function checkRollback(intent: PublishIntent, target: IntentTarget): Promise<void> {
+    const back = await readRecord('content-release', contentReleaseKey(target.content_release));
+    const withPictures = Object.values(back.entries).filter((entry) => entry.metadata.assets !== undefined);
+    if (withPictures.length === 0) return;
+    const from = required(required(intent.base, 'base', intent).site_release, 'base site release', intent);
+    const base = await readRecord('site-release', siteReleaseKey(from));
+    const live = await readRecord('content-release', contentReleaseKey(base.content_release));
+    const changed = new Set(
+      changedPages(
+        live,
+        back,
+        withPictures.map((entry) => entry.page_id),
+      ),
+    );
+    await refuseUnrecordedRollback(
+      store,
+      withPictures.filter((entry) => changed.has(entry.page_id)),
+      forEachBounded,
+    );
+  }
+
   // Right before the live CAS of a publication of a reviewed preview: the
   // preview ref still names the reviewed release (another state database may
   // have previewed meanwhile) and the release goes live with the
@@ -306,13 +344,15 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
       const cr = await readRecord('content-release', contentReleaseKey(target.content_release));
-      await refuseUnavailableBindings(store, Object.values(cr.entries)); // also before a recovery resends the CAS
+      await refuseUnavailableBindings(store, Object.values(cr.entries), forEachBounded);
       return;
     }
+    if (intent.kind === 'rollback_full') return checkRollback(intent, target);
     if (intent.kind !== 'content_publish') return;
     await refuseUnavailableBindings(
       store,
       preparedOf(intent).map((p) => p.entry),
+      forEachBounded,
     );
     const expect = intent.expect;
     if (!expect) return;
@@ -325,11 +365,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     }
     const reviewed = await readRecord('site-release', siteReleaseKey(expect.preview as SiteReleaseId, PREVIEW_PREFIX));
     // New code waiting in the reviewed preview: the pages go live on live code (checked by source).
-    if (isPendingCode(reviewed, target.code_release))
-      refuseOtherBranchCode(
-        expect,
-        expect.code === reviewed.code_release ? reviewed.code_release : target.code_release,
-      );
+    if (isPendingCode(reviewed, target.code_release)) refuseBranchReviewWhileCodeWaits(expect, reviewed.code_release);
     else refuseUnreviewedPair(expect, reviewed, target.code_release);
     await compareBoundAgain(intent, expect, reviewed);
   }

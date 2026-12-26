@@ -81,12 +81,32 @@ export function deployGates(input: { rev: string; codeRelease: string; previewRe
   ];
 }
 
-/** Pages whose data the rebuild read again under the new code (structured-content.md §6.8): a person reviews them. */
+/**
+ * Pages whose data the rebuild read again under the new code (structured-content.md §6.8), and pages whose pictures of
+ * the media catalog changed since they went live (media-catalog.md §7.4): a person reviews them.
+ */
 function dataGate(review: MigrationReview): Gate {
+  const held = [refreshedDetail(review), picturesDetail(review)].filter((detail) => detail !== null);
+  if (held.length === 0) return { gate: 'data', ok: true, detail: 'Every page shows the data it shows on live.' };
+  return { gate: 'data', ok: false, detail: held.join(' ') };
+}
+
+function picturesDetail({ picturesChanged: pages }: MigrationReview): string | null {
+  if (pages.length === 0) return null;
+  return (
+    'These pages show other pictures of the media catalog than live does; review them in the preview and release by ' +
+    `hand: ${list(pages)}.`
+  );
+}
+
+function refreshedDetail(review: MigrationReview): string | null {
   const refreshed = review.dataRefreshed;
-  if (refreshed.length === 0) return { gate: 'data', ok: true, detail: 'Every page shows the data it shows on live.' };
+  if (refreshed.length === 0) return null;
   const what = refreshed.map(({ collection, pages }) => `"${collection}" (${list(pages)})`).join('; ');
-  return { gate: 'data', ok: false, detail: `The new code reads these collections under other rules, so these pages show data read again; review them in the preview and release by hand: ${what}.` };
+  return (
+    'The new code reads these collections under other rules, so these pages show data read again; review them in the ' +
+    `preview and release by hand: ${what}.`
+  );
 }
 
 function answerOf(input: z.output<typeof codeDeployInput>, mode: CodeDeploy['mode'], operation: string): CodeDeploy {

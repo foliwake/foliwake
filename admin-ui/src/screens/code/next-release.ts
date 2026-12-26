@@ -41,7 +41,7 @@ export function pageScope(pages: PageSummary): string {
     ? `${pagesWord(pages.total)} built; ${pages.withProblems.length} with problems.`
     : `${pagesWord(pages.total)} built without problems.`;
   const parts = [built];
-  if (pages.changedSinceLive.length) parts.push(`Page text changed since live: ${pages.changedSinceLive.length}.`);
+  if (pages.changedSinceLive.length) parts.push(`Page content changed since live: ${pages.changedSinceLive.length}.`);
   if (pages.newOnSite.length) parts.push(`New on the site: ${pages.newOnSite.join(', ')}.`);
   if (pages.leaving.length) parts.push(`Leaving: ${pages.leaving.join(', ')}.`);
   return parts.join(' ');

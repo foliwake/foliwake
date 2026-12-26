@@ -53,8 +53,12 @@ language of the page. A description you write yourself wins, and `![ ](asset:…
 
 A sync remembers which picture each name means, so renaming a picture in the catalog breaks no page. A new version of a
 picture appears in the next preview of the pages that show it, without a sync; until then the Pages screen marks those
-pages **Data updated**. Pages with catalog pictures can be previewed but
-[not published yet](/reference/limitations#asset-references).
+pages **Data updated**.
+
+Publishing a page you reviewed brings live exactly the pictures and descriptions its preview showed, also when someone
+replaced or renamed a picture in the meantime: the new one goes live after the next preview. Going back to an earlier
+release brings back its pictures and leaves the catalog as it is. If the original of a picture is no longer in the
+storage, the page is not published (`PUBLISH_BINDING_UNAVAILABLE`); preview it again.
 
 `foliwake dev` and `foliwake page check` look the names up on the server your folder is linked to. An unknown name is an
 error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning

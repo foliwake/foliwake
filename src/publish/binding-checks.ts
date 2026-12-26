@@ -1,25 +1,29 @@
 // The checks of bound pages before they go live (structured-content.md §6.7, §6.8):
 //
-// - A binding whose version or uses record the store no longer has refuses the operation
-//   (PUBLISH_BINDING_UNAVAILABLE): checked before every live write of a publication and before a migration commit.
-// - A page that shows pictures of the media catalog is refused at the same places (PUBLISH_ASSETS_UNSUPPORTED).
+// - A binding whose version or uses record the store no longer has, or a picture of the media catalog whose original
+//   it no longer has (media-catalog.md §7.4), refuses the operation (PUBLISH_BINDING_UNAVAILABLE): checked before
+//   every live write of a publication and before a migration commit. A full rollback serves stored objects, so it
+//   needs only the asset uses records of the pages it changes.
 // - A migration commit carries the entries of its reviewed preview: each bound version must answer under the rules of
 //   the code it brings live (PUBLISH_COLLECTION_RULES_CHANGED); the preview made them so, and this checks it again.
 // - A content publication that rebases onto other live code than it prepared its pages with: its pages were not
 //   rendered under that code, so their versions must have that code's rules exactly.
 // Code promotion and code rollback keep entries as they are and only warn (collection-warnings.ts).
 //
-// Entries without a binding read nothing more, so a site without collections is unchanged.
-import { bindingsOf, boundPages } from '../bindings/records.js';
+// Entries without a binding read nothing more, so a site without collections and catalog pictures is unchanged.
+import { bindingsOf } from '../bindings/records.js';
 import { readUses } from '../bindings/store.js';
+import { type AssetAvailability, assetAvailability } from '../catalog/index.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { missingVersions } from '../collections/entity-objects.js';
 import { codeCollection, versionFit, versionsByCollection } from '../collections/rules-fit.js';
 import { readVersionRecord } from '../collections/version-store.js';
+import { onceEach } from '../shared/once-each.js';
 import type { Store } from '../store/types.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentEntry } from './records.js';
+import type { PublisherSteps } from './step-types.js';
 
 type BoundEntry = Pick<ContentEntry, 'page_id' | 'metadata'>;
 
@@ -29,43 +33,87 @@ function named(pages: readonly string[]): string {
   return pages.length > 10 ? `${listed} and ${pages.length - 10} more` : listed;
 }
 
-/** Why one bound entry cannot go live now, or null: a bound version or its uses record is gone. */
-async function unavailable(store: Pick<Store, 'get'>, entry: BoundEntry): Promise<string | null> {
-  const binding = bindingsOf(entry.metadata).entities;
-  if (binding === undefined) return null;
-  const missing = await missingVersions(store, binding.versions);
-  if (missing.length > 0) return `the version of ${missing.map((name) => `"${name}"`).join(', ')} it shows`;
-  return (await readUses(store, 'entities', binding.uses)) === null ? 'the record of what it shows' : null;
+type ObjectStore = Pick<Store, 'get'> & Partial<Pick<Store, 'head'>>;
+type ForEachBounded = PublisherSteps['forEachBounded'];
+
+const NO_RECORD = 'the record of what it shows';
+
+const quoted = (names: readonly string[]) => names.map((name) => `"${name}"`).join(', ');
+
+/** Reads each record once: pages of one pass often share theirs. */
+function recordsOnce(store: ObjectStore): Pick<Store, 'get'> {
+  const once = onceEach<Awaited<ReturnType<Store['get']>>>();
+  return { get: (key) => once(key, () => store.get(key)) };
 }
 
-/**
- * Refuses entries that show pictures of the media catalog: a preview can show them, and nothing takes them live yet
- * (PUBLISH_ASSETS_UNSUPPORTED). Asked before anything of a publication is uploaded and before every live write.
- */
-export function refuseBoundAssets(entries: Iterable<BoundEntry>): void {
-  const pages = [...entries].filter((entry) => bindingsOf(entry.metadata).assets !== undefined);
-  if (pages.length === 0) return;
-  throw new PublishError(
-    'PUBLISH_ASSETS_UNSUPPORTED',
-    `These pages show pictures of the media catalog: ${named(pages.map((entry) => entry.page_id))}. They can be ` +
-      'previewed, but not published yet. Nothing was published. To publish them now, put the pictures beside the ' +
-      'pages and name them by path.',
-  );
+/** Why the entities of an entry cannot go live now, or null: a bound version or the uses record is gone. */
+async function missingEntities(records: Pick<Store, 'get'>, { metadata }: BoundEntry): Promise<string | null> {
+  const binding = bindingsOf(metadata).entities;
+  if (binding === undefined) return null;
+  const missing = await missingVersions(records, binding.versions);
+  if (missing.length > 0) return `the version of ${quoted(missing)} it shows`;
+  return (await readUses(records, 'entities', binding.uses)) === null ? NO_RECORD : null;
+}
+
+/** Why the pictures of an entry cannot go live now, or null: an original or the uses record is gone. */
+async function missingPictures(assets: AssetAvailability, { metadata }: BoundEntry): Promise<string | null> {
+  if (metadata.assets === undefined) return null;
+  const missing = await assets.missing(metadata.assets);
+  if (missing === null) return NO_RECORD;
+  return missing.length > 0 ? `the original of ${quoted(missing)}` : null;
+}
+
+/** What `check` finds missing in the entries, as a message names it; at most the store's limit of requests at once. */
+async function problemsIn(
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+  check: (entry: BoundEntry) => Promise<string | null>,
+): Promise<string[]> {
+  const found = new Map<BoundEntry, string>();
+  await forEachBounded(entries, async (entry) => {
+    const what = await check(entry);
+    if (what !== null) found.set(entry, `"${entry.page_id}" (${what} is no longer stored)`);
+  });
+  return entries.flatMap((entry) => found.get(entry) ?? []);
 }
 
 /** Refuses entries whose bound objects the store no longer has (PUBLISH_BINDING_UNAVAILABLE). */
-export async function refuseUnavailableBindings(store: Pick<Store, 'get'>, entries: readonly BoundEntry[]) {
-  refuseBoundAssets(entries);
-  const problems: string[] = [];
-  for (const entry of entries) {
-    const why = await unavailable(store, entry);
-    if (why !== null) problems.push(`"${entry.page_id}" (${why} is no longer stored)`);
-  }
+export async function refuseUnavailableBindings(
+  store: ObjectStore,
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+): Promise<void> {
+  const [records, assets] = [recordsOnce(store), assetAvailability(store)];
+  const check = async (entry: BoundEntry) =>
+    (await missingEntities(records, entry)) ?? (await missingPictures(assets, entry));
+  const problems = await problemsIn(entries, forEachBounded, check);
   if (problems.length === 0) return;
   throw new PublishError(
     'PUBLISH_BINDING_UNAVAILABLE',
-    `These pages show entities that can no longer be read: ${named(problems)}. Preview them again, review them, ` +
-      'then publish. Nothing was published.',
+    `These pages show entities or pictures that can no longer be read: ${named(problems)}. Preview them again, ` +
+      'review them, then publish. Nothing was published.',
+  );
+}
+
+/**
+ * Refuses a full rollback to entries whose asset uses records are gone: what they show could not be told any more.
+ * No original is read: the rollback serves the variants the release already has.
+ */
+export async function refuseUnrecordedRollback(
+  store: ObjectStore,
+  entries: readonly BoundEntry[],
+  forEachBounded: ForEachBounded,
+): Promise<void> {
+  const assets = assetAvailability(store);
+  const problems = await problemsIn(entries, forEachBounded, async ({ metadata }) => {
+    if (metadata.assets === undefined) return null;
+    return (await assets.usesOf(metadata.assets)) === null ? NO_RECORD : null;
+  });
+  if (problems.length === 0) return;
+  throw new PublishError(
+    'PUBLISH_BINDING_UNAVAILABLE',
+    `These pages of the release to go back to cannot be restored: ${named(problems)}. Roll back to another release, ` +
+      'or preview and publish the pages again. Live is unchanged.',
   );
 }
 
@@ -91,7 +139,8 @@ async function unfitCollections(core: CodeCore, entries: readonly BoundEntry[], 
 type Unfit = Awaited<ReturnType<typeof unfitCollections>>;
 const listing = (unfit: Unfit) => unfit.map(({ name, pages }) => `"${name}" (pages ${named(pages)})`).join('; ');
 
-const bound = (entries: Iterable<BoundEntry>) => [...entries].filter((entry) => boundPages([entry]).length > 0);
+const bound = (entries: Iterable<BoundEntry>) =>
+  [...entries].filter((entry) => bindingsOf(entry.metadata).entities !== undefined);
 
 /**
  * Refuses a migration commit whose reviewed entries are bound to versions that cannot answer under the rules of the

@@ -233,4 +233,46 @@ describe('pages.* without a preview, and while new code waits in the preview', (
       ],
     );
   });
+
+  const USES = (digit) => `sha256:${digit.repeat(64)}`;
+  const file = (digit) => ({ sha256: digit.repeat(64), ext: 'png', kind: 'image', bytes: 1, class: 'private' });
+  const bound = (n, uses) => ({ assets: { versions: { [`as_${'a'.repeat(20)}@${n}`]: file(n) }, uses: USES(uses) } });
+  const rows = (id, uses) => ({ entities: { versions: { events: `cv_${id.repeat(64)}` }, uses: USES(uses) } });
+
+  /** Page → its bindings on live and in the preview; its text is the same. */
+  const BOUND = {
+    'another-version': [bound('1', '1'), bound('2', '2')],
+    'another-alt': [bound('1', '1'), bound('1', '3')],
+    'other-rows': [rows('1', '1'), rows('2', '1')],
+    'other-values': [rows('1', '1'), rows('1', '2')],
+    'first-picture': [undefined, bound('1', '1')],
+    'no-picture-now': [bound('1', '1'), undefined],
+    'same-picture': [bound('1', '1'), bound('1', '1')],
+    'same-rows': [rows('1', '1'), rows('1', '1')],
+  };
+  const CHANGED = Object.keys(BOUND)
+    .filter((id) => !id.startsWith('same-'))
+    .sort();
+
+  test('new code waits: a page bound to other pictures or rows is a change wherever pages are chosen', async () => {
+    const at = (side, body) =>
+      Object.entries(BOUND).map(([id, bindings]) => {
+        return { id, path: `/bound/${id}`, title: id, body, source: 'text', bindings: bindings[side] };
+      });
+    await s.acme.release('live', at(0, 'old'));
+    const code = `cd_${'d'.repeat(64)}`;
+    const preview = await s.acme.release('preview', at(1, 'new'), { update: 'migration', code });
+    const list = await core.pages.list({ site: 'acme' });
+    assert.deepEqual(ids(list.pages.filter(({ status }) => status === 'changed')).sort(), CHANGED);
+    assert.deepEqual(ids((await core.pages.list({ site: 'acme', filter: 'toPublish' })).pages).sort(), CHANGED);
+    for (const select of [{ folders: ['/bound'] }, { pages: Object.keys(BOUND) }]) {
+      const changes = await core.channels.changes({ site: 'acme', preview, select });
+      assert.deepEqual(ids(changes.pages).sort(), CHANGED, JSON.stringify(select));
+    }
+    const site = await s.runtime.siteSettings('acme');
+    const { selectedWork } = await import('../../dist/core/channels/select.js');
+    const request = { site: 'acme', select: { folders: ['/bound'] }, expect: { preview } };
+    const work = await selectedWork(s.runtime, { id: 'acme', ...site }, request, null);
+    assert.deepEqual([...work.pages].sort(), CHANGED);
+  });
 });

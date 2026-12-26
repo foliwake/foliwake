@@ -3,15 +3,19 @@
 // rebuilt on that code; publishing pages meanwhile builds them on live code (live never gets a mix);
 // the pending release then goes live only when the preview holds every live change since.
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { after, test } from 'node:test';
 
-import { cleanupAll, commitCode, editFile, live, readJson, setup, writeContent } from './helpers.js';
+import { reviewRecheck } from '../../dist/publish/expected-version.js';
+import { cleanupAll, commitCode, editFile, git, live, readJson, setup, writeContent } from './helpers.js';
 
 after(cleanupAll);
 
 const page = (id, text = 'Text.') => `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n---\n# ${id}\n\n${text}\n`;
 
-async function pendingSite() {
+/** `files`: more files of the waiting code. */
+async function pendingSite(files = {}) {
   const site = await setup();
   await writeContent(site.ws, 'a.md', page('a'));
   await writeContent(site.ws, 'b.md', page('b'));
@@ -19,6 +23,8 @@ async function pendingSite() {
   assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
   const liveCode = (await live(site.store)).sr.code_release;
   await editFile(site.ws, 'styles/styles.css', (text) => `${text}\n/* new design */\n`);
+  for (const [file, text] of Object.entries(files)) await writeFile(path.join(site.ws, file), text);
+  if (Object.keys(files).length > 0) git(site.ws, 'add', ...Object.keys(files));
   commitCode(site.ws, 'new design');
   const code = await site.publisher.prepareCode({ requestedBy: 'test' });
   assert.equal(code.state, 'done', JSON.stringify(code));
@@ -87,6 +93,45 @@ test('publishing a page while new code waits builds it on live code; the pending
   const after = await live(store);
   assert.equal(after.sr.code_release, code);
   assert.match(await html(store, Object.values(after.cr.entries).find((entry) => entry.page_id === 'a'), ''), /Published while code waits/);
+});
+
+test('while new code waits every review on a branch host is refused, also one on live code: neither shows what goes live', async () => {
+  // Live code has no default dialect; the waiting code has blocks-v3, where `---` separates two sections.
+  const { ws, store, publisher, code, liveCode } = await pendingSite({ 'site.yaml': 'version: 1\nauthoring: blocks-v3\n' });
+  await writeContent(ws, 'a.md', page('a', 'One.\n\n---\n\nTwo.'));
+  const { siteRelease: preview } = await publisher.preview({ pages: ['a'], requestedBy: 'test' });
+  assert.match(await previewHtml(store, preview, 'a'), /data-section/, 'the stored body every branch host shows');
+  const before = (await live(store)).ref.site_release;
+  const publish = (expect) => publisher.publish({ pages: ['a'], expect, requestedBy: 'test' });
+  for (const seen of [code, liveCode, `cd_${'0'.repeat(64)}`]) {
+    const refused = await publish({ preview, code: seen });
+    assert.equal(refused.code, 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
+    assert.ok(refused.message.includes(`with code ${seen}, while new code ${code} waits`), refused.message);
+    assert.match(refused.message, /Review the page in the preview .*, or first release the waiting code/);
+    assert.equal((await live(store)).ref.site_release, before, 'live unchanged');
+  }
+  const published = await publish({ preview }); // a review of the preview: same source, built on live code
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  const entry = Object.values((await live(store)).cr.entries).find(({ page_id: id }) => id === 'a');
+  assert.doesNotMatch(await html(store, entry, ''), /data-section/);
+});
+
+test('right before a live write a branch review is refused again when new code waits in its preview', async () => {
+  const [liveCode, waiting] = ['a', 'b'].map((digit) => `cd_${digit.repeat(64)}`);
+  const preview = `sr_${'1'.repeat(32)}`;
+  const reviewed = (codeRelease) => ({ preview_update: 'migration', code_release: codeRelease });
+  const recheck = (codeRelease, expect) => {
+    const core = { store: {}, readRecord: async () => reviewed(codeRelease) };
+    const readRef = async () => ({ ref: { site_release: preview } });
+    const forEachBounded = async (items, fn) => void (await Promise.all(items.map(fn)));
+    const { recheckReviewed } = reviewRecheck(core, { liveCode: { beforeCas: async () => {} }, readRef, forEachBounded });
+    return recheckReviewed({ kind: 'content_publish', snapshot: [], expect: { preview, ...expect } }, { code_release: liveCode });
+  };
+  for (const code of [liveCode, waiting]) {
+    await assert.rejects(recheck(waiting, { code }), { code: 'PUBLISH_PREVIEW_CHANGED', message: /waits in that preview/ });
+  }
+  await recheck(waiting, {}); // a review of the preview itself
+  await recheck(liveCode, { code: liveCode }); // nothing waits
 });
 
 test('publishing a page whose source changed after the pending preview is refused (not as reviewed)', async () => {

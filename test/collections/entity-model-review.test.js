@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { usageIndexOf } from '../../dist/bindings/usage-cache.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
 import { readChannelEntries } from '../../dist/collections/channel-marks.js';
 import { readCodeCollections } from '../../dist/collections/code-configs.js';
 import { entityUsage } from '../../dist/collections/entity-usage.js';
@@ -232,3 +233,62 @@ test(
     }
   },
 );
+
+/** A preview write that loses to another preview, or gets no answer; `then`: what the operation ends as. */
+const NOT_LANDED = {
+  'another preview was saved first': {
+    before: async (site) => {
+      const other = await site.another();
+      done(await other.preview({ pages: ['side'], requestedBy: 'test' }));
+      other.close();
+    },
+    state: 'conflict',
+  },
+  'the write got no answer': {
+    before: async (_site, memory) => {
+      memory.injectFault({ op: 'putIfMatch', key: 'refs/preview.json', when: 'before', kind: 'ambiguous' });
+      memory.injectFault({ op: 'get', key: 'refs/preview.json', when: 'before', kind: 'unavailable' });
+    },
+    state: 'commit_unknown',
+  },
+};
+for (const [how, { before, state }] of Object.entries(NOT_LANDED)) {
+  test(`a migration preview that did not land asks for no review: ${how}`, T, async () => {
+    const memory = createMemoryStore();
+    let race = null;
+    const hooks = {
+      beforeCas: async (intent) => {
+        if (intent.preview_mode !== 'migration' || race === null) return;
+        const run = race;
+        race = null;
+        await run();
+      },
+    };
+    const pages = { history: QLD, side: 'No references.' };
+    const site = await entitySite({
+      pages,
+      rows: DATED_ROWS,
+      code: { model: UNDATED },
+      store: memory,
+      options: { hooks },
+    });
+    try {
+      done(await publishReviewed(site, Object.keys(pages), await previewed(site)));
+      const codeRelease = await preparedCode(site, { model: DATED }, 'year public again');
+      race = () => before(site, memory);
+      const lost = await site.publisher.prepareMigration({ codeRelease, requestedBy: 'test' });
+      assert.equal(lost.state, state, JSON.stringify(lost));
+      assert.equal(lost.blockWarnings, undefined, JSON.stringify(lost));
+      const listed = async () =>
+        (await site.publisher.status()).operations.find(({ operation_id: id }) => id === lost.operationId);
+      assert.deepEqual((await listed()).block_warnings, []);
+      if (state !== 'commit_unknown') return;
+      const [landed] = (await site.publisher.recover()).operations; // it did land: now its pages are to be reviewed
+      done(landed);
+      assert.equal(warningsOf(landed, 'COLLECTION_NEEDS_SYNC').length, 1);
+      assert.equal((await listed()).block_warnings.length, 1);
+    } finally {
+      await site.close();
+    }
+  });
+}

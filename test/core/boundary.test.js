@@ -91,7 +91,7 @@ const LONGEST_FUNCTIONS = {
   'src/integration/server.ts': 377,
   'src/observability/span-layer.ts': 124,
   'src/publish/code-artifact.ts': 84,
-  'src/publish/pending-preview.ts': 109,
+  'src/publish/pending-preview.ts': 103,
   'src/server/code-watcher.ts': 125,
   'src/server/dev-reload.ts': 114,
   'src/server/server.ts': 138,

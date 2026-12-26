@@ -141,7 +141,8 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     for (const [entryPath, entry] of Object.entries(reviewed.cr.entries))
       entries[entryPath] = withoutMarkdown(asLiveEntry(entry));
     checkDataLimit(Object.values(entries)); // the site's limit now, before any copy to live
-    await refuseUnavailableBindings(store, Object.values(entries)); // bound pages carry their reviewed bindings
+    // Bound pages carry their reviewed bindings.
+    await refuseUnavailableBindings(store, Object.values(entries), forEachBounded);
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
     const builtIndexes = await prepareIndexes(entries, artifact.id, intent, artifact.record);

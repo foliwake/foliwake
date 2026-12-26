@@ -3,12 +3,11 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
-`media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to pictures (§6) and their release
-bindings up to a preview (§7): nothing takes a page with a binding live yet (`PUBLISH_ASSETS_UNSUPPORTED`). It is
-written first so that the parts that follow are built against one
-text and one set of golden vectors (§10). A part marked **reserved** is named here so that later work does not collide
-with it; its rules are not fixed yet. A part marked **open** is a question that must be settled before the part that
-needs it is built.
+`media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to
+pictures (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written
+first so that the parts that follow are built against one text and one set of golden vectors (§10). A part marked
+**reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
+**open** is a question that must be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
@@ -912,9 +911,18 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   kept in the site's state folder saves the transfer, not the question: that the store still has the object, at its
   size, is asked every time. A catalog or an original that cannot be read refuses the operation
   (`PUBLISH_BINDING_UNAVAILABLE`). No answer holds a private key or what a store said.
-- **Until publication is built:** a page with a binding is refused before anything of the operation is uploaded and
-  again before every live write, a migration's commit and the recovery of an unknown commit included
-  (`PUBLISH_ASSETS_UNSUPPORTED`). Other pages of the same preview may go live.
+- **How availability is asked.** Before a live write, each page's uses record is read, and the store is asked whether it
+  has the original of each bound version at its size; the bytes themselves are checked by their SHA-256 when a build
+  reads them from the store. A storage that does not answer this question is a failure of the store, not a refusal:
+  a first attempt fails (`PUBLISH_STORE_FAILED`), and an unknown commit stays unknown until recovery gets an answer. A
+  full rollback asks only for the uses records of the pages it changes, before its commit and in its recovery; one that
+  is gone refuses it (`PUBLISH_BINDING_UNAVAILABLE`). A conditional write that the store adapter sends again within the
+  deadline of that one write is the same write, so the question is not asked again; it and the write are never atomic.
+- **A migration shows what is current.** Its preview binds the current versions, so a live page may show other pictures
+  after it than before. The result of the preview names those pages, and an automatic release (`code deploy` with
+  `codeRelease: auto`) holds when there is one (gate `data`, as for collections): the preview stays, for a person to
+  review and release by hand. A page whose binding live changed since the preview refuses the commit
+  (`PUBLISH_SUPERSEDED`).
 
 ### 7.5 "Data updated"
 

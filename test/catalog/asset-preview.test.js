@@ -1,6 +1,6 @@
 // Pages that name pictures of the media catalog, up to a preview (docs/contracts/media-catalog.md §6, §7): the binding
-// and its uses record, the values a page takes, what a private original never becomes, when versions are bound, and that
-// nothing goes live with them yet.
+// and its uses record, the values a page takes, what a private original never becomes, and when versions are bound.
+// How such pages go live: asset-publish.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
@@ -142,17 +142,6 @@ test('a selected preview keeps the versions of the other pages', T, async () => 
   const { one, two } = await site.entries('preview');
   assert.deepEqual(Object.keys(one.metadata.assets.versions), [`${map}@1`]);
   assert.deepEqual(Object.keys(two.metadata.assets.versions), [`${map}@2`]);
-});
-
-test('nothing goes live with a picture of the catalog yet; other pages do', T, async () => {
-  const preview = await previewed(site);
-  for (const expect of [undefined, { preview }]) {
-    const refused = await site.publisher.publish({ pages: ['one'], requestedBy: 'test', expect });
-    assert.equal(codeOf(refused), 'PUBLISH_ASSETS_UNSUPPORTED', JSON.stringify(refused));
-  }
-  const published = await site.publisher.publish({ pages: ['plain'], requestedBy: 'test', expect: { preview } });
-  done(published);
-  assert.deepEqual(Object.keys(await site.entries('live')), ['plain']);
 });
 
 for (const [fault, value] of Object.entries(ORIGINAL_FAULTS)) {
