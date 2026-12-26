@@ -2,7 +2,7 @@
 // from, field by field; the alt text language by language, the tags as what was added and removed. What only one of
 // them touched is taken over. What both changed differently is a conflict, which the person decides.
 import type { AltText, MediaEdit, MediaItem } from '../../api/media-types';
-import { type AltRow, altOf, altProblem, altRows, isSameAlt } from './alt-rows';
+import { type AltRow, altOf, altProblem, altRows, isAltMissing, isDecorative, isSameAlt } from './alt-rows';
 
 export type Words = Pick<MediaItem, 'title' | 'alt' | 'tags'>;
 
@@ -31,19 +31,23 @@ export interface MergedWords {
 export const draftOf = ({ title, alt, tags }: Words): DraftWords => ({
   title,
   rows: altRows(alt),
-  isDecoration: alt === '',
+  isDecoration: isDecorative(alt),
   tags: [...tags],
 });
 
-const isUnwritten = (rows: readonly AltRow[]) => rows.every(({ language, text }) => language === '' && text === '');
+const isUnwritten = (rows: readonly AltRow[]) => rows.every(({ text }) => text.trim() === '');
+
+/** "Nobody said what it shows", as an edit says it: no text in any language. An empty text means decoration. */
+const NO_ALT: AltText = {};
 
 /**
- * The alt text a draft makes on a picture whose alt text is `base`. Empty rows of one never written are no decision:
- * only "decoration" says that the picture needs none.
+ * The alt text a draft makes on a picture whose alt text is `base`. Only the box makes a picture decoration; rows
+ * without a word, never written or cleared, say that nobody described it.
  */
 export function altOfDraft(base: AltText, { rows, isDecoration }: DraftWords): AltText {
-  if (isDecoration) return '';
-  return base === null && isUnwritten(rows) ? null : altOf(rows);
+  if (isDecoration) return isDecorative(base) ? base : '';
+  if (isUnwritten(rows)) return isAltMissing(base) ? base : NO_ALT;
+  return altOf(rows);
 }
 
 const isSameTags = (a: readonly string[], b: readonly string[]): boolean =>
@@ -94,12 +98,12 @@ function mergeAlt(base: AltText, draft: DraftWords, theirs: AltText): AltDraft &
   if (isSameAlt(theirs, base)) return { ...mine, conflicts: [] };
   const isTyped = !draft.isDecoration && altProblem(draft.rows) !== null;
   if (!isTyped && isSameAlt(altOfDraft(base, draft), base)) {
-    return { rows: altRows(theirs), isDecoration: theirs === '', conflicts: [] };
+    return { rows: altRows(theirs), isDecoration: isDecorative(theirs), conflicts: [] };
   }
   // "Decoration", half-typed rows, and one text without a language beside texts by language are about the whole alt
   // text: they cannot be merged language by language.
   const isOtherForm = typeof altOf(draft.rows) !== typeof theirs;
-  if (isTyped || draft.isDecoration || theirs === '' || theirs === null || isOtherForm) {
+  if (isTyped || draft.isDecoration || isDecorative(theirs) || theirs === null || isOtherForm) {
     if (!isTyped && isSameAlt(altOfDraft(base, draft), theirs)) return { ...mine, conflicts: [] };
     const all = Object.entries(mapOf(theirs)).map(([language, text]) => (language ? `${language}: ${text}` : text));
     return { ...mine, conflicts: [{ field: 'alt', language: '*', theirs: all.join('\n') || null }] };
@@ -157,7 +161,7 @@ export function mergeAgain(base: Words, draft: DraftWords, open: readonly WordCo
 /** The draft with the other person's words where they conflict. */
 export function takeTheirs(draft: DraftWords, conflict: WordConflict, theirs: Words): DraftWords {
   if (conflict.field === 'title') return { ...draft, title: theirs.title };
-  if (conflict.language === '*') return { ...draft, rows: altRows(theirs.alt), isDecoration: theirs.alt === '' };
+  if (conflict.language === '*') return { ...draft, rows: altRows(theirs.alt), isDecoration: isDecorative(theirs.alt) };
   // An empty row without a language only stands for "nothing written yet".
   const written = draft.rows.filter(({ language, text }) => language !== '' || text !== '');
   const others = written.filter(({ language }) => language !== conflict.language);

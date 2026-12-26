@@ -44,15 +44,15 @@ function queryOf({ folder, tag, text, withoutAlt }: MediaFilter): MediaQuery {
 
 export interface MediaState {
   list: MediaList | null;
-  /** The list is of every picture: it was asked for without a filter, whatever the filter is now. */
-  isWhole: boolean;
+  /** The filter the list answers, whatever the filter is now; null before the first answer. */
+  answered: MediaFilter | null;
   failure: Failure | null;
   isLoading: boolean;
 }
 
 /** The pictures that fit the filter; `refresh` reads the shown ones again, `more` adds the next page. */
 export function useMediaList(core: CoreClient, site: string, filter: MediaFilter, order: MediaOrder) {
-  const [state, setState] = useState<MediaState>({ list: null, isWhole: false, failure: null, isLoading: true });
+  const [state, setState] = useState<MediaState>({ list: null, answered: null, failure: null, isLoading: true });
   const asked = useRef(0);
   const shown = useRef<MediaList | null>(null);
   const query = useMemo(() => queryOf(filter), [filter]);
@@ -65,13 +65,22 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
         const list = join(await core.mediaList(site, { ...query, order, ...more }));
         if (turn !== asked.current) return;
         shown.current = list;
-        setState({ list, isWhole: Object.keys(query).length === 0, failure: null, isLoading: false });
+        setState({ list, answered: filter, failure: null, isLoading: false });
       } catch (error) {
         if (turn === asked.current) setState((now) => ({ ...now, failure: failureOf(error), isLoading: false }));
       }
     },
-    [core, site, query, order],
+    [core, site, filter, query, order],
   );
+
+  // Another question: an answer on its way and the place in the old list are of no use any more.
+  useEffect(() => {
+    asked.current += 1;
+    const before = shown.current;
+    if (before === null) return;
+    shown.current = { ...before, cursor: null };
+    setState((now) => ({ ...now, list: shown.current, isLoading: true }));
+  }, [read]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void read({ limit: PAGE }, (list) => list), query.query ? TYPING_MS : 0);
@@ -96,6 +105,9 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
   return { ...state, refresh, more };
 }
 
+/** Whether a filter keeps every picture. */
+export const isWhole = (filter: MediaFilter): boolean => Object.keys(queryOf(filter)).length === 0;
+
 /** The tags in use, read again when `version` changes. Without them the list still works. */
 export function useMediaTags(core: CoreClient, site: string, version: number): MediaTags['tags'] {
   const [tags, setTags] = useState<MediaTags['tags']>([]);
@@ -110,14 +122,14 @@ export function useMediaTags(core: CoreClient, site: string, version: number): M
   return tags;
 }
 
-/** Whether the account may change pictures here; null until known. The server checks every change itself. */
+/** Whether the account may change pictures here; null while it is not known, also when it cannot be asked. The server checks every change itself. */
 export function useMayWrite(core: CoreClient, site: string): boolean | null {
   const [may, setMay] = useState<boolean | null>(null);
   useEffect(() => {
     let isCurrent = true;
     core.access(site).then(
       ({ actions }) => isCurrent && setMay(actions['media.write'] === true),
-      () => isCurrent && setMay(true),
+      () => {}, // Not known is no right.
     );
     return () => void (isCurrent = false);
   }, [core, site]);

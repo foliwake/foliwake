@@ -42,7 +42,7 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
 }
 
 /** Why the list is empty. That nothing lacks an alt text is good news, and said as such. */
-function emptyText({ withoutAlt, ...others }: MediaFilter): string {
+export function emptyText({ withoutAlt, ...others }: MediaFilter): string {
   if (!withoutAlt) return 'No picture fits.';
   const isNarrowed = Object.values(others).some((value) => value !== '');
   if (isNarrowed) return 'None of the pictures that fit is without an alt text.';

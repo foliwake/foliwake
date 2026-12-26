@@ -245,6 +245,11 @@ describe('the list', () => {
     const oldest = ['order/a', 'order/c', 'order/d', 'order/e'];
     assert.deepEqual(paths(await core.media.list(asked)), oldest, 'new words or a new name are no new version');
 
+    const one = await core.media.list({ ...asked, limit: 1 });
+    const two = await core.media.list({ ...asked, limit: 1, cursor: one.cursor });
+    const three = await core.media.list({ ...asked, limit: 1, cursor: two.cursor });
+    const singly = [one, two, three].flatMap(paths);
+    assert.deepEqual(singly, ['order/a', 'order/c', 'order/d'], 'a page may end between two of one second');
     const first = await core.media.list({ ...asked, limit: 2 });
     assert.deepEqual([paths(first), first.total], [['order/a', 'order/c'], 4]);
     await core.media.addVersion({ ...change(renamed, 6), file: await stored() });
@@ -286,6 +291,26 @@ describe('the list', () => {
     assert.deepEqual([...paths(first), ...paths(rest)], ['alt/never', 'alt/no-language']);
     const input = { site: 'a', folder: 'alt', withoutAlt: false };
     assert.equal((await refusedWith(core.media.list(input))).category, 'invalid');
+  });
+
+  test('only an edit of the alt text changes it: nothing else makes a picture decoration', async () => {
+    for (const [name, alt] of [
+      ['never', undefined],
+      ['taken-away', {}],
+    ]) {
+      const { item } = await created(`kept-alt/${name}`, { tags: ['a'], ...(alt === undefined ? {} : { alt }) });
+      const expected = alt ?? null;
+      assert.deepEqual(item.alt, expected);
+      const titled = (await core.media.edit({ ...change(item), title: 'Another' })).item;
+      const tagged = (await core.media.edit({ ...change(titled), tags: [] })).item;
+      const moved = (await core.media.move({ ...change(tagged), to: `kept-alt/${name}-moved` })).item;
+      const replaced = (await core.media.addVersion({ ...change(moved), file: await stored() })).item;
+      for (const each of [titled, tagged, moved, replaced]) assert.deepEqual(each.alt, expected);
+    }
+    const { item } = await created('kept-alt/described', { alt: 'A road.' });
+    await core.media.edit({ ...change(item), alt: {} });
+    const missing = await core.media.list({ site: 'a', folder: 'kept-alt', withoutAlt: true });
+    assert.equal(missing.total, 3, 'a map without a language takes the description away');
   });
 
   /** Tags of the most a list takes, whose text grows most when it is written as JSON. */

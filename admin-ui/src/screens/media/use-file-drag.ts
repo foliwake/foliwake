@@ -8,6 +8,26 @@ const hasFiles = (event: DragEvent): boolean => event.dataTransfer?.types.includ
 const countOf = (event: DragEvent): number =>
   Math.max(1, [...(event.dataTransfer?.items ?? [])].filter(({ kind }) => kind === 'file').length);
 
+/**
+ * A file dropped where nothing takes it does nothing: left to itself, the browser would open it in place of the
+ * dashboard.
+ */
+export function useIgnoredDrops(): void {
+  useEffect(() => {
+    const ignore = (event: DragEvent) => {
+      if (event.defaultPrevented || !hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', ignore);
+    window.addEventListener('drop', ignore);
+    return () => {
+      window.removeEventListener('dragover', ignore);
+      window.removeEventListener('drop', ignore);
+    };
+  }, []);
+}
+
 /** The number of files that are dragged over the window; 0 for none. */
 export function useDraggedFiles(): number {
   const [files, setFiles] = useState(0);

@@ -37,34 +37,22 @@ export function dropTarget(onFiles: (files: File[]) => void): DropTarget {
   };
 }
 
-/** `onFile`: opens the replacement with the file. */
-export function useDropReplace(onFile: (file: File) => void) {
+/** Where one file can be dropped; `tooMany`: so many were dropped at once, and none was taken. */
+export function useOneFile(onFile: (file: File) => void) {
   const [tooMany, setTooMany] = useState(0);
-  const take = (files: File[]) => {
+  const target = dropTarget((files) => {
     setTooMany(files.length > 1 ? files.length : 0);
     const [file] = files;
     if (file && files.length === 1) onFile(file);
-  };
-  return { target: dropTarget(take), take, tooMany, clear: () => setTooMany(0) };
+  });
+  return { target, tooMany };
 }
 
-interface AboveProps {
-  /** What the dialog does with files; null: nothing. */
-  onFiles: ((files: File[]) => void) | null;
-  children: ReactNode;
-}
-
-/** The dialogs over the details: a file dropped on one never opens the upload under it. */
-export function Above({ onFiles, children }: AboveProps) {
-  const take = (event: DragEvent<HTMLElement>) => {
-    if (!hasFiles(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.type === 'drop') onFiles?.([...event.dataTransfer.files]);
-    else if (onFiles === null) event.dataTransfer.dropEffect = 'none';
-  };
+/** The dialogs over the details: what they do not take themselves never reaches the upload of the list under them. */
+export function Above({ children }: { children: ReactNode }) {
+  const keep = (event: DragEvent<HTMLElement>) => event.stopPropagation();
   return (
-    <div className="contents" onDragOver={take} onDrop={take}>
+    <div className="contents" onDragOver={keep} onDrop={keep}>
       {children}
     </div>
   );

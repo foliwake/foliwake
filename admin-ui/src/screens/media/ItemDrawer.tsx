@@ -7,11 +7,11 @@ import type { PictureOf } from '../../api/media-files';
 import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
-import { LeaveGuardContext } from '../../shell/leave-guard';
+import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
 import { ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
-import { Above, DropZone, TooManyFiles, useDropReplace } from './drop-replace';
+import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
 import { Thumb } from './Thumb';
@@ -190,7 +190,8 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   };
   const close = () => guard.leave(onClose);
   const replaceWith = (file: File | null) => setDialog({ kind: 'replace', file });
-  const drop = useDropReplace(replaceWith);
+  const drop = useOneFile(replaceWith);
+  const isAsked = useLeaveQuestion(guard) !== null;
   const mayDrop = item !== null && mayWrite;
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
   const actions = (
@@ -204,11 +205,8 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     </>
   );
   const change = item ? { core, site, item, onSaved: saved } : null;
-  const closeDialog = () => {
-    setDialog(null);
-    drop.clear();
-  };
-  const cover = item && !isBusy ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
+  const closeDialog = () => setDialog(null);
+  const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
   const body = (
     <Drawer
       title={item?.title ?? 'Picture'}
@@ -217,7 +215,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       footer={item && mayWrite ? actions : undefined}
       drop={mayDrop ? { ...drop.target, cover } : undefined}
     >
-      <TooManyFiles count={dialog === null ? drop.tooMany : 0} />
+      <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
       {!item && !failure ? <p role="status">Loading the picture…</p> : null}
       {item && picture && change ? (
@@ -247,17 +245,10 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   return (
     <>
       {body}
-      <Above onFiles={dialog?.kind === 'replace' ? drop.take : null}>
+      <Above>
         {dialog?.kind === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
         {dialog?.kind === 'replace' && change ? (
-          <ReplaceDialog
-            {...change}
-            api={api}
-            using={using}
-            dropped={dialog.file}
-            tooMany={drop.tooMany}
-            onClose={closeDialog}
-          />
+          <ReplaceDialog {...change} api={api} using={using} dropped={dialog.file} onClose={closeDialog} />
         ) : null}
         {dialog?.kind === 'restore' && change ? (
           <RestoreDialog {...change} version={dialog.version} using={using} onClose={closeDialog} />

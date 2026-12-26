@@ -12,7 +12,7 @@ import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
 import { Reach } from './Uses';
 import { currentOf, factsOf, nextNumber } from './Versions';
-import { TooManyFiles } from './drop-replace';
+import { TooManyFiles, useOneFile } from './drop-replace';
 import { HASH_NEEDS_HTTPS, canHash, storedFileOf } from './hash-file';
 import { EXTENSIONS, unusableFile } from './upload-rows';
 import { useChange } from './use-change';
@@ -59,14 +59,12 @@ function Side({ title, facts, children }: { title: string; facts: string; childr
 interface ReplaceDialogProps extends ItemDialogProps {
   api: AdminApi;
   using: Using;
-  /** The file that was dropped on the details or on this dialog; null for none. */
+  /** The file that was dropped on the details and opened this dialog; null for none. */
   dropped: File | null;
-  /** So many files were dropped at once, and none was taken; 0 when that did not happen. */
-  tooMany: number;
 }
 
 export function ReplaceDialog(props: ReplaceDialogProps) {
-  const { api, core, site, item, using, dropped, tooMany, onSaved, onClose } = props;
+  const { api, core, site, item, using, dropped, onSaved, onClose } = props;
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);
@@ -90,9 +88,11 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
     void choose(picked);
     changing.clear();
   };
+  const { target, tooMany } = useOneFile(take);
   useEffect(() => {
-    if (dropped && !changing.isOpen) take(dropped);
-  }, [dropped]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (dropped) take(dropped);
+    // Once: what is dropped later is dropped on this dialog.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (
     <Button type="button" variant="outline" disabled={changing.isOpen} onClick={() => input.current?.click()}>
       {chosen ? 'Choose another file' : 'Choose a file'}
@@ -103,6 +103,7 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
       title="Replace picture"
       onClose={close}
       testId="media-replace"
+      drop={changing.isOpen ? undefined : target}
       footer={
         <ChangeButtons
           changing={changing}

@@ -8,7 +8,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { newRequestId, requestTime } from '../../dist/catalog/index.js';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
-import { mediaSites, newRequest } from '../core/media-site.js';
+import { fileOf, mediaSites, newRequest } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
 import { sign } from './media-signs.js';
 
@@ -86,6 +86,18 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
     await target.dispatchEvent(type, { dataTransfer, ...at });
   };
+  /** A drop on whatever is at a point of the window. */
+  const dropAt = async (x, y, files) => {
+    for (const type of ['dragover', 'drop']) {
+      await page.evaluate(
+        ([kind, clientX, clientY, dataTransfer]) => {
+          const more = { bubbles: true, cancelable: true, clientX, clientY, dataTransfer };
+          (document.elementFromPoint(clientX, clientY) ?? document.body).dispatchEvent(new DragEvent(kind, more));
+        },
+        [type, x, y, files],
+      );
+    }
+  };
   const versionsOf = async (at) => (await t.author.media.get({ site: 'a', item: at })).versions.length;
 
   before(async () => {
@@ -162,11 +174,101 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
       .getByText('Nothing left to describe: every picture has an alt text or is marked as decoration.')
       .waitFor();
     await shot('without-alt-empty-1440-light');
+    await page.getByTestId('media-said').filter({ hasText: 'Nothing left to describe' }).waitFor({ state: 'attached' });
+    const isBack = () => document.activeElement?.getAttribute('aria-label') === 'Pictures';
+    await page.waitForFunction(isBack, undefined, { timeout: 5000 });
     await page.getByLabel('Search pictures').fill('road');
     await empty.getByText('None of the pictures that fit is without an alt text.').waitFor();
     await empty.getByRole('button', { name: 'Show all pictures' }).click();
     await startsWith(['signs/s05', 'scenes/road']);
     assert.equal(await page.getByLabel('Order').inputValue(), 'newest', 'the order is no filter');
+  });
+
+  test('a picture nobody described is not made decoration by saving its title', async () => {
+    const file = await t.upload('a', await sign('{}', RED, 300));
+    const input = { site: 'a', request: requestAt(0), path: 'signs/no-words', file, alt: {} };
+    await t.author.media.create(input);
+    await page.evaluate(() => (window.location.hash = '#/sites/a/settings'));
+    await page.evaluate(() => (window.location.hash = '#/sites/a/media'));
+    await page.getByLabel('Search pictures').fill('no-words');
+    await startsWith(['signs/no-words']);
+    await openItem('signs/no-words');
+    const save = async () => {
+      await drawer().getByRole('button', { name: 'Save description' }).click();
+      await drawer().getByText('Saved', { exact: true }).waitFor();
+      return (await t.author.media.get({ site: 'a', item: 'signs/no-words' })).alt;
+    };
+    const text = drawer().getByLabel('Alt text', { exact: true });
+    await drawer().getByLabel('Title').fill('No words yet');
+    assert.deepEqual(await save(), {});
+    await text.fill('A sign');
+    assert.equal(await save(), 'A sign');
+    await text.fill('');
+    assert.deepEqual(await save(), {}, 'cleared is not decoration');
+    await drawer()
+      .getByLabel(/Only decoration/)
+      .check();
+    assert.equal(await save(), '');
+    await closeDrawer();
+    await page.getByLabel('Search pictures').fill('');
+    await page.getByLabel('Order').selectOption('newest');
+    await startsWith(['signs/s05']);
+  });
+
+  test('a changed order drops the old place at once, and an empty list says nothing of another question', async () => {
+    const asked = [];
+    page.on('request', (r) => r.url().includes('media.list') && asked.push(decodeURIComponent(r.url())));
+    await page.getByLabel('Search pictures').fill('sign');
+    await page.getByRole('button', { name: 'Show more' }).waitFor();
+    await page.getByLabel('Order').selectOption('path');
+    assert.equal(await page.getByRole('button', { name: 'Show more' }).count(), 0);
+    await startsWith(['signs/no-words', 'signs/s00']);
+    assert.ok(asked.every((url) => !url.includes('"cursor"')));
+    await page.getByLabel('Search pictures').fill('');
+    await page.getByRole('button', { name: 'No alt text' }).click();
+    const empty = page.getByTestId('media-no-match');
+    await empty.getByText(/Nothing left to describe/).waitFor();
+    const url = /[/]api[/]rpc[/]media[.]list/;
+    const body = JSON.stringify({
+      error: { message: '', data: { coreError: { code: 'STORE_UNAVAILABLE', message: 'No.' } } },
+    });
+    await page.route(url, (route) => route.fulfill({ status: 503, contentType: 'application/json', body }));
+    await page
+      .getByTestId('media-folders')
+      .getByRole('button', { name: /^scenes/ })
+      .click();
+    await page.getByTestId('media-stale').waitFor();
+    assert.equal(await empty.count(), 0);
+    await page.unroute(url);
+    await page
+      .getByTestId('media-folders')
+      .getByRole('button', { name: /All pictures/ })
+      .click();
+    await page.getByRole('button', { name: 'No alt text' }).click();
+    await page.getByLabel('Order').selectOption('newest');
+    await startsWith(['signs/s05']);
+    problems.splice(0, problems.length, ...problems.filter((text) => !/status of 503/.test(text)));
+  });
+
+  test('an account whose rights are not known is offered no change, and a dropped file does nothing', async () => {
+    const url = /[/]api[/]rpc[/][^?]*access/;
+    await page.route(url, (route) => route.abort());
+    await page.reload();
+    await openItem('signs/s05');
+    assert.equal(await drawer().getByRole('button', { name: 'Replace…' }).count(), 0);
+    const files = await dragged(['1']);
+    await send(drawer(), 'dragover', files);
+    assert.equal(await drawer().getByTestId('drop-zone').count(), 0);
+    await send(drawer(), 'drop', files);
+    await page.waitForTimeout(200);
+    for (const id of ['media-replace', 'media-upload']) assert.equal(await page.getByTestId(id).count(), 0);
+    await page.unroute(url);
+    await page.reload();
+    await drawer().getByRole('button', { name: 'Replace…' }).waitFor();
+    await closeDrawer();
+    await page.getByLabel('Order').selectOption('newest');
+    await startsWith(['signs/s05']);
+    problems.splice(0, problems.length, ...problems.filter((text) => !/net::ERR_/.test(text)));
   });
 
   test('a file over the open details shows where it goes, and opens the replacement with both pictures', async () => {
@@ -189,10 +291,29 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     await shot('drop-replace-1440-light');
     await send(replace, 'drop', await dragged(['56']));
     await replace.getByText(/^56[.]png/).waitFor();
+    await dropAt(5, 5, await dragged(['57']));
+    await page.waitForTimeout(200);
+    await replace.getByText(/^56[.]png/).waitFor();
+    assert.equal(await page.getByTestId('media-upload').count(), 0, 'beside the dialog a drop does nothing');
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const url = '**/api/sites/a/files/**';
+    await page.route(url, async (route) => {
+      await held;
+      await route.continue();
+    });
     await replace.getByRole('button', { name: 'Replace with version 3' }).click();
+    await replace.getByRole('button', { name: 'Sending…' }).waitFor();
+    await send(replace, 'drop', await dragged(['58']));
+    await page.waitForTimeout(200);
+    await replace.getByText(/^56[.]png/).waitFor();
+    release();
     await replace.waitFor({ state: 'detached' });
+    await page.unroute(url);
     await drawer().getByTestId('media-versions').getByText('Version 3').waitFor();
-    assert.equal(await versionsOf('signs/s05'), 3);
+    const { versions } = await t.author.media.get({ site: 'a', item: 'signs/s05' });
+    const expected = fileOf(await sign('56', RED, 300)).sha256;
+    assert.deepEqual([versions.length, versions.at(-1).sha256], [3, expected], 'the file that was shown is saved');
   });
 
   test('several files at once replace nothing, and it is said why', async () => {

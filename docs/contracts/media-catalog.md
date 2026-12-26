@@ -1166,10 +1166,13 @@ its uses record key and its bindings digest.
 - **Order.** `order` is `path` (the default) or `newest`: by the last change of the picture, the latest first, and items
   of one time by their path. The last change is the time of the current version (`current.at`, the time of its request,
   §3.2): a new item, a replacement and a restored version are changes. A new title, alt text, tag or path is none, since
-  the picture is the one it was, and the catalog keeps no time of them.
+  the picture is the one it was, and the catalog keeps no time of them. Of two changes in one second the path decides,
+  and a change that was sent again later keeps the time of its request, so what was saved last is not always first.
 - **A missing alt text.** With `withoutAlt: true` a list has only items nobody gave an alt text: they have none, or a map
   without a language. An empty text was saved on purpose and says that the picture is decoration, so such an item is not
-  among them. A text in one language is an alt text: which languages a site needs, the catalog does not know.
+  among them. A map without a language is also how an edit takes a description away; the dashboard sends it when the
+  text is cleared, and an empty text only when somebody marks the picture as decoration. A text in one language is an
+  alt text: which languages a site needs, the catalog does not know.
 - **Cursors** name the place a list goes on after, its path or its time and path, with a digest of its site, filters and
   order; one of another list is refused (`CURSOR_INVALID`). An item that gets another place between two pages can be
   missed or seen twice: by path one that is renamed, by `newest` one that gets a new version, which then is at the top.
