@@ -512,6 +512,24 @@ describe('Media', { timeout: 280_000 }, () => {
     );
     await saveWords().click();
     await drawer().getByRole('heading', { name: 'Third forest', exact: true }).waitFor();
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const lateRefusal = async (route) => {
+      await held;
+      await route.fulfill(locked);
+    };
+    await drawer().getByLabel('Title').fill('Fourth forest');
+    await answering('media.edit', lateRefusal, async () => {
+      await saveWords().click();
+      await drawer().getByLabel('Title').fill('Fifth forest');
+      release();
+      await drawer()
+        .getByText(/holds this site. Nothing was changed/)
+        .waitFor();
+    });
+    assert.equal(await drawer().getByRole('button', { name: 'Try again' }).count(), 0, 'typed while it was on its way');
+    await saveWords().click();
+    await drawer().getByRole('heading', { name: 'Fifth forest', exact: true }).waitFor();
     await closeDrawer();
   });
 

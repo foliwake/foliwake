@@ -66,7 +66,7 @@ export function ReplaceDialog({ api, core, site, item, onSaved, onClose }: ItemD
   const isSame = stored?.sha256 === current.sha256;
   // Once it is sent, the hold of the change says so instead.
   const isUnsent = stored !== null && !isSame && !changing.isSent;
-  const chosenHold = useHold(isUnsent ? 'The new picture you chose is not sent.' : null);
+  const chosenHold = useHold(isUnsent ? 'The new picture you chose is not sent.' : null, changing.stop);
   const close = closeChange(changing, () => chosenHold.leave(onClose));
   const replace = () => {
     if (!stored || !file) return;

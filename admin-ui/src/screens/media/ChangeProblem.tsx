@@ -12,7 +12,14 @@ const BUSY =
   'Another piece of work (a publish, a sync or another change) holds this site. Nothing was changed; try again in a ' +
   'moment.';
 
-export function ChangeProblem({ changing, children }: { changing: Changing; children?: ReactNode }) {
+interface ChangeProblemProps {
+  changing: Changing;
+  /** The form still says what the refused change did; else "Try again" would save the words of before. */
+  isAsSent?: boolean;
+  children?: ReactNode;
+}
+
+export function ChangeProblem({ changing, isAsSent = true, children }: ChangeProblemProps) {
   const { state, again } = changing;
   const ref = useRef<HTMLDivElement>(null);
   // It can come below the visible part of a drawer.
@@ -28,7 +35,7 @@ export function ChangeProblem({ changing, children }: { changing: Changing; chil
       <Note title={isUnknown ? 'It is not known yet whether this was saved.' : 'Not saved.'} warning>
         {text} {isUnknown ? 'Sending it again saves it once at most. ' : null}
         {children}
-        {isUnknown || state.retry ? (
+        {isUnknown || (state.retry && isAsSent) ? (
           <button type="button" className={textButtonClass} onClick={again}>
             {isUnknown ? 'Send it again' : 'Try again'}
           </button>
