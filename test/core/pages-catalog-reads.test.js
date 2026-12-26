@@ -1,5 +1,5 @@
-// What the Pages answers cost at the store, seen by a proxy before it: two reads a request on a kept view; only while the
-// preview shows pictures of the media catalog also its root, and one question for each page with one
+// What the Pages answers cost at the store, seen by a proxy before it: two reads a request on a kept view; only while
+// the preview shows pictures of the media catalog also its root, and one question for each page with one
 // (src/core/pages/view.ts). And a uses record that is lost, or there again, is told at the next request.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';

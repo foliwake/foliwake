@@ -1,7 +1,7 @@
 // Which pages show something of the media catalog that is another now (docs/contracts/media-catalog.md §7.5), told from
 // the pages' own bindings: a bound version that is no longer the item's current one, or an alt text a page took that
-// reads differently now. Nothing is rendered. A page whose uses record cannot be read counts too, and the answer then is
-// not whole: it may be another one next time.
+// reads differently now. Nothing is rendered. A page whose uses record cannot be read counts too, and the answer then
+// is not whole: it may be another one next time.
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 
 import { readUses } from '../bindings/store.js';

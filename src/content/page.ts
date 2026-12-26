@@ -256,7 +256,8 @@ export async function processPage({
   const assetStep = assetStepOf(assets);
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, readAssets: assetNamesStep(assetStep, tree, result) });
+  const readAssets = assetNamesStep(assetStep, tree, result);
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, readAssets });
   if (blocks === null) return finish();
   const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
 

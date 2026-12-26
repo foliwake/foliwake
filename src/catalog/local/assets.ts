@@ -1,6 +1,6 @@
 // `asset:` references of a working folder, for `foliwake dev` and `page check` alike (docs/contracts/media-catalog.md
-// §6.2). A name the server tells is checked as at a sync. What it refuses or cannot be asked is never an error: the page
-// shows a placeholder and says so; only without an answer it may show the picture as it was last known.
+// §6.2). A name the server tells is checked as at a sync. What it refuses or cannot be asked is never an error: the
+// page shows a placeholder and says so; only without an answer it may show the picture as it was last known.
 import type {
   AssetAnswer,
   AssetNote,

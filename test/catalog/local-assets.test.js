@@ -111,7 +111,7 @@ test('not linked: one warning a page, nothing is asked, and a name of no form is
   assert.deepEqual((await built('![x](asset:Signs/ARM)', assets)).codes, ['CONTENT_ASSET_INVALID']);
 });
 
-test('the names of a page are asked for together, only those of pages, and again once the answers are old', async () => {
+test('names are asked for together, only those of pages, and again once the answers are old', async () => {
   let clock = 0;
   const state = { item: facts() };
   const assets = localAssets({ link: { kind: 'server', server: serverOf(state) }, now: () => clock });

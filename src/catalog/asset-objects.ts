@@ -43,7 +43,7 @@ async function asked<T>(question: Promise<T>): Promise<T> {
   }
 }
 
-/** Refuses a version whose object is not in the store, or has another size. No bytes are read where a store can tell. */
+/** Refuses a version whose object is not in the store, or has another size. A store that can tell reads no bytes. */
 export async function requireOriginal(store: OriginalStore, version: StoredVersion): Promise<void> {
   if (store.head === undefined) return void (await readOriginal(store, version));
   const found = await asked(store.head(objectKeyOf(version)));
@@ -70,8 +70,8 @@ async function keptCopy(cache: VariantCache | null, { sha256, ext }: StoredVersi
 }
 
 /**
- * Reads originals of `store`, each kept in `cacheDir`, so that only the first read moves its bytes. A kept copy does not
- * stand for the original: that it is still stored is asked every time. `cacheDir` absent: nothing is kept.
+ * Reads originals of `store`, each kept in `cacheDir`, so that only the first read moves its bytes. A kept copy does
+ * not stand for the original: that it is still stored is asked every time. `cacheDir` absent: nothing is kept.
  */
 export function storedOriginals(store: OriginalStore, cacheDir: string | undefined): ReadOriginal {
   const cache = cacheDir === undefined ? null : createVariantCache({ dir: cacheDir, maxBytes: CACHE_BYTES });

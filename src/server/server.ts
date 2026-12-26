@@ -173,7 +173,8 @@ export function createDevServer({
       if (rawPath === DESCRIPTOR_URL && sendGeneratedDescriptor(res, await devSite.currentCode(), method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
-      if (await serveDevFile(res, { ...files, assets }, { path: rawPath, segments, query, method, headers: req.headers })) return;
+      const fileRequest = { path: rawPath, segments, query, method, headers: req.headers };
+      if (await serveDevFile(res, { ...files, assets }, fileRequest)) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);
