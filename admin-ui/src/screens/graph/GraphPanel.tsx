@@ -38,7 +38,13 @@ function StoredFile({ node, removed }: { node: GraphNode; removed: boolean }) {
       {moreNames > 0 ? <span className="text-muted-foreground text-xs">and {moreNames} more names</span> : null}
       <span className={cn(monoClass, 'select-all')}>{node.key}</span>
       <span className="flex items-center justify-between gap-3 text-xs">
-        <span className={(state === 'missing' || state === 'replaced') && !removed ? 'text-destructive font-semibold' : 'text-muted-foreground'}>
+        <span
+          className={
+            (state === 'missing' || state === 'replaced') && !removed
+              ? 'text-destructive font-semibold'
+              : 'text-muted-foreground'
+          }
+        >
           {facts}
         </span>
         <CopyButton text={node.key!} label={`the key ${node.key}`} />

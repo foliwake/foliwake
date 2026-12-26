@@ -1,7 +1,7 @@
 // The media catalog in a release's records (docs/contracts/media-catalog.md §7.1): the item versions a page is bound to
 // (`metadata.assets.versions`), each with its stored file, and the references its uses record holds. Both are read as
 // what they are, records of another time: anything that no grammar allows is unreadable, never repeated.
-import { isItemIdOf } from '../catalog/rules/values.js';
+import { isItemIdOf } from '../catalog/index.js';
 import type { Channel } from '../publish/records.js';
 import { type Digest, digestBytes } from '../shared/canonical.js';
 import { type TargetRef, originalTarget } from './keys.js';

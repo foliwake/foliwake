@@ -40,9 +40,7 @@ export function itemProblemText({ kind, members }: Card, code: string): string |
   if (item !== undefined && OF_ORIGINAL[code] !== undefined) {
     return `${OF_ORIGINAL[code]} ${VISITORS}, ${PREVIEW_FIRST}${beforePreview(item)}`;
   }
-  return kind === 'asset-uses' && OF_USES[code] !== undefined
-    ? `${OF_USES[code]} ${VISITORS}, ${PREVIEW_FIRST}`
-    : null;
+  return kind === 'asset-uses' && OF_USES[code] !== undefined ? `${OF_USES[code]} ${VISITORS}, ${PREVIEW_FIRST}` : null;
 }
 
 const versionsOf = (nodes: StorageGraph['nodes'], id: string): number[] =>
