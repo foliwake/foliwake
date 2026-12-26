@@ -54,6 +54,19 @@ function refuseOtherBranchCode(expect: ExpectedVersion, finalCode: CodeReleaseId
   );
 }
 
+// While new code waits, the preview's stored bodies were compiled by it. A branch host puts them into the shell of its
+// own code, so no branch host shows what publication builds from the source under live code, also one that runs it.
+function refuseBranchReviewWhileCodeWaits(expect: ExpectedVersion, waiting: CodeReleaseId): void {
+  if (expect.code === undefined) return;
+  throw new PublishError(
+    'PUBLISH_PREVIEW_CHANGED',
+    `You reviewed preview ${expect.preview} on a branch host with code ${expect.code}, while new code ${waiting} ` +
+      'waits in that preview. Its pages were built by the waiting code, and publication builds them on live code, so ' +
+      'no branch host shows what would go live. Review the page in the preview and publish that, or first release ' +
+      'the waiting code or replace it with a preview on live code. Nothing was published.',
+  );
+}
+
 // `preview --code`: the release was prepared to be seen on that code, whichever host was used,
 // and a page with no template or site blocks has nothing in its entry to tell.
 function refusePreparedForOtherCode(expect: ExpectedVersion, sr: SiteReleaseRecord, finalCode: CodeReleaseId): void {
@@ -261,8 +274,7 @@ export function expectedPreview(
     }
     const sr = await readRecord('site-release', siteReleaseKey(current.ref.site_release, PREVIEW_PREFIX));
     const pendingCode = isPendingCode(sr, live.sr.code_release) ? sr.code_release : null;
-    // New code waiting: the pages are built on live code, so a branch host with the waiting code showed another pair.
-    if (pendingCode) refuseOtherBranchCode(expect, live.sr.code_release);
+    if (pendingCode) refuseBranchReviewWhileCodeWaits(expect, pendingCode);
     else refuseUnreviewedPair(expect, sr, live.sr.code_release);
     return {
       cr: await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX)),
@@ -353,7 +365,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     }
     const reviewed = await readRecord('site-release', siteReleaseKey(expect.preview as SiteReleaseId, PREVIEW_PREFIX));
     // New code waiting in the reviewed preview: the pages go live on live code (checked by source).
-    if (isPendingCode(reviewed, target.code_release)) refuseOtherBranchCode(expect, target.code_release);
+    if (isPendingCode(reviewed, target.code_release)) refuseBranchReviewWhileCodeWaits(expect, reviewed.code_release);
     else refuseUnreviewedPair(expect, reviewed, target.code_release);
     await compareBoundAgain(intent, expect, reviewed);
   }
