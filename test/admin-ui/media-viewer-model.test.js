@@ -66,14 +66,17 @@ test('a view keeps to the limits of the version it is used for', () => {
   assert.equal(percentOf(FIT, tiny), 800, 'also what fits is no larger');
 });
 
-test('two versions in one window have the same limits, whatever their pixels', () => {
-  const pictures = [size(400, 200), size(1600, 900)];
-  const [left, right] = pictures.map((picture) => frameOf(picture, pictures, STAGE, 1600));
+test('two versions in one window are as large as each other, and the larger one tells how far they zoom', () => {
+  const pictures = [size(100, 50), size(1600, 900)];
+  const [small, large] = pictures.map((picture) => frameOf(picture, pictures, STAGE, 1600));
   const long = (view, frame) => boxOf(view, frame).width;
-  for (const view of [FIT, zoomed(FIT, right, 3), zoomed(FIT, right, 1000), resized(FIT, left, 1)]) {
-    assert.ok(Math.abs(long(view, left) - long(view, right)) < 0.001);
-    assert.ok(percentOf(view, left) <= 800);
+  for (const view of [FIT, zoomed(FIT, large, 3), zoomed(FIT, large, 1000), resized(FIT, small, 1)]) {
+    assert.ok(Math.abs(long(view, small) - long(view, large)) < 0.001);
+    assert.ok(percentOf(view, large) <= 800);
   }
+  assert.equal(percentOf(resized(FIT, large, 1600), large), 100, 'the real size of the one');
+  assert.equal(percentOf(resized(FIT, small, 100), small), 100, 'and of the other');
+  assert.equal(percentOf(resized(FIT, large, 1600), small), 1600, 'whose number says how much it is enlarged then');
 });
 
 const itemWith = (...numbers) => ({ current: numbers.at(-1), versions: numbers.map((n) => ({ n })) });

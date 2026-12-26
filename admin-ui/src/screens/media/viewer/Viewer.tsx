@@ -90,13 +90,16 @@ function Panes({ viewing, alt }: { viewing: Viewing; alt: string }) {
             onView={setView}
           />
           {item && isPair ? (
-            <figcaption className="bg-card flex justify-center border-t py-1.5">
+            <figcaption className="bg-card flex items-center justify-center gap-3 border-t py-1.5">
               <VersionSelect
                 item={item}
                 label={index === 0 ? 'Version on the left' : 'Version on the right'}
                 n={n}
                 onPick={(to) => pick(index, to)}
               />
+              <span className="text-muted-foreground text-xs tabular-nums" data-testid="pane-zoom">
+                {frame ? `${percentOf(view, frame)}%` : ''}
+              </span>
             </figcaption>
           ) : null}
         </figure>
@@ -138,6 +141,7 @@ function Foot({ viewing, total }: { viewing: Viewing; total: number }) {
         </div>
       ) : null}
       <Zoom
+        n={n}
         percent={frame && percentOf(view, frame)}
         isFit={frame === null || isFit(view, frame)}
         isReduced={copy.kind === 'ready' && version !== null && isReduced(version, copy)}

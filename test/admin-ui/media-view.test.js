@@ -269,6 +269,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
         .nth(index)
         .evaluate((image) => [image.style.width, image.style.left, image.style.top]);
     assert.deepEqual(await inStage(0), await inStage(1));
+    assert.deepEqual(await viewer().getByTestId('pane-zoom').allInnerTexts(), ['100%', '100%']);
     await told('versions 1 and 2 compared');
     await viewer().getByRole('button', { name: 'Compare versions' }).click();
     assert.equal(await viewer().getByTestId('viewer-stage').count(), 1);
@@ -281,7 +282,10 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const notes = viewer().getByTestId('viewer-notes');
     await notes.getByText(/reduced to 1600 × 1067; the original has 3000 × 2000/).waitFor();
     assert.equal(await viewer().getByRole('button', { name: 'Compare versions' }).count(), 0, 'it has one version');
-    assert.equal(await viewer().getByRole('button', { name: '1:1, every pixel of the reduced copy' }).count(), 1);
+    assert.equal(
+      await viewer().getByRole('button', { name: '1:1, every pixel of the reduced copy of version 1' }).count(),
+      1,
+    );
     await shot('viewer-reduced-1440-light');
     await press('ArrowRight');
     await viewer().getByRole('heading', { name: 'way' }).waitFor();
@@ -340,6 +344,21 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     await page.unroute(url);
     await drawer().getByRole('button', { name: 'Try again' }).click();
     await drawer().getByTestId('media-pages').waitFor();
+    await closeAll();
+  });
+
+  test('versions of different sizes: 1:1 is that of the version it names, and each pane tells its own zoom', async () => {
+    const at = 'signs/two-sizes';
+    const item = await catalogOf(t).create(at, await sign('1', RED, 100), 'Two sizes.');
+    await catalogOf(t).replace(at, await sign('2', GREEN, 1500));
+    await page.reload();
+    await look(item);
+    await viewer().getByRole('button', { name: 'Compare versions' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid=viewer-picture]').length === 2);
+    await viewer().getByRole('button', { name: '1:1, the real size of version 2' }).click();
+    assert.equal(await zoom(), '100%');
+    assert.deepEqual(await viewer().getByTestId('pane-zoom').allInnerTexts(), ['1500%', '100%']);
+    assert.equal((await settledBox(picture().nth(1))).width, 1500);
     await closeAll();
   });
 
@@ -431,7 +450,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     }
     await dialog.getByRole('button', { name: 'Compare versions' }).tap();
     assert.equal(await dialog.getByTestId('viewer-stage').count(), 1);
-    await dialog.getByRole('button', { name: '1:1, the real size' }).tap();
+    await dialog.getByRole('button', { name: /^1:1, the real size of version/ }).tap();
     const place = await boxOf(phone);
     await dialog.getByRole('button', { name: 'Version 2', exact: true }).tap();
     await showsVersion(/^Version 2 ·/, phone);
