@@ -7,23 +7,32 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /**
  * «4 pages waiting: 2 changed · 1 new · 1 fetched, not in the preview yet» (zero parts left out), or null when
  * nothing waits. `fetched`: pages a sync already took from the sources that the preview does not have yet.
+ * `noun`: what waits (waitingNoun).
  */
-export function countLine(counts: { changed: number; new: number; removed: number }, fetched = 0): string | null {
+export function countLine(
+  counts: { changed: number; new: number; removed: number; unknown?: number },
+  fetched = 0,
+  noun = 'page',
+): string | null {
   const parts: Array<[number, string]> = [
     [counts.changed, 'changed'],
     [counts.new, 'new'],
     [counts.removed, 'removed'],
+    [counts.unknown ?? 0, 'unchecked'],
     [fetched, 'fetched, not in the preview yet'],
   ];
   const shown = parts.filter(([n]) => n > 0);
   const total = shown.reduce((sum, [n]) => sum + n, 0);
   if (total === 0) return null;
-  return `${plural(total, 'page')} waiting: ${shown.map(([n, word]) => `${n} ${word}`).join(' · ')}`;
+  return `${plural(total, noun)} waiting: ${shown.map(([n, word]) => `${n} ${word}`).join(' · ')}`;
 }
+
+/** What waits: pages, or edits once a table is among them. */
+export const waitingNoun = (one: Pick<Step1, 'tables'>): string => (one.tables > 0 ? 'edit' : 'page');
 
 /** Card 1's count line, decided from the state and the waiting pages. */
 export function statusLine(one: Step1, short: string): string | null {
-  const count = countLine(one.counts, one.fetched);
+  const count = countLine(one.counts, one.fetched, waitingNoun(one));
   if (one.state === 'checking') return `Checking ${short}…`;
   if (one.state === 'busy') return 'Already being fetched (CLI or another tab)…';
   if (one.state === 'running')

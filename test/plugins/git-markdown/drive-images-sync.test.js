@@ -127,12 +127,9 @@ describe('git-markdown + driveImages through the engine', () => {
     const four = await selectedFiles(site);
     assert.ok((await readFile(path.join(four.filesDir, 'art/ge/car.png'))).equals(CAR_V2));
 
-    // A commit that touches no page: nothing is read, and the page keeps the Drive version it was made with.
+    // A commit that touches no page: another commit alone is a reason to read every page.
     await forge.repos.commit(PROJECT, { 'query.yaml': 'a: 1\n' });
-    const fifth = await syncCounting(site);
-    assert.equal(fifth.result.status, 'selected', `${fifth.result.code}: ${fifth.result.message}`);
-    assert.deepEqual([fifth.result.scope.read, fifth.downloads], [[], 0]);
-    const [kept] = (await selectedFiles(site)).manifest.items;
-    assert.deepEqual(kept.observed, four.manifest.items[0].observed);
+    const { scope } = (await syncCounting(site)).result;
+    assert.deepEqual(scope.read, [{ nativeId: 'overtaking', reasons: ['revision-changed'] }]);
   });
 });

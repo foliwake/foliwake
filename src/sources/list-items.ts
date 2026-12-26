@@ -7,6 +7,9 @@
 // source is dropped. Never throws for a source problem: `ok: false` with its code.
 import { mkdir } from 'node:fs/promises';
 
+import { type ListedTables, listTables, planTables } from '../collections/pending-tables.js';
+import { tablePlanOf } from './acquire.js';
+
 import { type CheckOptions, withCheckJob } from './check-job.js';
 import { JobFailure } from './job-errors.js';
 import { DEFAULT_LIMITS } from './coordinator.js';
@@ -17,9 +20,12 @@ import { accessPrincipal } from './scoped.js';
 import type { SourceSite } from './snapshots.js';
 import { validateItemBatch, validateScanHandle } from './validate.js';
 
-/** What `listSourceItems` answers: the complete discovery (mapping-ignored items dropped), or why there is none. */
+/**
+ * What `listSourceItems` answers: the complete discovery (mapping-ignored items dropped) and, of a source pinned to a
+ * revision, the tables collections read from it (null: not compared); or why there is none.
+ */
 export type ListedSource =
-  | { ok: true; binding: string | null; consistency: ScanHandle['consistency']; items: ItemDescriptor[] }
+  | (Pick<ScanHandle, 'binding' | 'consistency'> & { ok: true; items: ItemDescriptor[]; tables: ListedTables | null })
   | { ok: false; code: string; message: string; retryAfterMs: number | null };
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -31,6 +37,7 @@ export async function listSourceItems(site: SourceSite, sourceId: string, option
     const { source, redact, leaks } = check;
     try {
       const access = await accessPrincipal(site.stateDir, source.plugin, check.credentials);
+      const planned = await planTables(check.job, tablePlanOf);
       const active = await check.open({ configDigest: source.readConfigDigest ?? source.configDigest, access });
       const scan = await check.call('scan', (op) => active.call('beginScan', [{ kind: 'all' }, op]), validateScanHandle);
       if (leaks(scan.binding) || leaks(scan.revision) || leaks(scan.scanId)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'the scan handle contains a credential value');
@@ -44,7 +51,8 @@ export async function listSourceItems(site: SourceSite, sourceId: string, option
         const batch: ItemBatch = await check.call('list', (op): Promise<unknown> => active.call('listItems', [scan.scanId, from, op]), validateItemBatch);
         for (const item of batch.items) {
           if (seen.has(item.nativeId)) throw new JobFailure('SOURCE_INVALID_OUTPUT', `discovery listed item ${JSON.stringify(redact(item.nativeId))} twice`);
-          if (leaks(item.nativeId) || leaks(item.revision) || leaks(item.title) || leaks(item.fingerprint)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a listed item contains a credential value');
+          const fingerprints = [item.fingerprint, item.editFingerprint];
+          if ([item.nativeId, item.revision, item.title, ...fingerprints].some(leaks)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a listed item contains a credential value');
           seen.add(item.nativeId);
           const { modifiedBy, ...rest } = item;
           items.push(modifiedBy && !leaks(modifiedBy.name) ? { ...rest, modifiedBy } : rest);
@@ -55,7 +63,12 @@ export async function listSourceItems(site: SourceSite, sourceId: string, option
         cursors.add(batch.next);
         cursor = batch.next;
       }
-      return { ok: true, binding: scan.binding, consistency: scan.consistency, items: screenListed(items.sort((a, b) => compare(a.nativeId, b.nativeId)), source.id, compileRules(source.mappings), leaks).items };
+      items.sort((a, b) => compare(a.nativeId, b.nativeId));
+      const listed = screenListed(items, source.id, compileRules(source.mappings), leaks);
+      const { binding, consistency, scanId } = scan;
+      const pinned = consistency === 'immutable-revision';
+      const tables = pinned ? await listTables(check.job, active, scanId, planned) : null;
+      return { ok: true, binding, consistency, items: listed.items, tables };
     } catch (error) {
       const failure = check.failure(error);
       return failed(failure.code, redact(failure.message), failure.retryAfterMs ?? check.retryAfterMs());

@@ -30,6 +30,8 @@ export interface SessionContextInput {
   itemCache: ItemCacheScope | null;
   /** The site's data extensions (sync option `dataExtensions`); absent: data files are off. */
   dataExtensions?: readonly string[] | undefined;
+  /** Whether the source's path mappings leave a document out; absent: it has none. */
+  ignoresPath?: ((path: string) => boolean) | undefined;
   /** The table files of this source that collections name (structured-content.md §5.5); absent: none. */
   tableFiles?: readonly string[] | undefined;
   /** Of those, the ones only the code waiting in preview names. */
@@ -58,6 +60,7 @@ export function sessionContext(input: SessionContextInput): SessionContext {
       input.repository.set(checked);
     },
     ...dataExtensionsOf(input.dataExtensions),
+    ...(input.ignoresPath ? { ignoresPath: input.ignoresPath } : {}),
     ...tableFilesOf(input.tableFiles, input.waitingTableFiles),
     ...tablesOf(input.tables, input.waitingTables),
     ...(itemCache ? { openItemCache: (version: string) => openItemCache(itemCache, version, (text) => secrets.leaks(text)) } : {}),

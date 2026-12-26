@@ -257,14 +257,17 @@ for (const [what, entry, code, message] of UNREADABLE) {
 }
 
 // Incremental sync (fingerprints.ts): a page's fingerprint covers its data files, with and without a Drive art folder.
-const fingerprintsIn = (items) => Object.fromEntries(items.map((item) => [item.nativeId, item.fingerprint ?? null]));
+// Without the folder it is an `editFingerprint`, for the check of waiting edits only: a sync keeps no page by it.
+const listedBy = (field) => (items) => Object.fromEntries(items.map((item) => [item.nativeId, item[field] ?? null]));
+const fingerprintsIn = listedBy('fingerprint');
 
-async function plainFingerprints(gitTree, { dataExtensions = DATA, limits } = {}) {
-  const context = dataExtensions ? { dataExtensions } : {};
+async function plainFingerprints(gitTree, { dataExtensions = DATA, limits, ...rest } = {}) {
+  const context = { ...rest, ...(dataExtensions ? { dataExtensions } : {}) };
   const { session } = await open(gitTree, GH, { context });
   const op = () => makeOp(limits ? { limits: { ...makeOp().limits, ...limits } } : {});
   const { items } = await scanAll(session, { op: op(), listOp: op() });
-  return fingerprintsIn(items);
+  assert.ok(items.every((item) => !('fingerprint' in item)));
+  return listedBy('editFingerprint')(items);
 }
 
 async function listedFingerprints(gitTree, dataExtensions) {
@@ -309,12 +312,9 @@ const PLAIN_TREE = {
   'data/schools.geojson': GEOJSON,
 };
 const INPUTS = [
-  { name: 'an unused file beside used ones', change: { 'img/unused.png': PNG, 'notes.txt': 'x' }, changed: [] },
-  { name: 'a picture', change: { 'img/other.png': 'other bytes' }, changed: ['other'] },
   { name: 'a removed picture', change: { 'img/other.png': null }, changed: ['other'] },
   { name: 'a picture that became an LFS pointer', change: { 'img/other.png': LFS }, changed: ['other'] },
   { name: 'a picture that became a link', change: { 'img/other.png': { symlink: 'logo.png' } }, changed: ['other'] },
-  { name: 'a data file', change: { 'data/schools.geojson': '{}' }, changed: ['schools'] },
   { name: 'a pointer added beside the real file', change: { 'audio/a.mp3.ptr': '{"pointer":1}' }, changed: ['talk'] },
   { name: 'a narration sidecar', change: { 'audio/a.mp3.source.json': '{"a":1}' }, changed: ['talk'] },
   { name: 'a companion record', change: { 'data/schools.geojson.companions.json': RECORD }, changed: ['schools'] },
@@ -353,6 +353,20 @@ test('fingerprints: the operation limits and the data extensions are inputs', as
   assert.deepEqual(changedIds(before, limited).sort(), Object.keys(before).sort());
   const withoutData = await plainFingerprints(PLAIN_TREE, { dataExtensions: null });
   assert.deepEqual(changedIds(before, withoutData).sort(), ['schools', 'talk']);
+});
+
+test('a page the path mappings leave out is not looked into', async () => {
+  const listed = await plainFingerprints(PLAIN_TREE, { ignoresPath: (path) => path === 'map.md' });
+  assert.deepEqual([listed.schools, typeof listed.other], [null, 'string']);
+});
+
+test('a cancellation stops a batch between two pages', async () => {
+  const { session } = await open(PLAIN_TREE, GH);
+  const handle = await session.beginScan({ kind: 'all' }, makeOp());
+  const controller = new AbortController();
+  setImmediate(() => controller.abort());
+  const listing = session.listItems(handle.scanId, null, makeOp({ signal: controller.signal }));
+  await assert.rejects(listing, { code: 'SOURCE_CANCELLED' });
 });
 
 test('fingerprints: a folder named like a pointer does not hide the real data file', async () => {

@@ -32,7 +32,7 @@ import { deriveKept, keepLive, keepWaiting, upgrade, type Work } from './table-p
 export { TABLES_DIR, tableFile };
 export type { RoleVersion, SnapshotBudget, TablePlan, TablesOutcome };
 
-async function fileOf(
+export async function fileOf(
   job: JobContext,
   session: CheckedSession,
   scanId: string,

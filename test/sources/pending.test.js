@@ -40,17 +40,32 @@ describe('pendingChanges', () => {
     assert.deepEqual(counts, { changed: 0, new: 0, removed: 0, unknown: 0 });
   });
 
+  const pinnedItems = ['a', 'b', 'c'].map((id) => item(id, { revision: 'c1' }));
+  const kindsOf = (listed, base) => Object.fromEntries(pendingChanges(listed, base).changes.map((c) => [c.nativeId, c.kind]));
+
   test('a pinned revision (a commit) says nothing about one item: another one is unknown, never changed', () => {
-    const pinned = { items: [item('a', { revision: 'c1' }), item('b', { revision: 'c1' }), item('c', { revision: 'c1' })], fingerprints: { a: 'fp-a', b: 'fp-b' }, consistency: 'immutable-revision' };
-    const at = (revision) => [
-      { nativeId: 'a', revision, path: 'a.md', fingerprint: 'fp-a' },
-      { nativeId: 'b', revision, path: 'b.md', fingerprint: 'fp-b2' },
-      { nativeId: 'c', revision, path: 'c.md', fingerprint: 'fp-c' }, // the base recorded no fingerprint for it
+    const base = { items: pinnedItems, fingerprints: null, edits: { a: 'fp-a', b: 'fp-b' }, consistency: 'immutable-revision' };
+    const at = (revision) => ['a', 'b2', 'c'].map((fp) => ({ nativeId: fp[0], revision, path: `${fp[0]}.md`, editFingerprint: `fp-${fp}` }));
+    assert.deepEqual(kindsOf(at('c2'), base), { b: 'changed', c: 'unknown' }, 'no fingerprint of c was recorded');
+    assert.deepEqual(kindsOf(at('c1'), base), { b: 'changed' }, 'the same commit: the same page');
+  });
+
+  test('an input outside the revision that no fingerprint covers: an equal revision proves nothing', () => {
+    const listed = [
+      { nativeId: 'a', revision: 'c1', path: 'a.md', fingerprint: null }, // was covered, is not any more
+      { nativeId: 'b', revision: 'c1', path: 'b.md', fingerprint: 'fp-b' }, // is covered, was not
+      { nativeId: 'c', revision: 'c1', path: 'c.md', fingerprint: 'fp-c' },
     ];
-    const next = pendingChanges(at('c2'), pinned);
-    assert.deepEqual(new Map(next.changes.map((c) => [c.nativeId, c.kind])), new Map([['b', 'changed'], ['c', 'unknown']]));
-    const same = pendingChanges(at('c1'), pinned);
-    assert.deepEqual(same.changes.map((c) => c.nativeId), ['b'], 'the same commit: the same page');
+    const base = { items: pinnedItems, fingerprints: { a: 'fp-a', c: 'fp-c' }, consistency: 'immutable-revision' };
+    assert.deepEqual(kindsOf(listed, base), { a: 'unknown', b: 'unknown' });
+    const observed = { items: [item('a')], fingerprints: {}, consistency: 'observed-current' };
+    assert.deepEqual(kindsOf([{ nativeId: 'a', revision: 'md5:a', path: 'a.md', fingerprint: null }], observed), { a: 'unknown' });
+  });
+
+  test('a snapshot of another making: every item it holds is unknown, whatever its fingerprint', () => {
+    const listed = ['a', 'b', 'x'].map((id) => ({ nativeId: id, revision: 'c1', path: `${id}.md`, editFingerprint: `fp-${id}` }));
+    const base = { items: pinnedItems, fingerprints: null, edits: { a: 'fp-a', b: 'fp-b' }, consistency: 'immutable-revision', other: true };
+    assert.deepEqual(kindsOf(listed, base), { a: 'unknown', b: 'unknown', c: 'removed', x: 'new' });
   });
 
   test('nothing selected yet: every listed item is new', () => {

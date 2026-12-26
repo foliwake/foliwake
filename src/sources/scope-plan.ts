@@ -5,8 +5,7 @@
 //   listed item whose revision did not move is kept; a kept item is NOT verified for publication.
 // - incremental (the default of every other sync, admin and CLI): nothing is requested. An item is
 //   kept only when the plugin lists the same content fingerprint for it as the base recorded
-//   (ItemDescriptor.fingerprint); such an item is confirmed, i.e. verified like a read one. The revision
-//   of a pinned source (a commit) names the whole source, so another commit alone reads nothing. Items
+//   (ItemDescriptor.fingerprint); such an item is confirmed, i.e. verified like a read one. Items
 //   without a fingerprint are read. A changed page takes a media file from the base when its
 //   media fingerprint is unchanged.
 // - requested by fingerprint (fast preview, E1): a caller names items of a plugin without scoped
@@ -69,6 +68,21 @@ export function emptyScopeReport(requested: string[] | null, previous: Selection
   };
 }
 
+/** What of a snapshot's making is not the source's any more (null: nothing): a sync then keeps none of it. */
+export function otherMaking(
+  m: SnapshotManifest,
+  source: SourceConfig,
+  resolved: Extract<PluginSource, { ok: true }>,
+  configDigest: Digest,
+): string | null {
+  const { registered } = resolved;
+  if (m.plugin !== source.plugin) return 'plugin';
+  if (m.packageVersion !== registered.packageVersion) return 'packageVersion';
+  if (m.normalizationVersion !== registered.normalizationVersion) return 'normalizationVersion';
+  if (m.config_digest !== configDigest) return 'source configuration';
+  return m.consistency === registered.descriptor.capabilities.readMode ? null : 'consistency';
+}
+
 /**
  * The selection captured at accept as a baseline, and whether a requested scope or an
  * incremental sync can be merged into it. Never fails the job: an ineligible one reads every item
@@ -104,8 +118,7 @@ export async function planScope(site: SourceSite, source: SourceConfig, resolved
   if (!previous) return refuse('SCOPED_NO_BASELINE', 'the source has no selected snapshot yet; the first acquisition reads every item');
   if (!baseline) return refuse('SCOPED_BASELINE_CORRUPT', `the manifest of the selected snapshot ${previous.snapshot} cannot be read; every item is read`);
   const m = baseline.manifest;
-  const registered = resolved.registered;
-  const incompatible = m.plugin !== source.plugin ? 'plugin' : m.packageVersion !== registered.packageVersion ? 'packageVersion' : m.normalizationVersion !== registered.normalizationVersion ? 'normalizationVersion' : m.config_digest !== configDigest ? 'source configuration' : m.consistency !== registered.descriptor.capabilities.readMode ? 'consistency' : null;
+  const incompatible = otherMaking(m, source, resolved, configDigest);
   if (incompatible) return refuse('SCOPED_BASELINE_INCOMPATIBLE', `the selected snapshot was made with another ${incompatible}; every item is read`);
   const { record, problem: recordProblem } = await readAcquisitionRecord(snapshotDir(site, source.id, previous.snapshot), m, previous.snapshot);
   if (!record) return refuse('SCOPED_BASELINE_NO_RECORD', `${recordProblem ?? 'no acquisition record'}; every item is read (this sync records one)`);
@@ -116,13 +129,6 @@ export async function planScope(site: SourceSite, source: SourceConfig, resolved
 }
 
 /**
- * Whether the plan keeps items by fingerprint and their revision is the pinned one of the whole source (a commit):
- * that revision moves with every change anywhere, so only the fingerprint tells whether an item changed.
- */
-const pinnedByFingerprint = (plan: ScopePlan): boolean =>
-  plan.incremental && plan.baseline.manifest.consistency === 'immutable-revision';
-
-/**
  * Why a listed item is read in a scoped or incremental update (empty: it may be kept), and whether
  * keeping it is confirmed by an unchanged content fingerprint.
  */
@@ -130,17 +136,15 @@ export function readReasons(plan: ScopePlan, item: ItemDescriptor, before: Snaps
   const why: ReadReason[] = [];
   if (requested.has(item.nativeId)) why.push('requested');
   if (!before || before.page_id !== pageId) return { why: [...why, 'new'], confirmed: false };
-  const now = item.fingerprint ?? null;
-  const was = plan.record.fingerprints?.items[item.nativeId] ?? null;
-  const sameContent = now !== null && now === was;
-  const vouched = sameContent && pinnedByFingerprint(plan);
   if (item.revision === null || before.revision === null) why.push('revision-unknown');
-  else if (item.revision !== before.revision && !vouched) why.push('revision-changed');
+  else if (item.revision !== before.revision) why.push('revision-changed');
   // A reported document path that is not the base's: the item moved, so it is read (its mapping and page path may change).
   if (item.path !== undefined && item.path !== before.document) why.push('document-moved');
+  const now = item.fingerprint ?? null;
+  const was = plan.record.fingerprints?.items[item.nativeId] ?? null;
   if (now !== null && was !== null && now !== was) why.push('fingerprint-changed');
   else if (plan.incremental && (now === null || was === null)) why.push('fingerprint-unknown');
-  return { why, confirmed: why.length === 0 && sameContent };
+  return { why, confirmed: why.length === 0 && now !== null && now === was };
 }
 
 /** The reason an incremental plan cannot be used for this scan (null: usable). */

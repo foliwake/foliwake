@@ -235,8 +235,8 @@ in Drive, and nobody commits binary files. Add `driveImages` to the source:
 - The pictures go through the same image pipeline as Git images and are published as `/media/<hash>` files. A sync
   pins their bytes in the snapshot and records which Drive file and checksum each page used, so a publication
   delivers exactly what the preview showed, even when a picture changes in Drive afterwards.
-- A sync of an unchanged branch and folder downloads nothing. After a new commit, only the pages that it changed are
-  read, and pictures that did not change in Drive are taken from the previous snapshot.
+- A sync of an unchanged branch and folder downloads nothing. After a new commit, pictures that did not change in
+  Drive are taken from the previous snapshot.
 - **A change in Drive alone does not start a sync.** Run `foliwake source sync` (or **Update this source**) after
   replacing pictures, or schedule syncs.
 - Files committed to Git below the prefix are ignored: the sync log warns about them, and a page that uses one gets

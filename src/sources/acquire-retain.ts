@@ -110,16 +110,6 @@ async function placeLinks(links: ReadonlyArray<[string, string]>): Promise<void>
   }
 }
 
-/**
- * The revision a kept item is recorded at. A confirmed one is, by its fingerprint, the same at the revision listed
- * now (the pinned commit), as a full read would record it; any other stays at the revision it was read at.
- */
-function keptRevision(reader: Reader, id: string): string | null {
-  const { baseByNative, byNative, confirmed } = reader.facts;
-  const kept = confirmed.has(id) ? byNative.get(id) : undefined;
-  return (kept ?? baseByNative.get(id)!).revision;
-}
-
 /** The document of one kept item into the snapshot; the reason it cannot be kept, or null. */
 function keepDocument(reader: Reader, base: Base, checked: Checked, links: Array<[string, string]>, id: string, images: Images): string | null {
   const { baseByNative } = reader.facts;
@@ -133,8 +123,7 @@ function keepDocument(reader: Reader, base: Base, checked: Checked, links: Array
   const { documents } = reader.files;
   if (documents.has(before.document)) return `document ${before.document} is used by another item now`;
   if (!keep(reader, links, before.document, doc, base.manifest.files[before.document]!)) return `document ${before.document} conflicts with a file read now`;
-  const kept = { bytes: doc.bytes, locations: before.locations, observed: before.observed };
-  documents.set(before.document, { nativeId: id, pageId: before.page_id, revision: keptRevision(reader, id), ...kept });
+  documents.set(before.document, { nativeId: id, pageId: before.page_id, revision: before.revision, bytes: doc.bytes, locations: before.locations, observed: before.observed });
   return null;
 }
 

@@ -254,13 +254,14 @@ export function validateItemBatch(value: unknown): Checked<ItemBatch> {
     if (!isRecord(item) || !isText(item.nativeId, MAX_ID) || item.nativeId === '' || !isNullableText(item.revision, MAX_ID)) return bad('every item needs a non-empty nativeId and a revision (string or null)');
     if (item.title !== undefined && !isText(item.title, 500)) return bad('item.title must be a string');
     if (item.path !== undefined && (!isText(item.path, 1000) || item.path === '')) return bad('item.path must be a non-empty document path');
-    if (!isFingerprint(item.fingerprint)) return bad(FINGERPRINT_PROBLEM);
+    if (!isFingerprint(item.fingerprint) || !isFingerprint(item.editFingerprint)) return bad(FINGERPRINT_PROBLEM);
     checked.push({
       nativeId: item.nativeId,
       revision: item.revision,
       ...(item.title === undefined ? {} : { title: item.title }),
       ...(item.path === undefined ? {} : { path: item.path }),
       ...(item.fingerprint === undefined ? {} : { fingerprint: item.fingerprint }),
+      ...(item.editFingerprint === undefined ? {} : { editFingerprint: item.editFingerprint }),
       ...displayOnly(item),
     });
   }

@@ -140,6 +140,8 @@ export interface PendingChange {
   modifiedAt: string | null;
   /** Display name only (untrusted plain text, ≤ 80 characters; never stored). */
   modifiedBy: { name: string } | null;
+  /** A table that collections read, not a page (absent: a page). */
+  table?: true;
 }
 
 export interface SourcePendingView {

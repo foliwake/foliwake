@@ -61,8 +61,6 @@ export interface ReadFacts {
   scope: ScopeState;
   reasons: Map<string, ReadReason[]>;
   retained: Set<string>;
-  /** Kept items whose unchanged content fingerprint confirms them. */
-  confirmed: ReadonlySet<string>;
   baseByNative: Map<string, SnapshotItem>;
   authoringDefault: string | null;
   /** The live code's block definitions, sent with every readPage (foliwake/plugin-api); null: none. */

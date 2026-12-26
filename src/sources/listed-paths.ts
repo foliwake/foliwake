@@ -30,6 +30,15 @@ function headOf(rules: readonly CompiledRule[], document: string, sourceId: stri
   return document.replace(/\.md$/, '');
 }
 
+/** Whether the path mappings leave a document out; a path that cannot be a document decides nothing. */
+export function ignoresPath(rules: readonly CompiledRule[], sourceId: string): (document: string) => boolean {
+  const fields = ruleFieldNames(rules);
+  return (document) =>
+    rules.length > 0 &&
+    checkDocumentPath(document) === null &&
+    mapDocument(rules, document, sourceId, fields).kind === 'ignore';
+}
+
 /**
  * The listed items of a source after their discovery paths are applied (see the top of this module).
  * `rules`: the source's compiled path mappings ([] for none). A path with a credential value fails the
@@ -42,6 +51,7 @@ export function screenListed(
   leaks: (text: string) => boolean,
 ): ListedItems {
   const fields = ruleFieldNames(rules);
+  const ignored = ignoresPath(rules, sourceId);
   const out: ListedItems = { items: [], requests: [], ignored: new Set() };
   for (const item of listed) {
     if (item.path !== undefined && leaks(item.path)) throw new JobFailure('SOURCE_INVALID_OUTPUT', 'a listed item contains a credential value');
@@ -52,7 +62,7 @@ export function screenListed(
       out.requests.push({ source: sourceId, nativeId: item.nativeId });
       continue;
     }
-    if (rules.length > 0 && mapDocument(rules, item.path, sourceId, fields).kind === 'ignore') {
+    if (ignored(item.path)) {
       out.ignored.add(item.nativeId);
       continue;
     }

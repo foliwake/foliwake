@@ -144,32 +144,13 @@ test('a scoped sync whose plan falls back reads the tables again, never the old 
   const configs = { live: code('data/events.csv'), waiting: null };
   const first = await syncSource(site, 'docs', options(configs, { incremental: true }));
   assert.equal(first.status, 'selected', JSON.stringify(first.diagnostics));
-  // The last two tests of the file: the shared repository changes here.
+  // The last test of the file: the shared repository changes here.
   await forge.repos.commit(PROJECT, { 'content/data/events.csv': 'id,title\nqld-1859,Queensland\nnsw-1788,NSW\n' });
-  const scope = { kind: 'items', nativeIds: ['about'] };
-  // Another default dialect than the base was read with: its pages cannot be kept, so every item is read.
-  const siteBlocks = async () => ({ pack: null, authoringDefault: 'blocks-v3' });
-  const scoped = await syncSource(site, 'docs', options(configs, { scope, siteBlocks }));
-  assert.equal(scoped.status, 'selected', JSON.stringify(scoped.diagnostics));
-  assert.equal(scoped.scope?.fallback?.code, 'SCOPED_BASELINE_INCOMPATIBLE', 'the scope falls back');
-  const before = await readManifest(site, 'docs', first.snapshot);
-  const after = await readManifest(site, 'docs', scoped.snapshot);
-  assert.notEqual(after.tables['data/events.csv'], before.tables['data/events.csv'], 'the table was read again');
-});
-
-test('a scoped sync after another commit reads its page only and keeps the tables of its base', T, async () => {
-  const site = await newSite();
-  const configs = { live: code('data/events.csv'), waiting: null };
-  const first = await syncSource(site, 'docs', options(configs));
-  await forge.repos.commit(PROJECT, { 'content/data/events.csv': 'id,title\nvic-1851,Victoria\n' });
   const scope = { kind: 'items', nativeIds: ['about'] };
   const scoped = await syncSource(site, 'docs', options(configs, { scope }));
   assert.equal(scoped.status, 'selected', JSON.stringify(scoped.diagnostics));
-  assert.deepEqual([scoped.scope.fallback, scoped.scope.readRequested], [null, ['about']]);
-  assert.deepEqual(scoped.scope.confirmed, ['linking'], 'the other page is kept by its fingerprint');
-  const tableOf = async ({ snapshot }) => (await readManifest(site, 'docs', snapshot)).tables['data/events.csv'];
-  assert.equal(await tableOf(scoped), await tableOf(first), 'a scoped sync reads no table');
-  const synced = await syncSource(site, 'docs', options(configs));
-  assert.deepEqual(synced.scope.read, [], 'no page changed');
-  assert.notEqual(await tableOf(synced), await tableOf(first), 'a sync of the source reads the table again');
+  assert.notEqual(scoped.scope?.fallback, null, 'git lists no fingerprints: the scope falls back');
+  const before = await readManifest(site, 'docs', first.snapshot);
+  const after = await readManifest(site, 'docs', scoped.snapshot);
+  assert.notEqual(after.tables['data/events.csv'], before.tables['data/events.csv'], 'the table was read again');
 });

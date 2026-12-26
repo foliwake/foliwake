@@ -266,8 +266,20 @@ async function snapshotRecord(
     };
   const fingerprints = fingerprintsOf(snapshotItems, byNative, mediaFingerprints, files, authoringDefault);
   if (fingerprints) record.fingerprints = fingerprints;
+  const edits = editsOf(snapshotItems, found);
+  if (Object.keys(edits).length > 0) record.edits = edits;
   const confirmedIds = plan ? [...confirmed].filter((id) => retained.has(id)).sort(compare) : [];
   return { snapshot, identity, record, confirmedIds };
+}
+
+/** The `editFingerprint` of every item read now; a kept item has none: what was listed is not what it holds. */
+function editsOf(items: readonly SnapshotItem[], { byNative, retained }: Discovered): Record<string, string> {
+  const edits: Record<string, string> = {};
+  for (const { native_id: id } of items) {
+    const edit = byNative.get(id)?.editFingerprint;
+    if (typeof edit === 'string' && !retained.has(id)) edits[id] = edit;
+  }
+  return edits;
 }
 
 interface Rendered {
