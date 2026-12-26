@@ -4,7 +4,7 @@
 //                          /api/sites/<site>/files/* and …/media/* with one,
 //                          /api/auth/*, /device*,
 //                          /api/version                     → api      (core over HTTP, CLI login)
-//                          /api/rpc without one             → admin    (core with the dashboard session's grant)
+//                          either without one               → admin    (with the dashboard session's grant)
 //                          /_foliwake/preview               → preview-access (signed-in browser → preview)
 //                          anything else                    → admin    (dashboard, /auth/* sign-in)
 //   *.<preview domain>     /_foliwake/preview               → preview-enter (sets the preview cookie)
@@ -57,8 +57,8 @@ const isRpcPath = (pathname: string): boolean => pathname === '/api/rpc' || path
 
 // Core over HTTP is served twice: to the CLI with its sign-in token (the API) and to the dashboard
 // with its session cookie and CSRF header (the admin). A Bearer token says which one is meant.
-// So do the routes of files (src/http/files-routes.ts) and of originals (src/http/media-routes.ts), which the
-// dashboard's own `/api/sites/…` does not have.
+// The routes of files and of originals too: with a Bearer key the API's (src/http/files-routes.ts, media-routes.ts),
+// without one the few a dashboard session may use (src/http/session-media.ts).
 const isFilesPath = (pathname: string): boolean => /^\/api\/sites\/[^/]+\/(?:files|media)\//.test(pathname);
 
 function isApiPath(pathname: string, bearer: boolean): boolean {

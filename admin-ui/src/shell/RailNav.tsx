@@ -1,14 +1,16 @@
-// The rail's destinations: the five screens of a site, and the installation group (Sites, Members) closed at
+// The rail's destinations: the six screens of a site, and the installation group (Sites, Members) closed at
 // its foot. Every destination is one link and one tab stop; the current one carries aria-current="page".
 import { Code, FileText, History, Layers, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 
 import { INSTALLATION_SITES_HASH, SECTIONS, orgHash, siteHash, type Route, type Section } from '../routes';
 import { railLink, railLinkOff } from './shell-classes';
 
+import { ICON } from '@/components/icons';
 import { cn } from '@/lib/utils';
 
 const SECTION_ICONS: Record<Section, LucideIcon> = {
   pages: FileText,
+  media: ICON.media,
   sources: Layers,
   code: Code,
   history: History,

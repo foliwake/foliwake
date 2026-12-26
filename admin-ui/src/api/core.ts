@@ -2,6 +2,7 @@
 // signed-in account's grant. Queries are GETs, mutations POSTs; both carry the
 // session's CSRF header, which the admin requires of every core call.
 import { ApiError, type AdminApi } from './client';
+import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
@@ -306,6 +307,23 @@ export class CoreClient {
     const input = { ...query, pages: pages.map((id) => ({ id })), ...(at === null ? {} : { at }) };
     return this.call<StorageGraph>('query', 'sites.storageGraph', input, signal);
   };
+  /** A page of the site's pictures in path order; a folder includes its subfolders. */
+  mediaList = (site: string, query: Media.MediaQuery) =>
+    this.call<Media.MediaList>('query', 'media.list', { site, ...query });
+  /** One picture with its versions, by its path, a former path or `~<id>`. */
+  mediaItem = (site: string, item: string) => this.call<Media.MediaItem>('query', 'media.get', { site, item });
+  mediaTree = (site: string, folder: string | null) =>
+    this.call<Media.MediaTree>('query', 'media.tree', { site, ...(folder === null ? {} : { folder }) });
+  mediaTags = (site: string) => this.call<Media.MediaTags>('query', 'media.tags', { site });
+  /** What `media.create` would meet for at most 20 files. Writes nothing. */
+  mediaCreatePlan = (site: string, files: { path: string; file: Media.StoredFile }[]) =>
+    this.call<{ files: Media.PlannedFile[] }>('query', 'media.createPlan', { site, files });
+  /** What became of a change whose answer was lost. */
+  mediaRequest = (site: string, request: string) =>
+    this.call<Media.MediaRequest>('query', 'media.request', { site, request });
+  /** Sends one change of the catalog: `input` holds its request id, and is sent again unchanged after a lost answer. */
+  changeMedia = (procedure: Media.ChangeProcedure, input: Media.ChangeInput) =>
+    this.call<Media.MediaChange>('mutation', `media.${procedure}`, input);
 }
 
 /** A value as the server keeps it (sorted sites), to send back as `expect`. */

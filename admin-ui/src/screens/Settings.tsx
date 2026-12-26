@@ -1,4 +1,4 @@
-// Settings: one h1 over five tabs (Addresses · Preview token · Storage · Delivery & cache · Media). Each
+// Settings: one h1 over five tabs (Addresses · Preview token · Storage · Delivery & cache · Images). Each
 // panel is the existing form, unchanged in behaviour: it saves the whole site entry through useSiteForm
 // (PUT site is replace-by-key), keeps bound fields read-only, refuses stale drafts (409) and asks for
 // impact confirmation where the server requires it. Settings without a tab opens Addresses. Feedback stays
@@ -9,7 +9,7 @@ import type { SiteView } from '../api/types';
 import { SETTINGS_TABS, siteHash, type SettingsTab } from '../routes';
 import { AddressesScreen } from './Addresses';
 import { CdnScreen } from './Cdn';
-import { MediaScreen } from './Media';
+import { ImagesScreen } from './Images';
 import { PreviewTokenSection } from './preview-token';
 import { StorageScreen } from './Storage';
 import { ProblemNotice } from './shared';
@@ -54,8 +54,8 @@ function Panel({ site, tab }: { site: SiteView; tab: SettingsTab }) {
       return <StorageScreen site={site} />;
     case 'delivery':
       return <CdnScreen site={site} />;
-    case 'media':
-      return <MediaScreen site={site} />;
+    case 'images':
+      return <ImagesScreen site={site} />;
   }
 }
 

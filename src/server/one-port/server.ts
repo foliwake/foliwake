@@ -12,10 +12,11 @@
 import { type Server, createServer } from 'node:http';
 
 import type { HistoryListenerOptions } from '../../admin/history-start.js';
-import { startAdminServer } from '../../admin/server.js';
+import { type AdminServer, startAdminServer } from '../../admin/server.js';
 import { type ServerAuth, openServerAuth } from '../../auth/server-auth.js';
 import { stopAccepting } from '../../shared/http-stop.js';
 import type { CoreRuntime } from '../../core/index.js';
+import { newFilesLimits } from '../../http/files-limits.js';
 import { startApiServer } from '../../http/server.js';
 import { closeLocalStores } from '../../store/index.js';
 import { startOriginSet } from './origins.js';
@@ -23,6 +24,7 @@ import { createPreviewGate } from './preview-gate.js';
 import { type ServerIntegration, startServerIntegration } from './integration.js';
 import { createAuthorView } from './author-view.js';
 import { createDispatch } from './dispatch.js';
+import type { RouteTable } from './routes.js';
 import { vclTargetOf, writeServerVcl } from './varnish-vcl.js';
 import type { ProjectConfig } from '../../sites/config.js';
 import { type ServerSettings, localStorageEndpoint, publicPortOf } from './settings.js';
@@ -60,6 +62,41 @@ function adminSettings(settings: ServerSettings): { history: HistoryListenerOpti
   return { history: historyOptions(settings), localStorageRoot: localStorageEndpoint(settings.dataDir) };
 }
 
+/**
+ * The dashboard's and the API's listeners, each closed by `parts`. Both take files, so one set of limits is behind them:
+ * the requests of one account and the memory of this process count once.
+ */
+async function startListeners(
+  { settings, configFile, runtime }: Omit<OnePortOptions, 'log'>,
+  openAuth: () => Promise<ServerAuth>,
+  parts: Array<() => Promise<void>>,
+) {
+  const { publicOrigin, trustProxy } = settings;
+  const limits = newFilesLimits();
+  const common = { openAuth, port: 0, publicOrigin, trustProxy };
+  const admin = await startAdminServer({
+    ...common,
+    ...adminSettings(settings),
+    configFile,
+    create: true,
+    filesLimits: limits,
+  });
+  parts.push(() => admin.close());
+  const api = await startApiServer({ ...common, runtime, files: { limits } });
+  parts.push(() => api.close());
+  return { admin, api };
+}
+
+/** Which host names lead to which part of the server. */
+function routeTable(settings: ServerSettings, admin: AdminServer, integration: ServerIntegration | null): RouteTable {
+  return {
+    adminHost: new URL(settings.publicOrigin).hostname,
+    previewDomain: settings.previewDomain,
+    ...(admin.history ? { historyDomain: admin.history.domain } : {}),
+    ...(integration ? { reviewHost: settings.reviewHost } : {}),
+  };
+}
+
 /** With a Varnish of its own: its VCL follows the sites, one write at a time; a failure is logged. */
 function vclWriter(settings: ServerSettings, log: (line: string) => void): (project: ProjectConfig) => void {
   const target = vclTargetOf(process.env, settings.port);
@@ -73,37 +110,20 @@ function vclWriter(settings: ServerSettings, log: (line: string) => void): (proj
 }
 
 export async function startOnePortServer({ settings, configFile, runtime, log = (line) => console.log(line) }: OnePortOptions): Promise<OnePortServer> {
-  const { publicOrigin, trustProxy, slices } = settings;
+  const { publicOrigin, slices } = settings;
   // One sign-in state for the dashboard and the API: the same accounts, sessions and cookies.
   const auth = await openServerAuth({ configFile, publicOrigin });
   const shared = async (): Promise<ServerAuth> => ({ ...auth, close: async () => {} });
   const parts: Array<() => Promise<void>> = [];
   try {
-    const adminExtras = adminSettings(settings);
-    const admin = await startAdminServer({
-      configFile,
-      port: 0,
-      create: true,
-      openAuth: shared,
-      publicOrigin,
-      trustProxy,
-      ...adminExtras,
-    });
-    parts.push(() => admin.close());
-    const api = await startApiServer({ runtime, openAuth: shared, port: 0, publicOrigin, trustProxy });
-    parts.push(() => api.close());
+    const { admin, api } = await startListeners({ settings, configFile, runtime }, shared, parts);
     const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log), slices });
     parts.push(async () => origins.close());
     // Last to start, first to close: its worker ends before the parts it publishes through.
     const integration = await startServerIntegration({ settings, configFile, log });
     if (integration) parts.push(() => integration.close());
     const gate = createPreviewGate({ auth: () => auth, publicOrigin, previewDomain: settings.previewDomain, scheme: settings.scheme, previewSite: async (host) => origins.previewSite(host) });
-    const table = {
-      adminHost: new URL(publicOrigin).hostname,
-      previewDomain: settings.previewDomain,
-      historyDomain: admin.history?.domain,
-      ...(integration ? { reviewHost: settings.reviewHost } : {}),
-    };
+    const table = routeTable(settings, admin, integration);
 
     const authorView = createAuthorView({
       runtime,

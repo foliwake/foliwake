@@ -22,7 +22,7 @@ export interface Account {
 function widthOf(route: Route): ContentWidth {
   if (route.kind !== 'site') return 'regular';
   if (route.graph) return 'graph';
-  if (route.section === 'pages') return 'pages';
+  if (route.section === 'pages' || route.section === 'media') return 'pages';
   return route.section === 'history' && route.sub !== ACTIVITY_TAB ? 'history' : 'regular';
 }
 

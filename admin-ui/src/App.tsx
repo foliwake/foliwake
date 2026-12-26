@@ -16,15 +16,17 @@ import type {
 import { AppContext, outcomeFromError, type AppState, type CheckRun, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
 import { writeSite } from './site-save';
-import { parseRoute, siteHash, type Route } from './routes';
+import { siteHash } from './routes';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
 import { SetupScreen } from './screens/setup/SetupScreen';
 import { InstallationSites } from './screens/installation/InstallationSites';
 import { EmptyProject } from './shell/EmptyProject';
+import { LeaveDialog } from './shell/LeaveDialog';
 import { LoadFailed } from './shell/LoadFailed';
 import { CenterScreen, SignIn } from './shell/SignIn';
 import { fallbackSite, readLastSite, rememberSite } from './shell/site-memory';
 import { ProjectProblems, SiteUnavailable, Toast } from './shell/workspace-notices';
+import { replaceHash, useRoute } from './shell/use-route';
 import { Workspace } from './shell/Workspace';
 import { SiteScreen, screenLabel } from './site-screens';
 
@@ -48,7 +50,7 @@ export function App() {
   const [project, setProject] = useState<ProjectView | null>(null);
   const [plugins, setPlugins] = useState<PluginRegistryView | null>(null);
   const [cdn, setCdn] = useState<CdnProvidersView | null>(null);
-  const [route, setRoute] = useState<Route>(() => readRoute(window.location.hash));
+  const { route, navigate, show } = useRoute();
   const [site, setSite] = useState<SiteView | null>(null);
   // Configuration revision the loaded SiteView belongs to: screens render only for the current one.
   const [siteRevision, setSiteRevision] = useState<string | null | undefined>(undefined);
@@ -116,20 +118,6 @@ export function App() {
     })();
   }, [api, enter]);
 
-  useEffect(() => {
-    const onHash = () => setRoute(readRoute(window.location.hash));
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
-
-  const navigate = useCallback((hash: string, options?: { replace?: boolean }) => {
-    if (options?.replace) {
-      window.history.replaceState(null, '', hash);
-      setRoute(readRoute(hash));
-    } else if (window.location.hash === hash) setRoute(readRoute(hash));
-    else window.location.hash = hash;
-  }, []);
-
   const siteIds = useMemo(() => project?.sites.map((s) => s.id) ?? [], [project]);
   const selectedId = route.kind === 'site' ? route.siteId : null;
   // The site named where none is selected (installation pages, setup): the last one shown, else the first.
@@ -138,9 +126,9 @@ export function App() {
   // Default route: the last site's (or the first site's) Pages; never a fallback for an unknown ID.
   useEffect(() => {
     if (phase.kind !== 'ready' || route.kind !== 'none' || !shownSite) return;
-    window.history.replaceState(null, '', siteHash(shownSite));
-    setRoute(readRoute(window.location.hash));
-  }, [phase.kind, route.kind, shownSite]);
+    replaceHash(siteHash(shownSite));
+    show();
+  }, [phase.kind, route.kind, shownSite, show]);
 
   useEffect(() => {
     if (selectedId && siteIds.includes(selectedId)) rememberSite(selectedId);
@@ -364,13 +352,7 @@ export function App() {
         )}
       </Workspace>
       <Toast text={toastText} />
+      <LeaveDialog />
     </AppContext.Provider>
   );
-}
-
-/** Parses the hash; an older or incomplete hash is replaced in the address bar (no new history entry). */
-function readRoute(hash: string): Route {
-  const { route, canonical } = parseRoute(hash);
-  if (canonical && hash) window.history.replaceState(null, '', canonical);
-  return route;
 }
