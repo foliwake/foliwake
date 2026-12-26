@@ -74,7 +74,8 @@ async function walk(folder: string, below: string, list: DraftList): Promise<voi
     const file = below === '' ? entry.name : `${below}/${entry.name}`;
     const isLink = entry.isSymbolicLink();
     if (entry.isDirectory()) await walk(path.join(folder, entry.name), file, list);
-    else if (isPicture(file)) list.files.push({ file, claims: folded(stemOf(file)), isLink });
+    else if (isPicture(file) && (entry.isFile() || isLink))
+      list.files.push({ file, claims: folded(stemOf(file)), isLink });
     else if (isLink) list.closed.push({ file, claims: `${folded(file)}/`, why: 'link' });
   }
 }

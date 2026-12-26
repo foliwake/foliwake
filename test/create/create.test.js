@@ -100,7 +100,9 @@ test("React: its files only with react; the engine's release keeps React's whole
 
 test('a new project keeps the local state of the engine out of Git, the drafts of pictures with it', async () => {
   for (const template of TEMPLATES) {
-    const ignored = fileOf(await planned(template), '.gitignore').bytes.toString('utf8').split('\n');
+    const ignored = fileOf(await planned(template), '.gitignore')
+      .bytes.toString('utf8')
+      .split('\n');
     assert.ok(ignored.includes('.foliwake/'), template);
   }
 });
