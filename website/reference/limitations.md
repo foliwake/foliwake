@@ -427,7 +427,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       placeholders. A changed picture shows at a page load at least 30 seconds after the last answer of the server; an
       open page does not reload for it.
     - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
-      text that an item got after the page was previewed without one.
+      text that an item got after the page was previewed without one, nor a stored record of a page's pictures that is
+      lost while the answer is kept.
     - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
       (`MEDIA_KIND_UNSUPPORTED`).
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another

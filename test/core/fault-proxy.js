@@ -28,6 +28,8 @@ const keyOf = (url) => decodeURIComponent(new URL(url, 'http://x').pathname.spli
 export async function faultProxy(target) {
   const to = new URL(target);
   let rules = [];
+  /** Every request that arrived, as `<method> <key>`. */
+  const asked = [];
 
   const take = (method, key) => {
     const rule = rules.find((each) => each.method === method && each.key.test(key) && each.times > 0);
@@ -37,6 +39,7 @@ export async function faultProxy(target) {
 
   async function answer(req, res) {
     const request = { method: req.method, url: req.url, headers: req.headers, body: await bodyOf(req) };
+    asked.push(`${request.method} ${keyOf(request.url)}`);
     const rule = take(request.method, keyOf(request.url));
     if (rule?.status) return res.writeHead(rule.status).end();
     await rule?.before?.();
@@ -80,6 +83,7 @@ export async function faultProxy(target) {
 
   return {
     endpoint: `http://127.0.0.1:${server.address().port}`,
+    asked,
     rule,
     hold,
     clear: () => (rules = []),

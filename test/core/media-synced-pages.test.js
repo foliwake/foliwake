@@ -3,11 +3,14 @@
 // version of those items, and the detectors tell a change of the page from a change of the catalog.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { closeCore } from '../../dist/core/index.js';
+import { liveSyncInputs } from '../../dist/operations/site-content.js';
+import { syncSource } from '../../dist/sources/coordinator.js';
+import { loadRegistry } from '../../dist/sources/registry.js';
 import { openStore } from '../../dist/store/index.js';
 import { entriesAt, page, usesOf } from '../catalog/asset-site.js';
 import { mediaSites, newRequest, png } from './media-site.js';
@@ -123,17 +126,75 @@ test('a replaced picture is in the next preview without a sync; the page itself 
   assert.deepEqual((await usesOf(store, after.signs))[0].took, { alt: 'An arm.' });
 });
 
-test('a sync warns of a missing alt text only when the item has none either, also from its page cache', T, async () => {
+/** The rendered pages the sync kept last in its page cache, by page. */
+async function keptPages() {
+  const folder = path.join((await t.runtime.siteSettings('a')).stateDir, 'cache/pages');
+  const kept = new Map();
+  for (const name of await readdir(folder, { recursive: true })) {
+    if (!name.endsWith('.json') || name.startsWith('values')) continue;
+    const file = path.join(folder, name);
+    const entry = JSON.parse(await readFile(file, 'utf8'));
+    const { id } = entry.page.result;
+    const isNewer = !(kept.get(id)?.entry.at > entry.at);
+    if (entry.rendered && isNewer) kept.set(id, { file, entry });
+  }
+  return kept;
+}
+
+test('a kept page is reused while its items are the same, and made again when an alt text changed', T, async () => {
   const pages = { home: 'Hello.', signs: '![](asset:signals/left)' };
-  const missing = (operation) =>
-    problemsOf(operation).filter(({ code }) => code === 'CONTENT_IMAGE_ALT_MISSING').length;
+  const codes = (operation) => problemsOf(operation).map(({ code }) => code);
   const first = await push(pages);
   ok(first);
-  assert.equal(missing(first), 0);
+  assert.deepEqual(codes(first), []);
+  // A mark only the kept page has: seen again, the page was not compiled.
+  const { file, entry } = (await keptPages()).get('signs');
+  const mark = { code: 'KEPT', severity: 'warning', file: 'signs.md', line: 1, column: 1, message: 'kept', fix: null };
+  entry.page.result.diagnostics.push({ ...mark, component: null, field: null });
+  await writeFile(file, JSON.stringify(entry));
+  const reused = await push(pages);
+  ok(reused);
+  assert.deepEqual(codes(reused), ['KEPT']);
   arm = (await core.media.edit({ ...change(arm), alt: '' })).item;
-  const second = await push(pages);
-  ok(second);
-  assert.equal(missing(second), 1);
+  const remade = await push(pages);
+  ok(remade);
+  assert.deepEqual(codes(remade), ['CONTENT_IMAGE_ALT_MISSING']);
+});
+
+const UNKNOWN_BLOCK = (body) => `:::later\n\n${body}\n\n:::`;
+const V2 = 'authoring: blocks-v2\n';
+/** A sync with a catalog that has `items` (path → id), as after a path was given to another item. */
+async function syncedWith(items) {
+  const config = await t.runtime.siteSettings('a');
+  const version = { n: 1, sha256: 'a'.repeat(64), ext: 'png', bytes: 10, class: 'private' };
+  const itemOf = ([at, id]) => [
+    id,
+    { id, path: at, kind: 'image', aliases: [], fields: { alt: 'x' }, current: 1, versions: [version] },
+  ];
+  const state = { items: Object.fromEntries(Object.entries(items).map(itemOf)) };
+  const assets = { catalog: { read: async () => ({ state }) }, maxBytes: 1000, suggest: false };
+  const registry = await loadRegistry();
+  return syncSource(config, 'content', { registry, env: process.env, ...liveSyncInputs(config), assets });
+}
+
+test('names in a block the live code does not know are kept, also escaped, and never rebound', T, async () => {
+  const [a, b] = ['1', '2'].map((c) => `as_${c.repeat(20)}`);
+  const body = UNKNOWN_BLOCK('![x](asset&#58;maps/town)');
+  const files = [{ path: 'later.md', data: Buffer.from(page('later', body, V2)).toString('base64') }];
+  await wait(await core.sources.push({ site: 'a', source: 'content', files, expect: { selected: await selected() } }));
+  const first = await syncedWith({ 'maps/town': a });
+  assert.ok(first.accepted, JSON.stringify(first.diagnostics));
+  assert.deepEqual((await manifest()).assets, { 'asset:maps/town': { item: a, ref: 'asset:maps/town' } });
+  const before = await selected();
+  for (const _ of [1, 2]) {
+    const refused = await syncedWith({ 'maps/town': b });
+    assert.equal(refused.accepted, false);
+    const [problem] = refused.diagnostics.filter(({ severity }) => severity === 'error');
+    assert.equal(problem.code, 'CONTENT_ASSET_REBOUND');
+    assert.equal(problem.nativeId, 'later');
+    assert.equal(await selected(), before);
+  }
+  ok(await push({ home: 'Hello.', signs: '![An arm](asset:signals/left)' })); // for the tests below
 });
 
 test('page changes and page check read the same catalog', T, async () => {

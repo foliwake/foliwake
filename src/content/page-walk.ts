@@ -87,6 +87,11 @@ function keepResolved(result: PageResult, resolved: ResolvedReferences): void {
   if (resolved.entities) result.entities = resolved.entities;
 }
 
+type BlockIssue = ReturnType<typeof extractBlocks>['issues'][number];
+
+const blockDiagnostic = (file: string, { position, ...issue }: BlockIssue): Diagnostic =>
+  makeDiagnostic({ ...issue, file, ...position });
+
 /** The blocks of the page's dialect; null when strict site blocks have no definitions (reported: the page stops). */
 export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks | null> {
   const { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report } = step;
@@ -149,19 +154,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     }
   } else if (dialect !== null) {
     const extracted = extractBlocks(tree, text);
-    for (const issue of extracted.issues) {
-      diagnostics.push(
-        makeDiagnostic({
-          code: issue.code,
-          file,
-          ...issue.position,
-          component: issue.component,
-          field: issue.field,
-          message: issue.message,
-          fix: issue.fix,
-        }),
-      );
-    }
+    diagnostics.push(...extracted.issues.map((issue) => blockDiagnostic(file, issue)));
     mappedBlocks = extracted.blocks;
     if (extracted.issues.length > 0) blockNames.push(...extracted.names);
   }

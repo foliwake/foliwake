@@ -30,8 +30,13 @@ function requestOf(pathname: string): OriginalRequest | null {
 /** Requests of one key a minute: the first look at a page with some hundred pictures asks for each once. */
 const PER_MINUTE = 1200;
 
-export function mediaRoutes({ runtime, ...keys }: BearerGrants & { runtime: CoreRuntime }) {
-  const limit = new RateLimit(PER_MINUTE, 60_000);
+export interface MediaRoutesOptions extends BearerGrants {
+  runtime: CoreRuntime;
+  perMinute?: number;
+}
+
+export function mediaRoutes({ runtime, perMinute = PER_MINUTE, ...keys }: MediaRoutesOptions) {
+  const limit = new RateLimit(perMinute, 60_000);
 
   async function send(req: IncomingMessage, res: ServerResponse, request: OriginalRequest): Promise<void> {
     if (req.method !== 'GET') {

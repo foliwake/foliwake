@@ -8,7 +8,8 @@ import { after, before, test } from 'node:test';
 import { localAssets, objectKeyOf, ownAssets } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { readEvidence } from '../../dist/bindings/evidence.js';
-import { T, assetSite, codeOf, done, picture, previewed } from './asset-site.js';
+import { createMemoryStore } from '../../dist/store/memory.js';
+import { ORIGINAL_FAULTS, T, assetSite, codeOf, done, faultyStore, picture, previewed } from './asset-site.js';
 
 const RED = { r: 200, g: 10, b: 10 };
 const BLUE = { r: 10, g: 10, b: 200 };
@@ -151,3 +152,24 @@ test('nothing goes live with a picture of the catalog yet; other pages do', T, a
   done(published);
   assert.deepEqual(Object.keys(await site.entries('live')), ['plain']);
 });
+
+for (const [fault, value] of Object.entries(ORIGINAL_FAULTS)) {
+  for (const kept of [false, true]) {
+    test(`an original with ${fault}, ${kept ? 'a copy kept' : 'no copy kept'}: the preview is refused`, T, async () => {
+      const { store, faults } = faultyStore(createMemoryStore());
+      const own = await assetSite({ pages: { signs: '![x](asset:signs/arm)' }, store });
+      try {
+        const item = await own.editor.create('signs/arm', await picture(33, 33, RED));
+        const before = kept ? await previewed(own) : null;
+        const [version] = (await own.editor.itemOf(item)).versions;
+        faults.set(objectKeyOf(version), value);
+        const refused = await own.publisher.preview({ requestedBy: 'test' });
+        assert.equal(codeOf(refused), 'PUBLISH_BINDING_UNAVAILABLE', JSON.stringify(refused));
+        assert.doesNotMatch(JSON.stringify(refused), new RegExp(`private/|secret|${version.sha256}`));
+        assert.equal((await own.json('refs/preview.json'))?.site_release ?? null, before);
+      } finally {
+        await own.close();
+      }
+    });
+  }
+}

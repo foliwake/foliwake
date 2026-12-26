@@ -8,6 +8,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 
 import { newItemId, newRequestId, objectKeyOf, requestTime } from '../../dist/catalog/index.js';
+import { StoreError } from '../../dist/store/errors.js';
 import { createPublisher } from '../../dist/publish/index.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { createWorkspace } from '../integration/helpers.js';
@@ -69,6 +70,49 @@ export function catalogEditor(store, scope = SCOPE) {
     },
   };
 }
+
+/**
+ * A view of `store` that answers for the keys in `faults`: 'missing', other bytes (a Buffer), or a failure of the
+ * store (an Error).
+ */
+export function faultyStore(store) {
+  const faults = new Map();
+  const answer = (key, shown, plain) => {
+    const fault = faults.get(key);
+    if (fault === undefined) return plain();
+    if (fault instanceof Error) throw fault;
+    return fault === 'missing' ? { status: 'missing' } : shown(fault);
+  };
+  const views = {
+    get: async (key, ...rest) =>
+      answer(
+        key,
+        (body) => ({ status: 'ok', body, token: null }),
+        () => store.get(key, ...rest),
+      ),
+    head: async (key) =>
+      answer(
+        key,
+        (body) => ({ status: 'ok', size: body.length, contentType: null }),
+        () => store.head(key),
+      ),
+  };
+  const proxy = new Proxy(store, {
+    get(target, property) {
+      if (Object.hasOwn(views, property)) return views[property];
+      const value = target[property];
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { store: proxy, faults };
+}
+
+/** What may be wrong with a stored original. */
+export const ORIGINAL_FAULTS = {
+  missing: 'missing',
+  'other bytes': Buffer.from('other'),
+  'a storage that does not answer': new StoreError('unavailable', 'test: GET bucket/private/secret failed'),
+};
 
 async function json(store, key) {
   const object = await store.get(key);

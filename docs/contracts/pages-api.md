@@ -37,7 +37,7 @@ uses record the store no longer has is marked too. `dataKnown` is false when thi
 or a record cannot be read); `dataUpdated` is then false everywhere, and that answer is not kept: the next request
 tries again. It is true too when a picture of the media catalog on the page, or an alt text the page took from it, is
 another now ([media-catalog.md](media-catalog.md) §7.5), on any site; `dataKnown` is false when the catalog cannot be
-read. Nor is an answer told while a collection could not be derived (its pages are marked): a table that
+read. The catalog is read only for a preview that shows its pictures. Nor is an answer told while a collection could not be derived (its pages are marked): a table that
 fails for a while may be restored with no new release or selection. The tables are read from exactly the selected snapshots the answer is kept for. The admin shows the
 mark only; the filter and the folder count are the API's. A site without the setting `collections` marks
 nothing for collections. The answers are kept per preview, live, state of the media catalog and selected snapshots: an edit of a working folder's table shows

@@ -2,12 +2,18 @@
 // very bytes, only for somebody with `media.read` on the site; and what `media.resolve` answers about names.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { projectAssetLink, requestsOf } from '../../dist/cli/asset-link.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { ciGrantOf } from '../../dist/http/ci-keys.js';
+import { mediaRoutes } from '../../dist/http/media-routes.js';
+import { page } from '../catalog/asset-site.js';
 import { OWNER, keyFor } from '../http/helpers.js';
-import { fileOf, mediaSites, newRequest, png, refusedWith } from './media-site.js';
+import { fileOf, grantOf, mediaSites, newRequest, png, refusedWith } from './media-site.js';
 
 let t;
 let item;
@@ -83,7 +89,60 @@ test('names resolve to the current version with its size, or to the nearest name
   assert.deepEqual([far.item, far.near], [null, []]);
 });
 
-test('a CI key checks pages, and is told no names of the catalog', async () => {
+test('page check tells near names to a person, and none to a CI key', async () => {
+  const content = path.join(t.project.root, 'a-content');
+  await writeFile(path.join(content, 'm.md'), page('m', '![x](asset:maps/old-tonw)'));
+  const fixFor = async (grant) => {
+    const { diagnostics } = await t.as(grant).content.validate({ site: 'a', input: { kind: 'workspace' } });
+    return diagnostics.find(({ code }) => code === 'CONTENT_ASSET_UNKNOWN').fix;
+  };
+  assert.match(await fixFor(grantOf('author')), /maps\/old-town/);
+  const ci = ciGrantOf({ id: 'k', org: 'default', sites: ['a'], live: true });
+  assert.doesNotMatch(await fixFor(ci), /maps\/old-town/);
+});
+
+test('a CI key may not resolve names', async () => {
   const ci = t.as(ciGrantOf({ id: 'k', org: 'default', sites: ['a'], live: true }));
   assert.equal((await refusedWith(ci.media.resolve({ site: 'a', names: ['maps/old-town'] }))).code, 'ROLE_FORBIDS');
+});
+
+test('a folder that names two hundred long paths asks in requests the server reads', async () => {
+  const long = (n) => Array.from({ length: 9 }, () => `${n}`.padStart(19, 'x')).join('/');
+  const names = ['maps/old-town', ...Array.from({ length: 200 }, (_, n) => long(n))];
+  assert.ok(requestsOf(names).length > 1);
+  assert.deepEqual(requestsOf(names).flat(), names);
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'foliwake-linked-'));
+  try {
+    await mkdir(path.join(folder, '.foliwake'));
+    const connection = { server: t.api.base, site: 'a', org: 'default' };
+    await writeFile(path.join(folder, '.foliwake/connection.json'), JSON.stringify(connection));
+    const env = { ...process.env, FOLIWAKE_SERVER: t.api.base, FOLIWAKE_TOKEN: t.key };
+    const { server } = await projectAssetLink({ codeRoot: folder }, env);
+    const answer = await server.resolve(names);
+    assert.deepEqual(
+      answer.names.map(({ name }) => name),
+      names,
+    );
+    assert.equal(answer.names[0].item.id, item.id);
+    const refused = await projectAssetLink({ codeRoot: folder }, { ...env, FOLIWAKE_TOKEN: 'fwk_revoked' });
+    await assert.rejects(refused.server.resolve(['maps/old-town']), (error) => error.about === 'site');
+    const version = { id: item.id, n: 1, version: {} };
+    await assert.rejects(refused.server.original(version), (error) => error.about === 'site');
+    await assert.rejects(server.original({ ...version, n: 9 }), (error) => error.about === 'picture');
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test('the limit of requests counts a key, not its account', async () => {
+  const asked = async (handle, token) => {
+    const response = { setHeader() {}, writeHead: (status) => (response.status = status), end() {} };
+    const req = { method: 'GET', complete: true, headers: { authorization: `Bearer ${token}` } };
+    await handle(req, response, `/api/sites/a/media/items/${item.id}/versions/1`);
+    return response.status ?? response.statusCode;
+  };
+  const handle = mediaRoutes({ runtime: t.runtime, grantOf: () => grantOf('author'), perMinute: 2 });
+  assert.deepEqual([await asked(handle, 'one'), await asked(handle, 'one')], [200, 200]);
+  assert.equal(await asked(handle, 'one'), 429);
+  assert.equal(await asked(handle, 'two'), 200);
 });

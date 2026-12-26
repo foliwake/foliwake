@@ -740,6 +740,7 @@ site's media catalog: `asset:<path>` or `asset:~<item id>`.
 14. Rules 7–9 hold for the picture: only variants are served, under the same limits. A missing alt text is the item's
     own (media-catalog.md §6).
 15. A page with items lists its uses, their versions and the items its names mean; those items join its input digest.
+    It also lists every name it holds, shown or not.
     A cached page is reused only while each reference resolves to the same item, version and alt text.
 
 ### 5.3 Data links (amendment 2026-12-12)

@@ -33,7 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import { type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf, readAssetNames } from './page-assets.js';
+import { type NamedAsset, type PageAssets, type PageAssetUse, assetNamesStep, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -254,13 +254,9 @@ export async function processPage({
   }
 
   const assetStep = assetStepOf(assets);
-  const readAssets = async (): Promise<void> => {
-    const named = await readAssetNames(assetStep, tree, result.fields?.image);
-    if (named.length > 0) result.assetNames = named;
-  };
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, readAssets });
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, readAssets: assetNamesStep(assetStep, tree, result) });
   if (blocks === null) return finish();
   const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
 

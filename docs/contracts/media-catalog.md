@@ -720,9 +720,12 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   A sync at which a reference whose text did not change would resolve to another item than in the selected snapshot
   (a path was freed and taken by another item) is refused (`CONTENT_ASSET_REBOUND`, naming both items): the author
   confirms by editing the reference.
-- The map holds the references the pages used, and those that any Markdown image or component image field of a
-  document holds: code that is not live yet may read a block the live code does not know. A reference the snapshot
-  does not hold is an error at a preview (`CONTENT_ASSET_UNKNOWN`: sync the source again).
+- The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields and
+  the page image, also in a block the live code does not know, which other code may read later. Such a reference is
+  held to the item it meant like any other (`CONTENT_ASSET_REBOUND`); one that means nothing now is left out, and a
+  preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
+- One check says whether an item may be shown, at a sync, a preview, `page check` and in `foliwake dev`: it is a
+  picture, and within the site's limit of an image.
 - A working folder (a source without snapshots) has no map: its names are resolved when it is read.
 - A source that resolves a reference, and a preview that binds one, act for their site, which may use its own files.
   The right of who started them decides only whether the names of other items are told (§9).
@@ -739,22 +742,32 @@ They ask the site's own catalog where its storage is at hand, else the server th
 (`.foliwake/connection.json` in the code root) with the sign-in this computer keeps for it: `media.resolve` for names
 (§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture.
 
+An answer is a "yes" (an item), a "no" (an unknown name; a refusal: `401`, `403`, or a site the person may not see), or
+no answer (no connection, a timeout, a server that fails). They are never taken for one another:
+
 | The folder | A name | Said |
 | --- | --- | --- |
-| linked, the server answers | is checked as at a sync; an unknown one is an error | `CONTENT_ASSET_UNKNOWN`, with up to three of the nearest names, former paths included |
-| linked, no answer, known from before, and its picture on this computer | is used as it was last known | one warning a page, `CONTENT_ASSET_UNCHECKED`: "as of <time>" |
-| linked, no answer, not known or its picture not here | is a placeholder with the name | a warning for each name, `CONTENT_ASSET_UNCHECKED` |
+| linked, "yes" | is checked as at a sync | the same errors |
+| linked, the name is unknown | is an error | `CONTENT_ASSET_UNKNOWN`, with up to three of the nearest names, former paths included |
+| linked, the site is refused | is a placeholder with the name | one warning a page, `CONTENT_ASSET_UNCHECKED` |
+| linked, no answer, known from before, and its picture on this computer | is used as it was last told | one warning a page, `CONTENT_ASSET_UNCHECKED`: "as of <time>" |
+| linked, no answer, not known or its picture not here | is a placeholder | a warning for each name, `CONTENT_ASSET_UNCHECKED` |
 | linked, not signed in | is a placeholder | one warning a page: sign in |
 | not linked | is a placeholder; **no server is asked**, also not the one this computer is signed in to | one warning a page: link the folder |
 
 - A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
-- Answers are remembered in `<user cache>/bindings/<server origin>/<site>.json`, originals, once their SHA-256 was
-  checked, in `<user cache>/originals/`. `page check` reads no original.
-- **How old an answer may be.** All names of the folder are asked for together at the first reference, and again at the
-  first request 30 seconds or more after the last answer. So `foliwake dev`, with `--watch` or without, shows a changed
-  item at the first page load at least 30 seconds after the last answer. Nobody is asked while no page is loaded, and an
-  open page does not reload by itself for a change of the catalog. With `--watch` the kept site is built again only when
-  an answer differs.
+- Only names that a page names are asked for: the pages of the build, as the Markdown parser reads them. Text in code,
+  hidden files and files that are no pages are not looked at.
+- Answers are remembered in `<user cache>/bindings/<server origin>/<site>.json` for work without the server. A "no" is
+  kept too: an unknown name is taken out, a refusal or a missing sign-in forgets the whole site.
+- Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
+  project of the person and is **no permission**: the dev server answers a picture only while the present answer of its
+  own site lets a page of its folder show it, and `404` otherwise. Each original is fetched once, however many ask.
+- `page check` reads no original.
+- **How old an answer may be.** All names are asked for again at the first request 30 seconds or more after the last
+  question. So `foliwake dev`, with `--watch` or without, shows a changed item at the first page load at least 30
+  seconds after the last answer. Nobody is asked while no page is loaded, and an open page does not reload by itself
+  for a change of the catalog. With `--watch` the kept site is built again only when an answer differs.
 
 ## 7. Release bindings
 
@@ -888,9 +901,10 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   A uses record that is missing makes the page's usage **unknown**, never empty.
 
 - **The catalog of an operation.** A preparation reads the catalog once, at its first reference; a site whose pages name
-  no item reads nothing more. An original comes from the site's store by the bound version, its SHA-256 checked, or from
-  a bounded cache in the site's state folder. A catalog or an original that cannot be read refuses the operation
-  (`PUBLISH_BINDING_UNAVAILABLE`).
+  no item reads nothing more. An original comes from the site's store by the bound version, its SHA-256 checked. A copy
+  kept in the site's state folder saves the transfer, not the question: that the store still has the object, at its
+  size, is asked every time. A catalog or an original that cannot be read refuses the operation
+  (`PUBLISH_BINDING_UNAVAILABLE`). No answer holds a private key or what a store said.
 - **Until publication is built:** a page with a binding is refused before anything of the operation is uploaded and
   again before every live write, a migration's commit and the recovery of an unknown commit included
   (`PUBLISH_ASSETS_UNSUPPORTED`). Other pages of the same preview may go live.
@@ -898,9 +912,12 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 ### 7.5 "Data updated"
 
 A page of the preview is marked as data updated ([pages-api.md](pages-api.md)) when one of its bound versions is not
-the current one of its item, when an alt text it took reads differently now, or when its uses record is gone. Told from
-the bindings and the state of the catalog alone, with no sync and nothing rendered. Not told: an alt text an item was
-given after a page was built without one, since a binding records what a page took.
+the current one of its item, or when an alt text it took reads differently now. Told from the bindings and the state of
+the catalog alone, with no sync and nothing rendered; the answer is kept for that preview and that state of the
+catalog, and a preview without items costs no read of the catalog. A page whose uses record cannot be read when it is
+asked for is marked too, and that answer is not kept. A record that is lost later, under a kept answer, is not told
+here: every publication checks the records of its pages (§7.4). Not told: an alt text an item was given after a page
+was built without one, since a binding records what a page took.
 
 ## 8. Key classes
 
@@ -917,8 +934,9 @@ given after a page was built without one, since a binding records what a page to
   and `text` are `media`. Build inputs and other bytes that must never be public are `private`.
 - The API reads an original by its item and version, never by its hash:
   `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
-  `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING`, `429 RATE_LIMITED` over 1,200 requests
-  a minute of one key. Whole, `Cache-Control: no-store`; the caller checks the SHA-256.
+  `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
+  `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer), `429 RATE_LIMITED` over 1,200 requests a minute of one key
+  (not of its account). Whole, `Cache-Control: no-store`; the caller checks the SHA-256.
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
 - A release never lists a `private/` key in `media`, and nothing that names bytes by hash alone (a batch check, a
@@ -1001,7 +1019,7 @@ its uses record key and its bindings digest.
 | --- | --- | --- |
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
-| `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names |
+| `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
 | `media.request` | `media.read` | what became of a request id: `applied`, `void`, `pending` or `unknown` |
 | `media.create` | `media.write` | a new item over a stored file, with its title, alt text and tags in the same entry |
 | `media.addVersion` | `media.write` | another stored file as the current version |

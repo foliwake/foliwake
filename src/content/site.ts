@@ -218,14 +218,23 @@ function fileOptions(
   return { ...page, absoluteFile, mapping, artRoot };
 }
 
-/** Every file processed, a few at once, so images are prepared in parallel (src/media bounds the image work). */
+/**
+ * Every file processed, a few at once, so images are prepared in parallel (src/media bounds the image work). After a
+ * failure no other file is begun, and it is thrown once nothing runs any more: the caller may then remove the folder.
+ */
 async function eachFile(files: readonly string[], process: (file: string) => Promise<ProcessedPage>) {
   const entries: ProcessedPage[] = [];
   let next = 0;
   const lane = async (): Promise<void> => {
-    for (let i = next++; i < files.length; i = next++) entries[i] = await process(files[i]);
+    try {
+      for (let i = next++; i < files.length; i = next++) entries[i] = await process(files[i]);
+    } catch (error) {
+      next = files.length;
+      throw error;
+    }
   };
-  await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
+  const lanes = await Promise.allSettled(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
+  for (const ended of lanes) if (ended.status === 'rejected') throw ended.reason;
   return entries.sort((a, b) => compareText(a.result.source, b.result.source));
 }
 
