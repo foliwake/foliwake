@@ -2,7 +2,8 @@
 // item of a request, and in a list. Each passes the access check (./access.ts), and no other file of core takes items
 // out of a state (test/core/media-access.test.js). Whether something is in the way is decided from the whole state; who
 // it is, is told only to a caller who may read it.
-import type { CatalogItem, CatalogState, ItemVersion, VersionFacts } from '../../catalog/index.js';
+import { AssetIndex, type CatalogItem, type CatalogState } from '../../catalog/index.js';
+import type { ItemVersion, VersionFacts } from '../../catalog/index.js';
 import { refusal } from '../errors.js';
 import { type Media, type MediaAction, mayUse } from './access.js';
 import { voidRefusal } from './errors.js';
@@ -25,6 +26,27 @@ export function showsFile(item: CatalogItem, { sha256, ext }: VersionFacts): boo
 /** The item a path names now: its own path, or a former one; null for none. */
 function itemAt(state: CatalogState, path: string): CatalogItem | null {
   return allItems(state).find((item) => item.path === path || item.aliases.includes(path)) ?? null;
+}
+
+/**
+ * What each of `names` means to the caller: an item they may read, else the names nearest to it among those items. A
+ * name they may not see is as unknown as one that does not exist.
+ */
+export function lookUpNames(media: Media, state: CatalogState, names: readonly string[]) {
+  const readable = readableItems(media, state).map((item) => [item.id, item]);
+  const index = new AssetIndex({ items: Object.fromEntries(readable) as CatalogState['items'] });
+  return names.map((name) => {
+    const isId = name.startsWith('~');
+    const item = index.find(isId ? { by: 'id', id: name.slice(1) } : { by: 'path', path: name });
+    return { name, item, near: item !== null || isId ? [] : index.near(name) };
+  });
+}
+
+/** The version `n` of an item. */
+export function requireVersion(item: CatalogItem, n: number): ItemVersion {
+  const version = item.versions.find((each) => each.n === n);
+  if (version === undefined) throw refusal('MEDIA_VERSION_UNKNOWN', 'not_found', 'The item has no such version.');
+  return version;
 }
 
 /** The items the caller may read. */

@@ -4,7 +4,7 @@ import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
 import { tagsOf, treeOf } from './folders.js';
 import { planCreate } from './placing.js';
-import { getItem, listItems, requestState } from './read.js';
+import { getItem, listItems, requestState, resolveNames } from './read.js';
 import {
   addVersionInput,
   changeSchema,
@@ -19,6 +19,8 @@ import {
   moveInput,
   requestInput,
   requestSchema,
+  resolveInput,
+  resolvedSchema,
   tagsInput,
   tagsSchema,
   treeInput,
@@ -37,6 +39,11 @@ export const mediaRouter = router({
     .input(getInput)
     .output(itemSchema)
     .query(async ({ ctx, input }) => getItem(await openMedia(ctx, input.site, 'read'), input.item)),
+  /** What the names in a page's `asset:` references mean now, for work on pages outside the server. */
+  resolve: procedure
+    .input(resolveInput)
+    .output(resolvedSchema)
+    .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
   /** The subfolders of a folder, with what is below them. */
   tree: procedure
     .input(treeInput)

@@ -39,6 +39,27 @@ A change of how Foliwake renders a page reaches a published page when it is publ
 `![ ](…)` by an earlier engine keep `alt=" "` until then, and `foliwake page changes` shows them as `unchanged`, as
 with [data links after an upgrade](/guide/write-a-block#after-an-upgrade).
 
+### Pictures from the media catalog {#media-catalog}
+
+A picture that several pages use can live in the site's media catalog instead of beside each page. Put it there with
+`foliwake asset add arm.png --as signs/left-arm`, then name it where an image path stands:
+
+- in Markdown: `![A driver signals a left turn](asset:signs/left-arm)`;
+- in a component: `src: asset:signs/left-arm`;
+- as the page image in the front matter: `image: asset:signs/left-arm`.
+
+Leave the brackets empty, `![](asset:signs/left-arm)`, to use the description the picture has in the catalog, in the
+language of the page. A description you write yourself wins, and `![ ](asset:…)` still means a decorative picture.
+
+A sync remembers which picture each name means, so renaming a picture in the catalog breaks no page. A new version of a
+picture appears in the next preview of the pages that show it, without a sync; until then the Pages screen marks those
+pages **Data updated**. Pages with catalog pictures can be previewed but
+[not published yet](/reference/limitations#asset-references).
+
+`foliwake dev` and `foliwake page check` look the names up on the server your folder is linked to. An unknown name is an
+error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
+`CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
+
 ### Data files {#data-files}
 
 On a site with data files (`"files": {}` in the site entry, see

@@ -32,6 +32,13 @@ export type ItemPlace = Pick<CatalogItem, 'path'>;
 /** A test seam, never set by the engine: refuses more than the site's right does, as a rule for folders would. */
 export const accessTestHooks: { refuses?: ((place: ItemPlace, action: MediaAction) => boolean) | undefined } = {};
 
+/** Whether the grant may read the catalog of `site` at all: who may be told the names of its items. */
+export function mayReadCatalog(grant: Grant, site: CoreSite): boolean {
+  if (grant.installation) return true;
+  const membership = membershipFor(grant, site);
+  return membership !== null && roleAllows(membership.role, membership.live, 'media.read');
+}
+
 /** Whether the grant may do `action` to the item of `site` at `place`. */
 export function mayUse({ grant, site }: Pick<Media, 'grant' | 'site'>, place: ItemPlace, action: MediaAction) {
   if (accessTestHooks.refuses?.(place, action)) return false;

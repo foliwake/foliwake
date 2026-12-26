@@ -49,7 +49,7 @@ export async function prepareFenceTask(
 
   fenceHeadings(validated, parsed, fence, headings);
   const { markdown, markdownOk } = checkFenceMarkdown(facts, validated, parsed, node.value);
-  const { images, imagesOk } = await checkFenceImages(facts, validated, parsed);
+  const { images, imagesOk } = await checkFenceImages(facts, validated, parsed, fence);
   if (name === 'question') {
     prepareFenceQuestion(facts, task, validated, parsed, fence);
     return;

@@ -1,7 +1,10 @@
 // A site's pages as the Pages answers read them: every page with its status, the folders with their
 // counts, and the releases they come from. Each request reads the two refs and the selection files;
 // the rest is built once per preview, live and selected snapshots (view-cache.ts), so a request on a
-// site of thousands of pages costs two store reads and work on the kept view.
+// site of thousands of pages costs two store reads and work on the kept view. A preview that shows
+// pictures of the media catalog costs more: the catalog's root, and for each page with such a picture
+// the question whether its uses record is there. Its marks are told again when one of these changed.
+import { siteAssets } from '../../catalog/index.js';
 import { siteReading } from '../../collections/reading.js';
 import { readChrome } from '../../operations/shell-chrome.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
@@ -13,7 +16,7 @@ import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import { credentialedSite } from '../sites/settings.js';
-import { dataUpdatedPages } from './data-updated.js';
+import { type DataUpdates, UNTOLD, bothUpdates, dataUpdatedPages, mediaUpdates, seeMedia } from './data-updated.js';
 import { type Selections, editedPages, readSelections } from './edited.js';
 import { type FolderIndex, buildFolders } from './folders.js';
 import { type PageRow, pageRows } from './page-rows.js';
@@ -61,19 +64,34 @@ async function sidesOf(store: Store, refs: Refs): Promise<{ preview: Side | null
   return { preview, live };
 }
 
-async function buildView(
+/** What a view is made of, except what the media catalog says now. */
+interface ViewFacts extends Awaited<ReturnType<typeof sidesOf>> {
+  refs: Refs;
+  chrome: Awaited<ReturnType<typeof readChrome>> | null;
+  edited: Awaited<ReturnType<typeof editedPages>>;
+  collections: DataUpdates;
+  sourceOf: Awaited<ReturnType<typeof sourcesOf>>;
+}
+
+async function readFacts(
   site: CredentialedSite,
   store: Store,
   refs: Refs,
   selections: Selections | null,
-): Promise<Omit<PagesView, 'links'>> {
+): Promise<ViewFacts> {
   const { preview, live } = await sidesOf(store, refs);
   const chrome = preview ? await readChrome(store, preview.code).catch(() => null) : null;
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
   const edited = await editedPages(site, recorded?.inputs ?? null, selections);
   const pinned = selections === null ? null : pinnedOf(selections);
-  const data = await dataUpdatedPages(site.collections === true ? siteReading(site) : null, store, preview, pinned);
-  const sourceOf = await sourcesOf(site);
+  const reading = site.collections === true ? siteReading(site) : null;
+  const collections = await dataUpdatedPages(reading, store, preview, pinned);
+  return { refs, preview, live, chrome, edited, collections, sourceOf: await sourcesOf(site) };
+}
+
+function viewOf(facts: ViewFacts, media: DataUpdates): Omit<PagesView, 'links'> {
+  const { refs, preview, live, chrome, edited, collections, sourceOf } = facts;
+  const data = bothUpdates(collections, media);
   const rows = pageRows({ preview, live, chrome, sourceOf, edited: edited.pages, dataUpdated: data.pages });
   const previewPages = new Map(rows.filter((row) => row.status !== 'live-only').map((row) => [row.id, row]));
   const folders = buildFolders(rows);
@@ -96,6 +114,27 @@ function linkBases(site: CredentialedSite): LinkBases {
   return { preview: links.preview.base, live: links.live.base };
 }
 
+interface FactsNow {
+  site: CredentialedSite;
+  store: Store;
+  /** What `facts` are kept for. */
+  key: string;
+  facts: ViewFacts;
+}
+
+/** The view with what the media catalog says now; kept while what that was told from is the same. */
+async function markedView(runtime: CoreRuntime, { site, store, key, facts }: FactsNow) {
+  const seen = await seeMedia(store, facts.preview).catch(() => undefined);
+  if (seen === undefined) return viewOf(facts, UNTOLD);
+  const viewKey = JSON.stringify([key, seen]);
+  const { catalog } = siteAssets(site, store);
+  const build = async () => viewOf(facts, await mediaUpdates({ catalog, store }, facts.preview, seen));
+  const view = await keptOr(runtime, site.id, viewKey, build);
+  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
+  if (!keepsView(view)) forgetKept(runtime, site.id, viewKey);
+  return view;
+}
+
 /**
  * The site's pages now. `expectPreview`: the preview release the caller read; refused (PREVIEW_CHANGED)
  * when the preview is another one now. Undefined: whatever the preview is.
@@ -113,8 +152,9 @@ export async function readView(
   }
   const selections = await readSelections(site);
   const key = JSON.stringify([refs.preview, refs.live, selections]);
-  const view = await keptOr(runtime, siteId, key, () => buildView(site, store, refs, selections));
-  // A view whose data marks could not be told, or were told with a collection that failed, is answered, never kept.
-  if (!keepsView(view)) forgetKept(runtime, siteId, key);
+  const facts = await keptOr(runtime, siteId, key, () => readFacts(site, store, refs, selections));
+  const view = await markedView(runtime, { site, store, key, facts });
+  const { known, keep } = facts.collections;
+  if (!known || !keep) forgetKept(runtime, siteId, key);
   return { ...view, links: linkBases(site) };
 }

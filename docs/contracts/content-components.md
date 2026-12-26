@@ -730,6 +730,19 @@ survives moving the page or reorganising the picture store (`src/content/art-key
     content-source-plugins.md §6), `foliwake art pull` for local work, or plain files in any local folder. Every
     other rule of this section still holds for paths; relative paths keep working.
 
+**Pictures of the media catalog (amendment 2026-12-26, [media-catalog.md](media-catalog.md) §6).** Wherever an image
+path stands (a Markdown image, a component image field, the page field `image`), a reference may name an item of the
+site's media catalog: `asset:<path>` or `asset:~<item id>`.
+
+13. The content generator knows the scheme; which item and version a reference means is told by the build's resolver. A
+    build without a catalog (block examples) refuses it: `CONTENT_ASSET_UNAVAILABLE`. A plugin's own page check looks
+    only at the form of the reference.
+14. Rules 7–9 hold for the picture: only variants are served, under the same limits. A missing alt text is the item's
+    own (media-catalog.md §6).
+15. A page with items lists its uses, their versions and the items its names mean; those items join its input digest.
+    It also lists every name it holds, shown or not.
+    A cached page is reused only while each reference resolves to the same item, version and alt text.
+
 ### 5.3 Data links (amendment 2026-12-12)
 
 Only on a site with the `files` setting (`data` is its older name, an alias). A link (not an image) whose relative
@@ -918,6 +931,10 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_LINK_NESTED` | error | 5.1: a link inside the text of another link (2026-10-21) |
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
+| `CONTENT_ASSET_INVALID` / `_UNKNOWN` / `_KIND` / `_TOO_LARGE` | error | 5.2 rule 13: no valid reference to the media catalog, no such item, an item that is no picture, a picture over the site's image limit |
+| `CONTENT_ASSET_REBOUND` | error | At sync: a reference would mean another item than in the selected snapshot (media-catalog.md §6.1) |
+| `CONTENT_ASSET_UNAVAILABLE` | error | 5.2 rule 13: a build without a catalog |
+| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up (media-catalog.md §6.2) |
 | `CONTENT_LINK_UNNAMED` | warning | 5.2: a link without text whose pictures are all decorative |
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |

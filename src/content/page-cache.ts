@@ -11,17 +11,22 @@
 //   the root, any data file or pointer problem) is never stored;
 // - a rendered page's data links (src/content/page-data-inputs.ts): the digest of each data file, record,
 //   companion file and narration sidecar, or its absence (null), must be what was recorded. The data setting
-//   itself is in `context` (src/files/kinds.ts dataCacheContext).
+//   itself is in `context` (src/files/kinds.ts dataCacheContext);
+// - a rendered page's items of the media catalog (page-assets.ts): the item, version and alt text of each reference
+//   must be the recorded ones. A page with a problem of one is never stored.
 // Entries are plain files under `<stateDir>/cache/pages` (a cache: losing them costs time only), named
 // by their key, written atomically; old ones are swept by age. Nothing durable, no locks (Cloud-ready).
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
+import { SHELL_LANG } from '@foliwake/release-formats/constants';
+
 import { digestBytes, sha256Hex } from '../shared/canonical.js';
 import { engineIdentity } from '../shared/engine-identity.js';
 import { DATA_NOT_ALLOWED } from './data-not-allowed.js';
 import { pageDataDependencies } from './page-data-inputs.js';
+import type { PageAssets } from './page-assets.js';
 import type { PageMapping } from './page-mapping.js';
 import type { ProcessedPage, RenderPagesFilter } from './page.js';
 
@@ -44,6 +49,8 @@ export interface PageCache {
   rendered: boolean;
   /** The digest of a content-root-relative file (a rendered page's images); undefined: not cached. */
   digestOf?: ((source: string) => string | undefined) | undefined;
+  /** How `asset:` references resolve now; absent: a rendered page that names an item is not cached. */
+  assets?: PageAssets | null | undefined;
 }
 
 interface Entry {
@@ -54,6 +61,8 @@ interface Entry {
   images: Record<string, string>;
   /** Only on a page that links data files: each file it depends on → its digest, null when absent. */
   data?: Record<string, string | null>;
+  /** Only on a page that names items of the media catalog: what each of its uses resolved to (assetStates). */
+  assets?: string[];
   page: ProcessedPage;
 }
 
@@ -88,12 +97,12 @@ export function pageCacheIn(
   stateDir: string,
   kind: string,
   compile: Record<string, unknown>,
-  rendered: Pick<PageCache, 'digestOf'> | null = null,
+  rendered: Pick<PageCache, 'digestOf' | 'assets'> | null = null,
 ): PageCache | null {
   const context = pageCacheContext(kind, compile);
   if (context === null) return null;
   const dir = pageCacheDir(stateDir);
-  return { dir, context, rendered: rendered !== null, digestOf: rendered?.digestOf };
+  return { dir, context, rendered: rendered !== null, digestOf: rendered?.digestOf, assets: rendered?.assets };
 }
 
 /** The page from the cache when its inputs are unchanged, else `compute()` (stored when cacheable). */
@@ -110,7 +119,7 @@ export async function cachedPage(
   }
   const key = entryKey(cache, input, bytes);
   const entry = await readEntry(cache, key);
-  if (entry && isFresh(cache, input, entry)) {
+  if (entry && isFresh(cache, input, entry) && (await hasSameAssets(cache, entry))) {
     if (Date.now() - entry.at > REFRESH_AFTER_MS) await touch(cache, key);
     return entry.page;
   }
@@ -150,6 +159,27 @@ function isFresh(cache: PageCache, input: CachedPageInput, entry: Entry): boolea
   return sameImages && sameData(cache, entry.data ?? {});
 }
 
+/** Whether every item a cached page names resolves as it did, before the page is reused. */
+async function hasSameAssets(cache: PageCache, entry: Entry): Promise<boolean> {
+  if (entry.assets === undefined) return true;
+  return isDeepStrictEqual(await assetStates(cache, entry.page), entry.assets);
+}
+
+/**
+ * What each use of a rendered page resolves to now: the item, its version and the alt text it offers, also where the
+ * page wrote its own; null without a catalog to ask, or when a reference means no picture any more.
+ */
+async function assetStates(cache: PageCache, { result }: ProcessedPage): Promise<string[] | null> {
+  const states: string[] = [];
+  for (const { as, occ } of result.assets?.uses ?? []) {
+    const place = { reference: as, occ, source: result.source, pageId: result.id };
+    const now = await cache.assets?.resolve(place);
+    if (now?.kind !== 'bound') return null;
+    states.push(JSON.stringify([now.item, now.n, now.version.sha256, now.alt(result.lang ?? SHELL_LANG)]));
+  }
+  return states;
+}
+
 function sameData(cache: PageCache, data: Record<string, string | null>): boolean {
   return Object.entries(data).every(([file, digest]) => (cache.digestOf?.(file) ?? null) === digest);
 }
@@ -164,7 +194,10 @@ async function storeEntry(cache: PageCache, key: string, input: CachedPageInput,
   const images = rendered ? imageDigests(cache, page) : {};
   if (images === null) return;
   if (page.result.diagnostics.some(dependsOnFileSystem)) return;
-  const entry: Entry = { schema: SCHEMA, at: Date.now(), rendered, images, ...dataDigests(cache, page), page };
+  const assets = page.result.assets === undefined ? undefined : await assetStates(cache, page);
+  if (assets === null) return;
+  const inputs = { images, ...dataDigests(cache, page), ...(assets === undefined ? {} : { assets }) };
+  const entry: Entry = { schema: SCHEMA, at: Date.now(), rendered, ...inputs, page };
   // Serialized now: buildSite adds site-level diagnostics to the page afterwards.
   const json = JSON.stringify(entry);
   if (!isDeepStrictEqual(JSON.parse(json).page, page)) return; // not plain data (a Date, an undefined key)
@@ -176,6 +209,8 @@ function dependsOnFileSystem(diagnostic: { code: string }): boolean {
   const { code } = diagnostic;
   if (code === DATA_NOT_ALLOWED) return false; // told from the link and the site's settings, which the context has
   if (code === 'FILE_NOT_VERIFIED') return true; // a pointer whose file is checked later, with no change of the page
+  // What the catalog said, or that it could not be asked: told again every time.
+  if (code.startsWith('CONTENT_ASSET_')) return true;
   return FILE_SYSTEM_CODES.has(code) || code.startsWith('CONTENT_DATA_') || code.startsWith('CONTENT_POINTER_');
 }
 

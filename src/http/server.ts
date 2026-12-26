@@ -17,6 +17,7 @@ import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './devic
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
 import { LargeChecks } from '../files/upload/large-checks.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
+import { mediaRoutes } from './media-routes.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
 import { openPeople } from '../accounts/people.js';
@@ -109,6 +110,7 @@ function apiRoutes(
     versionRoute(),
     rpcRoute({ runtime, grantOf, mayCall }),
     filesRoutes({ runtime, publicOrigin, grantOf, mayCall, ...files }),
+    mediaRoutes({ runtime, grantOf, mayCall }),
     authRoutes({ flow, publicOrigin, clientKey }),
     approvalRoutes({ flow, adapter: auth.adapter, accounts: auth.accounts, publicOrigin, clientKey }),
     adapterRoute(auth, publicOrigin, clientKey),

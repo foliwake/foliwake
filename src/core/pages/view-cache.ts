@@ -4,8 +4,8 @@
 // the oldest views are dropped. Kept per runtime: two servers in one process share nothing.
 import type { CoreRuntime } from '../runtime.js';
 
-/** Views kept per site: the current one and a few before it (a publication moves live). */
-const VIEWS_PER_SITE = 4;
+/** Values kept per site, two for each view (its facts and its rows): the current view and a few before it. */
+const VIEWS_PER_SITE = 8;
 
 type Entries<T> = Map<string, Promise<T>>;
 

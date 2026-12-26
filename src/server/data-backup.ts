@@ -3,8 +3,8 @@
 //   - every SQLite database as a consistent copy (`VACUUM INTO`), taken while the server may run; the
 //     live files and their -wal/-shm are not archived. Each database is consistent on its own;
 //   - every other file as it is (the filesystem store's objects are content-addressed and never rewritten);
-//   - without what is rebuilt on use: media variant caches (`cache/media/`), source acquisition caches
-//     (`sources/<id>/acquisition/`) and the start lock.
+//   - without what is rebuilt on use: media variant caches (`cache/media/`), originals of the media catalog
+//     kept beside them (`cache/originals/`), source acquisition caches (`sources/<id>/acquisition/`) and the start lock.
 // The archive holds the server's secrets (foliwake.env, the sign-in secret, stored credentials): it is
 // written 0600; keep it as private as the volume. Restore puts it into an empty folder only.
 import { execFile } from 'node:child_process';
@@ -39,11 +39,14 @@ const SKIPPED_NAMES = new Set(['.first-start.lock']);
 
 export class DataBackupError extends Error {}
 
+/** Folders of a site's `cache/`: image variants, and originals of the media catalog, which the storage holds. */
+const REBUILT = new Set(['media', 'originals']);
+
 /** Whether a relative path is a cache the server rebuilds (not archived). */
 export function isRebuiltCache(relative: string): boolean {
   const parts = relative.split('/');
   for (let i = 0; i < parts.length - 1; i++) {
-    if (parts[i] === 'cache' && parts[i + 1] === 'media') return true;
+    if (parts[i] === 'cache' && REBUILT.has(parts[i + 1]!)) return true;
     if (parts[i] === 'sources' && parts[i + 2] === 'acquisition') return true;
   }
   return false;

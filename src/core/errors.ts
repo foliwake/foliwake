@@ -18,7 +18,8 @@ import { SiteHasNoStorageError } from '../sites/local-project.js';
 import { ProvisioningError, type ProvisioningErrorCode } from '../sites/provisioning.js';
 import { RepositoryError, type RepositoryErrorCode } from '../sites/repository.js';
 import { SourceError } from '../sources/config.js';
-import { StoreError, type StoreErrorKind } from '../store/errors.js';
+import type { StoreErrorKind } from '../store/errors.js';
+import { STORE_FAILURE_TEXTS, storeErrorOf } from '../store/failure-text.js';
 import { engineError } from './operations/engine-errors.js';
 import { catalogFailure } from './media/errors.js';
 import { isStorageErrorCode, storageRefusal } from './sites/storage/errors.js';
@@ -72,31 +73,31 @@ const STORE_ERRORS: Record<StoreErrorKind, Pick<CoreError, 'code' | 'category' |
     code: 'STORE_UNAVAILABLE',
     category: 'unavailable',
     retryable: true,
-    message: 'The storage of this site cannot be reached.',
+    message: STORE_FAILURE_TEXTS.unavailable,
   },
   ambiguous: {
     code: 'STORE_AMBIGUOUS',
     category: 'unavailable',
     retryable: true,
-    message: 'The storage of this site did not answer clearly.',
+    message: STORE_FAILURE_TEXTS.ambiguous,
   },
   unsupported: {
     code: 'STORE_UNSUPPORTED',
     category: 'unavailable',
     retryable: false,
-    message: 'The storage of this site does not support safe publication.',
+    message: STORE_FAILURE_TEXTS.unsupported,
   },
   integrity: {
     code: 'STORE_INTEGRITY',
     category: 'internal',
     retryable: false,
-    message: 'The storage of this site holds a missing or unexpected record.',
+    message: STORE_FAILURE_TEXTS.integrity,
   },
   missing_bucket: {
     code: 'STORE_MISSING',
     category: 'unavailable',
     retryable: false,
-    message: 'The storage of this site does not exist yet; initialise the site first.',
+    message: STORE_FAILURE_TEXTS.missing_bucket,
   },
 };
 
@@ -231,12 +232,6 @@ const STORAGE_RESET_ERRORS: Record<StorageResetErrorCode, Pick<CoreError, 'categ
 };
 
 const withCause = (failure: CoreFailure, cause: unknown): CoreFailure => new CoreFailure(failure.coreError, cause);
-
-function storeErrorOf(error: unknown): StoreError | null {
-  if (error instanceof StoreError) return error;
-  const cause = error instanceof Error ? error.cause : undefined;
-  return cause instanceof StoreError ? cause : null;
-}
 
 // Zod's own messages can repeat what the caller sent. Paths are schema keys: inputs are strict
 // objects, which report an unknown key at its parent. A `z.record` input would need a decision here.

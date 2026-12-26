@@ -7,6 +7,8 @@ import { compileGlob, globMatches } from '@foliwake/release-formats/query';
 import { type Diagnostic, hasErrors, makeDiagnostic, sortDiagnostics } from './diagnostics.js';
 import { createLocalMediaProvider, type MediaProvider } from '../media/index.js';
 import { stateDir } from '@foliwake/release-formats/brand';
+import type { PageAssets } from './page-assets.js';
+import { type SourceRead, readSource } from './page-source.js';
 import type { PageMapper } from './page-mapping.js';
 import { type PageResult, type ProcessPageOptions, type ProcessedPage, processPage, type RenderPagesFilter, toPosix } from './page.js';
 import { type PageCache, cachedPage } from './page-cache.js';
@@ -60,6 +62,8 @@ export interface BuildSiteOptions {
   data?: DataSettings | null | undefined;
   /** Where data files are described (a publication's hashed addresses); absent: the content folder (dev links). */
   dataProvider?: DataProvider | undefined;
+  /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
+  assets?: PageAssets | null;
 }
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
@@ -216,9 +220,63 @@ function fileOptions(
   return { ...page, absoluteFile, mapping, artRoot };
 }
 
+/**
+ * Every file processed, a few at once, so images are prepared in parallel (src/media bounds the image work). After a
+ * failure no other file is begun, and it is thrown once nothing runs any more: the caller may then remove the folder.
+ */
+async function eachFile(files: readonly string[], process: (file: string) => Promise<ProcessedPage>) {
+  const entries: ProcessedPage[] = [];
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    try {
+      for (let i = next++; i < files.length; i = next++) entries[i] = await process(files[i]);
+    } catch (error) {
+      next = files.length;
+      throw error;
+    }
+  };
+  const lanes = await Promise.allSettled(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
+  for (const ended of lanes) if (ended.status === 'rejected') throw ended.reason;
+  return entries;
+}
+
+type CompileFile = (file: string, assets: PageAssets | null, sourceRead?: SourceRead) => Promise<ProcessedPage>;
+
+const compilerOf =
+  (cache: PageCache | null, site: Omit<Parameters<typeof fileOptions>[0], 'assets'>): CompileFile =>
+  (file, assets, sourceRead) =>
+    processFile(cache, fileOptions({ ...site, assets, sourceRead }, file));
+
+/**
+ * The pages of a build. Who has to be told all item names at once (PageAssets.prepare) needs them before a page is laid
+ * out: every page is then made without a catalog first, and the ones that name an item again with the answer, from the
+ * same reading of their file.
+ */
+async function pagesOf(files: readonly string[], assets: PageAssets | null, compile: CompileFile) {
+  if (assets?.prepare === undefined) return eachFile(files, (file) => compile(file, assets));
+  const naming = new Map<string, SourceRead>();
+  const entries = await eachFile(files, async (file) => {
+    const read = await readSource(file);
+    const page = await compile(file, null, read);
+    if (page.result.assetNames !== undefined) naming.set(file, read);
+    return page;
+  });
+  await assets.prepare(entries.flatMap(({ result }) => (result.assetNames ?? []).map(({ reference }) => reference)));
+  const again = new Map<string, ProcessedPage>();
+  await eachFile([...naming.keys()], async (file) => {
+    const page = await compile(file, assets, naming.get(file));
+    again.set(file, page);
+    return page;
+  });
+  return entries.map((entry, at) => again.get(files[at]!) ?? entry);
+}
+
+const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.source, b.result.source);
+
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
+  assets = null,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -247,19 +305,10 @@ export async function buildSite({
     return { pages: [], diagnostics: [diagnostic] };
   }
 
-  const pageData = dataOptions(root, data, dataProvider);
-  // A few pages at once, so their images are prepared in parallel (src/media bounds the image work).
-  const entries: ProcessedPage[] = [];
-  let next = 0;
-  const lane = async (): Promise<void> => {
-    for (let i = next++; i < files.length; i = next++) {
-      const options = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-      const compile = { siteBlocks, templates, authoringDefault, imageLoading, references, ...pageData };
-      entries[i] = await processFile(pageCache, { ...fileOptions(options, files[i]), ...compile });
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(PAGE_CONCURRENCY, files.length) }, lane));
-  entries.sort((a, b) => compareText(a.result.source, b.result.source));
+  const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+  const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
+  const entries = (await pagesOf(files, assets, compileFile)).sort(bySource);
 
   addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({
     message: `Page ID ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,

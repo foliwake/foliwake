@@ -58,7 +58,10 @@
 //   RELEASE_RECORD_TOO_LARGE      the size gate (size-gate.ts): a record of the target is over the budget that a
 //                                 Worker reads whole; refused before commit_pending, no reference moves
 //   PUBLISH_BINDING_UNAVAILABLE   a page to go live shows entities whose bound version or uses record the store no
-//                                 longer has (structured-content.md §6.7); preview it again
+//                                 longer has (structured-content.md §6.7), or a picture of the media catalog whose
+//                                 version cannot be read (media-catalog.md §7.4); preview it again
+//   PUBLISH_ASSETS_UNSUPPORTED    a page to go live shows pictures of the media catalog, which only a preview can
+//                                 show yet
 //   PUBLISH_COLLECTION_RULES_CHANGED  a publication rebased onto live code with other rules than its pages are
 //                                 bound under; a migration commit whose reviewed entries are bound to versions that
 //                                 cannot answer under its code's rules (structured-content.md §6.7, §6.8)
@@ -85,6 +88,7 @@ export type PublishErrorCode =
   | 'PUBLISH_CHAIN_BROKEN'
   | 'PUBLISH_DATA_LIMIT'
   | 'PUBLISH_BINDING_UNAVAILABLE'
+  | 'PUBLISH_ASSETS_UNSUPPORTED'
   | 'PUBLISH_COLLECTION_RULES_CHANGED'
   | 'INCOMPATIBLE_HTML_CONTRACT'
   | 'PUBLISH_STORE_FAILED'

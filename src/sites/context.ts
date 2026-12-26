@@ -14,6 +14,7 @@
 //   ctx.close();
 import { type BranchManager, type BranchManagerOptions, createBranchManager } from '../branches/index.js';
 import { type Publisher, type PublisherOptions, type Purger, createPublisher } from '../publish/index.js';
+import { siteAssets } from '../catalog/index.js';
 import { siteReading } from '../collections/reading.js';
 import { phase } from '../observability/timings.js';
 import { openStore, ensureBucket } from '../store/index.js';
@@ -107,6 +108,8 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     imageLoading: site.imageLoading,
     // Data files in releases, their limits (site setting `files`) and the installation's ceilings; absent: none.
     ...publishFileOptions(site),
+    // The site's media catalog, read at the first `asset:` reference of a preparation.
+    assets: siteAssets(site, store),
   };
 }
 

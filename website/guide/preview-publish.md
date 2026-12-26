@@ -114,8 +114,9 @@ phone the rail opens from the menu button.
   step**.
 - **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
   copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
-  one again as a new version, and **Rename or move…** keeps the old path working. The originals are private, and
-  [pages cannot use these pictures yet](/reference/limitations#media-catalog). The first upload starts the site's media
+  one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
+  A page shows a picture by its reference, `asset:<path>`, which the details of the picture let you copy; such a page can
+  be previewed, [not published yet](/reference/limitations#media-catalog). The first upload starts the site's media
   catalog; after that the site's storage can be neither reset nor moved for now.
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 

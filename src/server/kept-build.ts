@@ -16,15 +16,25 @@ export interface ObservedInputs {
 export interface KeptBuildOptions<T> {
   observe: () => ObservedInputs | Promise<ObservedInputs>;
   build: () => Promise<T>;
+  /** Whether a kept result still counts although no input changed; absent: always. */
+  isPresent?: (value: T) => boolean;
   /** How long a call waits, once, for inputs that changed a moment ago. */
   settleMs: number;
+  /** The result for the same inputs when the kept one no longer counts: itself, or another one; absent: `build`. */
+  again?: (value: T) => Promise<T>;
 }
 
 /**
  * Answers the build of the present inputs. A failed build is not kept: the next call builds again. Inputs that
  * keep changing are built as they are after one wait, and that build is not kept either.
  */
-export function createKeptBuild<T>({ observe, build, settleMs }: KeptBuildOptions<T>): () => Promise<T> {
+export function createKeptBuild<T>({
+  observe,
+  build,
+  isPresent = () => true,
+  settleMs,
+  again = () => build(),
+}: KeptBuildOptions<T>): () => Promise<T> {
   let kept: { key: string; value: T } | null = null;
   let running: { key: string; result: Promise<T> } | null = null;
   let looking: Promise<ObservedInputs> | null = null;
@@ -39,8 +49,9 @@ export function createKeptBuild<T>({ observe, build, settleMs }: KeptBuildOption
   }
 
   async function run(inputs: ObservedInputs): Promise<T> {
+    const before = kept?.key === inputs.key ? kept : null;
     kept = null;
-    const value = await build();
+    const value = await (before === null ? build() : again(before.value));
     if (inputs.settled) kept = { key: inputs.key, value };
     return value;
   }
@@ -55,7 +66,7 @@ export function createKeptBuild<T>({ observe, build, settleMs }: KeptBuildOption
     let waited = false;
     for (;;) {
       const inputs = await look();
-      if (kept?.key === inputs.key) return kept.value;
+      if (kept?.key === inputs.key && isPresent(kept.value)) return kept.value;
       if (running?.key === inputs.key) return running.result;
       if (!inputs.settled && !waited) {
         waited = true;

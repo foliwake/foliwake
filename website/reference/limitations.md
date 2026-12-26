@@ -200,9 +200,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - <a id="image-originals"></a>Image originals (first step of the media catalog, 2026-12-23): the files API takes an
   image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
   check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
-  - An original is named by an item of the [media catalog](#media-catalog), and cannot be read back yet: a download by
-    hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`); the read by item comes with references in content. The dashboard
-    shows small copies of it only.
+  - An original is named by an item of the [media catalog](#media-catalog) and read back by its item and version; a
+    download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). No byte ranges of an original. The dashboard shows small
+    copies of it, which are made anew for each request.
   - An original goes in one request, at most the site's image limit (20 MB by default) and never more than 64 MB, also
     where an installation's image ceiling is higher: no resumable upload session and no batch check for originals.
     The files API's per-minute limit counts each one, and a server holds at most 128 MB of their bodies at once
@@ -416,8 +416,21 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     through the core procedures `media.*`: create an item from an uploaded picture, add a version, change its title, alt
     text and tags, rename it, list and show. `foliwake asset` has the commands that use them (`@foliwake/cli` 0.21.0 and
     later). Not yet:
-    - No page can name an item: `asset:` references in content come next. An item is a name for a stored picture, and
-      nothing of it is delivered.
+    - <a id="asset-references"></a>Pages can name pictures (`![…](asset:signs/left-arm)`, see
+      [writing content](/guide/writing-content#media-catalog)), up to a preview: a page that does cannot be published
+      yet (`PUBLISH_ASSETS_UNSUPPORTED`), nor can a migration whose pages do.
+    - No reference names a version (`asset:…@2`), the library of an organisation or a file in a link, and no focus
+      point is taken from an item. A pushed page (`foliwake preview` in a project folder) cannot say that a relative
+      path of it means an item.
+    - `foliwake dev` and `page check` ask the server a folder is linked to. There is no option to name another server
+      (`--assets-server`), none that turns their warnings about unreachable pictures into errors (`--strict`), and
+      `foliwake dev` in Docker, without the engine on the computer, does not know the sign-in of the computer: it shows
+      placeholders. Without an answer of the server, offline for example, they show no picture of the catalog, also none
+      they showed before. With `--watch`, a changed picture shows at a page load at
+      least 30 seconds after the last question to the server; an open page does not reload for it.
+    - The mark «Data updated» tells a replaced picture and a changed alt text that a page took. It does not tell an alt
+      text that an item got after the page was previewed without one. The Pages list asks the storage once for
+      each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.
     - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
       (`MEDIA_KIND_UNSUPPORTED`).
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another

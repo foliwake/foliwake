@@ -21,6 +21,12 @@ export interface SnapshotItem {
   observed?: ObservedValues;
 }
 
+/** One name of a catalog item in a snapshot: the item's id, and the reference as the author wrote it. */
+export interface SnapshotAsset {
+  item: string;
+  ref: string;
+}
+
 /** manifest.json of one snapshot, canonical JSON. */
 export interface SnapshotManifest {
   schema: 'source-snapshot/1';
@@ -51,6 +57,11 @@ export interface SnapshotManifest {
    * digest alone, their read not checked; absent when every table had one.
    */
   tables_without_revision?: string[];
+  /**
+   * The items of the media catalog the pages name (media-catalog.md §6.1): each reference as written → the item it
+   * meant at this sync; absent when no page names one.
+   */
+  assets?: Record<string, SnapshotAsset>;
   /** Warnings only: a snapshot with errors is never written. */
   diagnostics: { warnings: number };
   /** Not part of the snapshot ID. */
@@ -85,6 +96,20 @@ function digestsOf(value: unknown): Record<string, Digest> | null {
   return out;
 }
 
+const ITEM_ID = /^as_[0-9a-hjkmnp-tv-z]{20}$/;
+
+/** The map `assets`, or null when it is not one. */
+function assetsOf(value: unknown): Record<string, SnapshotAsset> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, SnapshotAsset> = {};
+  for (const [name, asset] of Object.entries(value)) {
+    if (!isRecord(asset) || typeof asset.ref !== 'string') return null;
+    if (typeof asset.item !== 'string' || !ITEM_ID.test(asset.item)) return null;
+    out[name] = { item: asset.item, ref: asset.ref };
+  }
+  return out;
+}
+
 /** `tables_without_revision`: absent (null), or keys of `tables`; false when it is neither. */
 function unmarkedOf(value: unknown, tables: Record<string, Digest> | null): string[] | null | false {
   if (value === undefined) return null;
@@ -112,6 +137,8 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
   if (tableDigests === null && tables !== undefined) throw malformed();
   const unmarked = unmarkedOf(parsed.tables_without_revision, tableDigests);
   if (unmarked === false) throw malformed();
+  const assets = parsed.assets === undefined ? null : assetsOf(parsed.assets);
+  if (assets === null && parsed.assets !== undefined) throw malformed();
   const checkedItems: SnapshotItem[] = [];
   for (const item of items) {
     const checked = toItem(item);
@@ -134,6 +161,7 @@ export function parseManifest(parsed: unknown, sourceId: string, file: string): 
     files: fileDigests,
     ...(tableDigests ? { tables: tableDigests } : {}),
     ...(unmarked ? { tables_without_revision: unmarked } : {}),
+    ...(assets ? { assets } : {}),
     diagnostics: { warnings: diagnostics.warnings },
     created_at,
   };

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import { BRAND, stateDir } from '@foliwake/release-formats/brand';
 
+import { type AssetSource, LocalAssets, type LocalPicture, type LocalPictures } from '../catalog/index.js';
 import { writeBlockTypes } from '../blocks/types.js';
 import { withEntities } from '../collections/local-entities.js';
 import { type BuildSiteOptions, type SiteResult, buildSite, formatDiagnostic } from '../content/index.js';
@@ -12,6 +13,7 @@ import { localReferences } from '../content/reference-resolve.js';
 import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { CODE_ROOTS, CODE_ROOT_FILES } from '../publish/git.js';
 import type { DevServerOptions } from './dev-options.js';
+import { type OriginalName, type PictureOf } from './dev-assets.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
 import { type ObservedTree, SETTLED_AFTER_MS, observeFiles } from './observed-files.js';
@@ -22,6 +24,8 @@ const TAG = `[${BRAND.command}]`;
 export interface BuiltSite {
   site: SiteResult;
   code: SiteCode;
+  /** What this build was told about the media catalog, with the pictures its pages show; null: nobody was asked. */
+  assets: LocalAssets | null;
 }
 
 export interface DevSite {
@@ -31,12 +35,17 @@ export interface DevSite {
   currentCode(): Promise<SiteCode>;
   /** The site code read last; null before the first read. */
   lastCode(): SiteCode | null;
+  /** The media catalog picture of this original, when a page of the present site shows it; else null. */
+  pictureOf: PictureOf;
 }
 
 export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourceRoots' | 'data' | 'collections'> {
   cwd: string;
   contentRoot: string;
   media: BuildSiteOptions['media'];
+  /** Who answers about the media catalog; null: a page that names an item is an error. */
+  assetSource: AssetSource | null;
+  pictures: LocalPictures;
   log: (text: string) => void;
   keep: boolean;
 }
@@ -88,8 +97,64 @@ function createTypesWriter(cwd: string, log: (text: string) => void): (code: Sit
   };
 }
 
+const keyOf = ({ sha256, ext }: OriginalName): string => `${sha256}.${ext}`;
+
+/**
+ * The build, with the pictures of the media catalog that may be shown: those of the site built last, exchanged with it.
+ * A build that failed shows none. `current`: the site as a page load has it.
+ */
+function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, current: () => Promise<BuiltSite>) {
+  let shown: { assets: LocalAssets; pictures: ReadonlyMap<string, LocalPicture> } | null = null;
+  let begun = 0;
+  let ended = 0;
+  let renewal: Promise<unknown> | null = null;
+
+  /** The outcome of build number `turn`; one that began before the last shown one changes nothing. */
+  function show(turn: number, built: BuiltSite | null): void {
+    if (turn < ended) return;
+    ended = turn;
+    const assets = built?.assets ?? null;
+    const pictures = assets?.shownBy(built!.site.pages) ?? [];
+    shown = assets && { assets, pictures: new Map(pictures.map((picture) => [keyOf(picture.version), picture])) };
+  }
+
+  async function build(assets?: LocalAssets): Promise<BuiltSite> {
+    const turn = ++begun;
+    try {
+      const built = await compile(assets);
+      show(turn, built);
+      return built;
+    } catch (error) {
+      show(turn, null);
+      throw error;
+    }
+  }
+
+  /** The site for the same files with an answer of now: itself when its pages would be the same. */
+  async function again(site: BuiltSite): Promise<BuiltSite> {
+    const assets = (await site.assets?.again()) ?? null;
+    return assets === null || assets === site.assets ? site : build(assets);
+  }
+
+  /** A picture of an old answer is asked for: the site is renewed once, as for a page. */
+  function renew(): Promise<unknown> {
+    renewal ??= current()
+      .catch(() => undefined)
+      .finally(() => (renewal = null));
+    return renewal;
+  }
+
+  async function pictureOf(original: OriginalName): Promise<LocalPicture | null> {
+    const key = keyOf(original);
+    if (shown?.assets.standing() === 'old' && shown.pictures.has(key)) await renew();
+    return shown?.assets.standing() === 'present' ? (shown.pictures.get(key) ?? null) : null;
+  }
+
+  return { build, again, pictureOf };
+}
+
 export function createDevSite(options: DevSiteOptions): DevSite {
-  const { cwd, contentRoot, media, log, keep, collections } = options;
+  const { cwd, contentRoot, media, log, keep, collections, assetSource, pictures } = options;
   const { mapper = null, sourceRoots = null, data = null } = options;
   const report = createReporter(log);
   const writeTypes = createTypesWriter(cwd, log);
@@ -100,7 +165,9 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return lastCode;
   }
 
-  async function build(): Promise<BuiltSite> {
+  const newAssets = () => (assetSource === null ? null : new LocalAssets({ source: assetSource, pictures }));
+
+  async function compile(assets = newAssets()): Promise<BuiltSite> {
     const code = await readCode();
     const { problem, otherIssues } = devSiteIssues(code);
     await writeTypes(code);
@@ -116,19 +183,25 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       sourceRoots,
       references: withEntities(localReferences(code.references), (await collections?.entities()) ?? null),
       data,
+      assets,
     });
     report(
       site,
       otherIssues.map((issue) => `${issue.file}: ${issue.message}`),
     );
-    return { site, code };
+    return { site, code, assets };
   }
 
+  const { build, again, pictureOf } = withPictures(compile, () => current());
   const inputs = inputsOf(options);
   const settleMs = SETTLED_AFTER_MS + 1; // a change is settled once it is older
+  // A site whose answer about the media catalog is old, or missing, asks again although no file changed.
+  const isPresent = ({ assets }: BuiltSite) => assets === null || assets.standing() === 'present';
+  const current = keep ? createKeptBuild({ observe: inputs.site, build, again, isPresent, settleMs }) : () => build();
   return {
-    current: keep ? createKeptBuild({ observe: inputs.site, build, settleMs }) : build,
+    current,
     currentCode: keep ? createKeptBuild({ observe: inputs.code, build: readCode, settleMs }) : readCode,
     lastCode: () => lastCode,
+    pictureOf,
   };
 }

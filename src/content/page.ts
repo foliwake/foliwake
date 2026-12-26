@@ -33,6 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
+import { type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -88,6 +89,10 @@ export interface PageResult {
   references?: PageReferenceUse;
   /** what it took from collections (entity-references.ts): its uses, and their versions; absent without any */
   entities?: PageEntityUse;
+  /** what it took from the media catalog (page-assets.ts): its uses, versions and items; absent without any */
+  assets?: PageAssetUse;
+  /** every item of the media catalog the page names, also in a block that was not rendered; absent without any */
+  assetNames?: NamedAsset[];
   /** every valid local image reference (original source paths), sorted */
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
@@ -141,7 +146,7 @@ export interface ProcessPageOptions {
   /** How browsers load images (site setting `media.loading`; absent: `lazy`). */
   imageLoading?: RenderOptions['imageLoading'] | undefined;
   /** The page text, instead of reading `absoluteFile` (block examples, src/blocks/render.ts); the file names diagnostics. */
-  sourceText?: string | undefined;
+  sourceRead?: SourceRead | undefined;
   /** The file's source path mapping (buildSite `mapper`, page-mapping.ts); absent or null: none applies. */
   mapping?: PageMapping | null | undefined;
   /** Inline reference tables of the compilation code; absent (a source scan without code): not resolved. */
@@ -150,6 +155,8 @@ export interface ProcessPageOptions {
   artRoot?: string | undefined;
   /** The site's data setting and data provider (page-data.ts); absent: links to data files are ordinary links. */
   data?: PageDataOptions | undefined;
+  /** How `asset:` references are resolved (page-assets.ts); absent or null: a page that has one is an error. */
+  assets?: PageAssets | null | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -184,7 +191,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot, data,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -217,7 +224,7 @@ export async function processPage({
     report(mapping.code, { line: 1, column: 1 }, mapping.message, mapping.fix);
     return finish();
   }
-  const read: SourceRead = sourceText === undefined ? await readSource(absoluteFile) : { text: sourceText };
+  const read = sourceRead ?? (await readSource(absoluteFile));
   if (read.code) {
     report(read.code, { line: 1, column: 1 }, read.message, READ_FIXES[read.code]);
     return finish();
@@ -246,21 +253,22 @@ export async function processPage({
     return finish();
   }
 
+  const assetStep = assetStepOf(assets);
   const prepareData = dataStep(tree, data, { contentRoot, absoluteFile, report, result });
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
-  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData });
+  const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, assetStep });
   if (blocks === null) return finish();
   const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
 
   const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
 
-  const { media, images, describeMedia } = pageMedia(mediaProvider);
+  const { media, images, describeMedia, describeAsset } = pageMedia(mediaProvider, assetStep.assets);
   const components: PageComponentName[] = [...blockNames];
   // Fence question IDs on this page, in document order (§4.6: unique per page).
   const questionIds: Array<{ id: string; position: SourcePosition }> = [];
   const facts: PageTaskFacts = {
     contentRoot, absoluteFile, file, report, diagnostics, describeMedia, result, index,
-    components, headings, questionIds, artRoot,
+    components, headings, questionIds, artRoot, describeAsset, ...assetStep,
   };
 
   await prepareTasks(facts, tasks);
@@ -273,14 +281,10 @@ export async function processPage({
   result.components = components;
   result.images = [...images].sort();
   result.media = mediaVariants(media);
+  Object.assign(result, assetStep.assetUses.toResult());
 
   if (!hasErrors(diagnostics)) {
-    for (const task of tasks) {
-      if (task.kind === 'image') continue;
-      if (!task.render) throw new Error('Generator bug: a component without errors was not prepared');
-      const hast = task.render();
-      retype(task.node, { type: 'componentFence', data: { hast } });
-    }
+    renderTasks(tasks);
     if (sectionLayout) wrapInSections(tree, sectionLayout);
     const sectionAttributes = sectionLayout?.attributeNames ?? [];
     const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
@@ -288,6 +292,16 @@ export async function processPage({
     result.body = renderBody(tree, siteBlockNames, sitePage, renderOptions);
   }
   return finish();
+}
+
+// The prepared HTML of every component in the place of its node.
+function renderTasks(tasks: readonly PageTask[]): void {
+  for (const task of tasks) {
+    if (task.kind === 'image') continue;
+    if (!task.render) throw new Error('Generator bug: a component without errors was not prepared');
+    const hast = task.render();
+    retype(task.node, { type: 'componentFence', data: { hast } });
+  }
 }
 
 // Every stored variant of every image (a CDN's srcset URLs are not), in order of first reference, widths ascending.

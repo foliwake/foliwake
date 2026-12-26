@@ -13,6 +13,15 @@ const EDGE_C0_AND_SPACE = /^[\u0000- ]+|(?<![\u0000- ])[\u0000- ]+$/g;
 /** Result of checkLinkUrl. `pathname` is set for path-absolute links. */
 export type LinkCheck = { ok: true; href: string; pathname: string | null } | { ok: false; message: string; fix: string };
 
+/** The media catalog holds pictures only, and a link cannot show one (media-catalog.md §6). */
+function assetLink(url: string): LinkCheck {
+  return {
+    ok: false,
+    message: `The link ${JSON.stringify(url)} names an item of the media catalog, and only images can name one yet.`,
+    fix: `Show it as an image: \`![what it shows](${url.trim()})\`.`,
+  };
+}
+
 /**
  * Checks a Markdown link destination. `url` is the destination after the
  * parser decoded character references and escapes.
@@ -41,6 +50,7 @@ export function checkLinkUrl(url: string): LinkCheck {
   }
 
   const scheme = match[1].toLowerCase();
+  if (scheme === 'asset') return assetLink(url);
   if (!/^[a-z][a-z0-9+.-]*$/.test(scheme) || !ALLOWED_LINK_SCHEMES.includes(scheme)) {
     return {
       ok: false,

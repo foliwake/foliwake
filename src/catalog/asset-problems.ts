@@ -1,0 +1,65 @@
+// What is said at a reference that names no picture (docs/contracts/media-catalog.md §6). One text per case, for a
+// sync, a preview, `page check` and `foliwake dev` alike.
+import type { AssetProblem } from '../content/page-assets.js';
+import type { NameProblem } from './references.js';
+
+const problem = (code: string, message: string, fix: string): AssetProblem => ({ kind: 'problem', code, message, fix });
+
+const FORMS = 'Write `asset:<path>`, e.g. `asset:maps/old-town`, or `asset:~<item id>`.';
+
+const WHY: Readonly<Record<NameProblem, string>> = {
+  form: 'is not a reference to the media catalog: a path is lower-case words with `-`, `_` and `/`, without an extension',
+  version: 'names a version, and a reference cannot name one yet: a page takes the current version',
+  library: 'names the library of an organisation, which does not exist yet',
+};
+
+export const badReference = (reference: string, why: NameProblem): AssetProblem =>
+  problem('CONTENT_ASSET_INVALID', `${JSON.stringify(reference)} ${WHY[why]}.`, FORMS);
+
+/** `near`: existing names to suggest; empty also for a caller who may not see them. */
+export function unknownAsset(reference: string, near: readonly string[]): AssetProblem {
+  const names = near.map((name) => `\`asset:${name}\``).join(', ');
+  const search = 'Search the catalog: `foliwake asset ls --query <words>`.';
+  const fix = near.length > 0 ? `Did you mean ${names}? ${search}` : search;
+  const message = `The media catalog of this site has no item ${JSON.stringify(reference)}.`;
+  return problem('CONTENT_ASSET_UNKNOWN', message, fix);
+}
+
+export const notAPicture = (reference: string, kind: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_KIND',
+    `${JSON.stringify(reference)} is of the kind "${kind}", and an image is needed here.`,
+    'Name an item that is a picture.',
+  );
+
+const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+
+export const overLimit = (reference: string, bytes: number, maxBytes: number): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_TOO_LARGE',
+    `Image ${JSON.stringify(reference)} is ${megabytes(bytes)}; the limit is ${megabytes(maxBytes)}.`,
+    'Add a smaller version of the item, or raise the image limit of the site.',
+  );
+
+/** The name means another item than in the snapshot selected now: nobody is given another picture unasked. */
+export const reboundAsset = (reference: string, before: string, now: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_REBOUND',
+    `${JSON.stringify(reference)} meant the item ${before} when this source was last synced, and means ${now} now.`,
+    `To take the new item, write \`asset:~${now}\`; to keep the earlier one, \`asset:~${before}\`.`,
+  );
+
+/** A snapshot that does not say which item a reference of its pages means. */
+export const unresolvedAsset = (reference: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_UNKNOWN',
+    `${JSON.stringify(reference)} was not looked up when its source was last synced.`,
+    'Sync the source again, then preview the page.',
+  );
+
+export const missingItem = (reference: string, id: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_UNKNOWN',
+    `${JSON.stringify(reference)} means the item ${id}, which the media catalog of this site does not have.`,
+    'Name another item, sync the source, then preview the page.',
+  );

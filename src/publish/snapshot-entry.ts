@@ -3,6 +3,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { PageEvidence } from '../bindings/evidence.js';
+import { assetBinding } from '../catalog/index.js';
 import { problemsRecord } from '../content/block-problems.js';
 import type { PageResult } from '../content/index.js';
 import { type CompiledReferences, type ReferenceMediaUpload, referenceMediaUploads } from './compilation-code.js';
@@ -101,7 +103,8 @@ async function sourceDigestOf(context: SnapshotContext, page: PageResult, source
   }
   const rename = (file: string) => digestImagePath(sourceRoots, page.source, file);
   const data = await readPageDataInputs(snapshotRoot, page.data, rename);
-  return pageInputDigest({ markdownBytes: sourceBytes, images, mapped: page.mapped, data });
+  const assets = page.assets?.items;
+  return pageInputDigest({ markdownBytes: sourceBytes, images, mapped: page.mapped, data, assets });
 }
 
 // The page's media keys (image variants and inline reference images) and their uploads.
@@ -152,6 +155,26 @@ function withDataKeys(mediaKeys: string[], dataKeys: readonly string[]): string[
   return dataKeys.length === 0 ? mediaKeys : [...new Set([...mediaKeys, ...dataKeys])].sort();
 }
 
+/** The bindings of a page in every domain: its metadata, the uploads of its uses records, and its evidence. */
+interface PageBindings {
+  metadata: Pick<ContentEntry['metadata'], 'entities' | 'assets'>;
+  uploads: Upload[];
+  evidence: PageEvidence;
+}
+
+async function bindingsOfPage(context: SnapshotContext, page: PageResult, pageId: string): Promise<PageBindings> {
+  const entities = await boundEntities(context, page, pageId);
+  const assets = page.assets === undefined ? null : assetBinding(page.assets);
+  return {
+    metadata: {
+      ...(entities ? { entities: entities.binding } : {}),
+      ...(assets ? { assets: assets.binding } : {}),
+    },
+    uploads: [entities, assets].flatMap((bound) => (bound === null ? [] : [bound.upload])),
+    evidence: { ...entities?.evidence, ...assets?.evidence },
+  };
+}
+
 // The entity binding of a page that references entities (src/collections/entity-binder.ts); null without any.
 async function boundEntities(context: SnapshotContext, page: PageResult, pageId: string) {
   if (page.entities === undefined) return null;
@@ -178,20 +201,20 @@ export async function prepareEntry(context: SnapshotContext, page: PageResult): 
   const body = digestBytes(bodyBytes);
   const images = await mediaUploadsOf(context, page);
   const data = entryDataOf(page, context.data);
-  const bound = await boundEntities(context, page, id);
+  const bound = await bindingsOfPage(context, page, id);
   const uploads: Upload[] = [{ key: `${keyPrefix}${blobKey(body)}`, bytes: bodyBytes, contentType: HTML_TYPE }];
   uploads.push(...images.uploads, ...data.uploads.filter((item) => !images.mediaKeys.includes(item.key)));
-  if (bound !== null) uploads.push(bound.upload);
+  uploads.push(...bound.uploads);
   const markdown = previewMarkdownOf(keyPrefix, sourceBytes);
   if (markdown !== null) uploads.push({ key: markdownKey(markdown), bytes: sourceBytes, contentType: MARKDOWN_TYPE });
   const entry: ContentEntry = {
     page_id: id,
     body,
-    metadata: { ...entryMetadataOf(context, page), ...data.metadata, ...(bound ? { entities: bound.binding } : {}) },
+    metadata: { ...entryMetadataOf(context, page), ...data.metadata, ...bound.metadata },
     media: withDataKeys(images.mediaKeys, data.keys),
     source_digest: await sourceDigestOf(context, page, sourceBytes),
     ...(markdown !== null ? { markdown } : {}),
   };
-  const evidence = bound === null ? {} : { evidence: bound.evidence };
+  const evidence = bound.uploads.length === 0 ? {} : { evidence: bound.evidence };
   return { path: pagePath, entry, uploads, htmlContract: page.htmlContract, ...evidence };
 }

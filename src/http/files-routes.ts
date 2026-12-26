@@ -27,7 +27,8 @@ import { sendFilesFailure } from './files-failure.js';
 import { sendDownload } from './files-download.js';
 import { fileSiteOf as defaultFileSiteOf } from './files-site.js';
 import { type FilesRequest, filesRequestOf, handleFiles } from './files-handlers.js';
-import { bearerOf, sendJson } from './wire.js';
+import { type BearerGrants, bearerGrant } from './bearer-grant.js';
+import { sendJson } from './wire.js';
 
 /** The procedure name a key class is asked about (key-classes.ts): an extension key may not upload. */
 export const FILES_PROCEDURE = 'files.write';
@@ -54,24 +55,8 @@ export interface FilesHandlerOptions {
   now?(): number;
 }
 
-export interface FilesRoutesOptions extends FilesHandlerOptions {
+export interface FilesRoutesOptions extends FilesHandlerOptions, BearerGrants {
   publicOrigin: string;
-  grantOf(token: string): Grant | null;
-  mayCall?(token: string, procedure: string): boolean;
-}
-
-// The grant of the request's bearer key, or the refusal.
-function grantFor(req: IncomingMessage, options: FilesRoutesOptions, procedure: string): Grant {
-  const token = bearerOf(req);
-  if (token === null) throw refusal('UNAUTHORIZED', 'unauthorized', 'Send a sign-in key as a bearer token.');
-  const grant = options.grantOf(token);
-  if (grant === null) {
-    throw refusal('TOKEN_INVALID', 'unauthorized', 'The sign-in token is not valid, has expired or was revoked.');
-  }
-  if (!(options.mayCall?.(token, procedure) ?? true)) {
-    throw refusal('KEY_FORBIDS', 'forbidden', 'This sign-in key may not read or upload files; use the CLI.');
-  }
-  return grant;
 }
 
 /** The work of one request: the site, the settings and who asks. */
@@ -161,7 +146,7 @@ export function filesRoutes(options: FilesRoutesOptions) {
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
     const request = filesRequestOf(req.method ?? 'GET', pathname);
     if (request === null) return false;
-    const grantOf = (procedure: string) => grantFor(req, options, procedure);
+    const grantOf = (procedure: string) => bearerGrant(req, options, procedure);
     await answer(req, res, request, { grantFor: grantOf, origin: options.publicOrigin });
     return true;
   };

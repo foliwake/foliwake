@@ -1,7 +1,7 @@
 // Which part of `foliwake server` answers a request on its one port, by Host and path:
 //
 //   <public origin host>  /api/rpc with a Bearer token,
-//                          /api/sites/<site>/files/* with one,
+//                          /api/sites/<site>/files/* and …/media/* with one,
 //                          /api/auth/*, /device*,
 //                          /api/version                     → api      (core over HTTP, CLI login)
 //                          either without one               → admin    (with the dashboard session's grant)
@@ -57,9 +57,9 @@ const isRpcPath = (pathname: string): boolean => pathname === '/api/rpc' || path
 
 // Core over HTTP is served twice: to the CLI with its sign-in token (the API) and to the dashboard
 // with its session cookie and CSRF header (the admin). A Bearer token says which one is meant.
-// The files routes too: with a Bearer key the API's (src/http/files-routes.ts), without one the few a dashboard
-// session may use (src/http/session-media.ts).
-const isFilesPath = (pathname: string): boolean => /^\/api\/sites\/[^/]+\/files\//.test(pathname);
+// The routes of files and of originals too: with a Bearer key the API's (src/http/files-routes.ts, media-routes.ts),
+// without one the few a dashboard session may use (src/http/session-media.ts).
+const isFilesPath = (pathname: string): boolean => /^\/api\/sites\/[^/]+\/(?:files|media)\//.test(pathname);
 
 function isApiPath(pathname: string, bearer: boolean): boolean {
   if (isRpcPath(pathname) || isFilesPath(pathname)) return bearer;

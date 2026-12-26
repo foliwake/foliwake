@@ -5,6 +5,8 @@ import path from 'node:path';
 
 import { BRAND } from '@foliwake/release-formats/brand';
 import { buildSite } from '../../content/index.js';
+import { checkedAssets, imageLimitOf, siteAssetCatalog } from '../../catalog/index.js';
+import type { PageAssets } from '../../content/page-assets.js';
 import type { PageMapper } from '../../content/page-mapping.js';
 import { readSiteCode } from '../../content/site-code.js';
 import { channelEntries } from '../../operations/channel-entries.js';
@@ -40,6 +42,8 @@ export interface ComparePagesOptions {
   mapper?: PageMapper | null;
   /** The site's data setting: data links are checked and their files are inputs of the page; absent: none. */
   data?: DataSettings | null;
+  /** How `asset:` references resolve: which items a page names is part of its input digest. */
+  assets?: PageAssets | null;
 }
 
 // `sourceRoots`: a combined multi-source root (image paths relative to each page's source, as publication does).
@@ -48,12 +52,13 @@ type Compared = { live: SiteRefRecord | null; rows: PageChange[] };
 
 export async function comparePages(options: ComparePagesOptions): Promise<Compared> {
   const { cwd, codeRoot = cwd, contentRoot, store, sourceRoots = null, mapper = null, data = null } = options;
+  const { assets = null } = options;
   const live = store ? await channelEntries(store, 'live') : null;
   const code = store && live ? await readLiveSiteBlocks(store) : await workingSiteCode(codeRoot);
   const authoringDefault = code.authoringDefault ?? null;
   const { externalLinks } = code;
   const compile = { siteBlocks: code, authoringDefault, externalLinks };
-  const site = await buildSite({ cwd, contentRoot, ...compile, mapper, sourceRoots, data });
+  const site = await buildSite({ cwd, contentRoot, ...compile, mapper, sourceRoots, data, assets });
   const remaining = new Map(live?.entries ?? []);
   const rows: PageChange[] = [];
   for (const page of site.pages) {
@@ -75,7 +80,7 @@ export async function comparePages(options: ComparePagesOptions): Promise<Compar
       for (const image of page.images ?? []) images.push({ path: sourceRelativeImage(sourceRoots, page.source, image), bytes: await readFile(path.join(contentRoot, image)) });
       const rename = (file: string) => sourceRelativeImage(sourceRoots, page.source, file);
       const data = await readPageDataInputs(contentRoot, page.data, rename);
-      const digest = pageInputDigest({ markdownBytes, images, mapped: page.mapped, data });
+      const digest = pageInputDigest({ markdownBytes, images, mapped: page.mapped, data, assets: page.assets?.items });
       if (!current) state = 'new';
       else if (current.path !== page.path) {
         state = 'path changed';
@@ -102,7 +107,8 @@ export async function readChanges(runtime: CoreRuntime, site: CoreSite, { change
   try {
     const where = { cwd: filesFrom, codeRoot: config.codeRoot, contentRoot: content.root, store };
     const layout = { sourceRoots: content.sourceRoots, mapper: content.mapper, data: config.data ?? null };
-    compared = await comparePages({ ...where, ...layout });
+    const catalog = { catalog: siteAssetCatalog(config), maxBytes: imageLimitOf(config), suggest: false };
+    compared = await comparePages({ ...where, ...layout, assets: checkedAssets(catalog) });
   } finally {
     await content.dispose();
   }

@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { unaskedAssets } from '../../catalog/index.js';
 import { type PageResult, processPage } from '../../content/page.js';
 import type { MediaDescription, MediaProvider } from '../../media/index.js';
 import type { SourceConfig } from '../../sources/config.js';
@@ -16,6 +17,12 @@ import type { ViewCode } from './live-code.js';
 
 /** The size an image without one from the source is described with (CSS scales it down to the column). */
 const DEFAULT_SIZE = { width: 1200, height: 800 };
+
+/** A view reads one document of a source, not the catalog of the site. */
+const NOT_LOOKED_UP = {
+  message: 'Pictures of the media catalog are not shown in this view.',
+  fix: 'Preview the page to see them.',
+};
 
 export interface ViewImage {
   /** The media name the Markdown uses, relative to the document. */
@@ -78,13 +85,14 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
       cwd: root,
       contentRoot: root,
       absoluteFile: file,
-      sourceText: request.markdown,
+      sourceRead: { text: request.markdown },
       media: viewMedia(request),
       siteBlocks: code.pack ? { pack: code.pack, soft: true } : { pack: null, problem, soft: true },
       templates: code.artifact.templates,
       authoringDefault: code.artifact.authoring,
       references: code.references,
       mapping: mapper?.(document) ?? null,
+      assets: unaskedAssets(NOT_LOOKED_UP),
     });
     return result;
   } finally {

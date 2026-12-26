@@ -1,6 +1,6 @@
 // The proof mark in a page row's margin: one status per page, a vermilion caret with its word, and a tooltip
 // that says in plain words what the mark means (owner's request). «Edited» (a newer version in the source,
-// not in the preview yet) and «Data updated» (newer data from a table the page shows) have a dashed caret.
+// not in the preview yet) and «Data updated» (newer data from a table, or of a catalog picture, the page shows) have a dashed caret.
 // Folder rows carry a count instead («3 to publish»), no caret.
 //
 // The tooltip shows on hover and while the row (or the mark) has keyboard focus; the row names it with
@@ -32,14 +32,14 @@ export function markMeaning(kind: MarkKind, livePath: string | null = null): str
     case 'edited':
       return 'Edited: the source has a newer version than the preview. Update the preview to see it here.';
     case 'data':
-      return 'Data updated: a table this page shows has changed since its preview. Update the preview to see it here.';
+      return 'Data updated: a table or a catalog picture on this page changed since its preview. Update the preview to see it here.';
   }
 }
 
 type Marked = Pick<PageAnswer, 'status' | 'publishable' | 'edited'> & Partial<Pick<PageAnswer, 'dataUpdated'>>;
 
 /**
- * A page's one mark: what publishing does to it, else a newer edit in the source, else newer data from a table;
+ * A page's one mark: what publishing does to it, else a newer edit in the source, else newer data from a table or the media catalog;
  * null when unchanged.
  */
 export function markOf(page: Marked, pending = false): MarkKind | null {

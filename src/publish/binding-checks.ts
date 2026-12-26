@@ -2,6 +2,7 @@
 //
 // - A binding whose version or uses record the store no longer has refuses the operation
 //   (PUBLISH_BINDING_UNAVAILABLE): checked before every live write of a publication and before a migration commit.
+// - A page that shows pictures of the media catalog is refused at the same places (PUBLISH_ASSETS_UNSUPPORTED).
 // - A migration commit carries the entries of its reviewed preview: each bound version must answer under the rules of
 //   the code it brings live (PUBLISH_COLLECTION_RULES_CHANGED); the preview made them so, and this checks it again.
 // - A content publication that rebases onto other live code than it prepared its pages with: its pages were not
@@ -37,8 +38,24 @@ async function unavailable(store: Pick<Store, 'get'>, entry: BoundEntry): Promis
   return (await readUses(store, 'entities', binding.uses)) === null ? 'the record of what it shows' : null;
 }
 
+/**
+ * Refuses entries that show pictures of the media catalog: a preview can show them, and nothing takes them live yet
+ * (PUBLISH_ASSETS_UNSUPPORTED). Asked before anything of a publication is uploaded and before every live write.
+ */
+export function refuseBoundAssets(entries: Iterable<BoundEntry>): void {
+  const pages = [...entries].filter((entry) => bindingsOf(entry.metadata).assets !== undefined);
+  if (pages.length === 0) return;
+  throw new PublishError(
+    'PUBLISH_ASSETS_UNSUPPORTED',
+    `These pages show pictures of the media catalog: ${named(pages.map((entry) => entry.page_id))}. They can be ` +
+      'previewed, but not published yet. Nothing was published. To publish them now, put the pictures beside the ' +
+      'pages and name them by path.',
+  );
+}
+
 /** Refuses entries whose bound objects the store no longer has (PUBLISH_BINDING_UNAVAILABLE). */
-export async function refuseUnavailableBindings(store: Pick<Store, 'get'>, entries: Iterable<BoundEntry>) {
+export async function refuseUnavailableBindings(store: Pick<Store, 'get'>, entries: readonly BoundEntry[]) {
+  refuseBoundAssets(entries);
   const problems: string[] = [];
   for (const entry of entries) {
     const why = await unavailable(store, entry);

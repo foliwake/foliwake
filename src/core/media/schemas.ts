@@ -96,6 +96,11 @@ export const listInput = z.strictObject({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
+/** The names of one request of `media.resolve`. */
+export const RESOLVE_MAX = 200;
+
+export const resolveInput = z.strictObject({ site: siteId, names: z.array(itemName).min(1).max(RESOLVE_MAX) });
+
 /** The most files one plan is asked for: a query travels in its address. */
 const PLAN_FILES_MAX = 20;
 
@@ -140,6 +145,21 @@ const itemFields = {
 };
 
 export const itemRow = z.object({ ...itemFields, current: z.object(versionFields) });
+
+export const resolvedSchema = z.object({
+  /** The site's limit of an image, in bytes: a page may not show a larger one. */
+  maxBytes: z.number(),
+  /** One answer for each name, in the order asked. */
+  names: z.array(
+    z.object({
+      name: z.string(),
+      /** The item the name means, as in a list; null when there is none the caller may read. */
+      item: itemRow.extend({ size: z.object({ width: z.number(), height: z.number() }).nullable() }).nullable(),
+      /** For an unknown path: up to three existing names nearest to it. */
+      near: z.array(z.string()),
+    }),
+  ),
+});
 
 export const listSchema = z.object({
   items: z.array(itemRow),
@@ -231,5 +251,6 @@ export type ItemRow = z.infer<typeof itemRow>;
 export type ItemView = z.infer<typeof itemSchema>;
 export type ItemList = z.infer<typeof listSchema>;
 export type Change = z.infer<typeof changeSchema>;
+export type ResolvedNames = z.infer<typeof resolvedSchema>;
 export type RequestView = z.infer<typeof requestSchema>;
 export type StoredFile = z.infer<typeof storedFile>;

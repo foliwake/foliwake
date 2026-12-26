@@ -27,6 +27,16 @@ export interface EntryDataFile extends EntryStoredFile {
   pointer?: true;
 }
 
+/** The stored file of a bound catalog version. */
+export interface EntryAssetVersion {
+  sha256: string;
+  /** Without the dot. */
+  ext: string;
+  kind: string;
+  bytes: number;
+  class: 'media' | 'private';
+}
+
 /**
  * Page metadata of a content entry; `lang` only when the page declares one. `blocks` only on pages that use site
  * blocks: the signature of each site block definition the page was compiled with. `template` only on pages that
@@ -73,4 +83,10 @@ export interface ContentEntryMetadata {
    * from, and the digest of its private uses record. Other entries keep their digests.
    */
   entities?: { versions: Record<string, string>; uses: string };
+  /**
+   * Only on a page that names items of the media catalog (media-catalog.md §7.1): the item versions it was built with,
+   * by `<item id>@<n>`, and the digest of its private uses record. An original (class `private`) is named here only,
+   * never in `media` or `files`.
+   */
+  assets?: { versions: Record<string, EntryAssetVersion>; uses: string };
 }

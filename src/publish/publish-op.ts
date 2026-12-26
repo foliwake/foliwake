@@ -2,6 +2,7 @@
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
 import { snapshotItem } from './preview-evidence.js';
+import { refuseBoundAssets } from './binding-checks.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
@@ -274,6 +275,7 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const { prepared } = await timings.phase('content.prepare', () =>
         pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, pinned }),
       );
+      refuseBoundAssets(prepared.map((p) => p.entry));
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

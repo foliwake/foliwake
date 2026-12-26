@@ -3,10 +3,12 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
-`media.*` of §11 over it for still images and the browser sessions of §12. It is written first so that the parts that
-follow are built against one text and one set of golden vectors (§10). A part marked **reserved** is named here so
-that later work does not collide with it; its rules are not fixed yet. A part marked **open** is a question that must
-be settled before the part that needs it is built.
+`media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to pictures (§6) and their release
+bindings up to a preview (§7): nothing takes a page with a binding live yet (`PUBLISH_ASSETS_UNSUPPORTED`). It is
+written first so that the parts that follow are built against one
+text and one set of golden vectors (§10). A part marked **reserved** is named here so that later work does not collide
+with it; its rules are not fixed yet. A part marked **open** is a question that must be settled before the part that
+needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
 not a second store: bytes stay at `media/<sha256>.<ext>` ([files-api.md](files-api.md)) or at the private key of
@@ -697,6 +699,12 @@ Content names an item with a reference in the place of a path:
   page field `image`, a block field that takes an image or a file
   ([content-components.md](content-components.md) §5).
 
+- Today only images may name an item, and the catalog holds still images only. A link that names one is
+  `CONTENT_URL_SCHEME` with a text that says so; an item that is no picture is `CONTENT_ASSET_KIND`.
+- The author's alt text wins. Where it is missing (`![](asset:…)`), the page takes the item's own, in the page's
+  language, then its primary subtag, then the site's default language; `CONTENT_IMAGE_ALT_MISSING` is given only when
+  the item has none either. A decorative picture (`![ ](asset:…)`, `alt: ""` in component YAML) takes nothing.
+
 ### 6.1 The source snapshot binding
 
 A reference by path is resolved to an **id** when its source is synced, and the id is kept in the source snapshot:
@@ -712,11 +720,61 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   A sync at which a reference whose text did not change would resolve to another item than in the selected snapshot
   (a path was freed and taken by another item) is refused (`CONTENT_ASSET_REBOUND`, naming both items): the author
   confirms by editing the reference.
+- The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields and
+  the page image, also in a block the live code does not know, which other code may read later. Such a name keeps the
+  item it was last known to mean, whatever is wrong with that item now (its kind, its size, that it is gone); it may not
+  come to mean another one (`CONTENT_ASSET_REBOUND`) and must be of a valid form (`CONTENT_ASSET_INVALID`). A name that
+  never meant an item is left out, and a preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
+- One check says whether an item may be shown, at a sync, a preview, `page check` and in `foliwake dev`: it is a
+  picture, and within the site's limit of an image.
+- A working folder (a source without snapshots) has no map: its names are resolved when it is read.
+- A source that resolves a reference, and a preview that binds one, act for their site, which may use its own files.
+  The right of who started them decides only whether the names of other items are told (§9).
 - Usage is derived, never authoritative. The usage of a site release is the shared module's cache at
   `bindings/v1/assets/usage/<site release>.json`, rebuilt from the release's uses records whenever it is missing.
   The items that the selected snapshot of each source binds are recorded at `usage/v1/snapshots/<source>.json`,
   because a selection is local state that a server with an empty disk must be able to recover (**reserved**: its
   rules come with usage). Neither decides anything on its own.
+
+### 6.2 Working folders
+
+`foliwake dev` and `page check` resolve the references of a working folder through one resolver (`src/catalog/local/`).
+They ask the site's own catalog where its storage is at hand, else the server the folder is linked to
+(`.foliwake/connection.json` in the code root) with the sign-in this computer keeps for it: `media.resolve` for names
+(§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture. The link and the
+sign-in are read again before each of these questions.
+
+Each build of the folder asks one question: for the names of exactly its pages, as the Markdown parser reads them, in as
+few requests as the length of an address allows. Text in code, hidden files and files that are no pages are not looked
+at. The pages are then made from the same reading of their files. What the question brings, an answer or none, belongs
+to that build and to nothing else. When the link or the sign-in is another one at a later request of the question, or
+the question takes 30 seconds, there is no answer.
+
+| The answer | A name | Said |
+| --- | --- | --- |
+| there is one | is checked as at a sync | the same errors; `CONTENT_ASSET_UNKNOWN` with up to three of the nearest names, former paths included |
+| there is none: a refusal, no sign-in, no connection, a timeout, any failure of any of its requests | is a placeholder, every one of them | one warning a page that says why, `CONTENT_ASSET_UNCHECKED` |
+| the folder is not linked; **no server is asked**, also not the one this computer is signed in to | is a placeholder | one warning a page: link the folder |
+
+- A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
+- **Nothing about names is kept on disk, and no earlier answer is used in the place of a missing one.** Without an answer
+  the next page load asks again.
+- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed. When its
+  answer is 30 seconds old, or missing, and no file changed, the next page load asks again: with the same answer the
+  site stays, with the time of this question; from another answer, or none, the next site is built. So it shows a changed
+  item, or that access is gone, at the first page load at least 30 seconds after the last question. A page load asks at
+  most once. Nobody is asked while nothing is loaded, and an open page does not reload by itself for a change of the
+  catalog.
+- Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
+  project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
+  present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
+  pages, shows none. A request for a picture whose answer is 30 seconds old
+  renews the site first, as a page load does. Each original is fetched once, however many ask.
+- A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
+  bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
+  page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
+  another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
+- `page check` reads no original.
 
 ## 7. Release bindings
 
@@ -778,6 +836,10 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   included), `n` counted from 1 in source order among the references of that use; `front:image` for the page field
   `image`; `block:<ordinal of the block>:<field>` for a block field. It is the key by which a later build finds
   the values of an earlier one.
+- A picture written in Markdown is `body:image:<n>` wherever it stands, in the running text or in a block of any kind,
+  so the ids do not depend on which blocks the code declares. An image field of a component fence is
+  `block:<n>:<field>`: `n` counts the fences of the page from 1, and each run of other characters in the field becomes
+  one `-` (`steps[0].image.src` → `steps-0-image-src`).
 - `as` is the reference as the author wrote it. `use` is `image` or `file`. `to` is the key of the bound version.
 - `took` holds every value the page's HTML took from the item for this occurrence, as it was written into the HTML:
   `alt`, the item's text in the page's language, when the author wrote none; and for a link to a file `name`, the
@@ -845,6 +907,26 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   the live release, each release in the restorable history, each preview, each operation that is not finished.
   A uses record that is missing makes the page's usage **unknown**, never empty.
 
+- **The catalog of an operation.** A preparation reads the catalog once, at its first reference; a site whose pages name
+  no item reads nothing more. An original comes from the site's store by the bound version, its SHA-256 checked. A copy
+  kept in the site's state folder saves the transfer, not the question: that the store still has the object, at its
+  size, is asked every time. A catalog or an original that cannot be read refuses the operation
+  (`PUBLISH_BINDING_UNAVAILABLE`). No answer holds a private key or what a store said.
+- **Until publication is built:** a page with a binding is refused before anything of the operation is uploaded and
+  again before every live write, a migration's commit and the recovery of an unknown commit included
+  (`PUBLISH_ASSETS_UNSUPPORTED`). Other pages of the same preview may go live.
+
+### 7.5 "Data updated"
+
+A page of the preview is marked as data updated ([pages-api.md](pages-api.md)) when one of its bound versions is not
+the current one of its item, when an alt text it took reads differently now, or when its uses record is gone. Told
+from the bindings and the state of the catalog alone, with no sync and nothing rendered. The answer is kept for that
+preview, that state of the catalog and the records that are gone, as they were seen together: each request reads the
+catalog's root and asks for each such page whether its record is there, and an answer during which one of them changed
+is not kept. A preview without items costs neither. When a part cannot be told, no page is marked and `dataKnown` is
+false. Not told: an alt text an item was given after a page was built without one, since a binding records what a page
+took.
+
 ## 8. Key classes
 
 - **`media`**, at `media/<sha256>.<ext>`, is delivered as today, on each path by its own rule:
@@ -858,6 +940,11 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 
 - The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `indexed`, `geojson`
   and `text` are `media`. Build inputs and other bytes that must never be public are `private`.
+- The API reads an original by its item and version, never by its hash:
+  `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
+  `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
+  `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer), `429 RATE_LIMITED` over 1,200 requests a minute of one key
+  (not of its account). Whole, `Cache-Control: no-store`; the caller checks the SHA-256.
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
 - A release never lists a `private/` key in `media`, and nothing that names bytes by hash alone (a batch check, a
@@ -940,6 +1027,7 @@ its uses record key and its bindings digest.
 | --- | --- | --- |
 | `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
+| `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. A query is sent in the address: a client splits long lists |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |

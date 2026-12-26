@@ -2,10 +2,13 @@
 // collections differ from the versions derived now, for the code the preview was compiled with, from the selected
 // snapshots' tables. Marked through the preview's usage index, without reading a page body. A page whose uses
 // record the store no longer has is marked too: it cannot be published as it is, a new preview binds it again.
+import { missingPages } from '../../bindings/usage-cache.js';
+import { type AssetCatalog, EPOCH_KEY, mediaUpdatedPages } from '../../catalog/index.js';
 import { channelMarks } from '../../collections/channel-marks.js';
 import type { CollectionReading } from '../../collections/reading.js';
 import type { PageEntities } from '../../collections/page-entities.js';
 import type { PinnedSnapshots } from '../../collections/table-source.js';
+import { type Digest, digestBytes } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
 import type { Side } from './release-sides.js';
 
@@ -22,6 +25,9 @@ export interface DataUpdates {
 
 const NONE: DataUpdates = { known: true, keep: true, pages: new Set() };
 
+/** The marks when they cannot be told now. */
+export const UNTOLD: DataUpdates = { known: false, keep: false, pages: new Set() };
+
 /** Whether every collection was derived: only then may marks be kept with the releases and selections. */
 function allDerived(entities: PageEntities | null): boolean {
   return [...(entities?.collections.values() ?? [])].every((item) => item.kind === 'derived');
@@ -30,9 +36,65 @@ function allDerived(entities: PageEntities | null): boolean {
 function boundEntries(preview: Side) {
   const entries = [];
   for (const [id, entry] of preview.entries) {
-    if (entry.bound !== null) entries.push({ page_id: id, path: entry.path, metadata: entry.bound });
+    if (entry.bound?.entities !== undefined) entries.push({ page_id: id, path: entry.path, metadata: entry.bound });
   }
   return entries;
+}
+
+/** The pages of the preview that show pictures of the media catalog. */
+const mediaEntries = (preview: Side | null) =>
+  [...(preview?.entries ?? [])].flatMap(([id, { bound }]) =>
+    bound?.assets === undefined ? [] : [{ page_id: id, lang: bound.lang, assets: bound.assets }],
+  );
+
+/** What the marks for the media catalog are told from, as it was seen once. */
+export interface MediaSeen {
+  /** The digest of the catalog's one mutable record, which is another after every change; null: none. */
+  root: string | null;
+  /** The pages whose uses record is gone, sorted. */
+  missing: string[];
+}
+
+async function rootSeen(store: Store): Promise<string | null> {
+  const root = await store.get(EPOCH_KEY);
+  return root.status === 'ok' ? digestBytes(root.body) : null;
+}
+
+/** Null, and nothing read, for a preview without such pages. */
+export async function seeMedia(store: Store, preview: Side | null): Promise<MediaSeen | null> {
+  const bound = mediaEntries(preview);
+  if (bound.length === 0) return null;
+  const records = new Map(bound.map(({ page_id, assets }) => [page_id, assets.uses as Digest]));
+  const [root, missing] = await Promise.all([rootSeen(store), missingPages(store, 'assets', records)]);
+  return { root, missing };
+}
+
+/** Two answers as one: known and kept only when both are, and nothing is marked while one is not known. */
+export function bothUpdates(a: DataUpdates, b: DataUpdates): DataUpdates {
+  if (!a.known || !b.known) return UNTOLD;
+  return { known: true, keep: a.keep && b.keep, pages: new Set([...a.pages, ...b.pages]) };
+}
+
+/**
+ * The preview's pages whose pictures of the media catalog, or the alt texts they took, changed since (media-catalog.md
+ * §7.5), and those whose uses record is gone. Told for `seen`, and not kept when the store reads differently by now.
+ */
+export async function mediaUpdates(
+  { catalog, store }: { catalog: AssetCatalog; store: Store },
+  preview: Side | null,
+  seen: MediaSeen | null,
+): Promise<DataUpdates> {
+  if (seen === null) return NONE;
+  const gone = new Set(seen.missing);
+  const there = mediaEntries(preview).filter(({ page_id }) => !gone.has(page_id));
+  try {
+    const { state } = await catalog.read();
+    const { pages, whole } = await mediaUpdatedPages(store, state, there);
+    const keep = whole && (await rootSeen(store)) === seen.root;
+    return { known: true, keep, pages: new Set([...gone, ...pages]) };
+  } catch {
+    return UNTOLD;
+  }
 }
 
 /**
@@ -56,6 +118,6 @@ export async function dataUpdatedPages(
     const pages = new Set([...marking.marked.keys(), ...marking.unknown]);
     return { known: true, keep: allDerived(entities), pages };
   } catch {
-    return { known: false, keep: false, pages: new Set() };
+    return UNTOLD;
   }
 }

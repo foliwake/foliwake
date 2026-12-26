@@ -38,7 +38,8 @@ export function rawLinkUrls(tree: Root): string[] {
   return urls;
 }
 
-function definitionsOf(tree: Root): Map<string, Definition> {
+/** The link and image definitions of a document; the first of a name wins. */
+export function definitionsOf(tree: Root): Map<string, Definition> {
   const definitions = new Map<string, Definition>();
   visitParents(tree, 'definition', (node) => {
     if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
@@ -47,20 +48,25 @@ function definitionsOf(tree: Root): Map<string, Definition> {
 }
 
 /** Markdown images, reference images and component image fields, in document order. */
-export function rawImageReferences(tree: Root): string[] {
+export const rawImageReferences = (tree: Root): string[] =>
+  placedImageReferences(tree).map(({ reference }) => reference);
+
+/** The same, each with its place; a component field has the place of its fence. */
+export function placedImageReferences(tree: Root): Array<SourcePosition & { reference: string }> {
   const definitions = definitionsOf(tree);
-  const references: string[] = [];
+  const references: Array<SourcePosition & { reference: string }> = [];
+  const add = (node: Nodes, reference: string) => references.push({ ...startOf(node), reference });
   visitParents(tree, (node, ancestors) => {
-    if (node.type === 'image') references.push(node.url);
+    if (node.type === 'image') add(node, node.url);
     else if (node.type === 'imageReference') {
       const definition = definitions.get(node.identifier);
-      if (definition) references.push(definition.url);
+      if (definition) add(node, definition.url);
     } else if (node.type === 'code' && node.lang === 'component' && !node.meta) {
       const parent = ancestors[ancestors.length - 1];
       if (parent.type !== 'root' || startOf(node).column !== 1) return;
       const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
       if (parsed.issues.length > 0) return;
-      for (const image of validateComponent(parsed.contents, parsed.sourceOf).images) references.push(image.value);
+      for (const image of validateComponent(parsed.contents, parsed.sourceOf).images) add(node, image.value);
     }
   });
   return references;

@@ -122,7 +122,8 @@ test('an object of another size at the shared key is not trusted: the create-onl
     const refused = await publisher.preview({ pages: ['walk'], requestedBy: 'test' });
     assert.equal(refused.state, 'failed', JSON.stringify(refused));
     assert.equal(refused.code, 'PUBLISH_STORE_FAILED');
-    assert.match(refused.message, /already holds different bytes/);
+    assert.match(refused.message, /holds a missing or unexpected record/);
+    assert.doesNotMatch(refused.message, /media\//);
   } finally {
     publisher.close();
   }
@@ -254,7 +255,7 @@ for (const [name, change] of [
         .commitMigration({ preview: rebuilt.siteRelease, requestedBy: 'test' })
         .catch((error) => ({ state: 'threw', message: error.message }));
       assert.ok(!['committed', 'done'].includes(refused.state), JSON.stringify(refused));
-      assert.match(refused.message, /missing from the store|different bytes/);
+      assert.match(refused.message, /missing from the store|holds a missing or unexpected record/);
       assert.deepEqual(await readJson(store, 'refs/live.json'), before, 'live is unchanged');
     } finally {
       committing.close();
@@ -278,7 +279,8 @@ test('a preview refuses a copy of live whose shared media object is missing; the
   try {
     const refused = await previewing.preview({ pages: ['questions'], requestedBy: 'test' });
     assert.notEqual(refused.state, 'done', JSON.stringify(refused));
-    assert.match(refused.message, new RegExp(`Live object ${image} is missing`));
+    assert.match(refused.message, /holds a missing or unexpected record/);
+    assert.ok(!refused.message.includes(image), 'no key is told');
     assert.equal((await store.get('refs/preview.json')).status, 'missing', 'no preview was committed');
   } finally {
     previewing.close();

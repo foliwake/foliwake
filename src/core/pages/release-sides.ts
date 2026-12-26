@@ -25,8 +25,17 @@ export interface SideEntry {
   sourceDigest: string | null;
   /** The page fields (front matter), which may name another header or footer for this page. */
   fields: Readonly<Record<string, unknown>> | undefined;
-  /** Its entity binding and language, for "data updated"; null for a page without a binding. */
-  bound: { lang?: string; entities: { versions: Record<string, string>; uses: string } } | null;
+  /** Its bindings and language, for "data updated"; null for a page without any. */
+  bound: BoundSide | null;
+}
+
+type Bound = { versions: Record<string, string>; uses: string };
+
+/** What a page is bound to: collection versions, and versions of media catalog items. */
+export interface BoundSide {
+  lang?: string;
+  entities?: Bound;
+  assets?: { versions: Record<string, unknown>; uses: string };
 }
 
 export interface Side {
@@ -81,11 +90,14 @@ function renderingDigest(body: string, metadata: unknown, media: string[]): stri
     .digest('base64url');
 }
 
-/** The binding of an entry's metadata, and its language: what "data updated" reads of it. */
+/** The bindings of an entry's metadata, and its language: what "data updated" reads of it. */
 function boundOf(metadata: unknown): SideEntry['bound'] {
-  if (!isObject(metadata) || !isObject(metadata.entities)) return null;
-  const entities = metadata.entities as NonNullable<SideEntry['bound']>['entities'];
-  return typeof metadata.lang === 'string' ? { lang: metadata.lang, entities } : { entities };
+  if (!isObject(metadata)) return null;
+  const bound: BoundSide = {};
+  if (isObject(metadata.entities)) bound.entities = metadata.entities as Bound;
+  if (isObject(metadata.assets)) bound.assets = metadata.assets as NonNullable<BoundSide['assets']>;
+  if (Object.keys(bound).length === 0) return null;
+  return typeof metadata.lang === 'string' ? { lang: metadata.lang, ...bound } : bound;
 }
 
 function entryOf(path: string, raw: Json, prefix: string): SideEntry {

@@ -10,13 +10,12 @@ import { normalizePathSuggestion } from '../content/index.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
 import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
-import { localPageHtml } from './dev-page.js';
+import { failedPageHtml, localPageHtml } from './dev-page.js';
 import { createLiveCodeWatcher } from './code-watcher.js';
 import { BASE_HEADERS, CODE_PREFIXES, NotFound, decodeSegments, isEngineFile, serveCodeFile } from './local-code.js';
 import { createDevChecker } from './dev-checks.js';
@@ -24,10 +23,10 @@ import { devBlocksPage } from './dev-blocks.js';
 import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
-import { createDevSite } from './dev-site.js';
+import { type BuiltSite, createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
-import { isDevDataRequest, serveDevData } from './dev-data.js';
-import { isPictureRequest, serveCollectionPicture, watchCollections } from './dev-collections.js';
+import { devFiles, serveDevFile } from './dev-files.js';
+import { watchCollections } from './dev-collections.js';
 
 const TAG = `[${BRAND.command}]`;
 
@@ -61,12 +60,11 @@ export function createDevServer({
   reload,
   data = null,
   collections = null,
+  assetSource = null,
   keepSite = false,
 }: DevServerOptions): DevServer {
-  // One long-lived provider: decode validation is memoised, variants are cached on disk.
-  const media = devMediaProvider(cwd, contentRoot, data);
-
-  const devSite = createDevSite({ cwd, contentRoot, media, mapper, sourceRoots, data, collections, log, keep: keepSite });
+  const files = devFiles({ cwd, contentRoot, data, collections });
+  const devSite = createDevSite({ ...files, assetSource, mapper, sourceRoots, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -97,8 +95,8 @@ export function createDevServer({
     );
   }
 
-  async function servePage(res: ServerResponse, rawPath: string, method: Method): Promise<void> {
-    const { site, code } = await devSite.current();
+  async function servePage(res: ServerResponse, rawPath: string, method: Method, built: BuiltSite): Promise<void> {
+    const { site, code } = built;
     const matches = site.pages.filter((page) => page.path === rawPath);
     if (matches.length === 0) {
       // A non-normalized form of an existing path is redirected (§9).
@@ -111,19 +109,7 @@ export function createDevServer({
     const failing = matches.filter(
       (page) => page.body == null || page.diagnostics.some((d) => d.severity === 'error'),
     );
-    if (failing.length > 0) {
-      const diagnostics = failing.flatMap((page) => page.diagnostics);
-      return sendHtml(
-        res,
-        500,
-        renderDiagnosticsPage({
-          title: `Cannot render ${rawPath}`,
-          intro: `The page source has ${diagnostics.filter((d) => d.severity === 'error').length} error(s).`,
-          diagnostics,
-        }),
-        method,
-      );
-    }
+    if (failing.length > 0) return sendHtml(res, 500, failedPageHtml(rawPath, failing), method);
     // The stylesheets of the components on this page are linked by the shell, so they
     // apply at first paint (no flash of unstyled blocks); the loader reuses these links.
     // The descriptor: the one read with the site code (generated from block folders or the
@@ -134,7 +120,8 @@ export function createDevServer({
 
   // `<page path>.plain.html`: the page's body without the shell, as preview and live serve it.
   async function servePlain(res: ServerResponse, plainPath: string, method: Method): Promise<void> {
-    const site = await loadSite();
+    const built = await devSite.current();
+    const { site } = built;
     const paths = new Set(site.pages.flatMap((page) => (page.path === null ? [] : [page.path])));
     const pagePath = plainPageOf(paths, plainPath);
     if (pagePath === null) {
@@ -142,7 +129,7 @@ export function createDevServer({
       return send(res, 409, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, text, method);
     }
     const page = site.pages.find((candidate) => candidate.path === pagePath && candidate.body != null);
-    if (!page) return servePage(res, pagePath, method); // its diagnostics page, or 404
+    if (!page) return servePage(res, pagePath, method, built); // its diagnostics page, or 404
     // The fragment as the origin serves it: no shell and no live-reload script.
     const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
     send(res, 200, headers, String(page.body), method);
@@ -172,11 +159,8 @@ export function createDevServer({
       if (rawPath === DESCRIPTOR_URL && sendGeneratedDescriptor(res, await devSite.currentCode(), method)) return;
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
-      if (first === 'media' && isDevDataRequest(data, rest)) {
-        return await serveDevData(res, { contentRoot, data, rest, method, headers: req.headers });
-      }
-      if (first === 'media' && segments.length > 1) return await serveMediaVariant(res, media, rest, query, method);
-      if (isPictureRequest(collections, segments)) return await serveCollectionPicture(res, cwd, segments, method);
+      const fileRequest = { path: rawPath, segments, query, method, headers: req.headers };
+      if (await serveDevFile(res, files, fileRequest, devSite.pictureOf)) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);
@@ -185,7 +169,7 @@ export function createDevServer({
       const plainPath = devPlainPath(rawPath);
       if (plainPath !== null) return await servePlain(res, plainPath, method);
       if (isMissingAsset(segments)) throw new NotFound();
-      return await servePage(res, rawPath, method);
+      return await servePage(res, rawPath, method, await devSite.current());
     } catch (error) {
       if (error instanceof NotFound || propertyOf(error, 'code') === 'ENOENT' || propertyOf(error, 'code') === 'EISDIR') {
         return sendHtml(res, 404, renderNotFoundPage(rawPath), method);

@@ -5,6 +5,7 @@ import { siteBlobLookup } from '../../files/site-blobs.js';
 import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
 import { dataSyncOptions } from '../../sites/file-settings.js';
+import { assetSyncOptions } from '../../catalog/index.js';
 import { collectionSyncOptions } from '../../collections/sync-options.js';
 import type { CodeReleaseId } from '../../publish/records.js';
 import type { SyncResult } from '../../sources/coordinator.js';
@@ -87,6 +88,7 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
     // A migration's sync also reads the tables its prepared code names, as waiting code's (§5.5).
     ...collectionSyncOptions(config, (validationCode as CodeReleaseId | undefined) ?? null),
+    ...assetSyncOptions(config),
     waitForRunning: true, // one sync of a source at a time
     signal: work.signal,
     credentials: credentialsOfRuntime(work.runtime),

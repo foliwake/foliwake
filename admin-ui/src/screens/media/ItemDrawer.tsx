@@ -73,13 +73,14 @@ function Words({ item }: { item: MediaItem }) {
 }
 
 function Names({ item }: { item: MediaItem }) {
+  const reference = `asset:${item.path}`; // as a page names it: ![…](asset:…)
   return (
-    <section className="grid gap-1.5 text-sm" aria-label="Path">
+    <section className="grid gap-1.5 text-sm" aria-label="Reference">
       <div className="flex flex-wrap items-center gap-3">
         <code className={cn(codeClass, 'px-2 py-1')} data-testid="media-path">
-          {item.path}
+          {reference}
         </code>
-        <CopyButton text={item.path} label="path" />
+        <CopyButton text={reference} label="reference" />
       </div>
       {item.aliases.length > 0 ? (
         <p className="text-muted-foreground text-xs">

@@ -69,5 +69,5 @@ test('a stored file holding other bytes is still an integrity failure', async (t
     fake.objects.set(files[0], { body, etag: `"${createHash('md5').update(body).digest('hex')}"` }); // a real store's ETag follows its bytes
   });
   assert.notEqual(again.state, 'done', JSON.stringify(again));
-  assert.match(JSON.stringify(again), /integrity|different bytes/i);
+  assert.match(JSON.stringify(again), /holds a missing or unexpected record/);
 });

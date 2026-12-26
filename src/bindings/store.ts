@@ -9,6 +9,7 @@
 import { putRecordAt } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type Digest, digestBytes } from '../shared/canonical.js';
+import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
 import type { BindingDomain } from './records.js';
 
@@ -36,7 +37,11 @@ export function usesUpload(domain: BindingDomain, record: Uint8Array) {
 }
 
 /** Thrown when a stored binding object does not hold what its name says. */
-export class BindingStoreIntegrity extends Error {}
+export class BindingStoreIntegrity extends StoreError {
+  constructor(message: string) {
+    super('integrity', message);
+  }
+}
 
 /** The bytes of a uses record, or null when the store has none; bytes of another digest are an integrity failure. */
 export async function readUses(store: Pick<Store, 'get'>, domain: BindingDomain, digest: Digest) {
