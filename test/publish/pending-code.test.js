@@ -89,6 +89,20 @@ test('publishing a page while new code waits builds it on live code; the pending
   assert.match(await html(store, Object.values(after.cr.entries).find((entry) => entry.page_id === 'a'), ''), /Published while code waits/);
 });
 
+test('a page reviewed on a branch host with the waiting code is refused: publishing would build it on live code', async () => {
+  const { ws, store, publisher, code, liveCode } = await pendingSite();
+  await writeContent(ws, 'a.md', page('a', 'Seen on the new code.'));
+  const { siteRelease: preview } = await publisher.preview({ pages: ['a'], requestedBy: 'test' });
+  const before = await live(store);
+  const publish = (seen) => publisher.publish({ pages: ['a'], expect: { preview, code: seen }, requestedBy: 'test' });
+  const refused = await publish(code);
+  assert.equal(refused.code, 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
+  assert.ok(refused.message.includes(code) && refused.message.includes(liveCode), refused.message);
+  assert.equal((await live(store)).ref.site_release, before.ref.site_release, 'live unchanged');
+  const published = await publish(liveCode); // a branch host with live code shows what goes live
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+});
+
 test('publishing a page whose source changed after the pending preview is refused (not as reviewed)', async () => {
   const { ws, publisher } = await pendingSite();
   await writeContent(ws, 'a.md', page('a', 'Previewed.'));

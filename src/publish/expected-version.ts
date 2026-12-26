@@ -261,7 +261,8 @@ export function expectedPreview(
     }
     const sr = await readRecord('site-release', siteReleaseKey(current.ref.site_release, PREVIEW_PREFIX));
     const pendingCode = isPendingCode(sr, live.sr.code_release) ? sr.code_release : null;
-    if (pendingCode) refuseOtherBranchCode(expect, expect.code === pendingCode ? pendingCode : live.sr.code_release);
+    // New code waiting: the pages are built on live code, so a branch host that ran the waiting code showed another pair.
+    if (pendingCode) refuseOtherBranchCode(expect, live.sr.code_release);
     else refuseUnreviewedPair(expect, sr, live.sr.code_release);
     return {
       cr: await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX)),
@@ -344,11 +345,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
     }
     const reviewed = await readRecord('site-release', siteReleaseKey(expect.preview as SiteReleaseId, PREVIEW_PREFIX));
     // New code waiting in the reviewed preview: the pages go live on live code (checked by source).
-    if (isPendingCode(reviewed, target.code_release))
-      refuseOtherBranchCode(
-        expect,
-        expect.code === reviewed.code_release ? reviewed.code_release : target.code_release,
-      );
+    if (isPendingCode(reviewed, target.code_release)) refuseOtherBranchCode(expect, target.code_release);
     else refuseUnreviewedPair(expect, reviewed, target.code_release);
     await compareBoundAgain(intent, expect, reviewed);
   }
