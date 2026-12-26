@@ -7,7 +7,7 @@
 //   - what people changed meanwhile stays as they left it, and only `verify` judges it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 
@@ -22,6 +22,7 @@ beforeEach(async () => {
   t = await importSite();
   sample = await samplePages();
   await t.write(sample);
+  await t.goLive();
 }, T);
 afterEach(() => t?.close());
 
@@ -46,7 +47,7 @@ function counted(server) {
 
 /** Exactly the items of the plan, and a run that has nothing to do. */
 async function requireDone(plan) {
-  const ids = (await t.server.items()).map(({ id }) => id).sort();
+  const ids = (await t.items()).map(({ id }) => id).sort();
   assert.deepEqual(ids, plan.rows.map(({ item }) => item).sort());
   const { sent, server } = counted(t.server);
   assert.equal(count(await t.apply(plan, {}, server), 'there'), plan.rows.length);
@@ -66,7 +67,7 @@ for (const [point, there] of Object.entries(POINTS)) {
     const plan = await t.plan();
     const killed = killedAt(t.server, point, plan.rows[1].sha256);
     await assert.rejects(t.apply(plan, {}, killed), Killed);
-    assert.equal((await t.server.items()).length, there);
+    assert.equal((await t.items()).length, there);
     const rows = await t.apply(plan);
     assert.deepEqual([count(rows, 'there'), count(rows, 'made')], [there, 4 - there]);
     await requireDone(plan);
@@ -82,7 +83,7 @@ const stopAfter = (rows) => ({
 test('killed between two rows', T, async () => {
   const plan = await t.plan();
   await assert.rejects(t.apply(plan, stopAfter(2)), Killed);
-  assert.equal((await t.server.items()).length, 2);
+  assert.equal((await t.items()).length, 2);
   assert.equal(count(await t.apply(plan), 'made'), 2);
   await requireDone(plan);
 });
@@ -98,7 +99,7 @@ test('a plan older than a day makes nothing more, and a new one takes over what 
 
   const next = await t.plan();
   const taken = next.rows.filter(({ request }) => request === null);
-  assert.deepEqual(taken.map(({ item }) => item).sort(), (await t.server.items()).map(({ id }) => id).sort());
+  assert.deepEqual(taken.map(({ item }) => item).sort(), (await t.items()).map(({ id }) => id).sort());
   await t.apply(next);
   await requireDone(next);
 });
@@ -137,7 +138,7 @@ test('the same picture at the same path under another id is not the row, and fai
   assert.equal((await t.server.resolve([`~${row.item}`]))[0].item, null);
   const { differences } = await verifyPlan(t.server, plan);
   assert.deepEqual(
-    differences.map(({ page: at, occ }) => [at, occ]),
+    differences.map(({ page: at, use }) => [at, use.occ]),
     [
       ['/signs', 'body:image:1'],
       ['/signs', 'body:image:2'],
@@ -158,19 +159,76 @@ test('taken between the look at the catalog and the create: skipped by the answe
   assert.equal(count(rows, 'made'), 3);
 });
 
-test('a twin the plan knew is meant; one that came later is skipped', T, async () => {
+test('the plan names a twin of its bytes; one is no reason against a row, whenever it came', T, async () => {
   await t.person('elsewhere/yield', sample.art['default/signs/yield']);
   const plan = await t.plan();
   assert.deepEqual(plan.report.sameBytes, [['elsewhere/yield', 'signs/yield']]);
   await t.person('elsewhere/stop', sample.art['default/signs/stop']);
-  const rows = await t.apply(plan);
-  const skipped = rows.filter(({ outcome }) => outcome === 'skipped');
-  assert.deepEqual(
-    skipped.map(({ to }) => to),
-    ['signs/stop'],
-  );
-  assert.match(skipped[0].why, /MEDIA_DUPLICATE/);
-  assert.equal(count(rows, 'made'), 3);
+  assert.equal(count(await t.apply(plan), 'made'), 4);
+  assert.deepEqual((await verifyPlan(t.server, plan)).differences, []);
+});
+
+test('an item another run of the plan made just now is there, not in the way', T, async () => {
+  const plan = await t.plan();
+  let asked = 0;
+  const resolve = async (names) => {
+    asked += 1;
+    if (asked === 2) await t.apply(plan); // between the look for the ids and the look for the paths
+    return t.server.resolve(names);
+  };
+  assert.equal(count(await t.apply(plan, {}, { ...t.server, resolve }), 'there'), 4);
+  await requireDone(plan);
+});
+
+test('a publish while the import runs ends it as not finished', T, async () => {
+  const plan = await t.plan();
+  const publishAfter = (row) => {
+    let done = 0;
+    const create = async (input) => {
+      const answer = await t.server.create(input);
+      done += 1;
+      if (done === row) {
+        await writeFile(path.join(t.root, 'other.md'), page('other', 'Another page.'));
+        await t.goLive();
+        await rm(path.join(t.root, 'other.md'));
+      }
+      return answer;
+    };
+    return { ...t.server, create };
+  };
+  await assert.rejects(t.apply(plan, {}, publishAfter(2)), /not finished: 2 of 4/);
+  assert.equal((await t.items()).length, 2);
+});
+
+test('a publish after the last row is seen too', T, async () => {
+  const plan = await t.plan();
+  let rows = 0;
+  const release = async () => (rows === 4 ? 'sr_another' : plan.live);
+  const onRow = () => (rows += 1);
+  await assert.rejects(t.apply(plan, { onRow }, { ...t.server, release }), /not finished/);
+});
+
+test('the catalog is verified at one state, not at a mix of two', T, async () => {
+  const plan = await t.plan();
+  await t.apply(plan);
+  const [first] = plan.rows;
+  let readings = 0;
+  const resolve = async (names) => {
+    readings += 1;
+    const answer = await t.server.resolve(names);
+    if (readings === 1) {
+      const file = await t.upload('a', await newPicture());
+      await t.author.media.addVersion({ ...change(await itemOf(first.item)), file });
+    }
+    return answer;
+  };
+  const { differences } = await verifyPlan({ ...t.server, resolve }, plan);
+  assert.ok(differences.length > 0 && differences.every(({ why }) => /other bytes/.test(why)));
+  assert.equal(readings, 3);
+  let rev = 0;
+  const restless = async (names) =>
+    (await t.server.resolve(names)).map((each) => ({ ...each, item: { ...each.item, rev: (rev += 1) } }));
+  await assert.rejects(verifyPlan({ ...t.server, resolve: restless }, plan), /kept changing/);
 });
 
 test('a path that names another picture blocks the plan', T, async () => {
@@ -188,47 +246,5 @@ test('another content state is refused before anything is sent', T, async () => 
   const plan = await t.plan();
   await writeFile(path.join(t.root, 'stop.md'), page('stop', '![Stop](art:signs/stop) more'));
   await assert.rejects(t.apply(plan), /not what the plan was made from/);
-  assert.deepEqual(await t.server.items(), []);
-});
-
-test('verified against the preview of the rewritten pages, by what each page was built from', T, async () => {
-  await t.preview();
-  await t.publish();
-  const plan = await t.plan();
-  assert.deepEqual([plan.blocked, plan.report.notLive], [[], []]);
-  await t.apply(plan);
-  const early = await verifyPlan(t.server, plan, { preview: true });
-  assert.equal(early.differences.length, plan.uses.length, 'the pages still name art keys');
-
-  await t.rewrite(plan);
-  await t.preview();
-  const verdict = await verifyPlan(t.server, plan, { preview: true });
-  assert.deepEqual(verdict.differences, []);
-  assert.match(verdict.preview, /^sr_/);
-
-  // The country's page with the shared picture: the right key, the wrong old variant.
-  await writeFile(path.join(t.root, 'georgia.md'), page('georgia', '![Stop](asset:signs/stop)', 'country: ge\n'));
-  await t.preview();
-  const { differences } = await verifyPlan(t.server, plan, { preview: true });
-  assert.deepEqual(
-    differences.map(({ page: at, picture }) => [at, picture]),
-    [['/georgia', 'signs/stop (ge)']],
-  );
-});
-
-test('the pages are compared with live: one that differs blocks, and a publish in between is refused', T, async () => {
-  await t.preview();
-  await t.publish();
-  const plan = await t.plan();
-  await writeFile(path.join(t.root, 'stop.md'), page('stop', '![Stop](art:signs/stop) more'));
-  const changed = await t.plan();
-  assert.deepEqual(
-    changed.blocked.map(({ code }) => code),
-    ['PAGE_NOT_AS_LIVE'],
-  );
-  await t.preview();
-  await t.publish();
-  await t.write(sample);
-  await assert.rejects(t.apply(plan), /published since/);
-  assert.deepEqual(await t.server.items(), []);
+  assert.deepEqual(await t.items(), []);
 });

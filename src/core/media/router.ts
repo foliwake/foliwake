@@ -47,11 +47,11 @@ export const mediaRouter = router({
     .input(resolveInput)
     .output(resolvedSchema)
     .query(async ({ ctx, input }) => resolveNames(await openMedia(ctx, input.site, 'read'), input.names)),
-  /** What pages of the preview or of live took from the catalog, from the bindings of their release. */
+  /** The pages of a source in the preview or in live, as they were built: their HTML, and what they took from here. */
   pageUses: procedure
     .input(pageUsesInput)
     .output(pageUsesSchema)
-    .query(async ({ ctx, input }) => readPageUses(await openMedia(ctx, input.site, 'read'), input)),
+    .query(async ({ ctx, input }) => readPageUses(ctx.runtime, await openMedia(ctx, input.site, 'read'), input)),
   /** The subfolders of a folder, with what is below them. */
   tree: procedure
     .input(treeInput)

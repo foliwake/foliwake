@@ -67,7 +67,8 @@ error with the nearest names. Without a link, a sign-in, access or a connection 
 #### Moving art keys into the catalog {#import-art-keys}
 
 Pages that name pictures by [art key](/guide/connect-git#art-keys-stable-picture-names) (`![Yield](art:signs/yield)`) can move to the media catalog
-in one go. Fetch the pictures with `foliwake art pull`, sign in with `foliwake login`, and run in the project folder:
+in one go. First sync the source, preview the whole site and publish it, so that live, the preview and your working copy
+are the same. Fetch the pictures with `foliwake art pull`, sign in with `foliwake login`, and run in the project folder:
 
 ```sh
 foliwake asset import --plan import.json --source lessons --root ../lessons
@@ -86,7 +87,8 @@ all art keys of a page together, preview the site, and compare before you publis
 foliwake asset import --verify import.json --preview
 ```
 
-It says whether every place of the preview shows exactly the picture it had, and names each one that does not. See also
+It says whether every page of the source has exactly the HTML that was live and every place the picture it had, and
+names each one that does not. See also
 [what the import does not do](/reference/limitations#asset-import).
 
 ### Data files {#data-files}

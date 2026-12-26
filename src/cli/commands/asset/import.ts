@@ -3,7 +3,6 @@
 // the site and the sign-in are found as the other `asset` commands find them (@foliwake/cli).
 import { Flags } from '@oclif/core';
 
-import type { Inventory } from '../../../asset-import/inventory.js';
 import type { Plan } from '../../../asset-import/plan.js';
 import type { ImportServer } from '../../../asset-import/server.js';
 import { DirectCommand } from '../../DirectCommand.js';
@@ -27,12 +26,13 @@ export default class AssetImport extends DirectCommand {
 For a source whose pages name pictures by art key (\`![alt](art:signs/yield)\`), with an art manifest and the pictures \
 in "<root>/_art" (\`foliwake art pull\`). After it the pages can say \`asset:signs/yield\`. It never changes a page.
 
---plan <file> changes nothing on the server. It writes a new file with every picture some page shows, the catalog path \
-it goes to (the shared picture to "<key>", a country's own to "<country>/<key>"), the item it will be, and every place \
-that shows it. It prints what to look at: what is already there, the same bytes under several names, entries no page \
-uses, and whatever makes the plan impossible to apply (exit status 1): a key without an entry, a picture that is \
-missing or is not the one of its entry, two pictures for one path, a path that names another picture, a page that is \
-not as it is live.
+--plan <file> changes nothing on the server. First sync, preview and publish the source: a plan is made only when \
+this folder is what the site's preview was made from, and every page of the source is on live the same. It writes a \
+new file with every picture some page shows, the catalog path it goes to (the shared picture to "<key>", a country's \
+own to "<country>/<key>"), the item it will be, and every place that shows it. It prints what to look at: what is \
+already there, the same bytes under several names, entries no page uses, and whatever makes the plan impossible to \
+apply (exit status 1): a key without an entry, a picture that is missing or is not the one of its entry, one the site \
+does not take, two pictures for one path, a path that names another picture.
 
 --apply <plan> uploads each picture and creates its item. It refuses a folder that changed since the plan, and a site \
 that was published since. A run that was stopped is run again and goes on; a finished one changes nothing. A picture \
@@ -40,8 +40,8 @@ that cannot be created as planned is skipped and named (exit status 1). A plan c
 make a new one, which finds what is there.
 
 --verify <plan> is the proof: every place gets the item the plan names, with the bytes the art key had. One difference \
-is exit status 1. With --preview the same is asked of the site's preview, made from the rewritten pages, as each page \
-of it was built.
+is exit status 1. With --preview it asks this of the site's preview, made from the rewritten pages, and every page of \
+the source, art keys or not, must have the HTML that was live.
 
 Only still images are imported. Recordings and data files that pages link are listed, not imported.`;
 
@@ -88,16 +88,14 @@ Only still images are imported. Recordings and data files that pages link are li
   private async plan(flags: Flagged, file: string): Promise<Plan> {
     if (flags.source === undefined) throw new UsageError('Name the source of the pages: --source <id>.');
     const { default: path } = await import('node:path');
-    const { gitState } = await import('../../../asset-import/git-state.js');
     const { makePlan } = await import('../../../asset-import/make-plan.js');
     const { writePlan } = await import('../../../asset-import/plan.js');
     const { planLines } = await import('../../../asset-import/report.js');
     const library = flags.library === undefined ? null : path.resolve(flags.library);
     const folder = { source: flags.source, root: path.resolve(flags.root ?? '.'), library };
     const server = await this.serverOf(flags, null);
-    const inventory = await this.inventoryOf(flags, server.site, folder);
-    const git = await gitState(folder.root);
-    const plan = await makePlan(server, inventory, { source: folder.source, ...git });
+    const { inventory, source } = await this.inventoryOf(flags, server.site, folder);
+    const plan = await makePlan(server, source, inventory);
     await writePlan(file, plan);
     for (const line of planLines(plan)) this.log(line);
     this.log(`Written to ${file}.`);
@@ -117,7 +115,7 @@ Only still images are imported. Recordings and data files that pages link are li
       root: flags.root === undefined ? root : path.resolve(flags.root),
       library: flags.library === undefined ? (library?.file ?? null) : path.resolve(flags.library),
     };
-    const inventory = await this.inventoryOf(flags, plan.site, named);
+    const { inventory } = await this.inventoryOf(flags, plan.site, named);
     const rows = await applyPlan(server, plan, inventory, {
       onRow: (outcome, done, of) => this.log(`[${done}/${of}] ${outcomeLine(outcome)}`),
     });
@@ -136,14 +134,15 @@ Only still images are imported. Recordings and data files that pages link are li
   }
 
   /** The folder's pages and pictures, read as the project configuration has its source. */
-  private async inventoryOf(flags: Flagged, siteId: string, { source, root, library }: Folder): Promise<Inventory> {
+  private async inventoryOf(flags: Flagged, siteId: string, { source: id, root, library }: Folder) {
     const { loadProject } = await import('../../config-file.js');
     const { chooseSite } = await import('../../../sites/config.js');
     const { findSource } = await import('../../../sources/snapshots.js');
     const { takeInventory } = await import('../../../asset-import/inventory.js');
     const project = await loadProject(flags.config);
     const site = chooseSite(project, project.sites.size === 1 ? undefined : siteId);
-    return takeInventory({ site, source: findSource(site, source), root, library });
+    const source = findSource(site, id);
+    return { source, inventory: await takeInventory({ site, source, root, library }) };
   }
 
   /** The server and site of the command line, else of the plan, else of the folder's link. */

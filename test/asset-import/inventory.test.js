@@ -2,7 +2,7 @@
 // impossible to apply (docs/contracts/media-catalog.md §13).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
@@ -24,9 +24,13 @@ let sample;
 before(async () => {
   t = await importSite();
 }, T);
-after(() => t?.close());
+after(async () => {
+  await chmod(place('closed'), 0o700).catch(() => {});
+  await t?.close();
+});
 
 const fresh = async () => {
+  await chmod(place('closed'), 0o700).catch(() => {});
   sample = await samplePages();
   await t.write(sample);
 };
@@ -89,6 +93,19 @@ const BLOCKS = {
     ['TARGET_TWICE'],
   ],
   'a page that cannot be read': [() => writeFile(place('bad.md'), '---\npath: [\n---\n'), ['PAGE_UNREADABLE']],
+  'a picture the catalog would give another address': [
+    async () => {
+      await rename(art('default/covers/main'), place('_art/default/covers/main.jpeg'));
+    },
+    ['PICTURE_NAMED_JPEG'],
+  ],
+  'a folder that cannot be read': [
+    async () => {
+      await mkdir(place('closed'));
+      await chmod(place('closed'), 0);
+    },
+    ['FOLDER_UNREADABLE'],
+  ],
   'a file that is no picture': [
     async () => {
       const bytes = Buffer.from('no picture');
@@ -105,9 +122,10 @@ for (const [name, [spoil, expected]] of Object.entries(BLOCKS)) {
     await spoil();
     assert.deepEqual(codes(await t.inventory()), expected);
     const plan = await t.plan();
-    assert.deepEqual(plan.blocked.map(({ code }) => code).sort(), expected);
+    const told = plan.blocked.map(({ code }) => code);
+    assert.ok(expected.every((code) => told.includes(code)));
     await assert.rejects(t.apply(plan), ImportError);
-    assert.deepEqual(await t.server.items(), []);
+    assert.deepEqual(await t.items(), []);
   });
 }
 

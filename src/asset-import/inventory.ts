@@ -10,7 +10,7 @@ import { isPath, unaskedAssets } from '../catalog/index.js';
 import { ART_DEFAULT_VARIANT, ART_FOLDER, artKeyOf, artVariantsOf } from '../content/art-keys.js';
 import type { ArtUse, ArtUses } from '../content/art-uses.js';
 import type { PageResult } from '../content/page.js';
-import { pageFolderDigest } from '../content/page-digest.js';
+import type { SiteResult } from '../content/site.js';
 import { checkFile } from '../files/check-format.js';
 import { formatOf, originalKindFor } from '../files/kinds.js';
 import { workspacePages } from '../operations/workspace-pages.js';
@@ -41,18 +41,23 @@ export interface Picture {
   ext: string;
 }
 
+export interface FolderPage {
+  source: string;
+  /** Null for a page that cannot be read, which is a problem of the inventory. */
+  path: string | null;
+  sha256: string;
+}
+
 export interface Inventory {
   /** The folder it was taken of (absolute). */
   root: string;
-  pages: number;
+  pages: FolderPage[];
   manifests: Pick<Manifests, 'manifest' | 'library'>;
   pictures: Picture[];
   uses: UseRow[];
   problems: Problem[];
   unused: string[];
   otherFiles: string[];
-  /** Page path → what a release of the page as it is here would record (`source_digest`). */
-  sourceDigests: Map<string, Digest>;
   digest: Digest;
 }
 
@@ -91,21 +96,23 @@ function notShown(named: readonly string[], shown: readonly string[]): string[] 
   });
 }
 
-/** Pages whose uses cannot all be told, or not told apart. */
+/** What the build says of the folder itself, such as a part of it that cannot be read. */
+function folderProblems({ pages, diagnostics }: SiteResult): Problem[] {
+  const ofPages = new Set(pages.flatMap((page) => page.diagnostics));
+  const ofFolder = diagnostics.filter((diagnostic) => !ofPages.has(diagnostic));
+  return ofFolder.map(({ code, message }) => problem('FOLDER_UNREADABLE', `${message} (${code})`));
+}
+
+/** Pages whose uses cannot all be told. */
 function pageProblems(pages: readonly PageResult[], seen: Seen): Problem[] {
   const problems: Problem[] = [];
-  const paths = new Map<string, string>();
   for (const { source, path: at, diagnostics } of pages) {
     if (at === null) {
       const why = diagnostics.find(({ severity }) => severity === 'error')?.message ?? 'it has no path';
       problems.push(
         problem('PAGE_UNREADABLE', `${source}: the page cannot be read, so its pictures are unknown: ${why}`),
       );
-      continue;
     }
-    const other = paths.get(at);
-    if (other !== undefined) problems.push(problem('PAGE_PATH_TWICE', `${source} and ${other} have one path, ${at}.`));
-    paths.set(at, source);
   }
   for (const [source, named] of seen.named) {
     const shown = seen.shown.filter((use) => use.source === source).map(({ reference }) => reference);
@@ -173,6 +180,10 @@ async function pictureOf(root: string, resolved: Resolved): Promise<Picture | Pr
   const to = targetOf(key, variant);
   if (!isPath(to)) return problem('TARGET_INVALID', `${file}: "${to}" is no valid path of the media catalog.`);
   const extension = path.extname(file).toLowerCase();
+  if (extension === '.jpeg') {
+    const why = 'the media catalog calls such files .jpg, so the address of the picture on its pages would change';
+    return problem('PICTURE_NAMED_JPEG', `${file}: ${why}. Name it .jpg and publish that first.`);
+  }
   const kind = originalKindFor(extension);
   const format = kind && formatOf(kind, extension);
   if (!format) return problem('PICTURE_REFUSED', `${file}: the media catalog does not take ${extension} files.`);
@@ -205,18 +216,12 @@ function unusedEntries(table: ArtTable, resolved: readonly Resolved[]): string[]
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-async function pageDigests(root: string, pages: readonly PageResult[], sources: ReadonlySet<string>) {
-  const digests = new Map<string, Digest>();
-  for (const page of pages) {
-    if (page.path !== null && sources.has(page.source)) digests.set(page.path, await pageFolderDigest(root, page));
+async function folderPages(root: string, pages: readonly PageResult[]): Promise<FolderPage[]> {
+  const found: FolderPage[] = [];
+  for (const { source, path: at } of pages) {
+    found.push({ source, path: at, sha256: sha256Of(await readFile(path.join(root, source))) });
   }
-  return digests;
-}
-
-async function textDigests(root: string, pages: readonly PageResult[]) {
-  const digests: Record<string, string> = {};
-  for (const { source } of pages) digests[source] = sha256Of(await readFile(path.join(root, source)));
-  return digests;
+  return found;
 }
 
 /** One picture of each file, or its problem. */
@@ -233,13 +238,15 @@ export async function takeInventory({ site, source, root, library }: InventoryIn
   const seen = new Seen();
   const content = { root, sourceRoots: null, mapper };
   const how = { contentFolder: root, assets: unaskedAssets(UNASKED), artUses: seen };
-  const { pages } = (await workspacePages(site, content, how)).built;
+  const { built } = await workspacePages(site, content, how);
+  const { pages } = built;
 
   const answers = seen.shown.map((use) => resolvedUse(use, table));
   const resolved = answers.filter((answer): answer is Resolved => !isProblem(answer));
   const found = await picturesOf(root, resolved);
   const pictures = found.filter((each): each is Picture => !isProblem(each));
   const problems = [
+    ...folderProblems(built),
     ...pageProblems(pages, seen),
     ...answers.filter(isProblem),
     ...found.filter(isProblem),
@@ -251,18 +258,17 @@ export async function takeInventory({ site, source, root, library }: InventoryIn
     return { ...where, key, variant, to: targetOf(key, variant) };
   });
   uses.sort((a, b) => byText(a.source, b.source) || byText(a.occ, b.occ));
-  const texts = await textDigests(root, pages);
+  const texts = await folderPages(root, pages);
   const manifestDigests = [manifests.manifest?.sha256 ?? null, manifests.library?.sha256 ?? null];
   return {
     root,
-    pages: pages.length,
+    pages: texts,
     manifests,
     pictures,
     uses,
     problems,
     unused: unusedEntries(table, resolved),
     otherFiles: [...new Set(pages.flatMap(({ data }) => Object.keys(data ?? {})))].sort(byText),
-    sourceDigests: await pageDigests(root, pages, new Set(seen.named.keys())),
     digest: digestRecord({ pages: texts, manifests: manifestDigests, pictures, uses }) as Digest,
   };
 }

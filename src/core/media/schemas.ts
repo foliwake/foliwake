@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import { isItemIdOf, isPath, timeOfRequestId } from '../../catalog/index.js';
 import { cursorSchema } from '../pages/schemas.js';
-import { siteId } from '../release-ids.js';
+import { siteId, siteReleaseId } from '../release-ids.js';
 
 const TEXT_MAX = 2000;
 const TAGS_MAX = 100;
@@ -101,16 +101,15 @@ export const RESOLVE_MAX = 200;
 
 export const resolveInput = z.strictObject({ site: siteId, names: z.array(itemName).min(1).max(RESOLVE_MAX) });
 
-/** The pages of one request of `media.pageUses`. */
-export const PAGE_USES_MAX = 100;
-
 export const pageUsesInput = z.strictObject({
   site: siteId,
   channel: z.enum(['preview', 'live']),
+  /** The source whose pages are asked for; absent: only which release the channel shows. */
+  source: z.string().min(1).max(200).optional(),
   /** The release the caller read before: refused when the channel shows another one now (MEDIA_RELEASE_CHANGED). */
-  release: z.string().max(100).nullable().optional(),
-  /** Page paths: `/guide/signs`. */
-  paths: z.array(z.string().min(1).max(2000)).max(PAGE_USES_MAX),
+  release: siteReleaseId.optional(),
+  /** `next` of the answer before. */
+  after: z.string().max(2000).optional(),
 });
 
 /** The most files one plan is asked for: a query travels in its address. */
@@ -198,37 +197,44 @@ export const itemSchema = z.object({
   ),
 });
 
+const pageUse = z.object({
+  /** Where on the page: `body:image:1`. */
+  occ: z.string(),
+  /** The reference as written. This and what follows: null for an item the caller may not read. */
+  as: z.string().nullable(),
+  item: z.string().nullable(),
+  /** The number of the version the page was built from, and its file. */
+  version: z.number().nullable(),
+  sha256: z.string().nullable(),
+});
+
 export const pageUsesSchema = z.object({
   /** The site release the channel shows; null when it has none. */
   release: z.string().nullable(),
-  /** One answer for each path, in the order asked. */
+  /** Of a preview, and only when its record is there: how it was made from the source. */
+  made: z
+    .object({
+      /** The source's revision, a commit for Git; null for a source without revisions. */
+      revision: z.string().nullable(),
+      /** Whether that preview made every page of the source anew, and kept none from an earlier release. */
+      whole: z.boolean(),
+    })
+    .nullable(),
+  /** The pages of the source by path, some at a time; also those of which no source is known any more. */
   pages: z.array(
     z.object({
+      id: z.string(),
       path: z.string(),
-      /** Null when the release has no page at the path. */
-      page: z
-        .object({
-          /** What the page was made from (releases-delivery.md, `source_digest`); null when it is not recorded. */
-          sourceDigest: z.string().nullable(),
-          /** The items it shows, in document order; null when the store no longer has the record of them. */
-          uses: z
-            .array(
-              z.object({
-                /** Where on the page: `body:image:1`. */
-                occ: z.string(),
-                /** The reference as written. This and what follows: null for an item the caller may not read. */
-                as: z.string().nullable(),
-                item: z.string().nullable(),
-                /** The number of the version the page was built from, and its file. */
-                version: z.number().nullable(),
-                sha256: z.string().nullable(),
-              }),
-            )
-            .nullable(),
-        })
-        .nullable(),
+      /** The digest of the page's HTML, the same on both channels. */
+      body: z.string(),
+      /** Of a preview: the digest of the Markdown it was made from; null when it was not kept. */
+      markdown: z.string().nullable(),
+      /** The items it shows, in document order; null when the store no longer has the record of them. */
+      uses: z.array(pageUse).nullable(),
     }),
   ),
+  /** Where the next answer goes on; null after the last page. */
+  next: z.string().nullable(),
 });
 
 export const changeSchema = z.object({

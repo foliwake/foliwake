@@ -1,27 +1,41 @@
 // The server an import works with: the media catalog and the files API of one site. The work (make-plan.ts, apply.ts,
 // verify.ts) knows this port only; `httpServer` is it over HTTP, with the caller of @foliwake/cli for core.
-import type { Change, ItemList, PageUses, ResolvedNames } from '../core/media/schemas.js';
+import type { Change, CreatePlan, PageUses, PlannedFile, ResolvedNames } from '../core/media/schemas.js';
 import type { ImportRow } from './plan.js';
 
 type OriginalFile = Pick<ImportRow, 'sha256' | 'bytes' | 'ext'>;
 
 export type NamedNow = ResolvedNames['names'][number];
-export type CatalogRow = ItemList['items'][number];
 export type PageNow = PageUses['pages'][number];
 export type Channel = 'preview' | 'live';
+
+/** A source's pages in the release a channel shows. */
+export interface SourcePages extends Pick<PageUses, 'release' | 'made'> {
+  pages: PageNow[];
+}
+
+/** What publishing the preview would change on live, as the server compares them: page ids. */
+export interface ChannelChanges {
+  live: string | null;
+  changed: string[];
+  onlyLive: string[];
+}
 
 export interface ImportServer {
   origin: string;
   site: string;
   /** What each name means now, in the order asked. */
   resolve(names: readonly string[]): Promise<NamedNow[]>;
-  /** Every item of the catalog. */
-  items(): Promise<CatalogRow[]>;
-  /** The pages of the release a channel shows, in the order asked; no release: null, and no page. */
-  pages(channel: Channel, paths: readonly string[]): Promise<{ release: string | null; pages: PageNow[] }>;
+  /** What `create` would meet for each file, by the site's own rules and limits. */
+  planned(files: ReadonlyArray<{ path: string; file: OriginalFile }>): Promise<PlannedFile[]>;
+  /** The release a channel shows; null: none. */
+  release(channel: Channel): Promise<string | null>;
+  /** Every page of a source in that release. */
+  pages(channel: Channel, source: string): Promise<SourcePages>;
+  changes(preview: string): Promise<ChannelChanges>;
   /** Stores an original, checked by the server; the same file again changes nothing. */
   upload(file: OriginalFile, bytes: Buffer): Promise<void>;
-  create(input: { request: string; path: string; file: OriginalFile; allowDuplicate: boolean }): Promise<Change>;
+  create(input: { request: string; path: string; file: OriginalFile }): Promise<Change>;
 }
 
 /**
@@ -38,9 +52,12 @@ export class ServerRefusal extends Error {
   }
 }
 
-interface MediaCaller {
+interface Caller {
+  channels: {
+    changes(input: object): Promise<{ live: string | null; pages: { id: string }[]; onlyLive: { id: string }[] }>;
+  };
   media: {
-    list(input: object): Promise<ItemList>;
+    createPlan(input: object): Promise<CreatePlan>;
     resolve(input: object): Promise<ResolvedNames>;
     pageUses(input: object): Promise<PageUses>;
     create(input: object): Promise<Change>;
@@ -49,7 +66,8 @@ interface MediaCaller {
 
 /** The procedures may be newer than the contract the package was made with. */
 const MANIFEST = {
-  'media.list': 'query',
+  'channels.changes': 'query',
+  'media.createPlan': 'query',
   'media.resolve': 'query',
   'media.pageUses': 'query',
   'media.create': 'mutation',
@@ -134,21 +152,22 @@ async function refusedUpload(response: Response): Promise<UploadRefused> {
 const UPLOAD_MS = 5 * 60_000;
 const ANSWER_MS = 60_000;
 
-/** The most names or paths of one question, and the most characters of them in its address. */
+/** The most names or files of one question, and the most characters of them in its address. */
 const NAMES_AT_ONCE = 100;
+const FILES_AT_ONCE = 20;
 const ADDRESS_CHARS = 6_000;
 
-/** The names in parts that each fit the address of one question. */
-export function inParts(names: readonly string[]): string[][] {
-  const parts: string[][] = [];
+/** What is asked in parts that each fit the address of one question. */
+export function inParts<T>(asked: readonly T[], atOnce: number): T[][] {
+  const parts: T[][] = [];
   let left = 0;
-  for (const name of names) {
-    const length = encodeURIComponent(JSON.stringify(name)).length + 3; // and its comma
-    if (parts.length === 0 || parts.at(-1)!.length === NAMES_AT_ONCE || length > left) {
+  for (const each of asked) {
+    const length = encodeURIComponent(JSON.stringify(each)).length + 3; // and its comma
+    if (parts.length === 0 || parts.at(-1)!.length === atOnce || length > left) {
       parts.push([]);
       left = ADDRESS_CHARS;
     }
-    parts.at(-1)!.push(name);
+    parts.at(-1)!.push(each);
     left -= length;
   }
   return parts;
@@ -164,7 +183,7 @@ export async function httpServer({ origin, site, token }: ServerTarget): Promise
   const { createRemoteCaller } = await import('@foliwake/cli');
   const timed: typeof fetch = (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(ANSWER_MS) });
   const options = { origin, token, manifest: MANIFEST as never, fetch: timed };
-  const { media } = createRemoteCaller(options) as unknown as MediaCaller;
+  const { channels, media } = createRemoteCaller(options) as unknown as Caller;
   const ask = <T>(send: () => Promise<T>) => repeated(send, coreFailure);
 
   async function put({ sha256, ext }: OriginalFile, bytes: Buffer): Promise<void> {
@@ -186,32 +205,36 @@ export async function httpServer({ origin, site, token }: ServerTarget): Promise
     site,
     async resolve(names) {
       const answers: NamedNow[] = [];
-      for (const part of inParts(names)) {
+      for (const part of inParts(names, NAMES_AT_ONCE)) {
         answers.push(...(await ask(() => media.resolve({ site, names: part }))).names);
       }
       return answers;
     },
-    async items() {
-      const items: CatalogRow[] = [];
-      let cursor: string | null = null;
-      do {
-        const input = { site, limit: 200, ...(cursor === null ? {} : { cursor }) };
-        const page: ItemList = await ask(() => media.list(input));
-        items.push(...page.items);
-        cursor = page.cursor;
-      } while (cursor !== null);
-      return items;
-    },
-    async pages(channel, paths) {
-      const first = await ask(() => media.pageUses({ site, channel, paths: [] }));
-      const { release } = first;
-      const pages: PageNow[] = [];
-      for (const part of inParts(paths)) {
-        pages.push(...(await ask(() => media.pageUses({ site, channel, release, paths: part }))).pages);
+    async planned(files) {
+      const answers: PlannedFile[] = [];
+      for (const part of inParts(files, FILES_AT_ONCE)) {
+        answers.push(...(await ask(() => media.createPlan({ site, files: part }))).files);
       }
-      return { release, pages };
+      return answers;
+    },
+    release: async (channel) => (await ask(() => media.pageUses({ site, channel }))).release,
+    async pages(channel, source) {
+      const first = await ask(() => media.pageUses({ site, channel, source }));
+      const { release, made, pages } = first;
+      for (let { next } = first; next !== null; ) {
+        const input = { site, channel, source, release, after: next };
+        const more = await ask(() => media.pageUses(input));
+        pages.push(...more.pages);
+        next = more.next;
+      }
+      return { release, made, pages };
+    },
+    async changes(preview) {
+      const { live, pages, onlyLive } = await ask(() => channels.changes({ site, preview }));
+      return { live, changed: pages.map(({ id }) => id), onlyLive: onlyLive.map(({ id }) => id) };
     },
     upload: (file, bytes) => repeated(() => put(file, bytes), uploadFailure),
-    create: (input) => ask(() => media.create({ site, ...input })),
+    // A twin of its bytes is meant: every row of a plan is an item of its own (docs/contracts/media-catalog.md §13.2).
+    create: (input) => ask(() => media.create({ site, ...input, allowDuplicate: true })),
   };
 }

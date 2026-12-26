@@ -26,6 +26,12 @@ const REQUEST_LIVES_MS = 24 * 60 * 60 * 1000;
 
 const EXPIRED = 'the plan is more than 24 hours old, and the server takes its requests no longer; make a new plan';
 
+/** Refuses a site that was published since the plan: its pages are no longer what the plan compared. */
+async function requireLive(plan: Plan, server: ImportServer, state: string): Promise<void> {
+  if ((await server.release('live')) === plan.live) return;
+  throw new ImportError(`The live site was published since the plan was made. ${state}. Make a new plan.`);
+}
+
 /** Refuses a folder or a site that is not the plan's any more. */
 async function requireSame(plan: Plan, inventory: Inventory, server: ImportServer): Promise<void> {
   if (server.origin !== plan.server || server.site !== plan.site) {
@@ -35,10 +41,7 @@ async function requireSame(plan: Plan, inventory: Inventory, server: ImportServe
     const what = 'its pages, their mappings, the art manifests or the pictures changed';
     throw new ImportError(`${inventory.root} is not what the plan was made from: ${what}. Make a new plan.`);
   }
-  const { release } = await server.pages('live', []);
-  if (release !== plan.live) {
-    throw new ImportError('The live site was published since the plan was made. Make a new plan.');
-  }
+  await requireLive(plan, server, 'Nothing was done');
 }
 
 /** The bytes of the row, read once more: they are sent only when they are the plan's. */
@@ -50,10 +53,10 @@ async function plannedBytes(folder: string, { file, sha256 }: ImportRow): Promis
 
 /** Makes the item of a row; returns why it is not made, or null. */
 async function make(server: ImportServer, folder: string, row: ImportRow, request: string): Promise<string | null> {
-  const { to, item, sha256, bytes, ext, allowDuplicate } = row;
+  const { to, item, sha256, bytes, ext } = row;
   const file = { sha256, bytes, ext };
   await server.upload(file, await plannedBytes(folder, row));
-  const change = await server.create({ request, path: to, file, allowDuplicate });
+  const change = await server.create({ request, path: to, file });
   // The same picture at the same path is answered as unchanged, whoever put it there.
   return change.item.id === item ? null : takenBy(to, change.item.id);
 }
@@ -87,8 +90,8 @@ async function applyRow(
   now: number,
 ): Promise<RowOutcome> {
   const { to, request } = row;
-  // Also when a person moved or edited it since: the plan's work on it is done.
-  if (found.own !== null) return { to, outcome: 'there' };
+  // Also when a person moved or edited it since, or another run made it just now: the plan's work on it is done.
+  if (found.own !== null || found.atPath?.id === row.item) return { to, outcome: 'there' };
   const skipped = (why: string): RowOutcome => ({ to, outcome: 'skipped', why });
   const why = skippedWhy(row, found, now);
   if (why !== null) return skipped(why);
@@ -112,9 +115,11 @@ export async function applyPlan(
   const found = await rowsNow(server, plan.rows);
   const outcomes: RowOutcome[] = [];
   for (const [at, row] of plan.rows.entries()) {
+    await requireLive(plan, server, `The import is not finished: ${at} of ${plan.rows.length} rows are done`);
     const outcome = await applyRow(server, inventory.root, row, found[at]!, now());
     outcomes.push(outcome);
     onRow?.(outcome, at + 1, plan.rows.length);
   }
+  await requireLive(plan, server, 'The import is not finished, although every row was tried');
   return outcomes;
 }

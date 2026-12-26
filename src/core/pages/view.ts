@@ -49,7 +49,8 @@ export interface PagesView {
 
 const PREVIEW_CHANGED = 'The preview changed since you read it; read the pages again.';
 
-async function sourcesOf(site: CredentialedSite): Promise<(pageId: string) => string | null> {
+/** Page ID → its source; null when none is known. */
+export async function sourcesOf(site: CredentialedSite): Promise<(pageId: string) => string | null> {
   const identity = await readIdentityFile(site.dbPath, site.id).catch(() => null);
   const byPage = new Map((identity?.bindings ?? []).map((binding) => [binding.page_id, binding.source]));
   const single = site.sources.length === 1 ? site.sources[0].id : null;

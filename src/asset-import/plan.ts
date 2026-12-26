@@ -29,8 +29,6 @@ const importRow = z.strictObject({
   item: itemId,
   /** The request that creates the item; null: it was in the catalog when the plan was made. */
   request: requestId.nullable(),
-  /** Another row or item has the same bytes, and the plan says so: the catalog is told that this is meant. */
-  allowDuplicate: z.boolean(),
 });
 
 /** One place of a page that names a picture. */
@@ -44,6 +42,9 @@ const useRow = z.strictObject({
   to: itemPath,
 });
 
+/** A page of the source as live has it: what the rewritten page has to be again. */
+const pageRow = z.strictObject({ id: z.string(), path: z.string(), body: digest });
+
 const problem = z.strictObject({ code: z.string(), message: z.string() });
 
 const planBody = z.strictObject({
@@ -51,20 +52,21 @@ const planBody = z.strictObject({
   made: z.string(),
   server: z.string(),
   site: z.string(),
-  /** The site release that was live; null: none. */
+  /** The site release that was live, and the preview it was compared with; null: none. */
   live: z.string().nullable(),
+  preview: z.string().nullable(),
   content: z.strictObject({
     source: z.string(),
     folder: z.string(),
-    /** For people: what is compared is the digest. */
-    commit: z.string().nullable(),
-    dirty: z.boolean(),
+    /** The commit the preview was made from, and the folder holds; null for a source without commits. */
+    revision: z.string().nullable(),
     manifest: inputFile.nullable(),
     library: inputFile.nullable(),
-    pages: z.number().int(),
     /** Over the pages, the manifests, the pictures and every use as resolved (inventory.ts). */
     digest,
   }),
+  /** Every page of the source in that preview, art keys or not. */
+  pages: z.array(pageRow),
   rows: z.array(importRow),
   uses: z.array(useRow),
   /** Why the plan cannot be applied; empty: it can. */
@@ -72,12 +74,10 @@ const planBody = z.strictObject({
   report: z.strictObject({
     /** Entries no page uses: `<key> (<variant>)`. They are not imported. */
     unused: z.array(z.string()),
-    /** Paths, planned or in the catalog, that show the same bytes. */
+    /** Paths, planned or already in the catalog, that show the same bytes. */
     sameBytes: z.array(z.array(z.string())),
     /** Recordings and data files the pages link: this import takes pictures only. */
     otherFiles: z.array(z.string()),
-    /** Pages with pictures that are not live: nothing to compare them with. */
-    notLive: z.array(z.string()),
   }),
 });
 

@@ -10,7 +10,9 @@ import { applyPlan } from '../../dist/asset-import/apply.js';
 import { takeInventory } from '../../dist/asset-import/inventory.js';
 import { makePlan } from '../../dist/asset-import/make-plan.js';
 import { httpServer } from '../../dist/asset-import/server.js';
+import { loadProjectConfig } from '../../dist/sites/config.js';
 import { mediaSites, newRequest, png } from '../core/media-site.js';
+import { gitSource } from './git-source.js';
 
 export const T = { timeout: 240_000 };
 
@@ -20,8 +22,8 @@ export const page = (id, body, fields = '') =>
   `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n${fields}---\n\n# ${id}\n\n${body}\n`;
 
 /** An entry of the art manifest for `bytes`, as the source would have it. */
-export const entryOf = (bytes) => ({
-  drive: 'drive-file-0001',
+export const entryOf = (bytes, drive = 'drive-file-0001') => ({
+  drive,
   sha256: sha256(bytes),
   size: bytes.length,
   type: 'png',
@@ -33,15 +35,15 @@ export const newPicture = () => png(12, 8, { r: ++shade % 256, g: 40, b: shade >
 
 /**
  * Writes a folder: `pages` (id → [body, front matter fields]) and `art` (`<variant>/<key>` → bytes). Every picture
- * has its manifest entry.
+ * has its manifest entry; `idOf`: its id in Drive.
  */
-export async function writeFolder(root, { pages, art }) {
-  await rm(root, { recursive: true, force: true });
+export async function writeFolder(root, { pages, art }, idOf = () => undefined) {
   await mkdir(root, { recursive: true });
+  for (const name of await readdir(root)) await rm(path.join(root, name), { recursive: true, force: true });
   const table = {};
   for (const [name, bytes] of Object.entries(art)) {
     const [variant, ...rest] = name.split('/');
-    (table[rest.join('/')] ??= {})[variant] = entryOf(bytes);
+    (table[rest.join('/')] ??= {})[variant] = entryOf(bytes, idOf(name, bytes));
     const file = path.join(root, '_art', `${name}.png`);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, bytes);
@@ -80,14 +82,16 @@ export async function samplePages() {
 /** The error of a command that was killed. */
 export class Killed extends Error {}
 
-export async function importSite() {
-  const t = await mediaSites({ ids: ['a'] });
-  const site = t.project.site('a');
+/** `fromGit`: the pages come from a repository (git-source.js), else from a folder. `files`: the site's setting. */
+export async function importSite({ fromGit = false, files } = {}) {
+  const repository = fromGit ? await gitSource() : null;
+  const t = await mediaSites({ ids: ['a'], ...(repository && { sources: repository.sources }), files });
+  const site = (await loadProjectConfig({ file: t.project.file, env: process.env })).sites.get('a');
   const [source] = site.sources;
-  const { root } = source.settings;
+  const root = repository ? repository.clone(path.join(t.project.root, 'working-copy')) : source.settings.root;
   const server = await httpServer({ origin: t.api.base, site: 'a', token: t.key });
   const inventory = (library = null) => takeInventory({ site, source, root, library });
-  const plan = async () => makePlan(server, await inventory(), { source: source.id, commit: null, dirty: false });
+  const plan = async () => makePlan(server, source, await inventory());
   const settled = async (operation) => {
     const done = await t.author.operations.wait({ site: 'a', id: operation.id, until: 'commit', timeoutMs: 120_000 });
     if (done.state !== 'succeeded') throw new Error(JSON.stringify([done.error, done.result]));
@@ -96,11 +100,17 @@ export async function importSite() {
   const releases = async () => t.operator.sites.status({ site: 'a' });
   return {
     ...t,
+    async close() {
+      await t.close();
+      await repository?.close();
+    },
+    items: async () => (await t.author.media.list({ site: 'a', limit: 200 })).items,
+    site,
     root,
     server,
     inventory,
     plan,
-    write: (folder) => writeFolder(root, folder),
+    write: (folder) => writeFolder(root, folder, repository?.picture),
     apply: async (made, options, through = server) => applyPlan(through, made, await inventory(), options),
     /** Every art key of the pages written as the item of its picture, by the uses of the plan. */
     async rewrite(made) {
@@ -113,15 +123,21 @@ export async function importSite() {
         );
       }
     },
-    async preview() {
+    async preview(pages = null) {
+      await repository?.send(root, site);
       const now = (await releases()).preview?.site_release ?? null;
-      return settled(await t.operator.channels.preview({ site: 'a', pages: null, expect: { preview: now } }));
+      return settled(await t.operator.channels.preview({ site: 'a', pages, expect: { preview: now } }));
     },
     async publish() {
       const expect = { preview: (await releases()).preview.site_release };
       const { pages } = await t.operator.pages.list({ site: 'a' });
       const ids = pages.map(({ id }) => id);
       return settled(await t.operator.channels.publish({ site: 'a', pages: ids, expect }));
+    },
+    /** The pages as they are here now, on live. */
+    async goLive() {
+      await this.preview();
+      await this.publish();
     },
     /** An item a person makes, by hand and with a request of their own. */
     async person(at, bytes) {

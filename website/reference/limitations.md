@@ -460,10 +460,15 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       releases are not looked at. It does not rewrite the pages: change `art:` to the `asset:` names of the plan
       yourself, all keys of a page at once.
     - A plan of `asset import` creates items for 24 hours. For what was not created by then, make a new plan. A
-      manifest entry without a checksum stops the plan, since the local picture cannot be proven to be its file.
-    - `asset import` compares the pages with live, not with the preview, and a publish of any page of the site between the
-      plan and the end of `--apply` asks for a new plan. It uses the site code of your project configuration, not the
-      code that is live.
+      manifest entry without a checksum stops the plan, since the local picture cannot be proven to be its file. So does
+      a picture named `.jpeg`: name it `.jpg` and publish that first.
+    - `asset import` needs live, the whole preview and your folder to be the same for every page of the source, and a
+      publish of any page of the site before `--apply` ended asks for a new plan. For a source without commits it
+      compares the Markdown files with those the preview was made from; a source whose connector writes the Markdown
+      itself (Google Docs, Drupal, or pages of a Drive folder that get their ids there) cannot be proven so and is
+      refused.
+    - `asset import --verify --preview` compares HTML, so do not update the server between the plan and that step: an
+      engine that renders or encodes differently makes every such page differ.
     - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
       they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
       (`STATE_LOCKED`) and may be sent again.
