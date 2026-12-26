@@ -1,6 +1,7 @@
 // What `asset import` prints: a plan with everything a person has to look at before it is applied, and how a run ended.
 import type { RowOutcome } from './apply.js';
 import type { Plan } from './plan.js';
+import type { RewriteReport } from './rewrite.js';
 import type { Verdict } from './verify.js';
 
 const section = (title: string, lines: readonly string[]): string[] =>
@@ -46,5 +47,15 @@ export function verdictLines({ pages, uses, differences, preview }: Verdict): st
   return [
     ...differences.map(({ page, use, why }) => `differs ${[page, use?.occ, use?.picture].join(' ').trim()}: ${why}`),
     `${differences.length} difference(s) in ${where}.`,
+  ];
+}
+
+export function rewrittenLines({ rewritten, before, inGit }: RewriteReport, planFile: string): string[] {
+  const earlier = before.length === 0 ? '' : `, ${before.length} rewritten before`;
+  return [
+    `${rewritten.length} page(s) rewritten${earlier}. Nothing was committed. Next:`,
+    inGit ? '  1. look at the difference: `git diff`' : '  1. look at the pages (this folder is not in git)',
+    inGit ? '  2. commit it, sync the source and preview the site' : '  2. preview the site',
+    `  3. foliwake asset import --verify ${planFile} --preview`,
   ];
 }

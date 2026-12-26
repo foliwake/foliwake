@@ -8,7 +8,9 @@ import path from 'node:path';
 
 import { isPath, unaskedAssets } from '../catalog/index.js';
 import { ART_DEFAULT_VARIANT, ART_FOLDER, artKeyOf, artVariantsOf } from '../content/art-keys.js';
+import { EscapedArtKey } from '../content/art-places.js';
 import type { ArtUse, ArtUses } from '../content/art-uses.js';
+import type { PageAssets } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
 import type { SiteResult } from '../content/site.js';
 import { checkFile } from '../files/check-format.js';
@@ -20,6 +22,7 @@ import { pageMapperOf } from '../sources/mappings.js';
 import type { SourceConfig } from '../sources/config.js';
 import { type ArtEntry, type ArtTable, type Manifests, readManifests, sha256Of } from './manifests.js';
 import type { Problem, UseRow } from './plan.js';
+import { namesBySource, rewrittenPage } from './rewrite-page.js';
 
 export interface InventoryInput {
   site: Site;
@@ -46,12 +49,16 @@ export interface FolderPage {
   /** Null for a page that cannot be read, which is a problem of the inventory. */
   path: string | null;
   sha256: string;
+  /** The SHA-256 of the page with its keys written as names; null without keys, or when that cannot be made. */
+  rewritten: string | null;
 }
 
 export interface Inventory {
   /** The folder it was taken of (absolute). */
   root: string;
   pages: FolderPage[];
+  /** The dialect of pages that name none, by the site code. */
+  authoring: string | null;
   manifests: Pick<Manifests, 'manifest' | 'library'>;
   pictures: Picture[];
   uses: UseRow[];
@@ -82,7 +89,7 @@ class Seen implements ArtUses {
   }
 }
 
-const UNASKED = { message: 'Pictures of the media catalog are not looked up here.', fix: 'Run `foliwake page check`.' };
+export const UNASKED = { message: 'Pictures of the media catalog are not looked up here.', fix: 'Run `foliwake page check`.' };
 
 const problem = (code: string, message: string): Problem => ({ code, message });
 
@@ -216,10 +223,25 @@ function unusedEntries(table: ArtTable, resolved: readonly Resolved[]): string[]
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-async function folderPages(root: string, pages: readonly PageResult[]): Promise<FolderPage[]> {
+/** A page's digest once it is rewritten; null for one with a key that cannot be told to the character. */
+function rewrittenDigest(bytes: Buffer, authoring: string | null, names: ReadonlyMap<string, string>): string | null {
+  try {
+    return sha256Of(rewrittenPage(bytes, authoring, names));
+  } catch (error) {
+    if (error instanceof EscapedArtKey) return null;
+    throw error;
+  }
+}
+
+async function folderPages(
+  root: string,
+  pages: readonly PageResult[],
+  digestOf: (source: string, bytes: Buffer) => string | null,
+): Promise<FolderPage[]> {
   const found: FolderPage[] = [];
   for (const { source, path: at } of pages) {
-    found.push({ source, path: at, sha256: sha256Of(await readFile(path.join(root, source))) });
+    const bytes = await readFile(path.join(root, source));
+    found.push({ source, path: at, sha256: sha256Of(bytes), rewritten: digestOf(source, bytes) });
   }
   return found;
 }
@@ -232,13 +254,19 @@ async function picturesOf(root: string, resolved: readonly Resolved[]): Promise<
   return found;
 }
 
-export async function takeInventory({ site, source, root, library }: InventoryInput): Promise<Inventory> {
-  const { table, ...manifests } = await readManifests(root, source.settings, library);
+/** The pages of the folder as the engine makes them, and every art key it met. */
+export async function folderBuild({ site, source, root }: Omit<InventoryInput, 'library'>, assets: PageAssets) {
   const mapper = pageMapperOf([{ prefix: '', source: source.id, rules: source.mappings ?? [] }]);
   const seen = new Seen();
   const content = { root, sourceRoots: null, mapper };
-  const how = { contentFolder: root, assets: unaskedAssets(UNASKED), artUses: seen };
-  const { built } = await workspacePages(site, content, how);
+  const { built, siteCode } = await workspacePages(site, content, { contentFolder: root, assets, artUses: seen });
+  return { built, seen, authoring: siteCode.authoringDefault };
+}
+
+export async function takeInventory(input: InventoryInput): Promise<Inventory> {
+  const { source, root, library } = input;
+  const { table, ...manifests } = await readManifests(root, source.settings, library);
+  const { built, seen, authoring } = await folderBuild(input, unaskedAssets(UNASKED));
   const { pages } = built;
 
   const answers = seen.shown.map((use) => resolvedUse(use, table));
@@ -258,11 +286,16 @@ export async function takeInventory({ site, source, root, library }: InventoryIn
     return { ...where, key, variant, to: targetOf(key, variant) };
   });
   uses.sort((a, b) => byText(a.source, b.source) || byText(a.occ, b.occ));
-  const texts = await folderPages(root, pages);
+  const names = namesBySource(uses);
+  const texts = await folderPages(root, pages, (page, bytes) => {
+    const own = names.get(page);
+    return own === undefined || problems.length > 0 ? null : rewrittenDigest(bytes, authoring, own);
+  });
   const manifestDigests = [manifests.manifest?.sha256 ?? null, manifests.library?.sha256 ?? null];
   return {
     root,
     pages: texts,
+    authoring,
     manifests,
     pictures,
     uses,

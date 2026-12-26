@@ -45,6 +45,14 @@ const useRow = z.strictObject({
 /** A page of the source as live has it: what the rewritten page has to be again. */
 const pageRow = z.strictObject({ id: z.string(), path: z.string(), body: digest });
 
+/** A page file of the folder: as planned, and with its art keys written as names (rewrite.ts). */
+const fileRow = z.strictObject({
+  source: z.string(),
+  sha256,
+  /** Null for a page without keys, or with one that cannot be rewritten to the character. */
+  rewritten: sha256.nullable(),
+});
+
 const problem = z.strictObject({ code: z.string(), message: z.string() });
 
 const planBody = z.strictObject({
@@ -60,6 +68,8 @@ const planBody = z.strictObject({
     folder: z.string(),
     /** The commit the preview was made from, and the folder holds; null for a source without commits. */
     revision: z.string().nullable(),
+    /** The dialect of pages that name none, by the site code the plan was made with. */
+    authoring: z.string().nullable(),
     manifest: inputFile.nullable(),
     library: inputFile.nullable(),
     /** Over the pages, the manifests, the pictures and every use as resolved (inventory.ts). */
@@ -67,6 +77,7 @@ const planBody = z.strictObject({
   }),
   /** Every page of the source in that preview, art keys or not. */
   pages: z.array(pageRow),
+  files: z.array(fileRow),
   rows: z.array(importRow),
   uses: z.array(useRow),
   /** Why the plan cannot be applied; empty: it can. */

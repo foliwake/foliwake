@@ -2,10 +2,8 @@
 // the folder is what the site's preview was made from, that preview made every page of the source anew, and each of
 // those pages is on live the same. So the HTML the engine makes of this folder now is the HTML on live, and the pages
 // rewritten to names of the catalog have to give it again, byte for byte (verify.ts).
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
 import type { SourceConfig } from '../sources/config.js';
+import { git } from './git.js';
 import type { Inventory } from './inventory.js';
 import type { PlanBody, Problem } from './plan.js';
 import type { ChannelChanges, ImportServer, SourcePages } from './server.js';
@@ -15,16 +13,6 @@ export type Baseline = Pick<PlanBody, 'live' | 'preview' | 'pages'> & { revision
 const problem = (code: string, message: string): Problem => ({ code, message });
 
 const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
-const run = promisify(execFile);
-
-/** What git answers in the folder; null when it fails. */
-async function git(folder: string, ...words: string[]): Promise<string | null> {
-  const options = { timeout: 60_000, maxBuffer: 64 * 1024 * 1024 };
-  return run('git', ['-C', folder, ...words], options).then(
-    ({ stdout }) => stdout.trim(),
-    () => null,
-  );
-}
 
 /** Why the folder is not the source's folder at the commit; null: it is. */
 async function commitProblem(folder: string, commit: string, subfolder: string): Promise<string | null> {

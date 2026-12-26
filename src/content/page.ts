@@ -342,7 +342,7 @@ export function documentLinkUrls(text: string, authoringDefault: string | null =
   return rawLinkUrls(tree);
 }
 
-function effectiveDialectOf(tree: Root, authoringDefault: string | null): string | null {
+export function effectiveDialectOf(tree: Root, authoringDefault: string | null): string | null {
   const first = tree.children[0];
   if (first?.type !== 'yaml') return authoringDefault;
   return dialectOf(validateFrontMatter(first, ''), authoringDefault);

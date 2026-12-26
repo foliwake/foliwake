@@ -9,6 +9,7 @@ import path from 'node:path';
 import { applyPlan } from '../../dist/asset-import/apply.js';
 import { takeInventory } from '../../dist/asset-import/inventory.js';
 import { makePlan } from '../../dist/asset-import/make-plan.js';
+import { rewritePages } from '../../dist/asset-import/rewrite.js';
 import { httpServer } from '../../dist/asset-import/server.js';
 import { loadProjectConfig } from '../../dist/sites/config.js';
 import { mediaSites, newRequest, png } from '../core/media-site.js';
@@ -112,16 +113,11 @@ export async function importSite({ fromGit = false, files } = {}) {
     plan,
     write: (folder) => writeFolder(root, folder, repository?.picture),
     apply: async (made, options, through = server) => applyPlan(through, made, await inventory(), options),
-    /** Every art key of the pages written as the item of its picture, by the uses of the plan. */
-    async rewrite(made) {
-      for (const file of (await readdir(root)).filter((name) => name.endsWith('.md'))) {
-        const names = new Map(made.uses.filter((use) => use.source === file).map(({ key, to }) => [key, to]));
-        const text = await readFile(path.join(root, file), 'utf8');
-        await writeFile(
-          path.join(root, file),
-          text.replace(/art:([a-z/]+)/g, (all, key) => (names.has(key) ? `asset:${names.get(key)}` : all)),
-        );
-      }
+    /** The names of the plan written into the pages, as the command does it. */
+    async rewrite(made, options = {}) {
+      const planFile = path.join(t.project.root, 'import.json');
+      await writeFile(planFile, JSON.stringify(made));
+      return rewritePages({ site, source, root, library: null }, made, { planFile, ...options });
     },
     async preview(pages = null) {
       await repository?.send(root, site);

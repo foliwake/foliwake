@@ -43,7 +43,7 @@ export async function makePlan(
   inventory: Inventory,
   made = new Date(),
 ): Promise<Plan> {
-  const { pictures, uses, manifests, digest, root } = inventory;
+  const { pictures, uses, manifests, digest, root, authoring } = inventory;
   const files = pictures.map(({ to, sha256, bytes, ext }) => ({ path: to, file: { sha256, bytes, ext } }));
   const planned = await server.planned(files);
   const answers = pictures.map((picture, at) => rowOf(server.site, made, picture, planned[at]!));
@@ -55,8 +55,9 @@ export async function makePlan(
     site: server.site,
     live,
     preview,
-    content: { source: source.id, folder: root, revision, ...manifests, digest },
+    content: { source: source.id, folder: root, revision, authoring, ...manifests, digest },
     pages,
+    files: inventory.pages.map(({ source: file, sha256, rewritten }) => ({ source: file, sha256, rewritten })),
     rows: answers.filter((answer): answer is ImportRow => 'item' in answer),
     uses,
     blocked: [...inventory.problems, ...answers.filter((answer): answer is Problem => 'code' in answer), ...problems],
