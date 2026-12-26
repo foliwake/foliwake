@@ -62,11 +62,22 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
   const boxOf = (of = page) => picture(of).first().boundingBox();
   const focused = (of = page) => of.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
+  /** The box of an element once it stays where it is: a window that was divided is measured again. */
+  async function settledBox(element) {
+    for (let before = await element.boundingBox(); ;) {
+      await page.waitForTimeout(100);
+      const now = await element.boundingBox();
+      if (JSON.stringify(now) === JSON.stringify(before)) return now;
+      before = now;
+    }
+  }
+
   /** The colour of the rim that a pane really shows, from a picture of the screen. */
   async function rimIn(pane, of = page) {
     const stage = viewer(of).getByTestId('viewer-stage').nth(pane);
     await of.waitForFunction((n) => document.querySelectorAll('[data-testid=viewer-picture]').length > n, pane);
-    const [frame, box] = [await stage.boundingBox(), await picture(of).nth(pane).boundingBox()];
+    const box = await settledBox(picture(of).nth(pane));
+    const frame = await stage.boundingBox();
     const { data, info } = await sharp(await stage.screenshot())
       .removeAlpha()
       .raw()
@@ -75,6 +86,7 @@ describe('Media, looked at closely', { timeout: 280_000 }, () => {
     const [x, y] = [box.x - frame.x + box.width * (320 / 1200), box.y - frame.y + box.height * (370 / 800)];
     const at = (Math.round(y * scale) * info.width + Math.round(x * scale)) * info.channels;
     const [red, green, blue] = data.subarray(at, at + 3);
+    if (Math.max(red, green, blue) - Math.min(red, green, blue) < 40) return 'no colour';
     return red > green && red > blue ? 'red' : green > blue ? 'green' : 'blue';
   }
 
