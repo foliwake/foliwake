@@ -129,15 +129,17 @@ interface ZoomProps {
   /** 100 is one pixel of the picture for one of the screen; null before the picture is there. */
   percent: number | null;
   isFit: boolean;
-  /** The picture is smaller than the original. */
+  /** The version the number and 1:1 are about. */
+  n: number;
+  /** It is smaller than its original. */
   isReduced: boolean;
   onStep: (direction: 1 | -1) => void;
   onFit: () => void;
   onReal: () => void;
 }
 
-export function Zoom({ percent, isFit, isReduced, onStep, onFit, onReal }: ZoomProps) {
-  const real = isReduced ? '1:1, every pixel of the reduced copy' : '1:1, the real size';
+export function Zoom({ n, percent, isFit, isReduced, onStep, onFit, onReal }: ZoomProps) {
+  const real = `1:1, ${isReduced ? 'every pixel of the reduced copy' : 'the real size'} of version ${n}`;
   return (
     <div role="group" aria-label="Zoom" className="flex items-center gap-1">
       <IconButton label="Zoom out" onClick={() => onStep(-1)}>

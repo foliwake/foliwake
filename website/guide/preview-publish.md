@@ -117,7 +117,8 @@ phone the rail opens from the menu button.
   one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
   - **Look closely**: a click on the picture opens it over the whole window. Zoom with the buttons, the keys `+` and `-`,
     a pinch or the wheel with `Ctrl`; drag it to move. The left and right arrows go to the next picture of the list, up
-    and down change the version in the same place, and **Compare versions** puts two side by side. A picture larger than
+    and down change the version in the same place, and **Compare versions** puts two side by side, as
+    large as each other on the screen, each with its own zoom. A picture larger than
     1600 pixels is shown reduced, and the window says so.
   - **Where it stands**: the pages of the live site and of the preview that show the picture, and which version each
     shows. A new version is in the catalog at once; the pages that use the picture have to be previewed and published

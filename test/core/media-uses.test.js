@@ -156,6 +156,27 @@ test('a header and footer that could not be read are asked for again', T, async 
   await chromeOf(reads, { code });
 });
 
+test('records of a header and footer that are missing or malformed are no answer to keep', T, async () => {
+  const { store: settings } = await t.runtime.siteSettings('a');
+  const store = openStore(settings);
+  const code = (await core.sites.status({ site: 'a' })).preview.code_release;
+  const json = (value) => ({ status: 'ok', body: Buffer.from(JSON.stringify(value)), etag: '"x"' });
+  const faults = {
+    missing: () => ({ status: 'missing' }),
+    'no object': () => json([]),
+    'chrome of another kind': (key) => (key.endsWith('release.json') ? null : json({ chrome: 'yes' })),
+    'an empty record': () => json({}),
+  };
+  for (const [name, answer] of Object.entries(faults)) {
+    let isDamaged = true;
+    const get = async (key, ...more) => (isDamaged && answer(key)) || store.get(key, ...more);
+    const reads = { runtime: {}, site: 'a', store: { get } };
+    await assert.rejects(chromeOf(reads, { code }), /cannot be read/, name);
+    isDamaged = false;
+    assert.equal(await chromeOf(reads, { code }), null, `${name}: repaired`);
+  }
+});
+
 test('a page that was removed is no use any more, and one never previewed is not known', T, async () => {
   const { live } = await core.sites.status({ site: 'a' });
   await wait(await core.channels.unpublish({ site: 'a', pages: ['one'], expect: { live: live.site_release } }));

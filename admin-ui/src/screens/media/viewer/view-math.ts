@@ -50,14 +50,16 @@ function fitSide(picture: Size, stage: Size): number {
 }
 
 /**
- * The frame of a picture that is in the window with `pictures`, itself among them. `most`: the long side a picture that
- * fits has at most, so that a small one is not enlarged more than its larger versions need.
+ * The frame of a picture that is in the window with `pictures`, itself among them. Two versions are as large as each
+ * other on the screen and at the same place; how far they zoom is told by the larger one, so the real size of each can
+ * be reached. `most`: the long side a picture that fits has at most, so that a small one is not enlarged more than its
+ * larger versions need.
  */
 export function frameOf(picture: Size, pictures: readonly Size[], stage: Size, most: number): Frame {
-  const smallest = Math.min(...pictures.map(longSide));
-  const greatest = smallest * CLOSEST;
+  const sides = pictures.map(longSide);
+  const greatest = Math.max(...sides) * CLOSEST;
   const fits = Math.min(most, greatest, ...pictures.map((each) => fitSide(each, stage)));
-  return { picture, stage, fits, least: Math.min(fits, smallest), greatest: Math.max(fits, greatest) };
+  return { picture, stage, fits, least: Math.min(fits, ...sides), greatest: Math.max(fits, greatest) };
 }
 
 const within = (side: number, { least, greatest }: Frame): number => Math.min(greatest, Math.max(least, side));
