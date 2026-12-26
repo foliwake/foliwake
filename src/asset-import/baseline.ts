@@ -39,7 +39,9 @@ async function commitProblem(folder: string, commit: string, subfolder: string):
   const isSame = (await git(folder, 'diff', '--quiet', commit, '--', '.')) !== null;
   // Ignored ones too: they are pages here.
   const extra = await git(folder, 'ls-files', '--others', '--', '*.md');
-  return isSame && extra === '' ? null : `the preview was made from the commit ${commit}, and ${folder} differs from it`;
+  return isSame && extra === ''
+    ? null
+    : `the preview was made from the commit ${commit}, and ${folder} differs from it`;
 }
 
 /** Why the pages of the folder are not the text the preview was made from; null: they are. */
@@ -47,7 +49,8 @@ function textProblem({ pages }: Inventory, preview: SourcePages): string | null 
   const made = new Map(preview.pages.map(({ path, markdown }) => [path, markdown]));
   const other = pages.filter(({ path, sha256 }) => path !== null && made.get(path) !== `sha256:${sha256}`);
   if (other.length === 0) return null;
-  return `the preview was not made from this text, or the server cannot tell: ${other.map(({ source }) => source).join(', ')}`;
+  const names = other.map(({ source }) => source).join(', ');
+  return `the preview was not made from this text, or the server cannot tell: ${names}`;
 }
 
 async function folderProblem(source: SourceConfig, inventory: Inventory, preview: SourcePages) {

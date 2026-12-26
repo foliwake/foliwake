@@ -85,7 +85,10 @@ for (const [name, options] of Object.entries(SOURCES)) {
       const isRenamed = plan.pages.every(({ id, path: at }) => at !== `/${id}`);
       assert.equal(isRenamed, options.fromGit === true, 'the ids of the Git source are not those of its files');
       await t.apply(plan);
-      assert.ok((await differences()).every(({ use }) => use !== null), 'not rewritten yet: only the uses differ');
+      assert.ok(
+        (await differences()).every(({ use }) => use !== null),
+        'not rewritten yet: only the uses differ',
+      );
       await t.rewrite(plan);
       await t.preview();
       const verdict = await verifyPlan(t.server, plan, { preview: true });

@@ -221,7 +221,7 @@ export async function httpServer({ origin, site, token }: ServerTarget): Promise
     async pages(channel, source) {
       const first = await ask(() => media.pageUses({ site, channel, source }));
       const { release, made, pages } = first;
-      for (let { next } = first; next !== null; ) {
+      for (let { next } = first; next !== null;) {
         const input = { site, channel, source, release, after: next };
         const more = await ask(() => media.pageUses(input));
         pages.push(...more.pages);

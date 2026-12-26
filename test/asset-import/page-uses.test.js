@@ -16,8 +16,7 @@ import { T, importSite, newPicture, page } from './import-site.js';
 let t;
 let one;
 let secret;
-const ask = (input = {}) =>
-  t.author.media.pageUses({ site: 'a', channel: 'preview', source: 'content', ...input });
+const ask = (input = {}) => t.author.media.pageUses({ site: 'a', channel: 'preview', source: 'content', ...input });
 const usesOf = async (id) => (await ask()).pages.find((page) => page.id === id).uses;
 
 before(async () => {

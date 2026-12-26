@@ -1,6 +1,6 @@
 // The pages of a source as a channel's release holds them: the digest of their HTML, and what they took from the
-// catalog by their own bindings (docs/contracts/media-catalog.md §7.1). For work that has to prove that a release shows
-// what another did, such as `foliwake asset import`. Nothing is resolved or rendered now: an answer says what the
+// catalog by their own bindings (docs/contracts/media-catalog.md §7.1). For work that has to prove that a release
+// shows what another did, such as `foliwake asset import`. Nothing is resolved or rendered now: an answer says what the
 // release was built from, whatever became of the items since.
 import type { z } from 'zod';
 
@@ -54,7 +54,10 @@ async function madeOf({ config, site }: Media, release: string, source: string, 
   if (recorded === null) return null;
   const prepared = new Set(recorded.pages);
   const revision = recorded.inputs?.[source]?.revision ?? null;
-  return { revision: revision && scrubberFor(site.privateValues)(revision), whole: pages.every(({ id }) => prepared.has(id)) };
+  return {
+    revision: revision && scrubberFor(site.privateValues)(revision),
+    whole: pages.every(({ id }) => prepared.has(id)),
+  };
 }
 
 /** Every page of the source in the release, by path; read once, since a release never changes. */
