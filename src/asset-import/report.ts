@@ -34,7 +34,7 @@ export function planLines(plan: Plan): string[] {
 
 export function outcomeLine(outcome: RowOutcome): string {
   if (outcome.outcome === 'skipped') return `skipped ${outcome.to}: ${outcome.why}`;
-  return `${outcome.outcome === 'made' ? 'created' : 'there'}   ${outcome.to}`;
+  return `${outcome.outcome === 'made' ? 'created' : 'there  '} ${outcome.to}`;
 }
 
 export function appliedLine(outcomes: readonly RowOutcome[]): string {
