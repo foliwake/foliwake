@@ -1,4 +1,4 @@
-// Media › Images: who resizes the site's images (site setting `media`,
+// Settings › Images: who resizes the site's images (site setting `media`,
 // src/media/resize.ts). Saved like the other site forms (useSiteForm: the
 // whole entry, the draft's base revision, the server's validation). Choosing
 // Foliwake removes `media.resize` and `media.cdnBase` from the entry (the
@@ -95,7 +95,7 @@ export function ImagesForm({ site }: { site: SiteView }) {
               busy={form.busy}
               onReload={form.reload}
               otherProblems={form.otherProblems}
-              label="Save media"
+              label="Save images"
               compact
               aside={<InlineSaved siteId={site.id} what="Image settings" after="Applies from the next preview." />}
             />

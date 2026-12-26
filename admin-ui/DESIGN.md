@@ -186,7 +186,7 @@ Both are SIL OFL 1.1 and self-hosted in `src/assets/fonts/` with their licences.
 
 ## Layout
 
-A rail of 15rem (the five site screens, and Installation closed at its foot) beside a column of the topbar
+A rail of 15rem (the six site screens, and Installation closed at its foot) beside a column of the topbar
 (site switcher, running work, account menu) and the content. The content is centred in the area right of the
 rail, at most as wide as its screen needs: 96rem for the storage graph, 75rem for Pages, 68rem for
 History's two panes, 60rem for the others; below that width it fills the area, with 32 px gutters (16 px on a

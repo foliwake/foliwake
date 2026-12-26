@@ -7,14 +7,15 @@
 // no-store, nosniff, same-origin referrer (no-referrer makes forms post `Origin: null`), DENY, CSP; no CORS.
 // The configuration file is fixed for the process lifetime.
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Env } from '@foliwake/release-formats/brand';
 import { hostAllowed, refuseForeignRequest } from './auth.js';
-import { CONTENT_TYPES, StartError, resolveConfigPath, uiFiles } from './start-files.js';
+import { StartError, resolveConfigPath, uiFiles } from './start-files.js';
+import { sendUiFile } from './ui-files.js';
 export { StartError as AdminStartError } from './start-files.js';
 import { type AdminAccounts, adminAccounts } from './account-session.js';
 import type { ServerAuth } from '../auth/server-auth.js';
@@ -50,6 +51,7 @@ import { SetupDrafts, defaultDraftsDir } from './drafts.js';
 import { Initializations } from './initialize.js';
 import { CodeRollout, adminRuntime } from './code-rollout.js';
 import { coreHandler } from '../http/rpc.js';
+import { isSessionMediaPath, sessionMediaRoutes } from '../http/session-media.js';
 import type { Grant } from '../core/index.js';
 import { noMail } from '../auth/mail.js';
 import { openPeople } from '../accounts/people.js';
@@ -60,7 +62,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze(
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'",
 });
 
 export const DEFAULT_ADMIN_PORT = 8099;
@@ -141,6 +143,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   const codeRollout = new CodeRollout(coreRuntime);
   const rpcGrants = new WeakMap<IncomingMessage, Grant>();
   const rpc = coreHandler({ runtime: coreRuntime, basePath: '/api/rpc/', grantOf: (req) => rpcGrants.get(req) ?? null });
+  const sessionMedia = sessionMediaRoutes({ runtime: coreRuntime, limits: options.filesLimits });
   const resolvedSite = async (siteId: string) => {
     const { state, entry } = await entryOf(siteId);
     if (!entry.site || entry.problem) throw new ApiError(422, 'SITE_UNRESOLVED', `The configuration of site "${siteId}" could not be resolved: ${entry.problem?.message ?? 'unknown problem'}`);
@@ -175,12 +178,15 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     if (answer.kind !== 'signed-in') throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in first (e-mail link).');
     const current = answer.session;
     const core = pathname.startsWith('/api/rpc/'); // its queries too (refuseForeignRequest says why)
-    if (method !== 'GET' || core) refuseForeignRequest(req, current.csrf, publicOrigin);
+    const isMedia = isSessionMediaPath(pathname);
+    if (method !== 'GET' || core || isMedia) refuseForeignRequest(req, current.csrf, publicOrigin);
     // Core's procedures with the account's grant; core checks the role.
     if (core) {
       rpcGrants.set(req, current.grant);
       return rpc(req, res);
     }
+    // Pictures, with the account's grant too; their bodies are read by the route.
+    if (isMedia) return sessionMedia(req, res, pathname, current.grant);
     const body = method === 'GET' ? {} : await readBody(req);
     const route = `${method} ${pathname}`;
     if (route === 'POST /api/logout') return accounts.signOut(req, res, current);
@@ -306,26 +312,6 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     throw new ApiError(404, 'NOT_FOUND', 'No such API route.');
   }
 
-  async function ui(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.statusCode = 405;
-      res.end();
-      return;
-    }
-    const name = pathname === '/' ? 'index.html' : pathname.slice(1);
-    if (!files.has(name)) {
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-      res.end('Not found');
-      return;
-    }
-    const bytes = await readFile(path.join(uiDir, name));
-    res.statusCode = 200;
-    res.setHeader('Content-Type', CONTENT_TYPES[path.extname(name)] ?? 'application/octet-stream');
-    res.setHeader('Content-Length', bytes.length);
-    res.end(req.method === 'HEAD' ? undefined : bytes);
-  }
-
   const requests = new RequestTracker();
   const server = createServer((req, res) => {
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
@@ -346,7 +332,11 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       }
       return;
     }
-    const work = isApi ? api(req, res, pathname) : accounts.handleAuthRoute(req, res, pathname).then((done) => (done ? undefined : ui(req, res, pathname)));
+    const page = async () => {
+      if (await accounts.handleAuthRoute(req, res, pathname)) return;
+      await sendUiFile({ dir: uiDir, files }, req, res, pathname);
+    };
+    const work = isApi ? api(req, res, pathname) : page();
     requests.track(work, res);
     work.catch((error: unknown) => {
       if (res.headersSent) {

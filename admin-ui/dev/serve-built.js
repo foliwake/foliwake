@@ -1,7 +1,7 @@
 // @ts-check
 // Serves the BUILT dashboard (dist/admin-ui or --dir) together with the
 // fixture API, with the production response headers (CSP
-// `default-src 'self'; frame-ancestors 'none'`, no-store, nosniff …).
+// `default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'`, no-store, nosniff …).
 // Used by `pnpm admin-ui:preview` and the browser tests. Loopback only.
 //
 //   node admin-ui/dev/serve-built.js [--port 8099] [--dir dist/admin-ui] [--create]

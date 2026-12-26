@@ -201,7 +201,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
   check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
   - An original is named by an item of the [media catalog](#media-catalog) and read back by its item and version; a
-    download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). No thumbnails, and no byte ranges of an original.
+    download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). No byte ranges of an original. The dashboard shows small
+    copies of it, which are made anew for each request.
   - An original goes in one request, at most the site's image limit (20 MB by default) and never more than 64 MB, also
     where an installation's image ceiling is higher: no resumable upload session and no batch check for originals.
     The files API's per-minute limit counts each one, and a server holds at most 128 MB of their bodies at once
@@ -437,8 +438,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
       or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
       be missed or seen twice.
-    - No dashboard screen, usage count, import or removal of an item, and no rights by folder or for an organisation
-      library.
+    - No usage count, import or removal of an item, and no rights by folder or for an organisation library.
+    - The dashboard's Media page has a folder, one tag and a text to narrow the list by, in path order only: no other
+      order, no filter for missing alt text, and no change of several pictures at once. It takes at most 100 files at a
+      time and sends them one after another, each in one request. A batch that is closed is not kept: choose the files
+      again, and those already there are told as copies. The browser hashes every file, which it does only on a secure
+      address (https, or localhost).
+    - The Media page is for accounts with authority over the installation, like every screen of a site in the dashboard.
+      The server answers other members by their role (`media.read`, `media.write`), and the CLI serves them.
+    - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
+      opened for the first time. At most four are made at once in one server process. The browser keeps them and asks the
+      server every time whether it still may show them. An original is not offered for download yet.
     - A catalog change holds the site's state lease, so it waits for a publish, a sync or a storage move of the site, and
       they wait for it. A change that waits longer than the site's lock wait (60 seconds by default) is refused
       (`STATE_LOCKED`) and may be sent again.

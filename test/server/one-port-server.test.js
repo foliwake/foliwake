@@ -31,6 +31,7 @@ import {
   createSiteWithCli,
   publishFromProject,
   signInWithLink,
+  assertSharedFilesLimit,
   tokenOf,
   waitReady,
 } from './one-port-flow.js';
@@ -177,5 +178,10 @@ describe('foliwake server: one port, first start, restart', () => {
     const review = `http://review\\.localhost:${port}/review`;
     assert.match(startLog, new RegExp(`Drupal editor integration: mytest · API and review at ${review}`));
     await assertIntegration(target);
+  });
+
+  // Last: it uses up the account's files requests of this minute.
+  test('one account has one files limit, by its key and by its dashboard session', async () => {
+    await assertSharedFilesLimit(target, session, tokenOf(client, target.origin));
   });
 });
