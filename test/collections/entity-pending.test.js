@@ -139,7 +139,7 @@ test('pending code: a reference the review did not bind is an added occurrence, 
     assert.deepEqual(Object.keys((await site.preview('history')).metadata.entities.versions), ['events']);
     const refused = await publishReviewed(site, ['history'], reviewed);
     assert.equal(codeOf(refused), 'PUBLISH_PREVIEW_CHANGED', JSON.stringify(refused));
-    assert.match(refused.message, /would not show the entities the reviewed preview/);
+    assert.match(refused.message, /would not show the entities and pictures the reviewed preview/);
   } finally {
     await site.close();
   }

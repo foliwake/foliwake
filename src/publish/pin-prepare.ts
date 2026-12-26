@@ -31,7 +31,7 @@ import {
   pageCacheStateDirOf,
   pinSnapshot,
 } from './snapshot.js';
-import { pinnedAssets } from './pinned-assets.js';
+import { type ReviewedAssetUses, pinnedAssets } from './pinned-assets.js';
 import type { PublisherSteps } from './step-types.js';
 import * as timings from '../observability/timings.js';
 
@@ -141,6 +141,14 @@ export interface EntityMode {
   pinned?: ReadonlyMap<string, PinnedVersions> | undefined;
 }
 
+/** What a preparation is asked for. */
+export interface PrepareOptions extends EntityMode {
+  /** null: every page without errors (preview default). */
+  pageIds: string[] | null;
+  /** Only in a reviewed publication: what its pages showed of the media catalog, instead of the catalog of now. */
+  reviewedAssets?: ReviewedAssetUses | undefined;
+}
+
 const PREVIEW_AGAIN = 'Preview the page again, review it, then publish. Nothing was published.';
 
 /** No previous entries: a pinned page binds exactly what it is built from. */
@@ -243,7 +251,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
   // when this fails or runs outside an operation.
   async function pinAndPrepare(
     intent: PublishIntent,
-    { pageIds, ...mode }: { pageIds: string[] | null } & EntityMode,
+    { pageIds, reviewedAssets, ...mode }: PrepareOptions,
   ): Promise<{ prepared: PreparedEntry[]; skipped: string[]; skippedProblems: SkippedPage[]; sourcePages: string[] }> {
     const { keyPrefix, compilation } = mode;
     // Site block pages are compiled against this code release's definitions:
@@ -263,7 +271,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
       keyPrefix,
       afterPin: () => hook('afterPin', intent),
       compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references, ...entities },
-      assets: pinnedAssets(catalog, intent),
+      assets: pinnedAssets(catalog, intent, reviewedAssets),
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
     });

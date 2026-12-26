@@ -2,7 +2,6 @@
 // check (registered per running call, run right before each CAS of its intent), publish, unpublish
 // and the full rollback.
 import { snapshotItem } from './preview-evidence.js';
-import { refuseBoundAssets } from './binding-checks.js';
 import { composedWithLive } from './data-limit.js';
 import { classifySelected, type codeDeclarations } from './content-target.js';
 import type { IntentTarget, PublishIntent } from './db.js';
@@ -271,11 +270,10 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
         : null;
       const compilation = live.sr.code_release;
       // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
-      const pinned = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : undefined;
+      const pins = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : {};
       const { prepared } = await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, pinned }),
+        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, ...pins }),
       );
-      refuseBoundAssets(prepared.map((p) => p.entry));
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

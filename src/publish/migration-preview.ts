@@ -5,7 +5,14 @@ import { noteBoundPages, snapshotItem } from './preview-evidence.js';
 import { putContentRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, verifyCodeArtifact } from './code.js';
-import { type MigrationPins, migrationPins, refreshedData, refreshWarnings } from './migration-data.js';
+import {
+  type MigrationPins,
+  changedPictures,
+  migrationPins,
+  picturesNote,
+  refreshedData,
+  refreshWarnings,
+} from './migration-data.js';
 import type { codeRules } from './code-capture.js';
 import type { PinnedVersions } from '../collections/stored-versions.js';
 import type { PublishIntent } from './db.js';
@@ -172,7 +179,11 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
     assertMigrationPair(withoutProblems(entries), artifact); // pages with problems are shown, and refused by the commit
     const out = await commitMigrationPreview(intent, prepared, entries, artifact, []);
     const leftOut = sourcePages.filter((pageId) => !intent.pages.includes(pageId));
-    out.message = describeMigration(prepared.length, removed, added, leftOut);
+    const pictures = changedPictures(
+      live,
+      prepared.map((p) => p.entry),
+    );
+    out.message = [describeMigration(prepared.length, removed, added, leftOut), ...picturesNote(pictures)].join(' ');
     return out;
   }
 

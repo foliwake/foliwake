@@ -207,15 +207,20 @@ test('page changes and page check read the same catalog', T, async () => {
   assert.equal(pages.find(({ id }) => id === 'signs').state, 'new');
 });
 
-test('the publication is refused with a clear reason, and live is unchanged', T, async () => {
+test('a reviewed page goes live as reviewed, though its picture was replaced since', T, async () => {
   ok(await preview());
   const { site_release: reviewed } = (await core.sites.status({ site: 'a' })).preview;
-  const refused = await wait(
-    await core.channels.publish({ site: 'a', pages: ['signs'], expect: { preview: reviewed } }),
-  );
-  assert.equal(refused.state, 'failed');
-  assert.equal(refused.error.code, 'PUBLISH_ASSETS_UNSUPPORTED');
-  assert.deepEqual(await entriesAt(store, 'live'), {});
+  const { signs } = await entriesAt(store, 'preview');
+  const [name] = Object.keys(signs.metadata.assets.versions);
+  const item = await core.media.get({ site: 'a', item: `~${name.split('@')[0]}` });
+  const file = await t.upload('a', await png(600, 24, { r: 90, g: 9, b: 9 }));
+  await core.media.addVersion({ ...change(item), file });
+  ok(await wait(await core.channels.publish({ site: 'a', pages: ['signs'], expect: { preview: reviewed } })));
+  const live = await entriesAt(store, 'live');
+  assert.deepEqual(live.signs.metadata.assets, signs.metadata.assets);
+  ok(await preview());
+  const { signs: next } = await entriesAt(store, 'preview');
+  assert.notDeepEqual(next.metadata.assets, signs.metadata.assets);
 });
 
 test('after a restart the next preview binds the same version', T, async () => {

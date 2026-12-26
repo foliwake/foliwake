@@ -5,7 +5,7 @@
 import type { CodeArtifact } from './code.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
-import { refreshedData } from './migration-data.js';
+import { changedPictures, refreshedData } from './migration-data.js';
 import type { PublishResult } from './publisher-types.js';
 import { CONTENT_ONLY, isPendingCode, liveChangesNotInPreview, problemsOf } from './pending-code.js';
 import { type CodeReleaseId, type ContentEntry, type ContentReleaseRecord, PREVIEW_PREFIX, type SiteReleaseId, type SiteReleaseRecord, type TrustedRecords, contentReleaseKey, findEntry, siteReleaseKey } from './records.js';
@@ -37,6 +37,8 @@ export interface MigrationReview {
    * version (structured-content.md §6.8), sorted and never capped. A person reviews those before a release.
    */
   dataRefreshed: Array<{ collection: string; pages: string[] }>;
+  /** Every live page that shows other pictures of the media catalog than live does (media-catalog.md §7.4), sorted. */
+  picturesChanged: string[];
 }
 
 export interface PendingPreview {
@@ -178,6 +180,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
         problems: Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0).map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) })).sort((a, b) => a.page.localeCompare(b.page)),
         contract,
         dataRefreshed: dataRefreshedOf(live.cr, cr),
+        picturesChanged: changedPictures(Object.values(live.cr.entries), Object.values(cr.entries)),
       };
     },
 

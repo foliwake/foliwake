@@ -1,17 +1,21 @@
 // Step 1 of a reviewed publication of bound pages (structured-content.md §6.7): before anything is rendered, the
-// versions each selected page's reviewed entry names are checked against the code the page is compiled with now
-// (src/collections/review-check.ts). The pages are then built from exactly those versions (pin-prepare.ts), their
+// collection versions each selected page's reviewed entry names are checked against the code the page is compiled with
+// now (src/collections/review-check.ts), and what it showed of the media catalog is read from its uses record
+// (media-catalog.md §7.4). The pages are then built from exactly those versions (pin-prepare.ts), their
 // uses are computed again from that rendering, and the result is compared with the reviewed entry
 // (expected-version.ts), after preparation and again before every live write.
 import { readEvidence } from '../bindings/evidence.js';
+import { type ReviewedUses, readReviewedUses } from '../catalog/index.js';
 import { readCodeCollections } from '../collections/code-configs.js';
 import { checkReviewedEntities, type ReviewProblem } from '../collections/review-check.js';
 import type { PinnedVersions } from '../collections/stored-versions.js';
 import { PublishError } from './errors.js';
 import type { ExpectedVersion } from './db.js';
-import type { ReviewedPreview } from './expected-version.js';
+import { type ReviewedPreview, changedPage, notPreviewed } from './expected-version.js';
+import type { EntityMode } from './pin-prepare.js';
+import type { ReviewedAssetUses } from './pinned-assets.js';
 import type { PublisherCore } from './publisher-core.js';
-import type { CodeReleaseId } from './records.js';
+import type { CodeReleaseId, ContentEntry } from './records.js';
 
 function refusal(problems: readonly ReviewProblem[], expect: ExpectedVersion): PublishError {
   const [first] = problems;
@@ -23,19 +27,24 @@ function refusal(problems: readonly ReviewProblem[], expect: ExpectedVersion): P
   );
 }
 
+const unrecorded = (pageId: string, expect: ExpectedVersion) =>
+  new PublishError(
+    'PUBLISH_BINDING_UNAVAILABLE',
+    `The record of the pictures that page "${pageId}" shows in preview ${expect.preview} is no longer stored. ` +
+      'Preview the page again, review it, then publish. Nothing was published.',
+  );
+
 /** The versions each selected, bound page of a reviewed preview is built from. */
 export function reviewedBindings({ store, readStoredRecord }: Pick<PublisherCore, 'store' | 'readStoredRecord'>) {
   /**
    * The checked versions of each selected page whose reviewed entry has an entity binding; undefined when none has
    * one, so a publication of pages without bindings reads nothing more. Refuses a page that fails the check.
    */
-  async function pinReviewed(
-    reviewed: ReviewedPreview,
+  async function pinnedCollections(
+    entries: readonly ContentEntry[],
     expect: ExpectedVersion,
-    pages: readonly string[],
     compilation: CodeReleaseId,
   ): Promise<ReadonlyMap<string, PinnedVersions> | undefined> {
-    const entries = Object.values(reviewed.cr.entries).filter((entry) => pages.includes(entry.page_id));
     const bound = entries.filter((entry) => entry.metadata.entities !== undefined);
     if (bound.length === 0) return undefined;
     const site = await readCodeCollections(store, compilation, readStoredRecord);
@@ -43,6 +52,33 @@ export function reviewedBindings({ store, readStoredRecord }: Pick<PublisherCore
     const { pinned, problems } = await checkReviewedEntities(store, site, bound, evidence);
     if (problems.length > 0) throw refusal(problems, expect);
     return pinned;
+  }
+
+  /** What each selected page showed of the media catalog. A reviewed page names nothing else (`missing`). */
+  async function reviewedAssetUses(
+    entries: readonly ContentEntry[],
+    expect: ExpectedVersion,
+  ): Promise<ReviewedAssetUses> {
+    const pages = new Map<string, ReviewedUses>();
+    for (const { page_id: pageId, metadata } of entries) {
+      const uses = metadata.assets === undefined ? new Map() : await readReviewedUses(store, metadata.assets);
+      if (uses === null) throw unrecorded(pageId, expect);
+      pages.set(pageId, uses);
+    }
+    const missing = (pageId: string) => (pages.has(pageId) ? changedPage : notPreviewed)(pageId, expect);
+    return { pages, missing: ({ pageId, source }) => missing(pageId ?? source) };
+  }
+
+  /** What the selected pages are built from: exactly what the reviewed preview showed. */
+  async function pinReviewed(
+    reviewed: ReviewedPreview,
+    expect: ExpectedVersion,
+    pages: readonly string[],
+    compilation: CodeReleaseId,
+  ): Promise<Pick<EntityMode, 'pinned'> & { reviewedAssets: ReviewedAssetUses }> {
+    const entries = Object.values(reviewed.cr.entries).filter((entry) => pages.includes(entry.page_id));
+    const pinned = await pinnedCollections(entries, expect, compilation);
+    return { pinned, reviewedAssets: await reviewedAssetUses(entries, expect) };
   }
 
   return { pinReviewed };

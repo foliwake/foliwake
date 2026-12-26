@@ -3,7 +3,10 @@
 // new code. Any other collection of the page is read again under that code. Which pages that made show other data
 // is found afterwards from the bindings themselves: a page whose prepared binding names another version of a
 // collection than its live binding does. Those pages are listed on the operation (COLLECTION_NEEDS_SYNC) and in the
-// migration review, completely, so an automatic release holds and a person reviews them.
+// migration review, completely, so an automatic release holds and a person reviews them. So are the live pages whose
+// pictures of the media catalog changed (changedPictures): a migration binds the versions that are current.
+import { isDeepStrictEqual } from 'node:util';
+
 import { digestOf } from '@foliwake/tabular-core';
 
 import { bindingsOf } from '../bindings/records.js';
@@ -96,6 +99,27 @@ export function refreshedData(live: Iterable<BoundEntry>, prepared: Iterable<Bou
   const sorted = [...byCollection.values()].sort((a, b) => (a.collection < b.collection ? -1 : 1));
   return sorted.map((item) => ({ ...item, pages: [...new Set(item.pages)].sort() }));
 }
+
+/**
+ * The live pages whose pictures of the media catalog the preview shows otherwise than live does, sorted: another
+ * version, another alt text taken, a picture more or fewer. A migration binds what is current when it is prepared
+ * (media-catalog.md §7.4), so a person reviews these.
+ */
+export function changedPictures(live: Iterable<BoundEntry>, prepared: Iterable<BoundEntry>): string[] {
+  const assetsOf = ({ metadata }: BoundEntry) => ({ assets: bindingsOf(metadata).assets });
+  const before = new Map([...live].map((entry) => [entry.page_id, entry]));
+  const changed = [...prepared].filter((entry) => {
+    const was = before.get(entry.page_id);
+    return was !== undefined && !isDeepStrictEqual(assetsOf(was), assetsOf(entry));
+  });
+  return changed.map((entry) => entry.page_id).sort();
+}
+
+/** What the result of a migration preview says about them. */
+export const picturesNote = (pages: readonly string[]): string[] =>
+  pages.length === 0
+    ? []
+    : [`Show other pictures of the media catalog than live does, review them: ${listPages(pages).named}.`];
 
 /** Why the old versions of one refreshed collection could not be reused, each reason once. */
 function reasonsOf(item: RefreshedCollection, why: ReadonlyMap<string, string>): string {
