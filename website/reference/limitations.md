@@ -1101,9 +1101,11 @@ What the [storage graph](/guide/configuration-storage#storage-graph) (`sites.sto
   copies were made from which picture. It asks for the size of an original and never for its bytes, so a file with
   other bytes of the same size is not noticed, and no small picture is shown. The reference a page names a picture by is
   read from the uses record of the release you look at; a version only the release before used is named by its item ID.
-- The title and path a picture has now are read from the catalog after the graph, within the same 10 seconds but
-  outside the other limits: a server that has not read this catalog yet reads its journal first. When that takes too
-  long or fails, the graph is given without them and says so.
+- The title and path a picture has now are read last, within the 10 seconds but outside the limit of records. A server
+  process that has not read this catalog yet must read its whole journal first, and one that is stopped by the time
+  starts again at the next request; until it succeeds the graph is given without them and says so. While it reads, other
+  calls for the pictures of that site wait in the same process.
+- What a missing original means is told from the present preview alone, not from operations that are still running.
 - `foliwake inspect page` (0.21) lists the uses record of a page's catalog pictures. Of the pictures and their originals
   it only names what a comparison added and removed, and counts missing originals; `--json` has everything.
 - «Kept by» is an explanation from references, not the verdict of a clean-up. It looks at the live version, the

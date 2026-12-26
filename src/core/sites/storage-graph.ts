@@ -72,7 +72,7 @@ async function readGraph(ctx: CoreContext, input: Input, of: CoreSite, signal?: 
     refresh: input.refresh,
     limits,
     disclosure: disclosureOf(ctx.runtime, of),
-    itemsNow: (ids) => itemsNow(ctx, of, site, ids),
+    itemsNow: (ids, reading) => itemsNow(ctx, of, ids, reading),
     signal,
   });
 }

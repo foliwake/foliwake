@@ -10,8 +10,17 @@
 import { type Channel, type ContentReleaseId, type SiteReleaseId, channelPrefix } from '../publish/records.js';
 import type { BindingReads } from '../sites/binding-checks.js';
 import type { S3StoreOptions } from '../store/s3.js';
+import type { Store } from '../store/types.js';
 import type { RequestBudget } from './budget.js';
-import { type InspectedDomain, type ProbeRef, isProbeKey, isProbeRef, recordTarget, usesTarget } from './keys.js';
+import {
+  type InspectedDomain,
+  type ProbeRef,
+  isCatalogKey,
+  isProbeKey,
+  isProbeRef,
+  recordTarget,
+  usesTarget,
+} from './keys.js';
 import type { PhaseQueue } from './lanes.js';
 import { type IntentsRead, readOpenIntents, readStateBindingWithin } from './local-reads.js';
 import { type RecordRead, type RecordReadContext, meteredGet, readRecord } from './record-reads.js';
@@ -38,6 +47,8 @@ export interface InspectStorage {
   readonly records: ReturnType<typeof meteredGet>;
   /** The reads of the binding check (binding-checks.ts), through this boundary. */
   readonly bindingReads: BindingReads;
+  /** The store as the media catalog reads its journal: `get` only, each call under a lane of this phase. */
+  catalogReads(): Pick<Store, 'get'>;
   openIntents(): IntentsRead;
   /** Existence and size of a stored object. Never a get. */
   head(probe: ProbeRef): Promise<HeadAnswer>;
@@ -104,6 +115,34 @@ function typedRead(context: RecordReadContext, key: string | null, what: string)
   return Promise.reject(KEY_REFUSED(what));
 }
 
+/** What names the place of a store (storePlace): the catalog keeps one state per place and process. */
+function placeFields(store: ReadPrimitives): object {
+  const { kind, endpoint, bucket, root } = store as Partial<Record<'kind' | 'endpoint' | 'bucket' | 'root', unknown>>;
+  return { kind, endpoint, bucket, root };
+}
+
+/**
+ * The journal of the media catalog, read by the catalog itself. Nothing is dispatched once the phase or the build has
+ * stopped, whenever the catalog comes to ask, and a call in flight is aborted by either side. These reads are not
+ * charged to the record budget: a journal has no length an inspection could know before.
+ */
+function catalogReads({ store, budget, queue }: RecordReadContext): Pick<Store, 'get'> {
+  const get: Store['get'] = async (key, options) => {
+    if (!isCatalogKey(key)) {
+      budget.refusedKey();
+      throw KEY_REFUSED('catalog key');
+    }
+    return queue.run(
+      () => null,
+      ({ signal, track }) => {
+        const either = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
+        return trackedStore(store, { signal: either, track }).get(key);
+      },
+    );
+  };
+  return { ...placeFields(store), get };
+}
+
 function phaseStorage(context: RecordReadContext, site: InspectSite): InspectStorage {
   const read = (key: string | null, what: string) => typedRead(context, key, what);
   const records = meteredGet(context);
@@ -116,6 +155,7 @@ function phaseStorage(context: RecordReadContext, site: InspectSite): InspectSto
     evidence: (id) => read(KEYS.evidence(id), 'evidence record'),
     records,
     bindingReads: { records, stateBinding: () => readStateBindingWithin(context, site.stateDir) },
+    catalogReads: () => catalogReads(context),
     openIntents: () => readOpenIntents(context, site.dbPath),
     head: async (probe) => {
       const key = probeKey(context.budget, probe);

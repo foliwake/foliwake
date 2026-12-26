@@ -24,6 +24,12 @@ export interface BuildState {
   retention: { queue: PhaseQueue | null; done: boolean; progress: RetentionProgress };
 }
 
+/** The IDs of the catalog items the graph and its comparison show, each once. */
+export function drawnItems({ graph, diff }: BuildState): string[] {
+  const nodes = [...(graph?.nodes.values() ?? []), ...diff.value.removed];
+  return [...new Set(nodes.flatMap(({ item }) => (item === null ? [] : [item.id])))];
+}
+
 export const newState = (diff: boolean, asked: readonly PageSelector[]): BuildState => ({
   release: null,
   membership: 'unverified',

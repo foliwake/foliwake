@@ -73,8 +73,9 @@ export interface GraphNode extends SourceNode {
   contentType: string | null;
   /** The size its record gives an original; null: no record gives one. */
   expectedSize: number | null;
-  /** Item nodes only: what the release bound. */
+  /** Item nodes only: what the release bound, and the key of the file its record names. */
   item: BoundItem | null;
+  originalKey: string | null;
   reasons: RetentionReason[];
   /** How many there are of each kind, also those not kept in `reasons`. */
   reasonCounts: Partial<Record<RetentionKind, number>>;
@@ -105,6 +106,7 @@ export function graphNode(input: NodeInput): GraphNode {
     contentType: null,
     expectedSize: null,
     item: null,
+    originalKey: null,
     reasons: [],
     reasonCounts: {},
     entry: null,
@@ -142,7 +144,8 @@ function mergeScalar(kept: GraphNode, again: GraphNode, field: 'label' | 'path')
 function mergeVersion(kept: GraphNode, again: GraphNode): void {
   if (again.expectedSize !== null) kept.expectedSize ??= again.expectedSize;
   const sameSize = again.expectedSize === null || kept.expectedSize === again.expectedSize;
-  if (!sameSize || !isDeepStrictEqual(kept.item, again.item)) kept.problems.add('MERGE_CONFLICT');
+  const sameFile = kept.originalKey === again.originalKey;
+  if (!sameSize || !sameFile || !isDeepStrictEqual(kept.item, again.item)) kept.problems.add('MERGE_CONFLICT');
 }
 
 /** The same node described again: roles, names and problems are united, scalar facts never overwritten. */

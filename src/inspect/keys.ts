@@ -74,6 +74,11 @@ function target(cls: TargetClass, key: string, kind: PublicObjectKind | null): T
 const isPlainKey = (key: unknown): key is string =>
   typeof key === 'string' && key.length > 0 && key.length <= MAX_KEY_LENGTH;
 
+const CATALOG_KEY = /^catalog\/v1\/(epoch|genesis|journal\/ep_[0-9a-z]{20}\/\d{12})\.json$/;
+
+/** Whether `key` is one of the media catalog's journal: read by the catalog itself, through the boundary. */
+export const isCatalogKey = (key: unknown): key is string => isPlainKey(key) && CATALOG_KEY.test(key);
+
 /** Whether `key` is a record key an inspection may read. */
 export function isRecordKey(key: unknown): key is string {
   return isPlainKey(key) && RECORD_GRAMMARS.some((grammar) => grammar.test(key));

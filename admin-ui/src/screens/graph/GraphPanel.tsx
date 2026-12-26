@@ -1,7 +1,7 @@
 // What the selected card stands for: its state, the pages that use it, why it is kept and its storage keys. Beside
 // the canvas on a wide window, in a drawer below 1024 px.
 import type { GraphNode, StorageGraph } from '../../api/storage-graph-types';
-import { type Card, type PageUses, stateOf } from './drawn-graph';
+import { type Card, type PageUses, stateOf, versionsOf } from './drawn-graph';
 import { CatalogNow, WhatWasBound } from './ItemFacts';
 import { versionChange } from './graph-item-text';
 import { ChangeBadge, StateLine } from './GraphCard';
@@ -132,6 +132,13 @@ interface UsesProps {
   testId: string;
 }
 
+/** Two versions of one picture have one name: the number tells them apart. */
+function VersionNumber({ card }: { card: Card }) {
+  const [only, ...more] = versionsOf(card);
+  if (only === undefined || more.length > 0) return null;
+  return <span className="text-muted-foreground font-normal">version {only.item!.version}</span>;
+}
+
 /** What a page is stored as and uses, each a way to its card: on a phone the lines run off the screen. */
 function Uses({ title, cards, onSelect, testId }: UsesProps) {
   if (cards.length === 0) return null;
@@ -150,6 +157,7 @@ function Uses({ title, cards, onSelect, testId }: UsesProps) {
             >
               <span className="flex items-center gap-2 text-sm font-medium">
                 {card.kind === 'entry' ? kindName(card.kind) : cardTitle(card)}
+                <VersionNumber card={card} />
                 {card.change === null ? null : <ChangeBadge change={card.change} />}
               </span>
               <StateLine card={card} />
@@ -171,7 +179,7 @@ function Changes({ card, graph }: { card: Card; graph: StorageGraph }) {
       {card.change === 'changed' ? (
         <ul className="grid gap-1 text-sm">
           {fields.map((field) => (
-            <li key={field}>{CHANGED_FIELDS[field]} changed</li>
+            <li key={field}>{card.kind === 'item' ? 'Its file' : CHANGED_FIELDS[field]} changed</li>
           ))}
         </ul>
       ) : (
@@ -192,7 +200,7 @@ export interface GraphPanelProps {
 }
 
 export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
-  const problems = problemTexts(card);
+  const problems = problemTexts(card, graph);
   const note = kindNote(card.kind);
   const page = card.kind === 'page' ? card.members[0]! : null;
   return (
@@ -220,7 +228,7 @@ export function GraphPanel({ card, graph, uses, onSelect }: GraphPanelProps) {
         ) : null}
       </div>
       <Changes card={card} graph={graph} />
-      <WhatWasBound card={card} />
+      <WhatWasBound card={card} graph={graph} />
       <CatalogNow card={card} graph={graph} />
       <Uses title="Uses" cards={uses?.now ?? []} onSelect={onSelect} testId="graph-uses" />
       <Uses

@@ -60,9 +60,9 @@ test('an item the caller may not read: what was bound stays, what it is now is n
 
 test('a caller without the right to read the catalog: it is not opened', async () => {
   const [site] = await t.runtime.sites();
-  const config = { ...(await t.runtime.siteSettings(SITE)), store: null };
+  const reads = { get: () => assert.fail('the catalog was read') };
   const ctx = { runtime: t.runtime, grant: ciGrantOf({ id: 'k1', org: 'default', sites: [SITE] }) };
-  const answer = await itemsNow(ctx, site, config, [t.items.dunes.id]);
+  const answer = await itemsNow(ctx, site, [t.items.dunes.id], { reads, withinMs: 1000 });
   assert.deepEqual([answer.state, answer.items.size], ['not-allowed', 0]);
 });
 

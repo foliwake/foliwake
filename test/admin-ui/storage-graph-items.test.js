@@ -32,7 +32,11 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
   async function open(viewport, colorScheme) {
     const context = await browser.newContext({ viewport, colorScheme, hasTouch: viewport === PHONE });
     const page = await context.newPage();
-    page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+    // The Media page asks for the small picture of the original this test removes: that one alone is not found.
+    const isRemoved = (m) => /404/.test(m.text()) && m.location().url.includes(site.items.night.id);
+    page.on('console', (m) => {
+      if (m.type() === 'error' && !isRemoved(m)) problems.push(`${m.text()} ${m.location().url}`);
+    });
     page.on('pageerror', (error) => problems.push(String(error)));
     await signInBrowser(page, admin);
     await page.getByTestId('pages-panel').waitFor();
@@ -100,6 +104,11 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
     assert.match(await page.getByTestId('item-now-text').innerText(), /Version 2 is current/);
     assert.match(await page.getByTestId('kept-by').innerText(), /The live version/);
     assert.match(await panel(page).locator('[data-key]').innerText(), /private\/[0-9a-f]{64}\.png/);
+    const named = (n) => page.getByRole('button', { name: `Catalog picture · version ${n}: museum/harbour` });
+    for (const n of [1, 2]) assert.equal(await named(n).count(), 1, 'the name tells the two versions apart');
+    await select(page, page.locator('[data-card="page:boats"]'));
+    const used = page.getByTestId('graph-uses').getByRole('button', { name: /museum\/harbour version 1/ });
+    assert.equal(await used.count(), 1);
     for (const [name, view] of Object.entries(views)) {
       await show(view, 'home,boats,charts');
       await shot(`01-graph-${name}`, view);
@@ -139,11 +148,17 @@ describe('catalog pictures in the storage graph', { timeout: 280_000 }, () => {
       assert.equal(await card(view, night, 1).getAttribute('data-state'), 'missing');
       assert.equal(await usesCards(view).getAttribute('data-state'), 'missing');
       await select(view, usesCards(view));
-      assert.match(await panel(view).innerText(), /cannot be published again until it is previewed anew/);
+      assert.match(
+        await panel(view).innerText(),
+        /copies in this release are present[\s\S]*cannot be published before a new preview/,
+      );
       await shot(`04-uses-missing-${name}`, view);
       await closePanel(view);
       await select(view, card(view, night, 1));
-      assert.match(await panel(view).innerText(), /still see the page[\s\S]*replace the picture on the Media page/);
+      assert.match(
+        await panel(view).innerText(),
+        /cannot be published before a new preview[\s\S]*replace the picture on the Media page/,
+      );
       await shot(`05-original-missing-${name}`, view);
       await closePanel(view);
       const wide = await view.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

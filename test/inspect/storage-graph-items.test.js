@@ -142,6 +142,9 @@ describe('what is wrong', () => {
     'version 0': ({ [name]: version, ...rest }) => ({ ...rest, [`${itemId(1)}@0`]: version }),
     'a file name with a path': (all) => ({ ...all, [name]: { ...all[name], sha256: `../${'a'.repeat(61)}` } }),
     'an unknown format': (all) => ({ ...all, [name]: { ...all[name], ext: 'exe' } }),
+    'an unknown kind': (all) => ({ ...all, [name]: { ...all[name], kind: 'video' } }),
+    'a format of another kind': (all) => ({ ...all, [name]: { ...all[name], ext: 'mp3' } }),
+    'a picture of the delivered class': (all) => ({ ...all, [name]: { ...all[name], class: 'media' } }),
     'an unknown key class': (all) => ({ ...all, [name]: { ...all[name], class: 'code' } }),
     'a size that is none': (all) => ({ ...all, [name]: { ...all[name], bytes: -1 } }),
   };
@@ -152,18 +155,70 @@ describe('what is wrong', () => {
       const damaged = { ...entry, metadata: { ...entry.metadata, assets } };
       const site = await one({ releases: [{ '/start': damaged }] });
       const graph = await site.ask(['start']);
-      assert.deepEqual(codesOf(nodeOf(graph, 'entry:start')), ['RECORD_INVALID']);
+      const names = Object.keys(assets.versions ?? {}).sort();
+      const isRenamed = names.length > 0 && !names.includes(name);
+      const codes = isRenamed ? ['RECORD_INVALID', 'RECORD_INCONSISTENT'] : ['RECORD_INVALID'];
+      assert.deepEqual(codesOf(nodeOf(graph, 'entry:start')), codes);
+      assert.equal(graph.coverage.retention.live, 'incomplete', 'the scan reads it by the same rule');
       assert.notEqual(graph.coverage.graph.state, 'complete');
       const asked = site.spy.calls.map(([, key]) => key).filter((key) => key.startsWith('private/'));
       assert.deepEqual(asked, change === DAMAGE['no list of versions'] ? [] : [originalKey(TOWN)]);
     });
   }
 
-  test('two pages that say different things of one version: a conflict', async () => {
-    const liar = { ...ARM, file: 777 };
-    const releases = [{ '/start': start(1, [ARM]), '/maps': maps(2, [{ ...liar, bytes: 9 }]) }];
-    const graph = await (await siteWith({ releases, lists: [[ARM]] })).ask(['start', 'maps']);
-    assert.deepEqual(codesOf(nodeOf(graph, versionNode(ARM))), ['MERGE_CONFLICT']);
+  const LIARS = {
+    'another file of the same size': { file: 777, bytes: 42 },
+    'another file of another size': { file: 777, bytes: 9 },
+    'the same file, another size': { bytes: 9 },
+  };
+  for (const [what, change] of Object.entries(LIARS)) {
+    test(`two pages that bind one version to ${what}: a conflict, and every file stays drawn`, async () => {
+      const liar = { ...ARM, ...change };
+      const releases = [{ '/start': start(1, [ARM]), '/maps': maps(2, [liar]) }];
+      const graph = await (await siteWith({ releases, lists: [[ARM]] })).ask(['start', 'maps']);
+      assert.deepEqual(codesOf(nodeOf(graph, versionNode(ARM))), ['MERGE_CONFLICT']);
+      const files = new Set([ARM, liar].map((each) => `object:${originalKey(each)}`));
+      const joined = graph.edges.filter(({ kind }) => kind === 'original').map(({ to }) => to);
+      assert.deepEqual(new Set(joined), files);
+    });
+  }
+
+  test('two releases that bind one version to different files: the version changed', async () => {
+    const releases = [{ '/start': start(1, [ARM]) }, { '/start': start(2, [{ ...ARM, file: 777, bytes: 42 }]) }];
+    const { diff } = await (await siteWith({ releases, lists: [[ARM]] })).ask(['start'], { diff: true });
+    assert.deepEqual(diff.nodes.changed.find(({ id }) => id === versionNode(ARM)).fields, ['assets']);
+  });
+
+  /** `entry` with the uses record of `pictures` in the place of its own. */
+  const namingUsesOf = (entry, pictures) => {
+    const { uses } = start(1, pictures).metadata.assets;
+    return { ...entry, metadata: { ...entry.metadata, assets: { ...entry.metadata.assets, uses } } };
+  };
+  const OTHER_USES = {
+    'of another picture': [TOWN],
+    'of one picture more': [ARM, TOWN],
+    'of another version': [ARM_NEXT],
+  };
+  for (const [what, others] of Object.entries(OTHER_USES)) {
+    test(`a page that names a valid uses record ${what}: a problem of that page, and no reference of it`, async () => {
+      const named = others.map((each) => ({ ...each, as: 'asset:not/this' }));
+      const releases = [{ '/start': namingUsesOf(start(1, [ARM]), named), '/maps': maps(2, [TOWN]) }];
+      const site = await siteWith({ releases, lists: [[ARM], named, [TOWN]] });
+      const graph = await site.ask(['start', 'maps']);
+      assert.deepEqual(codesOf(nodeOf(graph, 'entry:start')), ['RECORD_INCONSISTENT']);
+      assert.deepEqual(codesOf(nodeOf(graph, 'entry:maps')), []);
+      assert.equal(nodeOf(graph, versionNode(ARM)).names, undefined);
+      assert.deepEqual(nodeOf(graph, versionNode(TOWN)).names, [TOWN.as]);
+      assert.equal((await site.ask(['start', 'maps'])).cached, false, 'an answer that holds it is not kept');
+    });
+  }
+
+  test('a uses record two pages name is believed for the page it fits', async () => {
+    const releases = [{ '/start': start(1, [ARM]), '/maps': namingUsesOf(maps(2, [TOWN]), [ARM]) }];
+    const graph = await (await siteWith({ releases, lists: [[ARM], [TOWN]] })).ask(['start', 'maps']);
+    assert.deepEqual(nodeOf(graph, versionNode(ARM)).names, [ARM.as]);
+    assert.deepEqual(codesOf(nodeOf(graph, 'entry:maps')), ['RECORD_INCONSISTENT']);
+    assert.deepEqual(codesOf(nodeOf(graph, 'entry:start')), []);
   });
 });
 
@@ -234,6 +289,7 @@ describe('what the catalog says now', () => {
 
   const SILENT = {
     'a catalog that fails': () => Promise.reject(new Error('test')),
+    'a question that throws': () => assert.fail('test'),
     'a catalog that does not answer in time': () => new Promise(() => {}),
     'nobody to ask': undefined,
   };

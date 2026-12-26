@@ -7,7 +7,7 @@
 // made from one source image, so the card never claims to be one image.
 //
 // A picture of the media catalog is one card: the version pages are bound to, and with it its private original, whose
-// state is the state of the card.
+// state is the state of the card. Many pictures that the same pages use share one, as copies do.
 //
 // In a comparison, what pages use now and what they used in the version before are two sets, and stay two: objects
 // share a card only when both agree, a line says which of them it is from, and no list mixes them.
@@ -53,6 +53,7 @@ const GROUP_FROM: Partial<Record<CardKind, number>> = {
   'reference-image': 5,
   'data-file': 5,
   companion: 5,
+  item: 6,
 };
 
 const COLUMN: Record<CardKind, Card['column']> = {
@@ -180,6 +181,12 @@ function pagesByNode({ nodes, edges, changes }: Everything): Map<string, PagesOf
   return pages;
 }
 
+/** The stored objects a card stands for: of a catalog picture, its private original. */
+export const storedOf = ({ members }: Card): GraphNode[] => members.filter((node) => node.key !== undefined);
+
+/** The catalog versions a card stands for, when it stands for any. */
+export const versionsOf = ({ members }: Card): GraphNode[] => members.filter((node) => node.item !== undefined);
+
 function cardOf(id: string, members: GraphNode[], pages: PagesOf, change: CardChange | null): Card {
   const kind = kindOf(members[0]!);
   return {
@@ -195,11 +202,19 @@ function cardOf(id: string, members: GraphNode[], pages: PagesOf, change: CardCh
   };
 }
 
-/** Item node ID → its private original. The same bytes may stand behind two versions, and then in both cards. */
-function originalsOf({ nodes, edges }: Everything): Map<string, GraphNode> {
+/**
+ * Item node ID → its private originals: one, or two when records contradict each other. The same bytes may stand
+ * behind two versions, and then in both cards.
+ */
+function originalsOf({ nodes, edges }: Everything): Map<string, GraphNode[]> {
   const originals = new Map(nodes.filter((node) => kindOf(node) === 'original').map((node) => [node.id, node]));
-  const lines = edges.filter(({ kind, to }) => kind === 'original' && originals.has(to));
-  return new Map(lines.map(({ from, to }) => [from, originals.get(to)!]));
+  const ofItem = new Map<string, GraphNode[]>();
+  for (const { kind, from, to } of edges) {
+    const original = originals.get(to);
+    if (kind !== 'original' || original === undefined) continue;
+    ofItem.set(from, [...new Set([...(ofItem.get(from) ?? []), original])]);
+  }
+  return ofItem;
 }
 
 /** Objects of one kind that the same pages use and used, and that changed the same way, by their shared key. */
@@ -223,13 +238,13 @@ function cardsOf(all: Everything): Card[] {
   const pages = pagesByNode(all);
   const cards: Card[] = [];
   const originals = originalsOf(all);
-  const whole = (node: GraphNode) => [node, originals.get(node.id)].filter((each) => each !== undefined);
-  for (const [key, members] of groupsOf(all, pages, new Set(originals.values()))) {
+  const whole = (node: GraphNode) => [node, ...(originals.get(node.id) ?? [])];
+  for (const [key, members] of groupsOf(all, pages, new Set([...originals.values()].flat()))) {
     const first = members[0]!;
     const usedBy = pages.get(first.id)!;
     const change = all.changes.get(first.id) ?? null;
     const grouped = members.length >= (GROUP_FROM[kindOf(first)] ?? Infinity);
-    if (grouped) cards.push(cardOf(`group:${key}`, members, usedBy, change));
+    if (grouped) cards.push(cardOf(`group:${key}`, [...new Set(members.flatMap(whole))], usedBy, change));
     else for (const member of members) cards.push(cardOf(member.id, whole(member), usedBy, change));
   }
   const titles = new Map(all.nodes.map((node) => [node.id, node.label ?? null]));

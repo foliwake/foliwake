@@ -82,7 +82,8 @@ const FRAME: Partial<Record<CardState, string>> = {
 function labelOf(card: Card): string {
   const change = card.change === null ? '' : `, ${CHANGE[card.change].text.toLowerCase()}`;
   const state = card.kind === 'page' && card.state === 'none' ? (card.members[0]!.path ?? '') : cardState(card);
-  return `${kindName(card.kind)}: ${cardTitle(card)}, ${state}${change}`;
+  const what = card.kind === 'item' ? cardOverline(card) : kindName(card.kind);
+  return `${what}: ${cardTitle(card)}, ${state}${change}`;
 }
 
 const HANDLE = 'opacity-0! pointer-events-none!';

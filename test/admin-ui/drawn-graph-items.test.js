@@ -15,6 +15,7 @@ const EXAMPLE = JSON.parse(await readFile(new URL('../fixtures/inspect/graph-exa
 
 const ID = 'as_00000000000000000001';
 const LIVE = { reasons: [{ reason: 'live' }], reasonCount: 1, counts: { live: 1 } };
+const LIVE_AND_PREVIEW = { reasons: [], reasonCount: 2, counts: { live: 1, preview: 1 } };
 const USES_KEY = 'bindings/v1/assets/uses/abc.json';
 
 const version = (n, item = {}, over = {}) => ({
@@ -49,6 +50,7 @@ const uses = (over = {}) => ({
   referencedBy: LIVE,
   ...over,
 });
+const gone = { presence: 'missing', size: null, problems: [{ code: 'OBJECT_MISSING' }] };
 const line = (from, to, kind) => ({ id: `${from}→${to}#${kind}`, from, to, kind });
 
 const pageNodes = (id) => [
@@ -88,28 +90,61 @@ test('two versions with the same bytes both show their original', () => {
   assert.deepEqual([cardOf(drawn, two.id).state, cardOf(drawn, four.id).state], ['missing', 'missing']);
 });
 
-const AGAIN = /cannot be published again until it is previewed anew/;
-const FIRST = /replace the picture on the Media page first/;
-const gone = { presence: 'missing', size: null, problems: [{ code: 'OBJECT_MISSING' }] };
+test('one version with two originals, as two records say: both are in the card, whichever is missing', () => {
+  const [item, one, two] = [version(2, {}, { problems: [{ code: 'MERGE_CONFLICT' }] }), original('a'), original('b')];
+  for (const [first, second] of [
+    [{ ...one, ...gone }, two],
+    [one, { ...two, ...gone }],
+  ]) {
+    const drawn = drawnGraph(documentOf([item, first, second], { lines: [joined(item, first), joined(item, second)] }));
+    const card = cardOf(drawn, item.id);
+    assert.deepEqual([card.members.length, card.state], [3, 'missing']);
+    assert.equal(text.cardState(card), 'Original: missing');
+  }
+});
+
+test('more than five pictures of the same pages share a card; one that is missing is told by name', () => {
+  const many = (count) =>
+    Array.from({ length: count }, (_, i) => {
+      const id = `as_${String(i + 10).padStart(20, '0')}`;
+      const item = { ...version(1, { id }), id: `item:${id}@1`, names: [`asset:p/${i}`] };
+      return [item, original(`f${i}`, i === 2 ? gone : {})];
+    });
+  const drawnOf = (pairs) => {
+    const nodes = pairs.flat();
+    const lines = pairs.flatMap(([item, file]) => [joined(item, file), line('entry:one', item.id, 'binds')]);
+    return drawnGraph(documentOf(nodes, { pages: ['one'], lines }));
+  };
+  assert.equal(drawnOf(many(5)).cards.filter(({ kind }) => kind === 'item').length, 5);
+  const [card, ...more] = drawnOf(many(6)).cards.filter(({ kind }) => kind === 'item');
+  assert.deepEqual([more.length, card.members.length, card.state], [0, 12, 'missing']);
+  assert.equal(text.cardTitle(card), 'Catalog pictures');
+  assert.equal(text.cardState(card), '1 of 6 originals missing');
+  assert.deepEqual(text.keptBy(card), ['The live version']);
+});
+
+const AGAIN = /cannot be published before a new preview/;
+const FIRST = /so replace the picture on the Media page first/;
 const other = { size: 7, problems: [{ code: 'OBJECT_SIZE_DIFFERS' }] };
 const now = (n) => ({ now: { title: 'Arm', path: 'signals/arm', version: n } });
 const ORIGINALS = {
   present: [{}, {}, 'ok', 'Original: present', []],
   'gone, the current version': [gone, now(2), 'missing', 'Original: missing', [AGAIN, FIRST]],
   'gone, a former version': [gone, now(3), 'missing', 'Original: missing', [AGAIN]],
-  'gone, the catalog unread': [gone, {}, 'missing', 'Original: missing', [AGAIN, /If this is still/]],
+  'gone, the catalog unread': [gone, {}, 'missing', 'Original: missing', [AGAIN, /If it is still/]],
   'another file': [other, now(3), 'replaced', 'Original: other file in its place', [AGAIN]],
   'not checked': [{ presence: 'unchecked', size: null }, {}, 'unchecked', 'Original: not checked', []],
   'no answer': [{ presence: 'failed', size: null }, {}, 'failed', 'Original: check failed', []],
 };
 for (const [what, [over, item, state, said, meaning]] of Object.entries(ORIGINALS)) {
   test(`an original: ${what}`, () => {
-    const [node, file] = [version(2, item), original('a', over)];
-    const drawn = drawnGraph(documentOf([node, file], { lines: [joined(node, file)] }));
+    const [node, file] = [version(2, item), original('a', { referencedBy: LIVE_AND_PREVIEW, ...over })];
+    const graph = documentOf([node, file], { lines: [joined(node, file)] });
+    const drawn = drawnGraph(graph);
     const card = cardOf(drawn, node.id);
     assert.equal(card.state, state);
     assert.ok(text.cardState(card).startsWith(said), text.cardState(card));
-    const problems = text.problemTexts(card).join(' ');
+    const problems = text.problemTexts(card, graph).join(' ');
     for (const part of meaning) assert.match(problems, part);
     if (!meaning.includes(FIRST) && what.includes('former')) assert.doesNotMatch(problems, FIRST);
     const isProblem = ['missing', 'replaced', 'failed'].includes(state);
@@ -119,15 +154,43 @@ for (const [what, [over, item, state, said, meaning]] of Object.entries(ORIGINAL
 
 test('a uses record of pictures that is gone says what it means; one of collections speaks for itself', () => {
   const missing = { presence: 'missing', size: null, problems: [{ code: 'RECORD_MISSING' }] };
-  const cardFor = (node) => cardOf(drawnGraph(documentOf([version(2), node])), node.id);
-  const pictures = cardFor(uses(missing));
+  const graphOf = (node) => documentOf([version(2), node]);
+  const cardFor = (node) => cardOf(drawnGraph(graphOf(node)), node.id);
+  const textsOf = (node) => text.problemTexts(cardFor(node), graphOf(node)).join(' ');
+  const record = uses({ ...missing, referencedBy: LIVE_AND_PREVIEW });
+  const pictures = cardFor(record);
   assert.deepEqual([pictures.kind, pictures.state], ['asset-uses', 'missing']);
-  assert.match(text.problemTexts(pictures)[0], AGAIN);
+  assert.match(textsOf(record), AGAIN);
   const key = 'bindings/v1/entities/uses/abc.json';
-  const entries = cardFor(uses({ ...missing, id: `object:${key}`, key }));
-  assert.equal(entries.kind, 'uses');
-  assert.doesNotMatch(text.problemTexts(entries)[0], AGAIN);
+  const entries = uses({ ...missing, id: `object:${key}`, key, referencedBy: LIVE_AND_PREVIEW });
+  assert.equal(cardFor(entries).kind, 'uses');
+  assert.doesNotMatch(textsOf(entries), AGAIN);
 });
+
+// Only what the graph knows: a new preview is needed when the present release is shown and the present preview uses
+// the very file; the copies are called present when each of them was found.
+const live = { ...EXAMPLE.release, current: true };
+const SHOWN = {
+  'live, and the preview uses it': [{ release: live }, LIVE_AND_PREVIEW, true],
+  'live, and the preview uses another': [{ release: live }, LIVE, false],
+  'an earlier release': [{ release: { ...live, current: false } }, LIVE_AND_PREVIEW, false],
+  'the preview': [{ channel: 'preview' }, LIVE, true],
+};
+for (const [what, [over, referencedBy, isNeeded]] of Object.entries(SHOWN)) {
+  test(`a missing original, shown in ${what}: a new preview is ${isNeeded ? '' : 'not '}called for`, () => {
+    const [node, file] = [version(2, now(2)), original('a', { ...gone, referencedBy })];
+    const copyOf = (presence) => ({ ...original('c'), id: 'object:media/c.webp', roles: ['image-copy'], presence });
+    for (const presence of ['present', 'missing', 'unchecked']) {
+      const lines = [joined(node, file), line('entry:one', 'object:media/c.webp', 'lists')];
+      const graph = documentOf([node, file, copyOf(presence)], { lines, ...over });
+      const said = text.problemTexts(cardOf(drawnGraph(graph), node.id), graph).join(' ');
+      assert.equal(AGAIN.test(said), isNeeded, said);
+      assert.equal(FIRST.test(said), isNeeded, said);
+      assert.equal(/copies in this release are present/.test(said), presence === 'present', said);
+      assert.doesNotMatch(said, /[Vv]isitors/);
+    }
+  });
+}
 
 test('version 3 in the place of version 2: two cards, each names the other version', () => {
   const [before, after] = [version(2, {}, { names: undefined }), version(3)];

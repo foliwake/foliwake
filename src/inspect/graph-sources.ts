@@ -74,7 +74,8 @@ async function emitObject(node: GraphNode, object: EntryObject, sink: GraphSink)
 
 /** A bound catalog version and its file. The file hangs on the version, so one that pages share is drawn once. */
 async function emitVersion(node: GraphNode, { item, original }: BoundVersion, sink: GraphSink): Promise<boolean> {
-  const version = graphNode({ id: itemNodeId(item), kind: 'item', column: ITEM_COLUMN, item });
+  const file = { item, originalKey: original.key };
+  const version = graphNode({ id: itemNodeId(item), kind: 'item', column: ITEM_COLUMN, ...file });
   const roles = new Set<ObjectRole>(['original']);
   const stored = objectNode(original, COLUMN_OF_ROLE.original, { roles, expectedSize: item.bytes });
   if (!(await sink.node(version)) || !(await sink.node(stored))) return false;
