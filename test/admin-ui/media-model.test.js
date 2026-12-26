@@ -254,3 +254,18 @@ test('an unknown row keeps the path it was sent with, whatever the folder is now
   assert.equal(upload.isSendable(inState(row, { kind: 'unknown', message: '' }, 'old/a'), [row], 'new'), true);
   assert.equal(upload.pathOf(inState(row, { kind: 'refused', message: '' }, 'old/a'), 'new'), 'new/a');
 });
+
+test('an alt text is missing when nobody gave one, and not when it was saved empty or in one language', () => {
+  const rows = [
+    [null, 'Missing'],
+    [{}, 'Missing'],
+    ['', 'Decorative'],
+    [{ en: '', ka: '' }, 'Decorative'],
+    ['A road', 'Set'],
+    [{ en: 'A road', ka: '' }, 'EN'],
+  ];
+  for (const [alt, label] of rows) {
+    assert.equal(alts.altState(alt).label, label);
+    assert.equal(alts.isAltMissing(alt), label === 'Missing');
+  }
+});

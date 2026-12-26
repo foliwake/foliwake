@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
-import type { MediaList } from '../../api/media-types';
+import type { MediaList, MediaOrder } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { PhoneActionBar } from '../../shell/ActionBar';
@@ -51,14 +51,15 @@ function Actions({ site, onUpload }: { site: string; onUpload: (() => void) | nu
 interface ResultsProps {
   site: string;
   list: MediaList;
+  filter: MediaFilter;
   view: MediaView;
   isLoading: boolean;
   onMore: () => void;
   onClear: () => void;
 }
 
-function Results({ site, list, view, isLoading, onMore, onClear }: ResultsProps) {
-  if (list.total === 0) return <NothingFits onClear={onClear} />;
+function Results({ site, list, filter, view, isLoading, onMore, onClear }: ResultsProps) {
+  if (list.total === 0) return <NothingFits filter={filter} onClear={onClear} />;
   return (
     <div className="grid gap-3" aria-busy={isLoading} data-testid="media-results">
       <ItemList view={view} site={site} items={list.items} />
@@ -119,11 +120,12 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const { api, navigate } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
   const [filter, setFilter] = useState<MediaFilter>(NO_FILTER);
+  const [order, setOrder] = useState<MediaOrder>('path');
   const [view, setView] = useState<MediaView>('table');
   const [version, setVersion] = useState(0);
   const [upload, setUpload] = useState<File[] | null>(null);
   const [isPicking, setIsPicking] = useState(false);
-  const { list, isWhole, failure, isLoading, refresh, more } = useMediaList(core, site, filter);
+  const { list, isWhole, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
   const tags = useMediaTags(core, site, version);
   const folders = useFolders(core, site, version, filter.folder);
   const mayWrite = useMayWrite(core, site) === true;
@@ -159,6 +161,8 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
             <MediaToolbar
               filter={filter}
               setFilter={change}
+              order={order}
+              setOrder={setOrder}
               tags={tags}
               view={view}
               setView={setView}
@@ -168,6 +172,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
             <Results
               site={site}
               list={list}
+              filter={filter}
               view={view}
               isLoading={isLoading}
               onMore={more}

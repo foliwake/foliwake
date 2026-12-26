@@ -37,9 +37,13 @@ export interface AltState {
   label: string;
 }
 
+/** Whether nobody said what the picture shows, as the server's filter finds it (src/core/media/read.ts). */
+export const isAltMissing = (alt: AltText): boolean =>
+  alt === null || (typeof alt !== 'string' && Object.keys(alt).length === 0);
+
 /** What a list says of an alt text. An empty one was saved on purpose: the picture is decoration. */
 export function altState(alt: AltText): AltState {
-  if (alt === null) return { tone: 'warning', label: 'Missing' };
+  if (alt === null || isAltMissing(alt)) return { tone: 'warning', label: 'Missing' };
   if (typeof alt === 'string')
     return alt === '' ? { tone: 'neutral', label: 'Decorative' } : { tone: 'good', label: 'Set' };
   const written = Object.entries(alt).filter(([, text]) => text !== '');

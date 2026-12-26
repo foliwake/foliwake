@@ -115,6 +115,11 @@ phone the rail opens from the menu button.
 - **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
   copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
   one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
+  - The list is ordered **By name** or **Newest first**: by the last new version, so a picture that was just added or
+    replaced is at the top. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
+    among them.
+  - A file dropped on the open details of a picture is offered as its next version: you see both before you save. A file
+    dropped on the list is a new picture.
   - **Look closely**: a click on the picture opens it over the whole window. Zoom with the buttons, the keys `+` and `-`,
     a pinch or the wheel with `Ctrl`; drag it to move. The left and right arrows go to the next picture of the list, up
     and down change the version in the same place, and **Compare versions** puts two side by side. A picture larger than

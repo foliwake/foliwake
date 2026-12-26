@@ -95,6 +95,10 @@ export const listInput = z.strictObject({
   tags: tags.optional(),
   /** A text in the path, title, alt or a tag, ignoring case. */
   query: z.string().trim().min(1).max(200).optional(),
+  /** Only items nobody gave an alt text; one saved empty, as decoration, is not among them. */
+  withoutAlt: z.literal(true).optional(),
+  /** `path` (default), or `newest`: the time of the current version, the latest first, then the path. */
+  order: z.enum(['path', 'newest']).optional(),
   cursor: cursorSchema.optional(),
   /** Items per answer (default 50). */
   limit: z.number().int().min(1).max(200).optional(),

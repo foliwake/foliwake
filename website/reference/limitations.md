@@ -461,8 +461,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another
       file of that name: a new version is always asked for as one.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text
-      or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed between two pages can
-      be missed or seen twice.
+      or tag matches as a plain part of the text. A list has no stable snapshot: an item renamed, or
+      given a new version, between two pages can be missed or seen twice.
     - Where a picture stands (`media.uses`, and the details on the Media page) is told of the live site and the preview
       only. It does not know pages that were never previewed, drafts on a computer, branch previews and earlier versions
       of the site, and it does not say where on a page the picture is. Whether a page is still in its source is told from
@@ -473,8 +473,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
       differs. `foliwake asset` has no command that downloads an original yet.
     - No import or removal of an item, and no rights by folder or for an organisation library.
-    - The dashboard's Media page has a folder, one tag and a text to narrow the list by, in path order only: no other
-      order, no filter for missing alt text, and no change of several pictures at once. It takes at most 100 files at a
+    - The dashboard's Media page narrows the list by a folder, one tag, a text and a missing alt text, and orders it by
+      name or by the newest version. A picture with an alt text in one language counts as described: no filter finds a
+      missing translation. A new title, alt text, tag or name does not make a picture newer. The choices are forgotten
+      when the page is left or read again. Several pictures cannot be changed at once. It takes at most 100 files at a
       time and sends them one after another, each in one request. A batch that is closed is not kept: choose the files
       again, and those already there are told as copies. The browser hashes every file, which it does only on a secure
       address (https, or localhost).

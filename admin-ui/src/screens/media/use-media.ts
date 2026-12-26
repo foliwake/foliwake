@@ -4,16 +4,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ApiError } from '../../api/api-error';
 import type { CoreClient } from '../../api/core';
-import type { MediaList, MediaQuery, MediaTags } from '../../api/media-types';
+import type { MediaList, MediaOrder, MediaQuery, MediaTags } from '../../api/media-types';
 
 export interface MediaFilter {
   /** '' for every folder. */
   folder: string;
   tag: string;
   text: string;
+  /** Only pictures without an alt text. */
+  withoutAlt: boolean;
 }
 
-export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '' };
+export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false };
 
 export interface Failure {
   code: string;
@@ -30,9 +32,14 @@ const PAGE = 50;
 const LIMIT_MAX = 200;
 const TYPING_MS = 250;
 
-function queryOf({ folder, tag, text }: MediaFilter): MediaQuery {
+function queryOf({ folder, tag, text, withoutAlt }: MediaFilter): MediaQuery {
   const query = text.trim();
-  return { ...(folder ? { folder } : {}), ...(tag ? { tags: [tag] } : {}), ...(query ? { query } : {}) };
+  return {
+    ...(folder ? { folder } : {}),
+    ...(tag ? { tags: [tag] } : {}),
+    ...(query ? { query } : {}),
+    ...(withoutAlt ? { withoutAlt } : {}),
+  };
 }
 
 export interface MediaState {
@@ -44,7 +51,7 @@ export interface MediaState {
 }
 
 /** The pictures that fit the filter; `refresh` reads the shown ones again, `more` adds the next page. */
-export function useMediaList(core: CoreClient, site: string, filter: MediaFilter) {
+export function useMediaList(core: CoreClient, site: string, filter: MediaFilter, order: MediaOrder) {
   const [state, setState] = useState<MediaState>({ list: null, isWhole: false, failure: null, isLoading: true });
   const asked = useRef(0);
   const shown = useRef<MediaList | null>(null);
@@ -55,7 +62,7 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
       const turn = ++asked.current;
       setState((now) => ({ ...now, isLoading: true }));
       try {
-        const list = join(await core.mediaList(site, { ...query, ...more }));
+        const list = join(await core.mediaList(site, { ...query, order, ...more }));
         if (turn !== asked.current) return;
         shown.current = list;
         setState({ list, isWhole: Object.keys(query).length === 0, failure: null, isLoading: false });
@@ -63,7 +70,7 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
         if (turn === asked.current) setState((now) => ({ ...now, failure: failureOf(error), isLoading: false }));
       }
     },
-    [core, site, query],
+    [core, site, query, order],
   );
 
   useEffect(() => {
