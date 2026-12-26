@@ -2,6 +2,7 @@
 // claimant wins (create-only); a released name or one held by a deleted branch is claimed by CAS. A host problem
 // never fails the branch operation: it is reported as `hostNote`.
 import type { OperationId } from '../publish/records.js';
+import { storeFailure } from '../publish/told-failure.js';
 import { canonicalBytes } from '../shared/canonical.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
@@ -124,7 +125,7 @@ function claimHostSteps(core: HostCore & Pick<HostRecordSteps, 'readHostRecord' 
       if (!(error instanceof StoreError)) throw error;
       return {
         host: null,
-        hostNote: `The readable host name ${name} could not be claimed (store failure: ${error.message}); re-run the update.`,
+        hostNote: `The readable host name ${name} could not be claimed. ${storeFailure(error)} Re-run the update.`,
       };
     }
   }

@@ -106,8 +106,10 @@ function guardStep(core: PublisherCore, { result, terminal }: ReturnType<typeof 
       if (PRE_CAS_STATES.has(state)) {
         if (error instanceof PublishError)
           return terminal(intent, 'failed', error.code, error.message, error.diagnostics ?? undefined);
-        if (error instanceof StoreError)
-          return terminal(intent, 'failed', 'PUBLISH_STORE_FAILED', `Before the CAS: ${toldFailure(error)}`);
+        if (error instanceof StoreError) {
+          const message = `Store failure before the CAS: ${toldFailure(error)}`;
+          return terminal(intent, 'failed', 'PUBLISH_STORE_FAILED', message);
+        }
         terminal(intent, 'failed', 'PUBLISH_INTERNAL', toldFailure(error));
         throw error;
       }

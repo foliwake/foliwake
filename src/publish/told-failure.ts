@@ -11,3 +11,6 @@ export function toldFailure(error: unknown): string | undefined {
   log('errors').warn`a store failure of an operation is told without its details; it says: ${messageOf(error)}`;
   return STORE_FAILURE_TEXTS[failure.kind];
 }
+
+/** The same as a whole message about a failure of the store. */
+export const storeFailure = (error: unknown): string => `Store failure: ${toldFailure(error)}`;
