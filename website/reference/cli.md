@@ -192,7 +192,7 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 Put pictures into the media catalog; upload data files and put a pointer (&lt;file&gt;.ptr) beside each
 
-A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing; another one under a name that is there needs --update and becomes its new version. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -214,6 +214,28 @@ foliwake asset add [flags]
 ```bash
 foliwake asset add left-arm.png --as signs/left-arm --alt "A driver signals a left turn"
 foliwake asset add content/maps/basemap.mp3
+```
+
+### `foliwake asset drafts`
+
+The draft pictures of this project beside the media catalog, and how to send them
+
+A picture saved as .foliwake/drafts/signs/left-arm.png is a draft of asset:signs/left-arm: `foliwake dev` shows it before it is in the media catalog. Each draft is new, different, matches version N, not verified or invalid; one that can be sent has its command. Nothing is sent or removed. Exits 1 unless every draft matches. Pictures are not decoded here: a broken or animated one is found by `foliwake dev` and refused on upload.
+
+```text
+foliwake asset drafts [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset drafts
+foliwake asset drafts --json
 ```
 
 ### `foliwake asset fetch`
