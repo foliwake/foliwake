@@ -6,8 +6,8 @@ Authors write it on a page as `:::name` … `:::`.
 
 How to write one — the definition, field types, styles, block-kit (`@foliwake/block-kit`), React in blocks
 and examples — is on the SDK docs site:
-**[Write a block](https://sdk.foliwake.org/blocks/write-a-block.html)**.
-To start a site's code, see [Start a site's code](https://sdk.foliwake.org/blocks/start.html).
+**[Write a block](https://sdk.foliwake.org/blocks/write-a-block)**.
+To start a site's code, see [Start a site's code](https://sdk.foliwake.org/blocks/start).
 
 ## Data files in a block {#data-files}
 

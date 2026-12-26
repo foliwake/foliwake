@@ -1,7 +1,7 @@
 # Architecture and concepts
 
 This page is the platform view. For blocks, code releases and embedding seen from the site's code and from an app,
-read [Concepts](https://sdk.foliwake.org/concepts.html) on the SDK docs site.
+read [Concepts](https://sdk.foliwake.org/concepts) on the SDK docs site.
 
 For a detailed walkthrough aimed at Drupal and integration developers, read [How Foliwake works](/guide/how-foliwake-works): source ingestion, S3 records, URL resolution, publication, caching and rollback.
 

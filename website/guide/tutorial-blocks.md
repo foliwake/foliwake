@@ -1,8 +1,8 @@
 # Tutorial, part 1: blocks
 
 Writing blocks — with plain JavaScript on block-kit or with React — is on the SDK docs site:
-start with [Start a site's code](https://sdk.foliwake.org/blocks/start.html),
-then [Write a block](https://sdk.foliwake.org/blocks/write-a-block.html).
+start with [Start a site's code](https://sdk.foliwake.org/blocks/start),
+then [Write a block](https://sdk.foliwake.org/blocks/write-a-block).
 
 With the Foliwake CLI you also get the engine's tools for the same work:
 [`foliwake create`](/guide/create-a-site), `foliwake dev --watch` with the block catalog at `/_dev/blocks`

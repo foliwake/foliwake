@@ -71,8 +71,8 @@ The last question lists each server this computer is signed in to (with the acco
 - **`.git` is never touched.** A folder that holds only `.git` counts as empty; `--overwrite` removes everything else.
 - **Inside an existing Git repository** (for example a monorepo) no repository is created and nothing is committed; review and commit the new files there.
 - **The first commit uses your Git identity** (`user.name` and `user.email` from your Git configuration). If none is configured, the project is still created; the command says so and exits 1.
-- The templates: `minimal` has one page and the block `note`; `examples` adds the blocks `steps` (CSS only) and `quiz` (JavaScript with [block-kit](https://sdk.foliwake.org/blocks/write-a-block.html#block-kit): it emits the `answer` and `complete` events of the blocks contract's assessment extension) and a second page.
-- **React support** adds React without npm and without a build step: `scripts/vendor/react.js`, React and ReactDOM in one ES module (production build of the exact versions this create-foliwake release was built with, about 220 KB minified, 68 KB gzipped, loaded only on pages with a React block), its MIT license in the file's header comment (kept in code releases) and as `scripts/vendor/react.LICENSE.txt`, the example block `poll`, rendered with block-kit's `ctx.mount`, and `scripts/react-view.js`, the React view `ctx.mount` takes. `create` copies the files from create-foliwake; nothing is downloaded. `foliwake blocks new <name> --react` then writes blocks that use it. [React in blocks](https://sdk.foliwake.org/blocks/write-a-block.html#react-in-blocks) explains it.
+- The templates: `minimal` has one page and the block `note`; `examples` adds the blocks `steps` (CSS only) and `quiz` (JavaScript with [block-kit](https://sdk.foliwake.org/blocks/write-a-block#block-kit): it emits the `answer` and `complete` events of the blocks contract's assessment extension) and a second page.
+- **React support** adds React without npm and without a build step: `scripts/vendor/react.js`, React and ReactDOM in one ES module (production build of the exact versions this create-foliwake release was built with, about 220 KB minified, 68 KB gzipped, loaded only on pages with a React block), its MIT license in the file's header comment (kept in code releases) and as `scripts/vendor/react.LICENSE.txt`, the example block `poll`, rendered with block-kit's `ctx.mount`, and `scripts/react-view.js`, the React view `ctx.mount` takes. `create` copies the files from create-foliwake; nothing is downloaded. `foliwake blocks new <name> --react` then writes blocks that use it. [React in blocks](https://sdk.foliwake.org/blocks/write-a-block#react-in-blocks) explains it.
 
 ## What you get
 
@@ -97,7 +97,7 @@ There is no build step. Content stays local in this version: `content/` holds sa
 
 ## Then
 
-- [Write a block](https://sdk.foliwake.org/blocks/write-a-block.html) on the SDK docs site:
+- [Write a block](https://sdk.foliwake.org/blocks/write-a-block) on the SDK docs site:
   fields, styles, block-kit and React.
 - [Develop a frontend](/guide/frontend-development): `dev`, automatic reload, remote preview content.
 - [Frontend components](/guide/frontend-components): how blocks, fields and the loader work.

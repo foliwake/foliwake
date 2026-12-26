@@ -47,7 +47,7 @@ You can change an existing component's JS/CSS in the frontend repository. The fe
 as `:::name` … `:::` (with `authoring: blocks-v3` in `site.yaml`, or `blocks-v2`). The engine binds the content to
 the block's fields, reports content that does not fit, and generates `components/components.json` from the block
 folders when the site has none. How to write a block is on the SDK docs site:
-[Write a block](https://sdk.foliwake.org/blocks/write-a-block.html). [`foliwake create`](/guide/create-a-site)
+[Write a block](https://sdk.foliwake.org/blocks/write-a-block). [`foliwake create`](/guide/create-a-site)
 starts a project with blocks, and [Block examples and Storybook](/guide/block-examples) shows how the engine renders
 their examples. A group of pages can also share a stylesheet, a script and a list of allowed blocks through an optional [page template](/guide/templates).
 

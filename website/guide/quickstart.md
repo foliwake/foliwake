@@ -217,14 +217,14 @@ from npm alone (note the `--` before `--template`), and `npx @foliwake/site-chec
 
 ## Next steps
 
-- **Your own blocks:** [the block tutorial](https://sdk.foliwake.org/blocks/tutorial.html),
-  [write a block](https://sdk.foliwake.org/blocks/write-a-block.html),
-  [the checks](https://sdk.foliwake.org/blocks/site-check.html).
+- **Your own blocks:** [the block tutorial](https://sdk.foliwake.org/blocks/tutorial),
+  [write a block](https://sdk.foliwake.org/blocks/write-a-block),
+  [the checks](https://sdk.foliwake.org/blocks/site-check).
 - **Content from elsewhere:** add the pages of a public Git repository to `mytest` under `/demo`
   ([try it with the demo content](/guide/connect-git#try-it-on-the-quickstart-site)), or connect
   [Git](/guide/connect-git), [Google Drive](/guide/connect-google-drive) or [Drupal](/guide/drupal-integration).
 - **Production:** run the server on a machine of your own and keep the sites in your own S3-compatible bucket
   (AWS S3, Cloudflare R2, MinIO; [storage settings](/guide/docker-installation#settings)), behind a CDN or a
   [Cloudflare Worker](/guide/deploy-cloudflare-worker). The bucket and its costs are yours.
-- **Pages inside a React or Next.js app:** [embed pages](https://sdk.foliwake.org/embed/next.html).
+- **Pages inside a React or Next.js app:** [embed pages](https://sdk.foliwake.org/embed/next).
 - **How it works:** [architecture and concepts](/guide/concepts).
