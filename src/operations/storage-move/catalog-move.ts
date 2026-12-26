@@ -68,7 +68,12 @@ export class CatalogMove {
     return this.#step(() => this.#reopening.check());
   }
 
-  /** Under the locks, as the last thing before the fence. */
+  /** Whether the current storage's root is still the one that was checked. */
+  isUnmoved(): Promise<boolean> {
+    return this.#step(() => this.#reopening.isUnmoved());
+  }
+
+  /** Under the locks, as the last thing of a pass. */
   requireUnmoved(): Promise<void> {
     return this.#step(() => this.#reopening.requireUnmoved());
   }

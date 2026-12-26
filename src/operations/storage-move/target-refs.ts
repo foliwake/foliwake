@@ -8,7 +8,10 @@ import { MoveError, type Place, SOURCE_OBJECT_MISSING, isMovedKey } from './reco
 import { REF_DELETED, recordRefWrite } from './ref-writes.js';
 import type { MoveContext } from './run-types.js';
 
-/** Where refs live; a listing of these prefixes finds every mutable key. */
+/**
+ * Where refs live: a listing of these prefixes finds every mutable key a move copies. The others are no objects to copy
+ * (records.ts isMovedKey): upload records, and the root of the media catalog, which the switch writes itself.
+ */
 export const REF_PREFIXES = ['refs/', 'history/', 'branches/', 'branch-hosts/'];
 
 /** The refs a place holds now (keys only), by listing their prefixes. */

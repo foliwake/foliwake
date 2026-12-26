@@ -44,6 +44,7 @@ export interface CatalogSite {
 /** What the work of one write may do: read the catalog and commit to it, with nobody else writing the site. */
 export type CatalogWriter = Pick<Catalog, 'read' | 'status' | 'commit'>;
 
+/** Its reads answer from the site's storage; one that a storage move overtook is refused (STORAGE_MOVED). */
 export interface SiteCatalog {
   read(): Promise<CatalogRead>;
   status(id: string, payload: Digest | null): Promise<RequestStatus>;
@@ -70,6 +71,16 @@ export async function unlessMoved<T>(site: GuardedSite, open: () => Promise<T>):
     if (!(await hasStorageMoved(site))) throw error;
     throw new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
   }
+}
+
+/**
+ * What `look` finds in the storage of `site`, if that was still the site's storage when it had looked. What is stored in
+ * a storage after the site left it is no part of the catalog, so an answer read then could tell of a change that is not.
+ */
+async function whileThere<T>(site: CatalogSite, look: () => Promise<T>): Promise<T> {
+  const seen = await unlessMoved(site, look);
+  if (await hasStorageMoved(site)) throw new CatalogError('STORAGE_MOVED', MOVED, { submitted: false });
+  return seen;
 }
 
 /** Refuses a write of settings that name other storage than the site's state is bound to; called inside the lease. */
@@ -135,9 +146,9 @@ export function openSiteCatalog(site: CatalogSite, { budgets, ...internals }: Si
     }
   };
   return {
-    read: async () => (await catalogNow()).read(),
-    status: async (id, payload) => (await catalogNow()).status(id, payload),
-    itemAfter: async (id, seq) => (await catalogNow()).itemAfter(id, seq),
+    read: () => whileThere(site, async () => (await catalogNow()).read()),
+    status: (id, payload) => whileThere(site, async () => (await catalogNow()).status(id, payload)),
+    itemAfter: (id, seq) => whileThere(site, async () => (await catalogNow()).itemAfter(id, seq)),
     write: (work) =>
       withStateLease(
         site,

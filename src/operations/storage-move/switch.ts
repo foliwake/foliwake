@@ -2,7 +2,8 @@
 // holds one of them), the last changes are copied and checked, then ordered writes point the site at
 // the new storage:
 //   1. the fence: the state binding names the new storage (../../sites/binding-rebind.ts). From here a
-//      process that still holds the old settings cannot write anywhere: its binding check fails.
+//      process that still holds the old settings cannot write anywhere: its binding check fails. When a dead writer's
+//      root landed right before it, the last pass runs once more: a reader may have seen that change.
 //   2. the activation: the journal of the site's media catalog goes on in the new storage, in an epoch of its own
 //      (./catalog-move.ts).
 //   3. the commit: the site's entry names the new storage (the caller's port, revision-guarded).
@@ -105,6 +106,7 @@ async function switchLocked(context: MoveContext, db: DatabaseSync): Promise<Att
   await finalPass(context);
   await phaseReached('final');
   await fence(context);
+  if (!(await context.catalog.isUnmoved())) await finalPass(context);
   await context.catalog.activate(db);
   await commit(context);
   return 'switched';

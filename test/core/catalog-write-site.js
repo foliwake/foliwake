@@ -21,7 +21,7 @@ export const freshCatalog = (site, internals = {}) =>
 
 /**
  * A view of the site's store that holds the first write of `key` back: `reached` resolves when the write is sent,
- * `release()` applies it to the store itself.
+ * `land()` applies it to the store itself.
  */
 export function heldWrite(site, key) {
   const { store } = site;
@@ -30,16 +30,19 @@ export function heldWrite(site, key) {
   const reached = new Promise((resolve) => (sent = resolve));
   const gate = new Promise((resolve) => (release = resolve));
   let landed = null;
-  const putCreateOnly = async (...args) => {
-    if (args[0] !== key || landed !== null) return store.putCreateOnly(...args);
-    // Without the caller's options: its deadline does not end a request that already left.
-    landed = gate.then(() => store.putCreateOnly(...args.slice(0, 3)));
-    sent();
-    return landed;
-  };
+  // Without the caller's options (`count` arguments are the request's own): its deadline does not end a request that left.
+  const holding =
+    (name, count) =>
+    async (...args) => {
+      if (args[0] !== key || landed !== null) return store[name](...args);
+      landed = gate.then(() => store[name](...args.slice(0, count)));
+      sent();
+      return landed;
+    };
+  const [putCreateOnly, putIfMatch] = [holding('putCreateOnly', 3), holding('putIfMatch', 4)];
   const land = async () => {
     release();
     return landed;
   };
-  return { site: { ...site, store: { ...delegate(store), putCreateOnly } }, reached, land };
+  return { site: { ...site, store: { ...delegate(store), putCreateOnly, putIfMatch } }, reached, land };
 }

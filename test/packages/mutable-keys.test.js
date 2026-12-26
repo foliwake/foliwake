@@ -14,6 +14,8 @@ import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
 import { receiptKey } from '../../dist/files/upload/receipts.js';
 import { claimKey, sessionKey } from '../../dist/files/upload/sessions.js';
 import { NAMES_KEY } from '../../dist/history/names.js';
+import { isMovedKey } from '../../dist/operations/storage-move/records.js';
+import { REF_PREFIXES } from '../../dist/operations/storage-move/target-refs.js';
 import { PROJECT_ROOT } from '../integration/helpers.js';
 
 const LABEL = branchLabel('feature');
@@ -77,6 +79,14 @@ test('every putIfMatch call writes a key the rule calls mutable', async () => {
   for (const [file, expression, keys] of CALL_SITES) {
     for (const key of keys) assert.ok(isMutableKey(key), `${file} ${expression}: ${key}`);
   }
+});
+
+test('a storage move lists every key that changes in place, or never copies it', () => {
+  for (const key of CALL_SITES.flatMap(([, , keys]) => keys)) {
+    const isListed = REF_PREFIXES.some((prefix) => key.startsWith(prefix));
+    assert.equal(isListed, isMovedKey(key), key);
+  }
+  assert.equal(isMovedKey(EPOCH_KEY), false, 'the switch writes the root of the catalog itself');
 });
 
 test('the named-versions key is the one the history module writes', () => {

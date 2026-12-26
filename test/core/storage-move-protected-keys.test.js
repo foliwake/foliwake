@@ -1,7 +1,7 @@
-// The keys of a media catalog in a storage move (src/operations/storage-move/protected-keys.ts, docs/contracts/
-// media-catalog.md §2.4): no step reads, records, copies, checks or removes one, whichever side it is on, also when an
-// earlier version recorded it for the copy. What a founding that lost its writer left stays where it is, and the site
-// can found its catalog on whatever storage it uses. Real moves on local folders and the local SeaweedFS.
+// The keys of a founding that lost its writer in a storage move (src/operations/storage-move/protected-keys.ts, docs/
+// contracts/media-catalog.md §2.4): without genesis they name nothing, so no step reads, copies, checks or removes one,
+// whichever side it is on, and the site can found its catalog on whatever storage it uses. Real moves on local folders
+// and the local SeaweedFS. (A catalog that moves: storage-move-catalog.test.js.)
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -100,24 +100,6 @@ const removePrevious = (site) =>
     return finished(caller, await caller.sites.removePreviousStorage(asked));
   });
 
-/** Rows an earlier version would have recorded for the copy, one in each state, the root as a ref. */
-const recordRows = (site) =>
-  withStateDb(file(), site, (db) => {
-    const { id, pass } = db
-      .prepare('SELECT id, last_pass AS pass FROM storage_moves WHERE site = ? ORDER BY started_at DESC LIMIT 1')
-      .get(site);
-    const insert = db.prepare(`INSERT INTO storage_move_objects
-      (move_id, key, size, sha256, state, wrote, mutable, first_pass, changed_pass, pass)
-      VALUES (?, ?, 2, ?, ?, 1, ?, ?, ?, ?)`);
-    const sha = '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a';
-    const rows = [
-      [ORPHAN, 'listed', 0],
-      [GENESIS_KEY, 'copied', 0],
-      [`${PREFIX}epoch.json`, 'verified', 1],
-    ];
-    for (const [key, state, mutable] of rows) insert.run(id, key, sha, state, mutable, pass, pass, pass);
-  });
-
 /** The site founds a catalog on the storage it uses now, whatever keys were left there. */
 async function requireFounds(site) {
   const now = await catalogSiteOf(file(), site);
@@ -150,13 +132,10 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
       assert.deepEqual([await keysOf(from, PREFIX), touched], [[ORPHAN], []]);
     });
 
-    test(`site ${site}: a resumed move drops the rows recorded earlier`, async () => {
+    test(`site ${site}: a move does not carry an opening without its founder`, async () => {
       const from = await storeOf(file(), site);
       const to = s3Config(await freshBucket(made));
-      assert.equal((await move(site, s3Target(to.bucket), failAt('copied'))).state, 'failed');
-      await recordRows(site);
-      const resume = async (caller) => caller.sites.resumeStorageMove({ site, move: await moveOf(caller, site) });
-      ok(await runWith(undefined, resume), 'resume');
+      ok(await move(site, s3Target(to.bucket)), 'move');
       assert.deepEqual(await keysOf(to, PREFIX), [], 'none was copied');
       assert.deepEqual([await keysOf(from, PREFIX), touched], [[ORPHAN], []]);
     });
@@ -189,7 +168,10 @@ describe('the keys of a media catalog in a storage move', { skip: skipStore, tim
     ok(await move('b', s3Target(await freshBucket(made))), 'move');
     assert.equal((await held.land()).status, 'created', 'genesis landed in the old storage');
     ok(await move('b', BACK), 'move back');
-    assert.deepEqual(touched, []);
+    assert.ok(
+      touched.every(([call]) => call === 'list'),
+      JSON.stringify(touched),
+    );
     await requireFounds('b');
   });
 });

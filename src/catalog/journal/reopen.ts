@@ -113,13 +113,18 @@ export class JournalReopening {
     if (theirs.kind === 'root') await this.#requireOnChain(theirs.root);
   }
 
-  /** The old storage's root is still the one that was checked: read after the last copy, before the fence. */
-  async requireUnmoved(): Promise<void> {
+  /** Whether the old storage's root is still the one that was pinned. */
+  async isUnmoved(): Promise<boolean> {
     const now = await this.#rootOf(this.#options.from);
     const seen = this.#pinned;
-    const isSame =
-      now.kind === 'root' && seen.kind === 'root' ? now.read.body.equals(seen.read.body) : now.kind === seen.kind;
-    if (!isSame) throw new JournalReopenError('changed', 'the root of the old storage moved while it was copied');
+    if (now.kind === 'root' && seen.kind === 'root') return now.read.body.equals(seen.read.body);
+    return now.kind === seen.kind;
+  }
+
+  /** Refuses to go on when the root moved since it was pinned: asked after the last copy. */
+  async requireUnmoved(): Promise<void> {
+    if (!(await this.isUnmoved()))
+      throw new JournalReopenError('changed', 'the root of the old storage moved while it was copied');
   }
 
   /** Whether the old storage held anything of a journal: a root, or a bootstrap that stopped before it. */

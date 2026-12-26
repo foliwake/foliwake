@@ -199,7 +199,10 @@ its founder names nothing, and stays where it is. The root is never copied.
 
 Genesis is compared before anything is copied, the rest before the switch, once without a lock and again under the
 locks. The root of the old storage is read before its last listing, so that every entry it names is in that listing,
-and again after the check: another root then stops the switch, and a resume starts it again.
+and again after the check: another root then stops the switch, and a resume starts it again. It is read once more after
+the fence: a root that a dead writer sent can land right before the fence, and somebody may have read it there. Then the
+last pass and its check run again, and the new epoch follows that root. A root that lands later is read by nobody: a read
+or a status of the catalog that ends after the fence is refused (`STORAGE_MOVED`), also one that began before it.
 
 **The switch**, under the locks, in this order:
 

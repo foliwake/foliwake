@@ -187,6 +187,28 @@ const ROWS = [
     move: 'succeeded',
     late: 1,
   },
+  ...['final', 'fenced'].map((phase) => ({
+    name: `the root of an entry was sent before the switch and lands at "${phase}"`,
+    seeded: true,
+    at: {
+      converged: (run) => unanswered(run, EPOCH_KEY),
+      [phase]: (run) => run.held.land().then(({ status }) => assert.equal(status, 'ok')),
+    },
+    answer: 'CATALOG_BUSY',
+    move: 'succeeded',
+    carried: true,
+  })),
+  {
+    name: 'the root of an entry was sent before the switch and lands after the activation',
+    seeded: true,
+    at: {
+      converged: (run) => unanswered(run, EPOCH_KEY),
+      activated: (run) => run.held.land().then(({ status }) => assert.equal(status, 'ok')),
+    },
+    answer: 'CATALOG_BUSY',
+    move: 'succeeded',
+    late: 1,
+  },
   {
     name: 'a candidate waits at the switch',
     seeded: true,
@@ -272,10 +294,16 @@ const rootIn = (store) => recordAt(store, EPOCH_KEY).catch(() => null);
 /** The entries a move kept in quarantine, and whether it said so. */
 async function lateOf({ file, id }, store) {
   const { move } = await withCore(file, (core) => core.sites.storageMove({ site: id }));
-  const isWarned = move.warnings.some(({ code }) => code === 'STORAGE_MOVE_LATE_JOURNAL_ENTRY');
+  const isWarned = (move.warnings ?? []).some(({ code }) => code === 'STORAGE_MOVE_LATE_JOURNAL_ENTRY');
   const keys = [];
   for await (const page of bucketAdmin(store).list({ prefix: 'catalog/v1/quarantine/' })) keys.push(...page);
   return { kept: keys.length, isWarned };
+}
+
+/** The change is on the new storage before its request is sent again. */
+async function requireCarried(run) {
+  const { state } = await freshCatalog(await catalogSiteOf(run.file, run.id)).read();
+  assert.equal(state.requests[run.asked.id]?.result, 'applied');
 }
 
 /** The site's catalog now, replayed by a process that knows nothing, from the storage its settings name. */
@@ -327,6 +355,7 @@ describe('a catalog write and the switch of a storage move', { skip: skipStore, 
       const moved = row.move === 'succeeded' || row.resumed === true;
       const late = row.late ?? 0;
       if (moved) assert.deepEqual(await lateOf(run, s3Config(target.bucket)), { kept: late, isWarned: late > 0 });
+      if (row.carried) await requireCarried(run);
       await requireOneCatalog(run, moved, openStore(s3Config(target.bucket)));
     });
   }

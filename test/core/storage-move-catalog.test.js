@@ -60,9 +60,10 @@ async function save(file, id, path) {
   return freshCatalog(site).write((writer) => writer.commit(asked));
 }
 
-/** The pictures of the site's catalog, replayed by a process that knows nothing. */
+/** The pictures of the site's catalog, read by a server with an empty disk: it knows the site's entry, no state. */
 async function pathsNow(file, id) {
-  const { state } = await freshCatalog(await catalogSiteOf(file, id)).read();
+  const site = await catalogSiteOf(file, id);
+  const { state } = await catalogOf(site.store, scopeOf(site)).read();
   return Object.values(state.items)
     .map(({ path }) => path)
     .sort();
@@ -101,7 +102,7 @@ const failAt = (phase) => (reached) => {
 
 describe('a storage move of a site with a media catalog', { skip: skipStore, timeout: 1_500_000 }, () => {
   for (const id of ['a', 'b']) {
-    test(`site ${id}: a server that runs all the while goes on with the catalog, there and back`, async () => {
+    test(`site ${id}: a server that runs all the while goes on with the catalog, there and back, twice`, async () => {
       const { file } = fixtures[0].project;
       await save(file, id, 'before/one');
       const runtime = createCliRuntime({ configFile: file, contentFolder: null, debug: false });
@@ -114,19 +115,20 @@ describe('a storage move of a site with a media catalog', { skip: skipStore, tim
       const runs = async (target) => ok(await finished(core, await startMove(core, id, target)), 'move');
       try {
         await rename('before/one', 'Before');
-        await runs(s3Target(await freshBucket(made)));
-        assert.equal((await media.get({ site: id, item: 'before/one' })).title, 'Before');
-        await rename('before/one', 'There');
-        await runs(BACK);
-        assert.equal((await media.get({ site: id, item: 'before/one' })).title, 'There');
-        const { item } = await rename('before/one', 'Back');
-        assert.deepEqual([item.title, item.rev], ['Back', 4]);
+        let title = 'Before';
+        for (const [turn, target] of [s3Target(await freshBucket(made)), BACK, BACK, BACK].entries()) {
+          await runs(target);
+          assert.equal((await media.get({ site: id, item: 'before/one' })).title, title);
+          title = `After move ${turn + 1}`;
+          const { item } = await rename('before/one', title);
+          assert.deepEqual([item.title, item.rev], [title, turn + 3]);
+        }
         assert.equal((await media.list({ site: id })).total, 1);
       } finally {
         await closeCore(runtime);
       }
       const root = await recordAt((await catalogSiteOf(file, id)).store, EPOCH_KEY);
-      assert.equal(root.tip.seq, 7, 'an opening, a picture, a title, twice an epoch and a title');
+      assert.equal(root.tip.seq, 3 + 4 * 2, 'an opening, a picture, a title; for each move an epoch and a title');
     });
   }
 
