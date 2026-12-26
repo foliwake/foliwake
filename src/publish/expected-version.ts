@@ -302,14 +302,16 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
 
   // The pages a full rollback changes, found from the entries: target against the live it goes back from.
   async function checkRollback(intent: PublishIntent, target: IntentTarget): Promise<void> {
+    const back = await readRecord('content-release', contentReleaseKey(target.content_release));
+    const withPictures = Object.values(back.entries).filter((entry) => entry.metadata.assets !== undefined);
+    if (withPictures.length === 0) return;
     const from = required(required(intent.base, 'base', intent).site_release, 'base site release', intent);
     const base = await readRecord('site-release', siteReleaseKey(from));
     const live = await readRecord('content-release', contentReleaseKey(base.content_release));
-    const back = await readRecord('content-release', contentReleaseKey(target.content_release));
     const changed = new Set(changedPages(live, back));
     await refuseUnrecordedRollback(
       store,
-      Object.values(back.entries).filter((entry) => changed.has(entry.page_id)),
+      withPictures.filter((entry) => changed.has(entry.page_id)),
     );
   }
 

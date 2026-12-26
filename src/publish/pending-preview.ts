@@ -90,6 +90,27 @@ async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'ch
 const dataRefreshedOf = (live: ContentReleaseRecord, cr: ContentReleaseRecord) =>
   refreshedData(Object.values(live.entries), Object.values(cr.entries)).map(({ collection, pages }) => ({ collection, pages }));
 
+/** Every page of the preview with problems, sorted by page. */
+function pagesWithProblems(cr: ContentReleaseRecord): MigrationReview['problems'] {
+  const found = Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0);
+  return found
+    .map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) }))
+    .sort((a, b) => a.page.localeCompare(b.page));
+}
+
+/** The pages of the preview beside those of live. */
+function reviewedPages(live: ContentReleaseRecord, cr: ContentReleaseRecord) {
+  const [inPreview, onLive] = [ids(cr), ids(live)];
+  return {
+    pages: Object.keys(cr.entries).length,
+    notBuilt: [...onLive].filter((id) => !inPreview.has(id)).sort(),
+    added: [...inPreview].filter((id) => !onLive.has(id)).sort(),
+    problems: pagesWithProblems(cr),
+    dataRefreshed: dataRefreshedOf(live, cr),
+    picturesChanged: changedPictures(Object.values(live.entries), Object.values(cr.entries)),
+  };
+}
+
 export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
   const { readRecord } = steps;
 
@@ -164,8 +185,6 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       const live = await steps.requireLive();
       const sr = await readRecord('site-release', siteReleaseKey(preview, PREVIEW_PREFIX));
       const cr = await readRecord('content-release', contentReleaseKey(sr.content_release, PREVIEW_PREFIX));
-      const pages = Object.values(cr.entries).map((entry) => entry.page_id);
-      const livePages = Object.values(live.cr.entries).map((entry) => entry.page_id);
       const contract = await contractProblem(steps, sr, cr);
       return {
         preview,
@@ -174,13 +193,8 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
         sourceRevision: sr.source_revision ?? null,
         liveSiteRelease: live.srId,
         preparedOn: sr.live_site_release ?? null,
-        pages: pages.length,
-        notBuilt: livePages.filter((id) => !pages.includes(id)).sort(),
-        added: pages.filter((id) => !livePages.includes(id)).sort(),
-        problems: Object.values(cr.entries).filter((entry) => problemsOf(entry).length > 0).map((entry) => ({ page: entry.page_id, problems: problemsOf(entry) })).sort((a, b) => a.page.localeCompare(b.page)),
         contract,
-        dataRefreshed: dataRefreshedOf(live.cr, cr),
-        picturesChanged: changedPictures(Object.values(live.cr.entries), Object.values(cr.entries)),
+        ...reviewedPages(live.cr, cr),
       };
     },
 

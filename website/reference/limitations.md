@@ -421,8 +421,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       from the storage.
     - A migration shows the current version of every picture, never the one that is live, so a release of new code can
       change pictures too. The preview names the pages, and an automatic release waits for a person.
-    - `foliwake publish` cannot be told which live release you saw (`--expect-live`): when other pages
-      went live meanwhile, yours are published on top of them, and only a change of the same page refuses it.
+    - `foliwake publish` cannot be told which live release you saw (`--expect-live`): when other pages went live
+      meanwhile, yours are published on top of them, and only a change of the same page refuses it.
     - No reference names a version (`asset:…@2`), the library of an organisation or a file in a link, and no focus
       point is taken from an item. A pushed page (`foliwake preview` in a project folder) cannot say that a relative
       path of it means an item.
