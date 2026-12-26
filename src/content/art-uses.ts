@@ -1,5 +1,5 @@
-// Every use of an art key (art-keys.ts) as the generator itself resolves it, for work that replaces the keys by names of
-// the media catalog (src/asset-import/): which file a key is on a page depends on the page's country, and where a
+// Every use of an art key (art-keys.ts) as the generator itself resolves it, for work that replaces the keys by names
+// of the media catalog (src/asset-import/): which file a key is on a page depends on the page's country, and where a
 // reference stands is for the Markdown parser to say. The keys a page names are told apart from those it shows, so a
 // key nobody resolved, in a block the code does not know for example, is seen as missing.
 

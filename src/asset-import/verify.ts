@@ -1,5 +1,5 @@
-// `asset import --verify`: the proof, and the only one. For every use of the plan, the item a page gets for the new name
-// is the one the plan names, and it shows the bytes the old reference did: as the catalog answers now, or, for a
+// `asset import --verify`: the proof, and the only one. For every use of the plan, the item a page gets for the new
+// name is the one the plan names, and it shows the bytes the old reference did: as the catalog answers now, or, for a
 // preview of the rewritten pages, as each page of it was really built. Which variant a page had is in the plan's use
 // and in the item it leads to (readPlan refuses a plan where the two differ).
 import { ImportError, type ImportRow, type Plan, type UseRow, requireApplicable } from './plan.js';

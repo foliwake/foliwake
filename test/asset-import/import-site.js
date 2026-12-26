@@ -20,15 +20,20 @@ export const page = (id, body, fields = '') =>
   `---\nid: ${id}\npath: /${id}\ntitle: ${id}\n${fields}---\n\n# ${id}\n\n${body}\n`;
 
 /** An entry of the art manifest for `bytes`, as the source would have it. */
-export const entryOf = (bytes) => ({ drive: 'drive-file-0001', sha256: sha256(bytes), size: bytes.length, type: 'png' });
+export const entryOf = (bytes) => ({
+  drive: 'drive-file-0001',
+  sha256: sha256(bytes),
+  size: bytes.length,
+  type: 'png',
+});
 
 let shade = 0;
 /** A picture nobody else has. */
 export const newPicture = () => png(12, 8, { r: ++shade % 256, g: 40, b: shade >> 8 });
 
 /**
- * Writes a folder: `pages` (id → [body, front matter fields]) and `art` (`<variant>/<key>` → bytes). Every picture has
- * its manifest entry.
+ * Writes a folder: `pages` (id → [body, front matter fields]) and `art` (`<variant>/<key>` → bytes). Every picture
+ * has its manifest entry.
  */
 export async function writeFolder(root, { pages, art }) {
   await rm(root, { recursive: true, force: true });
@@ -42,7 +47,8 @@ export async function writeFolder(root, { pages, art }) {
     await writeFile(file, bytes);
   }
   await writeManifest(root, table);
-  for (const [id, [body, fields]] of Object.entries(pages)) await writeFile(path.join(root, `${id}.md`), page(id, body, fields));
+  for (const [id, [body, fields]] of Object.entries(pages))
+    await writeFile(path.join(root, `${id}.md`), page(id, body, fields));
 }
 
 export const manifestFile = (root) => path.join(root, 'art-manifest.json');
@@ -53,7 +59,8 @@ export const readManifest = async (root) => JSON.parse(await readFile(manifestFi
 /** What the pages of the tests hold: a shared picture used twice, a country's own, and each kind of place. */
 export async function samplePages() {
   const [yieldSign, stop, stopGe, cover] = await Promise.all([1, 2, 3, 4].map(newPicture));
-  const fence = '```component\nname: hero\ntitle: Signs\ntext: All of them\nimage:\n  src: art:signs/stop\n  alt: Stop\n```';
+  const fence =
+    '```component\nname: hero\ntitle: Signs\ndescription: All of them\nimage:\n  src: art:signs/stop\n  alt: Stop\n```';
   return {
     art: {
       'default/signs/yield': yieldSign,
@@ -80,8 +87,7 @@ export async function importSite() {
   const { root } = source.settings;
   const server = await httpServer({ origin: t.api.base, site: 'a', token: t.key });
   const inventory = (library = null) => takeInventory({ site, source, root, library });
-  const plan = async () =>
-    makePlan(server, await inventory(), { source: source.id, commit: null, dirty: false });
+  const plan = async () => makePlan(server, await inventory(), { source: source.id, commit: null, dirty: false });
   const settled = async (operation) => {
     const done = await t.author.operations.wait({ site: 'a', id: operation.id, until: 'commit', timeoutMs: 120_000 });
     if (done.state !== 'succeeded') throw new Error(JSON.stringify([done.error, done.result]));
@@ -101,7 +107,10 @@ export async function importSite() {
       for (const file of (await readdir(root)).filter((name) => name.endsWith('.md'))) {
         const names = new Map(made.uses.filter((use) => use.source === file).map(({ key, to }) => [key, to]));
         const text = await readFile(path.join(root, file), 'utf8');
-        await writeFile(path.join(root, file), text.replace(/art:([a-z/]+)/g, (all, key) => names.has(key) ? `asset:${names.get(key)}` : all));
+        await writeFile(
+          path.join(root, file),
+          text.replace(/art:([a-z/]+)/g, (all, key) => (names.has(key) ? `asset:${names.get(key)}` : all)),
+        );
       }
     },
     async preview() {

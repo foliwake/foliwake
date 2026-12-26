@@ -165,7 +165,10 @@ test('a twin the plan knew is meant; one that came later is skipped', T, async (
   await t.person('elsewhere/stop', sample.art['default/signs/stop']);
   const rows = await t.apply(plan);
   const skipped = rows.filter(({ outcome }) => outcome === 'skipped');
-  assert.deepEqual(skipped.map(({ to }) => to), ['signs/stop']);
+  assert.deepEqual(
+    skipped.map(({ to }) => to),
+    ['signs/stop'],
+  );
   assert.match(skipped[0].why, /MEDIA_DUPLICATE/);
   assert.equal(count(rows, 'made'), 3);
 });
@@ -173,7 +176,10 @@ test('a twin the plan knew is meant; one that came later is skipped', T, async (
 test('a path that names another picture blocks the plan', T, async () => {
   await t.person('signs/yield', await newPicture());
   const plan = await t.plan();
-  assert.deepEqual(plan.blocked.map(({ code }) => code), ['PATH_TAKEN']);
+  assert.deepEqual(
+    plan.blocked.map(({ code }) => code),
+    ['PATH_TAKEN'],
+  );
   await assert.rejects(t.apply(plan), ImportError);
   await assert.rejects(verifyPlan(t.server, plan), ImportError);
 });
@@ -204,7 +210,10 @@ test('verified against the preview of the rewritten pages, by what each page was
   await writeFile(path.join(t.root, 'georgia.md'), page('georgia', '![Stop](asset:signs/stop)', 'country: ge\n'));
   await t.preview();
   const { differences } = await verifyPlan(t.server, plan, { preview: true });
-  assert.deepEqual(differences.map(({ page: at, picture }) => [at, picture]), [['/georgia', 'signs/stop (ge)']]);
+  assert.deepEqual(
+    differences.map(({ page: at, picture }) => [at, picture]),
+    [['/georgia', 'signs/stop (ge)']],
+  );
 });
 
 test('the pages are compared with live: one that differs blocks, and a publish in between is refused', T, async () => {
@@ -213,7 +222,10 @@ test('the pages are compared with live: one that differs blocks, and a publish i
   const plan = await t.plan();
   await writeFile(path.join(t.root, 'stop.md'), page('stop', '![Stop](art:signs/stop) more'));
   const changed = await t.plan();
-  assert.deepEqual(changed.blocked.map(({ code }) => code), ['PAGE_NOT_AS_LIVE']);
+  assert.deepEqual(
+    changed.blocked.map(({ code }) => code),
+    ['PAGE_NOT_AS_LIVE'],
+  );
   await t.preview();
   await t.publish();
   await t.write(sample);

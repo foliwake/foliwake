@@ -13,14 +13,22 @@ export function planLines(plan: Plan): string[] {
   const state = content.dirty ? `${commit} with local changes` : commit;
   return [
     `${content.folder}: ${content.pages} page(s), ${state}.`,
-    live === null ? 'The site has no live release to compare the pages with.' : `Compared with the live release ${live}.`,
+    live === null
+      ? 'The site has no live release to compare the pages with.'
+      : `Compared with the live release ${live}.`,
     `${uses.length} use(s) of ${rows.length} picture(s): ${toCreate.length} to create, ` +
       `${rows.length - toCreate.length} already there.`,
-    ...section('Same bytes under several names', report.sameBytes.map((paths) => paths.join(', '))),
+    ...section(
+      'Same bytes under several names',
+      report.sameBytes.map((paths) => paths.join(', ')),
+    ),
     ...section('Entries no page uses, not imported', report.unused),
     ...section('Recordings and data files, not imported', report.otherFiles),
     ...section('Pages that are not live, not compared', report.notLive),
-    ...section('This plan cannot be applied', blocked.map(({ code, message }) => `${code}: ${message}`)),
+    ...section(
+      'This plan cannot be applied',
+      blocked.map(({ code, message }) => `${code}: ${message}`),
+    ),
   ];
 }
 

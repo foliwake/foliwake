@@ -98,7 +98,9 @@ function pageProblems(pages: readonly PageResult[], seen: Seen): Problem[] {
   for (const { source, path: at, diagnostics } of pages) {
     if (at === null) {
       const why = diagnostics.find(({ severity }) => severity === 'error')?.message ?? 'it has no path';
-      problems.push(problem('PAGE_UNREADABLE', `${source}: the page cannot be read, so its pictures are unknown: ${why}`));
+      problems.push(
+        problem('PAGE_UNREADABLE', `${source}: the page cannot be read, so its pictures are unknown: ${why}`),
+      );
       continue;
     }
     const other = paths.get(at);

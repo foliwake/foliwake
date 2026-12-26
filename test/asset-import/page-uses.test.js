@@ -2,12 +2,11 @@
 // (docs/contracts/media-catalog.md §11).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { readdir, rm } from 'node:fs/promises';
-import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { openStore } from '../../dist/store/index.js';
+import { deleteLocalObjects } from '../../dist/store/local-admin.js';
 import { entriesAt } from '../catalog/asset-site.js';
 import { newRequest, refusedWith } from '../core/media-site.js';
 import { T, importSite, newPicture } from './import-site.js';
@@ -45,10 +44,7 @@ test('each use as its page was built, also after the item moved and got another 
     pages.map(({ path, page }) => [path, page?.uses]),
     [
       ['/plain', []],
-      ['/signs', [
-        rowOf('body:image:1', 'asset:signs/one', one),
-        rowOf('body:image:2', 'asset:secret/two', secret),
-      ]],
+      ['/signs', [rowOf('body:image:1', 'asset:signs/one', one), rowOf('body:image:2', 'asset:secret/two', secret)]],
       ['/nowhere', undefined],
     ],
   );
@@ -72,8 +68,7 @@ test('another release than the one read before is refused', T, async () => {
 test('a record that is gone is told as unknown, not as empty', T, async () => {
   const store = openStore((await t.runtime.siteSettings('a')).store);
   const { signs } = await entriesAt(store, 'preview');
-  const name = `${signs.metadata.assets.uses.slice('sha256:'.length)}.json`;
-  const files = await readdir(t.project.root, { recursive: true });
-  await rm(path.join(t.project.root, files.find((file) => file.endsWith(name))));
+  const record = signs.metadata.assets.uses.slice('sha256:'.length);
+  assert.equal(deleteLocalObjects(store.root, [`bindings/v1/assets/uses/${record}.json`]), 1);
   assert.equal((await uses()).pages[0].page.uses, null);
 });

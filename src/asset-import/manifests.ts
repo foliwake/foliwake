@@ -1,5 +1,5 @@
-// The art manifests of a folder (`foliwake-art/1`, format and merge are the git-markdown plugin's): the source's own one
-// and, when given, a copy of the shared library. The source's entry wins for each key and variant.
+// The art manifests of a folder (`foliwake-art/1`; format and merge are the git-markdown plugin's): the source's own
+// one and, when given, a copy of the shared library. The source's entry wins for each key and variant.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

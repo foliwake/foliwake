@@ -64,10 +64,7 @@ const BLOCKS = {
     () => changeManifest((table) => delete table['signs/yield']),
     ['ENTRY_MISSING', 'ENTRY_MISSING'],
   ],
-  'a key nobody knows': [
-    () => writeFile(place('stop.md'), page('stop', '![x](art:signs/nowhere)')),
-    ['ENTRY_MISSING'],
-  ],
+  'a key nobody knows': [() => writeFile(place('stop.md'), page('stop', '![x](art:signs/nowhere)')), ['ENTRY_MISSING']],
   'a picture that was not pulled': [() => rm(art('default/covers/main')), ['FILE_MISSING']],
   "a country's picture that was not pulled, where the engine falls back to the shared one": [
     () => rm(art('ge/signs/stop')),
@@ -140,7 +137,10 @@ test('the digest follows the pages, the manifest and the pictures', T, async () 
   await writeFile(place('stop.md'), page('stop', '![Stop](art:signs/stop) more'));
   const second = (await t.inventory()).digest;
   assert.notEqual(second, first);
-  await writeFile(manifestFile(t.root), `${JSON.stringify({ schema: 'foliwake-art/1', art: await readManifest(t.root) })}\n`);
+  await writeFile(
+    manifestFile(t.root),
+    `${JSON.stringify({ schema: 'foliwake-art/1', art: await readManifest(t.root) })}\n`,
+  );
   assert.notEqual((await t.inventory()).digest, second);
 });
 
