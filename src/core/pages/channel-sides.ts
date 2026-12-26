@@ -1,12 +1,12 @@
 // The pages of the preview and of live, and the header and footer their code gives them, as every answer about pages
 // reads them. Each is kept by the release it comes from (view-cache.ts); a read that fails is not kept.
-import { readChrome } from '../../operations/shell-chrome.js';
+import { requireChrome } from '../../operations/shell-chrome.js';
 import type { Store } from '../../store/types.js';
 import type { CoreRuntime } from '../runtime.js';
 import { type Refs, type Side, readSide } from './release-sides.js';
 import { keptOr } from './view-cache.js';
 
-export type Chrome = Awaited<ReturnType<typeof readChrome>>;
+export type Chrome = Awaited<ReturnType<typeof requireChrome>>;
 
 export interface ChannelSides {
   preview: Side | null;
@@ -36,5 +36,5 @@ export async function sidesOf(reads: SiteReads, refs: Refs): Promise<ChannelSide
 export function chromeOf({ runtime, site, store }: SiteReads, side: Side | null): Promise<Chrome> {
   if (side === null || side.code === null) return Promise.resolve(null);
   const { code } = side;
-  return keptOr(runtime, site, JSON.stringify(['chrome', code]), () => readChrome(store, code));
+  return keptOr(runtime, site, JSON.stringify(['chrome', code]), () => requireChrome(store, code));
 }
