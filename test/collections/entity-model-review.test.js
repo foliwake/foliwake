@@ -265,7 +265,13 @@ for (const [how, { before, state }] of Object.entries(NOT_LANDED)) {
       },
     };
     const pages = { history: QLD, side: 'No references.' };
-    const site = await entitySite({ pages, rows: DATED_ROWS, code: { model: UNDATED }, store: memory, options: { hooks } });
+    const site = await entitySite({
+      pages,
+      rows: DATED_ROWS,
+      code: { model: UNDATED },
+      store: memory,
+      options: { hooks },
+    });
     try {
       done(await publishReviewed(site, Object.keys(pages), await previewed(site)));
       const codeRelease = await preparedCode(site, { model: DATED }, 'year public again');
