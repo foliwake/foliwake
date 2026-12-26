@@ -2,11 +2,10 @@
 // content folder, the code pictures of collections, and pictures of the media catalog.
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 
-import { type AssetSource, type LocalAssets, localAssets } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { LocalMediaProvider } from '../media/index.js';
-import { type DevPictures, devPictures } from './dev-assets.js';
+import { type DevPictures, type PictureOf, devPictures } from './dev-assets.js';
 import { isPictureRequest, serveCollectionPicture } from './dev-collections.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
 import { devMediaProvider, serveMediaVariant } from './dev-media.js';
@@ -16,24 +15,19 @@ export interface DevFilesOptions {
   contentRoot: string;
   data: DataSettings | null;
   collections: DevCollections | null;
-  /** Who answers about the pictures of the media catalog; null: nobody. */
-  assetSource: AssetSource | null;
 }
 
 export interface DevFiles extends DevFilesOptions {
   media: LocalMediaProvider;
   pictures: DevPictures;
-  /** Says which pictures of the media catalog may be shown now; null: none. */
-  assets: LocalAssets | null;
 }
 
 /** One long-lived provider of each kind: decode validation is memoised, variants are cached on disk. */
-export function devFiles(options: DevFilesOptions): DevFiles {
-  const { cwd, contentRoot, data, assetSource } = options;
-  const pictures = devPictures(cwd);
-  const assets = assetSource === null ? null : localAssets({ source: assetSource, pictures });
-  return { ...options, media: devMediaProvider(cwd, contentRoot, data), pictures, assets };
-}
+export const devFiles = (options: DevFilesOptions): DevFiles => ({
+  ...options,
+  media: devMediaProvider(options.cwd, options.contentRoot, options.data),
+  pictures: devPictures(options.cwd),
+});
 
 export interface FileRequest {
   /** The path as asked, and its decoded segments. */
@@ -44,9 +38,9 @@ export interface FileRequest {
   headers: IncomingHttpHeaders;
 }
 
-/** Answers a request for one of these files; false for any other path. */
-export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest) {
-  const { cwd, contentRoot, data, collections, media, pictures, assets } = files;
+/** Answers a request for one of these files; false for any other path. `pictureOf`: the catalog pictures shown now. */
+export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest, pictureOf: PictureOf) {
+  const { cwd, contentRoot, data, collections, media, pictures } = files;
   const { path, segments, query, method, headers } = request;
   const [first, ...rest] = segments;
   if (first === 'media' && isDevDataRequest(data, rest)) {
@@ -61,5 +55,5 @@ export async function serveDevFile(res: ServerResponse, files: DevFiles, request
     await serveCollectionPicture(res, cwd, segments, method);
     return true;
   }
-  return pictures.serve(res, { path, query, method }, assets);
+  return pictures.serve(res, { path, query, method }, pictureOf);
 }

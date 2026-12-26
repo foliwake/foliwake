@@ -2,14 +2,14 @@
 // the size the server tells; the original is fetched when a browser first asks for the picture, checked by its SHA-256
 // and kept in the user's cache folder, and the variants are made from it by the same local provider as those of the
 // content folder. A picture that cannot be had is a placeholder with its name. Only variants are answered, and only of
-// pictures that a page of this folder may show by the present answer of its server (LocalAssets.pictureOf).
+// pictures that the present site shows (dev-site.ts).
 import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { stateDir } from '@foliwake/release-formats/brand';
 
-import type { LocalAssets, LocalPicture, LocalPictures } from '../catalog/index.js';
+import type { LocalPicture, LocalPictures } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
 import { userCacheDir } from '../files/local/cache-dir.js';
 import { withTemporary } from '../files/local/folder.js';
@@ -29,9 +29,15 @@ const PICTURES = '/_dev/assets/';
 const PLACEHOLDER = '/_dev/asset-placeholder.svg';
 const SIZE = { width: 960, height: 540 };
 
+/** The original an address names. */
+export type OriginalName = Pick<AssetVersion, 'sha256' | 'ext'>;
+
+/** The picture of an original when the present site shows it; else null. */
+export type PictureOf = (original: OriginalName) => Promise<LocalPicture | null>;
+
 export interface DevPictures extends LocalPictures {
-  /** Answers a request for a picture that `assets` lets be shown now; false for any other path. */
-  serve(res: ServerResponse, request: PictureRequest, assets: LocalAssets | null): Promise<boolean>;
+  /** Answers a request for a picture that `pictureOf` has now; false for any other path. */
+  serve(res: ServerResponse, request: PictureRequest, pictureOf: PictureOf): Promise<boolean>;
 }
 
 export interface PictureRequest {
@@ -97,7 +103,7 @@ function laidOut({ version, size }: LocalPicture): MediaDescription | null {
 }
 
 /** The version an address names: `<shard>/<sha256>.<ext>`, as placeOf writes it; null for any other. */
-function askedFor(place: string): Pick<AssetVersion, 'sha256' | 'ext'> | null {
+function askedFor(place: string): OriginalName | null {
   const match = /^([0-9a-f]{2})\/((?:\1)[0-9a-f]{62})\.([a-z0-9]{1,16})$/.exec(place);
   return match === null ? null : { sha256: match[2]!, ext: match[3]! };
 }
@@ -140,7 +146,7 @@ export function devPictures(cwd: string): DevPictures {
     await serveMediaVariant(res, media, placeOf(picture.version).split('/'), query, method);
   }
 
-  async function serve(res: ServerResponse, request: PictureRequest, assets: LocalAssets | null): Promise<boolean> {
+  async function serve(res: ServerResponse, request: PictureRequest, pictureOf: PictureOf): Promise<boolean> {
     if (request.path === PLACEHOLDER) {
       sendPlaceholder(res, request.query.get('name') ?? '', request.method);
       return true;
@@ -148,7 +154,7 @@ export function devPictures(cwd: string): DevPictures {
     if (!request.path.startsWith(PICTURES)) return false;
     const asked = askedFor(request.path.slice(PICTURES.length));
     // The folder of originals is shared by every project of the user: what is there is no permission to show it.
-    const picture = asked === null ? null : ((await assets?.pictureOf(asked)) ?? null);
+    const picture = asked === null ? null : await pictureOf(asked);
     if (picture === null) throw new NotFound();
     await sendPicture(res, picture, request);
     return true;

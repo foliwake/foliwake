@@ -146,7 +146,7 @@ export interface ProcessPageOptions {
   /** How browsers load images (site setting `media.loading`; absent: `lazy`). */
   imageLoading?: RenderOptions['imageLoading'] | undefined;
   /** The page text, instead of reading `absoluteFile` (block examples, src/blocks/render.ts); the file names diagnostics. */
-  sourceText?: string | undefined;
+  sourceRead?: SourceRead | undefined;
   /** The file's source path mapping (buildSite `mapper`, page-mapping.ts); absent or null: none applies. */
   mapping?: PageMapping | null | undefined;
   /** Inline reference tables of the compilation code; absent (a source scan without code): not resolved. */
@@ -191,7 +191,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceText, mapping = null, references, artRoot, data, assets,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -224,7 +224,7 @@ export async function processPage({
     report(mapping.code, { line: 1, column: 1 }, mapping.message, mapping.fix);
     return finish();
   }
-  const read: SourceRead = sourceText === undefined ? await readSource(absoluteFile) : { text: sourceText };
+  const read = sourceRead ?? (await readSource(absoluteFile));
   if (read.code) {
     report(read.code, { line: 1, column: 1 }, read.message, READ_FIXES[read.code]);
     return finish();

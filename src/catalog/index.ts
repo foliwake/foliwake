@@ -61,5 +61,5 @@ export {
   siteAssetCatalog,
   siteAssets,
 } from './site-assets.js';
-export { type LocalAssets, type LocalPicture, type LocalPictures, localAssets, unaskedAssets } from './local/assets.js';
+export { LocalAssets, type LocalPicture, type LocalPictures, unaskedAssets } from './local/assets.js';
 export { type AssetLink, type AssetServer, type AssetSource, type NamedItem, ownAssets } from './local/server.js';

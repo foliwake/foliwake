@@ -85,7 +85,7 @@ export async function compileViewPage(request: CompileRequest): Promise<PageResu
       cwd: root,
       contentRoot: root,
       absoluteFile: file,
-      sourceText: request.markdown,
+      sourceRead: { text: request.markdown },
       media: viewMedia(request),
       siteBlocks: code.pack ? { pack: code.pack, soft: true } : { pack: null, problem, soft: true },
       templates: code.artifact.templates,

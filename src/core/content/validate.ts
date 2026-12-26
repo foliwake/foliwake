@@ -9,7 +9,7 @@ import { COMPONENT_SCHEMAS, type Diagnostic, HTML_CONTRACT, buildSite } from '..
 import { readSiteCode, sectionsSourceProblem } from '../../content/site-code.js';
 import { localReferences } from '../../content/reference-resolve.js';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
-import { localAssets } from '../../catalog/index.js';
+import { LocalAssets } from '../../catalog/index.js';
 import { assetLinkOf } from './asset-link.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { localScrubberFor, scrubberFor } from '../scrub.js';
@@ -44,7 +44,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, su
       sourceRoots: content.sourceRoots,
       references: withEntities(localReferences(siteCode.references), entities),
       data: config.data,
-      assets: localAssets({ source: () => assetLinkOf(runtime, config, suggest) }),
+      assets: new LocalAssets({ source: () => assetLinkOf(runtime, config, suggest) }),
     });
   } finally {
     await content.dispose();

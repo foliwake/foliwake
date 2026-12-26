@@ -743,9 +743,11 @@ They ask the site's own catalog where its storage is at hand, else the server th
 (§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture. The link and the
 sign-in are read again before each of these questions.
 
-There is one answer for the whole folder: for the names of exactly the pages of the present build, as the Markdown
-parser reads them, asked together in as few requests as the length of an address allows. Text in code, hidden files and
-files that are no pages are not looked at. The answer is replaced as a whole or not at all.
+Each build of the folder asks one question: for the names of exactly its pages, as the Markdown parser reads them, in as
+few requests as the length of an address allows. Text in code, hidden files and files that are no pages are not looked
+at. The pages are then made from the same reading of their files. What the question brings, an answer or none, belongs
+to that build and to nothing else. When the link or the sign-in is another one at a later request of the question, or
+the question takes 30 seconds, there is no answer.
 
 | The answer | A name | Said |
 | --- | --- | --- |
@@ -756,16 +758,17 @@ files that are no pages are not looked at. The answer is replaced as a whole or 
 - A reference of no valid form is an error everywhere (`CONTENT_ASSET_INVALID`).
 - **Nothing about names is kept on disk, and no earlier answer is used in the place of a missing one.** Without an answer
   the next page load asks again.
-- An answer is asked for again when the names of the pages are others, and at the first request 30 seconds or more after
-  it was asked. So `foliwake dev`, with `--watch` or without, shows a changed item, or that access is gone, at the first
-  page load at least 30 seconds after the last answer. Nobody is asked while no page is loaded, and an open page does
-  not reload by itself for a change of the catalog. With `--watch` the kept site is built again only when an answer
-  differs.
+- `foliwake dev` builds the folder for every request; with `--watch` it keeps the site until a file changed, or until
+  its answer is 30 seconds old or missing. So it shows a changed item, or that access is gone, at the first page load at
+  least 30 seconds after the last question. A page load asks at most once. Nobody is asked while nothing is loaded, and
+  an open page does not reload by itself for a change of the catalog.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
-  project of the person and is **no permission**: the dev server answers a picture only while the present answer lets a
-  page of its folder show it, and `404` otherwise. Each original is fetched once, however many ask.
+  project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
+  present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
+  pages, shows none. A request for a picture whose answer is 30 seconds old builds the site again first. Each original is fetched once, however many ask.
 - A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
-  bytes than its SHA-256) shows a placeholder. Any other failure ends the whole answer.
+  bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
+  page load.
 - `page check` reads no original.
 
 ## 7. Release bindings

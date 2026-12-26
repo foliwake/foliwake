@@ -4,14 +4,14 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, mock, test } from 'node:test';
 
 import sharp from 'sharp';
 
-import { OriginalUnavailable, localAssets } from '../../dist/catalog/index.js';
+import { LocalAssets, OriginalUnavailable } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { createDevServer } from '../../dist/server/server.js';
 import { page, picture } from '../catalog/asset-site.js';
@@ -58,7 +58,11 @@ const linkTo = (state) => async () => {
 const UNASKED = { kind: 'unasked', why: 'This folder is not linked to a site.', fix: 'Link it.' };
 const serverOf = (state) => ({
   title: 'https://cms.test',
+  signIn: '',
+  firstRequest: (names) => names,
   async resolve(names) {
+    state.asked = (state.asked ?? 0) + 1;
+    await state.during?.();
     if (state.names) throw state.names;
     const item = state.now?.facts ?? null;
     return { names: names.map((name) => ({ name, item, near: [] })), maxBytes: 1_000_000 };
@@ -127,24 +131,19 @@ test('the text of a placeholder is only text', T, async () => {
 });
 
 for (const keepSite of [true, false]) {
-  test(
-    `a replaced picture shows after 30 seconds, ${keepSite ? 'the site kept' : 'every request a build'}`,
-    T,
-    async () => {
-      mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
-      const first = await versionOf(1, await picture(40, 30, { r: 0, g: 0, b: 9 }));
-      const state = { now: first, reads: [] };
-      const get = await start(linkTo(state), { keepSite });
-      const shown = async () => srcOf(await (await get('/a')).text());
-      const before = await shown();
-      state.now = await versionOf(2, await picture(41, 30, { r: 0, g: 0, b: 9 }));
-      assert.equal(await shown(), before, 'the answers are not old yet');
-      mock.timers.tick(31_000);
-      const now = await shown();
-      assert.notEqual(now, before);
-      assert.ok(now.includes(state.now.facts.version.sha256));
-    },
-  );
+  const when = keepSite ? 'after 30 seconds, the site kept' : 'at once, every request a build';
+  test(`a replaced picture shows ${when}`, T, async () => {
+    mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+    const first = await versionOf(1, await picture(40, 30, { r: 0, g: 0, b: 9 }));
+    const state = { now: first, reads: [] };
+    const get = await start(linkTo(state), { keepSite });
+    const shown = async () => srcOf(await (await get('/a')).text());
+    const before = await shown();
+    state.now = await versionOf(2, await picture(41, 30, { r: 0, g: 0, b: 9 }));
+    assert.equal((await shown()) === before, keepSite);
+    mock.timers.tick(31_000);
+    assert.ok((await shown()).includes(state.now.facts.version.sha256));
+  });
 }
 
 test('two requests for sizes of one picture fetch it once', T, async () => {
@@ -187,7 +186,7 @@ for (const [index, [name, [answer, codes, shows, status]]] of Object.entries(ANS
     mock.timers.tick(31_000);
     assert.equal((await get(src)).status, status, 'before a page is loaded');
     const contentRoot = path.join(cwd, 'content');
-    const checked = await buildSite({ cwd, contentRoot, assets: localAssets({ source: linkTo(state) }) });
+    const checked = await buildSite({ cwd, contentRoot, assets: new LocalAssets({ source: linkTo(state) }) });
     assert.deepEqual(
       checked.diagnostics.map(({ code }) => code),
       codes,
@@ -221,17 +220,75 @@ for (const [index, [name, [fails, next]]] of Object.entries(READS).entries()) {
   });
 }
 
-test('a picture that no page names any more is not shown', T, async () => {
-  const state = { now: await versionOf(1, await picture(90, 30, { r: 9, g: 0, b: 9 })), reads: [] };
-  const get = await start(linkTo(state));
-  const file = path.join(cwd, 'content/a.md');
-  const src = srcOf(await (await get('/a')).text());
-  assert.equal((await get(src)).status, 200);
-  await writeFile(file, page('a', 'No picture.'));
-  await get('/a');
+const contentFile = (name) => path.join(cwd, 'content', name);
+const settled = () => new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
+const asked = (name) => page('a', `![](asset:${name})`);
+
+/** How the only page that shows a picture loses it; what is asked after that, when the answer was old by then. */
+const REMOVED = {
+  'the page names it no more': () => writeFile(contentFile('a.md'), page('a', 'No picture.')),
+  'the page is removed': () => rm(contentFile('a.md')),
+  'the content folder is gone': () => rename(path.join(cwd, 'content'), path.join(cwd, 'moved')),
+};
+for (const keepSite of [true, false]) {
+  for (const [index, [name, remove]] of Object.entries(REMOVED).entries()) {
+    test(`${name}, ${keepSite ? 'the site kept' : 'every request a build'}: not shown, not asked for`, T, async () => {
+      mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+      const state = { now: await versionOf(1, await picture(90 + index, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+      const get = await start(linkTo(state), { keepSite });
+      const src = srcOf(await (await get('/a')).text());
+      assert.equal((await get(src)).status, 200);
+      const before = state.asked;
+      try {
+        await remove();
+        mock.timers.tick(31_000);
+        await get('/a');
+        assert.equal((await get(src)).status, 404);
+        assert.equal(state.asked, before);
+      } finally {
+        await rename(path.join(cwd, 'moved'), path.join(cwd, 'content')).catch(() => undefined);
+        await writeFile(contentFile('a.md'), asked('signs/arm'));
+        await settled();
+      }
+    });
+  }
+}
+
+test('a name removed while the server is asked: the page is of one reading, and the next one has no picture', T, async () => {
+  const state = { now: await versionOf(1, await picture(95, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+  state.during = () => writeFile(contentFile('a.md'), page('a', 'No picture.'));
+  const get = await start(linkTo(state), { keepSite: true });
+  try {
+    const src = srcOf(await (await get('/a')).text());
+    assert.equal((await get(src)).status, 200, 'the page that shows it is the present one');
+    assert.doesNotMatch(await (await get('/a')).text(), /<img/);
+    assert.equal((await get(src)).status, 404);
+  } finally {
+    await writeFile(contentFile('a.md'), asked('signs/arm'));
+    await settled();
+  }
+});
+
+test('a kept site asks once a page load: a failure is its answer, and the next load asks again', T, async () => {
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 1000 });
+  const state = { now: await versionOf(1, await picture(96, 30, { r: 9, g: 0, b: 9 })), reads: [] };
+  const get = await start(linkTo(state), { keepSite: true });
+  const shown = async () => srcOf(await (await get('/a')).text());
+  const src = await shown();
+  assert.equal(await shown(), src);
+  assert.equal(state.asked, 1);
+  mock.timers.tick(31_000);
+  // Only the first question fails: a second one in the same load would show the picture.
+  state.during = () => {
+    state.during = undefined;
+    throw new Error('timed out');
+  };
+  assert.match(await shown(), /placeholder/);
+  assert.equal(state.asked, 2);
   assert.equal((await get(src)).status, 404);
-  await writeFile(file, page('a', '![](asset:signs/arm)'));
-  await new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
+  assert.equal(state.asked, 2, 'a picture does not ask');
+  assert.equal(await shown(), src);
+  assert.equal(state.asked, 3);
 });
 
 test('the picture of another project of the same user is not shown, linked or not', T, async () => {
