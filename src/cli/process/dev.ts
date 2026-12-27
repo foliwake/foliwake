@@ -1,10 +1,11 @@
 // `foliwake dev`: the working files with live diagnostics, and `dev --remote`: the deployed
 // site's content with this checkout's code. Server processes, not core operations: the dev
 // server checks pages itself (src/server).
-import { existsSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { BRAND } from '@foliwake/release-formats/brand';
+import type { DraftsFolder } from '../../catalog/index.js';
 import { propertyOf } from '../../publish/records.js';
 import { type Site, chooseSite } from '../../sites/config.js';
 import { isWorkingFolder } from '../../sources/snapshots.js';
@@ -103,11 +104,15 @@ async function devAssetSource(config: Site) {
   return () => assetLinkOf({ assetLink: projectAssetLink }, config, true);
 }
 
-/** Names the folder of draft pictures, when the project has one. */
-async function logDrafts(codeRoot: string, log: (line: string) => void): Promise<void> {
-  const { DRAFTS_FOLDER } = await import('../../catalog/index.js');
-  const folder = path.join(codeRoot, DRAFTS_FOLDER);
-  if (existsSync(folder)) log(`Draft pictures: ${folder}  (signs/arm.png there is shown for asset:signs/arm, here only)`);
+type Say = (line: string) => void;
+
+/** Names the folder of draft pictures, and says when pictures are left in the usual one. */
+async function sayDrafts(config: Site, drafts: DraftsFolder, log: Say, warn: Say): Promise<void> {
+  const { formerDraftsOf } = await import('../../catalog/index.js');
+  const { draftsLines } = await import('./dev-drafts-lines.js');
+  const { notes, warnings } = draftsLines(drafts, formerDraftsOf(config));
+  notes.forEach(log);
+  warnings.forEach(warn);
 }
 
 export async function startDev(options: DevOptions, log: (line: string) => void, warn: (line: string) => void, onStop: OnStop): Promise<void> {
@@ -135,10 +140,12 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     const { devCollections } = await import('../../collections/dev-inputs.js');
     const collections = devCollections(config, options.content ? contentRoot : null);
     const assetSource = await devAssetSource(config);
-    const server = await startDevServer({ cwd: config.codeRoot, ...roots, ...watching, collections, assetSource });
+    const drafts = (await import('../../catalog/index.js')).draftsFolderOf(config);
+    const inputs = { ...roots, collections, assetSource, drafts };
+    const server = await startDevServer({ cwd: config.codeRoot, ...inputs, ...watching });
     const actual = propertyOf(server.address(), 'port');
     log(`Working files: http://${DEFAULT_HOST}:${actual}/  (diagnostics: http://${DEFAULT_HOST}:${actual}/_dev/diagnostics, blocks: http://${DEFAULT_HOST}:${actual}/_dev/blocks)`);
-    await logDrafts(config.codeRoot, log);
+    await sayDrafts(config, drafts, log, warn);
     if (liveReload === false) log('Edit files and refresh the browser (or start with --watch to reload automatically). Press Ctrl+C to stop.');
     else {
       const snapshot = !options.content && config.sources.length === 1 && !isWorkingFolder(config.sources[0]);

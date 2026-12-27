@@ -69,7 +69,8 @@ error with the nearest names. Without a link, a sign-in, access or a connection 
 Write the reference first, then save the picture in the folder `.foliwake/drafts` of your project, under the same name:
 `.foliwake/drafts/signs/left-arm.png` is shown for `asset:signs/left-arm`. `foliwake dev` shows it at the next page load,
 without a server or a sign-in; with `--watch` the page reloads each time you save another attempt. If the page text and
-the site code are in two folders, the drafts belong to the site code, where you run `foliwake dev`.
+the site code are in two folders, the drafts belong to the site code, unless you
+[choose another folder](#drafts-folder).
 
 A small list in the corner of the page names the drafts in use and what each one is:
 
@@ -105,6 +106,35 @@ stops unless you add `--all-pages`. To change one page only, add the picture und
 be previewed before you send the picture, and a changed draft you forgot to send leaves the old one on the site. The files
 stay in the folder until you remove them. New projects keep the folder out of Git; in an older one add `.foliwake/` to
 `.gitignore`.
+
+#### Keep drafts in another folder {#drafts-folder}
+
+A draft may be the only copy of a picture. When the folder of the site code is built anew or deleted now and then, or you
+have several copies of it, keep the drafts elsewhere, for example beside the pages. Name the folder in
+`foliwake.config.json`, relative to that file:
+
+```json
+{
+  "version": 1,
+  "sites": [
+    {
+      "code": { "root": "." },
+      "sources": [{ "id": "content", "plugin": "local-markdown", "owns": ["/"], "settings": { "root": "../lessons" } }],
+      "draftPicturesDir": "../lessons/.foliwake/drafts"
+    }
+  ]
+}
+```
+
+Now `../lessons/.foliwake/drafts/signs/left-arm.png` is shown for `asset:signs/left-arm`. `foliwake dev` names the folder
+when it starts, and `foliwake asset drafts` prints commands that work from the folder you are in.
+
+- Inside the content folder, choose a hidden one (a name that starts with a dot): pages are not read from it. A plain
+  folder there is refused, because its pictures could be taken for content.
+- Keep the folder out of Git, if you do not want drafts in the history: add `.foliwake/` to the `.gitignore` of the
+  repository it is in.
+- Drafts you saved in `.foliwake/drafts` before are not shown any more. `foliwake dev` and `foliwake asset drafts` say so;
+  move them to the new folder yourself.
 
 ### Data files {#data-files}
 

@@ -442,7 +442,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         uploads its other large files and writes pointers for them.
       - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
         does no harm.
-      - The folder cannot be chosen, and folders beside the project are not searched.
+      - There is one folder: `.foliwake/drafts` of the site code, or the one that `draftPicturesDir` names
+        ([another folder](/guide/writing-content#drafts-folder)). No other is searched, and drafts are not moved when the
+        setting changes. `foliwake dev` looks for forgotten ones at its start only.
+      - `foliwake dev` in Docker, without the engine on the computer, sees only the folder it runs in: a drafts folder
+        outside of it looks empty. The commands of the CLI cannot read the setting without the engine and say so.
+      - `asset drafts`, `asset add` and the reminders of `preview` and `publish` know the setting in `@foliwake/cli` after
+        0.24.0. With 0.24.0, which this engine still pins, they look in `.foliwake/drafts` of the current folder only,
+        and `asset add` refuses a picture outside of it.
+      - A drafts folder inside the repository of a source that is not a local folder (Git, Google Drive) is not checked
+        against its pages: use a hidden name there.
       - A page load waits for the server also when every picture has a draft. Each request may take up to 5 seconds. A
         site with many names needs several, and an older server is asked twice for the first of them. After about 30
         seconds in all there is no answer.

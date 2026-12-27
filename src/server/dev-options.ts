@@ -1,5 +1,5 @@
 // The options of the local development server (server.ts, which re-exports them).
-import type { AssetSource } from '../catalog/index.js';
+import type { AssetSource, DraftsFolder } from '../catalog/index.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
@@ -24,6 +24,8 @@ export interface DevServerOptions {
   collections?: DevCollections | null;
   /** Who answers about items of the media catalog (dev-assets.ts); absent: a page that names one is an error. */
   assetSource?: AssetSource | null;
+  /** Where the drafts of pictures are; absent: the usual place below `cwd`. */
+  drafts?: DraftsFolder | undefined;
   /** Keep the built site until a file it was built from changes (`--watch`). Default: build it for every request. */
   keepSite?: boolean;
 }

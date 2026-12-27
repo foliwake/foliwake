@@ -74,3 +74,12 @@ test('refused before anything is written: a secret value in a credential field, 
   await assert.rejects(writeSites({ configFile: file, store: a, writes: [{ id: 'ultra', entry: plainSite('ultra'), expect: { absent: true } }], actor: 'x', action: 'create', env }), { code: 'SITE_EXISTS' });
   assert.equal(await a.revision(), 1, 'nothing was written');
 });
+
+test('the folder of draft pictures is of a project file: a site in the database does not take it', async () => {
+  const { file, env, a } = await server();
+  const write = await edit(a, 'gadget', (entry) => ({ ...entry, draftPicturesDir: '../drafts' }));
+  await assert.rejects(
+    writeSites({ configFile: file, store: a, writes: [write], actor: 'account:a', action: 'update', env }),
+    /"draftPicturesDir" is a setting of a project file .* a server does not keep it/,
+  );
+});

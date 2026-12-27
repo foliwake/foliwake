@@ -14,18 +14,18 @@ import { sha256Hex } from '../../shared/canonical.js';
 import {
   type DraftClaim,
   type DraftFile,
-  DRAFTS_FOLDER,
   claimsOn,
   extensionOfDraft,
   isTakenFormat,
   listDrafts,
 } from './draft-files.js';
 import { DraftUnreachable, type Obstacle, readBelow } from './draft-path.js';
+import type { DraftsFolder } from './drafts-folder.js';
 
 /** A draft that can be shown. */
 export interface DraftPicture {
   kind: 'picture';
-  /** Below the code root: `.foliwake/drafts/signs/left-arm.png`. */
+  /** As messages name it: `.foliwake/drafts/signs/left-arm.png`. */
   file: string;
   version: AssetVersion;
   size: { width: number; height: number };
@@ -52,12 +52,14 @@ export interface DraftSource {
 const bad = (file: string, message: string, fix: string): BadDraft => ({ kind: 'bad', file, message, fix });
 
 const NO_LINKS = 'Put the picture itself there: a link is not followed.';
+const NO_FOLDER = 'Make it a folder, or name another one as `draftPicturesDir` in the project configuration.';
 
 /** Why what claims `name` is no draft of it, before a file is opened; null when it may be one. */
-function claimProblem(name: string, { files, closed }: DraftClaim): BadDraft | null {
+function claimProblem(drafts: DraftsFolder, name: string, { files, closed }: DraftClaim): BadDraft | null {
   if (closed !== null) {
     const { file, why } = closed;
     if (why === 'link') return bad(file, `${file} is a link, or behind one.`, NO_LINKS);
+    if (why === 'no-folder') return bad(file, `${file} is no folder of drafts.`, NO_FOLDER);
     return bad(file, `The folder ${file} cannot be read.`, 'Allow yourself to read it.');
   }
   const [{ file, isExact, kind }] = files as [DraftFile];
@@ -71,7 +73,7 @@ function claimProblem(name: string, { files, closed }: DraftClaim): BadDraft | n
   }
   if (kind === 'link') return bad(file, `${file} is a link, not a picture.`, NO_LINKS);
   if (isExact) return null;
-  const right = `${DRAFTS_FOLDER}/${name}${extensionOfDraft(file)}`;
+  const right = `${drafts.shown}/${name}${extensionOfDraft(file)}`;
   return bad(file, `${file} is not named as its reference is written.`, `Rename it to ${right}.`);
 }
 
@@ -81,7 +83,7 @@ export const SETTLED_AFTER_MS = 50;
 const STILL_FIX = 'Save one frame as a still picture.';
 
 /** The draft in the bytes of a file; throws when their check did not end. */
-async function pictureIn(codeRoot: string, file: string, bytes: Buffer): Promise<Draft> {
+async function pictureIn(drafts: DraftsFolder, file: string, bytes: Buffer): Promise<Draft> {
   const format = formatOf(imageKind, extensionOfDraft(file))!; // isTakenFormat
   const check = await checkFormat({ format, label: file }, bytesReader(bytes), memorySource(bytes));
   if (!check.ok) return bad(file, check.message, check.code === 'FILE_ORIGINAL_ANIMATED' ? STILL_FIX : check.fix);
@@ -89,7 +91,7 @@ async function pictureIn(codeRoot: string, file: string, bytes: Buffer): Promise
   const sha256 = sha256Hex(bytes);
   const version = { sha256, ext: format.ext.slice(1), kind: 'image', bytes: bytes.length, class: 'private' as const };
   const read = async () => {
-    const again = await readBelow(codeRoot, file, version.bytes);
+    const again = await readBelow(drafts, file, version.bytes);
     if (sha256Hex(again.bytes) !== sha256) throw new DraftUnreachable('changed', file);
     return again.bytes;
   };
@@ -134,14 +136,14 @@ function unread(file: string, error: unknown): BadDraft | null {
   return bad(file, `${file} cannot be read (${code}).`, 'Save it again as a file you may read.');
 }
 
-export function localDrafts(codeRoot: string): DraftSource {
+export function localDrafts(drafts: DraftsFolder): DraftSource {
   /** What each file gave, with its state then. */
   const known = new Map<string, { state: string; draft: Promise<Draft> }>();
 
   async function readDraft({ file, state, changedMs }: DraftFile): Promise<Draft> {
     const isSettled = Date.now() - changedMs > SETTLED_AFTER_MS;
-    const { bytes, state: readState } = await readBelow(codeRoot, file, ORIGINAL_MAX_BYTES);
-    const draft = await pictureIn(codeRoot, file, bytes);
+    const { bytes, state: readState } = await readBelow(drafts, file, ORIGINAL_MAX_BYTES);
+    const draft = await pictureIn(drafts, file, bytes);
     if (!isSettled || readState !== state) known.delete(file);
     return draft;
   }
@@ -161,10 +163,10 @@ export function localDrafts(codeRoot: string): DraftSource {
 
   return {
     async read(names) {
-      const claims = claimsOn(names, listDrafts(codeRoot));
+      const claims = claimsOn(names, listDrafts(drafts));
       const found = new Map<string, Draft>();
       await eachOf([...claims], async ([name, claim]) => {
-        const draft = claimProblem(name, claim) ?? (await draftOf(claim.files[0]!));
+        const draft = claimProblem(drafts, name, claim) ?? (await draftOf(claim.files[0]!));
         if (draft !== null) found.set(name, draft);
       });
       // In the order asked for, whichever was read first.

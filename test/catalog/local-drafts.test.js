@@ -10,7 +10,7 @@ import { after, before, beforeEach, test } from 'node:test';
 
 import sharp from 'sharp';
 
-import { LocalAssets, localDrafts } from '../../dist/catalog/index.js';
+import { LocalAssets, draftsFolderOf, localDrafts } from '../../dist/catalog/index.js';
 import { buildSite } from '../../dist/content/index.js';
 import { DRAFTS, draft, itemOf, linkTo, png, sha256, write, writePage } from './draft-site.js';
 
@@ -40,7 +40,8 @@ const pictures = {
   placeholder: (reference) => ({ ok: true, width: 1, height: 1, src: `/placeholder/${reference}`, srcset: [] }),
 };
 
-const assetsOf = (state) => new LocalAssets({ source: linkTo(state), pictures, drafts: localDrafts(folder) });
+const draftsHere = () => localDrafts(draftsFolderOf({ codeRoot: folder }));
+const assetsOf = (state) => new LocalAssets({ source: linkTo(state), pictures, drafts: draftsHere() });
 
 async function built(state, body = '![](asset:signs/arm)') {
   await writePage(folder, 'a', body);
@@ -205,7 +206,7 @@ const NAMED = {
 for (const [name, [files, asked, shows]] of Object.entries(NAMED)) {
   test(`which file a name means: ${name}`, T, async () => {
     for (const file of files) await put(file);
-    const found = (await localDrafts(folder).read([asked])).get(asked) ?? null;
+    const found = (await draftsHere().read([asked])).get(asked) ?? null;
     const shown = found && `${found.kind === 'bad' ? '!' : ''}${found.file.slice(DRAFTS.length + 1)}`;
     assert.equal(shown, shows);
   });
@@ -269,7 +270,7 @@ test('of 480 drafts only the named ones are read, and again only when they chang
   await new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
   const reads = t.mock.method(fs, 'open'); // the module's own object, which its named import follows
   syncBuiltinESMExports();
-  const drafts = localDrafts(folder);
+  const drafts = draftsHere();
   const readOnce = async (asked) => {
     const before = reads.mock.callCount();
     const found = await drafts.read(asked);
@@ -287,7 +288,7 @@ test('of 480 drafts only the named ones are read, and again only when they chang
 
 test('the bytes of a draft are those its page was made with, or none', T, async () => {
   const at = await put('signs/arm.png');
-  const found = (await localDrafts(folder).read(['signs/arm'])).get('signs/arm');
+  const found = (await draftsHere().read(['signs/arm'])).get('signs/arm');
   assert.deepEqual(await found.read(), await readFile(at));
   await writeFile(at, second);
   await assert.rejects(found.read(), /changed/);

@@ -790,9 +790,23 @@ one before every request is answered, or the question takes 30 seconds, there is
 
 ### 6.3 Drafts of pictures
 
-A picture can be looked at in `foliwake dev` before it is in the catalog. The author saves it in one fixed folder of the
-code root: `.foliwake/drafts/signs/left-arm.png` is a draft of `asset:signs/left-arm`. The folder is ignored by Git in a
-new project, and nothing of the engine writes to it or removes from it.
+A picture can be looked at in `foliwake dev` before it is in the catalog. The author saves it in the drafts folder of the
+project, `.foliwake/drafts` of the code root unless the project names another one:
+`.foliwake/drafts/signs/left-arm.png` is a draft of `asset:signs/left-arm`. The folder is ignored by Git in a new project,
+and nothing of the engine writes to it or removes from it.
+
+- **Another folder.** `draftPicturesDir` of a site in the project configuration names it, relative to the file or
+  absolute; it may be in another repository than the code. It is then the only folder. One place decides where the drafts
+  are (`src/catalog/local/drafts-folder.ts`), and the engine tells it to the open CLI through its local runtime
+  (`projectDrafts`), with the paths as they are from the folder a command runs in.
+  - The configuration is refused when the folder, as written or behind links, holds the site code or a `local-markdown`
+    source (their pictures would be drafts), is inside a folder of released site code, or is inside such a source with no
+    hidden name on the way (its pictures could be content). Sources pass over hidden names, so `.foliwake/drafts` beside
+    the pages is a good place. Only the folders of `local-markdown` sources are known here: in the repository of a source
+    of another kind a hidden folder is the author's own care.
+  - One that does not exist has no drafts. One that is a link, or no folder, is an error for every name.
+  - Drafts at the usual place are then not shown and not moved. `foliwake dev` says at its start that they are there.
+  - It is a setting of a computer with working files. A site in the database of a server is refused with it.
 
 - **Who sees it.** Only `foliwake dev` over working files. A sync, a preview, a publication, `page check`, `dev --remote`
   and the capture of site code know no drafts. A draft is no item and no version: a page that shows one records no use,
@@ -819,7 +833,8 @@ new project, and nothing of the engine writes to it or removes from it.
   told it. Also invalid: two files of one name; a picture format no page shows (`.svg`, `.heic`); anything but a regular
   file; and a former path of an item, which only an answer can tell. A file whose own name is no item path (`Left
   arm.png`) is an error for the name `asset push` would fold it to, but only when no file has that name exactly.
-- **No links.** No step from the code root down to a file may be a link; the code root itself may be behind one. A linked
+- **No links.** No step from the code root down to a file may be a link; the code root itself may be behind one. A folder
+  that the project names may be behind one too, but it is none itself, and no step from it down is. A linked
   folder is an error for every name below it, a linked drafts folder for every name, a linked state folder when a drafts
   folder is behind it. The listing, every reading and the watching of the folder go by this one rule, and never read more
   of a file than its size allowed when it was opened.
