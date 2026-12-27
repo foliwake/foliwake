@@ -90,6 +90,17 @@ foliwake asset add .foliwake/drafts/signs/left-arm.png --as signs/left-arm --upd
 To see which drafts were not sent yet, for example before you commit the page, run `foliwake asset drafts`. It names each
 one and the command that sends it. `foliwake preview` and `foliwake publish` remind you of them too.
 
+**Look where a picture is used before you replace it.** A new version changes every page that names the picture, when
+those pages are published again:
+
+```bash
+foliwake asset usage signs/left-arm
+```
+
+It names the pages on the live site, in the preview and in your files, with file and line, and says what it could not
+read. When more than one page uses the picture, `asset add --update` lists them and asks first; without a terminal it
+stops unless you add `--all-pages`. To change one page only, add the picture under a new name.
+
 **Only you see drafts.** A preview and a publication take the picture from the catalog, so a page with a new name cannot
 be previewed before you send the picture, and a changed draft you forgot to send leaves the old one on the site. The files
 stay in the folder until you remove them. New projects keep the folder out of Git; in an older one add `.foliwake/` to
