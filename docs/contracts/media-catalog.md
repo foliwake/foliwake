@@ -2,11 +2,12 @@
 
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
-`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay), with the core procedures
-`media.*` of §11 over it for still images and the browser sessions of §12. Of contract B it implements references to
-pictures (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written
-first so that the parts that follow are built against one text and one set of golden vectors (§10). A part marked
-**reserved** is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
+`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for both schemas of entries),
+with the core procedures `media.*` of §11 over it for still images and the browser sessions of §12. No procedure puts
+an item in the trash yet, and none takes a file of another kind. Of contract B it implements references to pictures
+(§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
+that the parts that follow are built against one text and one set of golden vectors (§10). A part marked **reserved**
+is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
 **open** is a question that must be settled before the part that needs it is built.
 
 The catalog gives names to files that the store already holds by hash. It is a layer of records above the store,
@@ -41,6 +42,8 @@ Records are JSON. Keys of this document are relative to a store, as in
   never the item's current path.
 - **Version**: `n` (1, 2, …) of an item: a hash, a format, a size and a class. Version numbers are given once and
   never reused. An item has one **current** version.
+- **Trash**: a state of an item (§4.4). An item in the trash keeps its id, its path, its aliases, its versions and their
+  bytes; it takes no change but a restore. Putting it there removes nothing.
 - **Class**: `media` (bytes an origin may send once a live release lists them) or `private` (§8).
 - **Epoch**: one lifetime of a store as the home of a journal (§2.2). Its id is `ep_` and 20 characters of the
   alphabet above, made once and never used again.
@@ -247,8 +250,8 @@ in its keys; that is **reserved**.
 }
 ```
 
-- An entry has exactly these fields. `seq` starts at 1 and grows by one. `prev` is the digest of the entry before
-  it, `null` for entry 1.
+- An entry has exactly these fields. `schema` is `catalog-entry/1` or `catalog-entry/2` (below). `seq` starts at 1 and
+  grows by one. `prev` is the digest of the entry before it, `null` for entry 1.
 - `request.id` is `rq_`, the time of the request as `YYYYMMDDThhmmssZ`, `_` and 12 characters of the alphabet of
   §1. The caller makes it once and sends it again unchanged on every retry. `request.at` is the time in the id, in
   the form of §2.1, never the time of a retry. `request.by` is the principal.
@@ -258,6 +261,21 @@ in its keys; that is **reserved**.
   no jobs stops at an entry with a job, §4.3).
 - `changes` is a list of at least one change. They are applied together, in order, each on the state the change
   before it left, or not at all.
+
+**Two schemas.** An entry is read by the rules of its own schema; a chain may hold both, in any order.
+
+- The rules of `catalog-entry/1` are **frozen**: its changes (`epoch.open`, `item.create`, `version.add`, `item.edit`,
+  `item.move`), their fields and its table of kinds (§4.1). A new format never enters that table. What is malformed in
+  an entry of `/1` stays so, also when `/2` has it.
+- `catalog-entry/2` has every change of `/1`, with the same fields and the same meaning, and adds `item.trash`,
+  `item.restore` and the kind `file`. A further addition needs a further schema.
+- **A writer uses `/1` whenever it can say all changes of the entry**, and `/2` otherwise. The schema is a function of
+  the changes, so an entry stays a function of its request and its place (§3.1, step 6): two engines, one of which was
+  not upgraded yet, make the same bytes for one request, and either can finish what the other began.
+- An engine that knows only `/1` works on a catalog as before until the first entry of `/2`. That entry it cannot
+  read: it refuses the catalog as an integrity failure (§4.3), so it neither skips the entry nor writes after it, and
+  serves the catalog again only once it is upgraded. Published pages are not affected (§7).
+- A candidate of either schema is adopted by the same rules (§3.1).
 
 ### 3.1 Committing
 
@@ -477,11 +495,19 @@ Each change is listed with its fields, when it applies, and what it does:
   was there.
 - **`item.move`** `{item, expect, to}`: applies when the item has that revision and `to` is neither its own path
   nor another item's path or alias. The old path becomes an alias; `to` is the path.
+- **`item.trash`** `{item, expect}` (`/2`): applies when the item has that revision and is `active`. It becomes
+  `trashed`, with the time and the principal of the request.
+- **`item.restore`** `{item, expect}` (`/2`): applies when the item has that revision and is `trashed`. It becomes
+  `active`.
 
 Rules of all changes:
 
 - A change has exactly the fields listed for it and `op`. Changes are told apart by `op` among the names of this
-  list only: a name that is not in it (also one such as `toString` or `constructor`) is unknown.
+  list only: a name that is not in it (also one such as `toString` or `constructor`) is unknown. A change of `/2` in an
+  entry of `/1` is unknown there.
+- `version.add`, `item.edit` and `item.move` apply only to an `active` item. The path and the aliases of an item in the
+  trash stay its own, so no other item takes them, and nothing can be in the way of its restore.
+- Where pages show an item is no part of replay: a trash that is written applies whatever was published since.
 - Every change of an item adds one to its `rev`. `expect` is `{"rev": <n>}`: the revision the writer saw, so of two
   writers that started from the same revision one is refused.
 - `set` holds at least one of `title` (a text), `tags` (a list of texts) and `fields`. `fields` holds only `alt`:
@@ -491,21 +517,30 @@ Rules of all changes:
   `["road", "winter", "winter"]`. `aliases` are a set, kept sorted. A move onto one of the item's own aliases makes
   that alias the path and the old path an alias.
 - A `version` in a change is `{sha256, ext, bytes, class}`: 64 lower-case hex, an extension without its dot, the
-  size in bytes. Replay adds `n`, and `at` and `by` of the request.
-- Reserved changes, with rules still to be written: `item.trash`, `item.restore`, `folder.move`, `origin.bind`,
-  `version.prune`, `item.purge`, `alias.release`, `folder.restrict` and the `job.*` family. A reader that meets a
-  change it does not know stops (§4.3).
+  size in bytes. Replay adds `n`, and `at` and `by` of the request. A version of the kind `file` has a fifth field,
+  `original`: the extension the author's file had, `[a-z0-9]{1,16}`, or `bin` for one that has none or another. It is
+  shown, filtered by and used in the name of a download; it decides nothing else. No other version has the field.
+- Reserved changes, with rules still to be written: `folder.move`, `origin.bind`, `version.prune`, `item.purge`,
+  `alias.release`, `folder.restrict` and the `job.*` family. A reader that meets a change it does not know stops
+  (§4.3).
 
-**Kinds.** The kinds and their extensions are those of the engine's kinds registry (`src/files/kinds.ts`); the
-class of a version follows from its kind alone:
+**Kinds.** The class of a version follows from its kind alone. The first five kinds, with exactly these extensions, are
+those of `/1`; the table is part of the journal's format and is not made from the engine's kinds registry
+(`src/files/kinds.ts`), which may grow.
 
-| Kind | Extensions | Class |
-| --- | --- | --- |
-| `image` | `jpg`, `png`, `webp`, `gif`, `avif` | `private` |
-| `audio` | `mp3` | `media` |
-| `text` | `csv`, `json`, `txt` | `media` |
-| `geojson` | `geojson` | `media` |
-| `indexed` | `fwix` | `media` |
+| Kind | Extensions | Class | Schema |
+| --- | --- | --- | --- |
+| `image` | `jpg`, `png`, `webp`, `gif`, `avif` | `private` | `/1`, `/2` |
+| `audio` | `mp3` | `media` | `/1`, `/2` |
+| `text` | `csv`, `json`, `txt` | `media` | `/1`, `/2` |
+| `geojson` | `geojson` | `media` | `/1`, `/2` |
+| `indexed` | `fwix` | `media` | `/1`, `/2` |
+| `file` | `fwdl` | `media` | `/2` |
+
+`fwdl` ("opaque download") is a format of storage, not of the file: bytes that nobody checked and that are only ever
+downloaded (§8.1). It belongs to `file` alone and never to another kind. When an extension gets a kind of its own later,
+items made before stay of the kind `file`. **Nothing makes an item of the kind `file` yet**: the journal reads and
+replays one, the procedures of §11 take none.
 
 A version whose extension belongs to no kind, whose class is not the class of the kind its extension belongs to,
 or, in `item.create`, whose extension is not of the item's kind, is malformed: no correct writer makes it, and a
@@ -524,10 +559,12 @@ the first that holds is the entry's reason.
 | `request-expired` | `request.at` is more than 24 hours behind the time the entry is judged at (§3.2) |
 | `unknown-item` | a change names an item that does not exist |
 | `item-changed` | `expect.rev` is not the item's revision |
+| `item-trashed` | `version.add`, `item.edit` or `item.move` names an item that is in the trash |
 | `item-exists` | `item.create` names an id that exists |
 | `name-taken` | the path of `item.create`, or the `to` of `item.move`, is another item's path or alias |
 | `same-path` | `item.move` names the item's current path |
 | `kind-differs` | `version.add` brings a version of another kind than the item's |
+| `same-state` | `item.trash` names an item that is in the trash, or `item.restore` one that is not |
 
 The changes are tried in order on a copy of the state; the first that does not hold gives the reason, and nothing of
 the changes before it survives.
@@ -552,17 +589,17 @@ the changes before it survives.
 
 These are not void. They mean the entry is not part of this journal, or that this reader cannot read it:
 
-- the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than
-  those of §3, or its `schema` is not `catalog-entry/1`; it nests deeper than 32 levels, or is not stored as its
-  canonical bytes; the same holds for the root and genesis (§2.2), whose fields are checked before they are compared,
-  digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or is `null`
-  anywhere but entry 1, stops the walk before any key is built from it;
+- the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than those
+  of §3, or its `schema` is neither `catalog-entry/1` nor `catalog-entry/2`; it nests deeper than 32 levels, or is not
+  stored as its canonical bytes; the same holds for the root and genesis (§2.2), whose fields are checked before they
+  are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or is
+  `null` anywhere but entry 1, stops the walk before any key is built from it;
 - its scope is not the journal's;
 - its `seq` is not the next one, or its `prev` is not the digest of the entry before it;
 - `request.id` does not follow §3, `request.at` is not a time of §2.1, or it is not the time in the id;
 - its `request.payload` is not the digest of its `changes`;
-- it holds a change this reader does not know, a change with other fields than §4.1 lists for it, a reserved field,
-  or a malformed version (§4.1);
+- it holds a change its schema does not have, a change with other fields than §4.1 lists for it, a reserved field,
+  or a version that is malformed by the table of its schema (§4.1);
 - it has a `job` and this reader knows no jobs;
 - it holds `epoch.open` beside other changes; or it opens an epoch that is not new, or does not continue the chain
   exactly (`previous`, `last_seq`, `last_entry`); or it is an opening whose request would be void; or the first
@@ -606,7 +643,8 @@ on from the last good state, are **reserved**. Releases are not affected: delive
 }
 ```
 
-- `state` is `active`; `trashed` is **reserved**.
+- `state` is `active` or `trashed`. An item in the trash also has `trashed`, `{"at", "by"}`: when it was put there, and
+  by whom. An active item has no such field, also after a restore.
 - `origins` is **reserved** for where a source first showed the item.
 - Facts that the bytes fix (dimensions, duration, the validation receipt) are not item fields. They stay with the
   bytes ([files-api.md](files-api.md), "Records in the site's store").
@@ -1021,8 +1059,8 @@ took.
 - **`private`**, at `private/<sha256>.<ext>`, is sent by the engine's authenticated API only, to a caller with
   `media.read` on the scope, after the check of §9.
 
-- The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `indexed`, `geojson`
-  and `text` are `media`. Build inputs and other bytes that must never be public are `private`.
+- The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `indexed`, `geojson`,
+  `text` and `file` are `media`. Build inputs and other bytes that must never be public are `private`.
 - The API reads an original by its item and version, never by its hash:
   `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
   `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
@@ -1038,6 +1076,40 @@ took.
   link to a file) can name one.
 - The same bytes may exist in both classes. They are then two objects, on purpose.
 - Derived private files have keys below `private/derived/` (**reserved**).
+
+### 8.1 Files that are only downloaded (`fwdl`)
+
+The policy for versions of the kind `file` (§4.1). It is written before anything stores or sends one: every part that
+does must follow it, and until then no key `media/<sha256>.fwdl` is written.
+
+- **Key.** `media/<sha256>.fwdl`, written once, at the upload. There is no private copy and no second one for
+  publication. `original` is no part of the key: two items may share the bytes under two names.
+- **Who is sent it.**
+  - Public HTTP: only once a committed release of the site's live history lists the key, as for every key of `media/`.
+  - Protected preview and branch hosts: once a committed release of the preview's history lists it, not the current one
+    alone.
+  - The read broker: only by the committed **live** history, in all four of its operations, also on a store of one site,
+    where other keys of `media/` are answered by their shape. A preview never goes through it.
+  - The engine's API: to a member who may read the files of the site. An upload that was never published is guarded as a
+    recording behind a pointer is, not as an original of an image.
+- A file that was published is public under its address from then on, also when the page that links it is restricted.
+- **Headers.** One policy for every responder and every kind of answer (`GET`, `HEAD`, `206`, `304`, an answer from a
+  cache), whatever `original` says:
+
+  ```http
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: sandbox; default-src 'none'
+  Cross-Origin-Resource-Policy: same-origin
+  ```
+
+  Ranges are allowed. `attachment` has no file name at the address by hash, since one address may have several names:
+  the name stands in the `download` of the link. A download by item and version names its file, made by the engine from
+  the path of the item and `original`, both of a restricted alphabet.
+- A responder that cannot stream refuses such a file before it reads it.
+- The promise is that opening the address never shows or runs the file. It is not that scripts of the site cannot fetch
+  its bytes: they are the site's own code.
 
 ## 9. The access check
 
@@ -1083,6 +1155,10 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   id with another payload (`request-reused`); an entry of two changes whose second names no item
   (`unknown-item`), so neither applies.
 - `state.json`: the state after entry 9, with its digest, the reused id's `later` row included.
+- `mixed.json`: entries of both schemas after entry 9 (`entries`, each with its result): an item goes to the trash, is
+  refused what an item there does not take, and comes back; a file of any format; versions of the wrong kind. The state
+  after them; an entry of `/1` that a writer left after the last of them (`pending`), with the state once it is adopted;
+  and entries that stop a reader after entry 9 (`stops`), those of `/1` with what only `/2` has among them.
 - `epochs.json`: a store after a reopen in place. The root (`catalog-epoch/2`, its generation counted from the list
   of root writes in the vector), genesis naming entry 1, the opening of a second epoch at entry 10 and entry 11 under
   it, a candidate at entry 12 that no root names yet, and a late entry 10 under the closed epoch; the chain a reader

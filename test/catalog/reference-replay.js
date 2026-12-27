@@ -1,8 +1,9 @@
 // A minimal reference replay of the catalog journal (docs/contracts/media-catalog.md §3–§4): enough to rebuild the
 // golden vectors and to check them. It knows the changes the vectors use (`epoch.open`, `item.create`,
-// `version.add`, `item.edit`, `item.move`) and stops at anything else. Reading a store (epochs, head) is
-// in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of all of them.
-import { IntegrityError, KINDS, checkEntryShape, digestOf, isOpening } from './reference-entry.js';
+// `version.add`, `item.edit`, `item.move`, `item.trash`, `item.restore`) and stops at anything else. Reading a store
+// (epochs, head) is in reference-store.js. The engine's own replay replaces both; the vectors stay the shared truth of
+// all of them.
+import { IntegrityError, KINDS_2, checkEntryShape, digestOf, isOpening } from './reference-entry.js';
 
 export { IntegrityError } from './reference-entry.js';
 
@@ -45,6 +46,13 @@ function itemAt(state, change) {
   return item;
 }
 
+/** An item that takes the change: one in the trash takes none but a restore. */
+function activeItemAt(state, change) {
+  const item = itemAt(state, change);
+  if (item.state === 'trashed') throw new Void('item-trashed');
+  return item;
+}
+
 const stamp = (entry) => ({ at: entry.request.at, by: entry.request.by });
 
 function openEpoch(state, change, entry) {
@@ -72,8 +80,8 @@ function createItem(state, change, entry) {
 }
 
 function addVersion(state, change, entry) {
-  const item = itemAt(state, change);
-  if (!KINDS[item.kind].exts.includes(change.version.ext)) throw new Void('kind-differs');
+  const item = activeItemAt(state, change);
+  if (!KINDS_2[item.kind].exts.includes(change.version.ext)) throw new Void('kind-differs');
   const n = item.versions.length + 1;
   item.versions.push({ ...change.version, n, ...stamp(entry) });
   item.current = n;
@@ -81,7 +89,7 @@ function addVersion(state, change, entry) {
 }
 
 function editItem(state, change) {
-  const item = itemAt(state, change);
+  const item = activeItemAt(state, change);
   const { set } = change;
   if (set.title !== undefined) item.title = set.title;
   if (set.tags !== undefined) item.tags = [...set.tags].sort();
@@ -90,13 +98,29 @@ function editItem(state, change) {
 }
 
 function moveItem(state, change) {
-  const item = itemAt(state, change);
+  const item = activeItemAt(state, change);
   if (change.to === item.path) throw new Void('same-path');
   const holder = holderOf(state, change.to);
   if (holder && holder.id !== item.id) throw new Void('name-taken');
   const aliases = item.aliases.filter((alias) => alias !== change.to);
   item.aliases = [...aliases, item.path].sort();
   item.path = change.to;
+  item.rev += 1;
+}
+
+function trashItem(state, change, entry) {
+  const item = itemAt(state, change);
+  if (item.state === 'trashed') throw new Void('same-state');
+  item.state = 'trashed';
+  item.trashed = stamp(entry);
+  item.rev += 1;
+}
+
+function restoreItem(state, change) {
+  const item = itemAt(state, change);
+  if (item.state === 'active') throw new Void('same-state');
+  item.state = 'active';
+  delete item.trashed;
   item.rev += 1;
 }
 
@@ -107,6 +131,8 @@ const CHANGES = new Map([
   ['version.add', addVersion],
   ['item.edit', editItem],
   ['item.move', moveItem],
+  ['item.trash', trashItem],
+  ['item.restore', restoreItem],
 ]);
 
 function fail(entry, problem) {

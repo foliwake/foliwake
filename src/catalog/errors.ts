@@ -13,11 +13,13 @@
 //   CATALOG_REQUEST_REUSED     the id belongs to another request (another payload): a committed fact
 //   CATALOG_UNKNOWN_ITEM       a change names an item that does not exist
 //   CATALOG_ITEM_CHANGED       the item is not at the revision the change expects (details: the item now)
+//   CATALOG_ITEM_TRASHED       a change of an item that is in the trash
 //   CATALOG_ITEM_EXISTS        an item with this id exists
 //   CATALOG_NAME_TAKEN         the path is another item's path
 //   CATALOG_NAME_IS_ALIAS      the path is an alias of another item
 //   CATALOG_SAME_PATH          a move to the item's own path
 //   CATALOG_KIND_DIFFERS       a version of another kind than the item's
+//   CATALOG_SAME_STATE         a trash of an item in the trash, or a restore of one that is not
 //   CATALOG_JOURNAL_FULL       the journal reached its last sequence or root generation
 //   CATALOG_INTEGRITY          the store holds what this journal cannot hold: the scope is refused until restart
 //   CATALOG_ROOT_UNSUPPORTED   the root is of a format or state this engine does not write or read
@@ -37,11 +39,13 @@ export type CatalogErrorCode =
   | 'CATALOG_REQUEST_REUSED'
   | 'CATALOG_UNKNOWN_ITEM'
   | 'CATALOG_ITEM_CHANGED'
+  | 'CATALOG_ITEM_TRASHED'
   | 'CATALOG_ITEM_EXISTS'
   | 'CATALOG_NAME_TAKEN'
   | 'CATALOG_NAME_IS_ALIAS'
   | 'CATALOG_SAME_PATH'
   | 'CATALOG_KIND_DIFFERS'
+  | 'CATALOG_SAME_STATE'
   | 'CATALOG_JOURNAL_FULL'
   | 'CATALOG_INTEGRITY'
   | 'CATALOG_ROOT_UNSUPPORTED'

@@ -12,6 +12,7 @@ import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/can
 
 import { bindingsDigest } from '../../../dist/bindings/records.js';
 import { usesKey } from '../../../dist/bindings/store.js';
+import { schemaOf } from '../../catalog/reference-entry.js';
 import { replay } from '../../catalog/reference-replay.js';
 import { EPOCH_KEY, GENESIS_KEY, MAX_SEQ, entryKey, readJournal } from '../../catalog/reference-store.js';
 
@@ -22,10 +23,12 @@ const EPOCH = 'ep_0v3k8m2q7x1c5b9n4d6f';
 const NEXT_EPOCH = 'ep_5n8d2f6h9k3m7q1t4v0x';
 const IMAGE = 'as_7k2m9x4q1c8v5b3n6d0f';
 const AUDIO = 'as_3q9v6c2x8m4k1b7n5d0h';
+const MANUAL = 'as_1d5h9m3r7w0b4f8k2p6t';
 const UNKNOWN = 'as_9z9z9z9z9z9z9z9z9z9z';
 const AUTHOR = 'acct_0123456789abcdef';
 
 const picture = (sha256, bytes) => ({ sha256, ext: 'png', bytes, class: 'private' });
+const download = (sha256, bytes, original) => ({ sha256, ext: 'fwdl', bytes, class: 'media', original });
 const sound = (sha256, bytes) => ({ sha256, ext: 'mp3', bytes, class: 'media' });
 const ALT = 'A driver signals a left turn by arm.';
 
@@ -116,7 +119,7 @@ function entriesOf(requests, { epoch = EPOCH, after = null } = {}) {
   for (const { id, at, changes } of requests) {
     const before = entries.at(-1) ?? after;
     entries.push({
-      schema: 'catalog-entry/1',
+      schema: schemaOf(changes),
       scope: SCOPE,
       epoch,
       seq: before === null ? 1 : before.seq + 1,
@@ -293,6 +296,121 @@ function recordingPage(state) {
   });
 }
 
+/** One request after the golden journal: minute `n` of the next hour, and its changes. */
+const afterwards = (n, ...changes) => ({
+  id: `rq_20260106T09${String(n).padStart(2, '0')}00Z_${String(n).repeat(12).slice(0, 12)}`,
+  at: `2026-01-06T09:${String(n).padStart(2, '0')}:00Z`,
+  changes,
+});
+const onItem = (op, item, rev, rest = {}) => ({ op, item, expect: { rev }, ...rest });
+
+/** What each request does is in its `case`, with the result replay gives it. */
+const MIXED = [
+  ['a trash', onItem('item.trash', IMAGE, 4)],
+  ['an edit of an item in the trash', onItem('item.edit', IMAGE, 5, { set: { title: 'Unseen' } })],
+  ['a version for it', onItem('version.add', IMAGE, 5, { version: picture('9'.repeat(64), 1) })],
+  ['a move of it, onto a name that is taken too', onItem('item.move', IMAGE, 5, { to: 'signals/arm-left-spoken' })],
+  ['a stale trash of it', onItem('item.trash', IMAGE, 4)],
+  ['a second trash', onItem('item.trash', IMAGE, 5)],
+  [
+    'a new item at its alias',
+    {
+      op: 'item.create',
+      item: MANUAL,
+      kind: 'image',
+      path: 'signals/arm-left',
+      title: 'Another',
+      version: picture('8'.repeat(64), 2),
+    },
+  ],
+  ['a restore', onItem('item.restore', IMAGE, 5)],
+  ['a second restore', onItem('item.restore', IMAGE, 6)],
+  [
+    'a file of any format',
+    {
+      op: 'item.create',
+      item: MANUAL,
+      kind: 'file',
+      path: 'manuals/engine',
+      title: 'Engine manual',
+      version: download('1'.repeat(64), 5_000_000_000, 'pdf'),
+    },
+  ],
+  ['another file for it', onItem('version.add', MANUAL, 1, { version: download('2'.repeat(64), 4096, 'bin') })],
+  ['a picture for a file', onItem('version.add', MANUAL, 2, { version: picture('3'.repeat(64), 3) })],
+  ['a file for a picture', onItem('version.add', IMAGE, 6, { version: download('4'.repeat(64), 4, 'png') })],
+  ['the recording goes to the trash', onItem('item.trash', AUDIO, 1)],
+];
+
+/** Changes no reader takes in an entry of this schema: each stops a replay after the golden journal. */
+const STOPS = [
+  ['a trash in /1', 'catalog-entry/1', onItem('item.trash', IMAGE, 4)],
+  ['a restore in /1', 'catalog-entry/1', onItem('item.restore', IMAGE, 4)],
+  [
+    'a file in /1, five fields',
+    'catalog-entry/1',
+    onItem('version.add', IMAGE, 4, { version: download('5'.repeat(64), 5, 'pdf') }),
+  ],
+  [
+    'a file in /1, four fields',
+    'catalog-entry/1',
+    onItem('version.add', IMAGE, 4, { version: { ...picture('5'.repeat(64), 5), ext: 'fwdl', class: 'media' } }),
+  ],
+  [
+    'a file without its original extension',
+    'catalog-entry/2',
+    onItem('version.add', IMAGE, 4, { version: { ...picture('5'.repeat(64), 5), ext: 'fwdl', class: 'media' } }),
+  ],
+  [
+    'an original extension in capitals',
+    'catalog-entry/2',
+    onItem('version.add', IMAGE, 4, { version: download('5'.repeat(64), 5, 'PDF') }),
+  ],
+  [
+    'a private file',
+    'catalog-entry/2',
+    onItem('version.add', IMAGE, 4, { version: { ...download('5'.repeat(64), 5, 'pdf'), class: 'private' } }),
+  ],
+  [
+    'a picture with an original extension',
+    'catalog-entry/2',
+    onItem('version.add', IMAGE, 4, { version: { ...picture('5'.repeat(64), 5), original: 'png' } }),
+  ],
+  ['a trash without the revision seen', 'catalog-entry/2', { op: 'item.trash', item: IMAGE }],
+  ['a purge, which is reserved', 'catalog-entry/2', onItem('item.purge', IMAGE, 4)],
+  ['a schema of later', 'catalog-entry/3', onItem('item.trash', IMAGE, 4)],
+];
+
+/**
+ * The golden journal with entries of both schemas after it; and beside it a candidate of `/1` that a writer left after
+ * a tip of `/2`, with the state once the next writer adopted it.
+ */
+function mixedVector(journal) {
+  const added = entriesOf(
+    MIXED.map(([, change], n) => afterwards(n + 1, change)),
+    { after: journal.at(-1) },
+  );
+  const state = replay(SCOPE, [...journal, ...added]);
+  const [pending] = entriesOf([afterwards(30, onItem('item.edit', IMAGE, 6, { set: { title: 'Adopted' } }))], {
+    after: added.at(-1),
+  });
+  const adopted = replay(SCOPE, [...journal, ...added, pending]);
+  const keyed = (entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry);
+  const stopping = ([name, schema, change]) => {
+    const [entry] = entriesOf([afterwards(1, change)], { after: journal.at(-1) });
+    return { case: name, ...keyed({ ...entry, schema }) };
+  };
+  return {
+    entries: added.map((entry, n) => {
+      const { result, reason = null } = state.requests[entry.request.id];
+      return { case: MIXED[n][0], result, reason, ...keyed(entry) };
+    }),
+    state: { after_seq: state.seq, digest: digestRecord(state), items: state.items },
+    pending: { ...keyed(pending), state: { after_seq: adopted.seq, digest: digestRecord(adopted) } },
+    stops: STOPS.map(stopping),
+  };
+}
+
 function vectors() {
   const journal = entriesOf(REQUESTS);
   const state = replay(SCOPE, journal);
@@ -300,6 +418,7 @@ function vectors() {
     'journal.json': { entries: journal.map((entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry)) },
     'state.json': { after_seq: state.seq, digest: digestRecord(state), record: state },
     'epochs.json': epochsVector(journal),
+    'mixed.json': mixedVector(journal),
     'binding.json': { pages: [picturePage(state), recordingPage(state)] },
   };
 }

@@ -521,6 +521,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Damage is not recorded in the store. A process that reads an integrity failure, an unsupported root, a root of
       another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.
+    - A journal is written so that an older engine can read it until it holds what only a newer one knows (an entry of
+      `catalog-entry/2`: an item in the trash, or a file of another kind; nothing makes either yet). From that entry on
+      the older engine refuses the catalog as damaged, and with it every preview and publication of a page that names a
+      picture. Pages that are live stay. Upgrade every server of a site before one of them uses the new changes; there is
+      no way back to the older engine after.
     - Nothing probes beyond its own reads, and nothing verifies a journal at start or daily: damage of history that no
       read touches stays unseen until a cold replay reads it.
     - No restore of a data backup into a running catalog (stop every process that reads or writes the catalog, and

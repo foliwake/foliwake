@@ -45,7 +45,16 @@ function healthyRules(rng, rate) {
   ];
 }
 
-/** The requests of a run: new pictures, edits of them at guessed revisions, resends, and ids given two payloads. */
+/** A change of an item: an edit, or its way into the trash and back, so that entries of both schemas meet. */
+function changeOf(rng, item, n) {
+  const expect = { rev: 1 + Math.floor(rng() * 3) };
+  const roll = rng();
+  if (roll < 0.25) return { op: 'item.trash', item, expect };
+  if (roll < 0.4) return { op: 'item.restore', item, expect };
+  return { op: 'item.edit', item, expect, set: { title: `t${n}` } };
+}
+
+/** The requests of a run: new pictures, changes of them at guessed revisions, resends, and ids given two payloads. */
 function workload(rng, scope) {
   const items = [];
   const requests = [];
@@ -63,8 +72,7 @@ function workload(rng, scope) {
     }
     if (roll < 0.6 && items.length > 0) {
       const item = items[Math.floor(rng() * items.length)];
-      const edit = { op: 'item.edit', item, expect: { rev: 1 + Math.floor(rng() * 3) }, set: { title: `t${n}` } };
-      requests.push({ id: newRequestId(at), by: BY, changes: [edit] });
+      requests.push({ id: newRequestId(at), by: BY, changes: [changeOf(rng, item, n)] });
       continue;
     }
     const create = { ...createPicture(scope, `run/p${n}`, n), item: newItemId(scope) };

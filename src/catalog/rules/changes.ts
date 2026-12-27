@@ -55,6 +55,13 @@ function itemAt(working: Working, change: { item: string; expect: { rev: number 
   return item;
 }
 
+/** The item of a change that only an active item takes: one in the trash is restored first. */
+function activeItemAt(working: Working, change: { item: string; expect: { rev: number } }): ItemDraft {
+  const item = itemAt(working, change);
+  if (item.trashed !== null) throw new ChangeVoid('item-trashed', { item: change.item });
+  return item;
+}
+
 const stampOf = (entry: CatalogEntry): Stamp => ({ at: entry.request.at, by: entry.request.by });
 
 const openEpoch: Apply<'epoch.open'> = (working, _change, entry) => {
@@ -76,12 +83,13 @@ const createItem: Apply<'item.create'> = (working, change, entry) => {
     current: 1,
     versions: [{ ...change.version, n: 1, ...stampOf(entry) }],
     created: stampOf(entry),
+    trashed: null,
   });
   working.hold(change.path, change.item);
 };
 
 const addVersion: Apply<'version.add'> = (working, change, entry) => {
-  const item = itemAt(working, change);
+  const item = activeItemAt(working, change);
   const kind = CATALOG_KINDS.get(item.kind)!;
   if (!kind.exts.includes(change.version.ext)) throw new ChangeVoid('kind-differs', { item: change.item });
   const n = item.versionCount + 1;
@@ -91,7 +99,7 @@ const addVersion: Apply<'version.add'> = (working, change, entry) => {
 };
 
 const editItem: Apply<'item.edit'> = (working, change) => {
-  const item = itemAt(working, change);
+  const item = activeItemAt(working, change);
   const { set } = change;
   if (set.title !== undefined) item.title = set.title;
   // A replacement list, duplicates kept; it is sorted when the state is materialized (contract §4.1).
@@ -102,7 +110,7 @@ const editItem: Apply<'item.edit'> = (working, change) => {
 
 /** The old path becomes an alias; a move onto one of the item's own aliases takes it back (contract §4.1). */
 const moveItem: Apply<'item.move'> = (working, change) => {
-  const item = itemAt(working, change);
+  const item = activeItemAt(working, change);
   if (change.to === item.path) throw new ChangeVoid('same-path', { item: change.item });
   requireFree(working, change.to, change.item);
   item.removeAlias(change.to);
@@ -110,6 +118,21 @@ const moveItem: Apply<'item.move'> = (working, change) => {
   item.path = change.to;
   item.rev += 1;
   working.hold(change.to, change.item);
+};
+
+/** Its path and its aliases stay its own, so nothing can be in the way of a restore. */
+const trashItem: Apply<'item.trash'> = (working, change, entry) => {
+  const item = itemAt(working, change);
+  if (item.trashed !== null) throw new ChangeVoid('same-state', { item: change.item });
+  item.trashed = stampOf(entry);
+  item.rev += 1;
+};
+
+const restoreItem: Apply<'item.restore'> = (working, change) => {
+  const item = itemAt(working, change);
+  if (item.trashed === null) throw new ChangeVoid('same-state', { item: change.item });
+  item.trashed = null;
+  item.rev += 1;
 };
 
 /** Applies one change to the working state; the entry's shape was checked, so its op is a known one. */
@@ -125,5 +148,9 @@ export function applyChange(working: Working, change: CatalogChange, entry: Cata
       return editItem(working, change, entry);
     case 'item.move':
       return moveItem(working, change, entry);
+    case 'item.trash':
+      return trashItem(working, change, entry);
+    case 'item.restore':
+      return restoreItem(working, change, entry);
   }
 }

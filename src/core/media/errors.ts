@@ -33,6 +33,11 @@ const CATALOG_ERRORS: Record<CatalogErrorCode, Text> = {
     retryable: false,
     message: 'The item changed since it was read. Read it again and repeat the change.',
   },
+  CATALOG_ITEM_TRASHED: {
+    category: 'conflict',
+    retryable: false,
+    message: 'The item is in the trash. Restore it first, then repeat the change.',
+  },
   CATALOG_ITEM_EXISTS: { category: 'conflict', retryable: false, message: 'An item with this id exists.' },
   CATALOG_NAME_TAKEN: { category: 'conflict', retryable: false, message: 'Another item has this path.' },
   CATALOG_NAME_IS_ALIAS: {
@@ -42,6 +47,11 @@ const CATALOG_ERRORS: Record<CatalogErrorCode, Text> = {
   },
   CATALOG_SAME_PATH: { category: 'conflict', retryable: false, message: 'The item is at this path already.' },
   CATALOG_KIND_DIFFERS: { category: 'conflict', retryable: false, message: 'The file is of another kind.' },
+  CATALOG_SAME_STATE: {
+    category: 'conflict',
+    retryable: false,
+    message: 'The item is in the trash already, or is not in the trash.',
+  },
   CATALOG_JOURNAL_FULL: { category: 'refused', retryable: false, message: 'The catalog takes no more changes.' },
   CATALOG_INTEGRITY: {
     category: 'internal',

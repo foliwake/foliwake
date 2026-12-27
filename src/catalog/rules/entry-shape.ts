@@ -1,8 +1,12 @@
 // The shape checks of a catalog entry (docs/contracts/media-catalog.md §3, §4.1, §4.3): everything about an entry
 // that does not depend on the state. Replay runs them on the whole entry, every change included, before it looks at
 // any request record or expectation, so an entry this reader cannot read is never mistaken for a void one.
-import type { CatalogEntry, CatalogScope } from '../journal/types.js';
-import { CATALOG_KINDS, kindOfExt } from './kinds.js';
+//
+// Entries have two schemas. The rules of `catalog-entry/1`, its kinds included, are what they were when the first
+// journal was written: whatever stops a reader there today stops it for ever. `catalog-entry/2` has the same changes
+// with the same rules, and adds to them.
+import type { CatalogChange, CatalogEntry, CatalogScope, EntrySchema } from '../journal/types.js';
+import { CATALOG_KINDS, type CatalogKinds, KINDS_1, kindOfExt } from './kinds.js';
 import {
   CatalogIntegrityError,
   digestOf,
@@ -11,6 +15,7 @@ import {
   isEpochId,
   isItemIdOf,
   isObject,
+  isOriginalExt,
   isPath,
   isSha256,
   isString,
@@ -29,6 +34,7 @@ const WHERE = Symbol('where');
 const ENTRY_KEYS = ['changes', 'epoch', 'job', 'prev', 'request', 'schema', 'scope', 'seq'];
 const REQUEST_KEYS = ['at', 'by', 'id', 'payload'];
 const VERSION_KEYS = ['bytes', 'class', 'ext', 'sha256'];
+const OPAQUE_VERSION_KEYS = [...VERSION_KEYS, 'original'];
 const EDIT_KEYS = ['fields', 'tags', 'title'];
 
 function must(condition: boolean, entry: Raw, problem: string): asserts condition {
@@ -47,28 +53,44 @@ function checkRequest(entry: Raw): void {
   must(request.payload === digestOf(entry.changes, 'changes'), entry, 'the payload digest is not of its changes');
 }
 
-/** The fields of a version, and the class its extension's kind fixes (§4.1, §8). */
-function checkVersionFields(entry: Raw, version: unknown): asserts version is Raw {
-  must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
+/** Whether a version is of a kind that says which extension the author's file had. */
+function isOpaque(version: unknown, kinds: CatalogKinds): boolean {
+  const kindId = isObject(version) && isString(version.ext) ? kindOfExt(version.ext, kinds) : undefined;
+  return kindId !== undefined && kinds.get(kindId)!.opaque === true;
+}
+
+function checkOpaqueFields(entry: Raw, version: unknown): asserts version is Raw {
+  must(
+    sameKeys(version, OPAQUE_VERSION_KEYS),
+    entry,
+    'a version of a file is not {sha256, ext, bytes, class, original}',
+  );
+  must(isOriginalExt(version.original), entry, `bad original extension ${shown(version.original)}`);
+}
+
+/** The fields of a version, each of its type (§4.1). */
+function checkVersionFields(entry: Raw, version: unknown, kinds: CatalogKinds): asserts version is Raw {
+  if (isOpaque(version, kinds)) checkOpaqueFields(entry, version);
+  else must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
   must(isSha256(version.sha256), entry, 'a version has no sha256');
   must(isCount(version.bytes), entry, 'a version size is not a safe integer');
   must(isString(version.ext) && isString(version.class), entry, 'a version extension or class is not a text');
 }
 
 /** A version of `item.create`: of the item's own kind, in the class that kind fixes. */
-function checkCreatedVersion(entry: Raw, version: unknown, kindId: string): void {
-  checkVersionFields(entry, version);
-  const kind = CATALOG_KINDS.get(kindId)!;
+function checkCreatedVersion(entry: Raw, version: unknown, kindId: string, kinds: CatalogKinds): void {
+  checkVersionFields(entry, version, kinds);
+  const kind = kinds.get(kindId)!;
   must(kind.exts.includes(version.ext as string), entry, `${shown(version.ext)} is not a format of the kind ${kindId}`);
   must(version.class === kind.class, entry, `a version of the kind ${kindId} must be ${kind.class}`);
 }
 
 /** A version of `version.add`: its kind is the item's, so only the class its extension implies is checked here. */
-function checkAddedVersion(entry: Raw, version: unknown): void {
-  checkVersionFields(entry, version);
-  const kindId = kindOfExt(version.ext as string);
+function checkAddedVersion(entry: Raw, version: unknown, kinds: CatalogKinds): void {
+  checkVersionFields(entry, version, kinds);
+  const kindId = kindOfExt(version.ext as string, kinds);
   must(kindId !== undefined, entry, `${shown(version.ext)} is a format of no kind`);
-  const kind = CATALOG_KINDS.get(kindId)!;
+  const kind = kinds.get(kindId)!;
   must(version.class === kind.class, entry, `a version of the kind ${kindId} must be ${kind.class}`);
 }
 
@@ -109,18 +131,18 @@ function checkOpen(entry: Raw, change: Raw): void {
   must(change.last_entry === null || isDigest(change.last_entry), entry, 'epoch.open: bad last_entry');
 }
 
-function checkCreate(entry: Raw, change: Raw): void {
+function checkCreate(entry: Raw, change: Raw, kinds: CatalogKinds): void {
   checkItemId(entry, change.item);
-  must(isString(change.kind) && CATALOG_KINDS.has(change.kind), entry, 'item.create: unknown kind');
+  must(isString(change.kind) && kinds.has(change.kind), entry, 'item.create: unknown kind');
   must(isPath(change.path), entry, `item.create: bad path ${shown(change.path)}`);
   must(isString(change.title), entry, 'item.create: the title is not a text');
-  checkCreatedVersion(entry, change.version, change.kind as string);
+  checkCreatedVersion(entry, change.version, change.kind as string, kinds);
 }
 
-function checkAdd(entry: Raw, change: Raw): void {
+function checkAdd(entry: Raw, change: Raw, kinds: CatalogKinds): void {
   checkItemId(entry, change.item);
   checkExpect(entry, change.expect);
-  checkAddedVersion(entry, change.version);
+  checkAddedVersion(entry, change.version, kinds);
 }
 
 function checkItemEdit(entry: Raw, change: Raw): void {
@@ -135,13 +157,25 @@ function checkMove(entry: Raw, change: Raw): void {
   must(isPath(change.to), entry, `item.move: bad path ${shown(change.to)}`);
 }
 
-interface ChangeShape {
-  keys: readonly string[];
-  check(entry: Raw, change: Raw): void;
+/** `item.trash` and `item.restore`: the item and the revision the writer saw. */
+function checkItemState(entry: Raw, change: Raw): void {
+  checkItemId(entry, change.item);
+  checkExpect(entry, change.expect);
 }
 
-/** The fields and checks of each change this reader knows (contract §4.1); a Map, so no inherited name matches. */
-const CHANGE_SHAPES: ReadonlyMap<string, ChangeShape> = new Map([
+interface ChangeShape {
+  keys: readonly string[];
+  check(entry: Raw, change: Raw, kinds: CatalogKinds): void;
+}
+
+/** What the entries of one schema may say: each change with its fields and checks, and the kinds of versions. */
+interface Grammar {
+  /** A Map, so no inherited name matches. */
+  changes: ReadonlyMap<string, ChangeShape>;
+  kinds: CatalogKinds;
+}
+
+const CHANGES_1: ReadonlyMap<string, ChangeShape> = new Map([
   ['epoch.open', { keys: ['last_entry', 'last_seq', 'op', 'previous'], check: checkOpen }],
   ['item.create', { keys: ['item', 'kind', 'op', 'path', 'title', 'version'], check: checkCreate }],
   ['version.add', { keys: ['expect', 'item', 'op', 'version'], check: checkAdd }],
@@ -149,12 +183,39 @@ const CHANGE_SHAPES: ReadonlyMap<string, ChangeShape> = new Map([
   ['item.move', { keys: ['expect', 'item', 'op', 'to'], check: checkMove }],
 ]);
 
-function checkChange(entry: Raw, change: unknown): void {
+const ITEM_STATE_SHAPE: ChangeShape = { keys: ['expect', 'item', 'op'], check: checkItemState };
+
+const GRAMMAR_1: Grammar = { changes: CHANGES_1, kinds: KINDS_1 };
+
+const GRAMMAR_2: Grammar = {
+  changes: new Map([...CHANGES_1, ['item.trash', ITEM_STATE_SHAPE], ['item.restore', ITEM_STATE_SHAPE]]),
+  kinds: CATALOG_KINDS,
+};
+
+const GRAMMARS: ReadonlyMap<unknown, Grammar> = new Map<EntrySchema, Grammar>([
+  ['catalog-entry/1', GRAMMAR_1],
+  ['catalog-entry/2', GRAMMAR_2],
+]);
+
+/** Whether `/1` has this change; `change` passed the checks of `/2`, which say the same of whatever both have. */
+function isOfSchema1(change: CatalogChange): boolean {
+  if (!GRAMMAR_1.changes.has(change.op)) return false;
+  return !('version' in change) || kindOfExt(change.version.ext, GRAMMAR_1.kinds) !== undefined;
+}
+
+/**
+ * The schema of an entry with these changes: `/1` whenever it can say them all (contract §3). So one request has the
+ * same bytes whichever engine writes it, and a journal is read by an older one until it holds what only `/2` can say.
+ */
+export const schemaOf = (changes: readonly CatalogChange[]): EntrySchema =>
+  changes.every(isOfSchema1) ? 'catalog-entry/1' : 'catalog-entry/2';
+
+function checkChange(entry: Raw, change: unknown, { changes, kinds }: Grammar): void {
   must(isObject(change) && isString(change.op), entry, 'a change has no op');
-  const shape = CHANGE_SHAPES.get(change.op as string);
+  const shape = changes.get(change.op as string);
   must(shape !== undefined, entry, `a change this reader does not know: ${shown(change.op)}`);
   must(sameKeys(change, shape.keys), entry, `${change.op as string} has other fields than ${shape.keys.join(', ')}`);
-  shape.check(entry, change);
+  shape.check(entry, change, kinds);
 }
 
 /**
@@ -164,7 +225,7 @@ function checkChange(entry: Raw, change: unknown): void {
 export function checkItemChange(scope: CatalogScope, change: unknown, index: number): void {
   const request: Raw = { scope, [WHERE]: `change ${index + 1}` };
   must(!isObject(change) || change.op !== 'epoch.open', request, 'epoch.open is not a change of an item');
-  checkChange(request, change);
+  checkChange(request, change, GRAMMAR_2);
 }
 
 /** An opening holds `epoch.open` and nothing else (contract §2.2). */
@@ -172,10 +233,10 @@ export function isOpening(entry: Pick<CatalogEntry, 'changes'>): boolean {
   return entry.changes.length === 1 && entry.changes[0]?.op === 'epoch.open';
 }
 
-function checkChanges(entry: Raw): void {
+function checkChanges(entry: Raw, grammar: Grammar): void {
   const { changes } = entry;
   must(Array.isArray(changes) && changes.length > 0, entry, 'changes is not a list of changes');
-  for (const change of changes) checkChange(entry, change);
+  for (const change of changes) checkChange(entry, change, grammar);
   const opens = changes.some((change: Raw) => change.op === 'epoch.open');
   must(!opens || isOpening(entry as unknown as CatalogEntry), entry, 'epoch.open shares its entry with other changes');
 }
@@ -186,13 +247,14 @@ function checkChanges(entry: Raw): void {
  */
 export function checkEntryShape(value: unknown): asserts value is CatalogEntry {
   const entry = (isObject(value) ? value : {}) as Raw;
-  must(sameKeys(value, ENTRY_KEYS), entry, 'the entry has other fields than those of catalog-entry/1');
-  must(entry.schema === 'catalog-entry/1', entry, 'unknown schema');
+  must(sameKeys(value, ENTRY_KEYS), entry, 'the entry has other fields than those of catalog-entry');
+  const grammar = GRAMMARS.get(entry.schema);
+  must(grammar !== undefined, entry, 'unknown schema');
   must(scopeKind(entry.scope) !== null, entry, 'the scope is neither a site nor the library');
   must(isEpochId(entry.epoch), entry, 'bad epoch id');
   must(Number.isSafeInteger(entry.seq) && (entry.seq as number) >= 1, entry, 'seq is not a sequence number');
   must(entry.prev === null || isDigest(entry.prev), entry, 'prev is not a digest');
   must(entry.job === null, entry, 'a job entry: this reader knows no jobs');
-  checkChanges(entry);
+  checkChanges(entry, grammar);
   checkRequest(entry);
 }
