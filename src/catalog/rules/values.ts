@@ -61,6 +61,7 @@ const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
+const ORIGINAL_EXT = /^[a-z0-9]{1,16}$/;
 const PATH_MAX = 200;
 const PATH_SEGMENTS_MAX = 10;
 
@@ -77,6 +78,8 @@ export function sameKeys(value: unknown, keys: readonly string[]): value is Reco
 
 export const isDigest = (value: unknown): value is Digest => isString(value) && DIGEST.test(value);
 export const isSha256 = (value: unknown): value is string => isString(value) && SHA256.test(value);
+/** The extension a file of the kind `file` had, without its dot (contract §4.1). */
+export const isOriginalExt = (value: unknown): value is string => isString(value) && ORIGINAL_EXT.test(value);
 export const isEpochId = (value: unknown): value is string => isString(value) && EPOCH_ID.test(value);
 
 /** True for a path of contract §1: one to ten segments joined by `/`, at most 200 characters. */

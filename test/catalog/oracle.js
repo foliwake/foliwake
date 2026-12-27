@@ -24,7 +24,7 @@ import {
 } from './oracle-history.js';
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
 import { checkPhases } from './oracle-phases.js';
-import { timeOfRequestId } from './reference-entry.js';
+import { schemaOf, timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
 
@@ -105,10 +105,12 @@ const REFUSALS = {
   'request-expired': ['CATALOG_REQUEST_EXPIRED'],
   'unknown-item': ['CATALOG_UNKNOWN_ITEM'],
   'item-changed': ['CATALOG_ITEM_CHANGED'],
+  'item-trashed': ['CATALOG_ITEM_TRASHED'],
   'item-exists': ['CATALOG_ITEM_EXISTS'],
   'name-taken': ['CATALOG_NAME_TAKEN', 'CATALOG_NAME_IS_ALIAS'],
   'same-path': ['CATALOG_SAME_PATH'],
   'kind-differs': ['CATALOG_KIND_DIFFERS'],
+  'same-state': ['CATALOG_SAME_STATE'],
 };
 const REFUSAL_CODES = new Set(Object.values(REFUSALS).flat());
 
@@ -116,7 +118,7 @@ const REFUSAL_CODES = new Set(Object.values(REFUSALS).flat());
 function entryAfter(scope, last, request, epoch = last?.epoch) {
   const at = timeOfRequestId(request.id);
   return {
-    schema: 'catalog-entry/1',
+    schema: schemaOf(request.changes),
     scope,
     epoch,
     seq: (last?.seq ?? 0) + 1,

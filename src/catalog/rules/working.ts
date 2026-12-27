@@ -18,6 +18,8 @@ export interface StoredItem {
   current: number;
   versions: ItemVersion[];
   created: Stamp;
+  /** When it was put in the trash, and by whom; null for an active item. */
+  trashed: Stamp | null;
 }
 
 /** The part of a replayed state that changes touch: items by id, and which item holds each path or alias. */
@@ -38,7 +40,8 @@ export function materializeItem(item: StoredItem): CatalogItem {
     tags: [...item.tags].sort(),
     fields: structuredClone(item.fields),
     origins: [],
-    state: 'active',
+    state: item.trashed === null ? 'active' : 'trashed',
+    ...(item.trashed === null ? {} : { trashed: { ...item.trashed } }),
     rev: item.rev,
     current: item.current,
     versions: item.versions.map((version) => ({ ...version })),
@@ -54,6 +57,7 @@ export class ItemDraft {
   current: number;
   tags: string[];
   fields: { alt?: AltText };
+  trashed: Stamp | null;
   readonly #added: ItemVersion[] = [];
   readonly #aliasesAdded = new Set<string>();
   readonly #aliasesRemoved = new Set<string>();
@@ -68,6 +72,7 @@ export class ItemDraft {
     this.current = base.current;
     this.tags = base.tags;
     this.fields = base.fields;
+    this.trashed = base.trashed;
   }
 
   get id(): string {
@@ -111,6 +116,7 @@ export class ItemDraft {
       current: this.current,
       tags: this.tags,
       fields: this.fields,
+      trashed: this.trashed,
       aliases: new Set([...this.base.aliases].filter((alias) => this.hasAlias(alias))),
       versions: [...this.base.versions, ...this.#added],
     };
@@ -122,7 +128,7 @@ export class ItemDraft {
   commit(): void {
     const { base } = this;
     Object.assign(base, { path: this.path, title: this.title, rev: this.rev, current: this.current });
-    Object.assign(base, { tags: this.tags, fields: this.fields });
+    Object.assign(base, { tags: this.tags, fields: this.fields, trashed: this.trashed });
     for (const version of this.#added) base.versions.push(version);
     for (const alias of this.#aliasesRemoved) base.aliases.delete(alias);
     for (const alias of this.#aliasesAdded) base.aliases.add(alias);

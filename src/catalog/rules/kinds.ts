@@ -1,28 +1,36 @@
-// The kinds of catalog items (docs/contracts/media-catalog.md §4.1, §8): the engine's kinds registry, read as the
-// extensions of each kind and the class its versions are stored in. An image original is private (only variants
-// made from it are delivered); every other kind is delivered as it is.
-import { FILE_KINDS } from '../../files/kinds.js';
+// The kinds of catalog items (docs/contracts/media-catalog.md §4.1, §8): the extensions of each kind and the class its
+// versions are stored in. Each schema of entries has a table of its own, written out here and never made from the
+// engine's kinds registry: a journal keeps its meaning for ever, whatever formats the engine learns later.
 import type { VersionFacts } from '../journal/types.js';
 
 export interface CatalogKind {
   exts: readonly string[];
   class: VersionFacts['class'];
-}
-
-function kindsOfRegistry(): ReadonlyMap<string, CatalogKind> {
-  const kinds = new Map<string, CatalogKind>();
-  for (const kind of FILE_KINDS) {
-    const exts = Object.freeze(kind.formats.map((format) => format.ext.slice(1)));
-    kinds.set(kind.id, Object.freeze({ exts, class: kind.variants === 'image' ? 'private' : 'media' }));
-  }
-  return kinds;
+  /** Its versions say which extension the author's file had (`original`): the stored format tells nothing of it. */
+  opaque?: true;
 }
 
 /** The kinds by id; a Map, so no inherited name such as `toString` is a kind. */
-export const CATALOG_KINDS: ReadonlyMap<string, CatalogKind> = kindsOfRegistry();
+export type CatalogKinds = ReadonlyMap<string, CatalogKind>;
+
+/** The kinds of `catalog-entry/1`. Never changed, not even by a new format: old entries are read by this table. */
+export const KINDS_1: CatalogKinds = new Map([
+  ['geojson', { exts: ['geojson'], class: 'media' }],
+  ['audio', { exts: ['mp3'], class: 'media' }],
+  ['text', { exts: ['csv', 'json', 'txt'], class: 'media' }],
+  ['indexed', { exts: ['fwix'], class: 'media' }],
+  // Only the variants made from an image original are delivered.
+  ['image', { exts: ['jpg', 'png', 'webp', 'gif', 'avif'], class: 'private' }],
+]);
+
+/** The kinds of `catalog-entry/2`, and so of every item: those of `/1`, and a file of any format, only downloaded. */
+export const CATALOG_KINDS: CatalogKinds = new Map([
+  ...KINDS_1,
+  ['file', { exts: ['fwdl'], class: 'media', opaque: true }],
+]);
 
 /** The kind an extension belongs to; undefined for an extension of no kind. */
-export function kindOfExt(ext: string): string | undefined {
-  for (const [id, kind] of CATALOG_KINDS) if (kind.exts.includes(ext)) return id;
+export function kindOfExt(ext: string, kinds: CatalogKinds = CATALOG_KINDS): string | undefined {
+  for (const [id, kind] of kinds) if (kind.exts.includes(ext)) return id;
   return undefined;
 }

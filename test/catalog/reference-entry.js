@@ -36,11 +36,12 @@ const REQUEST_ID = new RegExp(`^rq_(\\d{8}T\\d{6}Z)_${ALPHABET}{12}$`);
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
+const ORIGINAL = /^[a-z0-9]{1,16}$/;
 const SEGMENT = /^[a-z0-9][a-z0-9_-]*$/;
 const PATH_MAX = 200;
 const PATH_SEGMENTS_MAX = 10;
 
-/** The kinds of contract §1 and §8: the extensions of each kind and the class of its versions. */
+/** The kinds of `catalog-entry/1` (contract §4.1): the extensions of each kind and the class of its versions. */
 export const KINDS = Object.freeze({
   image: { exts: ['jpg', 'png', 'webp', 'gif', 'avif'], class: 'private' },
   audio: { exts: ['mp3'], class: 'media' },
@@ -48,6 +49,10 @@ export const KINDS = Object.freeze({
   geojson: { exts: ['geojson'], class: 'media' },
   indexed: { exts: ['fwix'], class: 'media' },
 });
+
+/** The kinds of `catalog-entry/2`: a file of any format too, whose versions say its `original` extension. */
+export const KINDS_2 = Object.freeze({ ...KINDS, file: { exts: ['fwdl'], class: 'media' } });
+const KINDS_OF = { 'catalog-entry/1': KINDS, 'catalog-entry/2': KINDS_2 };
 
 const ENTRY_KEYS = ['changes', 'epoch', 'job', 'prev', 'request', 'schema', 'scope', 'seq'];
 const REQUEST_KEYS = ['at', 'by', 'id', 'payload'];
@@ -106,21 +111,26 @@ function checkRequest(entry) {
 
 /** A version of a change: its fields, its extension among its kind's, and the class its kind fixes (§4.1, §8). */
 function checkVersion(entry, version, kind) {
-  must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
+  const kinds = KINDS_OF[entry.schema];
+  if (entry.schema === 'catalog-entry/2' && version?.ext === 'fwdl') {
+    must(sameKeys(version, [...VERSION_KEYS, 'original']), entry, 'a version of a file has other fields');
+    must(isString(version.original) && ORIGINAL.test(version.original), entry, 'bad original extension');
+  } else must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
   must(typeof version.sha256 === 'string' && SHA256.test(version.sha256), entry, 'a version has no sha256');
   must(isCount(version.bytes), entry, 'a version size is not a safe integer');
   must(isString(version.ext) && isString(version.class), entry, 'a version extension or class is not a text');
   if (kind === undefined) return;
-  must(KINDS[kind].exts.includes(version.ext), entry, `${shown(version.ext)} is not a format of the kind ${kind}`);
-  must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
+  must(kinds[kind].exts.includes(version.ext), entry, `${shown(version.ext)} is not a format of the kind ${kind}`);
+  must(version.class === kinds[kind].class, entry, `a version of the kind ${kind} must be ${kinds[kind].class}`);
 }
 
 /** A version of `version.add`: its kind is the item's, so only the class an extension implies is checked here. */
 function checkAddedVersion(entry, version) {
   checkVersion(entry, version, undefined);
-  const kind = Object.keys(KINDS).find((name) => KINDS[name].exts.includes(version.ext));
+  const kinds = KINDS_OF[entry.schema];
+  const kind = Object.keys(kinds).find((name) => kinds[name].exts.includes(version.ext));
   must(kind !== undefined, entry, `${shown(version.ext)} is a format of no kind`);
-  must(version.class === KINDS[kind].class, entry, `a version of the kind ${kind} must be ${KINDS[kind].class}`);
+  must(version.class === kinds[kind].class, entry, `a version of the kind ${kind} must be ${kinds[kind].class}`);
 }
 
 /** An item id of the entry's scope; a value that is not a string is never coerced into one. */
@@ -151,7 +161,7 @@ function checkEdit(entry, set) {
   }
 }
 
-/** The fields and checks of each change this reader knows (contract §4.1); a Map, so no inherited name matches. */
+/** The fields and checks of each change of `catalog-entry/1` (§4.1); a Map, so no inherited name matches. */
 const CHANGE_SHAPES = new Map([
   [
     'epoch.open',
@@ -178,7 +188,8 @@ const CHANGE_SHAPES = new Map([
       keys: ['item', 'kind', 'op', 'path', 'title', 'version'],
       check: (entry, change) => {
         checkItemId(entry, change.item);
-        must(isString(change.kind) && Object.hasOwn(KINDS, change.kind), entry, 'item.create: unknown kind');
+        const isKind = isString(change.kind) && Object.hasOwn(KINDS_OF[entry.schema], change.kind);
+        must(isKind, entry, 'item.create: unknown kind');
         must(isPath(change.path), entry, `item.create: bad path ${shown(change.path)}`);
         must(typeof change.title === 'string', entry, 'item.create: the title is not a text');
         checkVersion(entry, change.version, change.kind);
@@ -220,9 +231,27 @@ const CHANGE_SHAPES = new Map([
   ],
 ]);
 
+const ITEM_STATE = {
+  keys: ['expect', 'item', 'op'],
+  check: (entry, change) => {
+    checkItemId(entry, change.item);
+    checkExpect(entry, change.expect);
+  },
+};
+const SHAPES_OF = {
+  'catalog-entry/1': CHANGE_SHAPES,
+  'catalog-entry/2': new Map([...CHANGE_SHAPES, ['item.trash', ITEM_STATE], ['item.restore', ITEM_STATE]]),
+};
+
+/** The schema a writer gives an entry of these changes: `/1` when it can say them all (contract §3). */
+export function schemaOf(changes) {
+  const isNew = ({ op, version }) => op === 'item.trash' || op === 'item.restore' || version?.ext === 'fwdl';
+  return changes.some(isNew) ? 'catalog-entry/2' : 'catalog-entry/1';
+}
+
 function checkChange(entry, change) {
   must(isObject(change) && typeof change.op === 'string', entry, 'a change has no op');
-  const shape = CHANGE_SHAPES.get(change.op);
+  const shape = SHAPES_OF[entry.schema].get(change.op);
   must(shape !== undefined, entry, `a change this reader does not know: ${shown(change.op)}`);
   must(sameKeys(change, shape.keys), entry, `${change.op} has other fields than ${shape.keys.join(', ')}`);
   shape.check(entry, change);
@@ -246,8 +275,8 @@ function checkChanges(entry) {
  * the entry is compared with any state, so that nothing a reader cannot read hides behind a void reason.
  */
 export function checkEntryShape(entry) {
-  must(sameKeys(entry, ENTRY_KEYS), entry, 'the entry has other fields than those of catalog-entry/1');
-  must(entry.schema === 'catalog-entry/1', entry, 'unknown schema');
+  must(sameKeys(entry, ENTRY_KEYS), entry, 'the entry has other fields than those of catalog-entry');
+  must(isString(entry.schema) && Object.hasOwn(SHAPES_OF, entry.schema), entry, 'unknown schema');
   must(scopeKind(entry.scope) !== null, entry, 'the scope is neither a site nor the library');
   must(typeof entry.epoch === 'string' && EPOCH.test(entry.epoch), entry, 'bad epoch id');
   must(Number.isSafeInteger(entry.seq) && entry.seq >= 1, entry, 'seq is not a sequence number');

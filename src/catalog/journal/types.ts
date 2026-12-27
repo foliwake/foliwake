@@ -20,6 +20,8 @@ export interface VersionFacts {
   ext: string;
   bytes: number;
   class: 'media' | 'private';
+  /** Only of the kind `file`, and always there: the extension the author's file had (`pdf`), or `bin`. */
+  original?: string;
 }
 
 export interface Expect {
@@ -39,13 +41,18 @@ export type CatalogChange =
   | { op: 'item.create'; item: string; kind: string; path: string; title: string; version: VersionFacts }
   | { op: 'version.add'; item: string; expect: Expect; version: VersionFacts }
   | { op: 'item.edit'; item: string; expect: Expect; set: EditSet }
-  | { op: 'item.move'; item: string; expect: Expect; to: string };
+  | { op: 'item.move'; item: string; expect: Expect; to: string }
+  | { op: 'item.trash'; item: string; expect: Expect }
+  | { op: 'item.restore'; item: string; expect: Expect };
 
 /** The changes a writer may ask for; `epoch.open` is written by the journal itself. */
 export type ItemChange = Exclude<CatalogChange, { op: 'epoch.open' }>;
 
+/** The schemas of entries (contract §3): `/2` has every change of `/1` with the same meaning, and more. */
+export type EntrySchema = 'catalog-entry/1' | 'catalog-entry/2';
+
 export interface CatalogEntry {
-  schema: 'catalog-entry/1';
+  schema: EntrySchema;
   scope: CatalogScope;
   epoch: string;
   seq: number;
@@ -73,7 +80,9 @@ export interface CatalogItem {
   tags: string[];
   fields: { alt?: AltText };
   origins: never[];
-  state: 'active';
+  state: 'active' | 'trashed';
+  /** Only in the trash: when it was put there, and by whom. */
+  trashed?: Stamp;
   rev: number;
   current: number;
   versions: ItemVersion[];
@@ -86,10 +95,12 @@ export type VoidReason =
   | 'request-expired'
   | 'unknown-item'
   | 'item-changed'
+  | 'item-trashed'
   | 'item-exists'
   | 'name-taken'
   | 'same-path'
-  | 'kind-differs';
+  | 'kind-differs'
+  | 'same-state';
 
 export interface RequestRecord {
   seq: number;

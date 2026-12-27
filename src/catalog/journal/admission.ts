@@ -96,7 +96,8 @@ function requireTimely(at: string, now: Date): void {
  */
 export function largestEntryBytes(scope: unknown, request: unknown, changes: unknown): number {
   const envelope = {
-    schema: 'catalog-entry/1',
+    // Both schemas have names of one length.
+    schema: 'catalog-entry/2',
     scope,
     epoch: `ep_${'0'.repeat(20)}`,
     seq: MAX_SEQ,

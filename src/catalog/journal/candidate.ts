@@ -2,6 +2,7 @@
 // until the root names it. A candidate another writer left is adopted only when it continues the tip, stays within the
 // writer limits, and passes full contextual replay on the state at the tip (it applies or is void).
 import type { Digest } from '../../shared/canonical.js';
+import { schemaOf } from '../rules/entry-shape.js';
 import { CatalogIntegrityError } from '../rules/values.js';
 import { type AdmittedRequest, withinWriterLimits } from './admission.js';
 import type { Outcome, Replay } from './replay.js';
@@ -14,7 +15,8 @@ import type { CatalogEntry, RootRecord } from './types.js';
 export function buildCandidate(replay: Replay, admitted: AdmittedRequest): CatalogEntry {
   const { request, changes } = admitted;
   const { scope, epoch, seq, last } = replay;
-  return { schema: 'catalog-entry/1', scope, epoch: epoch!, seq: seq + 1, prev: last, request, job: null, changes };
+  const schema = schemaOf(changes);
+  return { schema, scope, epoch: epoch!, seq: seq + 1, prev: last, request, job: null, changes };
 }
 
 /** Why an entry at `tip + 1` is no candidate a writer adopts; null when it is one. */

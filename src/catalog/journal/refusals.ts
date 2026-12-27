@@ -10,10 +10,12 @@ const CODES: Record<VoidReason, CatalogErrorCode> = {
   'request-expired': 'CATALOG_REQUEST_EXPIRED',
   'unknown-item': 'CATALOG_UNKNOWN_ITEM',
   'item-changed': 'CATALOG_ITEM_CHANGED',
+  'item-trashed': 'CATALOG_ITEM_TRASHED',
   'item-exists': 'CATALOG_ITEM_EXISTS',
   'name-taken': 'CATALOG_NAME_TAKEN',
   'same-path': 'CATALOG_SAME_PATH',
   'kind-differs': 'CATALOG_KIND_DIFFERS',
+  'same-state': 'CATALOG_SAME_STATE',
 };
 
 /** The error code of a void reason. */
@@ -24,10 +26,12 @@ const MESSAGES: Record<VoidReason, string> = {
   'request-expired': 'The request is more than 24 hours older than the journal. Make a new request.',
   'unknown-item': 'No item has this id.',
   'item-changed': 'The item changed since it was read. Read it again and repeat the change.',
+  'item-trashed': 'The item is in the trash. Restore it first.',
   'item-exists': 'An item with this id exists.',
   'name-taken': 'Another item has this path.',
   'same-path': 'The item is at this path already.',
   'kind-differs': 'The version is of another kind than the item.',
+  'same-state': 'The item is in the trash already, or is not in the trash.',
 };
 
 /** The refusal of a request whose entry would be void, with the outcome replay gave it. */

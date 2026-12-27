@@ -12,6 +12,7 @@ import {
   timeOfRequestId,
 } from '../../dist/catalog/index.js';
 import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
+import { schemaOf } from './reference-entry.js';
 
 export const BY = 'acct_0123456789abcdef';
 export const ENTRY_KEY = /^(.*\/)?catalog\/v1\/journal\/ep_[0-9a-hjkmnp-tv-z]{20}\/\d{12}\.json$/;
@@ -95,7 +96,7 @@ export async function writeCandidate(store, scope, changes, { id, at = timeOf(id
   const { root } = await tipOf(store);
   const requestRecord = { id: id ?? newRequestId(at), at, by, payload: digestRecord(changes) };
   const fields = { scope, epoch: root.epoch, seq: root.tip.seq + 1, prev: root.tip.entry };
-  const built = { schema: 'catalog-entry/1', ...fields, request: requestRecord, job: null, changes };
+  const built = { schema: schemaOf(changes), ...fields, request: requestRecord, job: null, changes };
   const entry = edit ? edit(built) : built;
   const written = await store.putCreateOnly(entryKey(root.epoch, root.tip.seq + 1), canonicalBytes(entry));
   if (written.status !== 'created') throw new Error(`test: ${root.tip.seq + 1} exists`);
