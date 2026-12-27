@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.24.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.25.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -447,9 +447,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         setting changes. `foliwake dev` looks for forgotten ones at its start only.
       - `foliwake dev` in Docker, without the engine on the computer, sees only the folder it runs in: a drafts folder
         outside of it looks empty. The commands of the CLI cannot read the setting without the engine and say so.
-      - `asset drafts`, `asset add` and the reminders of `preview` and `publish` know the setting in `@foliwake/cli` after
-        0.24.0. With 0.24.0, which this engine still pins, they look in `.foliwake/drafts` of the current folder only,
-        and `asset add` refuses a picture outside of it.
       - A drafts folder inside the repository of a source that is not a local folder (Git, Google Drive) is not checked
         against its pages: use a hidden name there.
       - A page load waits for the server also when every picture has a draft. Each request may take up to 5 seconds. A
