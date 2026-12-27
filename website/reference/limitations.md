@@ -471,8 +471,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       §8.1). No upload, page or release takes one.
       - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
         refuse such a file instead of sending it. It cannot be downloaded by its item and version either.
-      - The read broker of a Worker walks at most 100 releases of the live history in one read. A file that only an
-        older release lists answers `503` until requests have walked that far, again after each start of the broker.
+      - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
+        down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
+        release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of
+        either Worker isolate, and for a file that was not asked for while 1,000 others were. A site whose requests
+        always meet one of these, such as one with more than 1,000 old files asked for in turn, may answer `503` for
+        them every time.
+      - The read of a whole object by the read broker (`read()` of `createReadBroker`) refuses these files; only its
+        streams send them.
       - That Varnish passes these files is tested with a real Varnish only where Docker runs, not in the checks of pull
         requests, and nothing of this was tried on a deployed Worker.
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another
@@ -1062,9 +1068,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - A Worker origin (`readLimits`) reads at most 100 releases of history per request. A file that only an older
   release lists, or no release lists, answers `503 no-store` (with `Retry-After: 30`) until enough requests have
   checked the chain down to it in batches of 100 (the whole chain for a `404`); then it is served, or answers
-  `404`. The batches only add up while the Worker isolate keeps the eligibility evidence of the completed batches
-  before the file (4 MiB); otherwise, or when the isolate is replaced, the walk starts again from the newest
-  release, and when those batches never fit, such a file answers `503` every time. Before 2026-12-13 these files answered `404` (wrongly, for a published one). A
+  `404`. The Worker isolate keeps how far it looked for each of the last 1,000 media files and code releases asked
+  for, so the batches add up however much the releases list. When the isolate is replaced, the walk starts again from
+  the newest release. When more than 1,000 such files are asked for in turn and the evidence of the batches does not
+  fit its 4 MiB either, each may answer `503` every time. Before 2026-12-13 these files answered `404` (wrongly, for a published one). A
   committed index of eligible files would remove the walk ([#102](https://github.com/foliwake/foliwake/issues/102)).
 - On preview, a request that is walking a branch's selections when another request finds the branch deleted
   can keep that branch's code eligible on the default preview host until a later request reads the deleted

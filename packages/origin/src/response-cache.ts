@@ -6,6 +6,8 @@
 import { createHash } from 'node:crypto';
 import type { OutgoingHttpHeaders } from 'node:http';
 
+import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+
 // Raise when stored bytes or headers would change without a new release: a deployment that renders
 // differently must not keep serving what an earlier one stored.
 // v5: plain/2 (X-Code-Release, code release in the ETag); v6: compose/4 (import map);
@@ -14,9 +16,11 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
 // v10: page identity on composed pages (X-Page-Id, Content-Language); the page ETag is unchanged.
 const CACHE_FORMAT = 'v10';
-// Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header);
-// v11: files that are only downloaded (`.fwdl`) have headers of their own.
-const ASSET_CACHE_FORMAT = 'v11';
+// Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header).
+const ASSET_CACHE_FORMAT = 'v10';
+// Files that are only downloaded (`.fwdl`) alone, so that a change of their headers drops no image or data file: an
+// entry made before they had their policy is under the asset format, and is never looked for.
+const DOWNLOAD_CACHE_FORMAT = 'download-v1';
 
 /** How long a mutable entry may be served at most, counted from before its release was read. */
 export const FRESH_MS = 5 * 60 * 1000;
@@ -63,7 +67,8 @@ export function routeCacheKey(site: string, route: string, query = ''): string {
 
 /** The key of an immutable asset, which keeps its address for as long as it exists. */
 export function assetCacheKey(site: string, key: string): string {
-  return `${ASSET_CACHE_FORMAT}/asset/${encodeURIComponent(site)}/${key}`;
+  const format = isDownloadOnly(key) ? DOWNLOAD_CACHE_FORMAT : ASSET_CACHE_FORMAT;
+  return `${format}/asset/${encodeURIComponent(site)}/${key}`;
 }
 
 /** The tag of every mutable entry of a site. */

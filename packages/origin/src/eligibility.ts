@@ -18,6 +18,7 @@ import {
 } from '@foliwake/release-formats/branches';
 import {
   type ChainProgress,
+  type Question,
   type Visit,
   type WalkOutcome,
   assertReleaseId,
@@ -56,7 +57,8 @@ function isEvidenceOverBudget(state: HandlerState): boolean {
 }
 
 // Evidence can always be proved again, so what is over budget is dropped and not kept partly. A walk under
-// way that passed kept evidence then proves no absence (chain-walks.ts), so nothing dropped answers 404.
+// way that passed kept evidence then proves no absence (chain-walks.ts), so nothing dropped answers 404. How far each
+// asset was looked for stays (walk-places.ts), so a long history is still walked to its end.
 function dropEvidenceIfOverBudget(state: HandlerState): void {
   if (!isEvidenceOverBudget(state)) return;
   state.log(
@@ -83,6 +85,7 @@ function progressOf(state: HandlerState, evidence: 'media' | 'live code'): Chain
     known: isMedia ? state.committed : state.liveCommitted,
     learned: isMedia ? state.committedLearned : state.liveCommittedLearned,
     generation: () => state.evidenceGeneration,
+    places: isMedia ? state.mediaPlaces : state.liveCodePlaces,
   };
 }
 
@@ -262,10 +265,13 @@ async function eligibleMediaKeyWithinLimits(state: HandlerState, keys: readonly 
   if (proved !== null) return proved;
   dropEvidenceIfOverBudget(state);
   try {
-    const visit = (siteRelease: SiteReleaseRecord) => visitForMedia(state, siteRelease, keys);
-    const provedByKept = () => firstProvedMedia(state, keys);
+    const question: Question<string> = {
+      id: keys.join(' '),
+      visit: (siteRelease) => visitForMedia(state, siteRelease, keys),
+      provedByKept: () => firstProvedMedia(state, keys),
+    };
     const progress = progressOf(state, 'media');
-    return provedOrAbsent(await walkChainWithinLimits(chainOf(state, state.layout), progress, visit, provedByKept));
+    return provedOrAbsent(await walkChainWithinLimits(chainOf(state, state.layout), progress, question));
   } finally {
     dropEvidenceIfOverBudget(state);
   }
@@ -281,8 +287,9 @@ async function isOnLiveChainWithinLimits(state: HandlerState, codeReleaseId: str
     return { proof: siteRelease.code_release === codeReleaseId ? true : null, retained };
   };
   const provedByKept = (): true | null => (state.liveCode.has(codeReleaseId) ? true : null);
-  const progress = progressOf(state, 'live code');
-  return provedOrAbsent(await walkChainWithinLimits(chainOf(state, LIVE_LAYOUT), progress, visit, provedByKept)) ?? false;
+  const question: Question<true> = { id: codeReleaseId, visit, provedByKept };
+  const outcome = await walkChainWithinLimits(chainOf(state, LIVE_LAYOUT), progressOf(state, 'live code'), question);
+  return provedOrAbsent(outcome) ?? false;
 }
 
 // With limits: file names are read only for the code release asked for, and checked in that record itself,

@@ -94,7 +94,7 @@ const LONGEST_FUNCTIONS = {
   'src/publish/pending-preview.ts': 103,
   'src/server/code-watcher.ts': 125,
   'src/server/dev-reload.ts': 114,
-  'src/server/server.ts': 130,
+  'src/server/server.ts': 129,
   'src/shared/state-lock.ts': 89,
   'src/sites/addresses.ts': 89,
   'src/sites/context.ts': 97,

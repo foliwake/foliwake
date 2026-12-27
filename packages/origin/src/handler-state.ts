@@ -22,6 +22,7 @@ import type { ReadLimits } from './read-limits.js';
 import { CHANNELS } from './release-reads.js';
 import type { ResponseCache } from './response-cache.js';
 import type { SliceSize } from './slices.js';
+import { type WalkPlaces, createWalkPlaces } from './walk-places.js';
 
 const RECORD_CACHE_ENTRIES = 2000;
 const BODY_CACHE_BYTES = 32 * 1024 * 1024;
@@ -88,6 +89,9 @@ export interface HandlerState extends IndexReadState {
   liveCommittedLearned: Map<string, SiteReleaseId | null>;
   /** Counts the times evidence over its budget was dropped. */
   evidenceGeneration: number;
+  /** With limits: how far walks have looked for each media file and live code release (walk-places.ts). */
+  mediaPlaces: WalkPlaces;
+  liveCodePlaces: WalkPlaces;
   /** '<prefix>media/<hex>.<ext>'. */
   eligibleMedia: Set<string>;
   /** Code release ID -> its declared file paths (immutable record). */
@@ -204,6 +208,8 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     committedLearned: new Map(),
     liveCommittedLearned: new Map(),
     evidenceGeneration: 0,
+    mediaPlaces: createWalkPlaces(),
+    liveCodePlaces: createWalkPlaces(),
     eligibleMedia: new Set(),
     codeFiles: new Map(),
     liveCode: new Set(),

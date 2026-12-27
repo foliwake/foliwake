@@ -4,7 +4,8 @@
 //   public objects     the live pointer, release records of any age, code files, media, index pieces
 //   route objects      a page body, an index, a sitemap: must belong to the route in the live release,
 //                      and a closed route needs a service token the broker verifies itself
-//   downloads          `media/<sha256>.fwdl`: only once the committed live history lists it (broker-downloads.ts)
+//   downloads          `media/<sha256>.fwdl`: only once the committed live history lists it (broker-downloads.ts),
+//                      and only as a stream: such a file may have any size, so read() never takes one
 //   everything else    refused: preview, drafts, anything unknown
 //
 // Other media are `media/<sha256>.<ext>` by shape alone: the broker does not check which release lists one. A file
@@ -55,9 +56,10 @@ export { BROKER_CONTRACT, brokerEntrypoint } from './broker-entrypoint.js';
 export { ReadRefused } from './broker-records.js';
 
 export interface ReadBroker {
+  /** The whole object in memory. A file that is only downloaded is refused, listed or not: it is streamed. */
   read(key: string, grant: ReadGrant | null): Promise<GetResult>;
   /**
-   * The same decision as read(), with the bytes as a stream, so that the broker holds none of them. A refusal
+   * The same decision as read(), a download's by live history included, with the bytes as a stream, so that the broker holds none of them. A refusal
    * is a value here (broker-answers.ts), so that it crosses RPC as one; `signal` ends the store's request.
    */
   readStream(key: string, grant: ReadGrant | null, options?: { signal?: AbortSignal }): Promise<BrokerStreamResult>;
@@ -169,6 +171,12 @@ async function streamUnlessRefused(
   if (refused) return refusalValue(refused);
   if (!store.getStream) throw new ReadRefused('this store cannot stream');
   return streamWithinCeiling(key, await store.getStream(key, { signal }));
+}
+
+/** A file that is only downloaded is never held whole: refused before anything is read, whatever live lists. */
+function refusalOfWholeRead(key: string): Refusal | null {
+  if (!isDownloadOnly(key)) return null;
+  return refusal('class', `read of ${key} refused: a download is streamed, never read whole`);
 }
 
 /** The whole object; under its key's limit, refused by its size before any of its bytes are read. */
@@ -323,7 +331,7 @@ export function createReadBroker({
     },
 
     async read(key, grant) {
-      throwRefusal(await refusalOf(key, grant));
+      throwRefusal(refusalOfWholeRead(key) ?? (await refusalOf(key, grant)));
       return readWithinCeiling(store, key);
     },
 

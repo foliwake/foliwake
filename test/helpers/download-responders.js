@@ -16,7 +16,7 @@ import { startIntegrationServer } from '../../dist/integration/server.js';
 import { createPreviewGate } from '../../dist/server/one-port/preview-gate.js';
 import { forChannel, servedSite } from '../../dist/server/origin-sites.js';
 import { createDevServer } from '../../dist/server/server.js';
-import { classifyRemoteRoute } from '../../dist/server/remote-dev-helpers.js';
+import { createRemoteDevServer } from '../../dist/server/remote-dev.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { startUploadApi } from '../files/upload-helpers.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
@@ -207,13 +207,20 @@ async function devResponder() {
   return { answer: 'refuses', status: 404, reads: [], ask, close: closing(server) };
 }
 
-/** `foliwake dev --remote` decides by the path alone which media it fetches from the deployed site. */
+/** `foliwake dev --remote` over a deployed site that would send every one of these files; `reads`: all it is asked. */
 async function remoteDevResponder() {
-  async function ask(pathname) {
-    const isFetched = classifyRemoteRoute(pathname).kind !== 'not-found';
-    return { status: isFetched ? 200 : 404, headers: {}, body: Buffer.alloc(0) };
+  const reads = [];
+  const files = new Map(Object.values(PUBLISHED).map(({ hash, bytes }) => [hash, bytes]));
+  async function deployedSite(url) {
+    reads.push(`fetch ${url.pathname}`);
+    const [hash] = /[0-9a-f]{64}/.exec(url.pathname) ?? [];
+    return new Response(files.get(hash) ?? 'Not found', { status: files.has(hash) ? 200 : 404 });
   }
-  return { answer: 'refuses', status: 404, reads: [], ask, close: async () => {} };
+  const target = { channel: 'live', origin: 'https://files.example.com', auth: null, from: 'test' };
+  const cwd = await makeWorkspace();
+  const server = createRemoteDevServer({ cwd, target, authorization: null, log: quiet, fetch: deployedSite });
+  const ask = asking(await listening(server));
+  return { answer: 'refuses', status: 404, reads, ask, close: closing(server) };
 }
 
 /** The media proxy of an application (`@foliwake/server`, as installed): it takes images only. */

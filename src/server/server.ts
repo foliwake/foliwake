@@ -17,7 +17,8 @@ import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/host
 import { renderNotFoundPage } from './html.js';
 import { diagnosticsHtml, failedPageHtml, localPageHtml } from './dev-page.js';
 import { createLiveCodeWatcher } from './code-watcher.js';
-import { BASE_HEADERS, CODE_PREFIXES, NotFound, decodeSegments, isEngineFile, serveCodeFile } from './local-code.js';
+import { devAddressOf, servedSegments } from './dev-address.js';
+import { BASE_HEADERS, CODE_PREFIXES, NotFound, isEngineFile, serveCodeFile } from './local-code.js';
 import { createDevChecker } from './dev-checks.js';
 import { devBlocksPage } from './dev-blocks.js';
 import { DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient, serveDevScript } from './dev-reload.js';
@@ -141,11 +142,10 @@ export function createDevServer({
     if (method !== 'GET' && method !== 'HEAD') {
       return send(res, 405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' }, 'Method not allowed\n', method);
     }
-    const rawPath = (req.url ?? '/').split(/[?#]/, 1)[0] || '/';
-    const query = new URLSearchParams((req.url ?? '').split('#', 1)[0].split('?')[1] ?? '');
+    const { rawPath, query } = devAddressOf(req.url);
     try {
       if (!rawPath.startsWith('/')) throw new NotFound();
-      const segments = decodeSegments(rawPath);
+      const segments = servedSegments(rawPath);
       const [first, ...rest] = segments;
       // A site without a hand-written descriptor gets the one generated from its block folders,
       // read now: a page of /_dev/blocks may be the first one opened, before any site page.

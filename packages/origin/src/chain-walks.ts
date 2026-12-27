@@ -4,6 +4,7 @@ import type { SiteRefRecord, SiteReleaseId, SiteReleaseRecord } from '@foliwake/
 import { Unavailable } from './errors.js';
 import type { ReadLimits } from './read-limits.js';
 import { type Layout, type ReadState, RELEASE_ID_PATTERN, readRef, readSiteRelease } from './release-reads.js';
+import type { WalkPlace, WalkPlaces } from './walk-places.js';
 
 /** A committed chain as a walk reads it. */
 export interface Chain {
@@ -120,6 +121,15 @@ export interface Visit<T> {
   retained: boolean;
 }
 
+/** What a walk looks for. */
+export interface Question<T> {
+  /** The same text for the same question: its place is kept by it. */
+  id: string;
+  visit(siteRelease: SiteReleaseRecord): Promise<Visit<T>>;
+  /** What the evidence kept now says; null when it proves nothing. */
+  provedByKept(): T | null;
+}
+
 /**
  * What the walks of one chain have learned. `known`: releases whose evidence is kept, and the evidence of
  * every release older than them. `learned`: releases whose evidence is kept, each with its parent, by walks
@@ -130,11 +140,18 @@ export interface ChainProgress {
   learned: Map<string, SiteReleaseId | null>;
   /** Changes whenever kept evidence is dropped: a walk that passed kept evidence then proves no absence. */
   generation: () => number;
+  /** How far each question was looked for; kept when evidence is dropped. */
+  places: WalkPlaces;
 }
 
 /** One walk's own account: where it is, what it passed, how much it read. */
 interface WalkCursor {
+  /** The release the chain's reference named when the walk began. */
+  head: SiteReleaseId | null;
   id: SiteReleaseId | null;
+  /** The question's place when the walk began. */
+  place: WalkPlace | undefined;
+  isPlaceUsed: boolean;
   passed: SiteReleaseId[];
   visited: Set<string>;
   reads: number;
@@ -144,8 +161,18 @@ interface WalkCursor {
   isRelyingOnKept: boolean;
 }
 
-function startCursor(id: SiteReleaseId | null): WalkCursor {
-  return { id, passed: [], visited: new Set(), reads: 0, isAllKept: true, isRelyingOnKept: false };
+function startCursor(head: SiteReleaseId | null, place: WalkPlace | undefined): WalkCursor {
+  return {
+    head,
+    id: head,
+    place,
+    isPlaceUsed: false,
+    passed: [],
+    visited: new Set(),
+    reads: 0,
+    isAllKept: true,
+    isRelyingOnKept: false,
+  };
 }
 
 function readsAllowed(chain: Chain): number {
@@ -163,6 +190,37 @@ function passLearned(chain: Chain, progress: ChainProgress, cursor: WalkCursor):
   }
 }
 
+/** Whether the cursor is at a release that an earlier walk for the same question checked. */
+function isInCheckedPart({ id, place, isPlaceUsed, visited }: WalkCursor): boolean {
+  if (id === null || place === undefined || isPlaceUsed || visited.has(id)) return false;
+  const isAtOrBelowStart = id === place.from || visited.has(place.from);
+  return isAtOrBelowStart && id !== place.next && !visited.has(place.next);
+}
+
+/**
+ * Moves the cursor past releases that need no read: by kept evidence, else to the place of the question. What is
+ * passed by its place has no evidence, so the path is then not recorded as known.
+ */
+function passWithoutReading(chain: Chain, progress: ChainProgress, cursor: WalkCursor): void {
+  passLearned(chain, progress, cursor);
+  if (!isInCheckedPart(cursor) || progress.known.has(cursor.id!)) return;
+  cursor.id = cursor.place!.next;
+  cursor.isPlaceUsed = true;
+  cursor.isAllKept = false;
+  passLearned(chain, progress, cursor);
+}
+
+/**
+ * Keeps that the question is to be looked for from `next` on. A place that a walk beside this one kept meanwhile
+ * stays: walks that began earlier never put a later one back.
+ */
+function keepPlace({ places }: ChainProgress, id: string, { head, place }: WalkCursor, next: SiteReleaseId): void {
+  if (head === null || head === next) return;
+  const present = places.get(id);
+  const isFromAnotherWalk = present !== undefined && present !== place;
+  if (!isFromAnotherWalk) places.set(id, { from: head, next });
+}
+
 /** A walk that reached the end of the path and kept every release on it: the whole path is known now. */
 function recordCompleteWalk(progress: ChainProgress, cursor: WalkCursor): void {
   for (const id of cursor.passed) {
@@ -176,26 +234,26 @@ function incomplete(reason: string): { kind: 'incomplete'; reason: string } {
 }
 
 /**
- * With limits: from the chain's reference back, one release in memory at a time, until `visit` proves
+ * With limits: from the chain's reference back, one release in memory at a time, until a visit proves
  * what is asked or the path ends. The release live now comes first, so the usual request reads one.
  *
- * `absent` only when every release on the path was checked: by this walk, or by kept evidence that no
- * request dropped meanwhile (`provedByKept` looks at that evidence when the path ends). Reading more than
- * `maxHistoryReleases` releases stops the walk `incomplete`; what it learned and kept is recorded in
- * `progress.learned`, so the next walk goes on below it, a bounded batch per request. Nothing is recorded as
- * `known` unless every release on the path was kept and no evidence was dropped meanwhile.
+ * `absent` only when every release on the path was checked: by this walk, by earlier ones for the same question
+ * (walk-places.ts), or by kept evidence that no request dropped meanwhile (`provedByKept` looks at that evidence
+ * when the walk ends). Reading more than `maxHistoryReleases` releases stops the walk `incomplete`. What it learned
+ * and kept is recorded in `progress.learned` for every question, and its place for this one, so the next walk goes on
+ * below, a bounded batch per request, also when the evidence was dropped. Nothing is recorded as `known` unless
+ * every release on the path was kept and no evidence was dropped meanwhile.
  */
 export async function walkChainWithinLimits<T>(
   chain: Chain,
   progress: ChainProgress,
-  visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
-  provedByKept: () => T | null,
+  question: Question<T>,
 ): Promise<WalkOutcome<T>> {
   const generation = progress.generation();
   const siteRef = await chain.readRef();
-  const cursor = startCursor(siteRef?.site_release ?? null);
+  const cursor = startCursor(siteRef?.site_release ?? null, progress.places.get(question.id));
   while (true) {
-    passLearned(chain, progress, cursor);
+    passWithoutReading(chain, progress, cursor);
     if (!cursor.id) break;
     if (progress.known.has(cursor.id)) {
       cursor.isRelyingOnKept = true;
@@ -204,15 +262,32 @@ export async function walkChainWithinLimits<T>(
     const id: SiteReleaseId = cursor.id;
     assertReleaseId(id);
     if (cursor.visited.has(id)) throw cycleAt(chain, id);
-    if (cursor.reads >= readsAllowed(chain)) {
-      return incomplete(`the walk of ${chain.ref} read ${cursor.reads} releases, its limit, before its end`);
-    }
+    if (cursor.reads >= readsAllowed(chain)) return stoppedAt(id, chain, progress, cursor, generation, question);
     cursor.visited.add(id);
     cursor.reads += 1;
-    const proved = await visitRelease(chain, progress, cursor, id, visit);
+    const proved = await visitRelease(chain, progress, cursor, id, question);
     if (proved) return proved;
   }
-  return endOfPath(chain, progress, cursor, generation, provedByKept);
+  return endOfPath(chain, progress, cursor, generation, question);
+}
+
+/**
+ * The walk read all it may and stands at `next`, unread. As at the end of a path, kept evidence is looked at with no
+ * wait before the generation check: only then is everything above `next` checked for the question.
+ */
+function stoppedAt<T>(
+  next: SiteReleaseId,
+  chain: Chain,
+  progress: ChainProgress,
+  cursor: WalkCursor,
+  generation: number,
+  question: Question<T>,
+): WalkOutcome<T> {
+  const kept = question.provedByKept();
+  if (kept !== null) return { kind: 'proved', proof: kept };
+  const isDropped = progress.generation() !== generation;
+  if (!(isDropped && cursor.isRelyingOnKept)) keepPlace(progress, question.id, cursor, next);
+  return incomplete(`the walk of ${chain.ref} read ${cursor.reads} releases, its limit, before its end`);
 }
 
 /**
@@ -224,9 +299,9 @@ function endOfPath<T>(
   progress: ChainProgress,
   cursor: WalkCursor,
   generation: number,
-  provedByKept: () => T | null,
+  question: Question<T>,
 ): WalkOutcome<T> {
-  const kept = provedByKept();
+  const kept = question.provedByKept();
   if (kept !== null) return { kind: 'proved', proof: kept };
   const isDropped = progress.generation() !== generation;
   if (isDropped && cursor.isRelyingOnKept) {
@@ -237,18 +312,24 @@ function endOfPath<T>(
   return { kind: 'absent' };
 }
 
-/** Reads and visits one release, recording it as learned when its evidence is kept. */
+/**
+ * Reads and visits one release, recording it as learned when its evidence is kept. The release that proves the
+ * question becomes its place, so that one read proves it again when the evidence is gone.
+ */
 async function visitRelease<T>(
   chain: Chain,
   progress: ChainProgress,
   cursor: WalkCursor,
   id: SiteReleaseId,
-  visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
+  question: Question<T>,
 ): Promise<{ kind: 'proved'; proof: T } | null> {
   const siteRelease: SiteReleaseRecord = await chain.readSiteRelease(id);
   const generation = progress.generation();
-  const { proof, retained } = await visit(siteRelease);
-  if (proof !== null) return { kind: 'proved', proof };
+  const { proof, retained } = await question.visit(siteRelease);
+  if (proof !== null) {
+    keepPlace(progress, question.id, cursor, id);
+    return { kind: 'proved', proof };
+  }
   const isKept = retained && progress.generation() === generation;
   if (isKept) progress.learned.set(id, siteRelease.parent);
   cursor.isAllKept &&= isKept;

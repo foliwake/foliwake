@@ -19,6 +19,9 @@ after(cleanupAll);
 const otherNames = (file, ext) =>
   ['FWDL', 'Fwdl', ext, ext.toUpperCase()].map((extension) => `/media/${file.hash}.${extension}`);
 
+/** The address under an asset prefix, which every origin takes for the same file. */
+const prefixed = (pathname) => `/news/_fw${pathname}`;
+
 const CACHED = 'HIT';
 
 async function assertSentWhole(ask, file, what) {
@@ -49,6 +52,13 @@ async function assertSent({ ask, caches }, file, what) {
   assert.equal(part.headers['content-range'], `bytes 2-9/${file.bytes.length}`);
   assert.ok(part.body.equals(file.bytes.subarray(2, 10)));
 
+  const beyond = await ask(file.path, { headers: { Range: 'bytes=999999-' } });
+  assert.equal(beyond.status, 416, `${what} range beyond the end`);
+  assertPolicy(beyond, `${what} 416`);
+  assert.equal(beyond.headers['content-range'], `bytes */${file.bytes.length}`);
+  assert.match(beyond.headers['cache-control'], /^no-store/);
+  assert.equal(beyond.body.length, 0);
+
   const unchanged = await ask(file.path, { headers: { 'If-None-Match': file.etag } });
   assert.equal(unchanged.status, 304, `${what} 304`);
   assertPolicy(unchanged, `${what} 304`);
@@ -73,6 +83,17 @@ const REFUSED = [
   { method: 'GET', headers: { 'If-None-Match': '*' } },
 ];
 
+/** Refused at every address in its own way, and never read. */
+async function assertRefusedUnread({ ask, reads }, addresses, bytes, what) {
+  const before = reads.length;
+  for (const address of addresses) {
+    for (const options of REFUSED) {
+      assertNotSent(await ask(address, options), bytes, `${what} ${address} ${JSON.stringify(options)}`);
+    }
+  }
+  assert.deepEqual(reads.slice(before), [], `${what}: refused before it was read`);
+}
+
 async function assertRefused({ ask, status, reads }, file, what) {
   for (const options of REFUSED) {
     const named = `${what} ${JSON.stringify(options)}`;
@@ -81,6 +102,16 @@ async function assertRefused({ ask, status, reads }, file, what) {
     assertNotSent(answer, file.bytes, named);
   }
   assert.deepEqual(reads, [], `${what}: refused before it was read`);
+}
+
+/** Under an asset prefix: the same file where files are sent, and refused unread everywhere else. */
+async function assertSamePrefixed(responder, file, what) {
+  const address = prefixed(file.path);
+  if (responder.answer !== 'sends') return assertRefusedUnread(responder, [address], file.bytes, what);
+  await assertSentWhole(responder.ask, { ...file, path: address }, what);
+  const head = await responder.ask(address, { method: 'HEAD' });
+  assert.equal(head.status, 200, what);
+  assertPolicy(head, `${what} HEAD`);
 }
 
 const CHECKS = {
@@ -100,9 +131,13 @@ for (const [name, start] of Object.entries(RESPONDERS)) {
     for (const [ext, file] of FILES) {
       test(`${ext} content at its address`, () => CHECKS[responder.answer](responder, file, `${name} ${ext}`));
 
+      test(`${ext} content at its address under an asset prefix`, () =>
+        assertSamePrefixed(responder, file, `${name} ${ext} prefixed`));
+
       test(`${ext} content by another spelling or extension: not sent, nothing read`, async () => {
         const before = responder.reads.length;
-        for (const pathname of otherNames(file, ext)) {
+        const names = otherNames(file, ext);
+        for (const pathname of [...names, ...names.map(prefixed)]) {
           for (const method of ['GET', 'HEAD']) {
             assertNotSent(await responder.ask(pathname, { method }), file.bytes, `${name} ${method} ${pathname}`);
           }
@@ -112,3 +147,19 @@ for (const [name, start] of Object.entries(RESPONDERS)) {
     }
   });
 }
+
+describe('the dev servers', T, () => {
+  const { hash, path: address, bytes } = PUBLISHED.html;
+  const SPELLINGS = [address, `/media/${hash}.%66wdl`, `/news/_FW${address}`, `${address}/`, `/files${address}`];
+  for (const name of ['foliwake dev', 'foliwake dev --remote']) {
+    test(`${name}: no other spelling of the address is read or fetched, whatever its query`, async () => {
+      const responder = await RESPONDERS[name]();
+      try {
+        const addresses = SPELLINGS.flatMap((path) => [path, `${path}?w=320`]);
+        await assertRefusedUnread(responder, addresses, bytes, name);
+      } finally {
+        await responder.close();
+      }
+    });
+  }
+});

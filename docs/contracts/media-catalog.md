@@ -1105,17 +1105,20 @@ one, so today the rules decide only about objects that somebody put into the sto
   - Public HTTP: only once a committed release of the site's live history lists the key, as for every key of `media/`.
   - Protected preview and branch hosts: once a committed release of the preview's history lists it, not the current one
     alone.
-  - The read broker: only by the committed **live** history, in all four of its operations, also on a store of one site,
-    where other keys of `media/` are answered by their shape. A preview never goes through it.
+  - The read broker: only by the committed **live** history, in each operation that streams the file or tells its
+    facts, also on a store of one site, where other keys of `media/` are answered by their shape. A preview never goes
+    through it. Its read of a whole object (`read()`) refuses every such file, listed or not, before it reads anything.
     It proves this itself, as an origin does (releases-delivery.md §2.1): the release live now first, then its
     history. A file that history does not list is refused; a history longer than one read may walk is `503` until the
-    reads after it have walked the rest.
+    reads after it have walked the rest (releases-delivery.md §8.6.6). The origin and the broker of a Worker each walk
+    for themselves: the broker begins once the origin has its proof, so such a file takes about twice as many requests
+    as an image that the same release lists.
   - The engine's API: to a member who may read the files of the site (`files.read`), by hash
     ([files-api.md](files-api.md) "Download"). An upload that was never published is guarded as a recording behind a
     pointer is, not as an original of an image.
 - A file that was published is public under its address from then on, also when the page that links it is restricted.
-- **Headers.** One policy for every responder and every kind of answer (`GET`, `HEAD`, `206`, `304`, an answer from a
-  cache), whatever `original` says:
+- **Headers.** One policy for every responder and every answer about the file, whatever `original` says: `GET`, `HEAD`,
+  `206`, `304`, the `416` of a range beyond its end, and an answer from a cache:
 
   ```http
   Content-Type: application/octet-stream
@@ -1130,17 +1133,22 @@ one, so today the rules decide only about objects that somebody put into the sto
   the path of the item and `original`, both of a restricted alphabet.
 - The policy is one function of the shared formats (`downloadOnlyHeaders`, `@foliwake/release-formats/download-only`).
   A responder gives it the headers of its own (caching, length, ranges), and none of them can replace one of these.
+- A refusal is no answer about the file: `403`, `404`, `422` and `503` say the same for a file that is not there. They
+  are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
+- An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder that
+  takes prefixes decides by its default form.
 
 | Responder | Answer |
 | --- | --- |
-| Live, preview and branch listeners, also behind the one-port server's sign-in; the delivery Worker | sends it: `GET`, `HEAD`, one range, `304` |
-| The Worker's edge cache | the same headers for a hit; ranges go to the store. Asset cache keys are of format `v11` |
+| Live, preview and branch listeners, also behind the one-port server's sign-in; the delivery Worker | sends it: `GET`, `HEAD`, one range, `304`; `416` for a range beyond the end |
+| The Worker's edge cache | the same headers for a hit; ranges go to the store. The files have cache keys of their own (`download-v1`), so images and data files keep theirs |
 | An origin over a store that cannot stream | `503` |
 | Website history, the review route of an integration | `403`; the availability check of a version hashes it as it streams |
 | The files API, with a sign-in key | sends it whole, `GET` only; `Range` is ignored. A dashboard session gets `404` |
-| A version of an item (`GET …/media/items/<item id>/versions/<n>`) and its thumbnail | `422 MEDIA_KIND_UNSUPPORTED` (not built yet) |
-| `foliwake dev`, `foliwake dev --remote` | `404` |
+| A version of an item (`GET …/media/items/<item id>/versions/<n>`) | `422 MEDIA_KIND_UNSUPPORTED` (its download is not built yet) |
+| The thumbnail of a version | `422 MEDIA_KIND_UNSUPPORTED`, as for any item that is no picture, also with an `If-None-Match` |
+| `foliwake dev`, `foliwake dev --remote` | `404`, before a file is read or the deployed site is asked |
 | The media proxy of an application (`@foliwake/server`) | `404`, without asking the site: it takes images only |
 | Varnish, both templates | passes every such address, keeps no copy |
 
