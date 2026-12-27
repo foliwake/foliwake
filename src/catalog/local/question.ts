@@ -1,8 +1,8 @@
 // The one question a build asks about the items its pages name (docs/contracts/media-catalog.md §6.2). It may take
-// several requests. The link and the sign-in are read before each: when they changed since the first, when the whole
-// took too long, or when anything failed, there is no answer, and no part of one.
+// several requests, a few of them sent together. The link and the sign-in are read before the first and after each such
+// group: when they changed, when the whole took too long, or when anything failed, there is no answer, and no part of one.
 import type { AssetNote } from '../../content/page-assets.js';
-import { type AssetSource, type NamedItem, type NamesAnswer, VersionsUnknown } from './server.js';
+import { type AssetServer, type AssetSource, type NamedItem, type NamesAnswer, VersionsUnknown } from './server.js';
 
 /** How long an answer counts from the moment it was asked for, and so also how long a question may take. */
 export const ANSWER_LIVES_MS = 30_000;
@@ -15,7 +15,13 @@ export type Answer =
       /** Whose answer it is: the server, the site and the sign-in (AssetServer `signIn`). It counts for no other. */
       signIn: string;
     }
-  | { kind: 'untold'; note: AssetNote };
+  | Untold;
+
+/** Why there is no answer. */
+export interface Untold {
+  kind: 'untold';
+  note: AssetNote;
+}
 
 /** Whether pages made from one answer are the pages the other one makes, whoever gave them. */
 export const isSameAnswer = (a: Answer, b: Answer): boolean => textOf(a) === textOf(b);
@@ -25,7 +31,7 @@ const textOf = (answer: Answer): string =>
 
 const ASK_LATER = 'Load the page again when the server can be reached and lets you in; the page itself is fine.';
 
-export const untold = (why: string, fix = ASK_LATER): Answer => ({
+export const untold = (why: string, fix = ASK_LATER): Untold => ({
   kind: 'untold',
   note: { message: `Pictures of the media catalog are not shown: ${why}`, fix },
 });
@@ -48,34 +54,62 @@ async function answerOf(work: Promise<NamesAnswer>): Promise<NamesAnswer | null>
   }
 }
 
+/** How many requests are on their way at once. */
+const AT_ONCE = 6;
+
+/** The names as the requests that hold them. */
+function requestsOf(names: readonly string[], server: AssetServer): (readonly string[])[] {
+  const requests: (readonly string[])[] = [];
+  for (let at = 0; at < names.length; at += requests.at(-1)!.length) {
+    requests.push(server.firstRequest(names.slice(at)));
+  }
+  return requests;
+}
+
+/** The server as the folder is linked now, or why nobody is asked or the answer counts no more. */
+async function serverNow(source: AssetSource, signIn: string | null): Promise<AssetServer | Untold> {
+  const link = await source();
+  if (link.kind === 'unasked') return untold(link.why, link.fix);
+  if (signIn !== null && signIn !== link.server.signIn) return untold('the link or the sign-in changed meanwhile.');
+  return link.server;
+}
+
+const isUntold = (value: AssetServer | Untold): value is Untold => 'kind' in value;
+
+/** The answers to some requests, sent together; null when the server cannot tell versions. */
+async function answersOf(server: AssetServer, requests: readonly (readonly string[])[], versions: boolean) {
+  const answers = await Promise.all(requests.map((names) => answerOf(server.resolve(names, { versions }))));
+  return answers.includes(null) ? null : (answers as NamesAnswer[]);
+}
+
 async function askAll(source: AssetSource, question: Question, isLate: () => boolean): Promise<Answer> {
   const { names } = question;
   let versions = question.versions ?? false;
+  const first = await serverNow(source, null);
+  if (isUntold(first)) return first;
+  const { signIn, title } = first;
   const told = new Map<string, NamedItem>();
-  let signIn: string | null = null;
   let maxBytes = 0;
-  while (told.size < names.length) {
-    const link = await source();
-    if (link.kind === 'unasked') return untold(link.why, link.fix);
-    const { server } = link;
-    if (signIn !== null && signIn !== server.signIn) return untold('the link or the sign-in changed meanwhile.');
-    signIn = server.signIn;
-    const some = server.firstRequest(names.slice(told.size));
-    const answer = await answerOf(server.resolve(some, { versions }));
-    if (isLate()) return untold(`${server.title} took too long to answer.`);
-    if (answer === null) {
-      versions = false; // the same names again, after another look at the link
+  let server = first;
+  for (let left = requestsOf(names, first); left.length > 0;) {
+    const some = left.slice(0, AT_ONCE);
+    const answers = await answersOf(server, some, versions);
+    if (isLate()) return untold(`${title} took too long to answer.`);
+    const now = await serverNow(source, signIn); // also after the last answer: it is of the link as it is now
+    if (isUntold(now)) return now;
+    server = now;
+    if (answers === null) {
+      versions = false; // the same names again
       continue;
     }
-    const items = new Map(answer.names.map((each) => [each.name, each]));
-    for (const name of some) {
-      const item = items.get(name);
-      if (item === undefined) return untold(`${server.title} did not answer for every name.`);
-      told.set(name, item);
+    for (const answer of answers) {
+      for (const each of answer.names) told.set(each.name, each);
+      maxBytes = answer.maxBytes;
     }
-    maxBytes = answer.maxBytes;
+    left = left.slice(some.length);
   }
-  return { kind: 'told', names: told, maxBytes, signIn: signIn ?? '' };
+  if (names.some((name) => !told.has(name))) return untold(`${title} did not answer for every name.`);
+  return { kind: 'told', names: told, maxBytes, signIn };
 }
 
 /** Asks the question; `now`: the clock. */
