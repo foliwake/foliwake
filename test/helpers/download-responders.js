@@ -6,6 +6,7 @@ import http from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import { assetKeyOf } from '@foliwake/origin/asset-urls';
 import { WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { startOrigin, startSitesOrigin } from '@foliwake/origin/server';
 import { mediaHandler } from '@foliwake/server/handlers';
@@ -207,14 +208,18 @@ async function devResponder() {
   return { answer: 'refuses', status: 404, reads: [], ask, close: closing(server) };
 }
 
-/** `foliwake dev --remote` over a deployed site that would send every one of these files; `reads`: all it is asked. */
+/**
+ * `foliwake dev --remote` over a deployed site that sends each of these files at every address an origin takes for it;
+ * `reads`: the files it was asked for.
+ */
 async function remoteDevResponder() {
   const reads = [];
-  const files = new Map(Object.values(PUBLISHED).map(({ hash, bytes }) => [hash, bytes]));
+  const files = new Map(Object.values(PUBLISHED).map(({ key, bytes }) => [key, bytes]));
   async function deployedSite(url) {
+    const bytes = files.get(assetKeyOf(url.pathname));
+    if (bytes === undefined) return new Response('Not found', { status: 404 });
     reads.push(`fetch ${url.pathname}`);
-    const [hash] = /[0-9a-f]{64}/.exec(url.pathname) ?? [];
-    return new Response(files.get(hash) ?? 'Not found', { status: files.has(hash) ? 200 : 404 });
+    return new Response(bytes);
   }
   const target = { channel: 'live', origin: 'https://files.example.com', auth: null, from: 'test' };
   const cwd = await makeWorkspace();

@@ -152,7 +152,7 @@ describe('the dev servers', T, () => {
   const { hash, path: address, bytes } = PUBLISHED.html;
   const SPELLINGS = [address, `/media/${hash}.%66wdl`, `/news/_FW${address}`, `${address}/`, `/files${address}`];
   for (const name of ['foliwake dev', 'foliwake dev --remote']) {
-    test(`${name}: no other spelling of the address is read or fetched, whatever its query`, async () => {
+    test(`${name}: no other spelling of the address gives the file, whatever its query`, async () => {
       const responder = await RESPONDERS[name]();
       try {
         const addresses = SPELLINGS.flatMap((path) => [path, `${path}?w=320`]);

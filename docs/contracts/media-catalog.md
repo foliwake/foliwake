@@ -1137,7 +1137,8 @@ one, so today the rules decide only about objects that somebody put into the sto
   are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
 - An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder that
-  takes prefixes decides by its default form.
+  takes prefixes decides by its default form. The dev servers refuse exactly the addresses an origin takes for such a
+  file; a local file whose folders only look like one (`scripts/demo.fwdl/app.js`) is served as any other.
 
 | Responder | Answer |
 | --- | --- |
