@@ -1,7 +1,8 @@
 // The versions of a picture, the newest first. Restoring an earlier one adds a version with its bytes: nothing is taken
 // away, and the numbers go on.
-import type { MediaItem, SizedVersion } from '../../api/media-types';
+import type { ChannelUses, MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { formatBytes } from '../storage/summary-texts';
+import { DownloadButton, DownloadProblem, useDownload } from './DownloadOriginal';
 import { Thumb } from './Thumb';
 
 import { Badge } from '@/components/ui/badge';
@@ -18,15 +19,38 @@ export const currentOf = (item: MediaItem): SizedVersion => item.versions.find((
 
 export const nextNumber = ({ versions }: MediaItem): number => Math.max(...versions.map(({ n }) => n)) + 1;
 
+/** A picture that opens the viewer. */
+export const LOOK_BUTTON =
+  'focus-visible:ring-ring/50 block shrink-0 cursor-zoom-in rounded-md outline-none focus-visible:ring-[3px]';
+
 interface VersionsProps {
   site: string;
   item: MediaItem;
+  /** The pages that show it; null while they are not known. */
+  uses: MediaUses | null;
+  /** Opens the viewer with a version. */
+  onLook: (n: number) => void;
   /** Asks to restore a version; null when the account may not change pictures. */
   onRestore: ((version: SizedVersion) => void) | null;
 }
 
-export function Versions({ site, item, onRestore }: VersionsProps) {
+const isShownOn = (channel: ChannelUses | null | undefined, n: number): boolean =>
+  channel?.versions.some((version) => version.n === n) ?? false;
+
+/** Which version is where: the current one of the catalog is not yet the one visitors see. */
+function Places({ n, current, uses }: { n: number; current: number; uses: MediaUses | null }) {
+  return (
+    <>
+      {n === current ? <Badge variant="good">Current in the catalog</Badge> : null}
+      {isShownOn(uses?.live, n) ? <Badge variant="neutral">On the live site</Badge> : null}
+      {isShownOn(uses?.preview, n) ? <Badge variant="neutral">In the preview</Badge> : null}
+    </>
+  );
+}
+
+export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps) {
   const current = currentOf(item);
+  const download = useDownload(site);
   const isShown = ({ sha256, ext }: SizedVersion) => sha256 === current.sha256 && ext === current.ext;
   return (
     <section className="grid gap-2" aria-labelledby="media-versions">
@@ -35,25 +59,42 @@ export function Versions({ site, item, onRestore }: VersionsProps) {
       </h3>
       <ul className="grid text-sm" data-testid="media-versions">
         {item.versions.toReversed().map((version) => (
-          <li key={version.n} className="flex items-center gap-3 border-b py-2 last:border-0">
-            <Thumb of={{ site, item: item.id, version: version.n }} alt="" className="h-11 w-16 shrink-0 rounded-md" />
-            <span className="grid min-w-0 flex-1">
-              <span className="flex flex-wrap items-center gap-2 font-medium">
+          <li key={version.n} className="flex items-center gap-3 border-b py-2 last:border-0 max-sm:flex-wrap">
+            <button
+              type="button"
+              className={LOOK_BUTTON}
+              aria-label={`Look closely at version ${version.n}`}
+              onClick={() => onLook(version.n)}
+            >
+              <Thumb of={{ site, item: item.id, version: version.n }} alt="" className="h-11 w-16 rounded-md" />
+            </button>
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                 Version {version.n}
-                {version.n === item.current ? <Badge variant="good">Current</Badge> : null}
+                <Places n={version.n} current={item.current} uses={uses} />
               </span>
               <span className="text-muted-foreground text-xs">
                 {when(version.at)} · {factsOf(version)}
               </span>
             </span>
-            {onRestore && !isShown(version) ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => onRestore(version)}>
-                Restore<span className="sr-only"> version {version.n}</span>
-              </Button>
-            ) : null}
+            <span className="flex items-center gap-1 max-sm:ml-auto">
+              {onRestore && !isShown(version) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  onClick={() => onRestore(version)}
+                >
+                  Restore<span className="sr-only"> version {version.n}</span>
+                </Button>
+              ) : null}
+              <DownloadButton download={download} item={item.id} version={version.n} />
+            </span>
           </li>
         ))}
       </ul>
+      <DownloadProblem download={download} />
     </section>
   );
 }

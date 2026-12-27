@@ -30,6 +30,13 @@ export const FIXTURE_MEDIA_PROCEDURES = {
     return { items, total: items.length, cursor: null };
   },
   'media.get': ({ item }) => PICTURES.find(({ id, path }) => item === `~${id}` || item === path),
+  'media.uses': ({ item }) => {
+    const { id = '', current = 1 } =
+      PICTURES.find((picture) => item === `~${picture.id}` || item === picture.path) ?? {};
+    const none = { pages: 0, versions: [] };
+    const sources = { has: 0, gone: 0, unknown: 0 };
+    return { item: id, current, rev: 1, live: none, preview: none, sources, total: 0, pages: [] };
+  },
   'media.tree': ({ folder }) =>
     folder === undefined
       ? { folder: null, items: 1, folders: [{ name: 'signs', path: 'signs', items: 1, folders: 0 }] }

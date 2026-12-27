@@ -1,6 +1,6 @@
 // Media: the pictures of a site by name (docs/contracts/media-catalog.md). Folders on the left, a table or a grid of
-// pictures, details in a drawer, and the upload. What pages use a picture, a trash and an organisation library are not
-// there yet, and nothing here pretends otherwise.
+// pictures, details in a drawer, and the upload. A trash and an organisation library are not there yet, and nothing here
+// pretends otherwise.
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
@@ -205,6 +205,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           site={site}
           id={open}
           mayWrite={mayWrite}
+          listing={{ items: list?.items ?? [], total: list?.total ?? 0, more: list?.cursor ? more : null }}
           onChanged={changed}
           onClose={() => navigate(siteHash(site, 'media'))}
         />

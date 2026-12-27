@@ -25,7 +25,10 @@ import {
   tagsSchema,
   treeInput,
   treeSchema,
+  usesInput,
+  usesSchema,
 } from './schemas.js';
+import { usesOf } from './uses.js';
 import { addVersion, createItem, editItem, moveItem } from './write.js';
 
 export const mediaRouter = router({
@@ -39,6 +42,11 @@ export const mediaRouter = router({
     .input(getInput)
     .output(itemSchema)
     .query(async ({ ctx, input }) => getItem(await openMedia(ctx, input.site, 'read'), input.item)),
+  /** The pages that show an item on the live site and in the preview, and which version each shows. */
+  uses: procedure
+    .input(usesInput)
+    .output(usesSchema)
+    .query(async ({ ctx, input }) => usesOf(ctx, input)),
   /** What the names in a page's `asset:` references mean now, for work on pages outside the server. */
   resolve: procedure
     .input(resolveInput)

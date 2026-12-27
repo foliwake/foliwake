@@ -40,7 +40,7 @@ function onBackdrop(event: MouseEvent<HTMLDialogElement>, dialog: HTMLDialogElem
 }
 
 /** Opens the dialog, focuses its first target, and gives focus back when it is closed. */
-function useModal(ref: RefObject<HTMLDialogElement | null>, initialFocus: string | undefined) {
+export function useModal(ref: RefObject<HTMLDialogElement | null>, initialFocus: string | undefined) {
   useEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;

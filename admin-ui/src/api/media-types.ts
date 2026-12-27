@@ -44,6 +44,44 @@ export interface MediaItem extends MediaFields {
   versions: SizedVersion[];
 }
 
+/** The pages of the live site or of the preview that show a picture. */
+export interface ChannelUses {
+  pages: number;
+  /** The newest version first; a page that shows two versions counts at both. */
+  versions: { n: number; pages: number }[];
+}
+
+export interface UsedOnPage {
+  path: string;
+  versions: number[];
+  link: string | null;
+}
+
+export interface UsingPage {
+  id: string;
+  title: string | null;
+  path: string;
+  shared: 'header' | 'footer' | null;
+  /** Whether its source still has the page: only then does a new preview build it again. */
+  source: 'has' | 'gone' | 'unknown';
+  live: UsedOnPage | null;
+  preview: UsedOnPage | null;
+}
+
+/** Where a picture stands (`media.uses`); a channel is null when it has no release yet. */
+export interface MediaUses {
+  item: string;
+  current: number;
+  rev: number;
+  live: ChannelUses | null;
+  preview: ChannelUses | null;
+  /** The preview's pages that show it, by whether their source still has them. */
+  sources: { has: number; gone: number; unknown: number };
+  total: number;
+  /** At most 200 of them. */
+  pages: UsingPage[];
+}
+
 export interface MediaList {
   items: MediaRow[];
   total: number;

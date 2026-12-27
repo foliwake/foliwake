@@ -53,9 +53,14 @@ export async function requireOriginal(store: OriginalStore, version: StoredVersi
   if (found.size !== version.bytes) throw new OriginalUnavailable('other');
 }
 
-/** The original from the store; its bytes hash to the version. */
-export async function readOriginal(store: OriginalStore, version: StoredVersion): Promise<Buffer> {
-  const object = await asked(store.get(objectKeyOf(version)));
+/** The original from the store; its bytes hash to the version. `signal`: nobody waits for it any more. */
+export async function readOriginal(
+  store: OriginalStore,
+  version: StoredVersion,
+  signal?: AbortSignal,
+): Promise<Buffer> {
+  const options = signal === undefined ? undefined : { signal };
+  const object = await asked(store.get(objectKeyOf(version), options));
   if (object.status !== 'ok') throw new OriginalUnavailable('missing');
   if (sha256Hex(object.body) !== version.sha256) throw new OriginalUnavailable('other');
   return object.body;

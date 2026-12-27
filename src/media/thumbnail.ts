@@ -3,6 +3,7 @@
 // whole original in memory while it is read and encoded, so the next one is read only when it has its turn.
 import sharp from 'sharp';
 
+import { turns } from '../shared/turns.js';
 import { PIXEL_BUDGET, withPixelBudget } from './limiter.js';
 
 export type ThumbnailProfile = 'grid' | 'detail';
@@ -15,24 +16,7 @@ export const THUMBNAIL_VERSION = 'thumb-v1';
 
 export const isThumbnailProfile = (name: string): name is ThumbnailProfile => Object.hasOwn(SIZES, name);
 
-const MAX_AT_ONCE = 4;
-const waiting: (() => void)[] = [];
-let running = 0;
-
-/** Runs `work` when fewer than MAX_AT_ONCE run, first come first served; not at all once `signal` is aborted. */
-async function inTurn<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-  if (running >= MAX_AT_ONCE) await new Promise<void>((start) => waiting.push(start));
-  else running += 1;
-  try {
-    signal.throwIfAborted();
-    return await work();
-  } finally {
-    // The turn passes to the next one that waits, or is free again.
-    const next = waiting.shift();
-    if (next) next();
-    else running -= 1;
-  }
-}
+const inTurn = turns(4);
 
 async function encode(original: Buffer, size: number): Promise<Buffer> {
   const image = sharp(original, { limitInputPixels: PIXEL_BUDGET, failOn: 'warning' });
