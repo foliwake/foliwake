@@ -59,7 +59,8 @@ export interface ReadBroker {
   /** The whole object in memory. A file that is only downloaded is refused, listed or not: it is streamed. */
   read(key: string, grant: ReadGrant | null): Promise<GetResult>;
   /**
-   * The same decision as read(), a download's by live history included, with the bytes as a stream, so that the broker holds none of them. A refusal
+   * The same decision as read(), with the bytes as a stream, so that the broker holds none of them. A file that is
+   * only downloaded is sent here, once live history lists it. A refusal
    * is a value here (broker-answers.ts), so that it crosses RPC as one; `signal` ends the store's request.
    */
   readStream(key: string, grant: ReadGrant | null, options?: { signal?: AbortSignal }): Promise<BrokerStreamResult>;
