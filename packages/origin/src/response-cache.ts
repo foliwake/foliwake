@@ -14,8 +14,9 @@ import type { OutgoingHttpHeaders } from 'node:http';
 // v9: site head settings and the page image (icons, social preview; `head` in the page ETag).
 // v10: page identity on composed pages (X-Page-Id, Content-Language); the page ETag is unchanged.
 const CACHE_FORMAT = 'v10';
-// Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header).
-const ASSET_CACHE_FORMAT = 'v10';
+// Assets alone: v10: the kinds registry's delivery (a GeoJSON or text data file has no `Accept-Ranges` header);
+// v11: files that are only downloaded (`.fwdl`) have headers of their own.
+const ASSET_CACHE_FORMAT = 'v11';
 
 /** How long a mutable entry may be served at most, counted from before its release was read. */
 export const FRESH_MS = 5 * 60 * 1000;

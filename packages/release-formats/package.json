@@ -45,6 +45,10 @@
       "types": "./dist/delivery-paths.d.ts",
       "default": "./dist/delivery-paths.js"
     },
+    "./download-only": {
+      "types": "./dist/download-only.d.ts",
+      "default": "./dist/download-only.js"
+    },
     "./descriptor": {
       "types": "./dist/descriptor.d.ts",
       "default": "./dist/descriptor.js"

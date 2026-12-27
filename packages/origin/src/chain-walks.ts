@@ -2,8 +2,28 @@
 // (contract §2.1). What a walk proves is up to its caller (eligibility.ts).
 import type { SiteRefRecord, SiteReleaseId, SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 import { Unavailable } from './errors.js';
-import type { HandlerState } from './handler-state.js';
-import { type Layout, RELEASE_ID_PATTERN, readRef, readSiteRelease } from './release-reads.js';
+import type { ReadLimits } from './read-limits.js';
+import { type Layout, type ReadState, RELEASE_ID_PATTERN, readRef, readSiteRelease } from './release-reads.js';
+
+/** A committed chain as a walk reads it. */
+export interface Chain {
+  /** What messages call it: the key of its reference. */
+  ref: string;
+  limits: ReadLimits | null;
+  /** The reference, asked of the store every time; null when the chain has no release yet. */
+  readRef(): Promise<SiteRefRecord | null>;
+  readSiteRelease(id: string): Promise<SiteReleaseRecord>;
+}
+
+/** The chain of one channel, read as an origin's handler reads it. */
+export function chainOf(state: ReadState, layout: Layout): Chain {
+  return {
+    ref: layout.ref,
+    limits: state.limits,
+    readRef: () => readRef(state, layout),
+    readSiteRelease: (id) => readSiteRelease(state, id, layout),
+  };
+}
 
 export function assertReleaseId(id: string): void {
   if (!RELEASE_ID_PATTERN.test(id)) throw new Unavailable(`invalid site release id ${id}`);
@@ -15,12 +35,11 @@ export function assertReleaseId(id: string): void {
  * it, if it did. A walk that cannot reach the end of that path throws: it never returns as if it had.
  */
 async function* releasesOfChain(
-  state: HandlerState,
-  chain: Layout,
+  chain: Chain,
   known: Set<string>,
   readSiteRef?: SiteRefRecord | null,
 ): AsyncGenerator<{ id: SiteReleaseId; siteRelease: SiteReleaseRecord }> {
-  const siteRef = readSiteRef === undefined ? await readRef(state, chain) : readSiteRef;
+  const siteRef = readSiteRef === undefined ? await chain.readRef() : readSiteRef;
   if (!siteRef) return;
   const visited = new Set<string>();
   let id: SiteReleaseId | null = siteRef.site_release;
@@ -28,13 +47,13 @@ async function* releasesOfChain(
     assertReleaseId(id);
     if (visited.has(id)) throw cycleAt(chain, id);
     visited.add(id);
-    const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
+    const siteRelease: SiteReleaseRecord = await chain.readSiteRelease(id);
     yield { id, siteRelease };
     id = siteRelease.parent;
   }
 }
 
-function cycleAt(chain: Layout, id: string): Unavailable {
+function cycleAt(chain: Chain, id: string): Unavailable {
   return new Unavailable(`the history of ${chain.ref} has a cycle at ${id}`);
 }
 
@@ -72,17 +91,16 @@ const RELEASES_LEARNED_AT_ONCE = 8;
 // the whole segment was readable, so a failed walk is walked again. What `onRelease` proved before the
 // failure stays proved: every release it was given is committed.
 export async function walkChain(
-  state: HandlerState,
-  chain: Layout,
+  chain: Chain,
   known: Set<string>,
   onRelease: (siteRelease: SiteReleaseRecord) => Promise<void>,
   siteRef?: SiteRefRecord | null,
 ): Promise<void> {
-  if (state.limits) throw new TypeError('walkChain reads a whole history; with read limits, walkChainWithinLimits');
+  if (chain.limits) throw new TypeError('walkChain reads a whole history; with read limits, walkChainWithinLimits');
   const discovered: SiteReleaseId[] = [];
   const learning = boundedTasks(RELEASES_LEARNED_AT_ONCE);
   try {
-    for await (const { id, siteRelease } of releasesOfChain(state, chain, known, siteRef)) {
+    for await (const { id, siteRelease } of releasesOfChain(chain, known, siteRef)) {
       discovered.push(id);
       await learning.add(() => onRelease(siteRelease));
     }
@@ -130,12 +148,12 @@ function startCursor(id: SiteReleaseId | null): WalkCursor {
   return { id, passed: [], visited: new Set(), reads: 0, isAllKept: true, isRelyingOnKept: false };
 }
 
-function readsAllowed(state: HandlerState): number {
-  return state.limits?.maxHistoryReleases ?? Infinity;
+function readsAllowed(chain: Chain): number {
+  return chain.limits?.maxHistoryReleases ?? Infinity;
 }
 
 /** Moves the cursor past releases an earlier walk learned, without reading them. */
-function passLearned(chain: Layout, progress: ChainProgress, cursor: WalkCursor): void {
+function passLearned(chain: Chain, progress: ChainProgress, cursor: WalkCursor): void {
   while (cursor.id && progress.learned.has(cursor.id)) {
     if (cursor.visited.has(cursor.id)) throw cycleAt(chain, cursor.id);
     cursor.visited.add(cursor.id);
@@ -168,14 +186,13 @@ function incomplete(reason: string): { kind: 'incomplete'; reason: string } {
  * `known` unless every release on the path was kept and no evidence was dropped meanwhile.
  */
 export async function walkChainWithinLimits<T>(
-  state: HandlerState,
-  chain: Layout,
+  chain: Chain,
   progress: ChainProgress,
   visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
   provedByKept: () => T | null,
 ): Promise<WalkOutcome<T>> {
   const generation = progress.generation();
-  const siteRef = await readRef(state, chain);
+  const siteRef = await chain.readRef();
   const cursor = startCursor(siteRef?.site_release ?? null);
   while (true) {
     passLearned(chain, progress, cursor);
@@ -187,12 +204,12 @@ export async function walkChainWithinLimits<T>(
     const id: SiteReleaseId = cursor.id;
     assertReleaseId(id);
     if (cursor.visited.has(id)) throw cycleAt(chain, id);
-    if (cursor.reads >= readsAllowed(state)) {
+    if (cursor.reads >= readsAllowed(chain)) {
       return incomplete(`the walk of ${chain.ref} read ${cursor.reads} releases, its limit, before its end`);
     }
     cursor.visited.add(id);
     cursor.reads += 1;
-    const proved = await visitRelease(state, chain, progress, cursor, id, visit);
+    const proved = await visitRelease(chain, progress, cursor, id, visit);
     if (proved) return proved;
   }
   return endOfPath(chain, progress, cursor, generation, provedByKept);
@@ -203,7 +220,7 @@ export async function walkChainWithinLimits<T>(
  * generation check: a walk beside this one may have kept the key in a release this one passed.
  */
 function endOfPath<T>(
-  chain: Layout,
+  chain: Chain,
   progress: ChainProgress,
   cursor: WalkCursor,
   generation: number,
@@ -222,14 +239,13 @@ function endOfPath<T>(
 
 /** Reads and visits one release, recording it as learned when its evidence is kept. */
 async function visitRelease<T>(
-  state: HandlerState,
-  chain: Layout,
+  chain: Chain,
   progress: ChainProgress,
   cursor: WalkCursor,
   id: SiteReleaseId,
   visit: (siteRelease: SiteReleaseRecord) => Promise<Visit<T>>,
 ): Promise<{ kind: 'proved'; proof: T } | null> {
-  const siteRelease: SiteReleaseRecord = await readSiteRelease(state, id, chain);
+  const siteRelease: SiteReleaseRecord = await chain.readSiteRelease(id);
   const generation = progress.generation();
   const { proof, retained } = await visit(siteRelease);
   if (proof !== null) return { kind: 'proved', proof };

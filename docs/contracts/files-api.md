@@ -78,9 +78,15 @@ attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). An im
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it; `409
 FILE_NOT_VERIFIED` for an indexed file over 64 MiB without its validation receipt. The caller checks the SHA-256 of
 what it received before it keeps it. No ranges yet. This is the one way to get a large indexed file whole: a site's
-own address sends it in parts only (releases-delivery.md §8.6.8). Its scope is every stored file of
-an allowed kind, published or not (an author may read what was uploaded for a preview); publicly a file is served only
-once a live release lists it.
+own address sends it in parts only (releases-delivery.md §8.6.8).
+
+A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent whatever the site's `files` setting says,
+with the headers of [media-catalog.md](media-catalog.md) §8.1, and only as a stream: `503 FILE_NOT_STREAMED`, before the
+store is asked, when the site's store cannot stream. Nothing stores such a file yet, and every upload of one is refused
+like any extension the site does not take.
+
+The scope of a download is every stored file of an allowed kind and every file that is only downloaded, published or not
+(an author may read what was uploaded for a preview); publicly a file is served only once a live release lists it.
 
 ## Whole file
 

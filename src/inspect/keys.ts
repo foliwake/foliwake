@@ -9,6 +9,7 @@
 // Both are issued here and checked again at run time (an object of the same shape made elsewhere is refused).
 import { IMAGE_EXTENSIONS } from '@foliwake/release-formats/constants';
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
+import { DOWNLOAD_ONLY_EXTENSION } from '@foliwake/release-formats/download-only';
 
 import { BINDING_DOMAINS, type BindingDomain } from '../bindings/records.js';
 import { REFERENCE_IMAGE_EXTENSIONS } from '../content/reference-images.js';
@@ -56,10 +57,18 @@ const RECORD_GRAMMARS: readonly RegExp[] = Object.freeze([
 /**
  * Every extension a stored media object of an entry may have: the union of the raster copy extensions (the image
  * extensions, the keys of the media converter's format table by its type), the reference-image extensions (with
- * SVG) and the data-file extensions (data files and their companions). Derived, never typed by hand.
+ * SVG), the data-file extensions (data files and their companions) and that of files that are only downloaded.
+ * Derived, never typed by hand.
  */
 export const PUBLIC_MEDIA_EXTENSIONS: readonly string[] = Object.freeze(
-  [...new Set([...IMAGE_EXTENSIONS, ...REFERENCE_IMAGE_EXTENSIONS, ...Object.keys(DATA_FILE_FORMATS)])].sort(),
+  [
+    ...new Set([
+      ...IMAGE_EXTENSIONS,
+      ...REFERENCE_IMAGE_EXTENSIONS,
+      ...Object.keys(DATA_FILE_FORMATS),
+      DOWNLOAD_ONLY_EXTENSION,
+    ]),
+  ].sort(),
 );
 
 const issuedTargets = new WeakSet<TargetRef>();

@@ -395,7 +395,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     still open.
   - On a Worker host the read broker opens any `media/<sha256>.<ext>` for its delivery Worker without checking
     which release lists it, so a file stored only for a preview is readable there by its hash if the delivery
-    Worker itself is compromised. Public routes still answer `404` until a live release lists the file.
+    Worker itself is compromised. Public routes still answer `404` until a live release lists the file. The one
+    exception is the format of files that are only downloaded (`.fwdl`), which the broker checks against live itself.
   - One byte range per request is answered by every reader: the Worker, the Docker origin on live and preview (`foliwake
     server`, `foliwake serve`) and `foliwake dev` for data files. Several ranges in one request get the whole file. A
     range from an S3-compatible store is held to its length but not hashed (the hash on record is of the whole file); a
@@ -464,6 +465,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
     - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
       (`MEDIA_KIND_UNSUPPORTED`).
+    - <a id="media-downloads"></a>Files of any other type (PDF, ZIP, video, HTML) cannot be added yet. Only their
+      delivery is there: an origin, the Worker, Varnish and the files API treat a stored `.fwdl` object as a download
+      that a browser never shows ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)
+      §8.1). No upload, page or release takes one.
+      - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
+        refuse such a file instead of sending it. It cannot be downloaded by its item and version either.
+      - The read broker of a Worker walks at most 100 releases of the live history in one read. A file that only an
+        older release lists answers `503` until requests have walked that far, again after each start of the broker.
+      - That Varnish passes these files is tested with a real Varnish only where Docker runs, not in the checks of pull
+        requests, and nothing of this was tried on a deployed Worker.
     - An item does not remember the file it came from, so the server cannot tell an update of `photo.png` from another
       file of that name: a new version is always asked for as one.
     - A list, a search and the look for duplicates read every item in memory; there is no index. A name, title, alt text

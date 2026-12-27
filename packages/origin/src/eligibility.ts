@@ -21,6 +21,7 @@ import {
   type Visit,
   type WalkOutcome,
   assertReleaseId,
+  chainOf,
   walkChain,
   walkChainWithinLimits,
 } from './chain-walks.js';
@@ -133,7 +134,7 @@ async function learnCommittedRelease(state: HandlerState, siteRelease: SiteRelea
 // This channel's chain: media (and, on live, code).
 function walkCommitted(state: HandlerState, siteRef?: SiteRefRecord | null): Promise<void> {
   const learn = (siteRelease: SiteReleaseRecord): Promise<void> => learnCommittedRelease(state, siteRelease);
-  return walkChain(state, state.layout, state.committed, learn, siteRef);
+  return walkChain(chainOf(state, state.layout), state.committed, learn, siteRef);
 }
 
 async function learnLiveCode(state: HandlerState, siteRelease: SiteReleaseRecord): Promise<void> {
@@ -144,7 +145,7 @@ async function learnLiveCode(state: HandlerState, siteRelease: SiteReleaseRecord
 // Preview listener: code of the committed live chain (no content read).
 function walkLiveCode(state: HandlerState, liveRef?: SiteRefRecord | null): Promise<void> {
   const learn = (siteRelease: SiteReleaseRecord): Promise<void> => learnLiveCode(state, siteRelease);
-  return walkChain(state, LIVE_LAYOUT, state.liveCommitted, learn, liveRef);
+  return walkChain(chainOf(state, LIVE_LAYOUT), state.liveCommitted, learn, liveRef);
 }
 
 /** Preview listener: the code of the release live now, unless a walk already learned it. Returns the reference. */
@@ -264,7 +265,7 @@ async function eligibleMediaKeyWithinLimits(state: HandlerState, keys: readonly 
     const visit = (siteRelease: SiteReleaseRecord) => visitForMedia(state, siteRelease, keys);
     const provedByKept = () => firstProvedMedia(state, keys);
     const progress = progressOf(state, 'media');
-    return provedOrAbsent(await walkChainWithinLimits(state, state.layout, progress, visit, provedByKept));
+    return provedOrAbsent(await walkChainWithinLimits(chainOf(state, state.layout), progress, visit, provedByKept));
   } finally {
     dropEvidenceIfOverBudget(state);
   }
@@ -281,7 +282,7 @@ async function isOnLiveChainWithinLimits(state: HandlerState, codeReleaseId: str
   };
   const provedByKept = (): true | null => (state.liveCode.has(codeReleaseId) ? true : null);
   const progress = progressOf(state, 'live code');
-  return provedOrAbsent(await walkChainWithinLimits(state, LIVE_LAYOUT, progress, visit, provedByKept)) ?? false;
+  return provedOrAbsent(await walkChainWithinLimits(chainOf(state, LIVE_LAYOUT), progress, visit, provedByKept)) ?? false;
 }
 
 // With limits: file names are read only for the code release asked for, and checked in that record itself,
