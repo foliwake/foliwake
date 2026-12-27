@@ -31,8 +31,10 @@ describe('dev --watch in the browser', () => {
   });
 
   // Opens a page and waits until its dev client is connected.
-  async function open(pathname) {
+  // `ownStream`: a browser without shared workers, where each page follows a stream of its own.
+  async function open(pathname, { ownStream = false } = {}) {
     const opened = await openPage(browser);
+    if (ownStream) await opened.page.addInitScript(() => delete window.SharedWorker);
     await opened.page.goto(`${origin}${pathname}`, { waitUntil: 'load' });
     await opened.page.waitForFunction(() => window.__foliwakeDevConnected === true);
     await opened.page.evaluate(() => {
@@ -71,9 +73,10 @@ describe('dev --watch in the browser', () => {
     }
   }
 
-  // Cuts the page's event stream while the dev server keeps running: new
+  // Cuts the page's own event stream while the dev server keeps running: new
   // stream requests are refused (as if the network were down) and every open
   // socket is closed. The client notices and starts its reconnect backoff.
+  // (The requests of a shared worker cannot be refused from here: dev-many-tabs-browser.test.js restarts the server.)
   async function disconnect(page) {
     await page.route('**/_dev/events', (route) => route.abort('internetdisconnected'));
     server.closeAllConnections();
@@ -85,7 +88,7 @@ describe('dev --watch in the browser', () => {
   }
 
   test('disconnected, then a CSS edit, then reconnect: the new style appears without a manual refresh', async () => {
-    const { context, page } = await open('/');
+    const { context, page } = await open('/', { ownStream: true });
     try {
       await disconnect(page);
       const before = await pageGeneration();
@@ -105,7 +108,7 @@ describe('dev --watch in the browser', () => {
 
   test('an error fixed while disconnected: after reconnecting the page reloads and the overlay is gone', async () => {
     const original = await workspace.read('components/components.json');
-    const { context, page } = await open('/questions');
+    const { context, page } = await open('/questions', { ownStream: true });
     try {
       await editAndReload(page, () => workspace.write('components/components.json', original.replace('"htmlContract"', '"htmlContract",')));
       await page.waitForSelector(OVERLAY);
