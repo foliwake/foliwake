@@ -1,7 +1,7 @@
 // The head of the picture list: search, tag, folder (on a phone) and Table | Grid.
 import { Folder, LayoutGrid, Rows3, Search } from 'lucide-react';
 
-import type { MediaTags } from '../../api/media-types';
+import type { MediaOrder, MediaTags } from '../../api/media-types';
 import type { MediaFilter } from './use-media';
 
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ const VIEW_BUTTON = cn(
 interface ToolbarProps {
   filter: MediaFilter;
   setFilter: (next: Partial<MediaFilter>) => void;
+  order: MediaOrder;
+  setOrder: (order: MediaOrder) => void;
   tags: MediaTags['tags'];
   view: MediaView;
   setView: (view: MediaView) => void;
@@ -52,7 +54,40 @@ function TagFilter({ filter, setFilter, tags }: Pick<ToolbarProps, 'filter' | 's
   );
 }
 
-export function MediaToolbar({ filter, setFilter, tags, view, setView, onFolders }: ToolbarProps) {
+const ORDERS: Record<MediaOrder, string> = { path: 'By name', newest: 'Newest first' };
+
+function OrderSelect({ order, setOrder }: Pick<ToolbarProps, 'order' | 'setOrder'>) {
+  return (
+    <NativeSelect
+      aria-label="Order"
+      className="pointer-coarse:h-11"
+      value={order}
+      onChange={(event) => setOrder(event.target.value as MediaOrder)}
+    >
+      {Object.entries(ORDERS).map(([value, label]) => (
+        <NativeSelectOption key={value} value={value}>
+          {label}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
+function WithoutAlt({ filter, setFilter }: Pick<ToolbarProps, 'filter' | 'setFilter'>) {
+  return (
+    <Button
+      type="button"
+      variant={filter.withoutAlt ? 'secondary' : 'outline'}
+      className="pointer-coarse:h-11"
+      aria-pressed={filter.withoutAlt}
+      onClick={() => setFilter({ withoutAlt: !filter.withoutAlt })}
+    >
+      No alt text
+    </Button>
+  );
+}
+
+export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, setView, onFolders }: ToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Filter pictures">
       <label className="relative min-w-48 flex-1 max-md:basis-full">
@@ -75,6 +110,8 @@ export function MediaToolbar({ filter, setFilter, tags, view, setView, onFolders
         <span className="max-w-32 truncate">{filter.folder || 'Folders'}</span>
       </Button>
       <TagFilter filter={filter} setFilter={setFilter} tags={tags} />
+      <WithoutAlt filter={filter} setFilter={setFilter} />
+      <OrderSelect order={order} setOrder={setOrder} />
       <div role="group" aria-label="View" className="bg-card ml-auto inline-flex rounded-md border">
         {VIEWS.map(({ value, label, Icon }) => (
           <button

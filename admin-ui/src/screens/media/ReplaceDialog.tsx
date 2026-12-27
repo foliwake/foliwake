@@ -1,6 +1,6 @@
 // A new version of a picture from a file: told apart from the current one before it is sent, sent once, and named as
 // the next version.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { AdminApi } from '../../api/client';
 import { sendOriginal } from '../../api/media-files';
@@ -12,6 +12,7 @@ import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
 import { Reach } from './Uses';
 import { currentOf, factsOf, nextNumber } from './Versions';
+import { TooManyFiles, useOneFile } from './drop-replace';
 import { HASH_NEEDS_HTTPS, canHash, storedFileOf } from './hash-file';
 import { EXTENSIONS, unusableFile } from './upload-rows';
 import { useChange } from './use-change';
@@ -55,15 +56,15 @@ function Side({ title, facts, children }: { title: string; facts: string; childr
   );
 }
 
-export function ReplaceDialog({
-  api,
-  core,
-  site,
-  item,
-  using,
-  onSaved,
-  onClose,
-}: ItemDialogProps & { api: AdminApi; using: Using }) {
+interface ReplaceDialogProps extends ItemDialogProps {
+  api: AdminApi;
+  using: Using;
+  /** The file that was dropped on the details and opened this dialog; null for none. */
+  dropped: File | null;
+}
+
+export function ReplaceDialog(props: ReplaceDialogProps) {
+  const { api, core, site, item, using, dropped, onSaved, onClose } = props;
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);
@@ -83,6 +84,15 @@ export function ReplaceDialog({
     const payload = { item: `~${item.id}`, rev: item.rev, file: stored };
     changing.start('addVersion', payload, (signal) => sendOriginal(api, site, stored, file, signal));
   };
+  const take = (picked: File) => {
+    void choose(picked);
+    changing.clear();
+  };
+  const { target, tooMany } = useOneFile(take);
+  useEffect(() => {
+    if (dropped) take(dropped);
+    // Once: what is dropped later is dropped on this dialog.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const pick = (
     <Button type="button" variant="outline" disabled={changing.isOpen} onClick={() => input.current?.click()}>
       {chosen ? 'Choose another file' : 'Choose a file'}
@@ -93,6 +103,7 @@ export function ReplaceDialog({
       title="Replace picture"
       onClose={close}
       testId="media-replace"
+      drop={changing.isOpen ? undefined : target}
       footer={
         <ChangeButtons
           changing={changing}
@@ -113,11 +124,11 @@ export function ReplaceDialog({
         tabIndex={-1}
         onChange={(event) => {
           const [picked] = event.target.files ?? [];
-          if (picked) void choose(picked);
-          changing.clear();
+          if (picked) take(picked);
           event.target.value = '';
         }}
       />
+      <TooManyFiles count={tooMany} />
       <div className="grid grid-cols-2 gap-4">
         <Side title={`In the catalog · version ${current.n}`} facts={factsOf(current)}>
           <Thumb

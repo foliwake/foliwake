@@ -7,15 +7,16 @@ import type { PictureOf } from '../../api/media-files';
 import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
-import { LeaveGuardContext } from '../../shell/leave-guard';
+import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
 import { ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
+import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
 import { Thumb } from './Thumb';
 import { Uses } from './Uses';
-import { LOOK_BUTTON, Versions, currentOf, factsOf } from './Versions';
+import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
 import { type Failure, failureOf } from './use-media';
 import { useUses } from './use-uses';
@@ -27,6 +28,9 @@ import { Drawer } from '@/components/drawer';
 import { Button } from '@/components/ui/button';
 import { codeClass, monoClass, reviewListClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
+
+type ItemDialog =
+  { kind: 'move' } | { kind: 'replace'; file: File | null } | { kind: 'restore'; version: SizedVersion };
 
 interface ItemDrawerProps {
   core: CoreClient;
@@ -163,7 +167,7 @@ function Technical({ item }: { item: MediaItem }) {
 export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClose }: ItemDrawerProps) {
   const { api, navigate } = useApp();
   const { item, failure, read, show } = useItem(core, site, id);
-  const [dialog, setDialog] = useState<'move' | 'replace' | SizedVersion | null>(null);
+  const [dialog, setDialog] = useState<ItemDialog | null>(null);
   /** The version the viewer was opened with. */
   const [looking, setLooking] = useState<number | null>(null);
   const using = useUses(core, site, item);
@@ -185,26 +189,33 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     if (last !== id) navigate(siteHash(site, 'media', last));
   };
   const close = () => guard.leave(onClose);
+  const replaceWith = (file: File | null) => setDialog({ kind: 'replace', file });
+  const drop = useOneFile(replaceWith);
+  const isAsked = useLeaveQuestion(guard) !== null;
+  const mayDrop = item !== null && mayWrite;
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
   const actions = (
     <>
-      <Button type="button" onClick={() => setDialog('replace')}>
+      <Button type="button" onClick={() => replaceWith(null)}>
         Replace…
       </Button>
-      <Button type="button" variant="outline" onClick={() => setDialog('move')}>
+      <Button type="button" variant="outline" onClick={() => setDialog({ kind: 'move' })}>
         Rename or move…
       </Button>
     </>
   );
   const change = item ? { core, site, item, onSaved: saved } : null;
   const closeDialog = () => setDialog(null);
+  const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
   const body = (
     <Drawer
       title={item?.title ?? 'Picture'}
       onClose={close}
       testId="media-drawer"
       footer={item && mayWrite ? actions : undefined}
+      drop={mayDrop ? { ...drop.target, cover } : undefined}
     >
+      <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
       {!item && !failure ? <p role="status">Loading the picture…</p> : null}
       {item && picture && change ? (
@@ -223,7 +234,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
             item={item}
             uses={using.uses}
             onLook={setLooking}
-            onRestore={mayWrite ? setDialog : null}
+            onRestore={mayWrite ? (version) => setDialog({ kind: 'restore', version }) : null}
           />
           <Technical item={item} />
         </>
@@ -234,16 +245,18 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   return (
     <>
       {body}
-      {dialog === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
-      {dialog === 'replace' && change ? (
-        <ReplaceDialog {...change} api={api} using={using} onClose={closeDialog} />
-      ) : null}
-      {typeof dialog === 'object' && dialog && change ? (
-        <RestoreDialog {...change} version={dialog} using={using} onClose={closeDialog} />
-      ) : null}
-      {looking !== null && item ? (
-        <Viewer core={core} site={site} start={{ item, n: looking }} listing={listing} onClose={looked} />
-      ) : null}
+      <Above>
+        {dialog?.kind === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
+        {dialog?.kind === 'replace' && change ? (
+          <ReplaceDialog {...change} api={api} using={using} dropped={dialog.file} onClose={closeDialog} />
+        ) : null}
+        {dialog?.kind === 'restore' && change ? (
+          <RestoreDialog {...change} version={dialog.version} using={using} onClose={closeDialog} />
+        ) : null}
+        {looking !== null && item ? (
+          <Viewer core={core} site={site} start={{ item, n: looking }} listing={listing} onClose={looked} />
+        ) : null}
+      </Above>
     </>
   );
 }

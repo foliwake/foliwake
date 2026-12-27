@@ -1,6 +1,6 @@
 // A modal with a title, a body and a footer of actions (default: Close), on the shadcn Dialog (native
 // <dialog>). Escape and the close button call onClose.
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -16,12 +16,14 @@ interface ModalProps {
   /** CSS selector of the element focused when the dialog opens (default: the browser's choice). */
   initialFocus?: string;
   testId?: string;
+  /** What takes files dropped on the dialog. */
+  drop?: Pick<ComponentProps<'dialog'>, 'onDragOver' | 'onDrop'>;
 }
 
-export function Modal({ title, onClose, children, footer, wide = false, initialFocus, testId }: ModalProps) {
+export function Modal({ title, onClose, children, footer, wide = false, initialFocus, testId, drop }: ModalProps) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={cn(wide && 'sm:max-w-3xl')} initialFocus={initialFocus} data-testid={testId}>
+      <DialogContent className={cn(wide && 'sm:max-w-3xl')} initialFocus={initialFocus} data-testid={testId} {...drop}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>

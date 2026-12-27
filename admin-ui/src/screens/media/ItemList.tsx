@@ -4,7 +4,7 @@ import type { MediaRow } from '../../api/media-types';
 import { siteHash } from '../../routes';
 import { formatBytes } from '../storage/summary-texts';
 import { Thumb } from './Thumb';
-import { altState } from './alt-rows';
+import { altState, isAltMissing } from './alt-rows';
 import { folderOf, nameOf } from './path-name';
 
 import { Badge } from '@/components/ui/badge';
@@ -41,7 +41,7 @@ function NameCell({ site, item }: { site: string; item: MediaRow }) {
           {item.current.ext.toUpperCase()}
         </span>
         <span className="mt-1 md:hidden">
-          {item.alt === null ? <Badge variant="warning">No alt text</Badge> : null}
+          {isAltMissing(item.alt) ? <Badge variant="warning">No alt text</Badge> : null}
         </span>
       </span>
     </a>
@@ -100,7 +100,7 @@ function Grid({ site, items }: ListProps) {
                 {nameOf(item.path)}
               </span>
               <span className="text-muted-foreground truncate text-xs">{folderOf(item.path) || 'No folder'}</span>
-              {item.alt === null ? (
+              {isAltMissing(item.alt) ? (
                 <span className="mt-1">
                   <Badge variant="warning">No alt text</Badge>
                 </span>

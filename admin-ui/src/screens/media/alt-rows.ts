@@ -37,13 +37,22 @@ export interface AltState {
   label: string;
 }
 
-/** What a list says of an alt text. An empty one was saved on purpose: the picture is decoration. */
+/** Whether nobody said what the picture shows, as the server's filter finds it (src/core/media/read.ts). */
+export const isAltMissing = (alt: AltText): boolean =>
+  alt === null || (typeof alt !== 'string' && Object.keys(alt).length === 0);
+
+/** Whether somebody said that the picture is decoration: its alt text is there, and empty in every language. */
+export function isDecorative(alt: AltText): boolean {
+  if (alt === null || isAltMissing(alt)) return false;
+  return typeof alt === 'string' ? alt === '' : Object.values(alt).every((text) => text === '');
+}
+
+/** What a list says of an alt text. */
 export function altState(alt: AltText): AltState {
-  if (alt === null) return { tone: 'warning', label: 'Missing' };
-  if (typeof alt === 'string')
-    return alt === '' ? { tone: 'neutral', label: 'Decorative' } : { tone: 'good', label: 'Set' };
+  if (alt === null || isAltMissing(alt)) return { tone: 'warning', label: 'Missing' };
+  if (isDecorative(alt)) return { tone: 'neutral', label: 'Decorative' };
+  if (typeof alt === 'string') return { tone: 'good', label: 'Set' };
   const written = Object.entries(alt).filter(([, text]) => text !== '');
-  if (written.length === 0) return { tone: 'neutral', label: 'Decorative' };
   return { tone: 'good', label: written.map(([language]) => language.toUpperCase()).join(' · ') };
 }
 
@@ -53,7 +62,12 @@ export function spokenAlt(alt: AltText, title: string): string {
   return texts.find((text) => text !== '') ?? title;
 }
 
+/** One form of each alt text; the two ways to have none are the same. */
 const sorted = (alt: AltText): AltText =>
-  alt === null || typeof alt === 'string' ? alt : Object.fromEntries(Object.entries(alt).sort());
+  alt === null || isAltMissing(alt)
+    ? null
+    : typeof alt === 'string'
+      ? alt
+      : Object.fromEntries(Object.entries(alt).sort());
 
 export const isSameAlt = (a: AltText, b: AltText): boolean => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));

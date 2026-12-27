@@ -1,10 +1,10 @@
 // Media: the pictures of a site by name (docs/contracts/media-catalog.md). Folders on the left, a table or a grid of
 // pictures, details in a drawer, and the upload. A trash and an organisation library are not there yet, and nothing here
 // pretends otherwise.
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
-import type { MediaList } from '../../api/media-types';
+import type { MediaList, MediaOrder } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { PhoneActionBar } from '../../shell/ActionBar';
@@ -12,11 +12,20 @@ import { plural } from '../shared';
 import { FolderTree } from './FolderTree';
 import { ItemDrawer } from './ItemDrawer';
 import { ItemList } from './ItemList';
-import { LoadingPictures, MediaFailed, NoPictures, NothingFits } from './MediaStates';
+import { LoadingPictures, MediaFailed, NoPictures, NothingFits, emptyText } from './MediaStates';
 import { type MediaView, MediaToolbar } from './MediaToolbar';
 import { UploadDialog } from './UploadDialog';
 import { useFolders } from './use-folders';
-import { type Failure, type MediaFilter, NO_FILTER, useMayWrite, useMediaList, useMediaTags } from './use-media';
+import { useIgnoredDrops } from './use-file-drag';
+import {
+  type Failure,
+  type MediaFilter,
+  NO_FILTER,
+  isWhole,
+  useMayWrite,
+  useMediaList,
+  useMediaTags,
+} from './use-media';
 
 import { Drawer } from '@/components/drawer';
 import { ICON } from '@/components/icons';
@@ -51,23 +60,29 @@ function Actions({ site, onUpload }: { site: string; onUpload: (() => void) | nu
 interface ResultsProps {
   site: string;
   list: MediaList;
+  /** The filter the list answers; null while another one is asked for, which the list says nothing of. */
+  answers: MediaFilter | null;
   view: MediaView;
   isLoading: boolean;
   onMore: () => void;
   onClear: () => void;
 }
 
-function Results({ site, list, view, isLoading, onMore, onClear }: ResultsProps) {
-  if (list.total === 0) return <NothingFits onClear={onClear} />;
+const countText = (list: MediaList): string =>
+  list.items.length === list.total
+    ? plural(list.total, 'picture')
+    : `${list.items.length} of ${plural(list.total, 'picture')}`;
+
+function Results({ site, list, answers, view, isLoading, onMore, onClear }: ResultsProps) {
+  if (list.total === 0) {
+    if (answers !== null) return <NothingFits filter={answers} onClear={onClear} />;
+    return isLoading ? <p className="text-muted-foreground text-sm">Looking for pictures…</p> : null;
+  }
   return (
     <div className="grid gap-3" aria-busy={isLoading} data-testid="media-results">
       <ItemList view={view} site={site} items={list.items} />
       <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 text-sm">
-        <span role="status">
-          {list.items.length === list.total
-            ? plural(list.total, 'picture')
-            : `${list.items.length} of ${plural(list.total, 'picture')}`}
-        </span>
+        <span>{countText(list)}</span>
         {list.cursor ? (
           <Button type="button" variant="outline" disabled={isLoading} onClick={onMore}>
             {isLoading ? 'Loading…' : 'Show more'}
@@ -106,6 +121,22 @@ function dropProps(onFiles: ((files: File[]) => void) | null) {
   };
 }
 
+/**
+ * Where the focus goes when the details close and the row they were opened from is not in the list any more, which can
+ * also be told only by the next answer: to the results.
+ */
+function useFocusBack(open: string | null, list: MediaList | null) {
+  const results = useRef<HTMLDivElement>(null);
+  const isBack = useRef(false);
+  useEffect(() => {
+    if (open !== null) return void (isBack.current = true);
+    if (!isBack.current || document.activeElement !== document.body) return;
+    isBack.current = false;
+    results.current?.focus({ preventScroll: true });
+  }, [open, list]);
+  return results;
+}
+
 /** How many pictures the site has, whatever the filter shows; null until a list without a filter was read. */
 function useIsEmpty(list: MediaList | null, isWhole: boolean): boolean | null {
   const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
@@ -119,15 +150,18 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const { api, navigate } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
   const [filter, setFilter] = useState<MediaFilter>(NO_FILTER);
+  const [order, setOrder] = useState<MediaOrder>('path');
   const [view, setView] = useState<MediaView>('table');
   const [version, setVersion] = useState(0);
   const [upload, setUpload] = useState<File[] | null>(null);
   const [isPicking, setIsPicking] = useState(false);
-  const { list, isWhole, failure, isLoading, refresh, more } = useMediaList(core, site, filter);
+  const { list, answered, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
   const tags = useMediaTags(core, site, version);
   const folders = useFolders(core, site, version, filter.folder);
   const mayWrite = useMayWrite(core, site) === true;
-  const isEmpty = useIsEmpty(list, isWhole);
+  const isEmpty = useIsEmpty(list, answered !== null && isWhole(answered));
+  const results = useFocusBack(open, list);
+  useIgnoredDrops();
 
   const change = (next: Partial<MediaFilter>) => setFilter((now) => ({ ...now, ...next }));
   const changed = () => {
@@ -159,20 +193,28 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
             <MediaToolbar
               filter={filter}
               setFilter={change}
+              order={order}
+              setOrder={setOrder}
               tags={tags}
               view={view}
               setView={setView}
               onFolders={() => setIsPicking(true)}
             />
             {failure ? <StaleNote failure={failure} onRetry={() => void refresh()} /> : null}
-            <Results
-              site={site}
-              list={list}
-              view={view}
-              isLoading={isLoading}
-              onMore={more}
-              onClear={() => setFilter(NO_FILTER)}
-            />
+            <p role="status" className="sr-only" data-testid="media-said">
+              {list.total === 0 && answered ? emptyText(answered) : countText(list)}
+            </p>
+            <div ref={results} tabIndex={-1} role="region" aria-label="Pictures" className="outline-none">
+              <Results
+                site={site}
+                list={list}
+                answers={answered === filter ? answered : null}
+                view={view}
+                isLoading={isLoading}
+                onMore={more}
+                onClear={() => setFilter(NO_FILTER)}
+              />
+            </div>
           </div>
         </div>
       ) : null}

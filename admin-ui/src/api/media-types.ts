@@ -88,10 +88,15 @@ export interface MediaList {
   cursor: string | null;
 }
 
+/** By path, or by the time of the current version, the latest first. */
+export type MediaOrder = 'path' | 'newest';
+
 export interface MediaQuery {
   folder?: string;
   tags?: string[];
   query?: string;
+  withoutAlt?: true;
+  order?: MediaOrder;
   cursor?: string;
   limit?: number;
 }

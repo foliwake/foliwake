@@ -1,7 +1,7 @@
 // What Media shows in place of the pictures: nothing there yet, nothing that fits, loading, and why it cannot be read.
 import { CloudOff, ShieldAlert } from 'lucide-react';
 
-import type { Failure } from './use-media';
+import type { Failure, MediaFilter } from './use-media';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -41,10 +41,18 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
   );
 }
 
-export function NothingFits({ onClear }: { onClear: () => void }) {
+/** Why the list is empty. That nothing lacks an alt text is good news, and said as such. */
+export function emptyText({ withoutAlt, ...others }: MediaFilter): string {
+  if (!withoutAlt) return 'No picture fits.';
+  const isNarrowed = Object.values(others).some((value) => value !== '');
+  if (isNarrowed) return 'None of the pictures that fit is without an alt text.';
+  return 'Nothing left to describe: every picture has an alt text or is marked as decoration.';
+}
+
+export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear: () => void }) {
   return (
     <EmptyState icon={ICON.noMatch} testId="media-no-match">
-      No picture fits.{' '}
+      {emptyText(filter)}{' '}
       <button type="button" className={textButtonClass} onClick={onClear}>
         Show all pictures
       </button>

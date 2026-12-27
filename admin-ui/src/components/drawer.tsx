@@ -2,7 +2,16 @@
 // view; Tab stays inside; Escape, the close button and the backdrop call onClose. When it goes away, focus
 // returns to what had it before it opened (the button that opened it).
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  type ComponentProps,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 import { Button } from '@/components/ui/button';
 import { trapTab } from '@/lib/focus-trap';
@@ -19,6 +28,8 @@ interface DrawerProps {
   /** CSS selector of what gets focus when the drawer opens (default: the close button). */
   initialFocus?: string;
   testId?: string;
+  /** What takes files dropped on the drawer; `cover` lies over it while they are dragged. */
+  drop?: Pick<ComponentProps<'dialog'>, 'onDragOver' | 'onDrop'> & { cover: ReactNode };
 }
 
 const DIALOG_CLASS = cn(
@@ -55,7 +66,7 @@ export function useModal(ref: RefObject<HTMLDialogElement | null>, initialFocus:
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function Drawer({ title, onClose, children, head, footer, initialFocus, testId }: DrawerProps) {
+export function Drawer({ title, onClose, children, head, footer, initialFocus, testId, drop }: DrawerProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useModal(ref, initialFocus);
@@ -66,6 +77,8 @@ export function Drawer({ title, onClose, children, head, footer, initialFocus, t
       className={DIALOG_CLASS}
       aria-labelledby={titleId}
       data-testid={testId}
+      onDragOver={drop?.onDragOver}
+      onDrop={drop?.onDrop}
       onKeyDown={trap}
       onCancel={(event) => {
         event.preventDefault();
@@ -105,6 +118,7 @@ export function Drawer({ title, onClose, children, head, footer, initialFocus, t
           {footer}
         </div>
       ) : null}
+      {drop?.cover}
     </dialog>
   );
 }

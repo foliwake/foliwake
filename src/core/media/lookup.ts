@@ -15,7 +15,11 @@ const unknownItem = () => refusal('MEDIA_ITEM_UNKNOWN', 'not_found', 'The catalo
 const forbidden = () =>
   refusal('ROLE_FORBIDS', 'forbidden', 'The role of this grant does not allow a change of this item.');
 
-export const currentOf = (item: CatalogItem): ItemVersion => item.versions.find(({ n }) => n === item.current)!;
+/** The current version, which is the one added last: a long history is not searched for it. */
+export function currentOf({ versions, current }: CatalogItem): ItemVersion {
+  const last = versions.at(-1)!;
+  return last.n === current ? last : versions.find(({ n }) => n === current)!;
+}
 
 /** Whether the item shows this very file now: the bytes and the format of its current version. */
 export function showsFile(item: CatalogItem, { sha256, ext }: VersionFacts): boolean {

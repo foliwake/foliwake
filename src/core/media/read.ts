@@ -1,12 +1,12 @@
 // Reading the catalog: a filtered page of items, one item with its versions, and what became of a request. A list is
-// read from the whole state in memory; pages follow the path order, so an item renamed between two pages can be missed
-// or seen twice.
+// read from the whole state in memory; pages follow its order, so an item that gets another place between two pages can
+// be missed or seen twice.
 import type { z } from 'zod';
 
 import { type CatalogItem, imageLimitOf } from '../../catalog/index.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
-import { decodeCursor, encodeCursor } from './cursor.js';
+import { type Place, decodeCursor, encodeCursor } from './cursor.js';
 import { currentOf, lookUpNames, readableItems, requireItem } from './lookup.js';
 import type { ItemList, ItemView, RequestView, ResolvedNames, listInput, resolveInput } from './schemas.js';
 import { rowOf, versionsOf, viewOf } from './view.js';
@@ -22,25 +22,47 @@ function textsOf({ path, title, tags, fields }: CatalogItem): string[] {
   return [path, title, ...tags, ...(typeof alt === 'string' ? [alt] : Object.values(alt))];
 }
 
-function fits(item: CatalogItem, { folder, kind, tags, query }: ListInput): boolean {
+/**
+ * Whether nobody said what the picture shows, in any language. An empty text was saved on purpose: the picture is
+ * decoration. A text in one language is one; which languages a site needs, the catalog does not know.
+ */
+function hasNoAlt({ fields: { alt } }: CatalogItem): boolean {
+  return alt === undefined || (typeof alt !== 'string' && Object.keys(alt).length === 0);
+}
+
+function fits(item: CatalogItem, { folder, kind, tags, query, withoutAlt }: ListInput): boolean {
   if (folder !== undefined && !item.path.startsWith(`${folder}/`)) return false;
   if (kind !== undefined && item.kind !== kind) return false;
   if (tags !== undefined && !tags.every((tag) => item.tags.includes(tag))) return false;
+  if (withoutAlt === true && !hasNoAlt(item)) return false;
   if (query === undefined) return true;
   const wanted = query.toLowerCase();
   return textsOf(item).some((text) => text.toLowerCase().includes(wanted));
 }
 
-const byPath = (a: CatalogItem, b: CatalogItem): number => (a.path < b.path ? -1 : 1);
+/** The place of an item in the list asked for. Its last change is its current version: see the contract, §11. */
+const placeOf = (item: CatalogItem, { order }: ListInput): Place => ({
+  at: order === 'newest' ? currentOf(item).at : null,
+  path: item.path,
+});
+
+/** The latest time first, then the path. No two items have one place, since no two have one path. */
+function comparePlaces(a: Place, b: Place): number {
+  if (a.at !== b.at) return (a.at ?? '') > (b.at ?? '') ? -1 : 1;
+  if (a.path === b.path) return 0;
+  return a.path < b.path ? -1 : 1;
+}
 
 export async function listItems(media: Media, input: ListInput): Promise<ItemList> {
   const after = decodeCursor(input);
   const { state } = await media.catalog.read();
-  const items = readableItems(media, state).filter((item) => fits(item, input));
-  const rest = items.sort(byPath).filter((item) => after === null || item.path > after);
+  const fitting = readableItems(media, state).filter((item) => fits(item, input));
+  const placed = fitting.map((item) => ({ item, place: placeOf(item, input) }));
+  const rest = after === null ? placed : placed.filter(({ place }) => comparePlaces(place, after) > 0);
+  rest.sort((a, b) => comparePlaces(a.place, b.place));
   const page = rest.slice(0, input.limit ?? DEFAULT_LIMIT);
-  const cursor = page.length < rest.length ? encodeCursor(input, page.at(-1)!.path) : null;
-  return { items: page.map((item) => rowOf(media, item)), total: items.length, cursor };
+  const cursor = page.length < rest.length ? encodeCursor(input, page.at(-1)!.place) : null;
+  return { items: page.map(({ item }) => rowOf(media, item)), total: fitting.length, cursor };
 }
 
 export async function getItem(media: Media, name: string): Promise<ItemView> {

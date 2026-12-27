@@ -11,7 +11,8 @@ const paths = await importSource('screens/media/path-name.ts');
 const alts = await importSource('screens/media/alt-rows.ts');
 const upload = await importSource('screens/media/upload-rows.ts');
 const { newRequestId } = await importSource('screens/media/request-id.ts');
-const { mergeAgain, mergeWords, altOfDraft, draftOf, takeTheirs } = await importSource('screens/media/merge-words.ts');
+const { editOf, mergeAgain, mergeWords, altOfDraft, draftOf, takeTheirs } =
+  await importSource('screens/media/merge-words.ts');
 
 test('a request id is one the catalog takes, with the time it was made', () => {
   const now = new Date('2026-01-05T10:20:30.400Z');
@@ -59,6 +60,19 @@ const rowsOf = (...rows) => rows.map(([language, text]) => ({ language, text }))
 const ALT_DRAFTS = [
   ['nothing typed on a picture without alt text', null, rowsOf(['', '']), false, null],
   ['a picture said to be decoration', null, rowsOf(['', '']), true, ''],
+  ['nothing typed on one whose texts were all taken away', {}, rowsOf(['', '']), false, {}],
+  ['a language without a word', null, rowsOf(['en', ' ']), false, null],
+  ['a text that was cleared', 'A boat', rowsOf(['', '']), false, {}],
+  ['the texts of all languages cleared', { en: 'A', ka: 'B' }, rowsOf(['en', ''], ['ka', '']), false, {}],
+  ['decoration taken back without a text', '', rowsOf(['', '']), false, {}],
+  [
+    'decoration in two languages, left as it is',
+    { en: '', ka: '' },
+    rowsOf(['en', ''], ['ka', '']),
+    true,
+    { en: '', ka: '' },
+  ],
+  ['one of two languages cleared', { en: 'A', ka: 'B' }, rowsOf(['en', 'A'], ['ka', '']), false, { en: 'A', ka: '' }],
   ['a first text', null, rowsOf(['', 'A boat']), false, 'A boat'],
   ['a text for each language', 'A boat', rowsOf(['en', 'A boat'], ['ka', 'ნავი']), false, { en: 'A boat', ka: 'ნავი' }],
 ];
@@ -253,4 +267,58 @@ test('an unknown row keeps the path it was sent with, whatever the folder is now
   assert.equal(upload.pathOf(inState(row, { kind: 'unknown', message: '' }, 'old/a'), 'new'), 'old/a');
   assert.equal(upload.isSendable(inState(row, { kind: 'unknown', message: '' }, 'old/a'), [row], 'new'), true);
   assert.equal(upload.pathOf(inState(row, { kind: 'refused', message: '' }, 'old/a'), 'new'), 'new/a');
+});
+
+test('an alt text is missing when nobody gave one, and not when it was saved empty or in one language', () => {
+  const rows = [
+    [null, 'Missing'],
+    [{}, 'Missing'],
+    ['', 'Decorative'],
+    [{ en: '', ka: '' }, 'Decorative'],
+    ['A road', 'Set'],
+    [{ en: 'A road', ka: '' }, 'EN'],
+  ];
+  for (const [alt, label] of rows) {
+    assert.equal(alts.altState(alt).label, label);
+    assert.equal(alts.isAltMissing(alt), label === 'Missing');
+  }
+});
+
+const ALTS = {
+  null: null,
+  'no language': {},
+  'a text': 'A road',
+  languages: { en: 'A', ka: '' },
+  empty: '',
+  'two empty': { en: '', ka: '' },
+};
+
+test('saving a title or a tag never says anything of the alt text', () => {
+  for (const [name, alt] of Object.entries(ALTS)) {
+    const item = words('t', alt, ['a']);
+    const draft = draftOf(item);
+    assert.equal(draft.isDecoration, alts.altState(alt).label === 'Decorative', name);
+    assert.deepEqual(editOf(item, { ...draft, title: 'new' }), { title: 'new' }, name);
+    assert.deepEqual(editOf(item, { ...draft, tags: [] }), { tags: [] }, name);
+  }
+});
+
+test('no merge makes a picture decoration that neither person called one', () => {
+  for (const base of Object.values(ALTS)) {
+    for (const theirs of Object.values(ALTS)) {
+      for (const typed of ['', 'Mine', null]) {
+        const draft = draftOf(words('t', base));
+        const mine = typed === null ? draft : { ...draft, isDecoration: false, rows: rowsOf(['', typed]) };
+        const merged = mergeWords(words('t', base), { ...mine, title: 'mine' }, words('t', theirs));
+        for (const each of [
+          merged.draft,
+          ...merged.conflicts.map((c) => takeTheirs(merged.draft, c, words('t', theirs))),
+        ]) {
+          const saved = { ...words('t', theirs), ...editOf(words('t', theirs), each) };
+          const isCalledSo = alts.isDecorative(theirs) || (typed === null && alts.isDecorative(base));
+          assert.ok(!alts.isDecorative(saved.alt) || isCalledSo, JSON.stringify({ base, theirs, typed, saved }));
+        }
+      }
+    }
+  }
 });

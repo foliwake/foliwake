@@ -1087,7 +1087,7 @@ its uses record key and its bindings digest.
 
 | Procedure | Needs | Does |
 | --- | --- | --- |
-| `media.list` | `media.read` | a page of items in path order, by folder, kind, tags and a text; `total` and a cursor |
+| `media.list` | `media.read` | a page of items by path or the newest first, narrowed by folder, kind, tags, a text and a missing alt text; `total` and a cursor |
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. With `versions: true` each item also has `versions` and `versionsComplete`. A query is sent in the address: a client splits long lists |
 | `media.uses` | `media.read` and `read` | the pages of the live site and of the preview that show an item, and which versions |
@@ -1163,8 +1163,20 @@ its uses record key and its bindings digest.
 - **Unknown outcomes.** An error whose change may still have been saved says so in its message. The same request sent
   again, or `media.request`, tells.
 - **Tags** keep their duplicates and are sorted (§4.1).
-- **Cursors** name the path a list goes on after, with a digest of its site and filters; one of another list is refused
-  (`CURSOR_INVALID`).
+- **Order.** `order` is `path` (the default) or `newest`: by the last change of the picture, the latest first, and items
+  of one time by their path. The last change is the time of the current version (`current.at`, the time of its request,
+  §3.2): a new item, a replacement and a restored version are changes. A new title, alt text, tag or path is none, since
+  the picture is the one it was, and the catalog keeps no time of them. Of two changes in one second the path decides,
+  and a change that was sent again later keeps the time of its request, so what was saved last is not always first.
+- **A missing alt text.** With `withoutAlt: true` a list has only items nobody gave an alt text: they have none, or a map
+  without a language. An empty text was saved on purpose and says that the picture is decoration, so such an item is not
+  among them. A map without a language is also how an edit takes a description away; the dashboard sends it when the
+  text is cleared, and an empty text only when somebody marks the picture as decoration. A text in one language is an
+  alt text: which languages a site needs, the catalog does not know.
+- **Cursors** name the place a list goes on after, its path or its time and path, with a digest of its site, filters and
+  order; one of another list is refused (`CURSOR_INVALID`). An item that gets another place between two pages can be
+  missed or seen twice: by path one that is renamed, by `newest` one that gets a new version, which then is at the top.
+- **Cost.** A list filters and sorts all items of the state in memory, in either order.
 - Nothing a file says about itself is answered but its width and height; EXIF is never read out.
 
 ## 12. Browser sessions
