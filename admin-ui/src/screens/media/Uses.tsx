@@ -11,6 +11,7 @@ import {
   channelText,
   goneText,
   nextStep,
+  pageLabel,
   pageNames,
   reachText,
   showsEarlier,
@@ -50,7 +51,7 @@ function PageRow({ site, page, current }: { site: string; page: UsingPage; curre
     <li className="grid gap-1 border-b py-2 last:border-0" data-page={page.id}>
       <span className="flex flex-wrap items-baseline gap-x-2">
         <a className={linkClass} href={siteHash(site, 'pages', page.id)}>
-          {page.title ?? page.path}
+          {pageLabel(page)}
         </a>
         {pageNames(page).map((name) => (
           <span key={name} className="text-muted-foreground font-mono text-xs wrap-anywhere">

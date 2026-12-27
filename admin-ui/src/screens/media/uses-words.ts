@@ -62,6 +62,12 @@ const PARTS = { header: 'Header of other pages', footer: 'Footer of other pages'
 /** Whether a page is a header or footer in a channel that shows the picture. */
 const isPartWhereShown = ({ live, preview }: UsingPage): boolean => Boolean(live?.shared ?? preview?.shared);
 
+/** The title of a page is that of the preview when it has the page: one that only the live site shows is its path. */
+export function pageLabel({ title, path, live, preview }: UsingPage): string {
+  const own = preview === null ? null : title;
+  return own ?? (preview ?? live)?.path ?? path;
+}
+
 /** What a page is called: as the channels have it that show the picture, and once only when they agree. */
 export function pageNames({ live, preview }: Pick<UsingPage, 'live' | 'preview'>): string[] {
   const isOne = live === null || preview === null || (live.path === preview.path && live.shared === preview.shared);

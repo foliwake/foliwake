@@ -215,3 +215,12 @@ test('a picture that a page shows is said to stay, and what to do first', () => 
     '2 pages show it, so it cannot go to the trash now. Take it off those pages, then preview and publish.',
   );
 });
+
+test('a page only the live site shows it on has no title of the preview, and never its path', () => {
+  const on = (path) => ({ path, shared: null, versions: [1], link: null });
+  const called = (live, preview, title = 'New title') => words.pageLabel({ title, path: '/new', live, preview });
+  assert.equal(called(on('/old'), null), '/old');
+  assert.equal(called(on('/old'), null, null), '/old');
+  assert.equal(called(on('/old'), on('/new')), 'New title');
+  assert.equal(called(on('/old'), on('/new'), null), '/new');
+});
