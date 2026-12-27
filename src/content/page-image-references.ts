@@ -1,6 +1,6 @@
 // Image references and link destinations of a page as written, read lexically (moved out of content/page.ts): for
 // pages that are not rendered and for source plugins (page.ts documentImageReferences, documentLinkUrls).
-import type { Definition, Nodes, Root } from 'mdast';
+import type { Code, Definition, Nodes, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 import { parseYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { imageReferencePath } from './media.js';
@@ -61,13 +61,36 @@ export function placedImageReferences(tree: Root): Array<SourcePosition & { refe
     else if (node.type === 'imageReference') {
       const definition = definitions.get(node.identifier);
       if (definition) add(node, definition.url);
-    } else if (node.type === 'code' && node.lang === 'component' && !node.meta) {
-      const parent = ancestors[ancestors.length - 1];
-      if (parent.type !== 'root' || startOf(node).column !== 1) return;
-      const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
-      if (parsed.issues.length > 0) return;
-      for (const image of validateComponent(parsed.contents, parsed.sourceOf).images) add(node, image.value);
+    } else if (node.type === 'code') {
+      for (const image of componentOf(node, ancestors)?.images ?? []) add(node, image);
     }
   });
   return references;
+}
+
+/** What a component fence says of images; `problem`: why it cannot be read, so that nobody knows. */
+interface ComponentImages {
+  images: string[];
+  problem: string | null;
+}
+
+/** The images of a node that is a component fence of the page; null for any other node. */
+function componentOf(node: Code, ancestors: readonly Nodes[]): ComponentImages | null {
+  if (node.lang !== 'component' || node.meta) return null;
+  if (ancestors[ancestors.length - 1]?.type !== 'root' || startOf(node).column !== 1) return null;
+  const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
+  if (parsed.issues.length > 0) return { images: [], problem: parsed.issues[0]!.message };
+  const { name, images, diagnostics } = validateComponent(parsed.contents, parsed.sourceOf);
+  const problem = name === null ? (diagnostics[0]?.message ?? 'The component has no known name.') : null;
+  return { images: images.map(({ value }) => value), problem };
+}
+
+/** The component fences whose images are not known, each with its line. */
+export function unreadComponents(tree: Root): Array<{ line: number; why: string }> {
+  const unread: Array<{ line: number; why: string }> = [];
+  visitParents(tree, 'code', (node, ancestors) => {
+    const why = componentOf(node, ancestors)?.problem ?? null;
+    if (why !== null) unread.push({ line: startOf(node).line, why });
+  });
+  return unread;
 }

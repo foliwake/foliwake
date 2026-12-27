@@ -777,6 +777,16 @@ one before every request is answered, or the question takes 30 seconds, there is
   page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
   another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
+- **Where the working files name an item.** `media.uses` (§11) cannot know pages on a computer. The engine tells the open
+  CLI of them through its local runtime (`namedPictures`): each name in the pages of the site's working folders, as it is
+  written (a path, a former path or `~<id>`), with its file, its line and the ID and path of its page. A name in a
+  component has the line of the component. The names are those a build reads, from the text alone: no server is asked, no
+  picture is opened and nothing is written. The caller compares them with the path, the aliases and the id of an item.
+  - What was not read is part of the answer, because it may name any item: a page or folder that cannot be read, front
+    matter or a component that is no valid YAML, a component with no known name, and every source whose pages are not
+    files on this computer.
+  - `--content` stands in for the sources, as in `page check`. The only site of a project is taken whatever its id is; one
+    of several is chosen by the id of the site on the server.
 
 ### 6.3 Drafts of pictures
 

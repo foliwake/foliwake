@@ -469,6 +469,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       the last sync; a page in a working folder is not told. That a page has its source does not mean that it still
       names the picture: only a new preview shows that. At most 200 pages are named; all are counted. The list of
       pictures has no such count, and no filter for pictures no page shows.
+    - The engine reads where the working files of a project name a picture (`namedPictures` of its local runtime), for
+      `foliwake asset usage` and the question before `asset add --update` of the open CLI. Both need a release of
+      `@foliwake/cli` after 0.23.0. Only sources that are folders on the computer (`local-markdown`) or the folder of
+      `--content` are read; another source is named as not read. A name in a component has the line of the component, not
+      of its field. Examples of blocks and pictures of collection tables are not looked at. The open CLI alone, without
+      the engine, reads no working files and says so. `asset add` and `asset push` take the project of their
+      folder or of `FOLIWAKE_CONFIG`; they have no `--config`. Between the look and the change a page may begin to use the
+      picture: that is not noticed.
     - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
       colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
       differs. `foliwake asset` has no command that downloads an original yet.

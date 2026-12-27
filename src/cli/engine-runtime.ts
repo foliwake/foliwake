@@ -13,6 +13,7 @@ import type {
 
 import type { CoreRuntime } from '../core/index.js';
 import { folderConfig } from './config-file.js';
+import type { NamedPictures, NamedPicturesOptions } from './named-pictures.js';
 
 /** The core caller type of the contract (@foliwake/core-contract) the package's commands hold. */
 type ContractCaller = LocalCore['core'];
@@ -146,7 +147,13 @@ async function created(folder: string): Promise<string | null> {
   }
 }
 
-export const engineRuntime: LocalRuntime = {
+/** What this engine gives beyond the interface of the package it is built with; a newer package finds it by name. */
+interface EngineRuntime extends LocalRuntime {
+  /** Where the working files of a project name items of the media catalog. */
+  namedPictures(options: NamedPicturesOptions): Promise<NamedPictures>;
+}
+
+export const engineRuntime: EngineRuntime = {
   folderConfig: (cwd) => folderConfig(cwd) !== null,
   open: lazyCore,
   failure: async (error) => {
@@ -169,4 +176,5 @@ export const engineRuntime: LocalRuntime = {
   },
   dev,
   created,
+  namedPictures: async (options) => (await import('./named-pictures.js')).namedPictures(options),
 };

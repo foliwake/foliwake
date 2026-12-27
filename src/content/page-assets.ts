@@ -196,10 +196,14 @@ export interface NamedAsset extends SourcePosition {
 
 /**
  * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): images in
- * Markdown and image fields of component fences, by the Markdown parser's own reading, and the page image.
+ * Markdown and image fields of component fences, by the Markdown parser's own reading, and the page image (`imageAt`).
  */
-function namedAssets(tree: Root, pageImage: unknown): NamedAsset[] {
-  const front = typeof pageImage === 'string' ? [{ reference: pageImage, line: 1, column: 1 }] : [];
+export function namedAssets(
+  tree: Root,
+  pageImage: unknown,
+  imageAt: SourcePosition = { line: 1, column: 1 },
+): NamedAsset[] {
+  const front = typeof pageImage === 'string' ? [{ reference: pageImage, ...imageAt }] : [];
   const named = [...front, ...placedImageReferences(tree)].filter(({ reference }) => isAssetReference(reference));
   return named.map((each) => ({ ...each, reference: each.reference.trim() }));
 }
