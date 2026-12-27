@@ -42,7 +42,10 @@ const asking =
 
 /** The site as `foliwake server` and `foliwake serve` hand it to a listener. */
 const served = (store) =>
-  servedSite({ id: 'files', liveHosts: ['files.localhost'], previewBaseHost: PREVIEW_HOST, previewToken: PREVIEW_TOKEN }, store);
+  servedSite(
+    { id: 'files', liveHosts: ['files.localhost'], previewBaseHost: PREVIEW_HOST, previewToken: PREVIEW_TOKEN },
+    store,
+  );
 
 async function originResponder(channel, { host, login }) {
   const { reads, store } = watchedDownloads(await downloadStore());
@@ -101,7 +104,11 @@ async function workerResponder() {
   const { settled } = await import('./worker-runtime/cloudflare-workers.js');
   const { closeServers } = await import('./worker-runtime/cloudflare-node.js');
   async function ask(pathname, { method = 'GET', headers = {} } = {}) {
-    const response = await worker.fetch(new Request(`https://files.example.com${pathname}`, { method, headers }), {}, {});
+    const response = await worker.fetch(
+      new Request(`https://files.example.com${pathname}`, { method, headers }),
+      {},
+      {},
+    );
     const body = Buffer.from(await response.arrayBuffer());
     await settled();
     return { status: response.status, headers: Object.fromEntries(response.headers), body };
@@ -178,7 +185,9 @@ async function filesApiResponder() {
 /** The same address with a dashboard session: none of the files API but the upload of an original answers one. */
 async function dashboardResponder() {
   const handle = sessionMediaRoutes({ runtime: { logDetail: quiet } });
-  const server = http.createServer((req, res) => handle(req, res, req.url, { principal: 'test:author', memberships: [] }));
+  const server = http.createServer((req, res) =>
+    handle(req, res, req.url, { principal: 'test:author', memberships: [] }),
+  );
   const ask = asking(await listening(server));
   const onFilesApi = (pathname, options) => ask(pathname.replace(/^\/media\//, '/api/sites/acme/files/'), options);
   return { answer: 'refuses', status: 404, reads: [], ask: onFilesApi, close: closing(server) };

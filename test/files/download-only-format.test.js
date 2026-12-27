@@ -90,7 +90,8 @@ test('a link to one is no data link, alone, beside a pointer or by a pointer', a
 });
 
 test('a push of a project folder takes none', () => {
-  for (const name of ['files/manual.fwdl', 'files/manual.FWDL']) assert.equal(pushedPath.safeParse(name).success, false);
+  for (const name of ['files/manual.fwdl', 'files/manual.FWDL'])
+    assert.equal(pushedPath.safeParse(name).success, false);
 });
 
 describe('uploads', { timeout: 120_000 }, () => {
@@ -125,6 +126,33 @@ describe('uploads', { timeout: 120_000 }, () => {
       assert.deepEqual(writesOf(store), []);
     });
   }
+});
+
+describe('the signed-in download', { timeout: 120_000 }, () => {
+  let api;
+  before(async () => {
+    api = await startUploadApi();
+  });
+  after(() => api?.close());
+
+  test('needs a key, and answers 404 for a file that is not stored', async () => {
+    api.use(createMemoryStore(), null);
+    assert.equal((await request(api, `${hash}.fwdl`, { token: 'nonsense' })).status, 401);
+    const missing = await request(api, `${hash}.fwdl`);
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error.code, 'FILE_NOT_STORED');
+  });
+
+  test('from a store that cannot stream is refused before anything is read', async () => {
+    const memory = createMemoryStore();
+    await memory.putCreateOnly(key, bytes);
+    const { reads, store } = watchedDownloads(memory);
+    api.use({ ...store, getStream: undefined }, TAKES_ALL);
+    const response = await request(api, `${hash}.fwdl`);
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error.code, 'FILE_NOT_STREAMED');
+    assert.deepEqual(reads, []);
+  });
 });
 
 describe('a version of the catalog that is such a file', () => {

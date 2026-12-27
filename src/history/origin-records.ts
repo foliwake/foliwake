@@ -223,7 +223,8 @@ async function objectProblem(
   key: string,
   verify: (bytes: Buffer) => boolean,
 ): Promise<ObjectProblem | null> {
-  if ((await refusalToShow(state, key)) !== null) return fromStore(key, () => largeMediaProblem(state.config.store, key));
+  if ((await refusalToShow(state, key)) !== null)
+    return fromStore(key, () => largeMediaProblem(state.config.store, key));
   const bytes = await readObject(state, key);
   if (!bytes) return 'missing';
   return verify(bytes) ? null : 'corrupt';

@@ -147,29 +147,33 @@ describe('the history viewer', () => {
     assert.ok(whole.body.equals(small.bytes));
   });
 
-  test('the availability check streams the large file and a download, and tells a damaged or missing one', T, async () => {
-    const check = async () => (await service.availability(SITE, fx.releases.R1)).problems;
-    seen.reads.length = 0;
-    assert.deepEqual(await check(), []);
-    assert.deepEqual(
-      seen.reads.filter((read) => read.endsWith(large.key)),
-      [`head ${large.key}`, `getStream ${large.key}`],
-    );
-    assert.deepEqual(
-      seen.reads.filter((read) => read.endsWith(download.key)),
-      [`getStream ${download.key}`],
-    );
-    const { getStream, head } = seen.store;
-    const damaged = Buffer.from(large.bytes);
-    damaged[large.size - 1] ^= 1;
-    const other = createMemoryStore();
-    await other.putCreateOnly(large.key, damaged);
-    seen.store.getStream = (key) => (key === large.key ? other : memory).getStream(key);
-    assert.deepEqual(await check(), [{ object: large.key, problem: 'corrupt' }]);
-    seen.store.head = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : head(key));
-    const { get } = seen.store;
-    seen.store.get = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : get(key));
-    assert.deepEqual(await check(), [{ object: large.key, problem: 'missing' }]);
-    Object.assign(seen.store, { getStream, head, get });
-  });
+  test(
+    'the availability check streams the large file and a download, and tells a damaged or missing one',
+    T,
+    async () => {
+      const check = async () => (await service.availability(SITE, fx.releases.R1)).problems;
+      seen.reads.length = 0;
+      assert.deepEqual(await check(), []);
+      assert.deepEqual(
+        seen.reads.filter((read) => read.endsWith(large.key)),
+        [`head ${large.key}`, `getStream ${large.key}`],
+      );
+      assert.deepEqual(
+        seen.reads.filter((read) => read.endsWith(download.key)),
+        [`getStream ${download.key}`],
+      );
+      const { getStream, head } = seen.store;
+      const damaged = Buffer.from(large.bytes);
+      damaged[large.size - 1] ^= 1;
+      const other = createMemoryStore();
+      await other.putCreateOnly(large.key, damaged);
+      seen.store.getStream = (key) => (key === large.key ? other : memory).getStream(key);
+      assert.deepEqual(await check(), [{ object: large.key, problem: 'corrupt' }]);
+      seen.store.head = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : head(key));
+      const { get } = seen.store;
+      seen.store.get = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : get(key));
+      assert.deepEqual(await check(), [{ object: large.key, problem: 'missing' }]);
+      Object.assign(seen.store, { getStream, head, get });
+    },
+  );
 });

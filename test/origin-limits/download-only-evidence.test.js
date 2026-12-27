@@ -72,8 +72,7 @@ for (const [name, { sent, refused }] of Object.entries(HOSTS)) {
   });
 }
 
-const brokerOver = (store, limits) =>
-  createReadBroker({ store, site: 'files', verifyToken: async () => true, limits });
+const brokerOver = (store, limits) => createReadBroker({ store, site: 'files', verifyToken: async () => true, limits });
 
 /** The four operations, each as what it answers a listed file with. */
 const OPERATIONS = {

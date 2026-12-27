@@ -69,7 +69,8 @@ export function liveDownloads(records: BrokerRecords, limits: ReadLimits | null)
     dropIfOverBudget();
     const provedByKept = (): true | null => (listed.has(key) ? true : null);
     const outcome = await walkChainWithinLimits(chain, progress, (release) => visit(release, key), provedByKept);
-    if (outcome.kind === 'incomplete') throw new Unavailable(`whether live lists ${key} is unproved: ${outcome.reason}`);
+    if (outcome.kind === 'incomplete')
+      throw new Unavailable(`whether live lists ${key} is unproved: ${outcome.reason}`);
     return outcome.kind === 'proved';
   };
 }
