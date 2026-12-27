@@ -172,7 +172,11 @@ describe('dev --watch', () => {
     const script = await get(app.origin, '/_dev/reload.js');
     assert.equal(script.status, 200);
     assert.equal(script.headers.get('content-type'), 'text/javascript; charset=utf-8');
-    assert.match(await script.text(), /new EventSource\('\/_dev\/events'\)/);
+    assert.match(await script.text(), /new SharedWorker\('\/_dev\/reload-worker\.js'\)/);
+    const worker = await get(app.origin, '/_dev/reload-worker.js');
+    assert.equal(worker.status, 200);
+    assert.equal(worker.headers.get('content-type'), 'text/javascript; charset=utf-8');
+    assert.match(await worker.text(), /new EventSource\('\/_dev\/events'\)/);
     const post = await get(app.origin, '/_dev/events', { method: 'POST' });
     assert.equal(post.status, 405);
     assert.equal(post.headers.get('allow'), 'GET');

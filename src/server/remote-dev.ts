@@ -41,7 +41,7 @@ import { DESCRIPTOR_PATH } from '@foliwake/release-formats/descriptor';
 import { createLiveCodeWatcher } from './code-watcher.js';
 import { createDevChecker, toProblem } from './dev-checks.js';
 import { devBlocksPage } from './dev-blocks.js';
-import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, formatProblem } from './dev-reload.js';
+import { DEV_EVENTS_PATH, type ReloadHub, createReloadHub, formatProblem, serveDevScript } from './dev-reload.js';
 import { NotFound, serveCodeFile } from './local-code.js';
 import type { RemoteTarget } from './remote-config.js';
 import type { LiveReloadOptions } from './server.js';
@@ -173,7 +173,7 @@ export function createRemoteDevServer({ cwd, target, authorization, redact = (t)
         case 'dev':
           if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
           if ((page = await devBlocksPage(cwd, rawPath))) return sendHtml(res, page.status, page.html, method);
-          if (reload && rawPath === DEV_CLIENT_PATH) return send(res, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }, DEV_CLIENT_SCRIPT, method);
+          if (reload && serveDevScript(res, rawPath, method)) return;
           throw new NotFound();
         case 'page':
           return await withUpstreamSignal(res, (signal, cancelled) => servePage(req, res, route.path, query, method, signal, cancelled));

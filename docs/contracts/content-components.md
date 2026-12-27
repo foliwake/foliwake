@@ -1089,7 +1089,7 @@ Checked by the `page check` command.
 | `/media/<path>` | File under the content root, using the rules of 5.2 (allowed extensions, inside the root, no dotfiles) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Working-directory file with extension `.js` (`text/javascript`), `.css` (`text/css`) or `.json` (`application/json`), or a font or image file — `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.jpg`/`.jpeg`, `.webp`, `.avif`, `.gif` (their `font/*` / `image/*` types; an `.svg` with `Content-Security-Policy: … sandbox`) — and no dotfiles |
 | `/_dev/diagnostics` | HTML list of all current diagnostics in the content root, including those for other files |
-| `/_dev/events`, `/_dev/reload.js` | Only with `--watch`: the reload event stream (GET only, otherwise 405) and its client script; 404 without `--watch` |
+| `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Only with `--watch`: the reload event stream (GET only, otherwise 405), its client script, and the shared worker that holds one stream for all tabs of a browser, which opens at most six connections to an origin (a page without shared workers holds a stream of its own); 404 without `--watch` |
 | Anything else, `..`, encoded `/` or `\`, NUL, paths escaping a root | 404 |
 
 **Remote content mode (`foliwake dev --remote [preview|live]`).** The same listener rules (loopback bind, GET/HEAD only), plus: `Host` must be a loopback name with the listening port (421 otherwise), and a request whose `Origin` is not the listener's own origin gets 403. Content comes from one deployed Foliwake origin (preview by default, live only when named; never a fallback), configured by a secret-free `foliwake.remote.json` in the working directory (`version: 2`, `site`, `preview`/`live` each `{url, auth?: {type: "basic", username, passwordEnv}}`, optional `app` for embedding apps; a key that looks like a secret is refused; version 1 is no longer read (2026-11-10, schema `@foliwake/server/schemas/remote-2.schema.json`)), `--remote-config <file>`, `FOLIWAKE_REMOTE=<file>`, or `--remote-url` (`--remote-auth-user` + `--remote-auth-env`). URLs must be https, except loopback hosts (http allowed); origin only. The password is read from the named environment variable at start (missing or empty: refused) and is never logged, written or sent to the browser; messages are redacted.
@@ -1101,7 +1101,7 @@ Checked by the `page check` command.
 | `/templates/<name>/…/<code file>` | A local template asset, below (`no-store`); never forwarded |
 | `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300`; any other `/media` path is 404 locally |
 | `/code/**` | 404: deployed code is never loaded in local development |
-| `/_dev/diagnostics`, `/_dev/events`, `/_dev/reload.js` | Local (target, descriptor diagnostics; `--watch` endpoints as above) |
+| `/_dev/diagnostics`, `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Local (target, descriptor diagnostics; `--watch` endpoints as above) |
 | Anything else (path and query preserved) | The remote page in the local shell, below (`no-store`) |
 
 Every other path, query kept, is fetched as `GET <origin><path>?<query>`. The document is parsed with parse5 and only

@@ -13,6 +13,7 @@
 //   so a client reloads when `hello` shows another server id OR another
 //   generation: changes made while the stream was disconnected, or between
 //   rendering the page and connecting, are never missed.
+// - DEV_WORKER_SCRIPT (dev-connection.ts): the shared worker that holds the one stream of all tabs of a browser.
 // - injectDevClient(): the single injection point; adds the client script
 //   (DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT) to an HTML document.
 // - hub.stop(): sends `bye`, ends every stream and clears the timer, so
@@ -21,7 +22,11 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-export const DEV_EVENTS_PATH = '/_dev/events';
+import { DEV_WORKER_PATH, DEV_WORKER_SCRIPT, FOLLOW_SHARED } from './dev-connection.js';
+import { BASE_HEADERS } from './local-code.js';
+
+export { DEV_EVENTS_PATH } from './dev-connection.js';
+
 export const DEV_CLIENT_PATH = '/_dev/reload.js';
 export const DEFAULT_RELOAD_DEBOUNCE_MS = 200;
 
@@ -60,7 +65,7 @@ export interface ReloadHub {
   refresh(): Promise<DevProblem[]>;
   problems(): DevProblem[];
   handleEvents(req: IncomingMessage, res: ServerResponse): void;
-  /** Open event streams (tests). */
+  /** Open event streams (tests): one for all tabs of a browser (dev-connection.ts). */
   clientCount(): number;
   /** Resolves after each reload is sent (tests and logs). */
   onReload(listener: (event: ReloadEvent) => void): () => void;
@@ -112,7 +117,7 @@ export function createReloadHub({ debounceMs = DEFAULT_RELOAD_DEBOUNCE_MS, check
     for (const res of clients) write(res, 'reload', event);
     const changed = files.length > 5 ? `${files.slice(0, 5).join(', ')} and ${files.length - 5} more` : files.join(', ');
     if (problems.length) log(`Changed: ${changed}. ${problems.length} problem(s); the browser shows them:\n${problems.map(formatProblem).join('\n')}`);
-    else log(`Changed: ${changed}. ${before ? 'Problems fixed; ' : ''}reloading ${clients.size} browser page(s).`);
+    else log(`Changed: ${changed}. ${before ? 'Problems fixed; ' : ''}reloading the open pages.`);
     for (const listener of listeners) listener(event);
   }
 
@@ -220,8 +225,6 @@ export const DEV_CLIENT_SCRIPT = `// foliwake dev --watch: reload after changes,
     var g = s && s.getAttribute('data-generation');
     return g != null && /^\\d+$/.test(g) ? Number(g) : null;
   })();
-  var source = null;
-  var attempts = 0;
   var serverProblems = [];
   var browserProblems = [];
   var dismissed = false;
@@ -314,36 +317,37 @@ export const DEV_CLIENT_SCRIPT = `// foliwake dev --watch: reload after changes,
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe); else observe();
 
-  function reconnectLater() {
-    window.__foliwakeDevConnected = false;
-    if (source) source.close();
-    source = null;
-    attempts++;
-    if (attempts > 60) return; // about 10 minutes, then stop; refresh by hand
-    setTimeout(connect, Math.min(1000 * Math.pow(2, attempts - 1), 10000));
+  function onHello(data) {
+    if (serverId && data.serverId !== serverId) { location.reload(); return; }
+    if (typeof data.generation === 'number') {
+      if (pageGeneration !== null && data.generation !== pageGeneration) { location.reload(); return; }
+      // An established connection without a page generation adopts the server's.
+      if (pageGeneration === null && serverId) { location.reload(); return; }
+      pageGeneration = data.generation;
+    }
+    serverId = data.serverId;
+    window.__foliwakeDevConnected = true;
+    serverProblems = data.problems || [];
+    render();
   }
-  function connect() {
-    source = new EventSource('${DEV_EVENTS_PATH}');
-    source.addEventListener('hello', function (e) {
-      var data = JSON.parse(e.data);
-      if (serverId && data.serverId !== serverId) { location.reload(); return; }
-      if (typeof data.generation === 'number') {
-        if (pageGeneration !== null && data.generation !== pageGeneration) { location.reload(); return; }
-        // An established connection without a page generation adopts the server's.
-        if (pageGeneration === null && serverId) { location.reload(); return; }
-        pageGeneration = data.generation;
-      }
-      serverId = data.serverId;
-      attempts = 0;
-      window.__foliwakeDevConnected = true;
-      serverProblems = data.problems || [];
-      render();
-    });
-    source.addEventListener('reload', function () { location.reload(); });
-    source.addEventListener('bye', function () { reconnectLater(); });
-    // Our own bounded backoff instead of EventSource's endless 1 s retries.
-    source.onerror = function () { reconnectLater(); };
-  }
-  connect();
+  ${FOLLOW_SHARED}
+  followShared(function (type, data) {
+    if (type === 'hello') onHello(data);
+    else if (type === 'reload') location.reload();
+    else window.__foliwakeDevConnected = false;
+  });
 })();
 `;
+
+const DEV_SCRIPTS: Readonly<Record<string, string>> = {
+  [DEV_CLIENT_PATH]: DEV_CLIENT_SCRIPT,
+  [DEV_WORKER_PATH]: DEV_WORKER_SCRIPT,
+};
+
+/** Answers a request for a script of the dev client; false for any other path. */
+export function serveDevScript(res: ServerResponse, pathname: string, method: string): boolean {
+  if (!Object.hasOwn(DEV_SCRIPTS, pathname)) return false;
+  res.writeHead(200, { ...BASE_HEADERS, 'Content-Type': 'text/javascript; charset=utf-8' });
+  res.end(method === 'HEAD' ? undefined : DEV_SCRIPTS[pathname]);
+  return true;
+}
