@@ -43,9 +43,11 @@ export interface ChangeCalls {
 /** Refusals that pass: another writer holds the site, its storage just moved, or too many requests. */
 const PASSING: ReadonlySet<string> = new Set(['STATE_LOCKED', 'STORAGE_MOVED', 'RATE_LIMITED']);
 /**
- * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11): the
- * only ones that end the doubt about a request that was sent before. Any other refusal, whatever its status, can come
- * from before the catalog was asked: the session, the site, its storage.
+ * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11), for
+ * a reason that would have stopped every earlier try too: the only ones that end the doubt about a request that was
+ * sent before. Any other refusal, whatever its status, can come from before the catalog was asked (the session, the site,
+ * its storage), or be true only since: a page may show the picture now that did not at the first try
+ * (MEDIA_ITEM_IN_USE), and that try may still be saved.
  */
 const DECIDED: ReadonlySet<string> = new Set([
   'CATALOG_UNKNOWN_ITEM',
@@ -60,7 +62,6 @@ const DECIDED: ReadonlySet<string> = new Set([
   'CATALOG_JOURNAL_FULL',
   'MEDIA_DUPLICATE',
   'MEDIA_FILE_NOT_STORED',
-  'MEDIA_ITEM_IN_USE',
   'MEDIA_NAME_TRASHED',
 ]);
 
@@ -164,7 +165,9 @@ export class ChangeRun {
     this.#isOpen = true;
     try {
       const { outcome, item } = await this.#calls.send(this.procedure, this.input);
-      return this.#known({ kind: 'saved', outcome, item });
+      // The first answer of a request sent before is the picture as it was then: somebody may have changed it since.
+      const now = wasOpen ? await this.#calls.read(`~${item.id}`).catch(() => null) : item;
+      return this.#known({ kind: 'saved', outcome, item: now });
     } catch (error) {
       return this.#afterFailure(error, wasOpen);
     }

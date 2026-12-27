@@ -11,7 +11,7 @@ import { TagField } from './TagField';
 import { WordConflicts } from './WordConflicts';
 import { altProblem } from './alt-rows';
 import { useChange } from './use-change';
-import { failureOf } from './use-media';
+import { failureOf } from './use-answer';
 import { useWords } from './use-words';
 
 import { FieldError, TextField } from '@/components/fields';
@@ -26,9 +26,11 @@ interface ItemFormProps {
   site: string;
   item: MediaItem;
   onSaved: (item: MediaItem | null) => void;
+  /** Hears whether words are on their way, or sent and not known to be saved. */
+  onOpen: (isOpen: boolean) => void;
 }
 
-export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
+export function ItemForm({ core, site, item: shown, onSaved, onOpen }: ItemFormProps) {
   const { item, draft, edit, conflicts, type, confirm, follow, decide } = useWords(shown);
   const sent = useRef<MediaEdit>({});
   const [isSaved, setIsSaved] = useState(false);
@@ -46,6 +48,11 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
   // Words that are on their way have a hold of their own (use-change.ts).
   const isAsSent = JSON.stringify(edit) === JSON.stringify(sent.current);
   useHold(isChanged && !(changing.isOpen && isAsSent) ? UNSAVED : null);
+
+  useEffect(() => {
+    onOpen(changing.isOpen);
+    return () => onOpen(false);
+  }, [onOpen, changing.isOpen]);
 
   // Another change of the picture (a new version, a rename, this form's own save) brings a newer one.
   useEffect(() => {

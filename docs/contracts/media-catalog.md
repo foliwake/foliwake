@@ -768,9 +768,16 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   `foliwake dev`: it is not in the trash, it is a picture, and within the site's limit of an image.
 - **An item in the trash** is told apart from one that does not exist: its path, its former paths and its id are
   `CONTENT_ASSET_TRASHED`, with the command that restores it, also on a page whose snapshot was selected before the
-  trash. It is never among the nearest names. What is bound already goes on (§7.4): a reviewed preview is published as
-  reviewed, a rollback serves what the release has. A migration builds the live pages again, so it is refused for a
-  live page that shows such an item, which a rollback can bring back.
+  trash. It is never among the nearest names.
+  - A sync asks twice: when it renders its pages, and once more inside the lease of its selection, by one read of the
+    catalog, for the items its pages show. One put in the trash meanwhile rejects the sync with the same problem;
+    nothing is selected.
+  - Refused, since they bind the current versions of the items: a preview of a page that names one, a publication
+    without a preview, and a migration preview (`migration.prepare`, and so `code.deploy`), which builds every live page
+    again.
+  - Not refused, since they bind nothing: the publication of a reviewed preview, the commit of a migration preview,
+    `code.release` and `code.rollback`, which put other code to the live content as it is, and a full rollback. So a
+    rollback can bring back a page that shows an item in the trash (§7.4).
 - A working folder (a source without snapshots) has no map: its names are resolved when it is read.
 - A source that resolves a reference, and a preview that binds one, act for their site, which may use its own files.
   The right of who started them decides only whether the names of other items are told (§9).
@@ -1282,6 +1289,11 @@ its uses record key and its bindings digest.
     and the root, and a preview may bind the item before the next writer adopts the entry. Such a page goes on, as
     after a rollback that brings a use back, since no byte is removed. What `media.uses` cannot know (a page never
     previewed, a working file) does not stop a trash.
+  - **This refusal does not settle an earlier try.** A try without an answer may have been admitted and its entry still
+    be on its way, while a preview came to show the item. A client that had one asks `media.request`, keeps the request
+    id and calls the outcome unknown until an answer settles it. The refusals made from the state of the catalog alone
+    do settle it: they would have stopped the earlier try too. An item at another revision is such a refusal, and is
+    told before its uses are looked at.
   - Both name the `rev` their client saw. A new request for the state that is there already writes nothing
     (`unchanged`), whatever its `rev`; the same request again has its first answer, also when the item was restored
     since.

@@ -10,24 +10,29 @@ import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
 import type { Media } from './access.js';
 import { requireItem } from './lookup.js';
-import type { Change, ItemUses, UsingPage, restoreInput, trashInput } from './schemas.js';
+import type { Change, ItemUses, UsedOnPage, UsingPage, restoreInput, trashInput } from './schemas.js';
 import { usesFor } from './uses.js';
 import { Unchanged, type Work, run } from './write.js';
 
 /** How many pages a refusal names; `media.uses` has the others. */
 const PAGES_NAMED = 5;
 
-function whereOf({ path, shared, live, preview }: UsingPage): string {
-  const channels = live && preview ? 'live and preview' : live ? 'live' : 'preview';
-  return shared === null ? `${path} (${channels})` : `the ${shared} of the site (${channels})`;
+/** The page as each channel that shows the item has it: a page may have another path in the preview. */
+function whereOf({ shared, live, preview }: UsingPage): string {
+  const nameOf = ({ path }: UsedOnPage) => (shared === null ? path : `the ${shared} of the site`);
+  if (live && preview && nameOf(live) === nameOf(preview)) return `${nameOf(live)} (live and preview)`;
+  const places = [...(live ? [`${nameOf(live)} (live)`] : []), ...(preview ? [`${nameOf(preview)} (preview)`] : [])];
+  return places.join(', ');
 }
 
-function inUse({ pages, total }: ItemUses) {
+export function inUse({ pages, total }: ItemUses) {
   const named = pages.slice(0, PAGES_NAMED);
   const more = total > named.length ? ` and ${total - named.length} more` : '';
   const where = `${total === 1 ? 'A page shows' : `${total} pages show`} it: ${named.map(whereOf).join(', ')}${more}.`;
-  const how = 'Take it off these pages, preview and publish them, then try again.';
-  return refusal('MEDIA_ITEM_IN_USE', 'conflict', `The picture was not put in the trash. ${where} ${how}`);
+  const [these, them] = total === 1 ? ['that page', 'it'] : ['these pages', 'them'];
+  const how = `Take it off ${these}, preview and publish ${them}, then try again.`;
+  // Nothing is said of an earlier try of the request, which may still be on its way.
+  return refusal('MEDIA_ITEM_IN_USE', 'conflict', `The picture cannot go to the trash now. ${where} ${how}`);
 }
 
 type StateChange = Pick<z.output<typeof trashInput>, 'request' | 'item' | 'rev'>;
@@ -52,8 +57,9 @@ function workOf(media: Media, op: 'item.trash' | 'item.restore', { request, item
 
 export function trashItem(ctx: CoreContext, media: Media, input: z.output<typeof trashInput>): Promise<Change> {
   const admit = async (state: CatalogState) => {
-    const { id, state: now } = requireItem(media, state, input.item, 'write');
-    if (now === 'trashed') return;
+    const { id, rev, state: now } = requireItem(media, state, input.item, 'write');
+    // The journal refuses another revision, which also settles an earlier try of the request.
+    if (now === 'trashed' || rev !== input.rev) return;
     const uses = await usesFor(ctx, media, `~${id}`);
     if (uses.total > 0) throw inUse(uses);
   };

@@ -1,7 +1,8 @@
 // What Media shows in place of the pictures: nothing there yet, nothing that fits, loading, and why it cannot be read.
 import { CloudOff, ShieldAlert } from 'lucide-react';
 
-import type { Failure, MediaFilter } from './use-media';
+import type { Failure } from './use-answer';
+import { type MediaFilter, isWhole } from './use-media';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -45,7 +46,7 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
 export function emptyText({ withoutAlt, isTrash, folder, tag, text }: MediaFilter): string {
   const isNarrowed = [folder, tag, text].some((value) => value !== '');
   if (isTrash) return isNarrowed || withoutAlt ? 'No picture in the trash fits.' : 'The trash is empty.';
-  if (!withoutAlt) return isNarrowed ? 'No picture fits.' : 'Every picture is in the trash.';
+  if (!withoutAlt) return isNarrowed ? 'No picture fits.' : 'No picture here now. Pictures put in the trash are there.';
   if (isNarrowed) return 'None of the pictures that fit is without an alt text.';
   return 'Nothing left to describe: every picture has an alt text or is marked as decoration.';
 }
@@ -54,9 +55,11 @@ export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear:
   return (
     <EmptyState icon={ICON.noMatch} testId="media-no-match">
       {emptyText(filter)}{' '}
-      <button type="button" className={textButtonClass} onClick={onClear}>
-        Show all pictures
-      </button>
+      {isWhole(filter) ? null : (
+        <button type="button" className={textButtonClass} onClick={onClear}>
+          Show all pictures
+        </button>
+      )}
     </EmptyState>
   );
 }

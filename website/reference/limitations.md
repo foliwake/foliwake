@@ -491,8 +491,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - A trash is refused only for pages of the live site and the preview. A page that was never previewed, or a working
         file, may still name the picture: its next sync, preview or `page check` is refused until the picture is restored
         or the page changed.
-      - After a rollback the live site can show a picture that is in the trash. The page works, but a release of new
-        code, which builds the live pages again, is refused until the picture is restored.
+      - After a rollback the live site can show a picture that is in the trash. The page works. What builds that page
+        again is refused until the picture is restored: its preview, a publication without a preview,
+        `migration prepare`, and `code deploy`, which rebuilds every live page. `code release` and `code rollback` keep
+        the live pages as they are and are not refused.
       - The names of a picture in the trash cannot be given to another one, and one former name cannot be released.
       - `foliwake asset trash` and `restore` need a release of `@foliwake/cli` after 0.25.0. A `foliwake dev` older
         than the server shows a picture in the trash like any other, and a server older than the CLI is named as one.

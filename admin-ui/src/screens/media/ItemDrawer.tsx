@@ -8,6 +8,7 @@ import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
+import { ItemActions, type ItemDialog } from './ItemActions';
 import { ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
@@ -19,7 +20,7 @@ import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
 import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
-import { type Failure, failureOf } from './use-media';
+import { type Failure, failureOf } from './use-answer';
 import { useUses } from './use-uses';
 import { Viewer } from './viewer/Viewer';
 import type { Listing } from './viewer/use-shown';
@@ -29,11 +30,6 @@ import { Drawer } from '@/components/drawer';
 import { Button } from '@/components/ui/button';
 import { codeClass, monoClass, reviewListClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
-
-type ItemDialog =
-  | { kind: 'move' | 'trash' | 'untrash' }
-  | { kind: 'replace'; file: File | null }
-  | { kind: 'restore'; version: SizedVersion };
 
 interface ItemDrawerProps {
   core: CoreClient;
@@ -124,36 +120,6 @@ function Names({ item }: { item: MediaItem }) {
   );
 }
 
-interface ItemActionsProps {
-  item: MediaItem;
-  onReplace: () => void;
-  onAsk: (dialog: ItemDialog) => void;
-}
-
-/** What can be done with the picture; one in the trash can only be restored. */
-function ItemActions({ item, onReplace, onAsk }: ItemActionsProps) {
-  if (item.state === 'trashed') {
-    return (
-      <Button type="button" onClick={() => onAsk({ kind: 'untrash' })}>
-        Restore from the trash…
-      </Button>
-    );
-  }
-  return (
-    <>
-      <Button type="button" onClick={onReplace}>
-        Replace…
-      </Button>
-      <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'move' })}>
-        Rename or move…
-      </Button>
-      <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'trash' })}>
-        Move to trash…
-      </Button>
-    </>
-  );
-}
-
 interface LargePictureProps {
   picture: PictureOf;
   item: MediaItem;
@@ -203,6 +169,9 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const [dialog, setDialog] = useState<ItemDialog | null>(null);
   /** The version the viewer was opened with. */
   const [looking, setLooking] = useState<number | null>(null);
+  const [isSettling, setIsSettling] = useState(false);
+  /** Another number is another form: one that starts from the saved words. */
+  const [form, setForm] = useState(0);
   const using = useUses(core, site, item);
   const isBusy = dialog !== null || looking !== null;
   useNewer(item, using.uses, isBusy, () => {
@@ -222,6 +191,16 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     if (last !== id) navigate(siteHash(site, 'media', last));
   };
   const close = () => guard.leave(onClose);
+  /** The trash takes the form away: words that are typed in it are saved first, or left on purpose. */
+  const ask = (next: ItemDialog) => {
+    if (next.kind !== 'trash') return setDialog(next);
+    guard.leave(() => {
+      setForm((n) => n + 1);
+      // The details may be open for long: the question opens without the pages of then, and asks for those of now.
+      using.read();
+      setDialog(next);
+    });
+  };
   const replaceWith = (file: File | null) => setDialog({ kind: 'replace', file });
   const drop = useOneFile(replaceWith);
   const isAsked = useLeaveQuestion(guard) !== null;
@@ -237,7 +216,9 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       onClose={close}
       testId="media-drawer"
       footer={
-        item && mayWrite ? <ItemActions item={item} onReplace={() => replaceWith(null)} onAsk={setDialog} /> : undefined
+        item && mayWrite ? (
+          <ItemActions item={item} isSettling={isSettling} onReplace={() => replaceWith(null)} onAsk={ask} />
+        ) : undefined
       }
       drop={mayChange ? { ...drop.target, cover } : undefined}
     >
@@ -255,7 +236,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
           <div ref={where}>
             <Uses site={site} item={item} using={using} />
           </div>
-          {mayChange ? <ItemForm {...change} /> : <Words item={item} />}
+          {mayChange ? <ItemForm key={form} {...change} onOpen={setIsSettling} /> : <Words item={item} />}
           <Versions
             site={site}
             item={item}

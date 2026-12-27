@@ -26,9 +26,15 @@ export function TrashDialog({ using, ...dialog }: ItemDialogProps & { using: Usi
   const { site, item, onClose } = dialog;
   const { changing, send } = useStateChange(dialog, 'trash');
   const { uses, read } = using;
-  // The details may be open for long: the pages are asked for again.
-  useEffect(() => read(), [read]);
+  const { state } = changing;
+  // A request that did not go through may have met a page that is new: the pages are asked for again, and until they are
+  // told nothing can be sent.
+  const attempt = state.kind === 'refused' || state.kind === 'unknown' ? state : null;
+  useEffect(() => {
+    if (attempt !== null) read();
+  }, [read, attempt]);
   const isFree = uses !== null && uses.total === 0;
+  const isInUse = uses !== null && uses.total > 0;
   return (
     <Modal
       title="Move to the trash?"
@@ -45,10 +51,12 @@ export function TrashDialog({ using, ...dialog }: ItemDialogProps & { using: Usi
         />
       }
     >
-      <p>
-        <code className={codeClass}>{item.path}</code> leaves the lists, and no page can newly show it. Its versions and
-        texts are kept, and so are its names: no other picture can have them. You can restore it at any time.
-      </p>
+      {isInUse ? null : (
+        <p>
+          <code className={codeClass}>{item.path}</code> leaves the lists, and no page can newly show it. Its versions
+          and texts are kept, and so are its names: no other picture can have them. You can restore it at any time.
+        </p>
+      )}
       <Standing site={site} item={item} using={using} />
       <ChangeProblem changing={changing} />
     </Modal>

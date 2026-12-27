@@ -25,13 +25,19 @@ export function unknownAsset(reference: string, near: readonly string[]): AssetP
   return problem('CONTENT_ASSET_UNKNOWN', message, fix);
 }
 
+/** The command that takes an item out of the trash. A shell would read `~<id>` as a folder, so it is quoted. */
+export const restoreCommand = (name: string): string =>
+  `foliwake asset restore ${name.startsWith('~') ? `'${name}'` : name}`;
+
 /** The item is there and keeps its name; the command takes the name as the author wrote it. */
-export const trashedAsset = (reference: string): AssetProblem =>
-  problem(
+export function trashedAsset(reference: string): AssetProblem {
+  const command = restoreCommand(reference.trim().slice(ASSET_SCHEME.length));
+  return problem(
     'CONTENT_ASSET_TRASHED',
     `${JSON.stringify(reference)} is in the trash of the media catalog.`,
-    `Restore it: \`foliwake asset restore ${reference.trim().slice(ASSET_SCHEME.length)}\`. Or name another picture.`,
+    `Restore it: \`${command}\`. Or name another picture.`,
   );
+}
 
 export const notAPicture = (reference: string, kind: string): AssetProblem =>
   problem(

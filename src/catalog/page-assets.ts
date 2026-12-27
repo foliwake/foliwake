@@ -92,6 +92,24 @@ export function checkedAssets(options: CheckedAssetsOptions): CheckedAssets {
   return { resolve, describe: async () => UNSEEN, meaning };
 }
 
+/** Why the item with this id may not be shown for `reference`; null: it may. */
+export type ItemCheck = (reference: string, id: string) => AssetProblem | null;
+
+/**
+ * Judges items that pages were made with once more, by one new read of the catalog: one may have been put in the trash
+ * since. The same check as when they were resolved.
+ */
+export async function checkAgain({ catalog, maxBytes }: Pick<CheckedAssetsOptions, 'catalog' | 'maxBytes'>) {
+  const index = new AssetIndex((await catalog.read()).state);
+  const check: ItemCheck = (reference, id) => {
+    const item = index.find({ by: 'id', id });
+    if (item === null) return missingItem(reference, id);
+    const found = usableAsset(factsOf(item), reference, maxBytes);
+    return found.kind === 'problem' ? found : null;
+  };
+  return check;
+}
+
 /**
  * What a name is kept as that no page shows (a block the live code does not know). It means what it meant before, or
  * the item it names now, whatever else is wrong with that item: who shows it later checks it. Null: nothing yet.

@@ -3,6 +3,7 @@ import { ChevronRight, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import type { MediaFolder } from '../../api/media-types';
+import type { Asked } from './use-answer';
 import type { Folders } from './use-folders';
 
 import { textButtonClass } from '@/lib/classes';
@@ -31,7 +32,7 @@ interface TreeProps {
 
 interface TrashProps {
   /** How many pictures are there. */
-  inTrash: number;
+  inTrash: Asked<number>;
   onTrash: () => void;
 }
 
@@ -43,7 +44,8 @@ function Name({
   icon,
 }: {
   label: string;
-  count: number;
+  /** Null: not known, so nothing is said of it. */
+  count: number | null;
   isCurrent: boolean;
   onPick: () => void;
   icon?: ReactNode;
@@ -52,10 +54,12 @@ function Name({
     <button type="button" className={NAME} aria-current={isCurrent} onClick={onPick}>
       {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      <span className="text-muted-foreground text-xs font-normal tabular-nums">
-        {count}
-        <span className="sr-only"> pictures</span>
-      </span>
+      {count === null ? null : (
+        <span className="text-muted-foreground text-xs font-normal tabular-nums">
+          {count}
+          <span className="sr-only"> pictures</span>
+        </span>
+      )}
     </button>
   );
 }
@@ -102,6 +106,26 @@ function Level({ at, ...tree }: TreeProps & { at: string }) {
   );
 }
 
+/** Always there, whatever is known of what is in it: it is the only way back for a picture. */
+function Trash({ inTrash, isCurrent, onTrash }: TrashProps & { isCurrent: boolean }) {
+  const icon = <Trash2 className="size-4" aria-hidden="true" />;
+  return (
+    <div className="mt-2 grid gap-1 border-t pt-2" data-testid="media-trash">
+      <div className={cn(ROW, 'pl-2')}>
+        <Name label="Trash" count={inTrash.answer} isCurrent={isCurrent} onPick={onTrash} icon={icon} />
+      </div>
+      {inTrash.failure ? (
+        <p className="text-muted-foreground px-2 text-xs" role="status">
+          Its pictures could not be counted.{' '}
+          <button type="button" className={textButtonClass} onClick={inTrash.ask}>
+            Try again
+          </button>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function FolderTree({ inTrash, onTrash, ...tree }: TreeProps & TrashProps) {
   const top = tree.folders.levels[''];
   const total = top ? top.items + top.folders.reduce((sum, { items }) => sum + items, 0) : null;
@@ -121,17 +145,7 @@ export function FolderTree({ inTrash, onTrash, ...tree }: TreeProps & TrashProps
           </button>
         </p>
       ) : null}
-      {inTrash > 0 || tree.current === null ? (
-        <div className={cn(ROW, 'mt-2 border-t pt-2 pl-2')} data-testid="media-trash">
-          <Name
-            label="Trash"
-            count={inTrash}
-            isCurrent={tree.current === null}
-            onPick={onTrash}
-            icon={<Trash2 className="size-4" aria-hidden="true" />}
-          />
-        </div>
-      ) : null}
+      <Trash inTrash={inTrash} isCurrent={tree.current === null} onTrash={onTrash} />
     </nav>
   );
 }

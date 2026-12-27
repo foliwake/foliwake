@@ -2,7 +2,7 @@
 // resolved to an item now, checked, and kept in the snapshot, so that nothing that happens to a path later changes what
 // a selected snapshot means.
 import type { CheckedAssets, CheckedAssetsOptions, NameMap } from '../catalog/index.js';
-import { checkedAssets, keptName } from '../catalog/index.js';
+import { checkAgain, checkedAssets, keptName } from '../catalog/index.js';
 import { hasErrors } from '../content/diagnostics.js';
 import type { AssetProblem, NamedAsset, PageAssets } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
@@ -35,8 +35,8 @@ export function namesOfSync(
   return { assets, meaning: assets.meaning };
 }
 
-/** A name in a block that no page rendered: it is of no valid form, or means another item than before. */
-export interface UnrenderedProblem {
+/** A problem of a name that the page itself does not tell. */
+export interface NameProblemOnPage {
   page: PageResult;
   at: NamedAsset;
   problem: AssetProblem;
@@ -45,7 +45,8 @@ export interface UnrenderedProblem {
 export interface NamedItems {
   /** The map `assets` of the snapshot, sorted; null when its pages name no item. */
   assets: Record<string, SnapshotAsset> | null;
-  problems: UnrenderedProblem[];
+  /** Names in blocks that no page rendered: of no valid form, or meaning another item than before. */
+  problems: NameProblemOnPage[];
 }
 
 /**
@@ -54,7 +55,7 @@ export interface NamedItems {
  */
 export async function namedItems(pages: readonly PageResult[], { meaning }: SyncNames): Promise<NamedItems> {
   const items = new Map(pages.flatMap((page) => Object.entries(page.assets?.items ?? {})));
-  const problems: UnrenderedProblem[] = [];
+  const problems: NameProblemOnPage[] = [];
   for (const page of pages.filter(({ diagnostics }) => !hasErrors(diagnostics))) {
     for (const at of page.assetNames ?? []) {
       if (items.has(at.reference)) continue;
@@ -64,6 +65,32 @@ export async function namedItems(pages: readonly PageResult[], { meaning }: Sync
     }
   }
   return { assets: mapOf(items), problems };
+}
+
+/** The items a page shows, each where the page names it first. */
+function shownItems(page: PageResult): { at: NamedAsset; item: string }[] {
+  const start = { line: 1, column: 1 };
+  return Object.entries(page.assets?.items ?? {}).map(([reference, item]) => {
+    const at = page.assetNames?.find((name) => name.reference === reference) ?? { ...start, reference };
+    return { at, item };
+  });
+}
+
+/**
+ * The items that pages show and may show no more: asked right before a snapshot is selected, for a sync renders its
+ * pages without the site's lease. The catalog is read once, and not at all when the pages show no item.
+ */
+export async function noLongerShown(
+  pages: readonly PageResult[],
+  options: SyncAssets | undefined,
+): Promise<NameProblemOnPage[]> {
+  const shown = pages.flatMap((page) => shownItems(page).map((each) => ({ page, ...each })));
+  if (options === undefined || shown.length === 0) return [];
+  const problemOf = await checkAgain(options);
+  return shown.flatMap(({ page, at, item }) => {
+    const problem = problemOf(at.reference, item);
+    return problem === null ? [] : [{ page, at, problem }];
+  });
 }
 
 function mapOf(items: ReadonlyMap<string, string>): NamedItems['assets'] {

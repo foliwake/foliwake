@@ -4,7 +4,7 @@ import { useEffect, useReducer, useRef } from 'react';
 
 import type { CoreClient } from '../../../api/core';
 import type { MediaItem, MediaRow } from '../../../api/media-types';
-import { failureOf } from '../use-media';
+import { failureOf } from '../use-answer';
 import { type Shown, next } from './shown-model';
 
 /** The list a picture was opened from, as far as it is read. */

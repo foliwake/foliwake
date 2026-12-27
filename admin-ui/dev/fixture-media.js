@@ -1,6 +1,6 @@
 // @ts-check
-// Fixture answers of the read procedures of `media.*`, for UI development: two pictures and one in the trash, which nobody can change. There are no
-// bytes behind them, so their thumbnails show the icon of a missing picture.
+// Fixture answers of the read procedures of `media.*`, for UI development: two pictures and one in the trash, which
+// nobody can change. There are no bytes behind them, so their thumbnails show the icon of a missing picture.
 const AT = '2026-11-02T09:00:00Z';
 
 /**

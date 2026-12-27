@@ -5,6 +5,10 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
+import { inUse } from '../../dist/core/media/trash.js';
+import { liveSyncInputs } from '../../dist/operations/site-content.js';
+import { syncSource } from '../../dist/sources/coordinator.js';
+import { loadRegistry } from '../../dist/sources/registry.js';
 import { accessTestHooks } from '../../dist/core/media/access.js';
 import { openStore } from '../../dist/store/index.js';
 import { entriesAt, page } from '../catalog/asset-site.js';
@@ -248,7 +252,8 @@ describe('pages', { concurrency: 1 }, () => {
       const stopped = await preview(['two']);
       assert.notEqual(stopped.state, 'succeeded');
       assert.match(problemsIn(stopped), /CONTENT_ASSET_TRASHED/);
-      assert.ok(problemsIn(stopped).includes(`foliwake asset restore ${nameOf()}`), problemsIn(stopped));
+      const typed = by === 'id' ? `'${nameOf()}'` : nameOf(); // a shell would take ~ for a folder
+      assert.ok(problemsIn(stopped).includes(`foliwake asset restore ${typed}\``), problemsIn(stopped));
       assert.deepEqual(await releases(), before);
       const { diagnostics } = await core.content.validate({ site: 'a', input: { kind: 'workspace' } });
       assert.ok(
@@ -266,6 +271,49 @@ describe('pages', { concurrency: 1 }, () => {
       ok(await preview());
     });
   }
+
+  test('a picture put in the trash while a sync runs is not selected; the same sync again tells it', T, async () => {
+    const { item } = await created('signs/during');
+    const site = await t.runtime.siteSettings('a');
+    const pushed = { home: 'Hello.', five: 'Text.\n\n![x](asset:signs/during)' };
+    // Its files are there; the sync that brought them is made again, with a change between its reading and selection.
+    ok(await push(pushed));
+    const before = (await core.sources.list({ site: 'a' })).sources[0].selected;
+    const inputs = liveSyncInputs(site);
+    let reads = 0;
+    const { read } = inputs.assets.catalog;
+    const assets = { ...inputs.assets, catalog: { read: () => ((reads += 1), read()) } };
+    const registry = await loadRegistry();
+    const syncing = (beforeSelect) =>
+      syncSource(site, 'content', { ...inputs, assets, registry, env: process.env, hooks: { beforeSelect } });
+    const raced = await syncing(async () => {
+      assert.equal(reads, 1);
+      await trashed(item);
+    });
+    assert.deepEqual([raced.accepted, raced.status, raced.code], [false, 'rejected', 'CONTENT_ASSET_TRASHED']);
+    assert.equal(reads, 2, 'one read inside the selection');
+    const [problem] = raced.diagnostics.filter(({ code }) => code === 'CONTENT_ASSET_TRASHED');
+    assert.match(problem.fix, /foliwake asset restore signs\/during/);
+    assert.deepEqual((await core.sources.list({ site: 'a' })).sources[0].selected, before);
+    await core.media.restore(change(await core.media.get({ site: 'a', item: 'signs/during' })));
+    assert.equal((await syncing()).accepted, true);
+  });
+
+  test('an entry that lands late: the refusal for uses settles nothing, another revision does', T, async () => {
+    const { item } = await created('signs/slow');
+    ok(await push({ home: 'Hello.', six: '![x](asset:signs/slow)' }));
+    ok(await preview(['six']));
+    // The first try stopped before anybody saw its entry; the picture is on a page since.
+    const input = { site: 'a', request: newRequest(), item: `~${item.id}`, rev: item.rev };
+    assert.equal(await codeOf(core.media.trash(input)), 'MEDIA_ITEM_IN_USE');
+    assert.equal((await core.media.request({ site: 'a', request: input.request })).state, 'unknown');
+    const changes = [{ op: 'item.trash', item: item.id, expect: { rev: item.rev } }];
+    await writeCandidate(store, { org: 'default', site: 'a' }, changes, { id: input.request, by: 'operator:cli' });
+    assert.equal((await core.media.request({ site: 'a', request: input.request })).state, 'pending');
+    assert.deepEqual((await core.media.trash(input)).item.state, 'trashed');
+    const back = (await core.media.restore(change(await core.media.get({ site: 'a', item: 'signs/slow' })))).item;
+    assert.equal(await codeOf(core.media.trash({ ...change(back), rev: item.rev })), 'CATALOG_ITEM_CHANGED');
+  });
 
   test('a trash sent before a crash ends after a preview that shows the item, and the page goes on', T, async () => {
     const { item } = await created('signs/late');
@@ -310,4 +358,15 @@ describe('pages', { concurrency: 1 }, () => {
     const back = await core.media.restore(change(gone));
     assert.equal(await codeOf(core.media.trash(change(back.item))), 'MEDIA_ITEM_IN_USE');
   });
+});
+
+test('a refusal names each page by the path of the channel that shows it', () => {
+  const on = (path) => ({ path, versions: [1], link: null });
+  const page = (more) => ({ id: 'p', title: null, path: '/new', shared: null, source: 'has', ...more });
+  const said = (...pages) => inUse({ pages, total: pages.length }).coreError.message;
+  assert.match(said(page({ live: on('/old'), preview: null })), /shows it: \/old \(live\)\./);
+  assert.match(said(page({ live: on('/old'), preview: on('/new') })), /: \/old \(live\), \/new \(preview\)\./);
+  assert.match(said(page({ live: on('/new'), preview: on('/new') })), /: \/new \(live and preview\)\./);
+  const header = page({ shared: 'header', live: on('/parts/a'), preview: on('/parts/b') });
+  assert.match(said(header), /: the header of the site \(live and preview\)\./);
 });

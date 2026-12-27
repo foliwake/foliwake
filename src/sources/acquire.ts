@@ -53,6 +53,8 @@ export interface Complete {
   confirmedIds: string[];
   /** The raw tables were kept from the base snapshot (a scoped sync): it selects only onto that base. */
   keptTables?: boolean;
+  /** What is wrong now with the catalog items its pages show, asked inside the lease of the selection. */
+  itemsAtSelect(): Promise<SourceDiagnostic[]>;
   scope: ScopeReport | null;
 }
 
