@@ -59,8 +59,9 @@ export function trashItem(ctx: CoreContext, media: Media, input: z.output<typeof
   const admit = async (state: CatalogState) => {
     const { id, rev, state: now } = requireItem(media, state, input.item, 'write');
     // The journal refuses an earlier revision for good, which also settles an earlier try of the request. A later one
-    // may still become the item's before the commit, so its uses are looked at.
-    if (now === 'trashed' || input.rev < rev) return;
+    // may still become the item's before the commit, as by a restore on its way, so its uses are looked at.
+    const isSettled = now === 'trashed' ? input.rev <= rev : input.rev < rev;
+    if (isSettled) return;
     const uses = await usesFor(ctx, media, `~${id}`);
     if (uses.total > 0) throw inUse(uses);
   };

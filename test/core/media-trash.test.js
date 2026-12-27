@@ -365,6 +365,9 @@ describe('pages', { concurrency: 1 }, () => {
     const { live: shown } = await core.media.uses({ site: 'a', item: 'signs/back' });
     assert.equal(shown.pages, 1);
     assert.equal((await core.media.trash(change(gone))).outcome, 'unchanged');
+    // The revision a restore on its way would make: the item is active then, and the page shows it.
+    const ahead = { ...change(gone), rev: gone.rev + 1 };
+    assert.equal(await codeOf(core.media.trash(ahead)), 'MEDIA_ITEM_IN_USE');
     const back = await core.media.restore(change(gone));
     assert.equal(await codeOf(core.media.trash(change(back.item))), 'MEDIA_ITEM_IN_USE');
   });

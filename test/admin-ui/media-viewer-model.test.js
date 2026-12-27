@@ -177,7 +177,23 @@ const REACHES = [
 ];
 test('where a new version is needed, counted by what a preview can change', () => {
   for (const [uses, expected] of REACHES) assert.equal(words.reachText(uses), expected);
-  assert.match(words.reachText(from({ has: 1 }, 0, [{ shared: 'header' }])), /A header or footer is among them/);
+  const on = (path, shared = null) => ({ path, shared, versions: [1], link: null });
+  const reach = (live, preview) => words.reachText(from({ has: 1 }, 0, [{ shared: 'header', live, preview }]));
+  assert.match(reach(null, on('/h', 'header')), /A header or footer is among them/);
+  assert.match(reach(on('/h', 'footer'), on('/h')), /A header or footer is among them/);
+  assert.doesNotMatch(reach(on('/h'), null), /header or footer/, 'where it shows the picture it is an ordinary page');
+});
+
+test('a page is named as each channel has it, and once only when both agree', () => {
+  const on = (path, shared = null) => ({ path, shared, versions: [1], link: null });
+  const named = (live, preview) => words.pageNames({ path: '/x', shared: 'header', live, preview });
+  assert.deepEqual(named(on('/a'), on('/a')), ['/a']);
+  assert.deepEqual(named(on('/a'), null), ['/a']);
+  assert.deepEqual(named(on('/a'), on('/b')), ['Live: /a', 'Preview: /b']);
+  assert.deepEqual(named(on('/a'), on('/a', 'header')), ['Live: /a', 'Preview: Header of other pages (/a)']);
+  assert.deepEqual(named(on('/a', 'footer'), on('/a', 'footer')), ['Footer of other pages']);
+  const parts = ['Live: Footer of other pages (/a)', 'Preview: Footer of other pages (/b)'];
+  assert.deepEqual(named(on('/a', 'footer'), on('/b', 'footer')), parts);
 });
 
 test('the versions of a channel, in words', () => {
