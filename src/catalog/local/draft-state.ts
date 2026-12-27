@@ -16,7 +16,7 @@ export type DraftState = 'new' | 'different' | 'earlier' | 'current' | 'unverifi
 export interface JudgedDraft {
   /** The item path: `signs/left-arm`. */
   name: string;
-  /** Below the code root. */
+  /** As messages name it. */
   file: string;
   state: DraftState;
   /** The state in words, for the author. */

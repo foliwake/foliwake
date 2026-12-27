@@ -115,6 +115,8 @@ export interface RawSiteConfig {
   data?: RawDataSetting;
   /** `{}`: the sync reads the tables of the site's collections (structured-content.md §5.5); absent: off. */
   collections?: Record<string, never>;
+  /** The folder of draft pictures (src/sites/draft-pictures-dir.ts); absent = `.foliwake/drafts` of the code root. */
+  draftPicturesDir?: string;
 }
 
 /** A site entry with its effective addresses filled in (what the registry rules and the runtime use). */
@@ -204,6 +206,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   fileCeilings?: FileCeilings;
   /** True with the site setting `collections`: syncs read the tables of its collections. Absent: off. */
   collections?: true;
+  /** The folder that the setting `draftPicturesDir` names, absolute; absent: the usual place. */
+  draftPicturesDir?: string;
 }
 
 /** A Site with storage whose credentials are all present (selectSite(), assertCredentials()). */

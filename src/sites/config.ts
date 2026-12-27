@@ -2,7 +2,7 @@
 // to its frontend repository, content directory, bucket, state and hosts.
 // The whole registry is validated before any command writes or listens.
 // Each resolved site has what the publisher, branch manager and CLI need.
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type Env, setting } from '@foliwake/release-formats/brand';
@@ -21,6 +21,8 @@ import { siteCredentialProblems } from './credential-env.js';
 import { normalizeEndpoint, storageProblems, storageTarget } from './storage-config.js';
 import { SiteHasNoStorageError, storageOptional, withLocalProjectDefaults } from './local-project.js';
 import { CLOUDFLARE_PLAN_NAMES, cacheProblems } from './cache-providers.js';
+import { draftPicturesDirProblems, draftPlaceProblems } from './draft-pictures-dir.js';
+import { realPlace } from './real-place.js';
 
 export type { RawCacheProvider } from './cache-providers.js';
 
@@ -63,22 +65,6 @@ export { normalizeEndpoint, storageTarget };
 // single label below it (a branch label).
 export function isUnderHost(host: string, base: string): boolean {
   return host === base || host.endsWith(`.${base}`);
-}
-
-async function canonical(p: string): Promise<string> {
-  // Canonical path for duplicate detection: resolve symlinks of the longest existing prefix.
-  let current = p;
-  const rest: string[] = [];
-  for (;;) {
-    try {
-      return path.join(await realpath(current), ...rest.reverse());
-    } catch {
-      const parent = path.dirname(current);
-      if (parent === current) return p;
-      rest.push(path.basename(current));
-      current = parent;
-    }
-  }
 }
 
 type JsonObject = Record<string, unknown>;
@@ -124,6 +110,7 @@ const SITE_KEYS = [
   'files',
   'data',
   'collections',
+  'draftPicturesDir',
 ];
 
 // A key the site entry may not have (the retired `contentRoot` gets its own fix elsewhere).
@@ -137,7 +124,9 @@ function unknownKeyProblems(site: JsonObject, where: string): string[] {
 function settingProblems(site: JsonObject, installation: JsonObject): string[] {
   const media = mediaSettingProblems(site.media);
   const files = fileSettingProblems(site, fileCeilingsOf(installation.files));
-  return [...media, ...codeReleaseProblems(site.codeRelease), ...files, ...collectionsProblems(site.collections)];
+  const drafts = draftPicturesDirProblems(site.draftPicturesDir);
+  const code = codeReleaseProblems(site.codeRelease);
+  return [...media, ...code, ...files, ...collectionsProblems(site.collections), ...drafts];
 }
 
 
@@ -261,7 +250,7 @@ async function validateRegistry(raw: { sites: EffectiveSiteConfig[] }, dir: stri
     const target = site.storage ? storageTarget(site.storage) : null;
     if (target !== null && targets.has(target)) problems.push(`sites "${targets.get(target)}" and "${site.id}" use the same storage target ${target}; every site needs its own bucket`);
     if (target !== null) targets.set(target, site.id);
-    const state = await canonical(resolveFrom(dir, site.stateDir));
+    const state = await realPlace(resolveFrom(dir, site.stateDir));
     if (states.has(state)) problems.push(`sites "${states.get(state)}" and "${site.id}" use the same stateDir ${state}`);
     states.set(state, site.id);
     for (const host of site.liveHosts) {
@@ -365,6 +354,8 @@ export async function parseProjectConfig({ raw: parsed, file, env = process.env,
     fileCeilings: fileCeilingsOf(raw.files),
   };
   const sites = new Map(sitesOf.map((site, i) => [site.id, siteRuntime({ site, addresses: resolved[i] as ResolvedSiteAddresses, dir, env, top })]));
+  const draftProblems = await draftPlaceProblems(sites.values(), allowNoSites); // only a database may have no sites yet
+  if (draftProblems.length) throw new ConfigError(absolute, draftProblems);
   return { file: absolute, dir, version: 1, livePort: top.livePort, previewPort: top.previewPort, cacheUrl: top.cacheUrl, addresses: parseAddressDefaults(raw.addresses), sites, siteStore: null, sitesRevision: null };
 }
 

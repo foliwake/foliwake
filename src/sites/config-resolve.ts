@@ -123,6 +123,7 @@ export function siteRuntime({
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
     ...dataSettingOf(site, top.fileCeilings),
     ...collectionsSettingOf(site),
+    ...(site.draftPicturesDir === undefined ? {} : { draftPicturesDir: resolveFrom(dir, site.draftPicturesDir) }),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {
       url: top.cacheUrl,

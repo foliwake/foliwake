@@ -2,7 +2,7 @@
 // drafts of pictures. Local files only. A change of any of them is told in one way, by the names of the files.
 import path from 'node:path';
 
-import { observeDrafts } from '../catalog/index.js';
+import { draftsFolderOf, observeDrafts } from '../catalog/index.js';
 import { propertyOf } from '../publish/records.js';
 import { watchCollections } from './dev-collections.js';
 import type { StartDevServerOptions } from './dev-options.js';
@@ -19,7 +19,7 @@ export interface ContentWatching {
   log: (text: string) => void;
 }
 
-type Watched = Pick<StartDevServerOptions, 'cwd' | 'contentRoot' | 'collections' | 'assetSource'>;
+type Watched = Pick<StartDevServerOptions, 'cwd' | 'contentRoot' | 'collections' | 'assetSource' | 'drafts'>;
 
 /** A file named by a content-source event (cwd-relative); never an absolute path. */
 const projectFile = (file: string): string =>
@@ -56,6 +56,7 @@ export async function watchContent(watched: Watched, watching: ContentWatching):
   if (collections) stops.push(await watchCollections(collections, { codeRoot: cwd, ...polled('collection') }));
   if (!assetSource) return;
   // Nothing else watches the drafts: they are polled also where the rescans of the pages are turned off (0).
-  const drafts = { ...polled('draft'), intervalMs: intervalMs || undefined };
-  stops.push(await watchPolled({ observe: async () => observeDrafts(cwd).files, ...drafts }));
+  const drafts = watched.drafts ?? draftsFolderOf({ codeRoot: cwd });
+  const polling = { ...polled('draft'), intervalMs: intervalMs || undefined };
+  stops.push(await watchPolled({ observe: async () => observeDrafts(drafts).files, ...polling }));
 }

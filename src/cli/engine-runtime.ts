@@ -14,6 +14,7 @@ import type {
 import type { CoreRuntime } from '../core/index.js';
 import { folderConfig } from './config-file.js';
 import type { NamedPictures, NamedPicturesOptions } from './named-pictures.js';
+import type { ProjectDrafts, ProjectDraftsOptions } from './project-drafts.js';
 
 /** The core caller type of the contract (@foliwake/core-contract) the package's commands hold. */
 type ContractCaller = LocalCore['core'];
@@ -151,6 +152,8 @@ async function created(folder: string): Promise<string | null> {
 interface EngineRuntime extends LocalRuntime {
   /** Where the working files of a project name items of the media catalog. */
   namedPictures(options: NamedPicturesOptions): Promise<NamedPictures>;
+  /** Where the draft pictures of a project are; null without a configuration. */
+  projectDrafts(options: ProjectDraftsOptions): Promise<ProjectDrafts | null>;
 }
 
 export const engineRuntime: EngineRuntime = {
@@ -177,4 +180,5 @@ export const engineRuntime: EngineRuntime = {
   dev,
   created,
   namedPictures: async (options) => (await import('./named-pictures.js')).namedPictures(options),
+  projectDrafts: async (options) => (await import('./project-drafts.js')).projectDrafts(options),
 };

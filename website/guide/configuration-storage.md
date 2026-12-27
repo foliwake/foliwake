@@ -36,6 +36,12 @@ Its `id` defaults to `site`, its state folder to `./.foliwake` and its hosts to 
 publication and code releases refuse it with `SITE_HAS_NO_STORAGE`: they run on a server
 (`--server <address>`, or link the folder with `foliwake site link`).
 
+A site may also name the folder of its [draft pictures](/guide/writing-content#drafts-folder):
+`"draftPicturesDir": "../content/.foliwake/drafts"`. Without it they are in `.foliwake/drafts` of the code. The setting is
+for the computer you write on. A new site made from the project file does not get it, and a server that keeps its sites in
+a database refuses it. An engine older than the setting refuses the whole file (`unknown key`), so update every computer,
+image and CI job that reads the file first.
+
 An entry that names `storage` is a full site, as a server keeps it: it also needs `stateDir`, `liveHosts` and
 `previewBaseHost`, and a local `foliwake serve all` or `foliwake admin` can run it (below). A file with
 installation `addresses`, `provisioning` or a site store is a server's file; every site there names its storage.

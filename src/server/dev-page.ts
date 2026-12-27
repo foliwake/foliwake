@@ -9,6 +9,7 @@ import {
 } from '@foliwake/release-formats/site-chrome';
 import { pageTemplate } from '@foliwake/release-formats/templates';
 
+import type { SiteResult } from '../content/index.js';
 import type { PageResult } from '../content/page.js';
 import type { SiteCode } from '../content/site-code.js';
 import { renderDiagnosticsPage, renderPageShell } from './html.js';
@@ -48,6 +49,16 @@ export async function localPageHtml(
   const head = siteCode?.head ?? null;
   const shell = { page, lang: page.lang ?? lang, htmlContract, componentCss, template, headFields, chrome, head };
   return renderPageShell(shell);
+}
+
+/** The list of all problems of the working site. */
+export function diagnosticsHtml({ pages, diagnostics }: SiteResult): string {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error').length;
+  return renderDiagnosticsPage({
+    title: 'Content diagnostics',
+    intro: `${pages.length} page(s), ${diagnostics.length} diagnostic(s), ${errors} error(s).`,
+    diagnostics,
+  });
 }
 
 /** What a page that cannot be rendered shows in its place: its problems. */

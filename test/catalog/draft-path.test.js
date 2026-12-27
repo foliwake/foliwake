@@ -9,11 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
-import { localDrafts, observeDrafts } from '../../dist/catalog/index.js';
+import { draftsFolderOf, localDrafts, observeDrafts } from '../../dist/catalog/index.js';
 import { readBelow } from '../../dist/catalog/local/draft-path.js';
 import { DRAFTS, draft, png } from './draft-site.js';
 
 const T = { timeout: 30_000 };
+const usual = (codeRoot) => draftsFolderOf({ codeRoot });
 const NAME = 'signs/arm';
 const FILE = `${DRAFTS}/${NAME}.png`;
 
@@ -58,20 +59,20 @@ for (const [index, [name, [change, says, why]]] of Object.entries(CASES).entries
   test(`${name}: the listing, both readings and the observer agree`, T, async () => {
     const folder = path.join(root, `${index}`);
     await draft(folder, `${NAME}.png`, mine);
-    const drafts = localDrafts(folder);
+    const drafts = localDrafts(usual(folder));
     const good = (await drafts.read([NAME])).get(NAME);
     assert.equal(good.kind, 'picture');
-    const seen = observeDrafts(folder).files;
+    const seen = observeDrafts(usual(folder)).files;
 
     await change(folder);
     await assert.rejects(good.read(), 'a later reading for a browser');
     if (why !== null) {
-      await assert.rejects(readBelow(folder, FILE, mine.length), (error) => (assert.equal(error.why, why), true));
+      await assert.rejects(readBelow(usual(folder), FILE, mine.length), (error) => error.why === why);
     }
     const now = (await drafts.read([NAME])).get(NAME) ?? null;
     if (says === null) assert.equal(now, null);
     else assert.match(`${now.kind}: ${now.message}`, new RegExp(`^bad: .*${says.source}`));
-    assert.notDeepEqual([...observeDrafts(folder).files], [...seen], 'a kept site sees it');
+    assert.notDeepEqual([...observeDrafts(usual(folder)).files], [...seen], 'a kept site sees it');
   });
 }
 
@@ -80,8 +81,8 @@ test('a linked state folder without drafts claims nothing', T, async () => {
   await mkdir(folder);
   await mkdir(`${folder}-state`);
   await symlink(`${folder}-state`, path.join(folder, '.foliwake'));
-  assert.equal((await localDrafts(folder).read([NAME])).size, 0);
-  assert.equal(observeDrafts(folder).files.size, 0);
+  assert.equal((await localDrafts(usual(folder)).read([NAME])).size, 0);
+  assert.equal(observeDrafts(usual(folder)).files.size, 0);
 });
 
 test('a file that grows while it is read is not read on', T, async (t) => {
@@ -98,6 +99,6 @@ test('a file that grows while it is read is not read on', T, async (t) => {
     read += answer.bytesRead;
     return answer;
   });
-  await assert.rejects(readBelow(folder, FILE, 64 * 1024 * 1024), ({ why }) => why === 'changed');
+  await assert.rejects(readBelow(usual(folder), FILE, 64 * 1024 * 1024), ({ why }) => why === 'changed');
   assert.ok(read <= mine.length + 1, `${read} bytes read`);
 });

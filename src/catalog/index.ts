@@ -57,7 +57,8 @@ export {
   siteAssets,
 } from './site-assets.js';
 export { type DraftUse, LocalAssets, type LocalPicture, type LocalPictures, unaskedAssets } from './local/assets.js';
-export { DRAFTS_FOLDER, observeDrafts } from './local/draft-files.js';
+export { listDrafts, observeDrafts } from './local/draft-files.js';
+export { type DraftsFolder, draftsFolderOf, formerDraftsOf } from './local/drafts-folder.js';
 export { type DraftSource, localDrafts } from './local/drafts.js';
 export {
   type AssetLink,

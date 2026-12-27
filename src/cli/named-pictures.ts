@@ -9,13 +9,13 @@ import { type PageAssetNames, pageAssetNames } from '../content/page-asset-names
 import type { PageMapper } from '../content/page-mapping.js';
 import { readSource } from '../content/page-source.js';
 import { readSiteCode } from '../content/site-code.js';
-import { type ProjectConfig, type Site, chooseSite } from '../sites/config.js';
 import { type SourceConfig, SourceError } from '../sources/config.js';
 import { markdownFiles } from '../sources/content-root.js';
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
 import { pageMapperOf } from '../sources/mappings.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
 import { loadProject } from './config-file.js';
+import { siteOnServer } from './site-on-server.js';
 
 export interface NamedPicturesOptions {
   /** `--config`; undefined: the project of this folder, as every local command chooses it. */
@@ -53,11 +53,6 @@ interface PageFolder {
 }
 
 const fromHere = (file: string): string => path.relative(process.cwd(), file).split(path.sep).join('/') || '.';
-
-function siteOf(project: ProjectConfig, id: string | undefined): Site {
-  const isOnly = project.sites.size === 1;
-  return chooseSite(project, isOnly ? undefined : id);
-}
 
 function whyUnread(error: unknown): string {
   if (error instanceof SourceError) return error.message;
@@ -97,7 +92,7 @@ async function readFolder(found: NamedPictures, { root, mapper }: PageFolder, au
 
 /** Every `asset:` name in the working files of a site, in the order of its sources and their files. */
 export async function namedPictures({ config, site: id, content }: NamedPicturesOptions): Promise<NamedPictures> {
-  const site = siteOf(await loadProject(config), id);
+  const site = siteOnServer(await loadProject(config), id);
   const { authoringDefault } = await readSiteCode(site.codeRoot);
   const found: NamedPictures = { pages: 0, named: [], unread: [], elsewhere: [] };
 

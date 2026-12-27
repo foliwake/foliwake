@@ -14,8 +14,8 @@ import { propertyOf } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 import { DEFAULT_HOST, devListenHost, listenOn } from './dev-listen.js';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
-import { renderDiagnosticsPage, renderNotFoundPage } from './html.js';
-import { failedPageHtml, localPageHtml } from './dev-page.js';
+import { renderNotFoundPage } from './html.js';
+import { diagnosticsHtml, failedPageHtml, localPageHtml } from './dev-page.js';
 import { createLiveCodeWatcher } from './code-watcher.js';
 import { BASE_HEADERS, CODE_PREFIXES, NotFound, decodeSegments, isEngineFile, serveCodeFile } from './local-code.js';
 import { createDevChecker } from './dev-checks.js';
@@ -62,10 +62,11 @@ export function createDevServer({
   data = null,
   collections = null,
   assetSource = null,
+  drafts,
   keepSite = false,
 }: DevServerOptions): DevServer {
   const files = devFiles({ cwd, contentRoot, data, collections });
-  const devSite = createDevSite({ ...files, assetSource, mapper, sourceRoots, log, keep: keepSite });
+  const devSite = createDevSite({ ...files, assetSource, drafts, mapper, sourceRoots, log, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -83,14 +84,7 @@ export function createDevServer({
 
   async function serveDiagnostics(res: ServerResponse, method: Method): Promise<void> {
     const built = await devSite.current();
-    const { site } = built;
-    const errors = site.diagnostics.filter((d) => d.severity === 'error').length;
-    const html = renderDiagnosticsPage({
-      title: 'Content diagnostics',
-      intro: `${site.pages.length} page(s), ${site.diagnostics.length} diagnostic(s), ${errors} error(s).`,
-      diagnostics: site.diagnostics,
-    });
-    sendHtml(res, 200, withDrafts(html, built), method);
+    sendHtml(res, 200, withDrafts(diagnosticsHtml(built.site), built), method);
   }
 
   async function servePage(res: ServerResponse, rawPath: string, method: Method, built: BuiltSite): Promise<void> {
