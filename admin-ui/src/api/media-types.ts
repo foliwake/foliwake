@@ -56,6 +56,8 @@ export interface ChannelUses {
 
 export interface UsedOnPage {
   path: string;
+  /** What it is in this channel; null for a page of its own. */
+  shared: 'header' | 'footer' | null;
   versions: number[];
   link: string | null;
 }

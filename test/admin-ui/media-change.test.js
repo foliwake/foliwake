@@ -161,7 +161,7 @@ for (const [name, change] of Object.entries(CHANGES)) {
     assert.equal((await runOf(change, server).run.run()).kind, 'refused');
   });
 
-  test(`${name}: an id too old to be applied is refused only when the catalog has no record of it`, async () => {
+  test(`${name}: an id too old to be sent again settles nothing: an earlier try may still be saved`, async () => {
     const expired = failure(400, 'CATALOG_REQUEST_EXPIRED');
     const outcomeAfter = async (asked) => {
       const server = serverOf([{ throws: LOST }, { throws: expired }], { ask: [LOST, asked] });
@@ -171,7 +171,7 @@ for (const [name, change] of Object.entries(CHANGES)) {
     };
     assert.deepEqual(await Promise.all(['applied', 'unknown', 'pending'].map(outcomeAfter)), [
       'saved',
-      'refused',
+      'unknown',
       'unknown',
     ]);
   });

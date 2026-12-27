@@ -45,9 +45,9 @@ const PASSING: ReadonlySet<string> = new Set(['STATE_LOCKED', 'STORAGE_MOVED', '
 /**
  * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11), for
  * a reason that would have stopped every earlier try too: the only ones that end the doubt about a request that was
- * sent before. Any other refusal, whatever its status, can come from before the catalog was asked (the session, the site,
- * its storage), or be true only since: a page may show the picture now that did not at the first try
- * (MEDIA_ITEM_IN_USE), and that try may still be saved.
+ * sent before. Any other refusal, whatever its status, can come from before the catalog was asked (the session, the
+ * site, its storage), or be true only since: the request is too old now, or a page shows the picture that did not at
+ * the first try (MEDIA_ITEM_IN_USE), and that try may still be saved.
  */
 const DECIDED: ReadonlySet<string> = new Set([
   'CATALOG_UNKNOWN_ITEM',
@@ -79,7 +79,6 @@ function isLost(error: unknown): boolean {
 const isDecided = (error: unknown): boolean => error instanceof ApiError && DECIDED.has(error.code);
 
 const VOID_TEXT = 'The catalog did not take this change. Open the picture again and repeat it.';
-const EXPIRED = 'CATALOG_REQUEST_EXPIRED';
 
 const refusal = (error: unknown, retry: boolean): ChangeState => {
   return { kind: 'refused', code: codeOf(error), message: textOf(error), retry };
@@ -198,8 +197,6 @@ export class ChangeRun {
     if (found?.state === 'void') {
       return this.#known({ kind: 'refused', code: found.reason ?? 'void', message: VOID_TEXT, retry: false });
     }
-    // An id this old is never applied any more, and the catalog has no record of it.
-    if (codeOf(error) === EXPIRED && found?.state === 'unknown') return this.#known(refusal(error, false));
     return { kind: 'unknown', message: textOf(error) };
   }
 }

@@ -66,7 +66,7 @@ function useIn({ entries, shown, parts, base }: Channel, page: string): UsedOnPa
   const part = parts.get(path);
   // A shared part has no address of its own: it is looked at on a page that shows it, and without one not at all.
   const at = part === undefined ? path : part.host;
-  return { path, versions, link: at === null ? null : joinPageUrl(base, at) };
+  return { path, shared: part?.slot ?? null, versions, link: at === null ? null : joinPageUrl(base, at) };
 }
 
 const byPath = (a: UsingPage, b: UsingPage): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);

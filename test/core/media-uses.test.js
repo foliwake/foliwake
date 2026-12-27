@@ -251,6 +251,16 @@ test('a header is named as one, and looked at on a page of its own channel that 
   assert.deepEqual(linksOf(header), { live: 'https://example.com/about', preview: 'https://preview.example.com/' });
 });
 
+test('a page that is a header in one channel only is one only there', () => {
+  const chromes = { preview: { header: '/parts/header' } };
+  const live = side({ h: HEADER });
+  const preview = side({ h: { ...HEADER, bound: undefined }, home: entry('/', null) });
+  const [found] = usesIn(ITEM, from({ preview, live, chromes })).pages;
+  assert.deepEqual([found.live.shared, found.live.path, found.preview], [null, '/parts/header', null]);
+  const both = usesIn(ITEM, from({ preview: side({ h: HEADER, home: entry('/', null) }), live, chromes })).pages[0];
+  assert.deepEqual([both.live.shared, both.preview.shared], [null, 'header']);
+});
+
 test('waiting code that gives the pages another header does not change the link to the live one', () => {
   const chromes = { live: { header: '/parts/header' }, preview: { header: '/parts/new' } };
   const entries = { h: HEADER, home: entry('/', null) };

@@ -142,20 +142,6 @@ function useFocusBack(open: string | null, list: MediaList | null) {
   return results;
 }
 
-/**
- * Whether the catalog has no picture outside the trash, whatever the filter shows; null until a list tells. A list of
- * the trash says nothing of it.
- */
-function useIsEmpty(list: MediaList | null, answered: MediaFilter | null): boolean | null {
-  const [known, setKnown] = useState<boolean | null>(null);
-  const tells = list !== null && answered !== null && !answered.isTrash && (isWhole(answered) || list.total > 0);
-  const told = tells ? list.total === 0 : null;
-  useEffect(() => {
-    if (told !== null) setKnown(told);
-  }, [told]);
-  return told ?? known;
-}
-
 /** What a screen reader hears of the results. */
 function saidOf(list: MediaList | null, answered: MediaFilter | null): string {
   if (list === null) return '';
@@ -176,7 +162,6 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const folders = useFolders(core, site, version, filter.folder);
   const inTrash = useTrashCount(core, site, version);
   const mayWrite = useMayWrite(core, site) === true;
-  const isEmpty = useIsEmpty(list, answered);
   const results = useFocusBack(open, list);
   useIgnoredDrops();
 
@@ -204,10 +189,12 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
       onTrash={() => show({ ...NO_FILTER, isTrash: true })}
     />
   );
-  // A site is new only when nothing is in its trash either, which is told by a count and never by a failed one.
-  const mayBeNew = isEmpty === true && !filter.isTrash;
-  const isNew = mayBeNew && inTrash.answer === 0;
-  const isAsking = mayBeNew && inTrash.answer === null && inTrash.failure === null;
+  // A site is new only when the list of its whole catalog, as it is now, and a count of its trash say so: a failure, an
+  // answer of before or one to another question never does.
+  const isWholeNow = failure === null && answered === filter && isWhole(filter);
+  const mayBeNew = isWholeNow && list?.total === 0 && inTrash.failure === null && (inTrash.answer ?? 0) === 0;
+  const isNew = mayBeNew && !isLoading && inTrash.answer === 0;
+  const isAsking = mayBeNew && !isNew;
   const wasRead = answered !== null;
   const hasPictures = wasRead && !isNew && !isAsking;
 

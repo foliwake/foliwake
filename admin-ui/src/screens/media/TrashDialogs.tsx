@@ -27,8 +27,8 @@ export function TrashDialog({ using, ...dialog }: ItemDialogProps & { using: Usi
   const { changing, send } = useStateChange(dialog, 'trash');
   const { uses, read } = using;
   const { state } = changing;
-  // A request that did not go through may have met a page that is new: the pages are asked for again, and until they are
-  // told nothing can be sent.
+  // A request that did not go through may have met a page that is new: the pages are asked for again, and until they
+  // are told nothing can be sent.
   const attempt = state.kind === 'refused' || state.kind === 'unknown' ? state : null;
   useEffect(() => {
     if (attempt !== null) read();

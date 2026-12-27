@@ -18,8 +18,8 @@ import { Unchanged, type Work, run } from './write.js';
 const PAGES_NAMED = 5;
 
 /** The page as each channel that shows the item has it: a page may have another path in the preview. */
-function whereOf({ shared, live, preview }: UsingPage): string {
-  const nameOf = ({ path }: UsedOnPage) => (shared === null ? path : `the ${shared} of the site`);
+function whereOf({ live, preview }: UsingPage): string {
+  const nameOf = ({ path, shared }: UsedOnPage) => (shared === null ? path : `the ${shared} of the site`);
   if (live && preview && nameOf(live) === nameOf(preview)) return `${nameOf(live)} (live and preview)`;
   const places = [...(live ? [`${nameOf(live)} (live)`] : []), ...(preview ? [`${nameOf(preview)} (preview)`] : [])];
   return places.join(', ');
@@ -58,8 +58,9 @@ function workOf(media: Media, op: 'item.trash' | 'item.restore', { request, item
 export function trashItem(ctx: CoreContext, media: Media, input: z.output<typeof trashInput>): Promise<Change> {
   const admit = async (state: CatalogState) => {
     const { id, rev, state: now } = requireItem(media, state, input.item, 'write');
-    // The journal refuses another revision, which also settles an earlier try of the request.
-    if (now === 'trashed' || rev !== input.rev) return;
+    // The journal refuses an earlier revision for good, which also settles an earlier try of the request. A later one
+    // may still become the item's before the commit, so its uses are looked at.
+    if (now === 'trashed' || input.rev < rev) return;
     const uses = await usesFor(ctx, media, `~${id}`);
     if (uses.total > 0) throw inUse(uses);
   };

@@ -1238,7 +1238,8 @@ its uses record key and its bindings digest.
     read once more; when it moved again, the answer is `MEDIA_SITE_CHANGING` (busy, retryable). The catalog is read
     between the two, after the releases, so `current` and `rev`, the revision of the item, are never older than what a
     page shows. A client that has an earlier revision of the item reads the item again.
-  - **A header or footer** has no address of its own. The address told is a page of the same channel that shows it, by
+  - **A header or footer** is told of each channel (`shared`): a page may be one in the preview and a page of its own on
+    the live site. It has no address of its own. The address told is a page of the same channel that shows it, by
     the code of that channel; without such a page it is `null`.
   - **Sources.** A new preview builds a page again only while its source still has it. `source` says so of each page, and
     `sources` counts it for the pages of the preview that show the item: `has` and `gone` from what each source brought
@@ -1292,8 +1293,8 @@ its uses record key and its bindings digest.
   - **This refusal does not settle an earlier try.** A try without an answer may have been admitted and its entry still
     be on its way, while a preview came to show the item. A client that had one asks `media.request`, keeps the request
     id and calls the outcome unknown until an answer settles it. The refusals made from the state of the catalog alone
-    do settle it: they would have stopped the earlier try too. An item at another revision is such a refusal, and is
-    told before its uses are looked at.
+    do settle it: they would have stopped the earlier try too. That the item is past the named revision is
+    such a refusal, and is told before its uses are looked at; a revision still to come does not pass by them.
   - Both name the `rev` their client saw. A new request for the state that is there already writes nothing
     (`unchanged`), whatever its `rev`; the same request again has its first answer, also when the item was restored
     since.

@@ -68,6 +68,11 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
     await button(drawer(of), 'Close').click();
     await drawer(of).waitFor({ state: 'detached' });
   }
+  async function closeDrawerLeaving() {
+    await button(drawer(), 'Close').click();
+    await button(page.getByTestId('leave-dialog'), 'Leave').click();
+    await drawer().waitFor({ state: 'detached' });
+  }
   /** Opens the question; its button is on once the pages were asked for and none shows the picture. */
   async function askForTrash(of = page) {
     await button(drawer(of), 'Move to trash…').click();
@@ -216,6 +221,57 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
     await closeDrawer();
   });
 
+  test('words typed while a save was in doubt stay when somebody put the picture in the trash', async () => {
+    await openItem('signs/late');
+    const title = drawer().getByLabel('Title');
+    const alt = drawer().getByRole('textbox', { name: 'Alt text' }).first();
+    await title.fill('Saved without an answer');
+    const sentAndLost = async (route) => {
+      await route.fetch();
+      await failing(route);
+    };
+    await answering('media.request', failing, () =>
+      answering('media.edit', sentAndLost, async () => {
+        await button(drawer(), 'Save description').click();
+        await drawer().getByText('It is not known yet whether this was saved.').waitFor();
+      }),
+    );
+    await alt.fill('A translation nobody has yet.');
+    await putInTrash('signs/late');
+    await button(drawer(), 'Send it again').click();
+    await drawer().getByTestId('media-in-trash').waitFor();
+    await drawer().getByText('Your words are not saved.').waitFor();
+    assert.equal(await alt.inputValue(), 'A translation nobody has yet.');
+    assert.equal(await button(drawer(), 'Save description').isDisabled(), true);
+    await button(drawer(), 'Restore from the trash…').click();
+    await button(page.getByTestId('media-restore-item'), 'Restore').click();
+    await button(drawer(), 'Replace…').waitFor();
+    assert.equal(await alt.inputValue(), 'A translation nobody has yet.', 'and after it is back');
+    await putInTrash('signs/late');
+    await button(drawer(), 'Save description').click(); // refused: it is in the trash again
+    await drawer().getByText('Not saved.', { exact: true }).waitFor();
+    assert.equal(await alt.inputValue(), 'A translation nobody has yet.');
+    await closeDrawerLeaving();
+    await takeOut('signs/late');
+    await openItem('signs/late');
+    await title.fill('Typed again');
+    await answering('media.request', failing, () =>
+      answering('media.edit', sentAndLost, async () => {
+        await button(drawer(), 'Save description').click();
+        await drawer().getByText('It is not known yet whether this was saved.').waitFor();
+      }),
+    );
+    await alt.fill('Not needed.');
+    await putInTrash('signs/late');
+    await button(drawer(), 'Send it again').click();
+    await button(drawer(), 'discard them').click();
+    await alt.waitFor({ state: 'detached' });
+    await closeDrawer();
+    await takeOut('signs/late');
+    await page.reload(); // the list does not know of it yet
+    await row('signs/late').waitFor();
+  });
+
   test('a page that begins to show the picture meanwhile: refused, named, and nothing more can be sent', async () => {
     await openItem('signs/late');
     await askForTrash();
@@ -332,7 +388,24 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
     );
     await button(page.getByTestId('media-trash'), 'Try again').click();
     await trashEntry().getByText('3').waitFor();
-    for (const at of Object.keys(TEXTS)) await takeOut(at);
+    // The last one comes back, and the list of the catalog cannot be read: no old list and no count make a new site.
+    for (const at of ['signs/spare', 'signs/late']) await takeOut(at);
+    await answering(
+      'media.list',
+      failing,
+      async () => {
+        await openItem('signs/shown');
+        await button(drawer(), 'Restore from the trash…').click();
+        await button(page.getByTestId('media-restore-item'), 'Restore').click();
+        await button(drawer(), 'Replace…').waitFor();
+        await closeDrawer();
+        await trashEntry().getByText('0').waitFor();
+        await allPictures().click();
+        await page.getByTestId('media-failed').waitFor();
+        assert.equal(await page.getByTestId('media-empty').count(), 0);
+      },
+      { fits: isListOf(false) },
+    );
     await page.reload();
     await row('signs/shown').waitFor();
     await pages.push({ speed: '![](asset:signs/shown)' });

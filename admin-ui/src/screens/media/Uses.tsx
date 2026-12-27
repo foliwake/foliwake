@@ -38,15 +38,15 @@ function Channel({ name, used, current }: { name: string; used: UsedOnPage | nul
 }
 
 function PageRow({ site, page, current }: { site: string; page: UsingPage; current: number }) {
+  // As the channel has it that shows the picture: another one may have the page as something else.
+  const { shared, path } = page.preview ?? page.live ?? page;
   return (
     <li className="grid gap-1 border-b py-2 last:border-0" data-page={page.id}>
       <span className="flex flex-wrap items-baseline gap-x-2">
         <a className={linkClass} href={siteHash(site, 'pages', page.id)}>
-          {page.title ?? page.path}
+          {page.title ?? path}
         </a>
-        <span className="text-muted-foreground font-mono text-xs wrap-anywhere">
-          {page.shared ? PARTS[page.shared] : page.path}
-        </span>
+        <span className="text-muted-foreground font-mono text-xs wrap-anywhere">{shared ? PARTS[shared] : path}</span>
       </span>
       <span className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <Channel name="Live" used={page.live} current={current} />

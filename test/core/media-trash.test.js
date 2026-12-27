@@ -299,6 +299,16 @@ describe('pages', { concurrency: 1 }, () => {
     assert.equal((await syncing()).accepted, true);
   });
 
+  test('a revision that is still to come does not pass by the uses', T, async () => {
+    const { item } = await created('signs/ahead');
+    ok(await push({ home: 'Hello.', seven: '![x](asset:signs/ahead)' }));
+    ok(await preview(['seven']));
+    const ahead = { ...change(item), rev: item.rev + 1 };
+    assert.equal(await codeOf(core.media.trash(ahead)), 'MEDIA_ITEM_IN_USE');
+    const { item: free } = await created('signs/ahead-free');
+    assert.equal(await codeOf(core.media.trash({ ...change(free), rev: free.rev + 1 })), 'CATALOG_ITEM_CHANGED');
+  });
+
   test('an entry that lands late: the refusal for uses settles nothing, another revision does', T, async () => {
     const { item } = await created('signs/slow');
     ok(await push({ home: 'Hello.', six: '![x](asset:signs/slow)' }));
@@ -361,12 +371,14 @@ describe('pages', { concurrency: 1 }, () => {
 });
 
 test('a refusal names each page by the path of the channel that shows it', () => {
-  const on = (path) => ({ path, versions: [1], link: null });
+  const on = (path, shared = null) => ({ path, shared, versions: [1], link: null });
   const page = (more) => ({ id: 'p', title: null, path: '/new', shared: null, source: 'has', ...more });
   const said = (...pages) => inUse({ pages, total: pages.length }).coreError.message;
   assert.match(said(page({ live: on('/old'), preview: null })), /shows it: \/old \(live\)\./);
   assert.match(said(page({ live: on('/old'), preview: on('/new') })), /: \/old \(live\), \/new \(preview\)\./);
   assert.match(said(page({ live: on('/new'), preview: on('/new') })), /: \/new \(live and preview\)\./);
-  const header = page({ shared: 'header', live: on('/parts/a'), preview: on('/parts/b') });
+  const header = page({ shared: 'header', live: on('/parts/a', 'header'), preview: on('/parts/b', 'header') });
   assert.match(said(header), /: the header of the site \(live and preview\)\./);
+  const became = page({ shared: 'header', live: on('/new'), preview: null });
+  assert.match(said(became), /: \/new \(live\)\./, 'on the live site it is a page of its own');
 });

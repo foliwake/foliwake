@@ -251,6 +251,8 @@ const sourceState = z.enum(['has', 'gone', 'unknown']);
 
 const usedOnPage = z.object({
   path: z.string(),
+  /** What it is in this channel: the header or footer of other pages, or null for a page of its own. */
+  shared: z.enum(CHROME_SLOTS).nullable(),
   /** The versions the page shows there, the earliest first. */
   versions: z.array(z.number()),
   /** Where to look at it; null when there is no address. */
@@ -262,7 +264,7 @@ const usingPage = z.object({
   title: z.string().nullable(),
   /** Its path in the preview; that of the live site when the preview does not have the page. */
   path: z.string(),
-  /** The site's header or footer, which other pages show; not a page of its own. */
+  /** The site's header or footer, which other pages show; not a page of its own. As `path`, of the preview first. */
   shared: z.enum(CHROME_SLOTS).nullable(),
   /**
    * Whether what its source brought last still has the page: a new preview builds only such a page again. `unknown`: it
