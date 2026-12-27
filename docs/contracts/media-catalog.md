@@ -744,10 +744,10 @@ They ask the site's own catalog where its storage is at hand, else the server th
 sign-in are read again before each of these questions.
 
 Each build of the folder asks one question: for the names of exactly its pages, as the Markdown parser reads them, in as
-few requests as the length of an address allows. Text in code, hidden files and files that are no pages are not looked
-at. The pages are then made from the same reading of their files. What the question brings, an answer or none, belongs
-to that build and to nothing else. When the link or the sign-in is another one at a later request of the question, or
-the question takes 30 seconds, there is no answer.
+few requests as the length of an address allows, at most six of them on their way at once. Text in code, hidden files
+and files that are no pages are not looked at. The pages are then made from the same reading of their files. What the
+question brings, an answer or none, belongs to that build and to nothing else. When the link or the sign-in is another
+one before every request is answered, or the question takes 30 seconds, there is no answer.
 
 | The answer | A name | Said |
 | --- | --- | --- |

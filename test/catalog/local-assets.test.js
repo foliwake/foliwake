@@ -83,24 +83,48 @@ for (const [name, state] of Object.entries(NO_ANSWER)) {
 }
 
 const SEVERAL = '![x](asset:signs/arm) ![y](asset:signs/leg)';
-/** What happens while the first of two requests is answered; how many are sent, and what the page says. */
+/** What happens while two requests, sent together, are answered; and what the page says. */
 const MEANWHILE = {
-  nothing: [() => {}, 2, /asset:signs\/leg/],
-  'the person signs out': [(state) => (state.unasked = true), 1, /not signed in/],
-  'another sign-in': [(state) => (state.signIn = 'other'), 1, /sign-in changed/],
-  'the connection breaks': [(state) => (state.down = 'timed out'), 1, /timed out/],
-  '30 seconds pass': [(state) => (state.clock = 30_000), 1, /too long/],
+  nothing: [() => {}, /asset:signs\/leg/],
+  'the person signs out': [(state) => (state.unasked = true), /not signed in/],
+  'another sign-in': [(state) => (state.signIn = 'other'), /sign-in changed/],
+  'the connection breaks': [(state) => (state.down = 'timed out'), /timed out/],
+  '30 seconds pass': [(state) => (state.clock = 30_000), /too long/],
 };
-for (const [name, [happens, requests, says]] of Object.entries(MEANWHILE)) {
+for (const [name, [happens, says]] of Object.entries(MEANWHILE)) {
   test(`a question of two requests, meanwhile ${name}`, async () => {
     const state = { item: facts(), most: 1, clock: 0 };
     state.during = () => happens(state);
     const { diagnostics } = await built(SEVERAL, linked(state, { now: () => state.clock }));
     assert.equal(diagnostics.length, 1);
     assert.match(diagnostics[0].message, says);
-    assert.equal(state.asked.length, requests);
+    assert.equal(state.asked.length, 2);
   });
 }
+
+test('requests go out six at a time, and nothing is asked for twice', async () => {
+  const state = { item: facts() };
+  const source = async () => {
+    const server = serverOf({ ...state, most: 1 });
+    return { kind: 'server', server: { ...server, resolve: (names) => atOnce(() => server.resolve(names)) } };
+  };
+  const asked = [];
+  let waiting = 0;
+  let most = 0;
+  async function atOnce(answer) {
+    most = Math.max(most, (waiting += 1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    waiting -= 1;
+    const told = await answer();
+    asked.push(...told.names.map(({ name }) => name));
+    return told;
+  }
+  const names = Array.from({ length: 14 }, (_, n) => `of/n${n}`);
+  const { codes } = await built(names.map((name) => `![x](asset:${name})`).join(' '), new LocalAssets({ source }));
+  assert.deepEqual(codes, Array(14).fill('CONTENT_ASSET_UNKNOWN'));
+  assert.equal(most, 6);
+  assert.deepEqual(asked.sort(), names.sort());
+});
 
 test('the names of all pages are asked for together, and only those of pages', async () => {
   const state = { item: facts() };
