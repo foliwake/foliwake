@@ -21,8 +21,8 @@ foliwake create my-site
 ◇  Create a Git repository and the first commit?
 │  Yes
 
-Checked with @foliwake/site-check 0.24.0: no problems.
-Created my-site (template minimal, create-foliwake 0.24.0).
+Checked with @foliwake/site-check 0.25.0: no problems.
+Created my-site (template minimal, create-foliwake 0.25.0).
 Git: new repository (branch main), first commit 3f9c2a1.
 
 Next:

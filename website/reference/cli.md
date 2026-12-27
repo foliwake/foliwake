@@ -192,7 +192,7 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 Put pictures into the media catalog; upload data files and put a pointer (&lt;file&gt;.ptr) beside each
 
-A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -204,6 +204,7 @@ foliwake asset add [flags]
 | `--allow-duplicate` | a second item over a picture that is in the catalog already |
 | `--alt <value>` | what the picture shows, for people who do not see it |
 | `--as <value>` | the name of the picture in the catalog, for example signs/left-arm |
+| `--config <value>` | project configuration whose drafts folder may have the picture (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
@@ -221,7 +222,7 @@ foliwake asset add content/maps/basemap.mp3
 
 The draft pictures of this project beside the media catalog, and how to send them
 
-A picture saved as .foliwake/drafts/signs/left-arm.png is a draft of asset:signs/left-arm: `foliwake dev` shows it before it is in the media catalog. Each draft is new, different, matches version N, not verified or invalid; one that can be sent has its command. Nothing is sent or removed. Exits 1 unless every draft matches. Pictures are not decoded here: a broken or animated one is found by `foliwake dev` and refused on upload.
+A picture saved as .foliwake/drafts/signs/left-arm.png is a draft of asset:signs/left-arm: `foliwake dev` shows it before it is in the media catalog. A project may name another folder for its drafts ("draftPicturesDir" in its configuration); only the Foliwake engine reads that. Each draft is new, different, matches version N, not verified or invalid; one that can be sent has its command. Nothing is sent or removed. Exits 1 unless every draft matches and none is left in the usual folder of a project that names another one. Pictures are not decoded here: a broken or animated one is found by `foliwake dev` and refused on upload.
 
 ```text
 foliwake asset drafts [flags]
@@ -229,6 +230,7 @@ foliwake asset drafts [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--config <value>` | project configuration whose drafts are meant (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
