@@ -12,7 +12,8 @@ import { requireTaken, versionOfFile } from './stored-file.js';
 
 /**
  * `unchanged`: the item at the path shows this very file. `taken`: it shows another one. `trashed`: it is in the trash,
- * and keeps its path; that it may show this file changes nothing. `duplicate`: the path is free and another item shows the file; `item` is null when the caller may read none of those.
+ * and keeps its path; that it may show this file changes nothing. `duplicate`: the path is free and another item shows
+ * the file; `item` is null when the caller may read none of those.
  */
 export type Placing =
   | { outcome: 'new'; item: null }
