@@ -53,9 +53,13 @@ export function requireVersion(item: CatalogItem, n: number): ItemVersion {
   return version;
 }
 
-/** The items the caller may read. */
-export const readableItems = (media: Media, state: CatalogState): CatalogItem[] =>
+/** The items the caller may read, those in the trash too: only for a look-up by name. */
+const readableItems = (media: Media, state: CatalogState): CatalogItem[] =>
   allItems(state).filter((item) => mayUse(media, item, 'read'));
+
+/** The items the caller may read that are in the catalog, or in its trash: what lists, folders and tags are made of. */
+export const listedItems = (media: Media, state: CatalogState, where: CatalogItem['state'] = 'active'): CatalogItem[] =>
+  readableItems(media, state).filter((item) => item.state === where);
 
 /** The items with these IDs that the caller may read, as they are now. */
 export function readableByIds(
@@ -72,6 +76,13 @@ export function requireItem(media: Media, state: CatalogState, name: string, act
   const item = name.startsWith('~') ? (state.items[name.slice(1)] ?? null) : itemAt(state, name);
   if (item === null || !mayUse(media, item, 'read')) throw unknownItem();
   if (!mayUse(media, item, action)) throw forbidden();
+  return item;
+}
+
+/** The same item for a change that one in the trash does not take: it is restored first. */
+export function requireActive(media: Media, state: CatalogState, name: string): CatalogItem {
+  const item = requireItem(media, state, name, 'write');
+  if (item.state === 'trashed') throw voidRefusal('item-trashed');
   return item;
 }
 
@@ -101,16 +112,22 @@ export function occupantOf(media: Media, state: CatalogState, path: string): Cat
   return item;
 }
 
+/** The refusal of a path that an item in the trash keeps; `item`: one the caller may read (occupantOf). */
+export function reservedRefusal({ path }: CatalogItem) {
+  const text = `The name belongs to the picture "${path}", which is in the trash. Restore it, or choose another name.`;
+  return refusal('MEDIA_NAME_TRASHED', 'conflict', text);
+}
+
 /**
- * Whether an item shows the file now; null when none does. `item` is the first one the caller may read, in path order,
- * and null when they may read none.
+ * Whether an active item shows the file now; null when none does. `item` is the first one the caller may read, in path
+ * order, and null when they may read none.
  */
 export function duplicateOf(
   media: Media,
   state: CatalogState,
   version: VersionFacts,
 ): { item: CatalogItem | null } | null {
-  const same = allItems(state).filter((item) => showsFile(item, version));
+  const same = allItems(state).filter((item) => item.state === 'active' && showsFile(item, version));
   if (same.length === 0) return null;
   const readable = same.filter((item) => mayUse(media, item, 'read'));
   const [first = null] = readable.sort((a, b) => (a.path < b.path ? -1 : 1));

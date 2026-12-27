@@ -65,6 +65,12 @@ export function catalogEditor(store, scope = SCOPE) {
     async tag(item, tags) {
       await commit({ op: 'item.edit', item, expect: await expect(item), set: { tags } });
     },
+    async trash(item) {
+      await commit({ op: 'item.trash', item, expect: await expect(item) });
+    },
+    async restore(item) {
+      await commit({ op: 'item.restore', item, expect: await expect(item) });
+    },
     async move(item, to) {
       await commit({ op: 'item.move', item, expect: await expect(item), to });
     },

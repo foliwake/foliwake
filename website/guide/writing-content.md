@@ -64,6 +64,24 @@ storage, the page is not published (`PUBLISH_BINDING_UNAVAILABLE`); preview it a
 error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
 `CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
 
+#### Take a picture out of use {#media-trash}
+
+A picture nobody needs any more goes to the trash, in **Media** of the dashboard (**Move to trash…**) or here:
+
+```bash
+foliwake asset trash signs/old-map
+foliwake asset ls --trash
+foliwake asset restore signs/old-map
+```
+
+While a page of the live site or the preview shows the picture, it stays where it is and you are told which pages those
+are. Take it off them, preview and publish, then try again.
+
+Nothing is deleted: a picture in the trash keeps its versions, its texts and its names, and no other picture can have
+them. It is in no list, and no page can newly show it: a sync, a preview and `foliwake page check` say
+`CONTENT_ASSET_TRASHED` and give the command that restores it. Pages that went live earlier go on showing it, also when
+you go back to an earlier release.
+
 #### Try a picture before you upload it {#draft-pictures}
 
 Write the reference first, then save the picture in the folder `.foliwake/drafts` of your project, under the same name:

@@ -7,7 +7,7 @@ import { type CatalogItem, imageLimitOf } from '../../catalog/index.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
 import { type Place, decodeCursor, encodeCursor } from './cursor.js';
-import { currentOf, lookUpNames, readableItems, requireItem } from './lookup.js';
+import { currentOf, listedItems, lookUpNames, requireItem } from './lookup.js';
 import type { ItemList, ItemView, RequestView, ResolvedNames, listInput, resolveInput } from './schemas.js';
 import { rowOf, versionsOf, viewOf } from './view.js';
 
@@ -40,9 +40,12 @@ function fits(item: CatalogItem, { folder, kind, tags, query, withoutAlt }: List
   return textsOf(item).some((text) => text.toLowerCase().includes(wanted));
 }
 
-/** The place of an item in the list asked for. Its last change is its current version: see the contract, §11. */
+/**
+ * The place of an item in the list asked for. Its last change is its current version, and of one in the trash that it
+ * was put there: see the contract, §11.
+ */
 const placeOf = (item: CatalogItem, { order }: ListInput): Place => ({
-  at: order === 'newest' ? currentOf(item).at : null,
+  at: order === 'newest' ? (item.trashed ?? currentOf(item)).at : null,
   path: item.path,
 });
 
@@ -56,7 +59,8 @@ function comparePlaces(a: Place, b: Place): number {
 export async function listItems(media: Media, input: ListInput): Promise<ItemList> {
   const after = decodeCursor(input);
   const { state } = await media.catalog.read();
-  const fitting = readableItems(media, state).filter((item) => fits(item, input));
+  const listed = listedItems(media, state, input.trashed ? 'trashed' : 'active');
+  const fitting = listed.filter((item) => fits(item, input));
   const placed = fitting.map((item) => ({ item, place: placeOf(item, input) }));
   const rest = after === null ? placed : placed.filter(({ place }) => comparePlaces(place, after) > 0);
   rest.sort((a, b) => comparePlaces(a.place, b.place));

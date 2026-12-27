@@ -255,6 +255,38 @@ test('a page with a picture that the reviewed preview does not have is refused a
   }
 });
 
+test('an item in the trash is bound by no migration and no publication without a preview', T, async () => {
+  const site = await pathSite();
+  try {
+    await site.editor.move(site.item, 'signs/left-arm');
+    await previewed(site);
+    done(await publish(site, ['signs', 'plain']));
+    await site.editor.trash(site.item);
+    for (const name of ['signs/left-arm', 'signs/arm', `~${site.item}`]) {
+      await site.write('late', `![x](asset:${name})`);
+      const refused = await publish(site, ['late']);
+      assert.equal(refused.state, 'failed');
+      assert.match(JSON.stringify(refused), /CONTENT_ASSET_TRASHED/);
+      assert.ok(JSON.stringify(refused).includes(`foliwake asset restore ${name}`), JSON.stringify(refused));
+    }
+    await site.write('plain', 'Changed.');
+    done(await publish(site, ['plain']));
+    const after = await site.entries('live');
+    assert.deepEqual(Object.keys(after.signs.metadata.assets.versions), [`${site.item}@1`], 'a live page stays');
+    // New code builds the live pages again, and so asks for what they name.
+    await site.workspace.write('styles/styles.css', '/* the new code */\n');
+    await site.workspace.commit('new code');
+    const { codeRelease } = await site.publisher.prepareCode(by);
+    const migrated = await site.publisher.prepareMigration({ ...by, codeRelease });
+    assert.equal(migrated.state, 'failed');
+    assert.match(JSON.stringify(migrated), /CONTENT_ASSET_TRASHED/);
+    await site.editor.restore(site.item);
+    done(await publish(site, ['late']));
+  } finally {
+    await site.close();
+  }
+});
+
 /** New code, prepared and rebuilt as a migration preview of the live pages. */
 async function migration(site, text) {
   await site.workspace.write('styles/styles.css', text);

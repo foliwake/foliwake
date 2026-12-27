@@ -1,5 +1,6 @@
 // The folders of Media. A folder is part of a picture's path, so it is there while a picture is in it.
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import type { MediaFolder } from '../../api/media-types';
 import type { Folders } from './use-folders';
@@ -23,8 +24,15 @@ const OPENER = cn(
 
 interface TreeProps {
   folders: Folders;
-  current: string;
+  /** The folder shown, '' for all of them; null: none, but the trash. */
+  current: string | null;
   onPick: (folder: string) => void;
+}
+
+interface TrashProps {
+  /** How many pictures are there. */
+  inTrash: number;
+  onTrash: () => void;
 }
 
 function Name({
@@ -32,14 +40,17 @@ function Name({
   count,
   isCurrent,
   onPick,
+  icon,
 }: {
   label: string;
   count: number;
   isCurrent: boolean;
   onPick: () => void;
+  icon?: ReactNode;
 }) {
   return (
     <button type="button" className={NAME} aria-current={isCurrent} onClick={onPick}>
+      {icon}
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <span className="text-muted-foreground text-xs font-normal tabular-nums">
         {count}
@@ -91,7 +102,7 @@ function Level({ at, ...tree }: TreeProps & { at: string }) {
   );
 }
 
-export function FolderTree(tree: TreeProps) {
+export function FolderTree({ inTrash, onTrash, ...tree }: TreeProps & TrashProps) {
   const top = tree.folders.levels[''];
   const total = top ? top.items + top.folders.reduce((sum, { items }) => sum + items, 0) : null;
   return (
@@ -109,6 +120,17 @@ export function FolderTree(tree: TreeProps) {
             Try again
           </button>
         </p>
+      ) : null}
+      {inTrash > 0 || tree.current === null ? (
+        <div className={cn(ROW, 'mt-2 border-t pt-2 pl-2')} data-testid="media-trash">
+          <Name
+            label="Trash"
+            count={inTrash}
+            isCurrent={tree.current === null}
+            onPick={onTrash}
+            icon={<Trash2 className="size-4" aria-hidden="true" />}
+          />
+        </div>
       ) : null}
     </nav>
   );

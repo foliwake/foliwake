@@ -75,3 +75,10 @@ export function reachText({ preview, sources, pages, total }: MediaUses): string
   ];
   return texts.filter((text) => text !== null).join(' ');
 }
+
+/** Said before a picture is put in the trash. */
+export function trashText({ total }: Pick<MediaUses, 'total'>): string {
+  if (total === 0) return `${NOWHERE} ${NOT_KNOWN}`;
+  const first = `${countOf(total)} ${show(total)} it, so it cannot go to the trash now.`;
+  return `${first} Take it off ${total === 1 ? 'that page' : 'those pages'}, then preview and publish.`;
+}

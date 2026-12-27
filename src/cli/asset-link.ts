@@ -54,11 +54,11 @@ type Resolved = ResolvedNames['names'][number];
 
 function namedItem({ name, item, near }: Resolved): NamedItem {
   if (item === null) return { name, item, near };
-  const { id, path: at, kind, alt, current, size, versions, versionsComplete } = item;
+  const { id, path: at, kind, alt, state, current, size, versions, versionsComplete } = item;
   const { n, sha256, ext, bytes } = current;
   // An original is of the private class; what a page is built from is told by the server that builds it.
   const version = { sha256, ext, kind, bytes, class: 'private' as const };
-  const facts: AssetFacts = { id, path: at, n, version, alt };
+  const facts: AssetFacts = { id, path: at, n, version, alt, isTrashed: state === 'trashed' };
   return { name, item: { ...facts, size, versions, versionsComplete }, near };
 }
 

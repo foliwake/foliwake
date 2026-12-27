@@ -1,6 +1,6 @@
 // Media: the pictures of a site by name (docs/contracts/media-catalog.md). Folders on the left, a table or a grid of
-// pictures, details in a drawer, and the upload. A trash and an organisation library are not there yet, and nothing here
-// pretends otherwise.
+// pictures, details in a drawer, the upload, and the trash below the folders once something is in it. An organisation
+// library is not there yet, and nothing here pretends otherwise.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
@@ -25,6 +25,7 @@ import {
   useMayWrite,
   useMediaList,
   useMediaTags,
+  useTrashCount,
 } from './use-media';
 
 import { Drawer } from '@/components/drawer';
@@ -158,6 +159,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const { list, answered, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
   const tags = useMediaTags(core, site, version);
   const folders = useFolders(core, site, version, filter.folder);
+  const inTrash = useTrashCount(core, site, version);
   const mayWrite = useMayWrite(core, site) === true;
   const isEmpty = useIsEmpty(list, answered !== null && isWhole(answered));
   const results = useFocusBack(open, list);
@@ -169,12 +171,23 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
     void refresh();
   };
   const startUpload = mayWrite ? (files: File[] = []) => setUpload(files) : null;
-  const pick = (folder: string) => {
-    change({ folder });
+  const show = (next: Partial<MediaFilter>) => {
+    change(next);
     setIsPicking(false);
   };
-  const tree = <FolderTree folders={folders} current={filter.folder} onPick={pick} />;
-  const hasPictures = list !== null && isEmpty !== true;
+  const tree = (
+    <FolderTree
+      folders={folders}
+      current={filter.isTrash ? null : filter.folder}
+      onPick={(folder) => show({ folder, isTrash: false })}
+      inTrash={inTrash ?? 0}
+      onTrash={() => show({ ...NO_FILTER, isTrash: true })}
+    />
+  );
+  // A site whose pictures are all in the trash is no new one.
+  const hasNone = isEmpty === true && !filter.isTrash && (inTrash ?? 0) === 0;
+  const isNew = hasNone && inTrash !== null;
+  const hasPictures = list !== null && !hasNone;
 
   return (
     <div data-testid="media-screen" {...dropProps(startUpload && ((files) => upload === null && startUpload(files)))}>
@@ -183,9 +196,9 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
         description={DESCRIPTION}
         actions={<Actions site={site} onUpload={hasPictures && startUpload ? () => startUpload() : null} />}
       />
-      {list === null && failure === null ? <LoadingPictures /> : null}
+      {(list === null && failure === null) || (hasNone && !isNew) ? <LoadingPictures /> : null}
       {list === null && failure ? <MediaFailed failure={failure} onRetry={() => void refresh()} /> : null}
-      {list !== null && isEmpty === true ? <NoPictures onUpload={startUpload && (() => startUpload())} /> : null}
+      {list !== null && isNew ? <NoPictures onUpload={startUpload && (() => startUpload())} /> : null}
       {hasPictures ? (
         <div className="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
           <aside className="max-md:hidden">{tree}</aside>
@@ -234,7 +247,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           core={core}
           site={site}
           folder={filter.folder}
-          isFirst={isEmpty === true}
+          isFirst={isNew}
           dropped={upload}
           onSaved={changed}
           onClose={() => setUpload(null)}

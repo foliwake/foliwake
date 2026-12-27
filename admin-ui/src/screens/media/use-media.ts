@@ -13,9 +13,11 @@ export interface MediaFilter {
   text: string;
   /** Only pictures without an alt text. */
   withoutAlt: boolean;
+  /** The trash instead of the catalog. */
+  isTrash: boolean;
 }
 
-export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false };
+export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false, isTrash: false };
 
 export interface Failure {
   code: string;
@@ -32,13 +34,14 @@ const PAGE = 50;
 const LIMIT_MAX = 200;
 const TYPING_MS = 250;
 
-function queryOf({ folder, tag, text, withoutAlt }: MediaFilter): MediaQuery {
+function queryOf({ folder, tag, text, withoutAlt, isTrash }: MediaFilter): MediaQuery {
   const query = text.trim();
   return {
     ...(folder ? { folder } : {}),
     ...(tag ? { tags: [tag] } : {}),
     ...(query ? { query } : {}),
     ...(withoutAlt ? { withoutAlt } : {}),
+    ...(isTrash ? { trashed: true } : {}),
   };
 }
 
@@ -120,6 +123,20 @@ export function useMediaTags(core: CoreClient, site: string, version: number): M
     return () => void (isCurrent = false);
   }, [core, site, version]);
   return tags;
+}
+
+/** How many pictures are in the trash, asked again when `version` changes; null until the first answer. */
+export function useTrashCount(core: CoreClient, site: string, version: number): number | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let isCurrent = true;
+    core.mediaList(site, { trashed: true, limit: 1 }).then(
+      ({ total }) => isCurrent && setCount(total),
+      () => isCurrent && setCount((known) => known ?? 0), // The list still works without it.
+    );
+    return () => void (isCurrent = false);
+  }, [core, site, version]);
+  return count;
 }
 
 /** Whether the account may change pictures here; null while it is not known, also when it cannot be asked. The server checks every change itself. */

@@ -26,6 +26,9 @@ interface MediaFields {
   tags: string[];
   /** The revision a change of the item names. */
   rev: number;
+  state: 'active' | 'trashed';
+  /** When it was put in the trash, and by whom; null for an active item. */
+  trashed: { at: string; by: string } | null;
 }
 
 /** An item as a list shows it, with its current version. */
@@ -88,7 +91,7 @@ export interface MediaList {
   cursor: string | null;
 }
 
-/** By path, or by the time of the current version, the latest first. */
+/** By path, or the latest first: by the time of the current version, in the trash by when it was put there. */
 export type MediaOrder = 'path' | 'newest';
 
 export interface MediaQuery {
@@ -96,6 +99,8 @@ export interface MediaQuery {
   tags?: string[];
   query?: string;
   withoutAlt?: true;
+  /** The trash, and nothing else. */
+  trashed?: true;
   order?: MediaOrder;
   cursor?: string;
   limit?: number;
@@ -122,7 +127,7 @@ export interface MediaTags {
 
 /** What a create of one file would meet (`media.createPlan`). */
 export interface PlannedFile {
-  outcome: 'new' | 'unchanged' | 'taken' | 'duplicate' | 'refused';
+  outcome: 'new' | 'unchanged' | 'taken' | 'trashed' | 'duplicate' | 'refused';
   item: { id: string; path: string } | null;
   problem: { code: string; message: string } | null;
 }
@@ -153,6 +158,8 @@ export interface ChangePayloads {
   addVersion: OnItem & { file: StoredFile };
   edit: OnItem & MediaEdit;
   move: OnItem & { to: string };
+  trash: OnItem;
+  restore: OnItem;
 }
 
 export type ChangeProcedure = keyof ChangePayloads;

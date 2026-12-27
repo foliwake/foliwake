@@ -107,7 +107,7 @@ export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, s
       </label>
       <Button type="button" variant="outline" className="md:hidden pointer-coarse:h-11" onClick={onFolders}>
         <Folder aria-hidden="true" />
-        <span className="max-w-32 truncate">{filter.folder || 'Folders'}</span>
+        <span className="max-w-32 truncate">{filter.isTrash ? 'Trash' : filter.folder || 'Folders'}</span>
       </Button>
       <TagFilter filter={filter} setFilter={setFilter} tags={tags} />
       <WithoutAlt filter={filter} setFilter={setFilter} />

@@ -69,6 +69,10 @@ function verdictOn(name: string, draft: DraftPicture, answer: Answer): Verdict {
     return { state: 'unverified', says, fix: null, shows: draft, item: undefined };
   }
   const item = answer.names.get(name)?.item ?? null;
+  if (item?.isTrashed) {
+    const says = `${draft.file} has the name of a picture that is in the trash of the media catalog.`;
+    return invalid(says, `Restore it: \`foliwake asset restore ${name}\`. Or give the file a new name.`, item);
+  }
   if (item !== null && item.path !== name) {
     const says = `${draft.file} has a former name: the picture is ${JSON.stringify(item.path)} in the media catalog now.`;
     return invalid(says, `Name the file and the reference \`asset:${item.path}\`, or choose a new name.`, item);

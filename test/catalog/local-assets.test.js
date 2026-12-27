@@ -72,6 +72,13 @@ test('an unknown name is an error with the nearest names, a picture over the lim
   assert.deepEqual(over.codes, Array(2).fill('CONTENT_ASSET_TOO_LARGE'));
 });
 
+test('the name of an item in the trash is an error of its own, with an answer', async () => {
+  const thrown = { ...facts(), isTrashed: true };
+  const page = await built('![x](asset:signs/arm)', linked({ item: thrown }));
+  assert.deepEqual(page.codes, ['CONTENT_ASSET_TRASHED']);
+  assert.match(page.diagnostics[0].fix, /foliwake asset restore signs\/arm/);
+});
+
 const TWO = '![x](asset:signs/arm)\n\n![y](asset:signs/arm)';
 const NO_ANSWER = { 'not signed in': { unasked: true }, 'no answer': { down: 'no route to host' } };
 for (const [name, state] of Object.entries(NO_ANSWER)) {

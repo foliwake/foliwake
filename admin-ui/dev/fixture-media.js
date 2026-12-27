@@ -1,32 +1,46 @@
 // @ts-check
-// Fixture answers of the read procedures of `media.*`, for UI development: two pictures nobody can change. There are no
+// Fixture answers of the read procedures of `media.*`, for UI development: two pictures and one in the trash, which nobody can change. There are no
 // bytes behind them, so their thumbnails show the icon of a missing picture.
 const AT = '2026-11-02T09:00:00Z';
 
-/** @param {string} path @param {number} n @param {{ alt: any, tags: string[] }} words */
-function picture(path, n, { alt, tags }) {
+/**
+ * @param {string} path
+ * @param {number} n
+ * @param {{ alt: any, tags: string[], trashed?: { at: string, by: string } }} words
+ */
+function picture(path, n, { alt, tags, trashed }) {
   const file = { sha256: String(n).repeat(64), ext: 'png', bytes: 180_000 * n };
   const version = { n: 1, ...file, at: AT, by: 'fixture' };
   const id = `as_${String(n).repeat(20)}`;
   const title = path.split('/').at(-1) ?? path;
-  const item = { id, path, kind: 'image', title, alt, tags, rev: 1 };
+  const item = {
+    id,
+    path,
+    kind: 'image',
+    title,
+    alt,
+    tags,
+    rev: 1,
+    state: trashed ? 'trashed' : 'active',
+    trashed: trashed ?? null,
+  };
   return { ...item, aliases: [], created: { at: AT, by: 'fixture' }, current: 1, versions: [version] };
 }
 
 const PICTURES = [
   picture('signs/no-entry-for-vehicles-over-the-indicated-length', 1, { alt: null, tags: [] }),
   picture('welcome', 2, { alt: { en: 'A road at dawn' }, tags: ['hero'] }),
+  picture('signs/old-map', 3, { alt: 'A map', tags: [], trashed: { at: AT, by: 'fixture' } }),
 ];
 
 /** @param {ReturnType<typeof picture>} item */
-const rowOf = ({ id, path, kind, title, alt, tags, rev, versions: [current] }) => {
-  return { id, path, kind, title, alt, tags, rev, current };
-};
+const rowOf = ({ aliases: _aliases, created: _created, versions: [current], ...fields }) => ({ ...fields, current });
 
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
-  'media.list': ({ folder }) => {
-    const items = PICTURES.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
+  'media.list': ({ folder, trashed = false }) => {
+    const listed = PICTURES.filter(({ state }) => (state === 'trashed') === trashed);
+    const items = listed.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
     return { items, total: items.length, cursor: null };
   },
   'media.get': ({ item }) => PICTURES.find(({ id, path }) => item === `~${id}` || item === path),

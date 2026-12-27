@@ -13,7 +13,7 @@ type ReadFacts = (version: ItemVersion) => Promise<ImageFacts | null>;
 
 const versionOf = ({ n, sha256, ext, bytes, at, by }: ItemVersion) => ({ n, sha256, ext, bytes, at, by });
 
-const fieldsOf = ({ id, path, kind, title, fields, tags, rev }: CatalogItem) => ({
+const fieldsOf = ({ id, path, kind, title, fields, tags, rev, state, trashed }: CatalogItem) => ({
   id,
   path,
   kind,
@@ -21,6 +21,8 @@ const fieldsOf = ({ id, path, kind, title, fields, tags, rev }: CatalogItem) => 
   alt: fields.alt ?? null,
   tags,
   rev,
+  state,
+  trashed: trashed ?? null,
 });
 
 export function rowOf(media: Media, item: CatalogItem): ItemRow {

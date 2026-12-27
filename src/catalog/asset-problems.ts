@@ -1,6 +1,6 @@
 // What is said at a reference that names no picture (docs/contracts/media-catalog.md §6). One text per case, for a
 // sync, a preview, `page check` and `foliwake dev` alike.
-import type { AssetProblem } from '../content/page-assets.js';
+import { ASSET_SCHEME, type AssetProblem } from '../content/page-assets.js';
 import type { NameProblem } from './references.js';
 
 const problem = (code: string, message: string, fix: string): AssetProblem => ({ kind: 'problem', code, message, fix });
@@ -24,6 +24,14 @@ export function unknownAsset(reference: string, near: readonly string[]): AssetP
   const message = `The media catalog of this site has no item ${JSON.stringify(reference)}.`;
   return problem('CONTENT_ASSET_UNKNOWN', message, fix);
 }
+
+/** The item is there and keeps its name; the command takes the name as the author wrote it. */
+export const trashedAsset = (reference: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_TRASHED',
+    `${JSON.stringify(reference)} is in the trash of the media catalog.`,
+    `Restore it: \`foliwake asset restore ${reference.trim().slice(ASSET_SCHEME.length)}\`. Or name another picture.`,
+  );
 
 export const notAPicture = (reference: string, kind: string): AssetProblem =>
   problem(

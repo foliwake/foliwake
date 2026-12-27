@@ -3,8 +3,8 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for both schemas of entries),
-with the core procedures `media.*` of §11 over it for still images and the browser sessions of §12. No procedure puts
-an item in the trash yet, and none takes a file of another kind. Of contract B it implements references to pictures
+with the core procedures `media.*` of §11 over it for still images and the browser sessions of §12. None of
+them takes a file of another kind yet. Of contract B it implements references to pictures
 (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
 that the parts that follow are built against one text and one set of golden vectors (§10). A part marked **reserved**
 is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
@@ -43,7 +43,7 @@ Records are JSON. Keys of this document are relative to a store, as in
 - **Version**: `n` (1, 2, …) of an item: a hash, a format, a size and a class. Version numbers are given once and
   never reused. An item has one **current** version.
 - **Trash**: a state of an item (§4.4). An item in the trash keeps its id, its path, its aliases, its versions and their
-  bytes; it takes no change but a restore. Putting it there removes nothing.
+  bytes; it takes no change but a restore, and no page may newly show it (§6.1). Putting it there removes nothing.
 - **Class**: `media` (bytes an origin may send once a live release lists them) or `private` (§8).
 - **Epoch**: one lifetime of a store as the home of a journal (§2.2). Its id is `ep_` and 20 characters of the
   alphabet above, made once and never used again.
@@ -507,7 +507,8 @@ Rules of all changes:
   entry of `/1` is unknown there.
 - `version.add`, `item.edit` and `item.move` apply only to an `active` item. The path and the aliases of an item in the
   trash stay its own, so no other item takes them, and nothing can be in the way of its restore.
-- Where pages show an item is no part of replay: a trash that is written applies whatever was published since.
+- Where pages show an item is no part of replay: a trash is refused for them before it is written (§11), and one that is
+  written applies whatever was published since.
 - Every change of an item adds one to its `rev`. `expect` is `{"rev": <n>}`: the revision the writer saw, so of two
   writers that started from the same revision one is refused.
 - `set` holds at least one of `title` (a text), `tags` (a list of texts) and `fields`. `fields` holds only `alt`:
@@ -759,11 +760,17 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   confirms by editing the reference.
 - The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields and
   the page image, also in a block the live code does not know, which other code may read later. Such a name keeps the
-  item it was last known to mean, whatever is wrong with that item now (its kind, its size, that it is gone); it may not
+  item it was last known to mean, whatever is wrong with that item now (its kind, its size, that it is in the trash or
+  gone); it may not
   come to mean another one (`CONTENT_ASSET_REBOUND`) and must be of a valid form (`CONTENT_ASSET_INVALID`). A name that
   never meant an item is left out, and a preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
-- One check says whether an item may be shown, at a sync, a preview, `page check` and in `foliwake dev`: it is a
-  picture, and within the site's limit of an image.
+- One check says whether an item may be shown, at a sync, a preview, a publication without one, `page check` and in
+  `foliwake dev`: it is not in the trash, it is a picture, and within the site's limit of an image.
+- **An item in the trash** is told apart from one that does not exist: its path, its former paths and its id are
+  `CONTENT_ASSET_TRASHED`, with the command that restores it, also on a page whose snapshot was selected before the
+  trash. It is never among the nearest names. What is bound already goes on (§7.4): a reviewed preview is published as
+  reviewed, a rollback serves what the release has. A migration builds the live pages again, so it is refused for a
+  live page that shows such an item, which a rollback can bring back.
 - A working folder (a source without snapshots) has no map: its names are resolved when it is read.
 - A source that resolves a reference, and a preview that binds one, act for their site, which may use its own files.
   The right of who started them decides only whether the names of other items are told (§9).
@@ -865,12 +872,13 @@ and nothing of the engine writes to it or removes from it.
 
 - **Without an answer** (no link, no sign-in, a refusal, a timeout) a valid draft is shown all the same, and pictures of
   the catalog on the same page stay placeholders by the rules of §6.2. A draft never extends an answer to anything else.
-- **Invalid.** What claims a name and cannot be its draft is an error of every page that uses the name; the picture of the
-  catalog is never shown in its place. It is checked as an original is: one still picture, whole, of the type of its
-  extension, within the pixel budget and the size of an original; and within the image limit of the site, when an answer
-  told it. Also invalid: two files of one name; a picture format no page shows (`.svg`, `.heic`); anything but a regular
-  file; and a former path of an item, which only an answer can tell. A file whose own name is no item path (`Left
-  arm.png`) is an error for the name `asset push` would fold it to, but only when no file has that name exactly.
+- **Invalid.** What claims a name and cannot be its draft is an error of every page that uses the name; the picture of
+  the catalog is never shown in its place. It is checked as an original is: one still picture, whole, of the type of
+  its extension, within the pixel budget and the size of an original; and within the image limit of the site, when an
+  answer told it. Also invalid: the name of an item in the trash, which only an answer can tell; two files of one name;
+  a picture format no page shows (`.svg`, `.heic`); anything but a regular file; and a former path of an item, which
+  only an answer can tell. A file whose own name is no item path (`Left arm.png`) is an error for the name `asset push`
+  would fold it to, but only when no file has that name exactly.
 - **No links.** No step from the code root down to a file may be a link; the code root itself may be behind one. A folder
   that the project names may be behind one too, but it is none itself, and no step from it down is. A linked
   folder is an error for every name below it, a linked drafts folder for every name, a linked state folder when a drafts
@@ -1138,7 +1146,7 @@ Every read or use of an item, by whatever way it is reached, passes one check:
 | Get or list items, their usage, the tree, search, thumbnails | `read` |
 | Read an original or a stored data file, by item and version | `read` |
 | Create an item, add a version, move, edit | `write` |
-| Trash, restore (**reserved**) | `write` |
+| Trash, restore | `write`; a trash also the right to read the site's pages (`read`), which its refusal names |
 | Purge, release an alias, prune versions (**reserved**) | an administrator of the scope |
 
 - **Reserved**: rules for people and groups inside a scope (restricted folders), and the rights of the organisation
@@ -1200,6 +1208,8 @@ its uses record key and its bindings digest.
 | `media.addVersion` | `media.write` | another stored file as the current version |
 | `media.edit` | `media.write` | title, alt text, tags (the whole new list) |
 | `media.move` | `media.write` | another path; the old one becomes an alias |
+| `media.trash` | `media.write` and `read` | puts an item that no page of the live site or the preview shows in the trash |
+| `media.restore` | `media.write` | takes an item out of the trash, as it was |
 
 - **Names.** An item is named by its path, by an alias, or by `~<id>`. The name is resolved first and the item itself is
   authorized (§9).
@@ -1257,10 +1267,30 @@ its uses record key and its bindings digest.
   `media.create` at a free path while another item shows the same file is refused naming an item the caller may read
   (`MEDIA_DUPLICATE`), unless `allowDuplicate` is set. A version may have bytes another item also has, or an older
   version of its own.
+- **The trash.** Every answer that holds an item says its `state`, and of one in the trash when it was put there and by
+  whom (`trashed`).
+  - An item in the trash is in no list, folder, tag count, search or suggestion, and is no duplicate. `media.list` with
+    `trashed: true` lists the trash, and nothing else, with the same filters. `media.get`, `media.uses` and
+    `media.resolve` answer for it by every name it has; its files are read as before (§8, §12).
+  - Its path and its former paths stay its own: a create or a move to one of them is `MEDIA_NAME_TRASHED`, whatever the
+    file, and the plan says `trashed`. Whose name it is, is told only to who may read that item (§9). An edit, a move or
+    a new version of it is `CATALOG_ITEM_TRASHED`.
+  - **A trash is refused while a page shows the item** on the live site or in the preview, as `media.uses` tells it
+    (`MEDIA_ITEM_IN_USE`, with the first five pages). That is asked for a new request only, once, under the site's
+    lease, in which previews and publications run too, right before the change is written. A request the journal has,
+    committed or as the candidate after its tip, is finished without asking again: a server may stop between the entry
+    and the root, and a preview may bind the item before the next writer adopts the entry. Such a page goes on, as
+    after a rollback that brings a use back, since no byte is removed. What `media.uses` cannot know (a page never
+    previewed, a working file) does not stop a trash.
+  - Both name the `rev` their client saw. A new request for the state that is there already writes nothing
+    (`unchanged`), whatever its `rev`; the same request again has its first answer, also when the item was restored
+    since.
+  - Nothing empties the trash. Removing items and their files is **reserved** (`item.purge`).
 - **The plan** judges each file by the same rule at one state, before a byte is sent: `new`, `unchanged` (the item at
-  the path shows this file), `taken` (the path names an item with another file), `duplicate` (another item shows it) or
-  `refused` with its problem (a size or kind the site does not take, a path the caller may not use). It names an item
-  only to a caller who may read it. It promises nothing: the create decides again.
+  the path shows this file), `taken` (the path names an item with another file), `trashed` (the path names an item in
+  the trash), `duplicate` (another item shows it) or `refused` with its problem (a size or kind the site does not take,
+  a path the caller may not use). It names an item only to a caller who may read it. It promises nothing: the create
+  decides again.
 - **Unknown outcomes.** An error whose change may still have been saved says so in its message. The same request sent
   again, or `media.request`, tells.
 - **Tags** keep their duplicates and are sorted (§4.1).
@@ -1268,7 +1298,8 @@ its uses record key and its bindings digest.
   of one time by their path. The last change is the time of the current version (`current.at`, the time of its request,
   §3.2): a new item, a replacement and a restored version are changes. A new title, alt text, tag or path is none, since
   the picture is the one it was, and the catalog keeps no time of them. Of two changes in one second the path decides,
-  and a change that was sent again later keeps the time of its request, so what was saved last is not always first.
+  and a change that was sent again later keeps the time of its request, so what was saved last is not always first. In
+  the trash the time is that at which an item was put there.
 - **A missing alt text.** With `withoutAlt: true` a list has only items nobody gave an alt text: they have none, or a map
   without a language. An empty text was saved on purpose and says that the picture is decoration, so such an item is not
   among them. A map without a language is also how an edit takes a description away; the dashboard sends it when the

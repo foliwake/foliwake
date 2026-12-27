@@ -3,7 +3,7 @@
 import type { z } from 'zod';
 
 import type { Media } from './access.js';
-import { readableItems } from './lookup.js';
+import { listedItems } from './lookup.js';
 import type { FolderView, MediaTree, TagList, treeInput } from './schemas.js';
 
 /** The most tags an answer holds, the most used first. */
@@ -26,7 +26,7 @@ export async function treeOf(media: Media, { folder }: z.output<typeof treeInput
   const prefix = folder === undefined ? '' : `${folder}/`;
   const folders = new Map<string, Counted>();
   let items = 0;
-  for (const { path } of readableItems(media, state)) {
+  for (const { path } of listedItems(media, state)) {
     if (!path.startsWith(prefix)) continue;
     const rest = path.slice(prefix.length).split('/');
     if (rest.length === 1) items += 1;
@@ -40,7 +40,7 @@ export async function treeOf(media: Media, { folder }: z.output<typeof treeInput
 export async function tagsOf(media: Media): Promise<TagList> {
   const { state } = await media.catalog.read();
   const counts = new Map<string, number>();
-  for (const { tags } of readableItems(media, state)) {
+  for (const { tags } of listedItems(media, state)) {
     for (const tag of new Set(tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   }
   const all = [...counts].map(([tag, items]) => ({ tag, items }));

@@ -15,6 +15,7 @@ import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
 import { Thumb } from './Thumb';
+import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
 import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
@@ -30,7 +31,9 @@ import { codeClass, monoClass, reviewListClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 type ItemDialog =
-  { kind: 'move' } | { kind: 'replace'; file: File | null } | { kind: 'restore'; version: SizedVersion };
+  | { kind: 'move' | 'trash' | 'untrash' }
+  | { kind: 'replace'; file: File | null }
+  | { kind: 'restore'; version: SizedVersion };
 
 interface ItemDrawerProps {
   core: CoreClient;
@@ -121,6 +124,36 @@ function Names({ item }: { item: MediaItem }) {
   );
 }
 
+interface ItemActionsProps {
+  item: MediaItem;
+  onReplace: () => void;
+  onAsk: (dialog: ItemDialog) => void;
+}
+
+/** What can be done with the picture; one in the trash can only be restored. */
+function ItemActions({ item, onReplace, onAsk }: ItemActionsProps) {
+  if (item.state === 'trashed') {
+    return (
+      <Button type="button" onClick={() => onAsk({ kind: 'untrash' })}>
+        Restore from the trash…
+      </Button>
+    );
+  }
+  return (
+    <>
+      <Button type="button" onClick={onReplace}>
+        Replace…
+      </Button>
+      <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'move' })}>
+        Rename or move…
+      </Button>
+      <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'trash' })}>
+        Move to trash…
+      </Button>
+    </>
+  );
+}
+
 interface LargePictureProps {
   picture: PictureOf;
   item: MediaItem;
@@ -192,18 +225,9 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const replaceWith = (file: File | null) => setDialog({ kind: 'replace', file });
   const drop = useOneFile(replaceWith);
   const isAsked = useLeaveQuestion(guard) !== null;
-  const mayDrop = item !== null && mayWrite;
+  /** One in the trash is only looked at, and restored. */
+  const mayChange = mayWrite && item?.state === 'active';
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
-  const actions = (
-    <>
-      <Button type="button" onClick={() => replaceWith(null)}>
-        Replace…
-      </Button>
-      <Button type="button" variant="outline" onClick={() => setDialog({ kind: 'move' })}>
-        Rename or move…
-      </Button>
-    </>
-  );
   const change = item ? { core, site, item, onSaved: saved } : null;
   const closeDialog = () => setDialog(null);
   const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
@@ -212,14 +236,17 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       title={item?.title ?? 'Picture'}
       onClose={close}
       testId="media-drawer"
-      footer={item && mayWrite ? actions : undefined}
-      drop={mayDrop ? { ...drop.target, cover } : undefined}
+      footer={
+        item && mayWrite ? <ItemActions item={item} onReplace={() => replaceWith(null)} onAsk={setDialog} /> : undefined
+      }
+      drop={mayChange ? { ...drop.target, cover } : undefined}
     >
       <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
       {!item && !failure ? <p role="status">Loading the picture…</p> : null}
       {item && picture && change ? (
         <>
+          {item.trashed ? <InTrash trashed={item.trashed} /> : null}
           <div className="grid gap-2">
             <LargePicture picture={picture} item={item} onLook={() => setLooking(item.current)} />
             <p className="text-muted-foreground text-xs">{factsOf(currentOf(item))} · private original</p>
@@ -228,13 +255,13 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
           <div ref={where}>
             <Uses site={site} item={item} using={using} />
           </div>
-          {mayWrite ? <ItemForm {...change} /> : <Words item={item} />}
+          {mayChange ? <ItemForm {...change} /> : <Words item={item} />}
           <Versions
             site={site}
             item={item}
             uses={using.uses}
             onLook={setLooking}
-            onRestore={mayWrite ? (version) => setDialog({ kind: 'restore', version }) : null}
+            onRestore={mayChange ? (version) => setDialog({ kind: 'restore', version }) : null}
           />
           <Technical item={item} />
         </>
@@ -247,6 +274,8 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       {body}
       <Above>
         {dialog?.kind === 'move' && change ? <MoveDialog {...change} onClose={closeDialog} /> : null}
+        {dialog?.kind === 'trash' && change ? <TrashDialog {...change} using={using} onClose={closeDialog} /> : null}
+        {dialog?.kind === 'untrash' && change ? <RestoreItemDialog {...change} onClose={closeDialog} /> : null}
         {dialog?.kind === 'replace' && change ? (
           <ReplaceDialog {...change} api={api} using={using} dropped={dialog.file} onClose={closeDialog} />
         ) : null}

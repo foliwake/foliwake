@@ -92,6 +92,8 @@ const ON_ITEM = {
   addVersion: (name) => ({ ...changeOf(hidden, name), file: bytesOf(open) }),
   edit: (name) => ({ ...changeOf(hidden, name), title: 'Taken' }),
   move: (name) => ({ ...changeOf(hidden, name), to: 'open/taken' }),
+  trash: (name) => changeOf(hidden, name),
+  restore: (name) => changeOf(hidden, name),
 };
 
 /** What each call answers under the rule. `file`: a new picture nothing shows. */

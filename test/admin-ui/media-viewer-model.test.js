@@ -186,3 +186,16 @@ test('the versions of a channel, in words', () => {
   assert.equal(words.channelText(channel([3, 2]), ''), '2 pages, version 3');
   assert.equal(words.channelText(channel([3, 2], [1, 1]), ''), '3 pages: version 3 on 2, version 1 on 1');
 });
+
+test('a picture that a page shows is said to stay, and what to do first', () => {
+  assert.match(words.trashText({ total: 0 }), /^No page of the live site or the preview shows it\. Not known here:/);
+  const [one, two] = [1, 2].map((total) => words.trashText({ total }));
+  assert.equal(
+    one,
+    '1 page shows it, so it cannot go to the trash now. Take it off that page, then preview and publish.',
+  );
+  assert.equal(
+    two,
+    '2 pages show it, so it cannot go to the trash now. Take it off those pages, then preview and publish.',
+  );
+});

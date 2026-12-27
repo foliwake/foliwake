@@ -81,6 +81,9 @@ function plannedVerdict({ outcome, item, problem }: PlannedFile, isKept: boolean
   if (outcome === 'refused' && problem?.code !== 'CATALOG_NAME_TAKEN') {
     return { kind: 'refused', message: problem?.message ?? 'The server refused this file.' };
   }
+  if (outcome === 'trashed') {
+    return { kind: 'name', message: 'A picture in the trash keeps this path. Restore it, or choose another name.' };
+  }
   if (outcome === 'taken' || outcome === 'refused') return { kind: 'name', message: 'Another picture has this path.' };
   return { kind: 'send' };
 }

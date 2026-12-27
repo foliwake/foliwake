@@ -1,5 +1,5 @@
 // One change of the catalog, from the person's click to a known outcome: the same state machine for an upload, a
-// replacement, a restored version, an edit and a move.
+// replacement, a restored version, an edit, a move, and the way into the trash and back.
 //
 //   ready → storing → sending → saved
 //             │          ├────→ refused   known not saved
@@ -50,14 +50,18 @@ const PASSING: ReadonlySet<string> = new Set(['STATE_LOCKED', 'STORAGE_MOVED', '
 const DECIDED: ReadonlySet<string> = new Set([
   'CATALOG_UNKNOWN_ITEM',
   'CATALOG_ITEM_CHANGED',
+  'CATALOG_ITEM_TRASHED',
   'CATALOG_ITEM_EXISTS',
   'CATALOG_NAME_TAKEN',
   'CATALOG_NAME_IS_ALIAS',
   'CATALOG_SAME_PATH',
   'CATALOG_KIND_DIFFERS',
+  'CATALOG_SAME_STATE',
   'CATALOG_JOURNAL_FULL',
   'MEDIA_DUPLICATE',
   'MEDIA_FILE_NOT_STORED',
+  'MEDIA_ITEM_IN_USE',
+  'MEDIA_NAME_TRASHED',
 ]);
 
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

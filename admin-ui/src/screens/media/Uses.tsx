@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { MediaItem, UsedOnPage, UsingPage } from '../../api/media-types';
 import { siteHash } from '../../routes';
 import type { Using } from './use-uses';
-import { NOT_KNOWN, NOWHERE, channelText, goneText, nextStep, reachText, showsEarlier } from './uses-words';
+import { NOT_KNOWN, NOWHERE, channelText, goneText, nextStep, reachText, showsEarlier, trashText } from './uses-words';
 
 import { ICON } from '@/components/icons';
 import { Note } from '@/components/note';
@@ -143,6 +143,19 @@ export function Uses({ site, item, using }: { site: string; item: MediaItem; usi
         {using.uses ? <Told site={site} current={item.current} uses={using.uses} /> : <Unread using={using} />}
       </div>
     </section>
+  );
+}
+
+/** Whether the picture may go to the trash: only while no page shows it, and else which pages do. */
+export function Standing({ site, item, using }: { site: string; item: MediaItem; using: Using }) {
+  const { uses } = using;
+  return (
+    <div role="status" className="grid gap-2 text-sm" data-testid="media-standing">
+      {uses === null ? <Unread using={using} /> : <p>{trashText(uses)}</p>}
+      {uses !== null && uses.total > 0 ? (
+        <PageList site={site} pages={uses.pages} total={uses.total} current={item.current} />
+      ) : null}
+    </div>
   );
 }
 
