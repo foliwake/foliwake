@@ -12,6 +12,8 @@ export interface AssetFacts {
   n: number;
   version: AssetVersion;
   alt: AltText | null;
+  /** It is in the trash: no page may newly show it. */
+  isTrashed: boolean;
 }
 
 /** The file of one version of an item. */
@@ -27,9 +29,10 @@ export function historyOf({ versions }: CatalogItem): { versions: VersionFile[];
 }
 
 export function factsOf(item: CatalogItem): AssetFacts {
-  const { id, path, kind, fields, current: n } = item;
+  const { id, path, kind, fields, current: n, state } = item;
   const { sha256, ext, bytes, class: keyClass } = item.versions.find((version) => version.n === n)!;
-  return { id, path, n, version: { sha256, ext, kind, bytes, class: keyClass }, alt: fields.alt ?? null };
+  const version = { sha256, ext, kind, bytes, class: keyClass };
+  return { id, path, n, version, alt: fields.alt ?? null, isTrashed: state === 'trashed' };
 }
 
 /** The alt text in the page's language, then its primary subtag, then the site's default language; else null. */

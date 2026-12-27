@@ -36,6 +36,7 @@ import { type AttemptStatus, failedItemsOf, finishAttempt } from './attempts.js'
 import { selectWithEvidence } from './selection-evidence.js';
 import type { ScopePlan } from './scope-plan.js';
 import { commitReplacements, withReplacements } from './page-replace.js';
+import { rejectionOf } from './job-errors.js';
 import { diag } from './sync-job.js';
 import type { Complete } from './acquire.js';
 import { internTree } from './objects.js';
@@ -68,6 +69,8 @@ export interface Selected {
   status: Exclude<AttemptStatus, 'running'>;
   code: string | null;
   message: string;
+  /** What the result of the sync tells in place of the acquisition's own: the problems the selection found, too. */
+  told?: { diagnostics: SourceDiagnostic[] };
 }
 
 type Finish = (
@@ -87,6 +90,8 @@ export async function selectAcquired(db: DatabaseSync, facts: SelectFacts): Prom
   const finish = finisher(db, facts);
   const early = await boundaryRefusal(db, facts, finish);
   if (early) return early;
+  const outdated = await itemsRefusal(facts, finish);
+  if (outdated) return outdated;
   const identities = await checkIdentities(db, facts, finish);
   if ('refused' in identities) return identities.refused;
   const unbound = await bindNew(db, facts, finish, identities.verifiedAtSelect);
@@ -201,6 +206,17 @@ async function boundaryRefusal(db: DatabaseSync, facts: SelectFacts, finish: Fin
     }
   }
   return null;
+}
+
+// The pages were rendered without the lease: a picture they show may be in the trash since.
+async function itemsRefusal({ acquired }: SelectFacts, finish: Finish): Promise<Selected | null> {
+  const problems = await acquired.itemsAtSelect();
+  const rejection = rejectionOf(problems);
+  if (rejection === null) return null;
+  const { code, message } = rejection;
+  const diagnostics = [...acquired.diagnostics, ...problems];
+  finish('rejected', code, diagnostics);
+  return { status: 'rejected', code, message, told: { diagnostics } };
 }
 
 // The identities, binding and paths this job used must still be the ones the current state gives.

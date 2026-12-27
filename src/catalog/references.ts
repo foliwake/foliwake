@@ -30,21 +30,26 @@ export const textOf = (name: AssetName): string => (name.by === 'id' ? `~${name.
 export class AssetIndex {
   readonly #byId: ReadonlyMap<string, CatalogItem>;
   readonly #byPath = new Map<string, CatalogItem>();
+  /** The names a page may be given: those of items in the trash are taken, and no use to anybody. */
+  readonly #offered: string[] = [];
 
   constructor(state: Pick<CatalogState, 'items'>) {
     this.#byId = new Map(Object.entries(state.items));
     for (const item of this.#byId.values()) {
-      for (const name of [item.path, ...item.aliases]) this.#byPath.set(name, item);
+      const names = [item.path, ...item.aliases];
+      for (const name of names) this.#byPath.set(name, item);
+      if (item.state !== 'trashed') this.#offered.push(...names);
     }
   }
 
+  /** The item of a name, one in the trash too: whoever shows it checks it (./usable.ts). */
   find(name: AssetName): CatalogItem | null {
     const found = name.by === 'id' ? this.#byId.get(name.id) : this.#byPath.get(name.path);
     return found ?? null;
   }
 
-  /** Up to three existing names nearest to an unknown path; an alias counts. */
+  /** Up to three names of active items nearest to an unknown path; an alias counts. */
   near(path: string): string[] {
-    return nearestNames(path, this.#byPath.keys(), 3);
+    return nearestNames(path, this.#offered, 3);
   }
 }

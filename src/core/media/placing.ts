@@ -11,17 +11,19 @@ import type { CreatePlan, PlannedFile, createPlanInput } from './schemas.js';
 import { requireTaken, versionOfFile } from './stored-file.js';
 
 /**
- * `unchanged`: the item at the path shows this very file. `taken`: it shows another one. `duplicate`: the path is free
- * and another item shows the file; `item` is null when the caller may read none of those.
+ * `unchanged`: the item at the path shows this very file. `taken`: it shows another one. `trashed`: it is in the trash,
+ * and keeps its path; that it may show this file changes nothing. `duplicate`: the path is free and another item shows
+ * the file; `item` is null when the caller may read none of those.
  */
 export type Placing =
   | { outcome: 'new'; item: null }
-  | { outcome: 'unchanged' | 'taken'; item: CatalogItem }
+  | { outcome: 'unchanged' | 'taken' | 'trashed'; item: CatalogItem }
   | { outcome: 'duplicate'; item: CatalogItem | null };
 
 /** Refused as occupantOf refuses: the caller may not put an item there, or may not read the one in the way. */
 export function placingOf(media: Media, state: CatalogState, path: string, version: VersionFacts): Placing {
   const there = occupantOf(media, state, path);
+  if (there?.state === 'trashed') return { outcome: 'trashed', item: there };
   if (there !== null) return { outcome: showsFile(there, version) ? 'unchanged' : 'taken', item: there };
   const same = duplicateOf(media, state, version);
   return same === null ? { outcome: 'new', item: null } : { outcome: 'duplicate', item: same.item };

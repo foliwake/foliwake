@@ -486,7 +486,23 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
       colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
       differs. `foliwake asset` has no command that downloads an original yet.
-    - No import or removal of an item, and no rights by folder or for an organisation library.
+    - <a id="media-trash"></a>A picture can be put in the [trash](/guide/writing-content#media-trash) and taken out;
+      nothing removes it for good. The trash is never emptied, and its files stay in the storage.
+      - A trash is refused only for pages of the live site and the preview. A page that was never previewed, or a working
+        file, may still name the picture: its next sync, preview or `page check` is refused until the picture is restored
+        or the page changed.
+      - After a rollback the live site can show a picture that is in the trash. The page works. What builds that page
+        again is refused until the picture is restored: its preview, a publication without a preview,
+        `migration prepare`, and `code deploy`, which rebuilds every live page. `code release` and `code rollback` keep
+        the live pages as they are and are not refused.
+      - The names of a picture in the trash cannot be given to another one, and one former name cannot be released.
+      - `foliwake asset trash` and `restore` need a release of `@foliwake/cli` after 0.25.0. A `foliwake dev` older
+        than the server shows a picture in the trash like any other, and a server older than the CLI is named as one.
+      - A change of the catalog that nobody answered for stays unknown in the dashboard, also after the day in which it
+        can be sent again. `foliwake asset import` takes it as not made after 25 hours; if it was saved after all, its
+        item is left as it is, and the command says that it may be of an earlier run.
+      - Several pictures cannot be put in the trash at once. The storage graph does not say that a picture is there.
+    - No rights by folder or for an organisation library.
     - The dashboard's Media page narrows the list by a folder, one tag, a text and a missing alt text, and orders it by
       name or by the newest version. A picture with an alt text in one language counts as described: no filter finds a
       missing translation. A new title, alt text, tag or name does not make a picture newer. The choices are forgotten
@@ -522,7 +538,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.
     - A journal is written so that an older engine can read it until it holds what only a newer one knows (an entry of
-      `catalog-entry/2`: an item in the trash, or a file of another kind; nothing makes either yet). From that entry on
+      `catalog-entry/2`: the first picture put in the trash or taken out of it). From that entry on
       the older engine refuses the catalog as damaged, and with it every preview and publication of a page that names a
       picture. Pages that are live stay. Upgrade every server of a site before one of them uses the new changes; there is
       no way back to the older engine after.

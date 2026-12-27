@@ -48,6 +48,9 @@ function NameCell({ site, item }: { site: string; item: MediaRow }) {
   );
 }
 
+/** A list is of the catalog or of the trash, never of both. */
+const isOfTrash = (items: readonly MediaRow[]): boolean => items.some(({ trashed }) => trashed !== null);
+
 function Table({ site, items }: ListProps) {
   return (
     <div className="bg-card overflow-hidden rounded-xl border">
@@ -58,7 +61,7 @@ function Table({ site, items }: ListProps) {
             <th className={cn(HEAD, WIDE_ONLY)}>Alt text</th>
             <th className={cn(HEAD, WIDE_ONLY, 'text-right')}>Version</th>
             <th className={cn(HEAD, WIDE_ONLY, 'text-right')}>Size</th>
-            <th className={cn(HEAD, WIDE_ONLY)}>Last version</th>
+            <th className={cn(HEAD, WIDE_ONLY)}>{isOfTrash(items) ? 'In the trash since' : 'Last version'}</th>
           </tr>
         </thead>
         <tbody className="[&_tr:last-child]:border-0">
@@ -75,7 +78,7 @@ function Table({ site, items }: ListProps) {
                 {formatBytes(item.current.bytes)}
               </td>
               <td className={cn(CELL, WIDE_ONLY, 'text-muted-foreground whitespace-nowrap')}>
-                {when(item.current.at)}
+                {when(item.trashed?.at ?? item.current.at)}
               </td>
             </tr>
           ))}

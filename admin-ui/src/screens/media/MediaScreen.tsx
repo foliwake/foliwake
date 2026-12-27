@@ -1,6 +1,6 @@
 // Media: the pictures of a site by name (docs/contracts/media-catalog.md). Folders on the left, a table or a grid of
-// pictures, details in a drawer, and the upload. A trash and an organisation library are not there yet, and nothing here
-// pretends otherwise.
+// pictures, details in a drawer, the upload, and the trash below the folders. An organisation library
+// is not there yet, and nothing here pretends otherwise.
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
@@ -17,14 +17,15 @@ import { type MediaView, MediaToolbar } from './MediaToolbar';
 import { UploadDialog } from './UploadDialog';
 import { useFolders } from './use-folders';
 import { useIgnoredDrops } from './use-file-drag';
+import type { Failure } from './use-answer';
 import {
-  type Failure,
   type MediaFilter,
   NO_FILTER,
   isWhole,
   useMayWrite,
   useMediaList,
   useMediaTags,
+  useTrashCount,
 } from './use-media';
 
 import { Drawer } from '@/components/drawer';
@@ -59,13 +60,16 @@ function Actions({ site, onUpload }: { site: string; onUpload: (() => void) | nu
 
 interface ResultsProps {
   site: string;
-  list: MediaList;
+  /** Null while there is none for the catalog, or the trash, that is asked for. */
+  list: MediaList | null;
   /** The filter the list answers; null while another one is asked for, which the list says nothing of. */
   answers: MediaFilter | null;
+  failure: Failure | null;
   view: MediaView;
   isLoading: boolean;
   onMore: () => void;
   onClear: () => void;
+  onRetry: () => void;
 }
 
 const countText = (list: MediaList): string =>
@@ -73,7 +77,8 @@ const countText = (list: MediaList): string =>
     ? plural(list.total, 'picture')
     : `${list.items.length} of ${plural(list.total, 'picture')}`;
 
-function Results({ site, list, answers, view, isLoading, onMore, onClear }: ResultsProps) {
+function Results({ site, list, answers, failure, view, isLoading, onMore, onClear, onRetry }: ResultsProps) {
+  if (list === null) return failure ? <MediaFailed failure={failure} onRetry={onRetry} /> : <LoadingPictures />;
   if (list.total === 0) {
     if (answers !== null) return <NothingFits filter={answers} onClear={onClear} />;
     return isLoading ? <p className="text-muted-foreground text-sm">Looking for pictures…</p> : null;
@@ -137,13 +142,10 @@ function useFocusBack(open: string | null, list: MediaList | null) {
   return results;
 }
 
-/** How many pictures the site has, whatever the filter shows; null until a list without a filter was read. */
-function useIsEmpty(list: MediaList | null, isWhole: boolean): boolean | null {
-  const [isEmpty, setIsEmpty] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (list !== null && (isWhole || list.total > 0)) setIsEmpty(list.total === 0);
-  }, [list, isWhole]);
-  return isEmpty;
+/** What a screen reader hears of the results. */
+function saidOf(list: MediaList | null, answered: MediaFilter | null): string {
+  if (list === null) return '';
+  return list.total === 0 && answered ? emptyText(answered) : countText(list);
 }
 
 export function MediaScreen({ siteId: site, open }: { siteId: string; open: string | null }) {
@@ -158,8 +160,8 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   const { list, answered, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
   const tags = useMediaTags(core, site, version);
   const folders = useFolders(core, site, version, filter.folder);
+  const inTrash = useTrashCount(core, site, version);
   const mayWrite = useMayWrite(core, site) === true;
-  const isEmpty = useIsEmpty(list, answered !== null && isWhole(answered));
   const results = useFocusBack(open, list);
   useIgnoredDrops();
 
@@ -168,13 +170,33 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
     setVersion((n) => n + 1);
     void refresh();
   };
+  /** What failed with the list may have been the storage: a count of the trash that failed is asked for again too. */
+  const retry = () => {
+    void refresh();
+    if (inTrash.failure) inTrash.ask();
+  };
   const startUpload = mayWrite ? (files: File[] = []) => setUpload(files) : null;
-  const pick = (folder: string) => {
-    change({ folder });
+  const show = (next: Partial<MediaFilter>) => {
+    change(next);
     setIsPicking(false);
   };
-  const tree = <FolderTree folders={folders} current={filter.folder} onPick={pick} />;
-  const hasPictures = list !== null && isEmpty !== true;
+  const tree = (
+    <FolderTree
+      folders={folders}
+      current={filter.isTrash ? null : filter.folder}
+      onPick={(folder) => show({ folder, isTrash: false })}
+      inTrash={inTrash}
+      onTrash={() => show({ ...NO_FILTER, isTrash: true })}
+    />
+  );
+  // A site is new only when the list of its whole catalog, as it is now, and a count of its trash say so: a failure, an
+  // answer of before or one to another question never does.
+  const isWholeNow = failure === null && answered === filter && isWhole(filter);
+  const mayBeNew = isWholeNow && list?.total === 0 && inTrash.failure === null && (inTrash.answer ?? 0) === 0;
+  const isNew = mayBeNew && !isLoading && inTrash.answer === 0;
+  const isAsking = mayBeNew && !isNew;
+  const wasRead = answered !== null;
+  const hasPictures = wasRead && !isNew && !isAsking;
 
   return (
     <div data-testid="media-screen" {...dropProps(startUpload && ((files) => upload === null && startUpload(files)))}>
@@ -183,9 +205,9 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
         description={DESCRIPTION}
         actions={<Actions site={site} onUpload={hasPictures && startUpload ? () => startUpload() : null} />}
       />
-      {list === null && failure === null ? <LoadingPictures /> : null}
-      {list === null && failure ? <MediaFailed failure={failure} onRetry={() => void refresh()} /> : null}
-      {list !== null && isEmpty === true ? <NoPictures onUpload={startUpload && (() => startUpload())} /> : null}
+      {(!wasRead && failure === null) || isAsking ? <LoadingPictures /> : null}
+      {!wasRead && failure ? <MediaFailed failure={failure} onRetry={retry} /> : null}
+      {isNew ? <NoPictures onUpload={startUpload && (() => startUpload())} /> : null}
       {hasPictures ? (
         <div className="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
           <aside className="max-md:hidden">{tree}</aside>
@@ -200,9 +222,9 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
               setView={setView}
               onFolders={() => setIsPicking(true)}
             />
-            {failure ? <StaleNote failure={failure} onRetry={() => void refresh()} /> : null}
+            {failure && list !== null ? <StaleNote failure={failure} onRetry={retry} /> : null}
             <p role="status" className="sr-only" data-testid="media-said">
-              {list.total === 0 && answered ? emptyText(answered) : countText(list)}
+              {saidOf(list, answered)}
             </p>
             <div ref={results} tabIndex={-1} role="region" aria-label="Pictures" className="outline-none">
               <Results
@@ -210,9 +232,11 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
                 list={list}
                 answers={answered === filter ? answered : null}
                 view={view}
+                failure={failure}
                 isLoading={isLoading}
                 onMore={more}
                 onClear={() => setFilter(NO_FILTER)}
+                onRetry={retry}
               />
             </div>
           </div>
@@ -234,7 +258,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           core={core}
           site={site}
           folder={filter.folder}
-          isFirst={isEmpty === true}
+          isFirst={isNew}
           dropped={upload}
           onSaved={changed}
           onClose={() => setUpload(null)}

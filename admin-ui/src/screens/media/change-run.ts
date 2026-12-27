@@ -1,5 +1,5 @@
 // One change of the catalog, from the person's click to a known outcome: the same state machine for an upload, a
-// replacement, a restored version, an edit and a move.
+// replacement, a restored version, an edit, a move, and the way into the trash and back.
 //
 //   ready → storing → sending → saved
 //             │          ├────→ refused   known not saved
@@ -43,21 +43,26 @@ export interface ChangeCalls {
 /** Refusals that pass: another writer holds the site, its storage just moved, or too many requests. */
 const PASSING: ReadonlySet<string> = new Set(['STATE_LOCKED', 'STORAGE_MOVED', 'RATE_LIMITED']);
 /**
- * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11): the
- * only ones that end the doubt about a request that was sent before. Any other refusal, whatever its status, can come
- * from before the catalog was asked: the session, the site, its storage.
+ * Refusals of a request the catalog looked up first and does not have (docs/contracts/media-catalog.md §3.4, §11), for
+ * a reason that would have stopped every earlier try too: the only ones that end the doubt about a request that was
+ * sent before. Any other refusal, whatever its status, can come from before the catalog was asked (the session, the
+ * site, its storage), or be true only since: the request is too old now, or a page shows the picture that did not at
+ * the first try (MEDIA_ITEM_IN_USE), and that try may still be saved.
  */
 const DECIDED: ReadonlySet<string> = new Set([
   'CATALOG_UNKNOWN_ITEM',
   'CATALOG_ITEM_CHANGED',
+  'CATALOG_ITEM_TRASHED',
   'CATALOG_ITEM_EXISTS',
   'CATALOG_NAME_TAKEN',
   'CATALOG_NAME_IS_ALIAS',
   'CATALOG_SAME_PATH',
   'CATALOG_KIND_DIFFERS',
+  'CATALOG_SAME_STATE',
   'CATALOG_JOURNAL_FULL',
   'MEDIA_DUPLICATE',
   'MEDIA_FILE_NOT_STORED',
+  'MEDIA_NAME_TRASHED',
 ]);
 
 const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -74,7 +79,6 @@ function isLost(error: unknown): boolean {
 const isDecided = (error: unknown): boolean => error instanceof ApiError && DECIDED.has(error.code);
 
 const VOID_TEXT = 'The catalog did not take this change. Open the picture again and repeat it.';
-const EXPIRED = 'CATALOG_REQUEST_EXPIRED';
 
 const refusal = (error: unknown, retry: boolean): ChangeState => {
   return { kind: 'refused', code: codeOf(error), message: textOf(error), retry };
@@ -160,7 +164,9 @@ export class ChangeRun {
     this.#isOpen = true;
     try {
       const { outcome, item } = await this.#calls.send(this.procedure, this.input);
-      return this.#known({ kind: 'saved', outcome, item });
+      // The first answer of a request sent before is the picture as it was then: somebody may have changed it since.
+      const now = wasOpen ? await this.#calls.read(`~${item.id}`).catch(() => null) : item;
+      return this.#known({ kind: 'saved', outcome, item: now });
     } catch (error) {
       return this.#afterFailure(error, wasOpen);
     }
@@ -191,8 +197,6 @@ export class ChangeRun {
     if (found?.state === 'void') {
       return this.#known({ kind: 'refused', code: found.reason ?? 'void', message: VOID_TEXT, retry: false });
     }
-    // An id this old is never applied any more, and the catalog has no record of it.
-    if (codeOf(error) === EXPIRED && found?.state === 'unknown') return this.#known(refusal(error, false));
     return { kind: 'unknown', message: textOf(error) };
   }
 }

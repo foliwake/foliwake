@@ -12,13 +12,15 @@ const { ChangeRun } = await importSource('screens/media/change-run.ts');
 
 const file = { sha256: 'a'.repeat(64), bytes: 3, ext: 'png' };
 const on = { item: '~as_1', rev: 3 };
-/** The five changes a person makes; `stores`: it brings bytes first. */
+/** The changes a person makes; `stores`: it brings bytes first. */
 const CHANGES = {
   upload: { procedure: 'create', payload: { path: 'ge/a', file, title: 'A' }, stores: true },
   replace: { procedure: 'addVersion', payload: { ...on, file }, stores: true },
   restore: { procedure: 'addVersion', payload: { ...on, file }, stores: false },
   edit: { procedure: 'edit', payload: { ...on, alt: { en: 'A', ka: 'B' }, tags: ['x'] }, stores: false },
   move: { procedure: 'move', payload: { ...on, to: 'ge/b' }, stores: false },
+  trash: { procedure: 'trash', payload: on, stores: false },
+  untrash: { procedure: 'restore', payload: on, stores: false },
 };
 
 const failure = (status, code) => new ApiError(status, { code, message: code });
@@ -83,6 +85,7 @@ const BETWEEN = [
   ['a stopped catalog', failure(500, 'CATALOG_INTEGRITY')],
   ['a site bound to other storage', failure(409, 'SITE_BINDING_CONFLICT')],
   ['a site that is not there', failure(404, 'SITE_UNKNOWN')],
+  ['a page that shows the picture since', failure(409, 'MEDIA_ITEM_IN_USE')],
   ['a refusal this dashboard does not know', failure(422, 'SOMETHING_NEW')],
 ];
 
@@ -95,6 +98,9 @@ const DECISIVE = [
   failure(409, 'CATALOG_NAME_IS_ALIAS'),
   failure(409, 'CATALOG_SAME_PATH'),
   failure(409, 'CATALOG_KIND_DIFFERS'),
+  failure(409, 'CATALOG_ITEM_TRASHED'),
+  failure(409, 'CATALOG_SAME_STATE'),
+  failure(409, 'MEDIA_NAME_TRASHED'),
   failure(422, 'CATALOG_JOURNAL_FULL'),
   failure(409, 'MEDIA_DUPLICATE'),
 ];
@@ -155,7 +161,7 @@ for (const [name, change] of Object.entries(CHANGES)) {
     assert.equal((await runOf(change, server).run.run()).kind, 'refused');
   });
 
-  test(`${name}: an id too old to be applied is refused only when the catalog has no record of it`, async () => {
+  test(`${name}: an id too old to be sent again settles nothing: an earlier try may still be saved`, async () => {
     const expired = failure(400, 'CATALOG_REQUEST_EXPIRED');
     const outcomeAfter = async (asked) => {
       const server = serverOf([{ throws: LOST }, { throws: expired }], { ask: [LOST, asked] });
@@ -165,7 +171,7 @@ for (const [name, change] of Object.entries(CHANGES)) {
     };
     assert.deepEqual(await Promise.all(['applied', 'unknown', 'pending'].map(outcomeAfter)), [
       'saved',
-      'refused',
+      'unknown',
       'unknown',
     ]);
   });
@@ -248,3 +254,29 @@ for (const name of ['upload', 'replace']) {
     requireSame(server, change, 3);
   });
 }
+
+test('trash: a page shows the picture at the second try, and the first one is saved late', async () => {
+  const inUse = failure(409, 'MEDIA_ITEM_IN_USE');
+  const server = serverOf([{ throws: LOST }, { throws: inUse }, { throws: inUse }], {
+    ask: ['unknown', 'unknown', 'applied'],
+  });
+  const { run, change } = runOf(CHANGES.trash, server);
+  assert.equal((await run.run()).kind, 'unknown');
+  assert.equal((await run.run()).kind, 'unknown', 'the refusal says nothing of the first try');
+  assert.equal((await run.run()).kind, 'saved');
+  requireSame(server, change, 3);
+  const first = runOf(CHANGES.trash, serverOf([{ throws: inUse }]));
+  assert.equal((await first.run.run()).kind, 'refused', 'a first try that is refused is refused');
+});
+
+test('the answer of a request sent before is of then: the picture is read as it is now', async () => {
+  const server = serverOf([{ applies: true, throws: LOST }, {}], { ask: [LOST] });
+  const read = [];
+  server.calls.read = async (name) => (read.push(name), { id: 'as_1', state: 'active' });
+  const { run } = runOf(CHANGES.trash, server);
+  await run.run();
+  assert.deepEqual((await run.run()).item, { id: 'as_1', state: 'active' });
+  assert.deepEqual(read, ['~as_1']);
+  server.calls.read = () => assert.fail('a first answer is of now');
+  assert.equal((await runOf(CHANGES.trash, serverOf([{}])).run.run()).item.id, 'as_1');
+});

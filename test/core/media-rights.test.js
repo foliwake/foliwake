@@ -34,6 +34,8 @@ const CALLS = {
   addVersion: () => ({ ...change(), file }),
   edit: () => ({ ...change(), title: 'Taken over' }),
   move: () => ({ ...change(), to: 'rights/elsewhere' }),
+  trash: () => change(),
+  restore: () => change(),
 };
 
 const REFUSED = [

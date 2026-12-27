@@ -107,7 +107,7 @@ const LONGEST_FUNCTIONS = {
   'src/sources/approved-fetch.ts': 137,
   'src/sources/config.ts': 96,
   'src/sources/conformance.ts': 130,
-  'src/sources/coordinator.ts': 172,
+  'src/sources/coordinator.ts': 171,
   'src/sources/identity.ts': 73,
   'src/sources/item-cache.ts': 117,
   'src/sources/local-markdown/index.ts': 157,

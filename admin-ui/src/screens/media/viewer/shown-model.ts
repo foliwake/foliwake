@@ -1,7 +1,7 @@
 // Which picture the viewer shows and which versions of it, one or two, without a screen: what each step and each answer
 // makes of it. An answer counts only for the question that was asked last.
 import type { MediaItem } from '../../../api/media-types';
-import type { Failure } from '../use-media';
+import type { Failure } from '../use-answer';
 import { type Pair, pairFor } from './version-pair';
 
 export interface Shown {

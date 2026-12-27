@@ -21,13 +21,16 @@ import {
   requestSchema,
   resolveInput,
   resolvedSchema,
+  restoreInput,
   tagsInput,
   tagsSchema,
+  trashInput,
   treeInput,
   treeSchema,
   usesInput,
   usesSchema,
 } from './schemas.js';
+import { restoreItem, trashItem } from './trash.js';
 import { usesOf } from './uses.js';
 import { addVersion, createItem, editItem, moveItem } from './write.js';
 
@@ -92,4 +95,14 @@ export const mediaRouter = router({
     .input(moveInput)
     .output(changeSchema)
     .mutation(async ({ ctx, input }) => moveItem(await openMedia(ctx, input.site, 'write'), input)),
+  /** Puts an item that no page of the live site or the preview shows in the trash; nothing of it is removed. */
+  trash: procedure
+    .input(trashInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => trashItem(ctx, await openMedia(ctx, input.site, 'write'), input)),
+  /** Takes an item out of the trash, with the names and versions it had. */
+  restore: procedure
+    .input(restoreInput)
+    .output(changeSchema)
+    .mutation(async ({ ctx, input }) => restoreItem(await openMedia(ctx, input.site, 'write'), input)),
 });

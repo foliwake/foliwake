@@ -82,6 +82,7 @@ import { type JobContext, type SiteHostsOption, diag, fetchLedger, policyOf } fr
 import { errorText } from './plugin-failure.js';
 import { type Complete, type Incomplete, acquire } from './acquire.js';
 import { selectAcquired, stored } from './sync-select.js';
+import { selectionAnswer } from './selection-answer.js';
 
 export { createApprovedFetch, isPublicAddress, MAX_REQUEST_BODY_BYTES } from './approved-fetch.js';
 export type { FetchBudget, NetworkPolicy } from './approved-fetch.js';
@@ -417,8 +418,7 @@ export async function syncSource(site: SourceSite, sourceId: string, options: Sy
   const casBaseline = (acquired.scope?.mode === 'scoped' && acquired.scope.retained.length > 0) || acquired.keptTables ? scoping.plan?.baseline.selection ?? null : null;
   const finished = await phase('state.select', () => withStateLease(site, `sync ${source.id}: select`, now, (db) => selectAcquired(db, { site, source, sequence, now, configDigest, current, ledger, freshAtSelect, casBaseline, plan: scoping.plan, acquired, options })));
   await rm(tmp, { recursive: true, force: true });
-  if (finished.status === 'selected' || finished.status === 'unchanged') return result(finished.status, null, finished.message, { ...done, snapshot });
-  return result(finished.status, finished.code, `${finished.message}; the new changes were NOT accepted, ${await kept()}`, done);
+  return result(...(await selectionAnswer(finished, snapshot, done, kept)));
   };
   try {
     return await runAccepted();

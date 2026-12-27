@@ -177,7 +177,23 @@ const REACHES = [
 ];
 test('where a new version is needed, counted by what a preview can change', () => {
   for (const [uses, expected] of REACHES) assert.equal(words.reachText(uses), expected);
-  assert.match(words.reachText(from({ has: 1 }, 0, [{ shared: 'header' }])), /A header or footer is among them/);
+  const on = (path, shared = null) => ({ path, shared, versions: [1], link: null });
+  const reach = (live, preview) => words.reachText(from({ has: 1 }, 0, [{ shared: 'header', live, preview }]));
+  assert.match(reach(null, on('/h', 'header')), /A header or footer is among them/);
+  assert.match(reach(on('/h', 'footer'), on('/h')), /A header or footer is among them/);
+  assert.doesNotMatch(reach(on('/h'), null), /header or footer/, 'where it shows the picture it is an ordinary page');
+});
+
+test('a page is named as each channel has it, and once only when both agree', () => {
+  const on = (path, shared = null) => ({ path, shared, versions: [1], link: null });
+  const named = (live, preview) => words.pageNames({ path: '/x', shared: 'header', live, preview });
+  assert.deepEqual(named(on('/a'), on('/a')), ['/a']);
+  assert.deepEqual(named(on('/a'), null), ['/a']);
+  assert.deepEqual(named(on('/a'), on('/b')), ['Live: /a', 'Preview: /b']);
+  assert.deepEqual(named(on('/a'), on('/a', 'header')), ['Live: /a', 'Preview: Header of other pages (/a)']);
+  assert.deepEqual(named(on('/a', 'footer'), on('/a', 'footer')), ['Footer of other pages']);
+  const parts = ['Live: Footer of other pages (/a)', 'Preview: Footer of other pages (/b)'];
+  assert.deepEqual(named(on('/a', 'footer'), on('/b', 'footer')), parts);
 });
 
 test('the versions of a channel, in words', () => {
@@ -185,4 +201,26 @@ test('the versions of a channel, in words', () => {
   assert.equal(words.channelText(channel(), ''), 'on no page');
   assert.equal(words.channelText(channel([3, 2]), ''), '2 pages, version 3');
   assert.equal(words.channelText(channel([3, 2], [1, 1]), ''), '3 pages: version 3 on 2, version 1 on 1');
+});
+
+test('a picture that a page shows is said to stay, and what to do first', () => {
+  assert.match(words.trashText({ total: 0 }), /^No page of the live site or the preview shows it\. Not known here:/);
+  const [one, two] = [1, 2].map((total) => words.trashText({ total }));
+  assert.equal(
+    one,
+    '1 page shows it, so it cannot go to the trash now. Take it off that page, then preview and publish.',
+  );
+  assert.equal(
+    two,
+    '2 pages show it, so it cannot go to the trash now. Take it off those pages, then preview and publish.',
+  );
+});
+
+test('a page only the live site shows it on has no title of the preview, and never its path', () => {
+  const on = (path) => ({ path, shared: null, versions: [1], link: null });
+  const called = (live, preview, title = 'New title') => words.pageLabel({ title, path: '/new', live, preview });
+  assert.equal(called(on('/old'), null), '/old');
+  assert.equal(called(on('/old'), null, null), '/old');
+  assert.equal(called(on('/old'), on('/new')), 'New title');
+  assert.equal(called(on('/old'), on('/new'), null), '/new');
 });

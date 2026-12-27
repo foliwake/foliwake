@@ -1,7 +1,8 @@
 // What Media shows in place of the pictures: nothing there yet, nothing that fits, loading, and why it cannot be read.
 import { CloudOff, ShieldAlert } from 'lucide-react';
 
-import type { Failure, MediaFilter } from './use-media';
+import type { Failure } from './use-answer';
+import { type MediaFilter, isWhole } from './use-media';
 
 import { EmptyState } from '@/components/empty-state';
 import { ICON } from '@/components/icons';
@@ -15,7 +16,7 @@ export function FirstUploadWarning() {
   return (
     <Note title="The first upload is a decision." warning>
       It starts the site’s media catalog. The storage of a site with a catalog cannot be reset yet, and it cannot be
-      moved to another place yet. Pictures cannot be deleted yet either.
+      moved to another place yet. A picture can be put in the trash, and not be deleted for good yet.
     </Note>
   );
 }
@@ -42,9 +43,10 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
 }
 
 /** Why the list is empty. That nothing lacks an alt text is good news, and said as such. */
-export function emptyText({ withoutAlt, ...others }: MediaFilter): string {
-  if (!withoutAlt) return 'No picture fits.';
-  const isNarrowed = Object.values(others).some((value) => value !== '');
+export function emptyText({ withoutAlt, isTrash, folder, tag, text }: MediaFilter): string {
+  const isNarrowed = [folder, tag, text].some((value) => value !== '');
+  if (isTrash) return isNarrowed || withoutAlt ? 'No picture in the trash fits.' : 'The trash is empty.';
+  if (!withoutAlt) return isNarrowed ? 'No picture fits.' : 'No picture here now. Pictures put in the trash are there.';
   if (isNarrowed) return 'None of the pictures that fit is without an alt text.';
   return 'Nothing left to describe: every picture has an alt text or is marked as decoration.';
 }
@@ -53,9 +55,11 @@ export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear:
   return (
     <EmptyState icon={ICON.noMatch} testId="media-no-match">
       {emptyText(filter)}{' '}
-      <button type="button" className={textButtonClass} onClick={onClear}>
-        Show all pictures
-      </button>
+      {isWhole(filter) ? null : (
+        <button type="button" className={textButtonClass} onClick={onClear}>
+          Show all pictures
+        </button>
+      )}
     </EmptyState>
   );
 }

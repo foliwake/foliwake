@@ -198,6 +198,7 @@ const PLANS = [
   ['duplicate', { item: { id: 'x', path: 'b' } }, 'copy', 'send'],
   ['duplicate', { item: null }, 'copy', 'send'],
   ['taken', { item: { id: 'x', path: 'a' } }, 'name', 'name'],
+  ['trashed', { item: { id: 'x', path: 'a' } }, 'name', 'name'],
   ['refused', { problem: { code: 'CATALOG_NAME_TAKEN', message: '' } }, 'name', 'name'],
   ['refused', { problem: { code: 'CONTENT_DATA_TOO_LARGE', message: 'Too large' } }, 'refused', 'refused'],
 ];

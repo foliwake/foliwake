@@ -11,10 +11,11 @@ import { TagField } from './TagField';
 import { WordConflicts } from './WordConflicts';
 import { altProblem } from './alt-rows';
 import { useChange } from './use-change';
-import { failureOf } from './use-media';
+import { failureOf } from './use-answer';
 import { useWords } from './use-words';
 
 import { FieldError, TextField } from '@/components/fields';
+import { Note } from '@/components/note';
 import { Button } from '@/components/ui/button';
 import { textButtonClass } from '@/lib/classes';
 
@@ -26,9 +27,15 @@ interface ItemFormProps {
   site: string;
   item: MediaItem;
   onSaved: (item: MediaItem | null) => void;
+  onHolds: (holds: FormHolds) => void;
+  /** Leaves the typed words, on purpose. */
+  onDiscard: () => void;
 }
 
-export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
+/** What a form has that is not saved: words typed, or words sent whose outcome is not known; null: nothing. */
+export type FormHolds = 'typed' | 'sent' | null;
+
+export function ItemForm({ core, site, item: shown, onSaved, onHolds, onDiscard }: ItemFormProps) {
   const { item, draft, edit, conflicts, type, confirm, follow, decide } = useWords(shown);
   const sent = useRef<MediaEdit>({});
   const [isSaved, setIsSaved] = useState(false);
@@ -42,10 +49,17 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
   const isEmptyTitle = draft.title.trim() === '';
   const isChanged = Object.keys(edit).length > 0;
   const isReady = conflicts.length === 0 && altWrong === null && !isEmptyTitle;
-  const canSave = isChanged && isReady && !changing.isOpen;
+  const canSave = isChanged && isReady && !changing.isOpen && shown.state === 'active';
   // Words that are on their way have a hold of their own (use-change.ts).
   const isAsSent = JSON.stringify(edit) === JSON.stringify(sent.current);
   useHold(isChanged && !(changing.isOpen && isAsSent) ? UNSAVED : null);
+
+  const holds: FormHolds = changing.isOpen ? 'sent' : isChanged ? 'typed' : null;
+  useEffect(() => {
+    onHolds(holds);
+    return () => onHolds(null);
+  }, [onHolds, holds]);
+  const isTrashed = shown.state === 'trashed';
 
   // Another change of the picture (a new version, a rename, this form's own save) brings a newer one.
   useEffect(() => {
@@ -73,6 +87,15 @@ export function ItemForm({ core, site, item: shown, onSaved }: ItemFormProps) {
 
   return (
     <form className="grid gap-4" onSubmit={submit} noValidate aria-label="Description" data-testid="media-item-form">
+      {isTrashed && holds === 'typed' ? (
+        <Note title="Your words are not saved." warning>
+          The picture is in the trash now. Restore it to save them, or{' '}
+          <button type="button" className={textButtonClass} onClick={onDiscard}>
+            discard them
+          </button>
+          .
+        </Note>
+      ) : null}
       <TextField
         label="Title"
         name="title"

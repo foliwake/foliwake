@@ -81,6 +81,10 @@ export const editInput = z
 
 export const moveInput = z.strictObject({ site: siteId, request: requestId, item: itemName, rev, to: itemPath });
 
+/** The revision is the one the client saw, also of an item in the trash. */
+export const trashInput = z.strictObject({ site: siteId, request: requestId, item: itemName, rev });
+export const restoreInput = trashInput;
+
 export const getInput = z.strictObject({ site: siteId, item: itemName });
 
 /** Whose pages are asked for. */
@@ -97,7 +101,12 @@ export const listInput = z.strictObject({
   query: z.string().trim().min(1).max(200).optional(),
   /** Only items nobody gave an alt text; one saved empty, as decoration, is not among them. */
   withoutAlt: z.literal(true).optional(),
-  /** `path` (default), or `newest`: the time of the current version, the latest first, then the path. */
+  /** The items in the trash, which no other list has. */
+  trashed: z.literal(true).optional(),
+  /**
+   * `path` (default), or `newest`: the time of the current version, the latest first, then the path. In the trash it is
+   * the time an item was put there.
+   */
   order: z.enum(['path', 'newest']).optional(),
   cursor: cursorSchema.optional(),
   /** Items per answer (default 50). */
@@ -155,6 +164,10 @@ const itemFields = {
   tags: z.array(z.string()),
   /** The revision a change of the item names. */
   rev: z.number(),
+  /** `trashed`: in the trash. It keeps its names and versions, no page may newly show it, and it can be restored. */
+  state: z.enum(['active', 'trashed']),
+  /** When it was put in the trash, and by whom; null for an active item. */
+  trashed: z.object({ at: z.string(), by: z.string() }).nullable(),
 };
 
 export const itemRow = z.object({ ...itemFields, current: z.object(versionFields) });
@@ -238,6 +251,8 @@ const sourceState = z.enum(['has', 'gone', 'unknown']);
 
 const usedOnPage = z.object({
   path: z.string(),
+  /** What it is in this channel: the header or footer of other pages, or null for a page of its own. */
+  shared: z.enum(CHROME_SLOTS).nullable(),
   /** The versions the page shows there, the earliest first. */
   versions: z.array(z.number()),
   /** Where to look at it; null when there is no address. */
@@ -249,7 +264,7 @@ const usingPage = z.object({
   title: z.string().nullable(),
   /** Its path in the preview; that of the live site when the preview does not have the page. */
   path: z.string(),
-  /** The site's header or footer, which other pages show; not a page of its own. */
+  /** The site's header or footer, which other pages show; not a page of its own. As `path`, of the preview first. */
   shared: z.enum(CHROME_SLOTS).nullable(),
   /**
    * Whether what its source brought last still has the page: a new preview builds only such a page again. `unknown`: it
@@ -283,10 +298,10 @@ export const createPlanSchema = z.object({
     z.object({
       /**
        * What `media.create` would meet now. `new`: a new item. `unchanged`: the item at the path shows this file.
-       * `taken`: the path names an item with another file. `duplicate`: another item shows this file. `refused`: see
-       * `problem`.
+       * `taken`: the path names an item with another file. `trashed`: the path names an item in the trash, whatever its
+       * file. `duplicate`: another item shows this file. `refused`: see `problem`.
        */
-      outcome: z.enum(['new', 'unchanged', 'taken', 'duplicate', 'refused']),
+      outcome: z.enum(['new', 'unchanged', 'taken', 'trashed', 'duplicate', 'refused']),
       /** The item it met; null for none, or for one the caller may not read. */
       item: z.object({ id: z.string(), path: z.string() }).nullable(),
       problem: z.object({ code: z.string(), message: z.string() }).nullable(),

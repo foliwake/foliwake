@@ -2,9 +2,9 @@
 // the account may do. A search waits for a pause in typing; an answer that is no longer asked for is dropped.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ApiError } from '../../api/api-error';
 import type { CoreClient } from '../../api/core';
 import type { MediaList, MediaOrder, MediaQuery, MediaTags } from '../../api/media-types';
+import { type Asked, type Failure, failureOf, useAnswer } from './use-answer';
 
 export interface MediaFilter {
   /** '' for every folder. */
@@ -13,36 +13,30 @@ export interface MediaFilter {
   text: string;
   /** Only pictures without an alt text. */
   withoutAlt: boolean;
+  /** The trash instead of the catalog. */
+  isTrash: boolean;
 }
 
-export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false };
-
-export interface Failure {
-  code: string;
-  message: string;
-}
-
-export const failureOf = (error: unknown): Failure => ({
-  code: error instanceof ApiError ? error.code : 'ERROR',
-  message: error instanceof Error ? error.message : String(error),
-});
+export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false, isTrash: false };
 
 const PAGE = 50;
 /** The most a list answers at once. */
 const LIMIT_MAX = 200;
 const TYPING_MS = 250;
 
-function queryOf({ folder, tag, text, withoutAlt }: MediaFilter): MediaQuery {
+function queryOf({ folder, tag, text, withoutAlt, isTrash }: MediaFilter): MediaQuery {
   const query = text.trim();
   return {
     ...(folder ? { folder } : {}),
     ...(tag ? { tags: [tag] } : {}),
     ...(query ? { query } : {}),
     ...(withoutAlt ? { withoutAlt } : {}),
+    ...(isTrash ? { trashed: true } : {}),
   };
 }
 
 export interface MediaState {
+  /** Null before the first answer, and while the trash is asked for in place of the catalog or the reverse. */
   list: MediaList | null;
   /** The filter the list answers, whatever the filter is now; null before the first answer. */
   answered: MediaFilter | null;
@@ -79,7 +73,7 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
     const before = shown.current;
     if (before === null) return;
     shown.current = { ...before, cursor: null };
-    setState((now) => ({ ...now, list: shown.current, isLoading: true }));
+    setState((now) => ({ ...now, list: shown.current, failure: null, isLoading: true }));
   }, [read]);
 
   useEffect(() => {
@@ -91,9 +85,11 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
     const limit = Math.min(LIMIT_MAX, Math.max(PAGE, shown.current?.items.length ?? 0));
     return read({ limit }, (list) => list);
   }, [read]);
+  // While another filter is asked for the old list stays, but never one of the catalog for the trash or the reverse.
+  const isOfThisList = state.answered?.isTrash === filter.isTrash;
   const more = () => {
     const before = shown.current;
-    if (!before?.cursor) return;
+    if (!isOfThisList || !before?.cursor) return;
     const known = new Set(before.items.map(({ id }) => id));
     // An item renamed between two pages can come twice.
     const join = (next: MediaList) => ({
@@ -102,7 +98,7 @@ export function useMediaList(core: CoreClient, site: string, filter: MediaFilter
     });
     void read({ limit: PAGE, cursor: before.cursor }, join);
   };
-  return { ...state, refresh, more };
+  return { ...state, list: isOfThisList ? state.list : null, refresh, more };
 }
 
 /** Whether a filter keeps every picture. */
@@ -120,6 +116,15 @@ export function useMediaTags(core: CoreClient, site: string, version: number): M
     return () => void (isCurrent = false);
   }, [core, site, version]);
   return tags;
+}
+
+/** How many pictures are in the trash, asked again when `version` changes. */
+export function useTrashCount(core: CoreClient, site: string, version: number): Asked<number> {
+  const question = useMemo(
+    () => async () => (await core.mediaList(site, { trashed: true, limit: 1 })).total,
+    [core, site, version], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  return useAnswer(question);
 }
 
 /** Whether the account may change pictures here; null while it is not known, also when it cannot be asked. The server checks every change itself. */

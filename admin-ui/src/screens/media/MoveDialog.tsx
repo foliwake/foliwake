@@ -23,6 +23,7 @@ export interface ItemDialogProps {
 /** Refusals that are about the path itself, said at its field. */
 const PATH_REFUSALS: Readonly<Record<string, string>> = {
   CATALOG_NAME_TAKEN: 'Another picture has this path. Choose another one.',
+  MEDIA_NAME_TRASHED: 'A picture in the trash keeps this path. Restore that one, or choose another path.',
   CATALOG_NAME_IS_ALIAS: 'This is a former path of a picture, which it still names. Choose another one.',
 };
 

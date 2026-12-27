@@ -23,7 +23,15 @@ import {
 } from '../../catalog/index.js';
 import type { Media } from './access.js';
 import { answerUnavailable, voidRefusal } from './errors.js';
-import { duplicateRefusal, itemOfRequest, occupantOf, requireItem, showsFile } from './lookup.js';
+import {
+  duplicateRefusal,
+  itemOfRequest,
+  occupantOf,
+  requireActive,
+  requireItem,
+  reservedRefusal,
+  showsFile,
+} from './lookup.js';
 import { placingOf } from './placing.js';
 import type { Change, StoredFile, addVersionInput, createInput, editInput, moveInput } from './schemas.js';
 import { requireStored, versionOfFile } from './stored-file.js';
@@ -35,19 +43,25 @@ interface Payload {
   changes: ItemChange[];
 }
 
-interface Work {
+/** One change of an item, as its procedure hands it to `run`. */
+export interface Work {
   request: string;
   /** The outcome when the request is applied. */
   outcome: 'created' | 'changed';
   /** The file a version of the request names. */
   file?: StoredFile;
   payload(state: CatalogState): Payload;
+  /**
+   * Whether a new request is taken, by what is not in the catalog: asked once, under the site's lease, before anything
+   * of it is written. A request the journal has, committed or waiting to be, is not asked about again.
+   */
+  admit?(state: CatalogState): Promise<void>;
   /** Judges a new request on the state its entry would follow: returns, throws a refusal, or throws Unchanged. */
   decide(state: CatalogState): void;
 }
 
 /** A decision: the item already is as asked, so nothing is written. */
-class Unchanged extends Error {
+export class Unchanged extends Error {
   constructor(readonly item: CatalogItem) {
     super('unchanged');
     this.name = 'Unchanged';
@@ -80,6 +94,7 @@ async function save(media: Media, writer: CatalogWriter, work: Work): Promise<Sa
   const { item, changes } = work.payload(state);
   const now = itemOfRequest(media, state, item);
   if (isNew && work.file !== undefined) await requireStored(media, work.file);
+  if (isNew) await work.admit?.(state);
   const changed: CatalogItem[] = [];
   const applied = (items: CatalogItem[]) => void changed.push(...items);
   const hooks = isNew ? { applied, decide: work.decide } : { applied };
@@ -101,7 +116,7 @@ async function itemLeft({ catalog }: Media, { item, seq, left }: Saved): Promise
 }
 
 /** Runs the request to its answer. */
-async function run(media: Media, work: Work): Promise<Change> {
+export async function run(media: Media, work: Work): Promise<Change> {
   const { request, outcome } = work;
   const done = await media.catalog
     .write((writer) => save(media, writer, work))
@@ -142,6 +157,7 @@ export function createItem(media: Media, input: z.output<typeof createInput>): P
   const edit: ItemChange[] = set === null ? [] : [{ op: 'item.edit', item, expect: { rev: 1 }, set }];
   const decide = (state: CatalogState) => {
     const { outcome, item: met } = placingOf(media, state, path, version);
+    if (outcome === 'trashed') throw reservedRefusal(met);
     if (outcome === 'unchanged') throw new Unchanged(met);
     if (outcome === 'duplicate' && !allowDuplicate) throw duplicateRefusal(met);
   };
@@ -158,7 +174,7 @@ export function addVersion(media: Media, input: z.output<typeof addVersionInput>
     return { item: id, changes: [{ op: 'version.add', item: id, expect: { rev }, version }] };
   };
   const decide = (state: CatalogState) => {
-    const item = target(state);
+    const item = requireActive(media, state, input.item);
     if (showsFile(item, version)) throw new Unchanged(item);
   };
   return run(media, { request, outcome: 'changed', file, payload, decide });
@@ -172,7 +188,12 @@ export function editItem(media: Media, input: z.output<typeof editInput>): Promi
     const { id } = target(state);
     return { item: id, changes: [{ op: 'item.edit', item: id, expect: { rev }, set }] };
   };
-  return run(media, { request, outcome: 'changed', payload, decide: (state) => void target(state) });
+  return run(media, {
+    request,
+    outcome: 'changed',
+    payload,
+    decide: (state) => void requireActive(media, state, input.item),
+  });
 }
 
 export function moveItem(media: Media, input: z.output<typeof moveInput>): Promise<Change> {
@@ -184,8 +205,9 @@ export function moveItem(media: Media, input: z.output<typeof moveInput>): Promi
   };
   // Both places of a move: the item where it is, and the path it goes to. The journal refuses one that is taken.
   const decide = (state: CatalogState) => {
-    target(state);
-    occupantOf(media, state, to);
+    requireActive(media, state, input.item);
+    const there = occupantOf(media, state, to);
+    if (there?.state === 'trashed') throw reservedRefusal(there);
   };
   return run(media, { request, outcome: 'changed', payload, decide });
 }

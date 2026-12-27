@@ -229,6 +229,7 @@ export const CHANGES = {
   'a new version': { apply: async (site) => site.editor.replace(site.item, await picture(44, 22, BLUE)) },
   'an edited alt text': { apply: (site) => site.editor.editAlt(site.item, { en: 'Other words.' }) },
   'a renamed item': { apply: (site) => site.editor.move(site.item, 'signs/left-arm') },
+  'the item put in the trash': { apply: (site) => site.editor.trash(site.item) },
   'the original gone': original('missing'),
   'other bytes in the place of the original': original('other bytes'),
   'the uses record gone': {

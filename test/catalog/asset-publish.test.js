@@ -10,6 +10,8 @@ import { CHANGES, PATHS, pathSite, publish, usesKeyOf } from './asset-paths.js';
 import { ORIGINAL_FAULTS, T, codeOf, done, picture, previewed } from './asset-site.js';
 
 const by = { requestedBy: 'test' };
+/** A name as a shell takes it. */
+const typed = (name) => (name.startsWith('~') ? `'${name}'` : name);
 const GREEN = { r: 10, g: 200, b: 10 };
 
 /** Live shows `signs` exactly as `expected`, with the alt texts of then, and names no private key. */
@@ -250,6 +252,61 @@ test('a page with a picture that the reviewed preview does not have is refused a
     await site.write('late', '![](asset:signs/arm)');
     const refused = await publish(site, ['late'], preview);
     assert.equal(codeOf(refused), 'PUBLISH_NOT_PREVIEWED', JSON.stringify(refused));
+  } finally {
+    await site.close();
+  }
+});
+
+test('an item in the trash is bound by no migration and no publication without a preview', T, async () => {
+  const site = await pathSite();
+  try {
+    await site.editor.move(site.item, 'signs/left-arm');
+    await previewed(site);
+    done(await publish(site, ['signs', 'plain']));
+    await site.editor.trash(site.item);
+    for (const name of ['signs/left-arm', 'signs/arm', `~${site.item}`]) {
+      await site.write('late', `![x](asset:${name})`);
+      const refused = await publish(site, ['late']);
+      assert.equal(refused.state, 'failed');
+      assert.match(JSON.stringify(refused), /CONTENT_ASSET_TRASHED/);
+      assert.ok(JSON.stringify(refused).includes(`foliwake asset restore ${typed(name)}\``), JSON.stringify(refused));
+    }
+    await site.write('plain', 'Changed.');
+    done(await publish(site, ['plain']));
+    const after = await site.entries('live');
+    assert.deepEqual(Object.keys(after.signs.metadata.assets.versions), [`${site.item}@1`], 'a live page stays');
+    // New code builds the live pages again, and so asks for what they name.
+    await site.workspace.write('styles/styles.css', '/* the new code */\n');
+    await site.workspace.commit('new code');
+    const { codeRelease } = await site.publisher.prepareCode(by);
+    const migrated = await site.publisher.prepareMigration({ ...by, codeRelease });
+    assert.equal(migrated.state, 'failed');
+    assert.match(JSON.stringify(migrated), /CONTENT_ASSET_TRASHED/);
+    await site.editor.restore(site.item);
+    done(await publish(site, ['late']));
+  } finally {
+    await site.close();
+  }
+});
+
+test('a rollback to a picture in the trash: other code goes live, and only a rebuild is refused', T, async () => {
+  const site = await pathSite();
+  try {
+    const { prepare } = PATHS['a full rollback'];
+    const [expected, rollBack] = await prepare(site);
+    await site.editor.trash(site.item);
+    done(await rollBack());
+    await site.workspace.write('styles/styles.css', '/* the new code */\n');
+    await site.workspace.commit('new code');
+    const { codeRelease } = await site.publisher.prepareCode(by);
+    const rebuilt = await site.publisher.prepareMigration({ ...by, codeRelease });
+    assert.equal(rebuilt.state, 'failed');
+    assert.match(JSON.stringify(rebuilt), /CONTENT_ASSET_TRASHED/);
+    const live = async () => (await site.json('refs/live.json')).site_release;
+    const before = await live();
+    done(await site.publisher.promoteCode({ ...by, codeRelease }));
+    assert.notEqual(await live(), before);
+    await assertLiveAs(site, expected);
   } finally {
     await site.close();
   }

@@ -14,7 +14,7 @@ type ListInput = z.output<typeof listInput>;
 /** Raised when the fields of a cursor change their meaning. */
 const VERSION = 2;
 
-/** Where an item is in a list: by its path, or by the time of its current version and then its path. */
+/** Where an item is in a list: by its path, or by a time (read.ts) and then its path. */
 export interface Place {
   /** Null in path order. */
   at: string | null;
@@ -22,9 +22,10 @@ export interface Place {
 }
 
 /** The list a cursor belongs to; the order of the tags and a repeated one make no other list. */
-function listDigest({ site, folder, kind, tags, query, withoutAlt, order }: ListInput): string {
+function listDigest({ site, folder, kind, tags, query, withoutAlt, trashed, order }: ListInput): string {
   const wanted = tags ? [...new Set(tags)].sort() : null;
-  const filters = [site, folder ?? null, kind ?? null, wanted, query ?? null, withoutAlt ?? false, order ?? 'path'];
+  const texts = [site, folder ?? null, kind ?? null, wanted, query ?? null];
+  const filters = [...texts, withoutAlt ?? false, trashed ?? false, order ?? 'path'];
   return createHash('sha256').update(JSON.stringify(filters)).digest('base64url');
 }
 

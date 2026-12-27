@@ -11,7 +11,7 @@ import { type SharedPart, sharedParts } from '../pages/shared-parts.js';
 import { linkBases } from '../pages/view.js';
 import { scrubberFor } from '../scrub.js';
 import type { CoreContext } from '../trpc.js';
-import { openMedia } from './access.js';
+import { type Media, openMedia } from './access.js';
 import { requireItem } from './lookup.js';
 import { type SourceOf, pagesInSources } from './page-sources.js';
 import { type ChannelUses, type ItemUses, USES_MAX, type UsedOnPage, type UsingPage } from './schemas.js';
@@ -66,7 +66,7 @@ function useIn({ entries, shown, parts, base }: Channel, page: string): UsedOnPa
   const part = parts.get(path);
   // A shared part has no address of its own: it is looked at on a page that shows it, and without one not at all.
   const at = part === undefined ? path : part.host;
-  return { path, versions, link: at === null ? null : joinPageUrl(base, at) };
+  return { path, shared: part?.slot ?? null, versions, link: at === null ? null : joinPageUrl(base, at) };
 }
 
 const byPath = (a: UsingPage, b: UsingPage): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -146,17 +146,21 @@ export async function atOneMoment<T>(reads: SiteReads, readMore: () => Promise<T
   throw changing();
 }
 
-/**
- * The pages that show the item of a name. It names pages that are not live, so it asks for the right to read the site's
- * pages too, as `pages.list` does.
- */
+/** The pages that show the item of a name. */
 export async function usesOf(ctx: CoreContext, input: { site: string; item: string }): Promise<ItemUses> {
-  const media = await openMedia(ctx, input.site, 'read');
-  const site = await requireSiteAccess(ctx, input.site, 'read');
+  return usesFor(ctx, await openMedia(ctx, input.site, 'read'), input.item);
+}
+
+/**
+ * The same through a catalog that is open already. It names pages that are not live, so it asks for the right to read
+ * the site's pages too, as `pages.list` does.
+ */
+export async function usesFor(ctx: CoreContext, media: Media, name: string): Promise<ItemUses> {
+  const site = await requireSiteAccess(ctx, media.site.id, 'read');
   const reads = { runtime: ctx.runtime, site: site.id, store: media.store };
   // The catalog after the releases: a version they show is then never newer than it.
   const { preview, live, more } = await atOneMoment(reads, () => media.catalog.read());
-  const item = requireItem(media, more.state, input.item, 'read');
+  const item = requireItem(media, more.state, name, 'read');
   const bases = linkBases(media.config);
   return usesIn(item, {
     preview: { ...preview, base: bases.preview },

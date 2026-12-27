@@ -118,6 +118,9 @@ phone the rail opens from the menu button.
   - The list is ordered **By name** or **Newest first**: by the time each picture was added,
     replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
     among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
+  - **Move to trash…** takes a picture out of the lists, as long as no page of the live site or the preview shows it; else
+    those pages are named. Below the folders, **Trash** shows what is there, and **Restore from the trash…** brings a
+    picture back with its names and versions ([more](/guide/writing-content#media-trash)).
   - A file dropped on the open details of a picture is offered as its next version: you see both before you save. A file
     dropped on the list is a new picture.
   - **Look closely**: a click on the picture opens it over the whole window. Zoom with the buttons, the keys `+` and `-`,

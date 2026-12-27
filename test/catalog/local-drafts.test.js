@@ -84,6 +84,16 @@ const STATES = {
     () => ({ items: item([mine], { at: 'signs/new' }) }),
     ...['invalid', null, ['CONTENT_ASSET_DRAFT']],
   ],
+  'a picture in the trash': [
+    () => ({ items: item([first], { isTrashed: true }) }),
+    'invalid',
+    null,
+    ['CONTENT_ASSET_DRAFT'],
+  ],
+  'a picture in the trash, the same bytes': [
+    () => ({ items: item([mine], { isTrashed: true }) }),
+    ...['invalid', null, ['CONTENT_ASSET_DRAFT']],
+  ],
   'over the limit of the site': [() => LARGE, 'invalid', null, ['CONTENT_ASSET_DRAFT']],
 };
 const item = (versions, more) => ({ 'signs/arm': itemOf(versions, more) });

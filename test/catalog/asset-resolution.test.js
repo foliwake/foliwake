@@ -31,6 +31,7 @@ const outcome = async (assets, reference) => {
 };
 const options = { maxBytes: 1000, suggest: true };
 
+const IN_TRASH = item(ID('1'), 'a/b', { state: 'trashed', aliases: ['a/old'] });
 const CHECKED = {
   'an item': [item(ID('1'), 'a/b'), 'asset:a/b', {}, `${ID('1')}@1`],
   'an unknown name': [item(ID('1'), 'a/b'), 'asset:x/y', {}, 'CONTENT_ASSET_UNKNOWN'],
@@ -41,6 +42,15 @@ const CHECKED = {
     'asset:a/b',
     {},
     'CONTENT_ASSET_TOO_LARGE',
+  ],
+  'an item in the trash, by its path': [IN_TRASH, 'asset:a/b', {}, 'CONTENT_ASSET_TRASHED'],
+  'an item in the trash, by a former path': [IN_TRASH, 'asset:a/old', {}, 'CONTENT_ASSET_TRASHED'],
+  'an item in the trash, by its id': [IN_TRASH, `asset:~${ID('1')}`, {}, 'CONTENT_ASSET_TRASHED'],
+  'an item in the trash that the snapshot before names': [
+    IN_TRASH,
+    'asset:a/b',
+    { 'asset:a/b': ID('1') },
+    'CONTENT_ASSET_TRASHED',
   ],
   'a name that meant the same item': [item(ID('1'), 'a/b'), 'asset:a/b', { 'asset:a/b': ID('1') }, `${ID('1')}@1`],
   'a name that meant another item': [
@@ -82,6 +92,17 @@ test('near names are told only to who may see them', async () => {
   assert.doesNotMatch(await fixOf(false), /asset:a\/bcd/);
 });
 
+test('the name of an item in the trash is said to be there, with the way back, and never suggested', async () => {
+  const assets = checkedAssets({ ...options, catalog: catalogOf(IN_TRASH) });
+  const { message, fix } = await assets.resolve(place('asset:a/old'));
+  assert.match(message, /"asset:a\/old" is in the trash/);
+  assert.match(fix, /`foliwake asset restore a\/old`/);
+  const unknown = await assets.resolve(place('asset:a/bb'));
+  assert.equal(unknown.code, 'CONTENT_ASSET_UNKNOWN');
+  assert.doesNotMatch(unknown.fix, /asset:a\/b\b/);
+  assert.deepEqual(await assets.meaning('asset:a/b'), { kind: 'item', item: ID('1') }, 'a name kept for later');
+});
+
 const taken = item(ID('2'), 'a/b');
 const moved = item(ID('1'), 'c/d', { current: 2, versions: [version(1), version(2)] });
 const BOUND = {
@@ -89,11 +110,13 @@ const BOUND = {
   'a reference the snapshot does not know': [{}, 'CONTENT_ASSET_UNKNOWN'],
   'an item the catalog does not have': [{ 'asset:a/b': { item: ID('3') } }, 'CONTENT_ASSET_UNKNOWN'],
   'a working folder, by the names of now': [null, `${ID('2')}@1`],
+  'an item put in the trash since the sync': [{ 'asset:a/b': { item: ID('4') } }, 'CONTENT_ASSET_TRASHED'],
 };
+const thrown = item(ID('4'), 'e/f', { state: 'trashed' });
 for (const [name, [frozen, expected]] of Object.entries(BOUND)) {
   test(`a preview binds ${name}: ${expected}`, async () => {
     const names = async () => frozen;
-    const assets = boundAssets({ catalog: catalogOf(taken, moved), names, maxBytes: 1000 });
+    const assets = boundAssets({ catalog: catalogOf(taken, moved, thrown), names, maxBytes: 1000 });
     assert.equal(await outcome(assets, 'asset:a/b'), expected);
   });
 }

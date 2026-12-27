@@ -43,6 +43,7 @@ export {
   type FrozenNames,
   type NameMap,
   boundAssets,
+  checkAgain,
   checkedAssets,
   type CheckedAssets,
   keptName,

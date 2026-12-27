@@ -1,6 +1,6 @@
 // Where a picture stands, in words: what the live site and the preview show of it, what a new version will reach, and
 // what is left to do until visitors see it.
-import type { ChannelUses, MediaUses, UsedOnPage } from '../../api/media-types';
+import type { ChannelUses, MediaUses, UsedOnPage, UsingPage } from '../../api/media-types';
 
 export const NOWHERE = 'No page of the live site or the preview shows it.';
 
@@ -57,6 +57,26 @@ export function goneText(gone: number): string | null {
 const onlyLive = (pages: number): string | null =>
   pages === 0 ? null : `${countOf(pages)} ${show(pages)} it on the live site only, not in the preview.`;
 
+const PARTS = { header: 'Header of other pages', footer: 'Footer of other pages' } as const;
+
+/** Whether a page is a header or footer in a channel that shows the picture. */
+const isPartWhereShown = ({ live, preview }: UsingPage): boolean => Boolean(live?.shared ?? preview?.shared);
+
+/** The title of a page is that of the preview when it has the page: one that only the live site shows is its path. */
+export function pageLabel({ title, path, live, preview }: UsingPage): string {
+  const own = preview === null ? null : title;
+  return own ?? (preview ?? live)?.path ?? path;
+}
+
+/** What a page is called: as the channels have it that show the picture, and once only when they agree. */
+export function pageNames({ live, preview }: Pick<UsingPage, 'live' | 'preview'>): string[] {
+  const isOne = live === null || preview === null || (live.path === preview.path && live.shared === preview.shared);
+  const used = preview ?? live;
+  if (isOne) return used === null ? [] : [used.shared ? PARTS[used.shared] : used.path];
+  const nameOf = ({ path, shared }: UsedOnPage) => (shared ? `${PARTS[shared]} (${path})` : path);
+  return [`Live: ${nameOf(live)}`, `Preview: ${nameOf(preview)}`];
+}
+
 /** Where the pages stand that a new version is made for, said before it is made. */
 export function reachText({ preview, sources, pages, total }: MediaUses): string {
   if (total === 0) return NOWHERE;
@@ -71,7 +91,14 @@ export function reachText({ preview, sources, pages, total }: MediaUses): string
     next > 0 ? `Preview and publish ${them(next)} to change the picture there.` : null,
     goneText(gone),
     onlyLive(total - (preview?.pages ?? 0)),
-    pages.some(({ shared }) => shared !== null) ? 'A header or footer is among them: other pages show it.' : null,
+    pages.some(isPartWhereShown) ? 'A header or footer is among them: other pages show it.' : null,
   ];
   return texts.filter((text) => text !== null).join(' ');
+}
+
+/** Said before a picture is put in the trash. */
+export function trashText({ total }: Pick<MediaUses, 'total'>): string {
+  if (total === 0) return `${NOWHERE} ${NOT_KNOWN}`;
+  const first = `${countOf(total)} ${show(total)} it, so it cannot go to the trash now.`;
+  return `${first} Take it off ${total === 1 ? 'that page' : 'those pages'}, then preview and publish.`;
 }

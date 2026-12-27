@@ -31,7 +31,7 @@ import type { Discovered } from './acquire-discovery.js';
 import type { AcquireContext, Complete } from './acquire.js';
 import type { TablesOutcome } from '../collections/sync-tables.js';
 import type { PageAssets } from '../content/page-assets.js';
-import { type UnrenderedProblem, namedItems, namesOfSync } from './sync-assets.js';
+import { type NameProblemOnPage, namedItems, namesOfSync, noLongerShown } from './sync-assets.js';
 import { mapLocation } from './locations.js';
 import type { SourceDiagnostic } from './plugin-api.js';
 import { redactOrigin } from './secrets.js';
@@ -69,7 +69,7 @@ export async function materialize(
   for (const p of replacementProblems(replace.replacements, snapshotItems))
     diagnostics.push(diag(source, 'sync', 'SOURCE_PAGE_REPLACE_MISMATCH', p.message, { nativeId: p.nativeId }));
   const named = await namedItems(built.pages, names);
-  diagnostics.push(...named.problems.flatMap((each) => unrenderedProblem(job, documents, each)));
+  diagnostics.push(...named.problems.flatMap((each) => nameProblem(job, documents, each)));
   const errors = diagnostics.filter((d) => d.severity === 'error');
   const rejection = rejectionOf(errors);
   if (rejection) throw rejection;
@@ -85,6 +85,8 @@ export async function materialize(
     named.assets,
   );
   reportScope(report, found, files, { snapshotItems, confirmedIds, linkCache, pageImages });
+  const itemsAtSelect = async () =>
+    (await noLongerShown(built.pages, job.options.assets)).flatMap((each) => nameProblem(job, documents, each));
   const readIds = snapshotItems.filter((i) => !retained.has(i.native_id)).map((i) => i.native_id);
   return {
     kind: 'complete',
@@ -100,15 +102,16 @@ export async function materialize(
     record,
     readIds,
     confirmedIds,
+    itemsAtSelect,
     scope: report,
   };
 }
 
-// A problem of a catalog item in a block no page rendered, at its place in the source.
-function unrenderedProblem(
+// A problem of a catalog item that no page told itself, at its place in the source.
+function nameProblem(
   job: JobContext,
   documents: SnapshotFiles['documents'],
-  { page, at, problem }: UnrenderedProblem,
+  { page, at, problem }: NameProblemOnPage,
 ): SourceDiagnostic[] {
   const doc = documents.get(page.source);
   if (doc === undefined) return [];

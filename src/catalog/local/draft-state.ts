@@ -1,7 +1,7 @@
 // What a draft is beside the answer of the catalog (docs/contracts/media-catalog.md §6.3). Its bytes are compared, by
 // SHA-256 and canonical extension, with the versions of the item of its name: a file with the bytes of one of them is a
 // copy, and the page shows what the catalog shows now. An answer is of one server and one site, and a build has one.
-import { megabytes } from '../asset-problems.js';
+import { megabytes, restoreCommand } from '../asset-problems.js';
 import type { VersionFile } from '../asset-facts.js';
 import type { Draft, DraftPicture } from './drafts.js';
 import type { Answer } from './question.js';
@@ -69,6 +69,10 @@ function verdictOn(name: string, draft: DraftPicture, answer: Answer): Verdict {
     return { state: 'unverified', says, fix: null, shows: draft, item: undefined };
   }
   const item = answer.names.get(name)?.item ?? null;
+  if (item?.isTrashed) {
+    const says = `${draft.file} has the name of a picture that is in the trash of the media catalog.`;
+    return invalid(says, `Restore it: \`${restoreCommand(name)}\`. Or give the file a new name.`, item);
+  }
   if (item !== null && item.path !== name) {
     const says = `${draft.file} has a former name: the picture is ${JSON.stringify(item.path)} in the media catalog now.`;
     return invalid(says, `Name the file and the reference \`asset:${item.path}\`, or choose a new name.`, item);
