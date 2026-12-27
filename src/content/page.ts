@@ -164,6 +164,9 @@ export interface ProcessPageOptions {
 // GFM pipe tables (§3.6) are the one extension beyond CommonMark.
 const parser = unified().use(remarkParse).use(remarkFrontmatter, ['yaml']).use(remarkTables).freeze();
 
+/** The tree of a page's text, as every reader of pages parses it. */
+export const parsePage = (text: string): Root => parser.parse(text);
+
 export function toPosix(relative: string): string {
   return relative.split(path.sep).join('/');
 }
@@ -346,7 +349,7 @@ function effectiveDialectOf(tree: Root, authoringDefault: string | null): string
 }
 
 // The dialect of a compilation: front matter wins; an invalid value is an error, not the default.
-function dialectOf(frontMatter: Pick<FrontMatterResult, 'authoring' | 'authoringInvalid'>, authoringDefault: string | null): string | null {
+export function dialectOf(frontMatter: Pick<FrontMatterResult, 'authoring' | 'authoringInvalid'>, authoringDefault: string | null): string | null {
   if (frontMatter.authoringInvalid) return null;
   return frontMatter.authoring ?? authoringDefault;
 }
