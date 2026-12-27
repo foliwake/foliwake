@@ -245,7 +245,7 @@ describe('a history longer than the broker walks in one read', T, () => {
     });
   }
 
-  test('an origin over the broker, as on a Worker: each walks for itself, and the file is sent in the end', async () => {
+  test('an origin over the broker, as on a Worker: each walks for itself, then the file is sent', async () => {
     const image = PUBLISHED.html.key.replace('.fwdl', '.jpg');
     for (const newest of [[], OVER_BUDGET]) {
       const store = await longHistory(101, newest, [key, image]);
