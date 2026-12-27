@@ -349,7 +349,10 @@ function effectiveDialectOf(tree: Root, authoringDefault: string | null): string
 }
 
 // The dialect of a compilation: front matter wins; an invalid value is an error, not the default.
-export function dialectOf(frontMatter: Pick<FrontMatterResult, 'authoring' | 'authoringInvalid'>, authoringDefault: string | null): string | null {
+export function dialectOf(
+  frontMatter: Pick<FrontMatterResult, 'authoring' | 'authoringInvalid'>,
+  authoringDefault: string | null,
+): string | null {
   if (frontMatter.authoringInvalid) return null;
   return frontMatter.authoring ?? authoringDefault;
 }
