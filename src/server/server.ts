@@ -20,7 +20,7 @@ import { createLiveCodeWatcher } from './code-watcher.js';
 import { BASE_HEADERS, CODE_PREFIXES, NotFound, decodeSegments, isEngineFile, serveCodeFile } from './local-code.js';
 import { createDevChecker } from './dev-checks.js';
 import { devBlocksPage } from './dev-blocks.js';
-import { DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT, DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient } from './dev-reload.js';
+import { DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient, serveDevScript } from './dev-reload.js';
 import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
 import { type BuiltSite, createDevSite } from './dev-site.js';
@@ -157,7 +157,7 @@ export function createDevServer({
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);
-      if (reload && rawPath === DEV_CLIENT_PATH) return send(res, 200, { 'Content-Type': 'text/javascript; charset=utf-8' }, DEV_CLIENT_SCRIPT, method);
+      if (reload && serveDevScript(res, rawPath, method)) return;
       if (segments.some((s) => s.startsWith('.'))) throw new NotFound();
       const plainPath = devPlainPath(rawPath);
       if (plainPath !== null) return await servePlain(res, plainPath, method);
