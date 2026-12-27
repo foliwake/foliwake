@@ -499,8 +499,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - `foliwake asset trash` and `restore` need a release of `@foliwake/cli` after 0.25.0. A `foliwake dev` older
         than the server shows a picture in the trash like any other, and a server older than the CLI is named as one.
       - A change of the catalog that nobody answered for stays unknown in the dashboard, also after the day in which it
-        can be sent again. `foliwake asset import` takes it as not made after 25 hours; if it was saved after all, the
-        picture is left as it is and named as somebody else's.
+        can be sent again. `foliwake asset import` takes it as not made after 25 hours; if it was saved after all, its
+        item is left as it is, and the command says that it may be of an earlier run.
       - Several pictures cannot be put in the trash at once. The storage graph does not say that a picture is there.
     - No rights by folder or for an organisation library.
     - The dashboard's Media page narrows the list by a folder, one tag, a text and a missing alt text, and orders it by
