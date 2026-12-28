@@ -1091,7 +1091,8 @@ took.
     `404` when the storage gives the file in one piece; else the connection ends before the answer is complete. The
     caller checks the SHA-256 all the same.
   - A storage that fails, or gives nothing for 30 seconds, is `503 MEDIA_ORIGINAL_UNREAD` before the first byte. After
-    it the connection ends, and the server's log says why. A client that takes nothing for 30 seconds is cut off too.
+    it the connection ends, and the server's log says why. The time begins again with each answer and each read that
+    brought something. A client that takes less than 64 KiB in 30 seconds is cut off too.
   - Four pictures are on their way at once in a server process, the others wait. Other files have a bound of their own,
     shared with the downloads by hash ([files-api.md](files-api.md) "Download"): 16 at once, and 128 MiB of files that
     the storage holds whole in memory while it sends them. Over it the answer is `503 DOWNLOADS_BUSY` at once, with

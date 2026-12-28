@@ -64,7 +64,7 @@ test('no more than the limit is read at once, and all are answered', T, async ()
 
 test('a client that goes away stops its read, and one that waited for its turn reads nothing', T, async () => {
   const reads = [];
-  const read = (signal) => {
+  const read = ({ signal }) => {
     const started = later();
     reads.push(started);
     return new Promise((_, reject) => {
@@ -201,8 +201,13 @@ test('files that are no pictures: over the bound one is refused at once, and has
 
 test('the bytes a store holds whole are bounded, and a file larger than all of them goes alone', T, async () => {
   const others = new DownloadBound(10, 100);
-  const run = (bytes, work = async () => 'sent') =>
-    others.run(async () => bytes, work).catch((error) => error.code ?? error);
+  const run = (bytes, work = async () => 'sent') => {
+    const holding = async (hold) => {
+      hold(bytes);
+      return work();
+    };
+    return others.run(holding).catch((error) => error.code ?? error);
+  };
   const gate = later();
   const first = run(60, () => gate.done);
   await new Promise((resolve) => setImmediate(resolve));
@@ -213,7 +218,7 @@ test('the bytes a store holds whole are bounded, and a file larger than all of t
   await first;
   assert.equal(await run(500), 'sent');
   assert.equal(await run(100), 'sent', 'the bytes of every one were given back');
-  await others.run(() => Promise.reject(new Error('no size')), assert.fail).catch(() => {});
+  await others.run(() => Promise.reject(new Error('no size'))).catch(() => {});
   assert.equal(await run(100), 'sent');
 });
 

@@ -34,7 +34,7 @@ export {
   requireOriginal,
   storedOriginals,
 } from './asset-objects.js';
-export { heldByOriginal, openOriginal, storedPieces } from './original-stream.js';
+export { type Reading, heldByOriginal, openOriginal, storedPieces } from './original-stream.js';
 export { badReference, unknownAsset } from './asset-problems.js';
 export { type AssetAvailability, assetAvailability } from './asset-availability.js';
 export { type ReviewedAssetsOptions, type ReviewedUses, readReviewedUses, reviewedAssets } from './reviewed-assets.js';

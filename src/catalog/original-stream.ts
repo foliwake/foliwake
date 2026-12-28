@@ -10,16 +10,26 @@ import { OriginalUnavailable, asked, objectKeyOf, storeFailure } from './asset-o
 
 type StreamedVersion = Pick<AssetVersion, 'sha256' | 'ext' | 'class' | 'bytes'>;
 
+/** Who reads: `signal` ends the reading, and `moved` is told of each answer and each read that brought something. */
+export interface Reading {
+  readonly signal: AbortSignal;
+  moved(): void;
+}
+
 /**
  * The pieces of a stream of the store. A store that fails after its stream began is told as one that fails before it;
- * a reader that went away gets the reason of `signal`.
+ * a reader that went away gets the reason of its signal. An empty piece is no progress and is not passed on.
  */
 export async function* storedPieces(
   stream: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
+  { signal, moved }: Reading,
 ): AsyncGenerator<Uint8Array> {
   try {
-    yield* piecesOf(stream, signal);
+    for await (const piece of piecesOf(stream, signal)) {
+      if (piece.byteLength === 0) continue;
+      moved();
+      yield piece;
+    }
   } catch (error) {
     signal.throwIfAborted();
     throw storeFailure(error);
@@ -34,13 +44,12 @@ export async function* storedPieces(
 async function* checkedPieces(
   stream: ReadableStream<Uint8Array>,
   { sha256, bytes }: Pick<StreamedVersion, 'sha256' | 'bytes'>,
-  signal: AbortSignal,
+  reading: Reading,
 ) {
   const hash = createHash('sha256');
   let count = 0;
   let held: Uint8Array | null = null;
-  for await (const piece of storedPieces(stream, signal)) {
-    if (piece.byteLength === 0) continue;
+  for await (const piece of storedPieces(stream, reading)) {
     count += piece.byteLength;
     if (count > bytes) throw new OriginalUnavailable('other');
     if (held !== null) yield held;
@@ -58,12 +67,13 @@ async function* checkedPieces(
 export async function openOriginal(
   store: Pick<Store, 'getStream'>,
   version: StreamedVersion,
-  signal: AbortSignal,
+  reading: Reading,
 ): Promise<AsyncGenerator<Uint8Array>> {
   if (store.getStream === undefined) throw new OriginalUnavailable('unstreamed');
-  const found = await asked(store.getStream(objectKeyOf(version), { signal }));
+  const found = await asked(store.getStream(objectKeyOf(version), { signal: reading.signal }));
+  reading.moved();
   if (found.status !== 'ok') throw new OriginalUnavailable('missing');
-  if (found.size === version.bytes) return checkedPieces(found.stream, version, signal);
+  if (found.size === version.bytes) return checkedPieces(found.stream, version, reading);
   await found.stream.cancel().catch(() => {});
   throw new OriginalUnavailable('other');
 }

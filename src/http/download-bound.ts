@@ -27,25 +27,28 @@ export class DownloadBound {
     this.#held = new BodyBudget(heldBytes);
   }
 
-  /** Runs `work`, which sends one file, or refuses it. `held`: the bytes of it that the store will hold in memory. */
-  async run<T>(held: () => Promise<number>, work: () => Promise<T>): Promise<T> {
+  /**
+   * Runs `work`, which sends one file, or refuses it. It calls `hold` with the bytes of the file that the store will
+   * keep in memory, once it knows them; that refuses too. Nothing is waited for here: `work` watches all its waits, the
+   * one for that number included, so the place it has is given back.
+   */
+  async run<T>(work: (hold: (bytes: number) => void) => Promise<T>): Promise<T> {
     if (this.#running >= this.#atOnce) throw BUSY();
     this.#running += 1;
+    let release = () => {};
+    let isOver = false;
+    const hold = (bytes: number): void => {
+      if (bytes === 0 || isOver) return; // the number came after the work was given up
+      const taken = this.#held.reserve(bytes);
+      if (taken === null) throw BUSY();
+      release = taken;
+    };
     try {
-      return await this.#holding(await held(), work);
+      return await work(hold);
     } finally {
-      this.#running -= 1;
-    }
-  }
-
-  async #holding<T>(bytes: number, work: () => Promise<T>): Promise<T> {
-    if (bytes === 0) return work();
-    const release = this.#held.reserve(bytes);
-    if (release === null) throw BUSY();
-    try {
-      return await work();
-    } finally {
+      isOver = true;
       release();
+      this.#running -= 1;
     }
   }
 }
