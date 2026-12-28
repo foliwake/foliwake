@@ -4,6 +4,7 @@
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
+import { readAtMost } from './read-bytes';
 
 export type ThumbnailProfile = 'grid' | 'detail';
 
@@ -61,6 +62,28 @@ export async function original(api: AdminApi, of: PictureOf): Promise<{ name: st
   const response = await send(api, versionPath(of), { method: 'GET' });
   const [, name = 'picture'] = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '') ?? [];
   return { name, blob: await response.blob() };
+}
+
+/** A version to be read by the page: `bytes` is its size. */
+export interface FileToRead extends PictureOf {
+  bytes: number;
+}
+
+/**
+ * The first `most` bytes of a version, or all of a smaller one. No more than that is asked of the server, nor taken
+ * from it, and a file that arrives cut off fails.
+ */
+export async function readVersion(
+  api: AdminApi,
+  { bytes, ...of }: FileToRead,
+  most: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  const length = Math.min(bytes, most);
+  if (length === 0) return new Uint8Array();
+  const headers = length < bytes ? { Range: `bytes=0-${length - 1}` } : undefined;
+  const response = await send(api, versionPath(of), { method: 'GET', signal, ...(headers ? { headers } : {}) });
+  return readAtMost(response, length);
 }
 
 /** The long side of a `detail` picture, at most (src/media/thumbnail.ts). */

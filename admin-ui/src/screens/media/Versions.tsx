@@ -53,7 +53,7 @@ const ROW = 'flex items-center gap-3 border-b py-2 last:border-0 max-sm:flex-wra
 export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps) {
   const current = currentOf(item);
   const download = useDownload(site);
-  const isBelow = viewerOf(item.kind).versionPlace === 'below';
+  const isBelow = (version: SizedVersion) => viewerOf(item.kind, version).versionPlace === 'below';
   const viewed = (version: SizedVersion) => (
     <Viewed site={site} item={item} version={version} as="Version" onLook={onLook} />
   );
@@ -65,8 +65,8 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
       </h3>
       <ul className="grid text-sm" data-testid="media-versions">
         {item.versions.toReversed().map((version) => (
-          <li key={version.n} className={cn(ROW, isBelow && 'flex-wrap')}>
-            {isBelow ? null : viewed(version)}
+          <li key={version.n} className={cn(ROW, isBelow(version) && 'flex-wrap')}>
+            {isBelow(version) ? null : viewed(version)}
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                 Version {version.n}
@@ -95,7 +95,7 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
                 isTooLarge={isTooLargeToDownload(version)}
               />
             </span>
-            {isBelow ? <div className="basis-full">{viewed(version)}</div> : null}
+            {isBelow(version) ? <div className="basis-full">{viewed(version)}</div> : null}
           </li>
         ))}
       </ul>

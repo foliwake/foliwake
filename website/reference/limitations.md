@@ -519,6 +519,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         with one that was cut off: it starts again. A damaged file in the storage is found at its last piece, when the
         rest was already sent: the download then ends before it is complete. A range is not checked for damage. A
         download by hash has no ranges.
+      - <a id="media-models"></a>The Media page shows 3D models as `.glb` files of glTF 2.0 up to 50 MB, and no others:
+        not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
+        - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
+          newer `KHR_meshopt_compression`, pictures other than PNG, JPEG and WebP, and parts in other files are refused,
+          with the reason.
+        - It is refused as too large when it unpacks to more than 512 MB, draws more than 10 million triangles or 20,000
+          parts, or has a picture over 8192 pixels wide or high, or pictures of more than 134 million pixels together. A
+          model below these may still be slow on a weak computer.
+        - It is shown at rest: animations are counted and not played, and other shapes a mesh can take (morph targets)
+          are left out. Its own lights and cameras are not used, so it can look different on a site.
+        - Two models are not shown side by side: one takes the place of the other, seen from the same side when they
+          are of about the same size. Nothing marks what differs.
+        - It needs WebGL 2. The list shows no small picture of a model. No block for a model comes with Foliwake: a page
+          links it as a download.
       - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
         that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
         https or localhost. A server process sends to 8 players at once, of the 16 places below; one more says that and

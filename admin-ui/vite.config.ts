@@ -68,5 +68,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     cssCodeSplit: false,
+    // The licences of the libraries in the bundle ship with it: .vite/license.md, beside the manifest.
+    license: true,
   },
 });
