@@ -1,9 +1,7 @@
 // What players share, whatever they play: one plays at a time, and one that cannot says why in words.
 import { type RefObject, useEffect, useState } from 'react';
 
-import { type PictureOf, whyUnread } from '../../api/media-files';
-import { useApp } from '../../app-context';
-import { failureOf } from './use-answer';
+import type { FileSource } from './viewer';
 
 /** The one that plays, or played last. */
 let started: HTMLMediaElement | null = null;
@@ -24,19 +22,13 @@ const UNPLAYABLE = 'The browser cannot play this file. Download it to open it in
  * The failure of a player, in words, and another try. The element tells no reason, so the server is asked for one; when
  * it has none, the bytes are not what the browser plays.
  */
-export function usePlayFailure(of: PictureOf, ref: RefObject<HTMLMediaElement | null>) {
-  const { api } = useApp();
+export function usePlayFailure(source: FileSource, ref: RefObject<HTMLMediaElement | null>) {
   const [reason, setReason] = useState<string | null>(null);
   useEffect(() => {
     const media = ref.current;
     return () => forget(media);
   }, [ref]);
-  const ask = () => {
-    whyUnread(api, of).then(
-      () => setReason(UNPLAYABLE),
-      (error: unknown) => setReason(failureOf(error).message),
-    );
-  };
+  const ask = () => void source.whyUnread().then((why) => setReason(why ?? UNPLAYABLE));
   const again = () => {
     const media = ref.current;
     if (media === null) return;

@@ -1,5 +1,5 @@
 // One picture: how it looks, where it is, its words and its versions.
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
 import type { MediaItem, MediaUses } from '../../api/media-types';
@@ -189,7 +189,6 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const mayReplace = mayChange && isPicture(item);
   /** Whoever put it there: words that are typed or on their way stay until they are saved or discarded. */
   const hasForm = mayChange || (mayWrite && holds !== null);
-  const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
   const change = item ? { core, site, item, onSaved: saved } : null;
   const closeDialog = () => setDialog(null);
   const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
@@ -208,10 +207,10 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
       {!item && !failure ? <p role="status">Loading the picture…</p> : null}
-      {item && picture && change ? (
+      {item && change ? (
         <>
           {item.trashed ? <InTrash trashed={item.trashed} /> : null}
-          <Face picture={picture} item={item} onLook={() => setLooking(item.current)} />
+          <Face site={site} item={item} onLook={setLooking} />
           <Names item={item} />
           <div ref={where}>
             <Uses site={site} item={item} using={using} />

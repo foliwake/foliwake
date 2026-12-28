@@ -1,7 +1,7 @@
 // The small picture of a version. It is fetched with the session's CSRF header when it comes near the screen, and shown
 // from memory; a picture that cannot be had leaves an icon, with the reason for a screen reader.
 import { File as FileIcon, ImageOff } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { type PictureOf, type ThumbnailProfile, thumbnail } from '../../api/media-files';
 import type { MediaVersion } from '../../api/media-types';
@@ -30,14 +30,16 @@ function useNear(ref: React.RefObject<HTMLElement | null>): boolean {
 
 type Loaded = { url: string } | 'failed' | null;
 
-function useThumbnail({ site, item, version }: PictureOf, profile: ThumbnailProfile, isWanted: boolean): Loaded {
-  const { api } = useApp();
+/** Fetches the small picture; another function is another picture. */
+type LoadPicture = (profile: ThumbnailProfile, signal: AbortSignal) => Promise<Blob>;
+
+function useThumbnail(load: LoadPicture, profile: ThumbnailProfile, isWanted: boolean): Loaded {
   const [loaded, setLoaded] = useState<Loaded>(null);
   useEffect(() => {
     if (!isWanted) return;
     const controller = new AbortController();
     let url: string | null = null;
-    thumbnail(api, { site, item, version }, profile, controller.signal).then(
+    load(profile, controller.signal).then(
       (blob) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
@@ -50,12 +52,12 @@ function useThumbnail({ site, item, version }: PictureOf, profile: ThumbnailProf
       if (url !== null) URL.revokeObjectURL(url);
       setLoaded(null);
     };
-  }, [api, site, item, version, profile, isWanted]);
+  }, [load, profile, isWanted]);
   return loaded;
 }
 
-interface ThumbProps {
-  of: PictureOf;
+interface SmallPictureProps {
+  load: LoadPicture;
   profile?: ThumbnailProfile;
   /** '' beside a text that names the picture. */
   alt: string;
@@ -64,9 +66,9 @@ interface ThumbProps {
 
 const FRAME = 'bg-muted text-muted-foreground relative grid place-items-center overflow-hidden';
 
-export function Thumb({ of, profile = 'grid', alt, className }: ThumbProps) {
+export function SmallPicture({ load, profile = 'grid', alt, className }: SmallPictureProps) {
   const ref = useRef<HTMLSpanElement>(null);
-  const loaded = useThumbnail(of, profile, useNear(ref));
+  const loaded = useThumbnail(load, profile, useNear(ref));
   return (
     <span ref={ref} className={cn(FRAME, className)} data-thumb={loaded === null ? 'loading' : 'done'}>
       {loaded === 'failed' ? (
@@ -80,6 +82,18 @@ export function Thumb({ of, profile = 'grid', alt, className }: ThumbProps) {
       ) : null}
     </span>
   );
+}
+
+type ThumbProps = Omit<SmallPictureProps, 'load'> & { of: PictureOf };
+
+/** The small picture of a version of an item. */
+export function Thumb({ of: { site, item, version }, ...looks }: ThumbProps) {
+  const { api } = useApp();
+  const load = useCallback<LoadPicture>(
+    (profile, signal) => thumbnail(api, { site, item, version }, profile, signal),
+    [api, site, item, version],
+  );
+  return <SmallPicture load={load} {...looks} />;
 }
 
 /** In the place of a small picture, of a file that is none: nothing is asked of the server. */
