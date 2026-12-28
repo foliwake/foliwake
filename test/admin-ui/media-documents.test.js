@@ -1,6 +1,7 @@
 // Drawings (SVG), text and PDFs of Media in Chrome against a real `foliwake admin`, under its real
 // Content-Security-Policy: nothing in a file runs, nothing it names is fetched, no more of it is read than is shown,
-// and a file that is not shown says why while the rest of the details goes on. FOLIWAKE_SHOTS=<folder> keeps screenshots.
+// and a file that is not shown says why while the rest of the details goes on. FOLIWAKE_SHOTS=<folder> keeps
+// screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile } from 'node:fs/promises';

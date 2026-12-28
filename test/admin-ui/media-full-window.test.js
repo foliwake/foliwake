@@ -80,8 +80,10 @@ describe('Media, full window', { timeout: 300_000 }, () => {
     const file = (at, bytes, original) => placed(t, at, Buffer.from(bytes), { original });
     await file('files/manual', pdfOf(12), 'pdf');
     await file('files/model', boxModel(), 'glb');
+    await file('files/cube', boxModel([2, 2, 2]), 'glb');
     await file('files/sign', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${SIGN}</svg>`, 'svg');
     await placed(t, 'files/notes', Buffer.from(LINES), { ext: 'txt' });
+    await placed(t, 'files/short', Buffer.from(LINES.split('\n').slice(0, 24).join('\n')), { ext: 'txt' });
     await placed(t, 'files/table', Buffer.from(ROWS.join('\n')), { ext: 'csv' });
     admin = await startAdmin(t.project.file);
     browser = await launchBrowser();
@@ -107,6 +109,20 @@ describe('Media, full window', { timeout: 300_000 }, () => {
   async function pdfPage() {
     const viewer = page.frames().find((one) => one.url().startsWith('chrome-extension://'));
     return viewer.evaluate(() => document.querySelector('pdf-viewer').viewport.getMostVisiblePage() + 1);
+  }
+
+  async function openModel(at) {
+    await open(at);
+    await look('model').first().click();
+    await drawer().getByTestId('media-model-contents').filter({ hasText: /./ }).waitFor();
+    await settled();
+  }
+
+  /** What is seen of the model, without its edge, where the focus is marked. */
+  async function seenModel() {
+    const stage = drawer().getByTestId('media-model').filter({ visible: true });
+    const { x, y, width, height } = await stage.boundingBox();
+    return page.screenshot({ clip: { x: x + 10, y: y + 10, width: width - 20, height: height - 20 } });
   }
 
   test('a PDF is not loaded again, and stays on its page', async () => {
@@ -151,6 +167,39 @@ describe('Media, full window', { timeout: 300_000 }, () => {
     await settled();
     assert.equal(await page.evaluate(() => window.addresses.size), 0);
     assert.deepEqual(problems, []);
+  });
+
+  test('a PDF is reached by keyboard, and left again', async () => {
+    const pdf = () => drawer().getByTestId('media-pdf');
+    const press = async (key) => {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(100);
+    };
+    await open('files/manual');
+    await look('PDF').first().click();
+    await pdf().waitFor();
+    await page.waitForTimeout(1500);
+    await grow().focus();
+    await press('Enter');
+    await full().waitFor();
+    assert.ok(await isFocused(back()));
+    await press('Tab');
+    assert.ok(await isFocused(pdf()), 'the keys go into the PDF');
+    // The browser's viewer has a toolbar before the pages.
+    for (let i = 0; i < 30 && (await pdfPage()) === 1; i += 1) {
+      for (let n = 0; n < 3; n += 1) await press('PageDown');
+      if ((await pdfPage()) === 1) await press('Tab');
+    }
+    assert.ok((await pdfPage()) > 1, 'its pages are read by keyboard');
+    assert.ok(await isFocused(pdf()));
+    for (let i = 0; i < 30 && !(await isFocused(back())); i += 1) await press('Tab');
+    assert.ok(await isFocused(back()), 'Tab leads out of it at its end');
+    await press('Shift+Tab');
+    assert.ok(await isFocused(pdf()), 'Shift and Tab lead into it too');
+    for (let i = 0; i < 30 && !(await isFocused(back())); i += 1) await press('Shift+Tab');
+    assert.ok(await isFocused(back()), 'and out at its start');
+    await press('Enter');
+    await full().waitFor({ state: 'detached' });
   });
 
   test('Escape ends the full window, then the details', async () => {
@@ -230,6 +279,20 @@ describe('Media, full window', { timeout: 300_000 }, () => {
     });
   }
 
+  test('a text that is seen whole in the full window comes back at the line that was read', async () => {
+    await open('files/short');
+    const text = drawer().getByTestId('media-text');
+    await text.waitFor();
+    await text.evaluate((el) => (el.scrollTop = 150));
+    await grow().click();
+    await settled();
+    assert.ok(await text.evaluate((el) => el.scrollHeight <= el.clientHeight), 'nothing to scroll');
+    await back().click();
+    await full().waitFor({ state: 'detached' });
+    await settled();
+    assert.equal(await text.evaluate((el) => el.scrollTop), 150);
+  });
+
   test('the details stay where they were scrolled to', async () => {
     await open('files/notes');
     await look('text of version 1').click();
@@ -270,19 +333,12 @@ describe('Media, full window', { timeout: 300_000 }, () => {
     test(`a model keeps its turn and is drawn at every size (${width} pixels wide)`, async () => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ colorScheme });
-      await open('files/model');
-      await look('model').first().click();
-      await drawer().getByTestId('media-model-contents').filter({ hasText: /./ }).waitFor();
+      await openModel('files/model');
       const stage = drawer().getByTestId('media-model').filter({ visible: true });
       for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowRight');
       await settled();
       await keep(stage.locator('canvas'));
-      /** What is seen of it, without its edge, where the focus is marked. */
-      const seen = async () => {
-        const { x, y, width: wide, height: high } = await stage.boundingBox();
-        return page.screenshot({ clip: { x: x + 10, y: y + 10, width: wide - 20, height: high - 20 } });
-      };
-      const inDrawer = await seen();
+      const inDrawer = await seenModel();
       // After every paint: whether the drawing has the size of its place.
       await stage.evaluate((host) => {
         window.misfits = 0;
@@ -303,7 +359,7 @@ describe('Media, full window', { timeout: 300_000 }, () => {
       await shot(`model-${width}-${colorScheme}`);
       await back().click();
       await settled();
-      assert.ok(inDrawer.equals(await seen()), 'looked at from the same side');
+      assert.ok(inDrawer.equals(await seenModel()), 'looked at from the same side');
       assert.equal(await page.evaluate(() => window.misfits), 0);
       assert.ok(await isKept(stage.locator('canvas')));
       await grow().click();
@@ -316,9 +372,66 @@ describe('Media, full window', { timeout: 300_000 }, () => {
       await full().waitFor({ state: 'detached' });
       await drawer().getByRole('button', { name: 'Close', exact: true }).click();
       await drawer().waitFor({ state: 'detached' });
-      const isOpen = () => [...window.contexts].filter((context) => !context.isContextLost()).length;
-      assert.equal(await page.evaluate(isOpen), 0);
+      assert.equal(await openContexts(), 0);
       assert.deepEqual(problems, []);
+    });
+  }
+
+  for (const viewport of [
+    { width: 1900, height: 700 },
+    { width: 375, height: 800 },
+  ]) {
+    test(`a view that was reset in the full window fits the details too (${viewport.width} pixels wide)`, async () => {
+      await page.setViewportSize(viewport);
+      await openModel('files/cube');
+      const first = await seenModel();
+      await page.keyboard.press('ArrowRight');
+      await grow().click();
+      await full().getByRole('button', { name: 'Reset view', exact: true }).click();
+      await settled();
+      await back().click();
+      await settled();
+      assert.ok(first.equals(await seenModel()));
+    });
+  }
+
+  const openContexts = () =>
+    page.evaluate(() => [...window.contexts].filter((context) => !context.isContextLost()).length);
+
+  for (const [what, breakIt, reason, isLarge] of [
+    [
+      'a size the browser cannot give',
+      () => {
+        const refuse = () => {
+          throw new Error('broken on purpose');
+        };
+        Object.defineProperty(document.querySelector('canvas'), 'width', { get: () => 1, set: refuse });
+      },
+      'This browser could not draw it.',
+      false,
+    ],
+    [
+      'graphics memory that is taken away',
+      () => [...window.contexts].at(-1).getExtension('WEBGL_lose_context').loseContext(),
+      'The browser took the graphics memory away from it.',
+      true,
+    ],
+  ]) {
+    test(`${what} ends the model with a message, and the focus goes to another try`, async () => {
+      await openModel('files/model');
+      if (isLarge) await grow().click();
+      await page.evaluate(breakIt);
+      if (!isLarge) await grow().click();
+      await full().getByRole('alert').filter({ hasText: reason }).waitFor();
+      assert.equal(await page.locator('canvas').count(), 0);
+      assert.equal(await openContexts(), 0);
+      await page.keyboard.press('Escape');
+      await full().waitFor({ state: 'detached' });
+      const again = drawer().getByRole('button', { name: 'Try again', exact: true });
+      assert.ok(await isFocused(again));
+      await page.keyboard.press('Enter');
+      await drawer().getByTestId('media-model-contents').filter({ hasText: /./ }).waitFor();
+      assert.equal(await openContexts(), 1);
     });
   }
 

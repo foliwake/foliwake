@@ -594,8 +594,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         - A link in a PDF can open in place of the dashboard; **Back** returns to it. When the title or the tags have
           changes that are not saved, most browsers ask before they leave, but none promises it: save first.
         - **Full window** is there for models, drawings, text and PDFs. While a PDF has the keyboard, its viewer keeps
-          the Escape key for itself: use **Back to the details** above it. Pictures and videos have large views of their
-          own.
+          the Escape key for itself. In Chrome, Tab leads from **Back to the details** through the toolbar of the
+          viewer to the pages, and Tab and Shift+Tab lead out at either end; this was not tried in other browsers.
+          Pictures and videos have large views of their own.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of

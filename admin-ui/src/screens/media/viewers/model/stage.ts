@@ -143,7 +143,12 @@ export function openStage({ host, loaded: { scene: model, box }, view, held, onB
   const scene = studioFor(renderer, camera, box, held);
   scene.add(model);
   const controls = controlsFor(camera, canvas, around.radius, held);
+  const whole = wholeView(box, camera);
+  let hasNewSize = false;
   const draw = () => {
+    // In here, so that a size the browser cannot give ends the model as a drawing that fails does.
+    if (hasNewSize) sizeTo(host, renderer, camera, opened);
+    hasNewSize = false;
     fitDepth(camera, controls, around.radius);
     renderer.render(scene, camera);
   };
@@ -156,19 +161,20 @@ export function openStage({ host, loaded: { scene: model, box }, view, held, onB
   };
   controls.addEventListener('change', ask);
   onResize(host, held, () => {
-    sizeTo(host, renderer, camera, opened);
+    hasNewSize = true;
     // A canvas of a new size is empty, and the browser paints right after this.
     now();
   });
   onLostContext(canvas, { held, onBroken });
-  lookFrom(view !== null && isViewFor(view, around) ? view : wholeView(box, camera));
+  lookFrom(view !== null && isViewFor(view, around) ? view : whole);
   return {
     turn: (right, down) => {
       controls.rotateLeft(-right);
       controls.rotateUp(down);
     },
     zoom: (by) => controls.dollyIn(1 / by),
-    reset: () => lookFrom(wholeView(box, camera)),
+    // The view it was opened with: made for the size of now, it would not fit when that changes back.
+    reset: () => lookFrom(whole),
     view: () => ({ around, position: camera.position.clone(), target: controls.target.clone() }),
   };
 }

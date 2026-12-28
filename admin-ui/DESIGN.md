@@ -280,16 +280,17 @@ somebody opens.
 
 ### A drawing, a text or a PDF in the details
 
-An SVG lies on a quiet chequer of two middle greys, the same in both themes, so black and white lines are both seen. Text
-is 12 px in a box of its own that scrolls by itself, up to 20 rem high; a table has its head fixed and scrolls sideways
-in there, never the drawer. A line above says how much of the file is shown. A PDF has the toolbar and the colours of the
-browser. What can be closed has its button above it, before the keyboard goes into the file.
+An SVG lies on a quiet chequer of two middle greys, the same in both themes, so black and white lines are both seen.
+Text is 12 px in a box of its own that scrolls by itself, up to 20 rem high; a table has its head fixed and scrolls
+sideways in there, never the drawer. A line above says how much of the file is shown. A PDF has the toolbar and the
+colours of the browser. What can be closed has its button above it, before the keyboard goes into the file.
 
 ### The full window
 
-A model, a drawing, a text or a PDF grows over the whole window from where it stands, and goes back there: one frame for
-all of them, on the background of the page. A bar above keeps the name, the version and the way back in view; the rest is
-for the file. A table takes the whole width, a text lines of at most 100 letters. Nothing moves on the way: no animation.
+A model, a drawing, a text or a PDF grows over the whole window from where it stands, and goes back there: one frame
+for all of them, on the background of the page. A bar above keeps the name, the version and the way back in view; the
+rest is for the file. A table takes the whole width, a text lines of at most 100 letters. Nothing moves on the way: no
+animation.
 
 ### The picture viewer
 

@@ -2,7 +2,7 @@
 import type { KeyboardEvent } from 'react';
 
 const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, iframe, [tabindex]:not([tabindex="-1"])';
 
 /**
  * Whether an element can take keyboard focus now. A closed `<details>` hides its content with
@@ -17,7 +17,7 @@ function tabbable(el: HTMLElement): boolean {
 
 /**
  * The shared focus trap of the modal dialogs and drawers: Tab and Shift+Tab wrap between the first
- * and last tabbable element (a details summary included); focus that left the container is brought back.
+ * and last tabbable element (a details summary and a frame included); focus that left the container is brought back.
  */
 export function trapTab(event: KeyboardEvent<HTMLElement>, container: HTMLElement | null) {
   if (event.key !== 'Tab' || !container) return;
