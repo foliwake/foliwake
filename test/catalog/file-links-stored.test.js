@@ -82,6 +82,30 @@ test('pages that wait on new code keep a page only with its file', T, async () =
   });
 });
 
+test('a preview that is composed again since another came first asks for the files again', T, async () => {
+  let first = null;
+  const beforeCas = async () => {
+    const run = first;
+    first = null;
+    await run?.();
+  };
+  await withSite({ options: { hooks: { beforeCas } } }, async (site) => {
+    await previewed(site);
+    const other = await site.another({});
+    try {
+      first = async () => {
+        done(await other.preview({ ...by, pages: ['plain'] }));
+        site.faults.set(KEY, 'missing');
+      };
+      const late = await site.publisher.preview({ ...by, pages: ['talk'] });
+      assert.equal(first, null, 'the other one was written first');
+      assert.equal(codeOf(late), 'PUBLISH_BINDING_UNAVAILABLE', JSON.stringify(late));
+    } finally {
+      other.close();
+    }
+  });
+});
+
 test('a preview asks for a file once, for its size only, however many of its pages link it', T, async () => {
   await withSite({ pages: { ...PAGES, again: `${LINK} ${LINK}`, more: LINK } }, async (site) => {
     let from = site.mark();

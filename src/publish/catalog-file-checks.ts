@@ -1,7 +1,7 @@
 // Whether the files of the media catalog that a release links can be had (docs/contracts/media-catalog.md §7.2, §7.4).
 // A release that links one its readers cannot get is not made, whoever prepared the page: this preview, an earlier one
-// whose entry is kept, or live. The store is asked for each file at its size, once in an operation, however many of its
-// pages link it.
+// whose entry is kept, or live. The store is asked for each file at its size, once in an attempt to write the release,
+// however many of its pages link it. Another attempt asks again: a file may have gone meanwhile.
 //
 // The files are kept with the operation, so that they are checked again, with no record read, where its release is not
 // composed again: when recovery sends the reference write once more, maybe in another process under other settings, and
@@ -71,22 +71,29 @@ export interface CatalogFileOptions extends Pick<ReturnType<typeof boundedUpload
 export function catalogFileChecks(store: ObjectStore, { forEachBounded, delivery }: CatalogFileOptions) {
   const answers = new WeakMap<PublishIntent, ReturnType<typeof onceEach<void>>>();
 
-  /** Refuses (OriginalUnavailable) a linked file that the store does not have at its size; asked once an operation. */
+  /** Refuses (OriginalUnavailable) a linked file that the store does not have at its size; asked once an attempt. */
   function askForFile(intent: PublishIntent, version: LinkedVersion): Promise<void> {
     const once = answers.get(intent) ?? onceEach<void>();
     answers.set(intent, once);
     return once(objectKeyOf(version), () => requireOriginal(store, version));
   }
 
+  async function requireFile(intent: PublishIntent, file: LinkedFile): Promise<void> {
+    const { sha256, ext, bytes } = file;
+    try {
+      await askForFile(intent, { sha256, ext, bytes, class: 'media' });
+    } catch (error) {
+      throw failureOf(file, error);
+    }
+  }
+
+  /** The last question of an attempt: what it was told holds for no later one. */
   async function requireFiles(intent: PublishIntent, files: readonly LinkedFile[]): Promise<void> {
-    await forEachBounded(files, async (file) => {
-      const { sha256, ext, bytes } = file;
-      try {
-        await askForFile(intent, { sha256, ext, bytes, class: 'media' });
-      } catch (error) {
-        throw failureOf(file, error);
-      }
-    });
+    try {
+      await forEachBounded(files, (file) => requireFile(intent, file));
+    } finally {
+      answers.delete(intent);
+    }
   }
 
   /** Refuses a composed release when the store does not have every file of the catalog that it links. */

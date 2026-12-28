@@ -55,8 +55,11 @@ type BoundLink = ReadLink & { asset: BoundAsset };
 export interface CatalogLinks {
   /** Reports the problems of the links that the blocks left on the page. */
   reportProblems(tree: Root): void;
-  /** Records the files that the page's HTML links; one it should link and does not is reported. */
-  recordShown(html: HastRoot): Promise<void>;
+  /**
+   * Records the files that the page's HTML links; one it should link and does not is reported. False: the page links
+   * none, and nothing was looked at.
+   */
+  recordShown(html: HastRoot): Promise<boolean>;
 }
 
 /** How many links of one page are asked about at once. */
@@ -159,6 +162,10 @@ export async function resolveCatalogLinks(tree: Root, facts: CatalogLinkFacts): 
       expected = links.filter(({ at }) => !boxes.some((box) => isInside(at, box)));
       for (const each of expected) reportOne(facts, each);
     },
-    recordShown: (html) => recordLinks(facts, expected.filter(isBound), html),
+    async recordShown(html) {
+      const bound = expected.filter(isBound);
+      if (bound.length > 0) await recordLinks(facts, bound, html);
+      return bound.length > 0;
+    },
   };
 }

@@ -310,8 +310,7 @@ async function renderPage(step: RenderStep): Promise<void> {
   const { siteBlockNames, sectionLayout, referenceKinds, catalogLinks } = blocks;
   if (sectionLayout) wrapInSections(tree, sectionLayout);
   const html = mdastToHast(tree);
-  await catalogLinks?.recordShown(html);
-  Object.assign(result, assetStep.assetUses.toResult());
+  if (await catalogLinks?.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
   if (hasErrors(diagnostics)) return;
   const sectionAttributes = sectionLayout?.attributeNames ?? [];
   const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';

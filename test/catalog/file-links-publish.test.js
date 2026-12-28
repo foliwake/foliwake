@@ -288,6 +288,34 @@ test(
   },
 );
 
+test('code that goes live while a preview is written decides what the preview says', T, async () => {
+  let first = null;
+  const beforeCas = async (intent) => {
+    if (intent.channel !== 'preview') return;
+    const run = first;
+    first = null;
+    await run?.();
+  };
+  const site = await talkSite({ hooks: { beforeCas } });
+  const other = await site.another({});
+  try {
+    done(await site.publisher.preview(by));
+    await site.workspace.write('access.yaml', 'version: 1\nallow: ["/plain"]\n');
+    const sourceRevision = `git:${await site.workspace.commit('access rules')}`;
+    const { codeRelease } = await site.publisher.prepareCode(by);
+    first = async () => {
+      done(await other.promoteCode({ ...by, codeRelease, sourceRevision }));
+      done(await other.preview({ ...by, pages: ['plain'] }));
+    };
+    const late = await site.publisher.preview({ ...by, pages: ['talk'] });
+    done(late);
+    assert.match(late.message, RESTRICTED);
+  } finally {
+    other.close();
+    await site.close();
+  }
+});
+
 test('of many restricted pages the first twenty are named, and how many more there are', T, async () => {
   const site = await talkSite({ deliveryCeiling: { maxBytes: 100 * MB, isStated: false } });
   try {
