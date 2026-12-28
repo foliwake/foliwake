@@ -14,6 +14,9 @@ export const TEXT_CEILING_BYTES = 50 * MB;
 /** The default limit of an indexed file (`.fwix`); one above WHOLE_VALIDATION_MAX comes in only by pointer. */
 export const INDEXED_MAX_BYTES = 100 * MB;
 export const INDEXED_CEILING_BYTES = 2048 * MB;
+/** The default limit of a video (`.mp4`), as of an indexed file. */
+export const VIDEO_MAX_BYTES = 100 * MB;
+export const VIDEO_CEILING_BYTES = 2048 * MB;
 /** The most record bytes the whole check of a small indexed file unpacks: it may compress a thousand times. */
 export const INDEXED_UNPACKED_MAX = 1024 * MB;
 

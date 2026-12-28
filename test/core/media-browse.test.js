@@ -103,8 +103,10 @@ for (const [name, path, fileOfRow, outcome, item, answer] of ROWS) {
 test('a file the site does not take is refused by the plan, before a byte is sent', async () => {
   const large = { ...fileOf(Buffer.from('x')), bytes: 65 * 1024 * 1024 };
   assert.equal((await plan('new/large', large)).problem?.code, 'CONTENT_DATA_TOO_LARGE');
-  const film = { ...fileOf(Buffer.from('x')), ext: 'mp4' };
+  const film = { ...fileOf(Buffer.from('x')), ext: 'mov' };
   assert.equal((await plan('new/film', film)).outcome, 'refused');
+  const video = { ...film, ext: 'mp4' };
+  assert.equal((await plan('new/film', video)).outcome, 'refused', 'this site does not allow videos');
 });
 
 test('a plan is for 1 to 20 files', async () => {

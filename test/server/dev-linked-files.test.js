@@ -11,6 +11,7 @@ import { after, afterEach, before, beforeEach, describe, mock, test } from 'node
 import { OriginalUnavailable } from '../../dist/catalog/index.js';
 import { pointerBytes } from '../../dist/files/pointer.js';
 import { assertPolicy } from '../helpers/download-site.js';
+import { MOVING_SQUARE } from '../helpers/video.js';
 import { addressOf, itemOf, linkedFolder, recording, sha256Of } from './linked-site.js';
 
 const T = { timeout: 60_000 };
@@ -59,6 +60,21 @@ async function besideCached(item) {
   const names = await readdir(path.dirname(cachedAt(item))).catch(() => []);
   return names.filter((name) => name.includes(item.version.sha256));
 }
+
+test('a video: its link, and its parts as an origin sends them', T, async () => {
+  const item = itemOf('films/turn', 'mp4', MOVING_SQUARE);
+  const { get } = await opened([item]);
+  const link = `href="${addressOf(item)}" type="video/mp4" data-file="video" data-file-name="turn.mp4"`;
+  assert.ok((await (await get('/a')).text()).includes(link));
+  const part = await get(addressOf(item), rangeOf('bytes=100-199'));
+  assert.equal(part.status, 206);
+  assert.deepEqual(headersOf(part, ['content-type', 'accept-ranges', 'content-disposition']), {
+    'content-type': 'video/mp4',
+    'accept-ranges': 'bytes',
+    'content-disposition': null,
+  });
+  assert.ok((await bodyOf(part)).equals(MOVING_SQUARE.subarray(100, 200)));
+});
 
 test('a player: the page has no warning, ranges the first time and from the cache, one fetch', T, async () => {
   const item = newRecording();

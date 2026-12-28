@@ -259,12 +259,34 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     images only.
   - `git-markdown`: Git LFS is not supported (an LFS data file is refused; commit it directly, within the limits),
     and a data file inside the Drive art folder of `driveImages` is refused (data files come from the commit only).
-  - Four data kinds only: GeoJSON (5 MB by default), MP3 (20 MB), text (CSV, JSON, text, 5 MB, opt-in) and indexed
-    files (`.fwix`, opt-in; their own limits are [below](#indexed-files)). No PDF, video, PMTiles or archive kind yet,
-    no `maxSiteBytes`, and plugins cannot add kinds. Each kind is one registry entry when it comes (PMTiles first).
-    Video, when it comes (slice V1), has a default of 100 MiB per file and an installation ceiling of 2 GiB by default;
-    the default ceiling becomes 20 GB only after a 20 GB end-to-end test passes (after bounded ranges and streaming
-    upload). An operator may set a higher ceiling before that, at their own risk.
+  - Five data kinds only: GeoJSON (5 MB by default), MP3 (20 MB), text (CSV, JSON, text, 5 MB, opt-in), indexed
+    files (`.fwix`, opt-in; their own limits are [below](#indexed-files)) and [videos](#videos) (`.mp4`, opt-in). No PDF,
+    PMTiles or archive kind yet, no `maxSiteBytes`, and plugins cannot add kinds. Each kind is one registry entry when
+    it comes (PMTiles first).
+  - <a id="videos"></a>Videos (`.mp4`, 100 MiB per file by default, an installation ceiling of 2 GiB by default):
+    - The first video in a site's Media catalog cannot be read by an older engine: from then on it refuses the catalog
+      of that site, and there is no way back. Update every engine of the site before you allow the kind
+      ([the order](/guide/configuration-storage#videos)). Nothing checks that you did: an engine does not know of the
+      others.
+    - `foliwake asset add` adds an `.mp4` file to Media as a download as long as the installed `@foliwake/cli` does not know
+      videos, which 0.28.0 does not. The API takes one now. The Media page adds pictures only.
+    - Foliwake sends what was uploaded. It converts nothing, and makes no poster picture, subtitles, smaller versions or
+      stream of changing quality. Only MP4 files are videos; WebM, MOV and others are files to download.
+    - The check says that the file is a complete MP4 file with a video track. It does not say which codec it has or that
+      a browser can play it, and nothing warns when the index is at the end, so that the video begins later. What a
+      check cannot see plays badly or not at all: look at it in Media first.
+    - A file over 64 MiB is linked from a page's own folder only through a pointer. Its check begins after the upload.
+    - A ceiling above 2 GiB may be set at your own risk: nothing larger was tried, and neither was a video of 2 GiB.
+    - Website history and the review pages of an integration do not show a video, and an origin over a storage that
+      cannot stream does not send one. A file of a site's own code (`/code/…`) has no such rule.
+    - A local folder storage keeps a file that came in one request, which is up to 16 MiB, in one row, and reads all of
+      it for every range.
+    - Both Varnish configurations pass every request for an `.mp4` address to the server, also for one in the site's own
+      code, and keep no copy. The Worker keeps a copy of a video of up to 16 MiB that was asked for whole; a player asks
+      for ranges, which always come from the storage.
+    - No block for a video comes with Foliwake: a page has a link, and code of the site makes the player.
+    - A relative link to an `.mp4` file on a site that does not allow videos has the warning `CONTENT_DATA_NOT_ALLOWED`
+      now. Its HTML is what it was.
   - A link to a data file of a kind the site does not take (an opt-in kind that `files.allow` does not name, or any
     data file on a site without `files`) is told apart by its file name alone. In running text it is the warning
     `CONTENT_DATA_NOT_ALLOWED`: the page can be published, and the link leads nowhere. In a block field it is an error.
@@ -372,8 +394,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     is also held to the 20 MB limit of a source job (a plugin hands bytes over in memory; planned with Drive
     files): a raised limit above 20 MB works for local folders (`page check`, `foliwake dev`, preview and publish of
     a folder), not through a sync. A plugin is told the extensions, not the limits: before it reads, it holds a data file to the kind's
-    default ceiling (GeoJSON and text 50 MB, MP3 200 MB, indexed files 2 GB), and the engine applies the site's limit
-    to what it got.
+    default ceiling (GeoJSON and text 50 MB, MP3 200 MB, indexed files and videos 2 GB), and the engine applies the
+    site's limit to what it got.
   - Lowering a kind's data file limit (or `maxReleaseBytes`) below a file a live page links makes the next preview,
     publish or migration refuse (`PUBLISH_DATA_LIMIT`), as a lowered `maxReleaseBytes` did, until the file is
     replaced or the limit raised again; a full rollback is not checked and restores the release as it was. A site
@@ -422,8 +444,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     copy of any cached file.
   - Behind the Varnish of `foliwake server` or `cache:up`, the first range of a file fetches the whole file into
     the cache, and later ranges come from that copy. A player that seeks near the end of a large file waits until
-    Varnish has it. An indexed file is never in that cache: its ranges go to the server. Ranges of a file over the Worker's 100 MiB ceiling are not answered by a Worker (bounded
-    ranges, planned).
+    Varnish has it. An indexed file or a video is never in that cache: its ranges go to the server. Ranges of a file
+    over the Worker's 100 MiB ceiling are not answered by a Worker (bounded ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
   - <a id="media-catalog"></a>The media catalog
     ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) names a site's files
@@ -475,8 +497,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
       not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
       got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
-    - <a id="media-downloads"></a>Files of every type can be added: recordings, tables, indexed files, and any other
-      file (PDF, ZIP, video, HTML; at most 5,000,000,000 bytes) as one that is only downloaded
+    - <a id="media-downloads"></a>Files of every type can be added: recordings, tables, indexed files, videos on a site
+      that [allows them](#videos), and any other file (PDF, ZIP, HTML; at most 5,000,000,000 bytes) as one that is only
+      downloaded
       ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). That takes
       `foliwake asset add <file> --as <name>` of `@foliwake/cli` 0.27.0 or newer, or the API: the Media page adds pictures
       only.
@@ -514,17 +537,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real
         storage service.
       - Website history, the review pages of an integration and the media proxy of `@foliwake/server` refuse such a file
-        instead of sending it.
+        and a video instead of sending it.
       - A download by item and version answers byte ranges, but `foliwake asset fetch` and the Media page do not go on
         with one that was cut off: it starts again. A damaged file in the storage is found at its last piece, when the
         rest was already sent: the download then ends before it is complete. A range is not checked for damage. A
         download by hash has no ranges.
-      - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
+      - The Media page plays recordings (MP3) and [videos](#videos) (MP4), and not an MP4 file that is in Media as a
+        download: add that one again under another name, link it and publish the page. Playing needs a browser
         that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
         https or localhost. A server process sends to 8 players at once, of the 16 places below; one more says that and
         can be tried again. How much a browser fetches ahead, how long a paused player keeps its place, and whether it
         goes on by itself after the server ended an answer that nobody took for 30 seconds, is decided by the browser.
-        Several large recordings that a local folder stored in one row can use up the 128 MiB below, also for downloads.
+        Several large recordings or videos that a local folder stored in one row can use up the 128 MiB below, also for
+        downloads.
       - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
         storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
         take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
@@ -616,7 +641,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       another epoch or a store that breaks its capability refuses that catalog until it is restarted; other processes go
       on until they read it themselves. Reads do not go on from the last good state; they are refused too.
     - A journal is written so that an older engine can read it until it holds what only a newer one knows (an entry of
-      `catalog-entry/2`: the first picture put in the trash or taken out of it). From that entry on
+      `catalog-entry/2`: the first picture put in the trash or taken out of it, the first file that is only downloaded;
+      one of `catalog-entry/3`: the first version of a [video](#videos)). From that entry on
       the older engine refuses the catalog as damaged, and with it every preview and publication of a page that names a
       picture. Pages that are live stay. Upgrade every server of a site before one of them uses the new changes; there is
       no way back to the older engine after.

@@ -90,10 +90,10 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   channels since the no-copy amendment of §2) and listed in the entry's `media`, so the rules above apply
   unchanged. Served with the media type
   of `@foliwake/release-formats/data-files` (`application/geo+json`, `audio/mpeg`, `text/csv`, `application/json`,
-  `text/plain`, `application/vnd.foliwake.fwix`, `application/zip`), with `nosniff` and the immutable cache; a `.zip`
-  companion also with `Content-Disposition: attachment`. A companion file is in no HTML, but it is public at its address
-  to whoever knows its hash. For a format that takes ranges (registry v2 amendment below), one byte range is answered
-  `206` where the origin streams assets; the store-read origin sends the whole file.
+  `text/plain`, `application/vnd.foliwake.fwix`, `video/mp4`, `application/zip`), with `nosniff` and the immutable
+  cache; a `.zip` companion also with `Content-Disposition: attachment`. A companion file is in no HTML, but it is
+  public at its address to whoever knows its hash. For a format that takes ranges (registry v2 amendment below), one
+  byte range is answered `206` where the origin streams assets; the store-read origin sends the whole file.
 - **Kinds registry v2 amendment (2026-12-13).** Each row of `DATA_FILE_FORMATS` (`@foliwake/release-formats/data-files`)
   carries the type and the delivery of one stored format: `range`, `rangesOnlyAbove` (the size above which a file is
   sent in parts only, §8.6.8; null for every format but `.fwix`), `disposition` (`inline` or `attachment`) and
@@ -106,6 +106,10 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   keeps its format's own extension; only true aliases of one format are folded, and no data format has one yet. An
   origin deployed before a row was added serves that format without its type: deploy the origins (a Worker, the Docker
   server) before a site allows a new kind.
+- **Videos (amendment 2026-12-28).** `.mp4` has a row: `video/mp4`, inline, with ranges, and `streamedOnly`: a file that
+  is never held whole in memory, whatever its size. An origin over a store that cannot stream answers `503` for one
+  before it is read (`isNeverHeldWhole`, `@foliwake/release-formats/download-only`), as for a file that is only
+  downloaded. Rows without the field are as before. A file of a code release has no such rule.
 - **Files that are only downloaded (amendment 2026-12-28).** `media/<sha256>.fwdl` holds a file of any type that nobody
   checked ([media-catalog.md](media-catalog.md) §8.1). The rules above decide who is sent it; its headers are those of
   that section on every responder, never those of a data file. The read broker of a Worker answers it only once the
@@ -838,7 +842,8 @@ Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 911
   neither the asset prefix nor the query string, so neither may make another copy in a shared cache:
   - Both Varnish templates drop an accepted prefix and the query string of an asset before the hash and before the
     request to the origin. They use the origin's own prefix rule, so an address the origin refuses stays refused.
-    `.fwix` addresses are passed as they were sent (§8.6.8), and so are `.fwdl` ones (§2.1). A BAN by the path of an
+    `.fwix` addresses are passed as they were sent (§8.6.8), and so are `.fwdl` and `.mp4` ones (§2.1), an `.mp4` file
+    of a code release too. A BAN by the path of an
     asset takes the same form, so a prefixed path evicts the one copy.
   - An asset asked with a query string is answered as without one, except `Cache-Control: private, max-age=31536000,
     immutable` (on `206` and `304` too): the browser keeps it, a shared cache does not. The origin, the Worker and
@@ -971,8 +976,9 @@ differences:
   against its SHA-256 (SQLite reads a value only whole); an S3-compatible store reads only the range.
 - Behind Varnish (`foliwake server` with its cache, `cache:up`), Varnish drops `Range` from a cacheable fetch, fetches
   the whole file, which the origin checks as above, and answers ranges and `If-Range` from its copy. A request that
-  Varnish passes (credentials, cookies, an unknown host, every `.fwix` and `.fwdl` address) reaches the origin with its
-  `Range`, and the origin's `206` is not stored. A passed `Range` that is not one range is answered as the origin decides.
+  Varnish passes (credentials, cookies, an unknown host, every `.fwix`, `.fwdl` and `.mp4` address) reaches the origin
+  with its `Range`, and the origin's `206` is not stored. A passed `Range` that is not one range is answered as the
+  origin decides.
 
 `foliwake dev` answers one range of a data file whose format takes ranges (registry v2 amendment, §2.1) the same way,
 with `Cache-Control: no-store` and the SHA-256 of the file as its ETag, and a matching `If-None-Match` with `304`.

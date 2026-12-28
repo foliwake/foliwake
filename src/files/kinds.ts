@@ -19,10 +19,11 @@ import { assertRegistry } from './registry-rules.js';
 import type { FileFacts } from './facts.js';
 import type { KindLimit } from './size-limits.js';
 import { textKind } from './text.js';
+import { videoKind } from './video.js';
 
 export { COMPANION_MAX_BYTES, GEOJSON_MAX_BYTES } from './limits.js';
 
-export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'image';
+export type FileKindId = 'geojson' | 'audio' | 'text' | 'indexed' | 'video' | 'image';
 
 /** Why a data file's bytes are refused: a stable code, a plain message and how to fix it. */
 export interface FileProblem {
@@ -61,6 +62,8 @@ export interface FileKind {
   readonly ceilingBytes: number;
   /** `always`: every site with `files` takes it; `allow`: only a site that lists it in `files.allow`. */
   readonly availability: 'always' | 'allow';
+  /** The media catalog takes the kind only on such a site too; absent: the catalog of every site takes it. */
+  readonly isAskedOfCatalog?: true;
   /** Where the kind's bytes are stored (key-class.ts): `media` is delivered by origins, `private` never. */
   readonly keyClass: KeyClass;
   /** How a stored file of the kind is delivered; the shared table carries it to the origins. */
@@ -79,6 +82,7 @@ export const FILE_KINDS: readonly FileKind[] = Object.freeze([
   audioKind,
   textKind,
   indexedKind,
+  videoKind,
   imageKind,
 ]);
 assertRegistry(FILE_KINDS);
@@ -162,10 +166,13 @@ export function fileContentType(extension: string): string {
   return format?.contentType ?? DATA_FILE_TYPES[extension] ?? 'application/octet-stream';
 }
 
-/** The media type a player is told of a file with this extension; null for one that is no recording. */
+/** The kinds a browser's own player plays. */
+const PLAYED_KINDS: ReadonlySet<FileKindId> = new Set(['audio', 'video']);
+
+/** The media type a player is told of a file with this extension; null for one that is no recording and no video. */
 export function playedTypeOf(extension: string): string | null {
   const kind = kindForAny(extension);
-  return kind?.id === 'audio' ? (formatOf(kind, extension)?.contentType ?? null) : null;
+  return kind !== null && PLAYED_KINDS.has(kind.id) ? (formatOf(kind, extension)?.contentType ?? null) : null;
 }
 
 /** The kinds a site must name in `files.allow` before its pages may link them. */

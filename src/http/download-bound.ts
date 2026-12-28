@@ -21,7 +21,7 @@ const busy = (code: string, message: string) => new UploadProblem(503, code, mes
 const BUSY = () => busy('DOWNLOADS_BUSY', 'Other files are being downloaded; ask again shortly.');
 
 const PLAYERS_BUSY = () =>
-  busy('PLAYERS_BUSY', 'The server sends as many recordings to players as it can at once; try again shortly.');
+  busy('PLAYERS_BUSY', 'The server sends as many files to players as it can at once; try again shortly.');
 
 export class DownloadBound {
   #running = 0;

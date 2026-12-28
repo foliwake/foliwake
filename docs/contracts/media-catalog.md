@@ -2,7 +2,7 @@
 
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
-`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for both schemas of entries),
+`src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for the three schemas of entries),
 with the core procedures `media.*` of §11 over it, for files of every kind, and the browser sessions of §12, which send
 still images only yet. Of contract B it implements references to pictures
 (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
@@ -250,8 +250,8 @@ in its keys; that is **reserved**.
 }
 ```
 
-- An entry has exactly these fields. `schema` is `catalog-entry/1` or `catalog-entry/2` (below). `seq` starts at 1 and
-  grows by one. `prev` is the digest of the entry before it, `null` for entry 1.
+- An entry has exactly these fields. `schema` is `catalog-entry/1`, `/2` or `/3` (below). `seq` starts at 1 and grows
+  by one. `prev` is the digest of the entry before it, `null` for entry 1.
 - `request.id` is `rq_`, the time of the request as `YYYYMMDDThhmmssZ`, `_` and 12 characters of the alphabet of
   §1. The caller makes it once and sends it again unchanged on every retry. `request.at` is the time in the id, in
   the form of §2.1, never the time of a retry. `request.by` is the principal.
@@ -262,20 +262,27 @@ in its keys; that is **reserved**.
 - `changes` is a list of at least one change. They are applied together, in order, each on the state the change
   before it left, or not at all.
 
-**Two schemas.** An entry is read by the rules of its own schema; a chain may hold both, in any order.
+**Three schemas.** An entry is read by the rules of its own schema; a chain may hold all of them, in any order.
 
 - The rules of `catalog-entry/1` are **frozen**: its changes (`epoch.open`, `item.create`, `version.add`, `item.edit`,
   `item.move`), their fields and its table of kinds (§4.1). A new format never enters that table. What is malformed in
   an entry of `/1` stays so, also when `/2` has it.
 - `catalog-entry/2` has every change of `/1`, with the same fields and the same meaning, and adds `item.trash`,
-  `item.restore` and the kind `file`. A further addition needs a further schema.
-- **A writer uses `/1` whenever it can say all changes of the entry**, and `/2` otherwise. The schema is a function of
-  the changes, so an entry stays a function of its request and its place (§3.1, step 6): two engines, one of which was
-  not upgraded yet, make the same bytes for one request, and either can finish what the other began.
-- An engine that knows only `/1` works on a catalog as before until the first entry of `/2`. That entry it cannot
-  read: it refuses the catalog as an integrity failure (§4.3), so it neither skips the entry nor writes after it, and
-  serves the catalog again only once it is upgraded. Published pages are not affected (§7).
-- A candidate of either schema is adopted by the same rules (§3.1).
+  `item.restore` and the kind `file`. It is **frozen** as `/1` is, with a table of kinds of its own.
+- `catalog-entry/3` has every change of `/2`, with the same fields and the same meaning, and adds the kind `video`. A
+  further addition needs a further schema.
+- **A writer uses the first of them that can say all changes of the entry.** So `/3` is written only for an entry that
+  creates a video or adds a version of one. A new title, tags or name of a video are `/1`, and its trash and its restore
+  `/2`, as for every item: what the item is decides nothing. The schema is a function of the changes, so an entry stays
+  a function of its request and its place (§3.1, step 6): two engines, one of which was not upgraded yet, make the same
+  bytes for one request, and either can finish what the other began.
+- An engine that knows only the earlier schemas works on a catalog as before until the first entry of a later one. That
+  entry it cannot read, also when it is only a candidate after the tip (§3.1): it refuses the catalog as an integrity
+  failure (§4.3), so it neither skips the entry nor writes after it, and serves the catalog again only once it is
+  upgraded. Published pages are not affected (§7).
+- There is no way back: no later change, such as the trash of the video, takes the entry out of the chain. So every
+  engine that writes a site is updated before its `files.allow` names `video`, which is what lets one in (§8.2).
+- A candidate of any schema is adopted by the same rules (§3.1).
 
 ### 3.1 Committing
 
@@ -526,21 +533,24 @@ Rules of all changes:
   (§4.3).
 
 **Kinds.** The class of a version follows from its kind alone. The first five kinds, with exactly these extensions, are
-those of `/1`; the table is part of the journal's format and is not made from the engine's kinds registry
-(`src/files/kinds.ts`), which may grow.
+those of `/1`, and each later schema has those before it; the table is part of the journal's format and is not made from
+the engine's kinds registry (`src/files/kinds.ts`), which may grow.
 
 | Kind | Extensions | Class | Schema |
 | --- | --- | --- | --- |
-| `image` | `jpg`, `png`, `webp`, `gif`, `avif` | `private` | `/1`, `/2` |
-| `audio` | `mp3` | `media` | `/1`, `/2` |
-| `text` | `csv`, `json`, `txt` | `media` | `/1`, `/2` |
-| `geojson` | `geojson` | `media` | `/1`, `/2` |
-| `indexed` | `fwix` | `media` | `/1`, `/2` |
-| `file` | `fwdl` | `media` | `/2` |
+| `image` | `jpg`, `png`, `webp`, `gif`, `avif` | `private` | `/1`, `/2`, `/3` |
+| `audio` | `mp3` | `media` | `/1`, `/2`, `/3` |
+| `text` | `csv`, `json`, `txt` | `media` | `/1`, `/2`, `/3` |
+| `geojson` | `geojson` | `media` | `/1`, `/2`, `/3` |
+| `indexed` | `fwix` | `media` | `/1`, `/2`, `/3` |
+| `file` | `fwdl` | `media` | `/2`, `/3` |
+| `video` | `mp4` | `media` | `/3` |
 
 `fwdl` ("opaque download") is a format of storage, not of the file: bytes that nobody checked and that are only ever
 downloaded (§8.1). It belongs to `file` alone and never to another kind. When an extension gets a kind of its own later,
-items made before stay of the kind `file`. Pages show items of the kind `image` and link those of every other (§6).
+items made before stay of the kind `file`: so an MP4 file that was added before there was the kind `video` is a
+download, under its name and with its links, and takes further versions of the kind `file` only (§8.2). Pages show items
+of the kind `image` and link those of every other (§6).
 
 A version whose extension belongs to no kind, whose class is not the class of the kind its extension belongs to,
 or, in `item.create`, whose extension is not of the item's kind, is malformed: no correct writer makes it, and a
@@ -590,7 +600,7 @@ the changes before it survives.
 These are not void. They mean the entry is not part of this journal, or that this reader cannot read it:
 
 - the record does not parse, holds a value canonical JSON cannot write (a fraction, say), has other fields than those
-  of §3, or its `schema` is neither `catalog-entry/1` nor `catalog-entry/2`; it nests deeper than 32 levels, or is not
+  of §3, or its `schema` is none of `catalog-entry/1`, `/2` and `/3`; it nests deeper than 32 levels, or is not
   stored as its canonical bytes; the same holds for the root and genesis (§2.2), whose fields are checked before they
   are compared, digested or used to build a key; and an opening on the chain whose `previous` is not an epoch id, or is
   `null` anywhere but entry 1, stops the walk before any key is built from it;
@@ -754,7 +764,8 @@ Content names an item with a reference in the place of a path:
   ([content-components.md](content-components.md) §5.3): the address `/media/<sha256>.<ext>`, then `type`, `data-file`
   (the kind) and `data-file-name`. The name is `took.name` (§7.1). A link to an item of the kind `file` has
   `type="application/octet-stream"`, `data-file="file"` and also `download="<name>"`. None of this needs the site's
-  `files` setting, and `files.allow` does not matter: who may put a file into the catalog is asked at its upload.
+  `files` setting, and `files.allow` does not matter: who may put a file into the catalog is asked at its upload, and
+  whether the site takes a video too.
 - A linked file is no file of the page's folder: it has no companions and no narration sidecar, and `page.data` of a page
   result does not list it.
 - The author's alt text wins. Where it is missing (`![](asset:…)`), the page takes the item's own, in the page's
@@ -1154,8 +1165,8 @@ took.
 - **`private`**, at `private/<sha256>.<ext>`, is sent by the engine's authenticated API only, to a caller with
   `media.read` on the scope, after the check of §9.
 
-- The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `indexed`, `geojson`,
-  `text` and `file` are `media`. Build inputs and other bytes that must never be public are `private`.
+- The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `video`, `indexed`,
+  `geojson`, `text` and `file` are `media`. Build inputs and other bytes that must never be public are `private`.
 - The API reads the file of a version, of any kind, by its item and version, never by its hash:
   `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
   `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
@@ -1284,6 +1295,25 @@ them (§6).
 - The promise is that opening the address never shows or runs the file. It is not that scripts of the site cannot fetch
   its bytes: they are the site's own code.
 
+### 8.2 Videos
+
+A video is an MP4 file (`mp4`, `video/mp4`) of the kind `video`. It is a data file as a recording is, delivered inline
+and by ranges ([releases-delivery.md](releases-delivery.md) §2.1), with these rules of its own:
+
+- **Only where the site says so.** Of the kinds of data files this one alone is asked of the catalog too: an upload for
+  the catalog, `media.create`, `media.addVersion` and `media.createPlan` refuse one with `FILE_KIND_NOT_ALLOWED` while
+  the site's `files.allow` does not name `video`. Its first entry shuts out every engine that knows no `/3` (§3), so
+  the setting is turned on after all of them are updated. A request that the journal has already is answered whatever
+  the setting became. Turning it off again takes nothing away: what is there is listed, played, linked and published.
+- **Never held whole.** A video is read and sent in pieces, whatever its size. An origin over a store that cannot stream
+  answers `503`, website history and the review route of an integration `403`, each before it is read.
+- **Its check** (§11, content-components.md §5.3) says that the boxes of the file fill it to its last byte, that it has
+  one index and that a track of it holds pictures. It says nothing of the codec, nor that a browser can play it.
+- **An MP4 file of the kind `file` stays one**: `application/octet-stream`, an attachment, the address `.fwdl`. There is
+  no conversion. To play it, it is added again as a video under another name, since its own stays taken, in the trash
+  too (§4.1), and the pages that link it get the new name and are published.
+- The same bytes may be stored as both kinds. They are then two objects.
+
 ## 9. The access check
 
 Every read or use of an item, by whatever way it is reached, passes one check:
@@ -1328,10 +1358,14 @@ is `{key, digest, bytes, record}`: its store key, the digest and the size in byt
   id with another payload (`request-reused`); an entry of two changes whose second names no item
   (`unknown-item`), so neither applies.
 - `state.json`: the state after entry 9, with its digest, the reused id's `later` row included.
-- `mixed.json`: entries of both schemas after entry 9 (`entries`, each with its result): an item goes to the trash, is
-  refused what an item there does not take, and comes back; a file of any format; versions of the wrong kind. The state
-  after them; an entry of `/1` that a writer left after the last of them (`pending`), with the state once it is adopted;
-  and entries that stop a reader after entry 9 (`stops`), those of `/1` with what only `/2` has among them.
+- `mixed.json`: entries of the first two schemas after entry 9 (`entries`, each with its result): an item goes to the
+  trash, is refused what an item there does not take, and comes back; a file of any format; versions of the wrong kind.
+  The state after them; an entry of `/1` that a writer left after the last of them (`pending`), with the state once it
+  is adopted; and entries that stop a reader after entry 9 (`stops`), those of `/1` with what only `/2` has among them.
+- `video.json`: entries of all three schemas after those of `mixed.json` (`entries`, each with its result): a video is
+  created, described, moved, replaced, put in the trash and restored; a video and a file that was an MP4 refuse versions
+  of each other; one entry with a change of each schema. The state after them, and entries that stop a reader there
+  (`stops`).
 - `epochs.json`: a store after a reopen in place. The root (`catalog-epoch/2`, its generation counted from the list
   of root writes in the vector), genesis naming entry 1, the opening of a second epoch at entry 10 and entry 11 under
   it, a candidate at entry 12 that no root names yet, and a late entry 10 under the closed epoch; the chain a reader
@@ -1427,10 +1461,10 @@ its uses record key and its bindings digest.
   Before a version names it, in this order: the limits of its format, as at the upload; the site's store holds
   the object (possession; the refusal `MEDIA_FILE_NOT_STORED` is the same for a file only another site has), it has that
   size, and a receipt covers its format's current check. An object without its receipt is checked then, and every object
-  with `FOLIWAKE_VERIFY_EXISTING=1`; but an indexed or a `fwdl` file over 64 MiB is `MEDIA_FILE_NOT_VERIFIED` until its
-  receipt is there, since reading it takes minutes: the client asks the batch check until it says `present`. All of it
-  runs inside the write (§2.4), under the lease that a reset and the switch of a move hold too, so the bytes are there
-  when the version is committed.
+  with `FOLIWAKE_VERIFY_EXISTING=1`; but an indexed file, a video or a `fwdl` file over 64 MiB is
+  `MEDIA_FILE_NOT_VERIFIED` until its receipt is there, since reading it takes minutes: the client asks the batch check
+  until it says `present`. All of it runs inside the write (§2.4), under the lease that a reset and the switch of a move
+  hold too, so the bytes are there when the version is committed.
 - **Requests.** Each change carries a request id of §3, made by the client, and is one entry. The changes of an entry
   follow from the input alone: the id of a new item is `as_` and the first 20 bytes, 5 bits of each, of the SHA-256 of
   `["catalog-item/1", <site>, <request id>]` as JSON. So a retry has the same payload and gets the first answer: the
@@ -1541,17 +1575,19 @@ of a player, below; there the browser itself says that a page of the dashboard s
   wait. A file of another kind may take long, so it waits for no turn and takes none. A client that goes away, or takes
   no byte for 30 seconds, ends its request, the read from the storage included. This is the engine's authenticated API:
   §8 holds, and no origin, broker or preview host reads a private key.
-- **A recording is played** from the same address by an `<audio>` element, which can send the cookie but no header. A
+- **A recording or a video is played** from the same address by an `<audio>` or a `<video>` element, which can send the
+  cookie but no header. A
   `GET` of a version without the CSRF header is taken when the browser says all of this of it: `Sec-Fetch-Site:
-  same-origin`, `Sec-Fetch-Dest: audio`, and no `Origin`. No page can set these headers, and another host of the same
-  domain is `same-site`. A browser that does not send them, which includes every browser on a plain `http` address
-  other than the computer's own, gets `403 CSRF`. No other route takes a request so, thumbnails and downloads by hash
-  included.
+  same-origin`, `Sec-Fetch-Dest: audio` or `video`, and no `Origin`. No page can set these headers, and another host of
+  the same domain is `same-site`. A browser that does not send them, which includes every browser on a plain `http`
+  address other than the computer's own, gets `403 CSRF`. No other route takes a request so, thumbnails and downloads by
+  hash included.
   - The session, the access check of §9, the limits and the bounds are those of any read of an original.
-  - A recording (the kind `audio` of the engine's kinds registry) has the `Content-Type` of its format in this answer,
-    `audio/mpeg`; the other headers of §8.1 stay. A request with a sign-in key is never that of a player. A file of any
-    other kind is refused, `422 MEDIA_KIND_UNSUPPORTED`, also one that is only downloaded and whose `original` is
-    `mp3`.
+  - A recording (the kind `audio` of the engine's kinds registry) and a video have the `Content-Type` of their format in
+    this answer, `audio/mpeg` and `video/mp4`; the other headers of §8.1 stay. An `<audio>` element gets recordings only
+    and a `<video>` element videos only. A request with a sign-in key is never that of a player. A file of any other
+    kind is refused, `422 MEDIA_KIND_UNSUPPORTED`, also one that is only downloaded and whose `original` is `mp3` or
+    `mp4`.
   - An element is not told why it got nothing. So the dashboard asks for the first byte itself, with the CSRF header and
     `X-Foliwake-Player: 1`: a request of a session with that header is answered as that of a player, its refusals
     included. The header stands for no check, and alone it opens nothing.

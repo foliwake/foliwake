@@ -7,6 +7,8 @@ import { createHash } from 'node:crypto';
 import { branchLabel, branchRefKey, selectionKey } from '@foliwake/release-formats/branches';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
+import { MOVING_SQUARE } from './video.js';
+
 const HTML = '<!doctype html><script>document.title = "opened"</script>';
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script></svg>';
 const MHTML = `MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="b"\r\n\r\n--b\r\n\r\n${HTML}\r\n--b--`;
@@ -27,6 +29,16 @@ export function downloadOf(bytes) {
 
 /** The authored files, which live lists now, by their extension. */
 export const PUBLISHED = Object.fromEntries(Object.entries(AUTHORED).map(([ext, bytes]) => [ext, downloadOf(bytes)]));
+
+const videoHash = createHash('sha256').update(MOVING_SQUARE).digest('hex');
+
+/** A video, which live and its preview list beside the downloads (test/files/video-responders.test.js). */
+export const LISTED_VIDEO = {
+  bytes: MOVING_SQUARE,
+  etag: `"${videoHash}"`,
+  key: `media/${videoHash}.mp4`,
+  path: `/media/${videoHash}.mp4`,
+};
 
 const marked = (where) => downloadOf(Buffer.from(`${HTML}<!-- ${where} -->`));
 
@@ -76,7 +88,7 @@ const branchRecords = {
 /** The store of the site. */
 export async function downloadStore() {
   const store = createMemoryStore();
-  const published = Object.values(PUBLISHED).map(({ key }) => key);
+  const published = [...Object.values(PUBLISHED), LISTED_VIDEO].map(({ key }) => key);
   const { liveBefore, preview, previewBefore } = ELSEWHERE;
   await putRecords(store, {
     ...chainRecords('', 'refs/live.json', [[liveBefore.key], published]),
@@ -84,19 +96,19 @@ export async function downloadStore() {
     [`code-releases/${CODE_RELEASE}.json`]: { files: {} },
     ...branchRecords,
   });
-  for (const { key, bytes } of [...Object.values(PUBLISHED), ...Object.values(ELSEWHERE)]) {
+  for (const { key, bytes } of [...Object.values(PUBLISHED), LISTED_VIDEO, ...Object.values(ELSEWHERE)]) {
     await store.putCreateOnly(key, bytes, 'application/octet-stream');
   }
   return store;
 }
 
-/** `store` with every read of a download recorded, as `<operation> <key>`. */
+/** `store` with every read of a download or a video recorded, as `<operation> <key>`. */
 export function watchedDownloads(store) {
   const reads = [];
   const noted = (operation, read) =>
     read &&
     ((key, ...rest) => {
-      if (/\.fwdl$/i.test(key)) reads.push(`${operation} ${key}`);
+      if (/\.(?:fwdl|mp4)$/i.test(key)) reads.push(`${operation} ${key}`);
       return read.call(store, key, ...rest);
     });
   const { get, head, getStream, readBounded } = store;

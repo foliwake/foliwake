@@ -193,11 +193,12 @@ server answers `404 NOT_FOUND`.
 
 **The extension says what the caller wants**, and the server never tries another one:
 
-- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`): the file has
-  to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is about
-  the pages, and a site without the `files` setting takes these files too. The limit is the site's
-  `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the installation, which holds on
-  every site.
+- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`; `mp4`): the
+  file has to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is
+  about the pages, and a site without the `files` setting takes these files too. One format is an exception: `mp4` is
+  refused (`FILE_KIND_NOT_ALLOWED`) unless `files.allow` names `video` ([media-catalog.md](media-catalog.md) §8.2). The
+  limit is the site's `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the
+  installation, which holds on every site.
 - **`fwdl`**: a file of any content that is only ever downloaded. Nobody looks at its bytes. It has 1 to 5,000,000,000
   bytes; no setting changes that. It is stored at `media/<sha256>.fwdl` with a receipt of its own, `{"format": "fwdl"}`,
   which says that the bytes have this SHA-256.
@@ -207,7 +208,7 @@ server answers `404 NOT_FOUND`.
 the caller can do: upload the file as `fwdl`, and name it with `original`. This is so for `FILE_FORMAT_UNKNOWN`,
 `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` and `FILE_ORIGINAL_ANIMATED` of any file that was not declared as
 `fwdl`, in the answers of these routes and of `media.*` (where an unknown format is `MEDIA_KIND_UNSUPPORTED`), and for
-no other code. A client offers it by the code, and lets a person decide.
+no other code but the `FILE_KIND_NOT_ALLOWED` of a video. A client offers it by the code, and lets a person decide.
 
 What else is different here:
 

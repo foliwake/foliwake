@@ -52,7 +52,10 @@ export const KINDS = Object.freeze({
 
 /** The kinds of `catalog-entry/2`: a file of any format too, whose versions say its `original` extension. */
 export const KINDS_2 = Object.freeze({ ...KINDS, file: { exts: ['fwdl'], class: 'media' } });
-const KINDS_OF = { 'catalog-entry/1': KINDS, 'catalog-entry/2': KINDS_2 };
+
+/** The kinds of `catalog-entry/3`: a video too. */
+export const KINDS_3 = Object.freeze({ ...KINDS_2, video: { exts: ['mp4'], class: 'media' } });
+const KINDS_OF = { 'catalog-entry/1': KINDS, 'catalog-entry/2': KINDS_2, 'catalog-entry/3': KINDS_3 };
 
 const ENTRY_KEYS = ['changes', 'epoch', 'job', 'prev', 'request', 'schema', 'scope', 'seq'];
 const REQUEST_KEYS = ['at', 'by', 'id', 'payload'];
@@ -112,7 +115,7 @@ function checkRequest(entry) {
 /** A version of a change: its fields, its extension among its kind's, and the class its kind fixes (§4.1, §8). */
 function checkVersion(entry, version, kind) {
   const kinds = KINDS_OF[entry.schema];
-  if (entry.schema === 'catalog-entry/2' && version?.ext === 'fwdl') {
+  if (entry.schema !== 'catalog-entry/1' && version?.ext === 'fwdl') {
     must(sameKeys(version, [...VERSION_KEYS, 'original']), entry, 'a version of a file has other fields');
     must(isString(version.original) && ORIGINAL.test(version.original), entry, 'bad original extension');
   } else must(sameKeys(version, VERSION_KEYS), entry, 'a version is not {sha256, ext, bytes, class}');
@@ -238,13 +241,16 @@ const ITEM_STATE = {
     checkExpect(entry, change.expect);
   },
 };
+const CHANGE_SHAPES_2 = new Map([...CHANGE_SHAPES, ['item.trash', ITEM_STATE], ['item.restore', ITEM_STATE]]);
 const SHAPES_OF = {
   'catalog-entry/1': CHANGE_SHAPES,
-  'catalog-entry/2': new Map([...CHANGE_SHAPES, ['item.trash', ITEM_STATE], ['item.restore', ITEM_STATE]]),
+  'catalog-entry/2': CHANGE_SHAPES_2,
+  'catalog-entry/3': CHANGE_SHAPES_2,
 };
 
-/** The schema a writer gives an entry of these changes: `/1` when it can say them all (contract §3). */
+/** The schema a writer gives an entry of these changes: the first that can say them all (contract §3). */
 export function schemaOf(changes) {
+  if (changes.some(({ version }) => version?.ext === 'mp4')) return 'catalog-entry/3';
   const isNew = ({ op, version }) => op === 'item.trash' || op === 'item.restore' || version?.ext === 'fwdl';
   return changes.some(isNew) ? 'catalog-entry/2' : 'catalog-entry/1';
 }

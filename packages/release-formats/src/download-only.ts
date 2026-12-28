@@ -1,7 +1,8 @@
 // Files that are only ever downloaded (docs/contracts/media-catalog.md §8.1): stored at `media/<sha256>.fwdl`, bytes
 // that nobody checked and that a browser must never show or run in the site's origin. One policy for every responder
-// and every kind of answer: whoever sends such a file makes its headers here, and whoever holds a file whole in
-// memory asks here first and refuses. `.fwdl` is no data file format (data-files.ts) and never becomes one.
+// and every kind of answer: whoever sends such a file makes its headers here. `.fwdl` is no data file format
+// (data-files.ts) and never becomes one. Whoever holds a file whole in memory asks `isNeverHeldWhole` first and refuses.
+import { isStreamedOnly } from './data-files.js';
 
 /** The stored extension of a file that is only downloaded, whatever extension the author's file had. */
 export const DOWNLOAD_ONLY_EXTENSION = '.fwdl';
@@ -11,6 +12,17 @@ const NAMES_DOWNLOAD_ONLY = /\.fwdl$/i;
 /** Whether a store key, a file name or an extension with its dot names a file that is only downloaded. */
 export function isDownloadOnly(name: string): boolean {
   return NAMES_DOWNLOAD_ONLY.test(name);
+}
+
+const EXTENSION = /\.[a-z0-9]+$/;
+
+/**
+ * Whether the file of a store key, or of an extension with its dot, is never read whole into memory: one that is only
+ * downloaded may have any size, and a data format may say it of itself (a video).
+ */
+export function isNeverHeldWhole(name: string): boolean {
+  const [extension = ''] = EXTENSION.exec(name.toLowerCase()) ?? [];
+  return isDownloadOnly(name) || isStreamedOnly(extension);
 }
 
 /** No file name in `Content-Disposition` by itself: an address by hash may stand for several names. */

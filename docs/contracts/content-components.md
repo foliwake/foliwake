@@ -755,6 +755,7 @@ link. The kinds:
 | `audio` | `.mp3` | `audio/mpeg` | 20 MB / 200 MB | head (3 bytes): MP3 signature (ID3 tag or frame sync) | always |
 | `text` | `.csv` `.json` `.txt` | `text/csv`, `application/json`, `text/plain` | 5 MB / 50 MB | whole: UTF-8 | only with `files.allow: ["text"]` |
 | `indexed` | `.fwix` | `application/vnd.foliwake.fwix` | 100 MB / 2 GB; over 64 MiB only by upload and pointer | stream: the first 64 KiB, then every page, block and payload ([indexed-file.md](indexed-file.md) §8.2) | only with `files.allow: ["indexed"]` |
+| `video` | `.mp4` | `video/mp4` | 100 MB / 2 GB; over 64 MiB only by upload and pointer | stream: the file type box within the first 256 bytes, then the header of every box (videos amendment below) | only with `files.allow: ["video"]`, also for the media catalog |
 
 **Registry v2 amendment (2026-12-13).** A kind is policy: its default limit and default ceiling, whether a site must
 allow it, its delivery (releases-delivery.md §2.1) and, for `image`, that its files are re-encoded into variants.
@@ -809,6 +810,20 @@ does not take (an `allow` kind missing in `files.allow`, or any data kind withou
 the HTML it had. In running text it gets the warning `CONTENT_DATA_NOT_ALLOWED`; in a `text`, `list` or `choices`
 field of a site block it is `BLOCKS_INLINE_UNSUPPORTED` with the same message and fix, which name the file, the kind
 and the setting. The file itself is not looked for: a sync does not have it.
+
+**Videos amendment (2026-12-28).** The kind `video`: an MP4 file, checked as a `stream` format by the headers of its
+boxes (`src/files/mp4-boxes.ts`), so nothing is decoded and little of the file is read, wherever its index stands.
+
+- Taken: a file type box of at most 256 bytes at the start, with a brand of the MP4 family as its own or among the
+  compatible ones; then boxes that fill the file to its last byte, exactly one `moov` among them, and in it a track whose
+  handler is `vide`. A size may be told in 64 bits, and the last box of the file may leave its size open (0).
+- Refused with `CONTENT_DATA_INVALID`: anything else, such as a file that was cut off, one with sound alone, a box longer
+  than the one around it, a box without a size inside another one, and a file of more than 100,000 boxes.
+- Not said: which codec the pictures have, whether the index is at the start, whether a browser can play the file.
+- A video is never held whole in memory (`streamedOnly` of its delivery, releases-delivery.md §2.1).
+
+A relative link to an `.mp4` file on a site that does not name the kind keeps the HTML it had before there was the kind,
+and gets the warning of the paragraph above.
 
 **Indexed files amendment (2026-12-15).** The kind `indexed` and a fourth way to check a format, `stream`: the first
 `headBytes` bytes, then the whole file in pieces and bounded memory (`src/files/check-format.ts`). The first bytes

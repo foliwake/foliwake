@@ -1,7 +1,7 @@
 // What a request for the file of a version is answered with, before the store is asked for a byte: the whole file, one
 // range of it, or that there is no such range (docs/contracts/media-catalog.md §8). The headers are those of files
-// that are only downloaded, for every kind. A player gets the type of a recording in their place, and nothing but
-// recordings.
+// that are only downloaded, for every kind. A player gets the type of a recording or a video in their place, and nothing
+// else; an element gets the files it is made for.
 import type { IncomingMessage } from 'node:http';
 
 import { downloadOnlyHeaders } from '@foliwake/release-formats/download-only';
@@ -11,6 +11,7 @@ import type { ByteSpan } from '../catalog/index.js';
 import { refusal } from '../core/errors.js';
 import type { OriginalFile } from '../core/media/original.js';
 import { askedRange } from '../shared/asked-range.js';
+import type { PlayerElement } from './player-request.js';
 import { SECURITY_HEADERS } from './wire.js';
 
 /** The method and headers of the request. */
@@ -25,16 +26,26 @@ export interface OriginalAnswer {
   span: ByteSpan | null;
 }
 
+/** What plays the file: an element, `any` when it is not said which; null when nothing does. */
+export type Player = PlayerElement | 'any' | null;
+
+const UNPLAYED: Readonly<Record<PlayerElement | 'any', string>> = {
+  audio: 'Only a recording can be played here.',
+  video: 'Only a video can be played here.',
+  any: 'Only a recording or a video can be played.',
+};
+
 /** The type a player is told; null for any other request, which gets a file to save. */
-function typeForPlayer(file: DescribedFile, isPlayer: boolean): string | null {
-  if (!isPlayer) return null;
-  if (file.playedAs === null) throw refusal('MEDIA_KIND_UNSUPPORTED', 'refused', 'Only a recording can be played.');
-  return file.playedAs;
+function typeForPlayer({ playedAs }: DescribedFile, player: Player): string | null {
+  if (player === null) return null;
+  const isItsOwn = playedAs !== null && (player === 'any' || playedAs.startsWith(`${player}/`));
+  if (!isItsOwn) throw refusal('MEDIA_KIND_UNSUPPORTED', 'refused', UNPLAYED[player]);
+  return playedAs;
 }
 
-export function originalAnswerOf(file: DescribedFile, asking: OriginalAsking, isPlayer: boolean): OriginalAnswer {
+export function originalAnswerOf(file: DescribedFile, asking: OriginalAsking, player: Player): OriginalAnswer {
   const { name, bytes: size, etag } = file;
-  const type = typeForPlayer(file, isPlayer);
+  const type = typeForPlayer(file, player);
   const headersWith = (own: Record<string, string>) => ({
     ...downloadOnlyHeaders({ ...SECURITY_HEADERS, 'Accept-Ranges': 'bytes', ...own }, name),
     ...(type === null ? {} : { 'Content-Type': type }),
