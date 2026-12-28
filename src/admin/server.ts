@@ -51,7 +51,7 @@ import { SetupDrafts, defaultDraftsDir } from './drafts.js';
 import { Initializations } from './initialize.js';
 import { CodeRollout, adminRuntime } from './code-rollout.js';
 import { coreHandler } from '../http/rpc.js';
-import { isSessionMediaPath, sessionMediaRoutes } from '../http/session-media.js';
+import { needsCsrf, isSessionMediaPath, sessionMediaRoutes } from '../http/session-media.js';
 import type { Grant } from '../core/index.js';
 import { noMail } from '../auth/mail.js';
 import { openPeople } from '../accounts/people.js';
@@ -180,7 +180,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     const current = answer.session;
     const core = pathname.startsWith('/api/rpc/'); // its queries too (refuseForeignRequest says why)
     const isMedia = isSessionMediaPath(pathname);
-    if (method !== 'GET' || core || isMedia) refuseForeignRequest(req, current.csrf, publicOrigin);
+    if (method !== 'GET' || core || needsCsrf(req, pathname)) refuseForeignRequest(req, current.csrf, publicOrigin);
     // Core's procedures with the account's grant; core checks the role.
     if (core) {
       rpcGrants.set(req, current.grant);

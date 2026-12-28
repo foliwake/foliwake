@@ -201,8 +201,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   image (JPEG, PNG, WebP, GIF, AVIF) sent whole with `PUT /api/sites/<site>/files/<sha256>.<ext>`, decodes it whole to
   check it, records its dimensions and stores it at a private key that no origin or public address reads. Not yet:
   - An original is named by an item of the [media catalog](#media-catalog) and read back by its item and version; a
-    download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). No byte ranges of an original. The dashboard shows small
-    copies of it, which are made anew for each request.
+    download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). The dashboard shows small copies of it, which are made
+    anew for each request.
   - An original has at most the site's image limit (20 MB by default) and never more than 64 MB, also where an
     installation's image ceiling is higher. Sent this way it goes in one request, without a batch check; the uploads for
     the media catalog (`/media/files/`) take one over 16 MiB in parts that resume, which neither the dashboard nor
@@ -515,9 +515,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         storage service.
       - Website history, the review pages of an integration and the media proxy of `@foliwake/server` refuse such a file
         instead of sending it.
-      - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.
-        A damaged file in the storage is found at its last piece, when the rest was already sent: the download then ends
-        before it is complete.
+      - A download by item and version answers byte ranges, but `foliwake asset fetch` and the Media page do not go on
+        with one that was cut off: it starts again. A damaged file in the storage is found at its last piece, when the
+        rest was already sent: the download then ends before it is complete. A range is not checked for damage. A
+        download by hash has no ranges.
+      - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
+        that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
+        https or localhost. A server process sends to 8 players at once, of the 16 places below; one more says that and
+        can be tried again. How much a browser fetches ahead, how long a paused player keeps its place, and whether it
+        goes on by itself after the server ended an answer that nobody took for 30 seconds, is decided by the browser.
+        Several large recordings that a local folder stored in one row can use up the 128 MiB below, also for downloads.
       - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
         storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
         take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it

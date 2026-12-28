@@ -1,25 +1,23 @@
 // One picture: how it looks, where it is, its words and its versions.
-import { Maximize2 } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
-import type { PictureOf } from '../../api/media-files';
-import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
+import type { MediaItem, MediaUses } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
 import { ItemActions, type ItemDialog } from './ItemActions';
+import { Face } from './Face';
 import { type FormHolds, ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
 import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
-import { FileMark, Thumb } from './Thumb';
 import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
-import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
-import { altState, spokenAlt } from './alt-rows';
+import { Versions, currentOf, nextNumber } from './Versions';
+import { altState } from './alt-rows';
 import { LINK_IT, isPicture } from './file-kind';
 import { type Failure, failureOf } from './use-answer';
 import { useUses } from './use-uses';
@@ -125,50 +123,6 @@ function Names({ item }: { item: MediaItem }) {
   );
 }
 
-interface LargePictureProps {
-  picture: PictureOf;
-  item: MediaItem;
-  onLook: () => void;
-}
-
-/** The current picture, which opens the viewer. */
-function LargePicture({ picture, item, onLook }: LargePictureProps) {
-  return (
-    <button
-      type="button"
-      className={cn(LOOK_BUTTON, 'relative rounded-lg')}
-      aria-label={`Look closely: ${spokenAlt(item.alt, item.title)}`}
-      data-testid="media-look"
-      onClick={onLook}
-    >
-      <Thumb of={picture} profile="detail" alt="" className="h-64 w-full rounded-lg" />
-      <span className="bg-card absolute right-2 bottom-2 flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs">
-        <Maximize2 className="size-3.5" aria-hidden="true" />
-        Look closely
-      </span>
-    </button>
-  );
-}
-
-/** How the item looks, and what its current file is. */
-function Face({ picture, item, onLook }: LargePictureProps) {
-  const current = currentOf(item);
-  const isShown = isPicture(item);
-  return (
-    <div className="grid gap-2">
-      {isShown ? (
-        <LargePicture picture={picture} item={item} onLook={onLook} />
-      ) : (
-        <FileMark version={current} className="h-24 w-full rounded-lg" />
-      )}
-      <p className="text-muted-foreground text-xs">
-        {factsOf(current)}
-        {isShown ? ' · private original' : null}
-      </p>
-    </div>
-  );
-}
-
 function Technical({ item }: { item: MediaItem }) {
   return (
     <details className="text-sm">
@@ -235,13 +189,12 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const mayReplace = mayChange && isPicture(item);
   /** Whoever put it there: words that are typed or on their way stay until they are saved or discarded. */
   const hasForm = mayChange || (mayWrite && holds !== null);
-  const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
   const change = item ? { core, site, item, onSaved: saved } : null;
   const closeDialog = () => setDialog(null);
   const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
   const body = (
     <Drawer
-      title={item?.title ?? 'Picture'}
+      title={item?.title ?? 'File'}
       onClose={close}
       testId="media-drawer"
       footer={
@@ -253,11 +206,11 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     >
       <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
-      {!item && !failure ? <p role="status">Loading the picture…</p> : null}
-      {item && picture && change ? (
+      {!item && !failure ? <p role="status">Loading the file…</p> : null}
+      {item && change ? (
         <>
           {item.trashed ? <InTrash trashed={item.trashed} /> : null}
-          <Face picture={picture} item={item} onLook={() => setLooking(item.current)} />
+          <Face site={site} item={item} onLook={setLooking} />
           <Names item={item} />
           <div ref={where}>
             <Uses site={site} item={item} using={using} />

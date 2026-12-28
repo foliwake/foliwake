@@ -162,6 +162,12 @@ export function fileContentType(extension: string): string {
   return format?.contentType ?? DATA_FILE_TYPES[extension] ?? 'application/octet-stream';
 }
 
+/** The media type a player is told of a file with this extension; null for one that is no recording. */
+export function playedTypeOf(extension: string): string | null {
+  const kind = kindForAny(extension);
+  return kind?.id === 'audio' ? (formatOf(kind, extension)?.contentType ?? null) : null;
+}
+
 /** The kinds a site must name in `files.allow` before its pages may link them. */
 export function allowableKinds(): FileKind[] {
   return DATA_KINDS.filter((kind) => kind.availability === 'allow');

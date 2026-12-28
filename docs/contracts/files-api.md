@@ -103,7 +103,8 @@ attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). An im
 (`422 FILE_ORIGINAL_NOT_BY_HASH`, before the store is asked). Only a kind the site takes
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it; `409
 FILE_NOT_VERIFIED` for an indexed file over 64 MiB without its validation receipt. The caller checks the SHA-256 of
-what it received before it keeps it. No ranges yet. This is the one way to get a large indexed file whole: a site's
+what it received before it keeps it. No ranges yet: the file of a version of a catalog item has them
+([media-catalog.md](media-catalog.md) §8). A large indexed file is had whole here, or as a version of an item; a site's
 own address sends it in parts only (releases-delivery.md §8.6.8).
 
 A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent whatever the site's `files` setting says,
@@ -115,7 +116,8 @@ caller compares it again. A version of the catalog names the file only with its 
 
 A server process sends at most 16 files at once, these and the files of catalog items that are no pictures together,
 and holds at most 128 MiB of files that the storage gives only whole. Over that the answer is `503 DOWNLOADS_BUSY` with
-`retryAfter` and a `Retry-After` header; the same request may be sent again. A storage that fails while the file is
+`retryAfter` and a `Retry-After` header; the same request may be sent again. Players of the dashboard take at most 8 of
+the 16 places. A storage that fails while the file is
 read, or gives nothing for 30 seconds, is `503 FILE_UNREAD` before the first byte. After it the connection ends before
 the answer is complete. A client that takes less than 64 KiB in 30 seconds is cut off.
 

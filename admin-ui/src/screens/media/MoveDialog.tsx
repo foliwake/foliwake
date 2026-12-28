@@ -80,7 +80,7 @@ export function MoveDialog({ core, site, item, onSaved, onClose }: ItemDialogPro
         />
       </form>
       <p className="text-muted-foreground text-xs">
-        The old path keeps naming this picture. Its versions, alt text and tags go with it.
+        The old path keeps naming this file. Its versions, alt text and tags go with it.
       </p>
       {taken ? null : <ChangeProblem changing={changing} />}
     </Modal>

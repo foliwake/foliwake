@@ -103,6 +103,22 @@ describe('the file of a version', () => {
     }
   });
 
+  test('comes in parts too, with a sign-in key, and is read with GET only', async () => {
+    const at = `${t.api.base}/api/sites/a/media/items/${recording.id}/versions/1`;
+    const headers = { authorization: `Bearer ${t.key}`, range: 'bytes=4-' };
+    const part = await fetch(at, { headers });
+    assert.deepEqual([part.status, await part.text()], [206, 'a recording']);
+    assert.equal(part.headers.get('content-range'), `bytes 4-${MP3.length - 1}/${MP3.length}`);
+    const player = { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'audio', 'x-foliwake-player': '1' };
+    const asPlayer = await fetch(at, { headers: { ...headers, ...player } });
+    assert.equal(asPlayer.headers.get('content-type'), 'application/octet-stream', 'a key is no player');
+    const beyond = await fetch(at, { headers: { ...headers, range: 'bytes=99-' } });
+    assert.deepEqual([beyond.status, beyond.headers.get('content-range')], [416, `bytes */${MP3.length}`]);
+    assert.equal((await fetch(at, { headers: { range: 'bytes=4-' } })).status, 401);
+    const head = await fetch(at, { method: 'HEAD', headers });
+    assert.deepEqual([head.status, head.headers.get('allow')], [400, 'GET']);
+  });
+
   const LOST = {
     'is not in the storage': null,
     'has another size there': Buffer.from('short'),

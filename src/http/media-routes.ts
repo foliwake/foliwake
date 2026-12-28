@@ -48,7 +48,7 @@ export function mediaRoutes({ runtime, perMinute = ORIGINALS_PER_MINUTE, ...keys
     if (!limit.hit(keyMarkOf(req))) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for files from this key; wait a minute.');
     }
-    await sendOriginal(res, () => findOriginal({ runtime, grant }, request));
+    await sendOriginal(res, () => findOriginal({ runtime, grant }, request), { asking: req });
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {

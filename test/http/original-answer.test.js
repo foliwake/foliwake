@@ -22,11 +22,16 @@ async function* piecesOf(...pieces) {
   yield* pieces.map((piece) => Buffer.from(piece));
 }
 
+const PICTURE = {
+  ...{ name: 'a-v1.png', bytes: 5, etag: '"a"', isPicture: true, playedAs: null },
+  held: async () => 0,
+};
+
 /** A server that answers with a file that `open` gives, and what became of each answer. */
 async function serving(open, sending, work, file = {}) {
   const ends = [];
   const server = http.createServer((req, res) => {
-    const find = async () => ({ name: 'a-v1.png', bytes: 5, isPicture: true, held: async () => 0, open, ...file });
+    const find = async () => ({ ...PICTURE, open, ...file });
     const answer = sendOriginal(res, find, sending);
     const ended = answer.then(() => 'sent').catch((error) => (res.headersSent ? res.destroy() : res.end(), error));
     ends.push(ended);

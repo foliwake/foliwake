@@ -1,6 +1,7 @@
 // The file of one version of an item, of any kind (docs/contracts/media-catalog.md §8, §9): asked for by item and
 // version, never by hash, and read only after the access check of `media.get`.
 import {
+  type ByteSpan,
   type ItemVersion,
   OriginalUnavailable,
   type Reading,
@@ -9,6 +10,7 @@ import {
   openOriginal,
   readOriginal,
 } from '../../catalog/index.js';
+import { playedTypeOf } from '../../files/kinds.js';
 import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
@@ -27,11 +29,15 @@ export interface OriginalFile {
   /** A name to save it under. */
   name: string;
   bytes: number;
+  /** Names these bytes: their SHA-256. */
+  etag: string;
   isPicture: boolean;
+  /** The media type of a recording, which a player may have; null for any other file. */
+  playedAs: string | null;
   /** How many of its bytes are in memory at once while it is sent, when the store says that this may be many. */
   held(): Promise<number>;
-  /** Its bytes in pieces, for as long as somebody reads them. */
-  open(reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
+  /** Its bytes in pieces, or those of one part of it, for as long as somebody reads them. */
+  open(reading: Reading, span: ByteSpan | null): Promise<AsyncGenerator<Uint8Array>>;
 }
 
 export async function findOriginal(ctx: CoreContext, request: OriginalRequest): Promise<OriginalFile> {
@@ -42,9 +48,11 @@ export async function findOriginal(ctx: CoreContext, request: OriginalRequest): 
   return {
     name: fileNameOf(item.path, version),
     bytes: version.bytes,
+    etag: `"${version.sha256}"`,
     isPicture: isPictureVersion(version),
+    playedAs: playedTypeOf(`.${version.ext}`),
     held: () => refusing(() => heldByOriginal(media.store, version), undefined),
-    open: (reading) => refusing(() => openOriginal(media.store, version, reading), reading.signal),
+    open: (reading, span) => refusing(() => openOriginal(media.store, version, reading, span), reading.signal),
   };
 }
 

@@ -87,18 +87,22 @@ export function streamOfBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
   });
 }
 
-/** getStream()'s answer for an object held whole in memory: the range of `options`, or all of it. */
+/**
+ * getStream()'s answer for an object held whole in memory: the range of `options`, or all of it. `take`: how the bytes
+ * to send are had from the body; a store that goes on holding the body copies them, and only them.
+ */
 export function streamFromBytes(
   body: Buffer,
   facts: { token: string | null; contentType: string | null },
   range: string | undefined,
+  take: (part: Buffer) => Buffer = (part) => part,
 ): StreamResult {
   const asked = resolveByteRange(range, body.byteLength);
   if (asked.kind === 'unsatisfiable') {
     return { status: 'unsatisfiable', totalSize: body.byteLength, totalFrom: 'refusal' };
   }
   const isRange = asked.kind === 'range';
-  const part = isRange ? body.subarray(asked.start, asked.end + 1) : body;
+  const part = take(isRange ? body.subarray(asked.start, asked.end + 1) : body);
   const contentRange = isRange ? contentRangeOf(asked.start, asked.end, body.byteLength) : null;
   return { status: 'ok', stream: streamOfBytes(part), size: part.byteLength, contentRange, ...facts };
 }
