@@ -1087,6 +1087,7 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   preview keeps from an earlier one or copies from live, and for the live pages beside those of a publication, on each
   rebase and before recovery sends an operation again: once for each key in an operation. A file that is gone or has
   another size refuses it (`PUBLISH_BINDING_UNAVAILABLE`, with the pages that link it).
+  The operation keeps the list of these files, so recovery checks them without reading the release again.
 - Where an operation compares stored bytes for another reason (a migration commit, a preview kept from another server's,
   `FOLIWAKE_VERIFY_EXISTING=1`), a linked file is hashed as it streams, and never proved by an ETag, whose other answer
   is the whole object. A store that cannot stream is refused (`PUBLISH_BINDING_UNAVAILABLE`).

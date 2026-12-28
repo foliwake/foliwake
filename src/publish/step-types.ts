@@ -3,7 +3,6 @@
 import type { CompilationCode } from './compilation-code.js';
 import type { dataLimit } from './data-limit.js';
 import type { catalogFileChecks } from './catalog-file-checks.js';
-import type { composedTarget } from './composed-target.js';
 import type { publicFiles } from './public-files.js';
 import type { PublishIntent } from './db.js';
 import type { indexBuilds, indexObjects } from './index-steps.js';
@@ -25,7 +24,6 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof dataLimit> &
   ReturnType<typeof publicFiles> &
   ReturnType<typeof catalogFileChecks> &
-  ReturnType<typeof composedTarget> &
   CompilationCode & {
     uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
     /** FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting): existing objects are read back, never proved by an ETag. */

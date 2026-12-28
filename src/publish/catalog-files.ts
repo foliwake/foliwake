@@ -44,3 +44,31 @@ export function splitFiles({ metadata }: Pick<ContentEntry, 'metadata'>): { cata
   const rows: Files = Object.entries(metadata.files ?? {});
   return { catalog: rows.filter(isOfCatalog), own: rows.filter((row) => !isOfCatalog(row)) };
 }
+
+/** A file of the catalog that a release links, once for each key. Kept with an operation, for its recovery. */
+export interface LinkedFile {
+  /** Its row in `metadata.files`, of the first page that links it. */
+  name: string;
+  sha256: string;
+  ext: string;
+  bytes: number;
+  pages: string[];
+}
+
+/** The files of the catalog that the entries link. */
+export function linkedFilesOf(entries: Iterable<ContentEntry>): LinkedFile[] {
+  const files = new Map<string, LinkedFile>();
+  for (const entry of entries) {
+    for (const [name, { sha256, ext, bytes }] of splitFiles(entry).catalog) {
+      const key = dataKey(sha256, ext);
+      const file = files.get(key) ?? { name, sha256, ext, bytes, pages: [] };
+      file.pages.push(entry.page_id);
+      files.set(key, file);
+    }
+  }
+  return [...files.values()];
+}
+
+/** The keys of the entries that are files of the catalog. */
+export const catalogKeysOf = (entries: Iterable<ContentEntry>): ReadonlySet<string> =>
+  new Set(linkedFilesOf(entries).map(({ sha256, ext }) => dataKey(sha256, ext)));

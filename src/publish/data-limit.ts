@@ -18,7 +18,7 @@ import {
   sizeText,
 } from '../files/size-limits.js';
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
-import { splitFiles } from './catalog-files.js';
+import { linkedFilesOf, splitFiles } from './catalog-files.js';
 import { refuseUndeliverable } from './delivery-ceiling.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
@@ -131,11 +131,7 @@ export function dataLimit(
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
     const listed = [...entries];
     refuseOversizedData(listed, effective);
-    checkDelivery(listed);
+    refuseUndeliverable(linkedFilesOf(listed), delivery);
   }
-  /** The last of these alone, for a release that was composed before (composed-target.ts). */
-  function checkDelivery(entries: Iterable<ContentEntry>): void {
-    refuseUndeliverable(entries, delivery);
-  }
-  return { checkDataLimit, checkDelivery };
+  return { checkDataLimit };
 }

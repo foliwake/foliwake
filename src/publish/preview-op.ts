@@ -4,7 +4,7 @@
 // preview-request.ts.
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
-import { catalogKeysOf } from './catalog-file-checks.js';
+import { catalogKeysOf } from './catalog-files.js';
 import { noteBoundPages, writePreviewEvidence } from './preview-evidence.js';
 import { isCodeReleaseId, verifyCodeArtifact } from './code.js';
 import type { codeRules } from './code-capture.js';
@@ -174,7 +174,7 @@ export function previewSiteRelease(
 }
 
 export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewBase' | 'walkChain' | 'requireLive'> &
-  Pick<PublisherSteps, 'commitLoop' | 'recheckTarget'> &
+  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles'> &
   Pick<ReturnType<typeof previewContent>, 'writePreviewContent'> &
   Pick<ReturnType<typeof previewSiteRelease>, 'preparePreviewSiteRelease'> & {
     composePreview: (
@@ -192,7 +192,7 @@ export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewB
 //   entries (their uploads are done); a prepared page another update changed meanwhile → conflict.
 // - no preview_mode (not a preview operation): never re-interpreted → conflict.
 export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewSteps) {
-  const { terminal, readPreviewBase, walkChain, requireLive, commitLoop, recheckTarget } = steps;
+  const { terminal, readPreviewBase, walkChain, requireLive, commitLoop, recheckLinkedFiles } = steps;
   const { composePreview, writePreviewContent, preparePreviewSiteRelease } = steps;
 
   async function rebasePreview(intent: PublishIntent): Promise<PublishResult> {
@@ -238,7 +238,7 @@ export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewS
           );
         }
       }
-      await recheckTarget(intent);
+      await recheckLinkedFiles(intent);
       await preparePreviewSiteRelease(intent);
       return commitLoop(intent);
     }

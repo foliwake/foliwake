@@ -3,7 +3,8 @@
 // and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
 import { checkStoredBytes, checkStoredStream, knownContentEtag } from '@foliwake/versioned-repository/store';
 
-import { catalogKeysOf, checkCatalogStream } from './catalog-file-checks.js';
+import { checkCatalogStream } from './catalog-file-checks.js';
+import { catalogKeysOf } from './catalog-files.js';
 import type { PublishIntent, RetainedEntry } from './db.js';
 import { entryDialectChanged } from './dialects.js';
 import { PublishError } from './errors.js';

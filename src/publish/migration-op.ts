@@ -3,7 +3,8 @@
 // commit makes exactly that pair live with one conditional write of refs/live.json, recompiling nothing.
 // The migration preview's own steps are migration-preview.ts.
 import { refuseUnavailableBindings, refuseUnfitBindings } from './binding-checks.js';
-import { catalogKeysOf } from './catalog-file-checks.js';
+import { keepLinkedFiles } from './catalog-file-checks.js';
+import { catalogKeysOf } from './catalog-files.js';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, isCodeReleaseId } from './code.js';
@@ -150,6 +151,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     checkDataLimit(Object.values(entries)); // the site's limit now, before any copy to live
     // Bound pages carry their reviewed bindings.
     await refuseUnavailableBindings(store, Object.values(entries), forEachBounded);
+    keepLinkedFiles(intent, Object.values(entries));
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
     const builtIndexes = await prepareIndexes(entries, artifact.id, intent, artifact.record);

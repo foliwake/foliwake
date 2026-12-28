@@ -6,7 +6,6 @@ import { catalogFileChecks } from './catalog-file-checks.js';
 import { codeCapture, codeProvenance, codeRules, codeUpload, initOp, prepareCodeOp } from './code-capture.js';
 import { codeTarget, promoteOp, promotionOrder, provenanceResolution } from './code-promote.js';
 import { rebaseCodeOp, rollbackCodeOp } from './code-promote.js';
-import { composedTarget } from './composed-target.js';
 import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
@@ -55,10 +54,6 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   // Code ID -> what content is compiled with: block definitions, templates, default dialect, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
-  const releaseChecks = {
-    ...dataLimit(settings.data, settings.fileCeilings, deliveryCeiling),
-    ...catalogFileChecks(store, { forEachBounded }),
-  };
   const steps = {
     ...compilation,
     ...liveStateSteps(core),
@@ -69,8 +64,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentCreation(core, sitemapOrigin),
     uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
     verifyExisting,
-    ...releaseChecks,
-    ...composedTarget(core, releaseChecks),
+    ...dataLimit(settings.data, settings.fileCeilings, deliveryCeiling),
+    ...catalogFileChecks(store, { forEachBounded, delivery: deliveryCeiling }),
     ...publicFiles(core, deliveryCeiling),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).

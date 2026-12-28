@@ -237,7 +237,9 @@ for (const [what, run] of Object.entries(PREPARED)) {
     });
     await stoppedBeforeCommit(run, async (site) => {
       await site.reopen({ hooks: {} });
+      const from = site.mark();
       done(await recovered(site));
+      assert.deepEqual(site.requests(from), [['head', KEY]], 'asked for once, by its size');
     });
   });
 }

@@ -4,9 +4,8 @@
 // the one of the data files (data-limit.ts), and where a page is prepared, to name the file as its author did.
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import { sizeText } from '../files/size-limits.js';
-import { splitFiles } from './catalog-files.js';
+import type { LinkedFile } from './catalog-files.js';
 import { PublishError } from './errors.js';
-import type { ContentEntry } from './records.js';
 
 const fixOf = ({ isStated }: DeliveryCeiling): string => {
   const now = isStated ? 'the site states this limit' : 'this is the default of a Worker';
@@ -23,13 +22,10 @@ export function undeliverable(what: string, bytes: number, ceiling: DeliveryCeil
   return new PublishError('PUBLISH_DATA_LIMIT', `${size} ${sizeText(ceiling.maxBytes)}. ${fixOf(ceiling)}`);
 }
 
-/** Refuses a release with a file of the media catalog that cannot be delivered. */
-export function refuseUndeliverable(entries: Iterable<ContentEntry>, ceiling: DeliveryCeiling | null): void {
-  if (ceiling === null) return;
-  for (const entry of entries) {
-    for (const [name, { bytes }] of splitFiles(entry).catalog) {
-      const refused = undeliverable(`The file ${JSON.stringify(name)} of the page "${entry.page_id}"`, bytes, ceiling);
-      if (refused) throw refused;
-    }
+/** Refuses a release that links a file of the media catalog that cannot be delivered. */
+export function refuseUndeliverable(files: Iterable<LinkedFile>, ceiling: DeliveryCeiling | null): void {
+  for (const { name, bytes, pages } of files) {
+    const refused = undeliverable(`The file ${JSON.stringify(name)} of the page "${pages[0]}"`, bytes, ceiling);
+    if (refused) throw refused;
   }
 }
