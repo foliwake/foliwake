@@ -81,7 +81,7 @@ export function streamObject(
   return streamFromBytes(checkedBytes(found.row, key), factsOfRow(found.row), range);
 }
 
-/** heldByStream(): the whole of an object in its row, which node:sqlite reads only whole; one chunk of a streamed one. */
+/** heldByStream(): the whole of an object in its row, as node:sqlite reads it only whole; one chunk of a streamed one. */
 function heldByStream(selectFacts: StatementSync, key: string): number {
   const row = selectRow(selectFacts, 'heldByStream', key);
   if (!row) return 0;

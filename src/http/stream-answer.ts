@@ -98,8 +98,8 @@ async function begun(opening: Promise<OpenedFile>) {
 }
 
 /**
- * Sends the file that `open` gives with its headers. `gone`: aborted when the client left (goneSignal). Throws what went
- * wrong, before or after the headers were sent; a client that left while it was served is no failure.
+ * Sends the file that `open` gives with its headers. `gone`: aborted when the client left (goneSignal). Throws what
+ * went wrong, before or after the headers were sent; a client that left while it was served is no failure.
  */
 export async function sendInPieces(
   res: ServerResponse,
