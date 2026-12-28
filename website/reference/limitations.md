@@ -535,6 +535,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         data files of a page's own folder are not held to it, except videos.
       - A storage without create-only multipart uploads takes files up to 100 MiB, except a local folder, which takes
         every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
+      - When a publication broke off and is sent again after the site's `maxAssetBytes` was made smaller, the videos of
+        the pages' own folders are not measured again. Those of the media catalog are.
       - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real
         storage service.
       - Website history, the review pages of an integration and the media proxy of `@foliwake/server` refuse such a file

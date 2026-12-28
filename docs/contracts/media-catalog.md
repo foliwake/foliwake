@@ -1060,7 +1060,8 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   (`PUBLISH_DATA_LIMIT`, with the file, its size and the limit). Asked of the whole composed release with the limits of
   data files, before anything is uploaded: at a preview, a publication with or without one, each rebase, a migration
   preview and its commit. An operation that recovery sends again, or that only gets a new parent, is asked again, by the
-  settings of the process that sends it. A full rollback, an unpublish and a code release compose no pages: they are asked
+  settings of the process that sends it; about files of the catalog, which it keeps with the operation. A video of a
+  page's own folder is not asked again then: it was when the release was composed. A full rollback, an unpublish and a code release compose no pages: they are asked
   neither this nor whether the files of the release are stored (§7.4), so that a page can always be taken back.
 - A version of class `private` is never in `media` and never in `metadata.files`. For an image the entry lists the
   variants made from it, as today; the original is named only in `metadata.assets`.
@@ -1310,7 +1311,9 @@ and by ranges ([releases-delivery.md](releases-delivery.md) §2.1), with these r
   that cannot stream answers `503`, the files API and the uploads `503 FILE_NOT_STREAMED`, website history and the
   review route of an integration `403`, each before a byte of it is read. What may hold one is bounded: the Worker holds
   a complete video of at most 16 MiB while it makes the copy for its edge cache; an upload in one request has at most
-  16 MiB, and a local folder storage reads such a file from its one row; a publication that finds the file stored
+  16 MiB, and a local folder storage reads such a file from its one row; a write that finds its key taken compares what
+  is there, which has the size of what is written, since the key is the hash of the bytes: at most those 16 MiB, or
+  100 MiB in a storage without streamed writes, which takes no larger file; a publication that finds the file stored
   already may compare one of at most 8 MiB by its ETag, whose answer can be the file; and a storage move, which a site
   with a catalog cannot make, copies each file whole within its byte budget.
 - **Its check** (§11, content-components.md §5.3) says that the boxes of the file fill it to its last byte, that it has
