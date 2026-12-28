@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { boundAssets, checkedAssets } from '../../dist/catalog/index.js';
+import { noLongerShown } from '../../dist/sources/sync-assets.js';
 import { validateGeneratedPage } from '../../dist/sources/plugin-helpers.js';
 import { page } from './asset-site.js';
 
@@ -103,7 +104,26 @@ test('the name of an item in the trash is said to be there, with the way back, a
   assert.deepEqual(await assets.meaning('asset:a/b'), { kind: 'item', item: ID('1') }, 'a name kept for later');
 });
 
-test('only pictures are suggested: a page shows no item of another kind', async () => {
+test('a name near a link is that of a file, not of a picture', async () => {
+  const items = [item(ID('1'), 'a/bcd', { kind: 'audio' }), item(ID('2'), 'a/bcf')];
+  const link = { ...place('asset:a/bce'), use: 'file' };
+  const { fix } = await checkedAssets({ ...options, catalog: catalogOf(...items) }).resolve(link);
+  assert.match(fix, /`asset:a\/bcd`\?/);
+});
+
+test('the second question of a sync judges a linked file as a file, and one put in the trash meanwhile', async () => {
+  const recording = (state) => item(ID('1'), 'a/b', { kind: 'audio', state });
+  const uses = [{ occ: 'body:file:1', as: 'asset:a/b', use: 'file', to: `${ID('1')}@1`, took: { name: 'b.mp3' } }];
+  const page = { assets: { uses, items: { 'asset:a/b': ID('1') } }, assetNames: [] };
+  const problems = async (state) => {
+    const found = await noLongerShown([page], { ...options, catalog: catalogOf(recording(state)) });
+    return found.map(({ problem }) => problem.code);
+  };
+  assert.deepEqual(await problems('active'), []);
+  assert.deepEqual(await problems('trashed'), ['CONTENT_ASSET_TRASHED']);
+});
+
+test('only pictures are suggested in the place of a picture', async () => {
   const items = [item(ID('1'), 'a/bcd', { kind: 'audio' }), item(ID('2'), 'a/bcf', { kind: 'file' })];
   const near = async (...more) =>
     (await checkedAssets({ ...options, catalog: catalogOf(...items, ...more) }).resolve(place('asset:a/bce'))).fix;
@@ -140,7 +160,9 @@ test('one build reads the catalog once, and none without a reference', async () 
 const GENERATED = {
   '![x](asset:a/b)': [],
   '![x](asset:A/B)': ['CONTENT_ASSET_INVALID'],
-  '[x](asset:a/b)': ['CONTENT_URL_SCHEME'],
+  '[x](asset:a/b)': [],
+  '[x](asset:A/B)': ['CONTENT_ASSET_INVALID'],
+  '[x](ASSET:a/b)': ['CONTENT_URL_SCHEME'],
 };
 for (const [body, codes] of Object.entries(GENERATED)) {
   test(`a page a plugin made, with ${body}: ${codes.join() || 'nothing to say'}`, async () => {

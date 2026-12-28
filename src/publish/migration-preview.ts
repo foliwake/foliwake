@@ -67,7 +67,7 @@ type PreviewBuild = ReturnType<typeof migrationPreviewBuild>;
 export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPreviewCommitSteps) {
   const { store, db, ts } = core;
   const { pinAndPrepare, progress, uploadSession, previewReferences, forEachBounded, verifyKept, upload } = steps;
-  const { checkDataLimit } = steps;
+  const { checkDataLimit, publicFilesNote } = steps;
   const { preparePreviewSiteRelease, commitLoop } = steps;
 
   // `pinned`: the live versions each page is built from (migration-data.ts migrationPins).
@@ -90,7 +90,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
   }
 
   // The prepared pages uploaded and `entries` committed as the migration preview (kept entries' preview objects
-  // verified).
+  // verified). The message of one that landed is what the prepared pages have to say, if anything.
   async function commitMigrationPreview(
     intent: PublishIntent,
     prepared: readonly PreparedEntry[],
@@ -117,7 +117,10 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     await timings.phase('records', () =>
       preparePreviewSiteRelease(intent, { content_release: crId, code_release: artifact.id }),
     );
-    return commitLoop(intent);
+    const publicNote = await publicFilesNote(artifact.id, prepared); // it reads the store: before the commit
+    const out = await commitLoop(intent);
+    if (succeeded(out)) out.message = publicNote.join(' ');
+    return out;
   }
 
   return { prepareMigrationEntries, commitMigrationPreview };
@@ -125,7 +128,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
 
 export type MigrationPreviewCommitSteps = PinAndPrepare &
   Pick<PublisherSteps, 'progress' | 'uploadSession' | 'forEachBounded' | 'upload' | 'commitLoop'> &
-  Pick<PublisherSteps, 'checkDataLimit'> &
+  Pick<PublisherSteps, 'checkDataLimit' | 'publicFilesNote'> &
   Pick<ReturnType<typeof previewCopies>, 'previewReferences'> &
   Pick<ReturnType<typeof previewChecks>, 'verifyKept'> &
   ReturnType<typeof previewSiteRelease>;
@@ -184,7 +187,8 @@ export function migrationPreviewBuild(core: PublisherCore, steps: MigrationPrevi
       live,
       prepared.map((p) => p.entry),
     );
-    out.message = [describeMigration(prepared.length, removed, added, leftOut), ...picturesNote(pictures)].join(' ');
+    const notes = [...picturesNote(pictures), ...(out.message ? [out.message] : [])];
+    out.message = [describeMigration(prepared.length, removed, added, leftOut), ...notes].join(' ');
     return out;
   }
 

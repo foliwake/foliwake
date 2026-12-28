@@ -51,6 +51,14 @@ export interface LocalPictures {
 
 const unchecked = (note: AssetNote): UncheckedAsset => ({ kind: 'unchecked', note });
 
+/** `foliwake dev` sends no file of the catalog that is linked: its address answers 404 there. */
+const FILES_NOT_SENT: AssetNote = {
+  message:
+    'This page links files of the media catalog. Their links are checked, but `foliwake dev` does not send such files ' +
+    'yet: a link to one answers 404 here.',
+  fix: 'To open or play them, preview the page on its site.',
+};
+
 export interface LocalAssetsOptions {
   /** Who answers now: asked before every request, so a link or a sign-in that changed counts at once. */
   source: AssetSource;
@@ -167,10 +175,10 @@ export class LocalAssets implements PageAssets {
     return { answer: await askFor(this.#options.source, question, () => this.#now()), askedAt };
   }
 
-  async resolve({ reference, source }: AssetPlace): Promise<AssetAnswer> {
+  async resolve({ reference, use, source }: AssetPlace): Promise<AssetAnswer> {
     const name = nameOf(reference);
     if (typeof name === 'string') return badReference(reference, name);
-    const draft = this.#drafts.get(textOf(name));
+    const draft = use === 'file' ? undefined : this.#drafts.get(textOf(name)); // drafts are of pictures only
     draft?.sources.add(source);
     if (draft?.state === 'invalid') return badDraft(draft.says, draft.fix!);
     if (draft?.shows) return draftAsset(draft);
@@ -178,10 +186,17 @@ export class LocalAssets implements PageAssets {
     if (answer?.kind === 'untold') return unchecked(answer.note);
     const known = answer?.names.get(textOf(name));
     if (!answer || known === undefined) throw new Error(`${reference} was not asked for before its page was made`);
-    if (known.item === null) return unknownAsset(reference, known.near);
-    const found = usableAsset(known.item, reference, answer.maxBytes);
-    if (found.kind === 'bound') this.#give(found, reference, known.item);
+    if (known.item === null) return unknownAsset(reference, use === 'file' ? [] : known.near); // told: names of pictures
+    const found = usableAsset(known.item, { reference, use, maxBytes: answer.maxBytes });
+    if (found.kind !== 'bound') return found;
+    if (use === 'file') return this.#linked(found);
+    this.#give(found, reference, known.item);
     return found;
+  }
+
+  /** A page that is looked at says that its linked files are not sent here; `page check` opens none. */
+  #linked(asset: BoundAsset): BoundAsset {
+    return this.#options.pictures ? { ...asset, note: FILES_NOT_SENT } : asset;
   }
 
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
@@ -210,7 +225,8 @@ export class LocalAssets implements PageAssets {
   /** The pictures that finished pages really show. */
   shownBy(pages: readonly PageResult[]): LocalPicture[] {
     const finished = pages.filter(({ body }) => body !== null);
-    const bound = new Set(finished.flatMap(({ assets }) => Object.keys(assets?.versions ?? {})));
+    const uses = finished.flatMap(({ assets }) => assets?.uses ?? []);
+    const bound = new Set(uses.filter(({ use }) => use === 'image').map(({ to }) => to));
     const sources = new Set(finished.map(({ source }) => source));
     const used = this.draftsInUse().filter((draft) => [...draft.sources].some((source) => sources.has(source)));
     const drafts = used.map(({ name }) => this.#draftPicture(name)).filter((picture) => picture !== null);

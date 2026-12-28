@@ -101,8 +101,8 @@ export function refreshedData(live: Iterable<BoundEntry>, prepared: Iterable<Bou
 }
 
 /**
- * The live pages whose pictures of the media catalog the preview shows otherwise than live does, sorted: another
- * version, another alt text taken, a picture more or fewer. A migration binds what is current when it is prepared
+ * The live pages whose pictures and linked files of the media catalog are others in the preview than on live, sorted:
+ * another version, another alt text taken, one more or fewer. A migration binds what is current when it is prepared
  * (media-catalog.md §7.4), so a person reviews these.
  */
 export function changedPictures(live: Iterable<BoundEntry>, prepared: Iterable<BoundEntry>): string[] {
@@ -119,7 +119,9 @@ export function changedPictures(live: Iterable<BoundEntry>, prepared: Iterable<B
 export const picturesNote = (pages: readonly string[]): string[] =>
   pages.length === 0
     ? []
-    : [`Show other pictures of the media catalog than live does, review them: ${listPages(pages).named}.`];
+    : [
+        `Link other files or show other pictures of the media catalog than live does, review them: ${listPages(pages).named}.`,
+      ];
 
 /** Why the old versions of one refreshed collection could not be reused, each reason once. */
 function reasonsOf(item: RefreshedCollection, why: ReadonlyMap<string, string>): string {

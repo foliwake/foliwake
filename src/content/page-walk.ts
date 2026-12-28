@@ -11,6 +11,7 @@ import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './bloc
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
 import { type AssetStep, readAssetNames } from './page-assets.js';
+import { type SettleLinks, resolveCatalogLinks } from './catalog-links.js';
 import { headingAnchors } from './page-heading-anchors.js';
 import { type PageReferences, type ResolvedReferences, resolveReferences } from './reference-resolve.js';
 import type { SiteBlockImage } from './site-blocks.js';
@@ -107,7 +108,12 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
-  if (dialect !== 'blocks-v3') readAssetNames(assetStep, tree, result);
+  // Links to files of the media catalog: before both, so that their scheme is no kind of a reference.
+  const readCatalogLinks = async (): Promise<SettleLinks> => {
+    readAssetNames(assetStep, tree, result);
+    return resolveCatalogLinks(tree, { ...assetStep, report, result });
+  };
+  let settleLinks: SettleLinks | null = dialect === 'blocks-v3' ? null : await readCatalogLinks();
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
@@ -122,7 +128,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
     if (dialect === 'blocks-v3') {
       sectionLayout = readSections(tree, text, anchors, report);
-      readAssetNames(assetStep, tree, result);
+      settleLinks = await readCatalogLinks();
     }
     resolve();
     await prepareData(sectionLayout);
@@ -163,6 +169,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     resolve();
     await prepareData(null);
   }
+  settleLinks?.(tree);
   return { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds };
 }
 

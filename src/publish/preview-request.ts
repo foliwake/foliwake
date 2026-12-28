@@ -48,8 +48,8 @@ function recordPrepared(intent: PublishIntent, explicit: boolean, pages: Prepare
   if (explicit) intent.source_pages = sourcePages;
 }
 
-// Pages left out with errors, and pages no longer in any source: said in the result.
-function notePreview(out: PublishResult, pages: PreparedPages, dropped: readonly string[]): void {
+// Pages left out with errors, pages no longer in any source, and what else the preview has to say (`more`).
+function notePreview(out: PublishResult, pages: PreparedPages, dropped: readonly string[], more: readonly string[]) {
   const { skipped, skippedProblems } = pages;
   if (skippedProblems.length > 0) out.leftOut = skippedProblems;
   const notes: string[] = [];
@@ -59,6 +59,7 @@ function notePreview(out: PublishResult, pages: PreparedPages, dropped: readonly
       `Pages no longer in any source were not kept (they show their live version, if any): ${dropped.join(', ')}.`,
     );
   }
+  notes.push(...more);
   if (notes.length > 0 && !out.message) out.message = notes.join(' ');
 }
 
@@ -88,7 +89,7 @@ function previewWrites({ db, ts }: PublisherCore, steps: WriteSteps) {
 }
 
 export type PreviewSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive'> &
-  Pick<PublisherSteps, 'readPreviewBase' | 'commitLoop'> &
+  Pick<PublisherSteps, 'readPreviewBase' | 'commitLoop' | 'publicFilesNote'> &
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof previewReads>, 'previewCompilation'> &
   ReturnType<typeof pendingStep> &
@@ -101,7 +102,7 @@ export type PreviewSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
 export function previewOp(core: PublisherCore, steps: PreviewSteps) {
   const { db, ts } = core;
   const { newIntent, progress, guarded, requireLive, readPreviewBase } = steps;
-  const { precommits, registerPrecommit, previewCompilation, pending, pinAndPrepare } = steps;
+  const { precommits, registerPrecommit, previewCompilation, pending, pinAndPrepare, publicFilesNote } = steps;
   const { writeAndCommit } = previewWrites(core, steps);
 
   // The starting points: live (code release and starting entries) and the current preview.
@@ -160,8 +161,9 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
       recordPrepared(intent, explicit, prepared);
       db.saveIntent(intent, ts());
 
+      const publicNote = await publicFilesNote(compilation, prepared.prepared); // it reads the store: before a commit
       const out = await writeAndCommit(intent, live, prepared);
-      notePreview(out, prepared, db.loadIntent(intent.operation_id)?.dropped ?? []);
+      notePreview(out, prepared, db.loadIntent(intent.operation_id)?.dropped ?? [], publicNote);
       return out;
     }).finally(() => precommits.delete(intent.operation_id));
   }

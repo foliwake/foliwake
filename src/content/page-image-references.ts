@@ -26,16 +26,18 @@ export function listImageReferences(tree: Root, contentRoot: string, absoluteFil
 }
 
 /** Markdown links and reference links (their destinations), in document order. */
-export function rawLinkUrls(tree: Root): string[] {
+export const rawLinkUrls = (tree: Root): string[] => placedLinks(tree).map(({ reference }) => reference);
+
+/** The same, each with its place. */
+export function placedLinks(tree: Root): Array<SourcePosition & { reference: string }> {
   const definitions = definitionsOf(tree);
-  const urls: string[] = [];
+  const links: Array<SourcePosition & { reference: string }> = [];
   visitParents(tree, (node) => {
-    if (node.type === 'link') urls.push(node.url);
-    if (node.type !== 'linkReference') return;
-    const definition = definitions.get(node.identifier);
-    if (definition) urls.push(definition.url);
+    if (node.type !== 'link' && node.type !== 'linkReference') return;
+    const reference = node.type === 'link' ? node.url : definitions.get(node.identifier)?.url;
+    if (reference !== undefined) links.push({ ...startOf(node), reference });
   });
-  return urls;
+  return links;
 }
 
 /** The link and image definitions of a document; the first of a name wins. */

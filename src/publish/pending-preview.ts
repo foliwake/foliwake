@@ -66,7 +66,10 @@ export interface PendingSteps<L extends Live> {
   prepare(intent: PublishIntent, pageIds: string[], code: CodeReleaseId): Promise<PreparedEntry[]>;
   pageSet(live: L, added: readonly string[], removed: readonly string[]): string[];
   rebuild(intent: PublishIntent, code: CodeReleaseId, change: { added: readonly string[]; removed: readonly string[] }): Promise<PublishResult>;
-  /** Uploads the prepared pages and commits `entries` as the preview (kept entries' objects verified). */
+  /**
+   * Uploads the prepared pages and commits `entries` as the preview (kept entries' objects verified). The message of
+   * one that landed is what these pages have to say, if anything.
+   */
   commitPreview(intent: PublishIntent, prepared: readonly PreparedEntry[], entries: Record<string, ContentEntry>, artifact: CodeArtifact, kept: Array<{ path: string; entry: ContentEntry }>): Promise<PublishResult>;
 }
 
@@ -177,7 +180,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       steps.checkPair(withoutProblems(entries), artifact);
       const out = await steps.commitPreview(intent, prepared, entries, artifact, kept);
       const joining = prepared.map((p) => p.entry.page_id).filter((id) => !findEntry(live.cr, id)).sort();
-      if (succeeded(out)) out.message = [`${prepared.length} page(s) built on the new code ${code}.`, PENDING_KEPT, joining.length > 0 ? `Not live yet, so they go live with that release: ${joining.join(', ')}.` : ''].filter(Boolean).join(' ');
+      if (succeeded(out)) out.message = [`${prepared.length} page(s) built on the new code ${code}.`, PENDING_KEPT, joining.length > 0 ? `Not live yet, so they go live with that release: ${joining.join(', ')}.` : '', out.message].filter(Boolean).join(' ');
       return out;
     },
 

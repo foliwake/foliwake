@@ -30,8 +30,8 @@ export function historyOf({ versions }: CatalogItem): { versions: VersionFile[];
 
 export function factsOf(item: CatalogItem): AssetFacts {
   const { id, path, kind, fields, current: n, state } = item;
-  const { sha256, ext, bytes, class: keyClass } = item.versions.find((version) => version.n === n)!;
-  const version = { sha256, ext, kind, bytes, class: keyClass };
+  const { sha256, ext, bytes, class: keyClass, original } = item.versions.find((version) => version.n === n)!;
+  const version = { sha256, ext, kind, bytes, class: keyClass, ...(original === undefined ? {} : { original }) };
   return { id, path, n, version, alt: fields.alt ?? null, isTrashed: state === 'trashed' };
 }
 

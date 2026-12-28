@@ -26,12 +26,13 @@ export async function readAssetUses(
   return (JSON.parse(Buffer.from(record).toString('utf8')) as { uses: AssetUse[] }).uses;
 }
 
-/** A use as it was: `took` holds the alt text the page took; nothing there means that it took none. */
+/** A use as it was: `took` holds the alt text and the file name the page took; what is not there it did not take. */
 function boundAsReviewed({ to, took }: AssetUse, { versions }: StoredAssetBinding): BoundAsset {
   const version = versions[to];
   if (version === undefined) throw new Error(`asset uses: ${to} is used and not bound`);
   const at = to.lastIndexOf('@');
-  return { kind: 'bound', item: to.slice(0, at), n: Number(to.slice(at + 1)), version, alt: () => took.alt ?? null };
+  const bound = { item: to.slice(0, at), n: Number(to.slice(at + 1)), version, alt: () => took.alt ?? null };
+  return { kind: 'bound', ...bound, ...(took.name === undefined ? {} : { name: took.name }) };
 }
 
 /** What a reviewed entry showed, by occurrence; null when its uses record is gone. */
@@ -49,11 +50,13 @@ export interface ReviewedAssetsOptions {
   /** The refusal of an occurrence no reviewed entry has. */
   missing(place: AssetPlace): Error;
   describe(asset: BoundAsset, place: AssetPlace): Promise<MediaDescription>;
+  requireFile?: PageAssets['requireFile'];
 }
 
 /** The items of a reviewed publication. No catalog is read. */
-export function reviewedAssets({ pages, missing, describe }: ReviewedAssetsOptions): PageAssets {
+export function reviewedAssets({ pages, missing, describe, requireFile }: ReviewedAssetsOptions): PageAssets {
   return {
+    ...(requireFile === undefined ? {} : { requireFile }),
     async resolve(place) {
       const bound = place.pageId === null ? undefined : pages.get(place.pageId)?.get(place.occ);
       if (bound === undefined) throw missing(place);

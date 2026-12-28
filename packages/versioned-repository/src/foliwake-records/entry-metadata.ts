@@ -35,6 +35,8 @@ export interface EntryAssetVersion {
   kind: string;
   bytes: number;
   class: 'media' | 'private';
+  /** Only of the kind `file`: the extension the author's file had, without the dot. */
+  original?: string;
 }
 
 /**
@@ -75,7 +77,8 @@ export interface ContentEntryMetadata {
   /**
    * The data files the page links (contract §3.1), by source-relative path; only on a page that links some, so
    * other entries keep their digests. No storage key: it is derived from `sha256` and `ext` (`media/<sha256>.<ext>`
-   * under the channel's prefix), so a preview entry and its live copy carry the same record.
+   * under the channel's prefix), so a preview entry and its live copy carry the same record. A file of the media
+   * catalog that the page links is one more, under `asset:~<item id>@<n>` (media-catalog.md §7.2).
    */
   files?: Record<string, EntryDataFile>;
   /**

@@ -18,13 +18,13 @@ interface Connection {
 
 const UNLINKED: AssetLink = {
   kind: 'unasked',
-  why: 'Pictures named `asset:…` cannot be looked up: this folder is not linked to a site.',
+  why: 'Pictures and files named `asset:…` cannot be looked up: this folder is not linked to a site.',
   fix: 'Link it: `foliwake connect`.',
 };
 
 const signedOut = (origin: string): AssetLink => ({
   kind: 'unasked',
-  why: `Pictures named \`asset:…\` cannot be looked up: this computer is not signed in to ${origin}.`,
+  why: `Pictures and files named \`asset:…\` cannot be looked up: this computer is not signed in to ${origin}.`,
   fix: `Sign in: \`foliwake login ${origin}\`.`,
 });
 
@@ -55,9 +55,10 @@ type Resolved = ResolvedNames['names'][number];
 function namedItem({ name, item, near }: Resolved): NamedItem {
   if (item === null) return { name, item, near };
   const { id, path: at, kind, alt, state, current, size, versions, versionsComplete } = item;
-  const { n, sha256, ext, bytes } = current;
+  const { n, sha256, ext, bytes, original } = current;
   // The class follows from the kind; a kind of a newer server is shown by no page of this engine.
-  const version = { sha256, ext, kind, bytes, class: classOfKind(kind) ?? 'private' };
+  const file = { sha256, ext, kind, bytes, class: classOfKind(kind) ?? 'private' };
+  const version = { ...file, ...(original ? { original } : {}) };
   const facts: AssetFacts = { id, path: at, n, version, alt, isTrashed: state === 'trashed' };
   return { name, item: { ...facts, size, versions, versionsComplete }, near };
 }

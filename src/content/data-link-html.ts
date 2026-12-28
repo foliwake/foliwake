@@ -1,6 +1,7 @@
 // The HTML of a data link (page-data.ts):
 // `<a href="…" type="application/geo+json" data-file="geojson" data-file-name="troops.geojson">`, and the site
-// sanitizer's allowances for it, only on pages that link data. A data link is marked on its mdast node; the mark
+// sanitizer's allowances for it, only on pages that link data. A link to a file of the media catalog (catalog-links.ts)
+// is one too; a file of the catalog that is only downloaded has `download` beside. A data link is marked on its mdast node; the mark
 // travels with the node into block fields (site-block-inline.ts), which render their links themselves.
 import type { Properties } from 'hast';
 import type { Link, Node } from 'mdast';
@@ -14,6 +15,8 @@ export interface DataLinkMark {
   kind: string;
   /** The source file's base name: the same in dev and in a release, where the address is a hash. */
   name: string;
+  /** The browser saves the file under its name instead of opening it. */
+  download?: true;
 }
 
 /** The pseudo node type block fields allow for data links (site-block-inline.ts INLINE_WITH_IMAGES). */
@@ -39,13 +42,16 @@ export function isDataLinkNode(node: Node): boolean {
 export function dataLinkProperties(node: Link): Properties {
   const mark = dataLinkMark(node);
   if (!mark) return {};
-  return { type: mark.type, dataFile: mark.kind, dataFileName: mark.name };
+  const { type, kind, name } = mark;
+  return { type, dataFile: kind, dataFileName: name, ...(mark.download ? { download: name } : {}) };
 }
 
 type AttributeRules = NonNullable<SanitizeSchema['attributes']>;
 
-const TYPES = DATA_KINDS.flatMap((kind) => kind.formats.map((format) => format.contentType));
-const KINDS = DATA_KINDS.map((kind) => kind.id);
+/** A file of the media catalog of any type, which is no data file of a page. */
+const DOWNLOAD = { kind: 'file', type: 'application/octet-stream' };
+const TYPES = [...DATA_KINDS.flatMap((kind) => kind.formats.map((format) => format.contentType)), DOWNLOAD.type];
+const KINDS = [...DATA_KINDS.map((kind) => kind.id), DOWNLOAD.kind];
 /** A base name, never a path; no control characters, like the path rules (local-path.ts CONTROL). */
 // eslint-disable-next-line no-control-regex
 const FILE_NAME = /^[^/\\\u0000-\u001f\u007f-\u009f]+$/;
@@ -57,6 +63,7 @@ export function withDataAllowances(attributes: AttributeRules, dataLinks: boolea
     ['type', ...TYPES],
     ['dataFile', ...KINDS],
     ['dataFileName', FILE_NAME],
+    ['download', FILE_NAME],
   ];
   return { ...attributes, a: [...(attributes.a ?? []), ...dataLink] };
 }

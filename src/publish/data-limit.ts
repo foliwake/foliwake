@@ -3,7 +3,7 @@
 // companion file the composed release lists (`metadata.files`) that travelled inside the snapshot (no `pointer:
 // true`, file-layer §3), each sha256 counted once, within `files.maxReleaseBytes`. Nothing is read from the store.
 // Checked before the first upload of a publish, a preview and a migration, and again on the composition of every
-// attempt (a rebase): a refusal after an earlier attempt's uploads writes nothing further and commits nothing; the
+// attempt (a rebase), with the delivery ceiling (delivery-ceiling.ts): a refusal after an earlier attempt's uploads writes nothing further and commits nothing; the
 // immutable objects that attempt wrote stay in the store, in no release.
 import { DATA_KINDS, type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
 import {
@@ -16,6 +16,9 @@ import {
   raiseText,
   sizeText,
 } from '../files/size-limits.js';
+import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
+import { splitFiles } from './catalog-files.js';
+import { refuseUndeliverable } from './delivery-ceiling.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
 import type { PreparedEntry } from './snapshot.js';
@@ -24,8 +27,9 @@ type ReleaseSettings = Pick<DataSettings, 'maxReleaseBytes' | 'releaseCeilingByt
 
 // Every stored file of an entry's data that travelled inside the snapshot: each data file not recorded as
 // `pointer: true` (file-layer §3, slice 4d), and every companion (companions follow their own path, never a pointer).
+// Files of the media catalog never travel in a snapshot (media-catalog.md §7.2).
 function inlineFilesOf(entry: ContentEntry): EntryStoredFile[] {
-  return Object.values(entry.metadata.files ?? {}).flatMap((file) => {
+  return splitFiles(entry).own.flatMap(([, file]) => {
     const own = file.pointer === true ? [] : [file];
     return [...own, ...(file.companions ?? [])];
   });
@@ -68,10 +72,11 @@ function fileFix(kind: FileKind, settings: ReleaseSettings): string {
   return `Replace the file, or ${raiseText(settings, `files.limits.${kind.id}.maxBytes`, limit.ceilingBytes)}.`;
 }
 
-// The first data file of these entries over its kind's limit on the site, as a refusal; null when all fit.
+// The first data file of these entries over its kind's limit on the site, as a refusal; null when all fit. A file of
+// the media catalog was held to a limit when it was uploaded.
 function oversizedFileError(entries: Iterable<ContentEntry>, settings: ReleaseSettings): PublishError | null {
   for (const entry of entries) {
-    for (const [source, file] of Object.entries(entry.metadata.files ?? {})) {
+    for (const [source, file] of splitFiles(entry).own) {
       const kind = fileKindById(file.kind);
       if (kind === null || kind.variants) continue;
       const limit = limitOf(kind, settings);
@@ -113,12 +118,19 @@ function ceilingSettings(ceilings: FileCeilings): ReleaseSettings {
 
 /**
  * The publisher step: checks the limits of the site's data setting; on a site without one, the data files its
- * entries still list against the installation's ceilings (nothing to check when they list none).
+ * entries still list against the installation's ceilings (nothing to check when they list none). On every site: that
+ * its linked files of the media catalog can be delivered.
  */
-export function dataLimit(settings: DataSettings | null, ceilings: FileCeilings = DEFAULT_FILE_CEILINGS) {
+export function dataLimit(
+  settings: DataSettings | null,
+  ceilings: FileCeilings = DEFAULT_FILE_CEILINGS,
+  delivery: DeliveryCeiling | null = null,
+) {
   const effective = settings ?? ceilingSettings(ceilings);
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
-    refuseOversizedData(entries, effective);
+    const listed = [...entries];
+    refuseOversizedData(listed, effective);
+    refuseUndeliverable(listed, delivery);
   }
   return { checkDataLimit };
 }

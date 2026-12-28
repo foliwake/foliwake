@@ -113,7 +113,8 @@ export function previewCopies(
     if (digest !== null && trustObject(key, digest, session, trusted)) return;
     if (digest !== null && session.verified(key, digest)) return;
     timings.count('preview.live-media.checked');
-    if (verifyExisting && digest !== null) return readLiveMedia(key, digest, session);
+    // A store that cannot tell is read in a stream: a file of the media catalog may be too large to hold.
+    if (digest !== null && (verifyExisting || !store.head)) return readLiveMedia(key, digest, session);
     const found = store.head ? await store.head(key) : await store.get(key);
     if (found.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
   }

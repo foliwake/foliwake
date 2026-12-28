@@ -2,6 +2,7 @@
 // operation module names exactly the steps it uses: `Pick<PublisherSteps, 'guarded' | 'terminal'>`.
 import type { CompilationCode } from './compilation-code.js';
 import type { dataLimit } from './data-limit.js';
+import type { publicFiles } from './public-files.js';
 import type { PublishIntent } from './db.js';
 import type { indexBuilds, indexObjects } from './index-steps.js';
 import type { intentCreation, intentEvents, intentResults } from './intent-lifecycle.js';
@@ -20,6 +21,7 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof indexBuilds> &
   ReturnType<typeof indexObjects> &
   ReturnType<typeof dataLimit> &
+  ReturnType<typeof publicFiles> &
   CompilationCode & {
     uploadSession: (expected?: ReadonlySet<string>) => UploadSession;
     /** FOLIWAKE_VERIFY_EXISTING=1 (verifyExisting): existing objects are read back, never proved by an ETag. */

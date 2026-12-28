@@ -55,12 +55,12 @@ async function missingEntities(records: Pick<Store, 'get'>, { metadata }: BoundE
   return (await readUses(records, 'entities', binding.uses)) === null ? NO_RECORD : null;
 }
 
-/** Why the pictures of an entry cannot go live now, or null: an original or the uses record is gone. */
+/** Why the pictures and linked files of an entry cannot go live now, or null: a file or the uses record is gone. */
 async function missingPictures(assets: AssetAvailability, { metadata }: BoundEntry): Promise<string | null> {
   if (metadata.assets === undefined) return null;
   const missing = await assets.missing(metadata.assets);
   if (missing === null) return NO_RECORD;
-  return missing.length > 0 ? `the original of ${quoted(missing)}` : null;
+  return missing.length > 0 ? `the file of ${quoted(missing)}` : null;
 }
 
 /** What `check` finds missing in the entries, as a message names it; at most the store's limit of requests at once. */
@@ -90,7 +90,7 @@ export async function refuseUnavailableBindings(
   if (problems.length === 0) return;
   throw new PublishError(
     'PUBLISH_BINDING_UNAVAILABLE',
-    `These pages show entities or pictures that can no longer be read: ${named(problems)}. Preview them again, ` +
+    `These pages show entities or pictures, or link files, that can no longer be read: ${named(problems)}. Preview them again, ` +
       'review them, then publish. Nothing was published.',
   );
 }

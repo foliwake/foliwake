@@ -24,6 +24,7 @@ import { previewComposition } from './preview-composition.js';
 import { previewContent, previewReads, previewSiteRelease, rebasePreviewOp } from './preview-op.js';
 import { previewOp } from './preview-request.js';
 import { precommitSteps, publishOp, rollbackOp, unpublishOp } from './publish-op.js';
+import { publicFiles } from './public-files.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublisherSettings } from './publisher-settings.js';
 import type { PublishResult } from './publisher-types.js';
@@ -62,7 +63,8 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentCreation(core, sitemapOrigin),
     uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
     verifyExisting,
-    ...dataLimit(settings.data, settings.fileCeilings),
+    ...dataLimit(settings.data, settings.fileCeilings, settings.deliveryCeiling),
+    ...publicFiles(store, readStoredRecord),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store),
@@ -114,11 +116,11 @@ function tableOnlyChangeOf(collections: PublisherSettings['collections']) {
 export function contentOperations(core: PublisherCore, code: Code, settings: PublisherSettings) {
   const { cwd, root, sourceRoots, pinWithLinks, mapper, dbPath, imageResize, imageLoading, data, collections } =
     settings;
-  const { assets } = settings;
+  const { assets, deliveryCeiling } = settings;
   const pinImages = { imageResize, imageLoading };
   const blobs = storeBlobs(core.store, settings.verifyExisting ?? false);
   const pinSettings = { cwd, contentRoot: root, sourceRoots, pinWithLinks, mapper, dbPath, ...pinImages, data, blobs };
-  const pinWith = { ...pinSettings, collections, assets };
+  const pinWith = { ...pinSettings, collections, assets, deliveryCeiling };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
   const steps = {

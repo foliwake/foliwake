@@ -30,6 +30,7 @@ const WHY = {
   unread: 'the storage of this site did not answer',
   cut: 'the answer with its file ended before the file was complete',
   download: 'it is a file to download, which is never held whole',
+  unasked: 'the storage of this site cannot tell whether it holds the file',
   unstreamed: 'the storage of this site cannot send a file in pieces',
 } as const;
 
@@ -56,8 +57,12 @@ export async function asked<T>(question: Promise<T>): Promise<T> {
   }
 }
 
-/** Refuses a version whose object is not in the store, or has another size. A store that can tell reads no bytes. */
+/**
+ * Refuses a version whose object is not in the store, or has another size. No bytes are read where the store can tell.
+ * Where it cannot, a picture is read whole; any other file may be too large for that, and is refused.
+ */
 export async function requireOriginal(store: OriginalStore, version: StoredVersion): Promise<void> {
+  if (store.head === undefined && version.class === 'media') throw new OriginalUnavailable('unasked');
   if (store.head === undefined) return void (await readOriginal(store, version));
   const found = await asked(store.head(objectKeyOf(version)));
   if (found.status !== 'ok') throw new OriginalUnavailable('missing');
