@@ -30,14 +30,18 @@ import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import { type UploadContext, isLarge } from './context.js';
 import { holdingBody } from './body-budget.js';
 import { withWayOut } from './catalog-files.js';
+import { inCompletionTurn } from './completion-turns.js';
 import type { DeclaredFile, Refusal } from './declared.js';
+import type { DiskHold } from './disk-reservations.js';
 import { type Unaccepted, startCheck, stateOf } from './large-state.js';
 import { noteEnded } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
+import { holdingScratch } from './scratch-space.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf, readSession, updateSession } from './sessions.js';
 import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders } from './spool.js';
+import { sessionDir } from './spool-files.js';
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
@@ -241,14 +245,24 @@ async function readSpooled(file: DeclaredFile, session: UploadSessionRecord, rea
   return { sha256: hash.digest('hex'), bytes: at, kept };
 }
 
+// One completion of the session at a time (completion-turns.ts): one that waited finds the parts gone and the file
+// stored.
+const completeSpooled = (context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) =>
+  inCompletionTurn(sessionDir(context.site, current.value.id), context.run?.signal, () =>
+    completeFromSpool(context, file, current),
+  );
+
 // The spooled parts are pinned while they are read, until every file read is closed, so nothing in this process
 // unlinks them meanwhile (spool.ts).
-async function completeSpooled(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+async function completeFromSpool(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
   const readers = spoolReaders(context.site, current.value);
   let release = () => {};
+  const upload = { session: current.value, file };
   try {
     release = await holdSpooled(context.site, current.value);
-    return await holdingBody(context.bodies, file, () => spoolToStore(context, file, current, readers));
+    return await holdingBody(context.bodies, file, () =>
+      holdingScratch(context, upload, (hold) => spoolToStore(context, upload.file, current, { readers, hold })),
+    );
   } catch (error) {
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
@@ -266,7 +280,7 @@ async function spoolToStore(
   context: UploadContext,
   file: DeclaredFile,
   current: Stored<UploadSessionRecord>,
-  readers: SpoolReaders,
+  { readers, hold }: { readers: SpoolReaders; hold: DiskHold },
 ) {
   const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
@@ -277,7 +291,7 @@ async function spoolToStore(
   if (found.problem) throw await refuseSession(context, current, found.problem);
   const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
-  const written = await putImmutableStream(store, file.key, () => readers.stream(), options);
+  const written = await putImmutableStream(store, file.key, () => hold.copying(readers.stream()), options);
   await writeReceipt(store, file, found.facts);
   return markComplete(context, current, { status: 'present', created: written.created });
 }

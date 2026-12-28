@@ -71,6 +71,8 @@ export interface CheckRun {
   pool?: Pick<CheckPool, 'check'>;
   /** A stored `stream` object over this size needs its receipt (isLargeStream); tests lower it to use small files. */
   largeOver?: number;
+  /** The time of the check, its reads included; default: by the size of the file. Tests lower it. */
+  deadlineMs?: number | undefined;
   /** A command that waits as long as it takes may check a large `stream` file itself (`asset add`). */
   anySize?: boolean;
 }
@@ -103,7 +105,8 @@ export function checkWhole(
   before?: PoolCheck['before'],
 ): Promise<FileCheck> {
   const { signal, whenBusy = 'wait', pool = checkPool() } = run;
-  const deadlineMs = isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined;
+  const deadlineMs =
+    run.deadlineMs ?? (isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined);
   return pool.check({ ext: format.ext, label, source, signal, whenBusy, before, deadlineMs });
 }
 

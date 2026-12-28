@@ -92,6 +92,7 @@ describe('the upload server while it checks files', { timeout: 240_000 }, () => 
     const refused = await put(good);
     const { error } = await refused.json();
     assert.deepEqual([refused.status, error.code, error.retryAfter], [503, 'FILE_CHECK_BUSY', 5]);
+    assert.equal(refused.headers.get('retry-after'), '5');
     const file = await localFile(t.scratch, 'busy.fwix', good);
     const uploaded = await uploadFile(t.client(t.ownerKey, { pollMs: 200 }), file);
     assert.equal(uploaded.status, 'present');

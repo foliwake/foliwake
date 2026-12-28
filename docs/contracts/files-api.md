@@ -24,11 +24,20 @@ process: 120 batch checks and whole files a minute, 600 session requests a minut
 A listener waits 5 minutes for a request, its body included: a part of 16 MiB needs about 0.45 Mbit/s, and takes 134
 seconds at 1 Mbit/s. A proxy in front may allow less.
 
-**Busy.** `503` with `retryAfter` in the answer and a `Retry-After` header means that nothing of the request counts and
-that the same one may be sent again after so many seconds: `STORE_BUSY` (the storage asked for fewer requests, its
-`429`), `FILE_UPLOADS_BUSY` ([originals](#originals)) and `FILE_CHECK_BUSY` ([below](#a-whole-check-without-a-verdict)).
-The server sends its own small requests to the storage again by itself, and a file it spooled; the body of a part is
-read once and kept nowhere, so its client sends the part again.
+**Busy.** `503` with `retryAfter` in the answer and a `Retry-After` header with the same number: the same request may be
+sent again after so many seconds.
+
+- `STORE_BUSY`: the storage asked for fewer requests (its `429`). Some of the request may be done by then: a request
+  makes several of the storage, and one whose answer was lost may have been done as well, so the file itself may be
+  stored although nobody was told. The same request again is safe all the same. Every object is written create-only
+  under the hash of its bytes, so a file that is there is found and checked and not written over; every record is
+  written over the version that was read; and a part has a number of its own at the storage for each attempt, of which
+  the session names one. The server sends its own small requests to the storage again by itself, and a file it spooled;
+  the body of a part is read once and kept nowhere, so its client sends the part again.
+- `FILE_UPLOADS_BUSY` ([originals](#originals)): refused before the body was read; nothing is done.
+- `DOWNLOADS_BUSY` ([download](#download)): refused before a byte was sent.
+- `FILE_CHECK_BUSY` ([below](#a-whole-check-without-a-verdict)): nothing is decided about the file that was to be
+  checked; what the request did for other files stays.
 
 ## Batch check
 
@@ -206,7 +215,8 @@ What else is different here:
   at every part and at its completion, with the settings of that moment.
 - **A stored `fwdl` file over 64 MiB without its receipt** (a server stopped between the two) is hashed whole, which
   takes longer than a request should. It is answered as an [indexed file over 64 MiB](#indexed-files-over-64-mib):
-  `verifying` or `unverified` until its receipt is there. A completed upload has its receipt at once.
+  `verifying` or `unverified` until its receipt is there, and has the same time for it. A completed upload has its
+  receipt at once.
 
 ## A whole check without a verdict
 
@@ -223,7 +233,7 @@ read and checked again; the receipt of an indexed file over 64 MiB is trusted).
 | Code | Why |
 |---|---|
 | `FILE_CHECK_BUSY` | eight uploads wait for a thread already; ask again after `retryAfter` seconds (the client does) |
-| `FILE_CHECK_TIMEOUT` | the check did not end within 180 seconds |
+| `FILE_CHECK_TIMEOUT` | the check, its reads of the storage included, did not end within 180 seconds (1 minute more for each 100 MiB of a file that needs no thread) |
 | `FILE_CHECK_FAILED` | its thread ended before the check did |
 
 A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
@@ -317,17 +327,26 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
   own store part number, reserved in the record first, so the completion joins exactly the attempt the record kept.
   Completion: `CompleteMultipartUpload` with `If-None-Match: *`; a refused or lost upload is aborted.
 - **Uploads nobody finishes.** A store keeps the parts of an open multipart upload. So the server writes the upload down
-  in `uploads/open.json` before it begins it, and strikes it out once the store has joined or dropped the parts. An
-  upload whose session is over its 7 days, or whose parts could not be dropped when it ended, is ended by the next batch
-  with `operation: "upload"` on the site, in either section, at most every ten minutes and 20 at a time. A bucket
+  in `uploads/open.json` before it begins it, and strikes it out only once the store has joined the parts, dropped
+  them, or says that it does not know the upload. That the session ended or its file is stored does not strike it out:
+  another upload may have stored the file. What is left when the 7 days of its session are over is dropped by the next
+  batch with `operation: "upload"` on the site, in either section, at most every ten minutes and 20 at a time, and again
+  by later ones until the store does it. A bucket
   lifecycle rule for unfinished uploads is still needed for a site where nobody uploads any more, and for an upload
   whose server stopped between beginning it and writing its id into the session.
 - **Room on the disk.** A spooled file needs room for itself and two parts, and on a local folder for the stored file
-  too. It is asked for before the first part: the batch check refuses a file that has no room now (`FILE_SCRATCH_FULL`),
-  and the first part promises the whole need, so two uploads at once never count on the same room (`507
-  FILE_SCRATCH_FULL` for the one that comes second; its session stays open). 256 MiB of the disk always stay free. A
-  promise lapses when its upload is idle for 10 minutes, and is asked for again with the next part. Promises are of one
-  server process: another one on the same disk is not known.
+  too. The batch check refuses a file that has no room now (`FILE_SCRATCH_FULL`), and the first part reserves the whole
+  need, so two uploads at once never count on the same room (`507 FILE_SCRATCH_FULL` for the one that comes second; its
+  session stays open). 256 MiB of the disk always stay free.
+  - A byte counts once: as reserved until it is written, and then as missing from the free disk. A part that was
+    announced and has not arrived is still reserved.
+  - A part and a completion hold the reservation while they work, however long. It lapses when the upload is idle for 10
+    minutes. The next request that writes, a completion too, asks for the room again, and may answer `507`; the parts
+    that are there stay, and the same request may be sent again later.
+  - Completions of one session run one after the other: the second waits, finds the file stored and answers so. So one
+    reservation is never used for two copies.
+  - Reservations are of one server process: another one on the same disk is not known, and after a restart the session
+    begins again from its first part and reserves anew.
 - **Spool**: parts go to the server process's own scratch folder
   (`<site state folder>/uploads/process-<random>/<session>/<n>.<sha256>.part`, made when the process starts and
   shared with no other process; kept only when the part has its declared size and SHA-256, so an attempt the record
@@ -365,7 +384,7 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 |---|---|
 | `uploads/<id>.json` | a session: file, mode, parts (size, SHA-256, store part and token), running hash, head, state |
 | `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits); `uploads/claims/catalog-<sha256><ext>.json` for the media catalog |
-| `uploads/open.json` | the multipart uploads open at the store, by session, with the time each session ends |
+| `uploads/open.json` | the multipart uploads open at the store, by session, with the time each session ends; and those no session names |
 | `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version and the facts a check found ([originals](#originals)) |
 | `private/<sha256>.<ext>` | an original, written create-only; read by no origin and no public route |
 

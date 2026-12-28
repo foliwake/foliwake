@@ -23,14 +23,39 @@ export async function inTurn<T>(dir: string, step: () => Promise<T>): Promise<T>
   }
 }
 
-/** By folder: every file name the folder charges, with its bytes (a reservation's, or a part's). */
-const ledgers = new Map<string, Map<string, number>>();
+/** A file the folder charges: its bytes in full, a reservation's or a part's, and how many are on the disk by now. */
+interface Charge {
+  bytes: number;
+  onDisk: () => number;
+}
 
-const ledgerOf = (dir: string): Map<string, number> => ledgers.get(dir) ?? new Map<string, number>();
+/** By folder: every file name the folder charges. */
+const ledgers = new Map<string, Map<string, Charge>>();
 
-/** Charges a file to the folder; only in the folder's turn (a charge is added only after its count). */
-export function charge(dir: string, name: string, bytes: number): void {
-  ledgers.set(dir, ledgerOf(dir).set(name, bytes));
+const ledgerOf = (dir: string): Map<string, Charge> => ledgers.get(dir) ?? new Map<string, Charge>();
+const chargesOf = (dir: string): Charge[] => [...ledgerOf(dir).values()];
+
+const NOTHING = () => 0;
+
+/**
+ * Charges a file to the folder; only in the folder's turn (a charge is added only after its count). `onDisk`: what of
+ * it is written; nothing by default, as of a reservation.
+ */
+export function charge(dir: string, name: string, bytes: number, onDisk = NOTHING): void {
+  ledgers.set(dir, ledgerOf(dir).set(name, { bytes, onDisk }));
+}
+
+/** Says how much of a charged file is on the disk from now on. */
+export function setOnDisk(dir: string, name: string, onDisk: () => number): void {
+  const charged = ledgerOf(dir).get(name);
+  if (charged !== undefined) charged.onDisk = onDisk;
+}
+
+/** Takes a file that is about to be unlinked off the disk; answers how to put it back if it stays. */
+export function leaveDisk(dir: string, name: string): () => void {
+  const before = ledgerOf(dir).get(name)?.onDisk ?? NOTHING;
+  setOnDisk(dir, name, NOTHING);
+  return () => setOnDisk(dir, name, before);
 }
 
 /** Lets a file's charge go: only once the file is gone and nothing holds it open. */
@@ -40,12 +65,15 @@ export function discharge(dir: string, name: string): void {
   if (ledger.size === 0) ledgers.delete(dir);
 }
 
-export const chargeOf = (dir: string, name: string): number | undefined => ledgerOf(dir).get(name);
+export const chargeOf = (dir: string, name: string): number | undefined => ledgerOf(dir).get(name)?.bytes;
 
 export const chargedNames = (dir: string): string[] => [...ledgerOf(dir).keys()];
 
-/** The bytes the folder charges now. */
-export const chargedIn = (dir: string): number => [...ledgerOf(dir).values()].reduce((sum, bytes) => sum + bytes, 0);
+/** The bytes the folder charges now, written or not: what its session's budget is held to. */
+export const chargedIn = (dir: string): number => chargesOf(dir).reduce((sum, { bytes }) => sum + bytes, 0);
+
+/** The bytes of the folder that are on the disk now, and so missing from its free space (disk-reservations.ts). */
+export const onDiskIn = (dir: string): number => chargesOf(dir).reduce((sum, { onDisk }) => sum + onDisk(), 0);
 
 /** Part files in use, by path, with how many users. */
 const pins = new Map<string, number>();
@@ -110,26 +138,4 @@ export function track(dir: string): Tracked {
 
 export function stopAttempts(dir: string): void {
   for (const attempt of attempts.get(dir) ?? []) attempt.abort();
-}
-
-/** What a session was promised of the disk (scratch-space.ts), and when it last sent a part. */
-interface Promised {
-  bytes: number;
-  at: number;
-}
-
-const promises = new Map<string, Promised>();
-
-export const promisedTo = (dir: string): Promised | undefined => promises.get(dir);
-export const promise = (dir: string, bytes: number, at: number): void => void promises.set(dir, { bytes, at });
-export const forgetPromise = (dir: string): void => void promises.delete(dir);
-
-/** The bytes promised since `since` and not charged yet, those of `except` left out; older promises lapse. */
-export function promisedBytes(since: number, except: string | null): number {
-  let sum = 0;
-  for (const [dir, { bytes, at }] of promises) {
-    if (at <= since) promises.delete(dir);
-    else if (dir !== except) sum += Math.max(0, bytes - chargedIn(dir));
-  }
-  return sum;
 }

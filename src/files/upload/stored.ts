@@ -13,13 +13,16 @@
 // downloaded as well: it has no check, but only a hash of the whole object can say what a lost receipt said.
 import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
+import { unlessAborted } from '../../shared/unless-aborted.js';
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
+import { CheckLimit } from '../check-pool/limit.js';
 import type { FileFacts } from '../facts.js';
 import type { FileCheck } from '../kinds.js';
+import { largeCheckDeadlineMs } from '../limits.js';
 import { withWayOut } from './catalog-files.js';
 import { isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
@@ -141,6 +144,25 @@ async function readStored(
   return bytesReader(loaded, file.bytes);
 }
 
+/**
+ * The check of a format that needs no thread, all its reads included: it hashes the object and looks at what it holds
+ * in memory. It has a time as a check on the pool has one, by the size of the object, and ends then also when the store
+ * never settles a read.
+ */
+async function checkInTime(
+  store: Store,
+  file: DeclaredFile,
+  { signal, deadlineMs = largeCheckDeadlineMs(file.bytes) }: CheckRun,
+  check: (reader: ByteReader) => Promise<FileCheck>,
+): Promise<FileCheck> {
+  const limit = new CheckLimit(deadlineMs, signal);
+  try {
+    return await check(await unlessAborted(readStored(store, file, { signal: limit.signal }), limit.signal));
+  } finally {
+    limit.release();
+  }
+}
+
 // The check of a stored object, all its reads included: on the check pool for a `stream` format.
 async function checkObject(
   store: Store,
@@ -150,7 +172,7 @@ async function checkObject(
 ): Promise<FileCheck> {
   const named = { format: file.format, label: 'The stored file' };
   if (file.format.validate !== 'stream') {
-    return checkFormat(named, await readStored(store, file, { signal: run.signal }), null, run);
+    return checkInTime(store, file, run, (reader) => checkFormat(named, reader, null, run));
   }
   const before = async (signal: AbortSignal): Promise<FileCheck | null> => {
     const head = file.format.check(await readStored(store, file, { signal, bytes }), named.label);

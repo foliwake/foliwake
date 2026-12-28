@@ -2,9 +2,11 @@
 // uploads cannot both count on, a storage that asks for fewer requests, and an end for uploads that nobody finishes.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import { readdir, rm, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
-import { StoreError, createMemoryStore } from '@foliwake/versioned-repository/store';
+import { MultipartUploadGone, StoreError, createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { DEFAULT_PART_BYTES } from '../../dist/files/upload/context.js';
@@ -15,6 +17,20 @@ import { withMethod } from './large-helpers.js';
 import { MiB, batch, localFile, mp3Bytes, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const TEN_MINUTES = 10 * 60 * 1000;
+
+/** The bytes of every file below a folder. */
+async function bytesBelow(folder) {
+  const entries = await readdir(folder, { recursive: true, withFileTypes: true });
+  const sizes = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      stat(path.join(entry.parentPath, entry.name)).then(
+        ({ size }) => size,
+        () => 0,
+      ),
+    );
+  return (await Promise.all(sizes)).reduce((sum, size) => sum + size, 0);
+}
 
 describe('large uploads', { timeout: 120_000 }, () => {
   let t;
@@ -121,6 +137,69 @@ describe('large uploads', { timeout: 120_000 }, () => {
       assert.deepEqual([store.openUploads(), await openList()], [0, []]);
     });
 
+    /** A store that does not drop an upload until `mends` is called. */
+    function stubborn() {
+      const abort = store.abortMultipart;
+      store.abortMultipart = () => Promise.reject(new StoreError('unavailable', 'abortMultipart: no answer'));
+      return () => (store.abortMultipart = abort);
+    }
+    const nextSweep = async () => {
+      clock += TEN_MINUTES;
+      await begin(await fileOf('other', 0.1));
+    };
+
+    test('a finished one that lost to another upload is dropped by a later look, however often it fails', async () => {
+      const bytes = mp3Bytes(2.5 * MiB);
+      const { upload } = await begin({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' });
+      for (const n of [1, 2, 3]) await sendPart(upload.href, bytes, n);
+      const mends = stubborn();
+      await store.putCreateOnly(`media/${sha256Of(bytes)}.mp3`, bytes, 'audio/mpeg');
+      const completed = await request(t, `${upload.href}/complete`, { method: 'POST' });
+      assert.equal((await completed.json()).status, 'present');
+      clock += SESSION_LIFETIME_MS;
+      await nextSweep();
+      assert.deepEqual([store.openUploads(), (await openList()).length], [1, 1], 'it stays written down');
+      mends();
+      await nextSweep();
+      assert.deepEqual([store.openUploads(), await openList()], [0, []]);
+    });
+
+    test('one that lost to another first part of its session is dropped too', async () => {
+      const bytes = mp3Bytes(2.5 * MiB);
+      const { upload } = await begin({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' });
+      const mends = stubborn();
+      const { createMultipart } = store;
+      const begun = { count: 0 };
+      const both = new Promise((resolve) => (begun.both = resolve));
+      store.createMultipart = async (...args) => {
+        if ((begun.count += 1) === 2) begun.both();
+        await both;
+        return createMultipart(...args);
+      };
+      const answers = await Promise.all([1, 2].map(() => sendPart(upload.href, bytes, 1)));
+      assert.deepEqual(answers.map(({ status }) => status).sort(), [200, 409]);
+      assert.equal(store.openUploads(), 2);
+      mends();
+      await request(t, upload.href, { method: 'DELETE' });
+      assert.equal(store.openUploads(), 1, 'no session names this one');
+      clock += SESSION_LIFETIME_MS;
+      await nextSweep();
+      assert.equal(store.openUploads(), 0);
+    });
+
+    test('an upload the store does not know any more is struck out', async () => {
+      const bytes = mp3Bytes(2.5 * MiB);
+      const { upload } = await begin({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' });
+      await sendPart(upload.href, bytes, 1);
+      const abort = store.abortMultipart;
+      store.abortMultipart = async (...args) => {
+        await abort(...args);
+        throw new MultipartUploadGone('abortMultipart: no such upload');
+      };
+      await request(t, upload.href, { method: 'DELETE' });
+      assert.deepEqual([store.openUploads(), await openList()], [0, []]);
+    });
+
     test('a finished and an aborted upload leave nothing behind', async () => {
       await uploadFile(t.client(), await fileOf('finished', 2.5));
       const bytes = mp3Bytes(2.5 * MiB);
@@ -141,6 +220,8 @@ describe('large uploads', { timeout: 120_000 }, () => {
     const needOf = (megabytes) => (2 * megabytes + 2) * MiB;
     /** Not enough for two of 3 MB, also when a part of the first is on the disk already. */
     const ROOM_FOR_ONE = 2 * needOf(3) - MiB - 1;
+    /** Not enough for one of 3 MB beside another whose parts are all there and whose copy is still to be written. */
+    const ROOM_BESIDE_COPY = needOf(3) + (needOf(3) - 3 * MiB) - 1;
 
     test('an upload that has no room is refused before a byte of it', async () => {
       const file = await fileOf('large', 3);
@@ -181,6 +262,142 @@ describe('large uploads', { timeout: 120_000 }, () => {
       assert.equal((await sendPart(active, second, 1)).status, 507);
       clock += CLAIM_IDLE_MS;
       assert.equal((await sendPart(active, second, 1)).status, 200);
+      await request(t, active, { method: 'DELETE' });
+    });
+
+    const hrefOf = async (bytes) =>
+      (await begin({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' })).upload.href;
+    const complete = (href) => request(t, `${href}/complete`, { method: 'POST' });
+    async function sendAll(href, bytes) {
+      for (let n = 1; (n - 1) * MiB < bytes.length; n += 1) {
+        const sent = await sendPart(href, bytes, n);
+        assert.equal(sent.status, 200, await sent.text());
+      }
+    }
+    /** The store's writes of whole files, each held up until `open()`; `begun` settles when the first one is there. */
+    function heldWrites() {
+      const held = { writes: 0 };
+      const gate = new Promise((resolve) => (held.open = resolve));
+      held.begun = new Promise((resolve) => (held.isThere = resolve));
+      const { putStreamCreateOnly } = store;
+      store.putStreamCreateOnly = async (...args) => {
+        held.writes += 1;
+        held.isThere();
+        await gate;
+        return putStreamCreateOnly(...args);
+      };
+      return held;
+    }
+
+    test('two completions of one upload write one copy, and both say that the file is stored', async () => {
+      const held = heldWrites();
+      onDisk(needOf(3));
+      const bytes = mp3Bytes(3 * MiB);
+      const href = await hrefOf(bytes);
+      await sendAll(href, bytes);
+      const both = [complete(href), complete(href)];
+      await held.begun;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(held.writes, 1);
+      held.open();
+      const answers = await Promise.all((await Promise.all(both)).map((answer) => answer.json()));
+      assert.deepEqual(answers.map(({ status, created }) => [status, created]).sort(), [
+        ['present', false],
+        ['present', true],
+      ]);
+      assert.equal(held.writes, 1);
+    });
+
+    test('a completion that takes longer than an idle upload may keeps its room', async () => {
+      const held = heldWrites();
+      onDisk(ROOM_BESIDE_COPY);
+      const [first, second] = [mp3Bytes(3 * MiB), mp3Bytes(3 * MiB)];
+      const [slow, other] = [await hrefOf(first), await hrefOf(second)];
+      await sendAll(slow, first);
+      const completing = complete(slow);
+      await held.begun;
+      clock += 3 * CLAIM_IDLE_MS;
+      assert.equal((await sendPart(other, second, 1)).status, 507);
+      held.open();
+      assert.equal((await (await completing).json()).status, 'present');
+      assert.equal((await sendPart(other, second, 1)).status, 200, 'given back once it is stored');
+      await request(t, other, { method: 'DELETE' });
+    });
+
+    test('a completion whose room lapsed asks for it again, and keeps its parts when it is not there', async () => {
+      onDisk(ROOM_BESIDE_COPY - MiB); // a part of the other one is written
+      const [first, second] = [mp3Bytes(3 * MiB), mp3Bytes(3 * MiB)];
+      const [idle, active] = [await hrefOf(first), await hrefOf(second)];
+      await sendAll(idle, first);
+      clock += CLAIM_IDLE_MS;
+      assert.equal((await sendPart(active, second, 1)).status, 200);
+      const refused = await complete(idle);
+      assert.deepEqual([refused.status, (await refused.json()).error.code], [507, 'FILE_SCRATCH_FULL']);
+      await request(t, active, { method: 'DELETE' });
+      assert.equal((await (await complete(idle)).json()).status, 'present', 'no part was sent again');
+    });
+
+    test('after a restart in the middle the room is asked for anew', async () => {
+      onDisk(needOf(3));
+      const bytes = mp3Bytes(3 * MiB);
+      const href = await hrefOf(bytes);
+      await sendPart(href, bytes, 1);
+      const { site } = t.state;
+      // What the process before left is on the disk, and nothing of it is reserved here.
+      const other = { ...site, storage: 'after-restart', scratchDir: `${t.scratch}-restarted` };
+      t.state.site = { ...other, freeBytes: async () => KEPT_FREE_BYTES + needOf(3) - MiB };
+      clock += CLAIM_IDLE_MS;
+      const full = await sendPart(href, bytes, 1);
+      assert.equal(full.status, 507);
+      t.state.site = other;
+      await sendAll(href, bytes);
+      assert.equal((await (await complete(href)).json()).status, 'present');
+      await rm(other.scratchDir, { recursive: true, force: true });
+    });
+
+    test('many uploads at once never take more than there is, and all end', async () => {
+      const room = 3 * 3 * MiB + needOf(3); // for the last of four beside the three that are stored
+      const copied = { bytes: 0 };
+      let most = 0;
+      const used = async () => (await bytesBelow(t.scratch)) + copied.bytes;
+      const { putStreamCreateOnly } = store;
+      store.putStreamCreateOnly = (key, body, options) => {
+        const count = new TransformStream({
+          async transform(piece, controller) {
+            copied.bytes += piece.byteLength;
+            most = Math.max(most, (await used()) - before);
+            controller.enqueue(piece);
+          },
+        });
+        return putStreamCreateOnly(key, body.pipeThrough(count), options);
+      };
+      const before = await bytesBelow(t.scratch);
+      onDisk(0);
+      t.state.site.freeBytes = async () => {
+        const taken = (await used()) - before;
+        most = Math.max(most, taken);
+        return KEPT_FREE_BYTES + room - taken;
+      };
+      const upload = async () => {
+        const bytes = mp3Bytes(3 * MiB);
+        for (;;) {
+          const status = await uploadOnce(bytes);
+          if (status === 'present') return status;
+          await new Promise((resolve) => setTimeout(resolve, 500)); // the routes count the batches of a minute
+        }
+      };
+      async function uploadOnce(bytes) {
+        const answer = await begin({ sha256: sha256Of(bytes), bytes: bytes.length, ext: 'mp3' });
+        if (answer.status !== 'missing') return answer.status;
+        const { href, nextPart, parts } = answer.upload;
+        for (let n = nextPart; n <= parts; n += 1) {
+          if ((await sendPart(href, bytes, n)).status !== 200) return 'later';
+        }
+        return (await (await complete(href)).json()).status;
+      }
+      assert.deepEqual(await Promise.all([1, 2, 3, 4].map(upload)), Array(4).fill('present'));
+      assert.equal(copied.bytes, 12 * MiB, 'one copy of each');
+      assert.ok(most > needOf(3) && most <= room, `${most} bytes of ${room}`);
     });
   });
 });

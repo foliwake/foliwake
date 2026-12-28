@@ -46,7 +46,13 @@ export async function isHeld(dir: string, part: KnownPart): Promise<boolean> {
 
 // Unlinks a charged file, then lets its charge go (a failed unlink keeps it charged).
 export async function unlinkCharged(dir: string, name: string): Promise<void> {
-  await rm(path.join(dir, name), { force: true });
+  const putBack = ledger.leaveDisk(dir, name); // before the unlink: the disk may show the space first
+  try {
+    await rm(path.join(dir, name), { force: true });
+  } catch (error) {
+    putBack();
+    throw error;
+  }
   ledger.discharge(dir, name);
 }
 

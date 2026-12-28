@@ -26,15 +26,29 @@ const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> =
 /** How long a client waits before it sends a request again that found every check thread busy, in seconds. */
 const CHECK_RETRY_AFTER_S = 5;
 
+interface Refused {
+  code: string;
+  message: string;
+  /** How long to wait before the same request is sent again, in seconds: told in the header too, whatever the code. */
+  retryAfter?: unknown;
+  [detail: string]: unknown;
+}
+
+function refuse(res: ServerResponse, status: number, error: Refused): void {
+  if (typeof error.retryAfter === 'number') res.setHeader('Retry-After', String(error.retryAfter));
+  sendJson(res, status, { error });
+}
+
 // A check without a verdict: nothing was stored and nothing refused, so the same request may be sent again.
 function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished): void {
   const again = code === 'FILE_CHECK_BUSY' ? { retryAfter: CHECK_RETRY_AFTER_S } : {};
-  sendJson(res, 503, { error: { code, message, ...again } });
+  refuse(res, 503, { code, message, ...again });
 }
 
 /**
- * The storage asked for fewer requests (429). It did nothing of the last one, and the store adapter had sent every
- * small request again by itself; the body of a part is read once, so only its client can send it again.
+ * The storage asked for fewer requests (429). The store adapter had sent every small request again by itself; the body
+ * of a part is read once, so only its client can send it again. A request makes several of the storage, and a write
+ * whose answer was lost may have been done before the 429 came: the same request again finds that and goes on.
  */
 const isThrottled = (error: unknown): boolean => error instanceof StoreError && error.status === 429;
 
@@ -67,15 +81,12 @@ export function sendFilesFailure(
   if (res.headersSent) return cutOff(req, res, error, runtime);
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
   if (error instanceof UploadProblem) {
-    if (typeof error.detail.retryAfter === 'number') res.setHeader('Retry-After', String(error.detail.retryAfter));
-    return sendJson(res, error.status, { error: { code: error.code, message: error.message, ...error.detail } });
+    return refuse(res, error.status, { ...error.detail, code: error.code, message: error.message });
   }
-  if (error instanceof HttpRefusal) {
-    return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
-  }
+  if (error instanceof HttpRefusal) return refuse(res, error.status, { code: error.code, message: error.message });
   const failure = toCoreFailure(error instanceof OriginalUnavailable ? originalRefusal(error) : error);
   const { code, message, category } = failure.coreError;
   if (category === 'internal')
     runtime.logDetail(`files ${req.method} failed: ${String((failure.cause as Error)?.stack ?? failure)}`);
-  sendJson(res, STATUS_BY_CATEGORY[category], { error: { code, message } });
+  refuse(res, STATUS_BY_CATEGORY[category], { code, message });
 }

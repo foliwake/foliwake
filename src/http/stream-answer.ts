@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import { OriginalUnavailable } from '../catalog/index.js';
+import { unlessAborted } from '../shared/unless-aborted.js';
 
 export const IDLE_MS = 30_000;
 
@@ -21,17 +22,6 @@ type Pieces = AsyncGenerator<Uint8Array>;
 export interface OpenedFile {
   headers: Record<string, string>;
   pieces: Pieces;
-}
-
-/** `work`, or the reason of `signal` once it is aborted, whether `work` ever settles or not. */
-function unlessAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason as Error);
-    const settled = () => signal.removeEventListener('abort', stop);
-    work.then(resolve, reject).finally(settled);
-    if (signal.aborted) stop();
-    else signal.addEventListener('abort', stop, { once: true });
-  });
 }
 
 /** The waits for the store of one answer, each at most `idleMs` long; `signal` ends what the store does for it. */
@@ -98,8 +88,8 @@ async function begun(opening: Promise<OpenedFile>) {
 }
 
 /**
- * Sends the file that `open` gives with its headers. `gone`: aborted when the client left (goneSignal). Throws what went
- * wrong, before or after the headers were sent; a client that left while it was served is no failure.
+ * Sends the file that `open` gives with its headers. `gone`: aborted when the client left (goneSignal). Throws what
+ * went wrong, before or after the headers were sent; a client that left while it was served is no failure.
  */
 export async function sendInPieces(
   res: ServerResponse,

@@ -23,6 +23,8 @@
 // (spoolReaders) before its pins are released.
 // Hence: charged bytes ≥ bytes on disk (open files included) and, since only an admitted reservation adds a charge,
 // charged bytes ≤ the budget of the count that admitted the last reservation.
+// A charge also says how much of its file is on the disk by now, which is another question: what the disk still has to
+// give is counted from that (disk-reservations.ts), never from the charges.
 //
 // This module reserves, writes, puts in place, prunes and pins; spool-files.ts names, finds and unlinks the files,
 // spool-readers.ts reads them for a completion, spool-removal.ts removes a folder, and spool-ledger.ts keeps the
@@ -176,6 +178,7 @@ async function checkWithoutWriting(part: DeclaredSpoolPart, body: Readable, sign
 async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: Readable, signal: AbortSignal) {
   const seen = { bytes: 0, hash: createHash('sha256') };
   const reserved = createWriteStream(temporary, { flags: 'r+', mode: 0o600 });
+  ledger.setOnDisk(path.dirname(temporary), path.basename(temporary), () => reserved.bytesWritten);
   try {
     await pipeline(body, hashing(seen), reserved, { signal });
   } finally {
@@ -193,7 +196,7 @@ async function putInPlace(dir: string, temporary: string, part: DeclaredSpoolPar
   if (await isHeld(dir, part)) return;
   await rename(temporary, file);
   ledger.discharge(dir, path.basename(temporary));
-  ledger.charge(dir, partName(part), part.bytes);
+  ledger.charge(dir, partName(part), part.bytes, () => part.bytes);
 }
 
 // The body written into the reservation and put in place; the reservation is given back in any case.

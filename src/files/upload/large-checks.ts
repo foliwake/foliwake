@@ -39,6 +39,8 @@ export interface LargeChecking {
 export interface LargeChecksOptions {
   /** The pool of the large checks; default: one of its own, with one thread. */
   pool?: Pick<CheckPool, 'check' | 'close'>;
+  /** The time of one check; default: by the size of the file. */
+  deadlineMs?: number;
   now?(): number;
   /** Told why a check ended without a verdict, for the server's log. */
   onUnfinished?(error: unknown): void;
@@ -66,6 +68,7 @@ async function verify({ store }: CheckedSite, file: DeclaredFile, run: CheckRun,
 
 export class LargeChecks implements LargeChecking {
   readonly #pool: Pick<CheckPool, 'check' | 'close'>;
+  readonly #deadlineMs: number | undefined;
   readonly #now: () => number;
   readonly #onUnfinished: (error: unknown) => void;
   /** The key of the check that runs. */
@@ -77,6 +80,7 @@ export class LargeChecks implements LargeChecking {
 
   constructor(options: LargeChecksOptions = {}) {
     this.#pool = options.pool ?? new CheckPool({ threads: 1 });
+    this.#deadlineMs = options.deadlineMs;
     this.#now = options.now ?? Date.now;
     this.#onUnfinished = options.onUnfinished ?? (() => {});
   }
@@ -106,7 +110,8 @@ export class LargeChecks implements LargeChecking {
 
   // `wait`: one check is started at a time, so it waits at most until the thread of an ended one is gone.
   async #run(key: string, site: CheckedSite, file: DeclaredFile, bytes: KnownBytes): Promise<void> {
-    const run: CheckRun = { pool: this.#pool, whenBusy: 'wait', signal: this.#stop.signal };
+    const { signal } = this.#stop;
+    const run: CheckRun = { pool: this.#pool, whenBusy: 'wait', signal, deadlineMs: this.#deadlineMs };
     try {
       const problem = await verify(site, file, run, bytes);
       if (problem)

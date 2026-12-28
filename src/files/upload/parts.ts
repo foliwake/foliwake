@@ -14,9 +14,9 @@ import { bytesToCheck, isCheckedWhole } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile } from './declared.js';
 import { endGoneUpload, retireSession } from './claims.js';
-import { noteOpen } from './open-uploads.js';
+import { dropNameless, noteNameless, noteOpen } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
-import { promiseScratch } from './scratch-space.js';
+import { holdingScratch } from './scratch-space.js';
 import { fileOfSession, openSessionOf } from './session-state.js';
 import {
   type ReceivedPart,
@@ -82,7 +82,7 @@ async function reserveStorePart(
   store: Store & MultipartStore,
   current: Stored<UploadSessionRecord>,
 ) {
-  const { key, storeUploadId } = current.value;
+  const { storeUploadId } = current.value;
   const storePart = (current.value.storePartsUsed ?? 0) + 1;
   if (storePart > MAX_STORE_PARTS) {
     await retireSession(context, current, TOO_MANY_ATTEMPTS); // ended: the next batch check begins a new one
@@ -90,9 +90,13 @@ async function reserveStorePart(
   }
   const uploadId = storeUploadId ?? (await beginStoreUpload(context, store, current.value));
   const change = { storeUploadId: uploadId, storePartsUsed: storePart };
-  const reserved = await updateSession(store, current, change, context.settings.now());
+  const isNew = storeUploadId === undefined;
+  const reserved = await updateSession(store, current, change, context.settings.now()).catch(async (error) => {
+    if (isNew) await noteNameless(store, current.value, uploadId); // the session may name it or not
+    throw error;
+  });
   if (reserved) return { reserved, uploadId, storePart };
-  if (storeUploadId === undefined) await store.abortMultipart(key, uploadId).catch(() => {});
+  if (isNew) await dropNameless(store, current.value, uploadId);
   throw sessionConflict(); // another request changed the session first
 }
 
@@ -205,9 +209,10 @@ async function receiveSpooled(
   body: Readable,
 ) {
   const budget = spoolBudgetOf(current.value, isCheckedWhole(file.format));
-  await promiseScratch(context, current.value, file);
+  const session = current.value;
   try {
-    const spooled = await spoolPart(context.site, current.value, part, body, budget);
+    const spool = () => spoolPart(context.site, session, part, body, budget);
+    const spooled = await holdingScratch(context, { session, file }, spool);
     return { current, change: { parts: [...current.value.parts, { ...part }] }, release: spooled.release };
   } catch (error) {
     if (error instanceof PartMismatch) throw partRejected(error.message);
