@@ -53,7 +53,8 @@ describe('dev server', () => {
     // nothing of the site is loaded by the navigator: no loader, no block stylesheet, no example HTML, no frame yet
     assert.doesNotMatch(html, /scripts\/components\.js|data-component-css|data-component=|<iframe/);
     assert.match(html, /data-frame-base="\/_dev\/blocks\/"/);
-    assert.match(html, /<script src="\/_dev\/reload\.js" data-generation="\d+" defer>/, 'reloads with --watch like pages');
+    const client = /<script src="\/_dev\/reload\.js" data-generation="\d+" data-server="[\w-]+" defer>/;
+    assert.match(html, client, 'reloads with --watch like pages');
   });
 
   test('/_dev/blocks/<name>: one block in the page shell with only its stylesheets and the loader, HTML and Markdown toggles; an unknown name is the 404 page', async () => {
