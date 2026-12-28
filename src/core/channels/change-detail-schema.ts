@@ -158,8 +158,8 @@ export const changeDetailSchema = z.object({
   /** False: the header and footer pages could not be told, and `shared` is null everywhere. */
   partsKnown: z.boolean(),
   /**
-   * Public addresses that are no pages, that anyone gets from live and not from a result; null: not known. `how`:
-   * a result does not have it, or asks for a token.
+   * Addresses of live that are no pages and that a result changes; null: not known. `removed`: a result does not have
+   * it, whoever may read it on live. `closed`: anyone may read it on live, and a result asks for a token.
    */
   addressesGone: z
     .array(

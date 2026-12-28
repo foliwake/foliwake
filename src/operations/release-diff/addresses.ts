@@ -100,7 +100,10 @@ export interface AddressesFrom {
   sitemapOrigin: string | null;
 }
 
-/** The addresses that are no pages, that anyone gets from live, and that a result would not give them. */
+/**
+ * The addresses that are no pages, that live answers and a result would not (`removed`), or that anyone may read on live
+ * and nobody without a token in a result (`closed`).
+ */
 export async function addressesGone({ live, code, outcomes, sitemapOrigin }: AddressesFrom): Promise<AddressGone[]> {
   const now = answeringLive(live, code);
   const gone: AddressGone[] = [];

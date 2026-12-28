@@ -13,7 +13,10 @@ export interface PageDifference {
   sameInputs: boolean;
   items: ItemsCompared;
   files: FilesCompared;
-  /** The stored files of its pictures; `not-known`: the lists differ, and a picture of the catalog may be why. */
+  /**
+   * The stored files of its pictures; `not-known`: the lists differ, and a picture of the catalog may be why, or the
+   * binding is not whole.
+   */
   pictureFiles: PictureFiles;
   /**
    * A difference besides those: `none`: the stored entries are equal; `differs`: there is one, such as its text;
@@ -30,6 +33,7 @@ const isPicture = ({ kind }: ItemChange): boolean => kind === PICTURE_KIND;
 const isLoss = ({ change }: ItemChange): boolean => change === 'removed' || change === 'fewer';
 
 function pictureFilesOf(pair: EntryPair, items: ItemsCompared): PageDifference['pictureFiles'] {
+  if (items.state === 'binding-unreadable') return 'not-known'; // a stored copy may belong to a linked file or a picture
   const files = comparePictureFiles(pair);
   if (files === 'same' || files === 'not-known') return files;
   return items.state === 'compared' && !items.changes.some(isPicture) ? files : 'not-known';

@@ -228,8 +228,9 @@ describe('a binding that is not whole', () => {
         [whole, await half()],
       ]) {
         const answer = await s.changes([live], [preview]);
-        const { state, changes } = pageIn(answer, 'p').difference.items;
-        assert.deepEqual([state, changes], ['binding-unreadable', []]);
+        const { items, pictureFiles } = pageIn(answer, 'p').difference;
+        assert.deepEqual([items.state, items.changes], ['binding-unreadable', []]);
+        assert.equal(pictureFiles, 'not-known');
         assert.deepEqual(codesOf(answer), ['PAGE_NOT_COMPARED p']);
         assert.equal(answer.detail.complete, false);
       }

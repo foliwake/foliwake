@@ -38,7 +38,7 @@ preview and not live.
 | `publication` | Below. Null when nothing is live: nothing is said then. |
 | `warnings` | `{ "code", "page" }`, below. |
 | `complete` | Every page of this answer was compared, and the header and footer pages and the other public addresses are known. |
-| `addressesGone` | Public addresses that are no pages, that anyone gets from live and not from a result: `path`, `kind`, `how`, `when` (below). Null: not known. |
+| `addressesGone` | Addresses of live that are no pages, and that a result does not have or closes: `path`, `kind`, `how`, `when` (below). Null: not known. |
 | `partsKnown` | False: which pages are headers and footers could not be read, and `shared` is null everywhere. |
 | `names` | Whether Media told what its items are now: `read` or `unread`. Null: there was no item to ask about, or items are withheld. |
 | `marks` | With `select`: `editsKnown` and `dataKnown` ([pages-api.md](pages-api.md)). False: the mark is false everywhere because it is not known. `dataKnown` is always false here: telling it costs a read for every page of the preview; `pages.list` tells it. Null without `select`. |
@@ -81,8 +81,8 @@ against the preview alone:
 
 `PAGE_BECOMES_PART`, `PART_BECOMES_PAGE`, `PUBLIC_ADDRESS_GONE` and `ACCESS_RULES_DIFFER` carry `when`: the results they
 are about. `addressesGone` lists what the origin answers from a release beside its pages. `how` is `removed`: a result
-does not have it; or `closed`: anyone may read it on live, and it would ask for a token. The second is decided by the
-origin's own function from the access rules of the code (`access.yaml`) and from what the address holds: a restricted
+does not have it, whoever may read it on live, where it may ask for a token already; or `closed`: anyone may read it on
+live, and it would ask for a token. The second is decided by the origin's own function from the access rules of the code (`access.yaml`) and from what the address holds: a restricted
 page that joins a public index closes the index, with the same rules. It counts where the origin applies such rules,
 which the engine cannot see; nor does it see an emergency restriction. One address may be there twice, gone in another
 way in another result. The kinds:
