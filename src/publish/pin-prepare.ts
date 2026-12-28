@@ -104,7 +104,7 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
   return { chosen, skipped: [], skippedProblems: [] };
 }
 
-export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot'> &
+export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot' | 'askForFile'> &
   Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'externalLinksOf' | 'referencesOf'>;
 
 /**
@@ -229,7 +229,8 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
   const { dbPath, collections, assets, deliveryCeiling = null, ...pinOptions } = settings;
   const { sourceRoots } = pinOptions;
-  const catalog = { reading: assets, store, cacheDir: originalsCacheDirOf(dbPath), sourceRoots, deliveryCeiling };
+  const cacheDir = originalsCacheDirOf(dbPath);
+  const catalog = { reading: assets, store, cacheDir, sourceRoots, deliveryCeiling, askForFile: steps.askForFile };
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {

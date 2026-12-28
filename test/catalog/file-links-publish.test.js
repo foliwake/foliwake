@@ -243,3 +243,58 @@ test('a preview says once that the files of a restricted page are public', T, as
     await site.close();
   }
 });
+
+const RESTRICTED = /restricted, and the files .* are not/;
+
+/** Makes `access.yaml` with these open paths the rules of new code; returns its release, not live yet. */
+async function accessCode(site, allow) {
+  await site.workspace.write('access.yaml', `version: 1\nallow: ${JSON.stringify(allow)}\n`);
+  await site.workspace.commit('access rules');
+  const code = await site.publisher.prepareCode(by);
+  done(code);
+  return code.codeRelease;
+}
+
+test('without access.yaml every page of a Worker is restricted; of another delivery that is not known', T, async () => {
+  const site = await talkSite({ deliveryCeiling: { maxBytes: 100 * MB, isStated: false } });
+  try {
+    const onWorker = await site.publisher.preview(by);
+    done(onWorker);
+    assert.match(onWorker.message, /restricted, and the files .* are not: .*: talk\.$/);
+    await site.reopen({ deliveryCeiling: null });
+    assert.doesNotMatch((await site.publisher.preview(by)).message ?? '', RESTRICTED);
+  } finally {
+    await site.close();
+  }
+});
+
+test(
+  'the rules that count are those of the code the preview names, also with other code to compile by',
+  T,
+  async () => {
+    const site = await talkSite();
+    try {
+      const closing = await accessCode(site, ['/plain']);
+      const compiled = await site.publisher.preview({ ...by, compilationCode: closing });
+      done(compiled);
+      assert.doesNotMatch(compiled.message ?? '', RESTRICTED, 'live code closes nothing');
+      done(await site.publisher.promoteCode({ ...by, codeRelease: closing }));
+      const opening = await accessCode(site, ['/**']);
+      const reopened = await site.publisher.preview({ ...by, compilationCode: opening });
+      assert.match(reopened.message, RESTRICTED, 'live code closes the page');
+    } finally {
+      await site.close();
+    }
+  },
+);
+
+test('of many restricted pages the first twenty are named, and how many more there are', T, async () => {
+  const site = await talkSite({ deliveryCeiling: { maxBytes: 100 * MB, isStated: false } });
+  try {
+    for (let n = 10; n < 32; n++) await site.write(`many-${n}`, PAGES.talk);
+    const { message } = await site.publisher.preview(by);
+    assert.match(message, /: many-10, many-11, .*many-29 and 3 more\.$/);
+  } finally {
+    await site.close();
+  }
+});

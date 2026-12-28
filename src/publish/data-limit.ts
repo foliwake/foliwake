@@ -131,7 +131,11 @@ export function dataLimit(
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
     const listed = [...entries];
     refuseOversizedData(listed, effective);
-    refuseUndeliverable(listed, delivery);
+    checkDelivery(listed);
   }
-  return { checkDataLimit };
+  /** The last of these alone, for a release that was composed before (composed-target.ts). */
+  function checkDelivery(entries: Iterable<ContentEntry>): void {
+    refuseUndeliverable(entries, delivery);
+  }
+  return { checkDataLimit, checkDelivery };
 }

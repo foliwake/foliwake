@@ -43,10 +43,11 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 export function casReview(
   { db, ts }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
+    Pick<PublisherSteps, 'recheckTarget'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
     Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
-  const { result, recheckReviewed, recoveryRefusal } = steps;
+  const { result, recheckReviewed, recheckTarget, recoveryRefusal } = steps;
 
   // A create-only first CAS (init) that has not landed, now refused by its review (its code is
   // damaged) or by the size gate: there is no reference whose token a fence could change, and none is
@@ -66,6 +67,7 @@ export function casReview(
   async function reviewRefusal(intent: PublishIntent): Promise<PublishError | null> {
     try {
       await recheckReviewed(intent, required(intent.target, 'target', intent));
+      await recheckTarget(intent); // the settings of this process: they may be others than when it was prepared
     } catch (error) {
       if (error instanceof PublishError) return error;
       throw error;

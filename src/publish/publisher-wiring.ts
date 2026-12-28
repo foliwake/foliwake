@@ -2,9 +2,11 @@
 // facts (`core`), the shared steps every operation picks from, then each group of operations built on
 // the steps before it. Every factory gets the steps it names (`Pick<PublisherSteps, ...>`) from one
 // growing set, under the same names it was handed one by one before.
+import { catalogFileChecks } from './catalog-file-checks.js';
 import { codeCapture, codeProvenance, codeRules, codeUpload, initOp, prepareCodeOp } from './code-capture.js';
 import { codeTarget, promoteOp, promotionOrder, provenanceResolution } from './code-promote.js';
 import { rebaseCodeOp, rollbackCodeOp } from './code-promote.js';
+import { composedTarget } from './composed-target.js';
 import { compilationCodeReader } from './compilation-code.js';
 import { codeDeclarations, contentTarget } from './content-target.js';
 import type { PublishIntent, PublisherDatabase } from './db.js';
@@ -49,10 +51,14 @@ type CommitLoop = (intent: PublishIntent) => Promise<PublishResult>;
 /** The steps every operation picks from; `commitLoop` is the late-bound commit point (index.ts). */
 export function sharedSteps(core: PublisherCore, settings: PublisherSettings, commitLoop: CommitLoop) {
   const { store, readStoredRecord } = core;
-  const { hooks, onProgress, sitemapOrigin, objectConcurrency, verifyExisting } = settings;
+  const { hooks, onProgress, sitemapOrigin, objectConcurrency, verifyExisting, deliveryCeiling } = settings;
   // Code ID -> what content is compiled with: block definitions, templates, default dialect, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
+  const releaseChecks = {
+    ...dataLimit(settings.data, settings.fileCeilings, deliveryCeiling),
+    ...catalogFileChecks(store, { forEachBounded }),
+  };
   const steps = {
     ...compilation,
     ...liveStateSteps(core),
@@ -63,8 +69,9 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
     ...intentCreation(core, sitemapOrigin),
     uploadSession: (expected?: ReadonlySet<string>) => createUploadSession(store, expected, { verifyExisting }),
     verifyExisting,
-    ...dataLimit(settings.data, settings.fileCeilings, settings.deliveryCeiling),
-    ...publicFiles(store, readStoredRecord),
+    ...releaseChecks,
+    ...composedTarget(core, releaseChecks),
+    ...publicFiles(core, deliveryCeiling),
     // Code going live is checked file by file by its operation, and again before a CAS a recovery
     // resends (live-code.ts).
     liveCode: createLiveCodeCheck(store),

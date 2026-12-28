@@ -17,6 +17,8 @@ export interface DataLinkMark {
   name: string;
   /** The browser saves the file under its name instead of opening it. */
   download?: true;
+  /** A link to a file of the media catalog: which one of the page it is (`body:file:<n>`), never in the HTML. */
+  occurrence?: string;
 }
 
 /** The pseudo node type block fields allow for data links (site-block-inline.ts INLINE_WITH_IMAGES). */

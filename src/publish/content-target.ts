@@ -155,12 +155,13 @@ export function classifySelected(intent: PublishIntent, live: LiveState): Classi
   return { allSatisfied };
 }
 
-export type TargetCodeSteps = Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'referencesOf' | 'checkDataLimit'> &
+export type TargetCodeSteps = Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'referencesOf'> &
+  Pick<PublisherSteps, 'checkDataLimit' | 'requireCatalogFiles'> &
   ReturnType<typeof codeDeclarations>;
 
 /** The check of a target against the code it goes live with. */
 export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps) {
-  const { blocksOf, templatesOf, referencesOf, assertCodeDeclares, checkDataLimit } = steps;
+  const { blocksOf, templatesOf, referencesOf, assertCodeDeclares, checkDataLimit, requireCatalogFiles } = steps;
 
   // The code the target goes live with: its contract, its components and template rules, and the
   // block warnings of a rebase onto newer code. Returns its record.
@@ -185,6 +186,7 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
       assertTemplateRules(crRecord.entries, await templatesOf(codeRelease), codeRelease);
       // Before the target's records: a rebased composition over the limit writes nothing and commits nothing.
       checkDataLimit(Object.values(crRecord.entries));
+      await requireCatalogFiles(intent, Object.values(crRecord.entries));
     }
     // Rebased onto newer code than the pages were compiled with: say which site block definitions
     // and reference tables differ (a warning; making the code work with that HTML is the site's job).

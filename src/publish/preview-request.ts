@@ -161,7 +161,8 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
       recordPrepared(intent, explicit, prepared);
       db.saveIntent(intent, ts());
 
-      const publicNote = await publicFilesNote(compilation, prepared.prepared); // it reads the store: before a commit
+      // By the live code, which the preview names, also with --code. It reads the store: before a commit.
+      const publicNote = await publicFilesNote(live.sr.code_release, prepared.prepared);
       const out = await writeAndCommit(intent, live, prepared);
       notePreview(out, prepared, db.loadIntent(intent.operation_id)?.dropped ?? [], publicNote);
       return out;

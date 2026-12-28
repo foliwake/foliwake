@@ -743,6 +743,11 @@ Content names an item with a reference in the place of a path:
     no field of its own for a file.
 - A link in the Markdown text of a component (lesson text), or with the scheme in other letters than `asset:`, is
   `CONTENT_URL_SCHEME`.
+- **Only a link that the page's HTML has is a use.** It is read from the finished HTML. A link that what it stands in
+  leaves out (the text of a reference that is shown as a picture, a cell beyond the columns of its table) is
+  `CONTENT_ASSET_NOT_LINKED`, one in the text of another link `CONTENT_LINK_NESTED`; the page then has no body and no
+  file of it is asked for, recorded or published. A link in a block that the code cannot build is only named (§6.1), as
+  a picture there is.
 - `asset` cannot be the name of a reference kind of the site code (`references/asset.json` refuses the code release), nor
   of a collection.
 - **The HTML of a link** is that of a link to a data file of the page
@@ -1015,7 +1020,9 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   default counts (100 MiB). Any other site has no such limit. A release that lists a larger file of the catalog is refused
   (`PUBLISH_DATA_LIMIT`, with the file, its size and the limit). Asked of the whole composed release with the limits of
   data files, before anything is uploaded: at a preview, a publication with or without one, each rebase, a migration
-  preview and its commit. A full rollback and an unpublish are not asked.
+  preview and its commit. An operation that recovery sends again, or that only gets a new parent, is asked again, by the
+  settings of the process that sends it. A full rollback, an unpublish and a code release compose no pages: they are asked
+  neither this nor whether the files of the release are stored (§7.4), so that a page can always be taken back.
 - A version of class `private` is never in `media` and never in `metadata.files`. For an image the entry lists the
   variants made from it, as today; the original is named only in `metadata.assets`.
 
@@ -1075,8 +1082,14 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 - **A linked file is never read.** A preparation asks the store whether it has the object of each linked version at its
   size, once for each file, and refuses the operation when not (`PUBLISH_BINDING_UNAVAILABLE`, with the reference as
   written). A store that cannot tell is a refusal too, never a reason to read the file whole. Its bytes were checked by
-  their SHA-256 at the upload. Where an operation compares stored bytes for another reason (a migration commit, a preview
-  kept from another server's), a file is hashed as it streams.
+  their SHA-256 at the upload.
+- **Every linked file of the release, not only of the pages it prepares.** The same question is asked for the pages a
+  preview keeps from an earlier one or copies from live, and for the live pages beside those of a publication, on each
+  rebase and before recovery sends an operation again: once for each key in an operation. A file that is gone or has
+  another size refuses it (`PUBLISH_BINDING_UNAVAILABLE`, with the pages that link it).
+- Where an operation compares stored bytes for another reason (a migration commit, a preview kept from another server's,
+  `FOLIWAKE_VERIFY_EXISTING=1`), a linked file is hashed as it streams, and never proved by an ETag, whose other answer
+  is the whole object. A store that cannot stream is refused (`PUBLISH_BINDING_UNAVAILABLE`).
 - **How availability is asked.** Before a live write, each page's uses record is read, and the store is asked whether it
   has the original of each bound version at its size; the bytes themselves are checked by their SHA-256 when a build
   reads them from the store. A storage that does not answer this question is a failure of the store, not a refusal:
@@ -1172,8 +1185,10 @@ them (§6).
     ([files-api.md](files-api.md) "Download"). An upload that was never published is guarded as a recording behind a
     pointer is, not as an original of an image.
 - A file that was published is public under its address from then on, also when the page that links it is restricted. This
-  holds for a linked file of every kind. The result of a preview names the pages it built that link such a file and that
-  the `access.yaml` of their code closes. A site that closes its pages by having no `access.yaml` is not told.
+  holds for a linked file of every kind. The result of a preview names the pages it built that link such a file and are
+  closed: the first twenty, and how many more. The `access.yaml` of the code that the preview names decides. Without that
+  file every page is closed on a delivery Worker, which the engine knows by the `cache` setting of the site
+  (`cloudflare`); of a site without that setting it does not know, and says nothing.
 - **Headers.** One policy for every responder and every answer about the file, whatever `original` says: `GET`, `HEAD`,
   `206`, `304`, the `416` of a range beyond its end, and an answer from a cache:
 

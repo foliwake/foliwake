@@ -9,8 +9,6 @@ import {
   type AssetReading,
   CatalogUnreadable,
   OriginalUnavailable,
-  objectKeyOf,
-  requireOriginal,
   type ReviewedAssetsOptions,
   boundAssets,
   reviewedAssets,
@@ -19,11 +17,11 @@ import {
 import type { AssetPlace, BoundAsset, PageAssets } from '../content/page-assets.js';
 import type { MediaDescription, PublishMediaProvider } from '../media/index.js';
 import type { Store } from '../store/types.js';
-import { onceEach } from '../shared/once-each.js';
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import type { PublishIntent } from './db.js';
 import { undeliverable } from './delivery-ceiling.js';
 import { PublishError } from './errors.js';
+import type { PublisherSteps } from './step-types.js';
 
 /** The assets of a pin, once its media provider exists (snapshot.ts). */
 export type PinnedAssets = (media: PublishMediaProvider) => PageAssets;
@@ -42,6 +40,8 @@ export interface PinnedAssetsInput {
   sourceRoots: readonly string[] | null | undefined;
   /** The largest file that can be delivered; null: any. */
   deliveryCeiling: DeliveryCeiling | null;
+  /** Asks the store for a linked file, once an operation (catalog-file-checks.ts). */
+  askForFile: PublisherSteps['askForFile'];
 }
 
 const PREVIEW_AGAIN = 'Preview the page again. Nothing was changed.';
@@ -65,15 +65,14 @@ function unavailable(place: AssetPlace, { item, n }: BoundAsset, verb: string, e
   return refusal(`${which} cannot be ${verb}: ${error.message}.`, error);
 }
 
-/** The check of a linked file, each file asked for once in an operation. */
-function fileCheck({ store, deliveryCeiling }: PinnedAssetsInput) {
-  const once = onceEach<void>();
+/** The check of a linked file, which names it as its author did. */
+function fileCheck({ askForFile, deliveryCeiling }: PinnedAssetsInput, intent: PublishIntent) {
   return async (asset: BoundAsset, place: AssetPlace): Promise<void> => {
     const { version } = asset;
     const refused = undeliverable(`The file ${JSON.stringify(place.reference)}`, version.bytes, deliveryCeiling);
     if (refused) throw refused;
     try {
-      await once(objectKeyOf(version), () => requireOriginal(store, version));
+      await askForFile(intent, version);
     } catch (error) {
       throw error instanceof OriginalUnavailable ? unavailable(place, asset, 'linked', error) : error;
     }
@@ -97,13 +96,13 @@ function describeWith(media: PublishMediaProvider, originalOf: ReturnType<typeof
 /** How the references of one preparation are bound; undefined for a publisher without a catalog. */
 export function pinnedAssets(
   input: PinnedAssetsInput,
-  intent: Pick<PublishIntent, 'inputs'>,
+  intent: PublishIntent,
   reviewed?: ReviewedAssetUses,
 ): PinnedAssets | undefined {
   const { reading: site, store, cacheDir, sourceRoots = null } = input;
   if (!site) return undefined;
   const originalOf = storedOriginals(store, cacheDir);
-  const requireFile = fileCheck(input);
+  const requireFile = fileCheck(input, intent);
   if (reviewed !== undefined) {
     return (media) => reviewedAssets({ ...reviewed, requireFile, describe: describeWith(media, originalOf) });
   }

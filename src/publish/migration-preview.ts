@@ -67,7 +67,7 @@ type PreviewBuild = ReturnType<typeof migrationPreviewBuild>;
 export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPreviewCommitSteps) {
   const { store, db, ts } = core;
   const { pinAndPrepare, progress, uploadSession, previewReferences, forEachBounded, verifyKept, upload } = steps;
-  const { checkDataLimit, publicFilesNote } = steps;
+  const { checkDataLimit, requireCatalogFiles, publicFilesNote } = steps;
   const { preparePreviewSiteRelease, commitLoop } = steps;
 
   // `pinned`: the live versions each page is built from (migration-data.ts migrationPins).
@@ -99,6 +99,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     kept: PreviewComposition['kept'],
   ): Promise<PublishResult> {
     checkDataLimit(Object.values(entries)); // before any upload
+    await requireCatalogFiles(intent, Object.values(entries));
     intent.snapshot = prepared.map(snapshotItem);
     db.saveIntent(intent, ts());
     progress(intent, 'uploading');
@@ -128,7 +129,7 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
 
 export type MigrationPreviewCommitSteps = PinAndPrepare &
   Pick<PublisherSteps, 'progress' | 'uploadSession' | 'forEachBounded' | 'upload' | 'commitLoop'> &
-  Pick<PublisherSteps, 'checkDataLimit' | 'publicFilesNote'> &
+  Pick<PublisherSteps, 'checkDataLimit' | 'requireCatalogFiles' | 'publicFilesNote'> &
   Pick<ReturnType<typeof previewCopies>, 'previewReferences'> &
   Pick<ReturnType<typeof previewChecks>, 'verifyKept'> &
   ReturnType<typeof previewSiteRelease>;

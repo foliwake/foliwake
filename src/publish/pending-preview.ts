@@ -79,6 +79,21 @@ const ids = (cr: ContentReleaseRecord) => new Set(Object.values(cr.entries).map(
 /** The preview landed: only then its message may say what it holds. */
 export const succeeded = (out: PublishResult) => out.state === 'done' || out.state === 'committed';
 
+/** What the result says of pages built on code that waits; `more`: what these pages have to say themselves. */
+function builtOnPendingCode(
+  code: CodeReleaseId,
+  prepared: readonly PreparedEntry[],
+  live: Live,
+  more: string | null | undefined,
+): string {
+  const pages = prepared.map((p) => p.entry.page_id);
+  const joining = pages.filter((id) => !findEntry(live.cr, id)).sort();
+  const notes = [`${prepared.length} page(s) built on the new code ${code}.`, PENDING_KEPT];
+  if (joining.length > 0) notes.push(`Not live yet, so they go live with that release: ${joining.join(', ')}.`);
+  if (more) notes.push(more);
+  return notes.join(' ');
+}
+
 /** Why the reviewed pages and their code do not fit (`CODE: message`); null when they do. */
 async function contractProblem(steps: Pick<PendingSteps<Live>, 'checkPair' | 'checkedArtifact'>, sr: SiteReleaseRecord, cr: ContentReleaseRecord): Promise<string | null> {
   try {
@@ -179,8 +194,7 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       }
       steps.checkPair(withoutProblems(entries), artifact);
       const out = await steps.commitPreview(intent, prepared, entries, artifact, kept);
-      const joining = prepared.map((p) => p.entry.page_id).filter((id) => !findEntry(live.cr, id)).sort();
-      if (succeeded(out)) out.message = [`${prepared.length} page(s) built on the new code ${code}.`, PENDING_KEPT, joining.length > 0 ? `Not live yet, so they go live with that release: ${joining.join(', ')}.` : '', out.message].filter(Boolean).join(' ');
+      if (succeeded(out)) out.message = builtOnPendingCode(code, prepared, live, out.message);
       return out;
     },
 

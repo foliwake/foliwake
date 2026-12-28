@@ -488,8 +488,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         - For an unknown name in a link, `page check` and `foliwake dev` suggest no nearest names; a sync does.
         - A recording of the catalog has no `.source.json` beside it, so nothing warns that its text changed.
         - Files behind pointers stay there: nothing moves them into the catalog.
-        - The note that the files of a restricted page are public is told of pages that the `access.yaml` of the site code
-          closes. A Worker that closes every page of a site without that file is not known to the engine.
+        - The note that the files of a restricted page are public goes by the `access.yaml` of the site code. Without that
+          file a Worker closes every page; the engine knows of the Worker only by the `cache` setting of the site
+          (`cloudflare`).
         - An earlier version of the Worker or the server does not deliver a file that is only downloaded as described:
           update them before you publish a page that links one.
       - Nobody looks into a file that is only downloaded: it is not searched for viruses, and its type is what its

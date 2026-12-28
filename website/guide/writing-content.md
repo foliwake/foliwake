@@ -184,7 +184,7 @@ The name has no extension. The published link has the address of the file and sa
 - A page keeps the version it was previewed with, as with pictures: preview and publish it again after the file was
   replaced.
 - **A published file is public.** Anyone with its address can download it, also when the page that links it is
-  restricted. When the `access.yaml` of the site closes such a page, the result of its preview says so.
+  restricted. The result of a preview names such pages.
 
 What you may read when a link does not work:
 
@@ -192,12 +192,13 @@ What you may read when a link does not work:
 | --- | --- |
 | `CONTENT_ASSET_KIND`: … is a picture, and a link takes a file | Show the picture: `![…](asset:…)`. |
 | `CONTENT_ASSET_KIND`: … an image is needed here | Remove the `!` to link the file. |
+| `CONTENT_ASSET_NOT_LINKED` | The link stands where the page does not show it, for example in a table cell beyond the last column. Move it. |
 | `CONTENT_ASSET_UNKNOWN` | The catalog has no such name. After a sync the message suggests the nearest ones. |
 | `CONTENT_ASSET_TRASHED` | The file is in the trash. The message has the command that restores it. |
-| `PUBLISH_BINDING_UNAVAILABLE`: … cannot be linked | The storage of the site has lost the file. Upload it again as a new version, then preview the page. |
+| `PUBLISH_BINDING_UNAVAILABLE`: … cannot be linked | The storage of the site has lost the file. Upload it again as a new version, then preview the pages that the message names. |
 | `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
 
-`foliwake page check` finds the first four. `foliwake dev` checks the links too, but does not send the files yet: to
+`foliwake page check` finds the first five. `foliwake dev` checks the links too, but does not send the files yet: to
 listen or download, open the [preview](/guide/preview-publish) of the page. How a file gets into the catalog, and what
 else is missing, is in the [limitations](/reference/limitations#media-downloads).
 

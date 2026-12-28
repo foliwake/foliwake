@@ -936,6 +936,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
 | `CONTENT_ASSET_INVALID` / `_UNKNOWN` / `_KIND` / `_TOO_LARGE` | error | 5.2 rule 13: no valid reference to the media catalog, no such item, an item of a kind the place does not take (no picture where one is shown, a picture in a link), a picture over the site's image limit |
+| `CONTENT_ASSET_NOT_LINKED` | error | A link to a file of the media catalog that the page's HTML does not have, because what it stands in leaves it out (media-catalog.md §6) |
 | `CONTENT_ASSET_REBOUND` | error | At sync: a reference would mean another item than in the selected snapshot (media-catalog.md §6.1) |
 | `CONTENT_ASSET_UNAVAILABLE` | error | 5.2 rule 13: a build without a catalog |
 | `CONTENT_ASSET_DRAFT` | error | Only in `foliwake dev`: a file of the drafts folder claims the name and cannot be shown for it (media-catalog.md §6.3) |

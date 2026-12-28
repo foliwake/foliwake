@@ -4,9 +4,12 @@
 // who may put a file into the catalog was asked when it was uploaded.
 //
 // They are resolved before inline references, whose kinds look like the scheme, and before blocks read their fields.
-// What a link in a block showed is known only after that: `settle` then records the uses and problems of the links the
-// page has, and leaves out those in a block that the code cannot build, as nothing is recorded of the pictures in one.
-import type { Element } from 'hast';
+// What the page took is told afterwards, from what it became:
+// - Once the blocks were read, the problems of its links are reported, but for those in a block that the code cannot
+//   build, as nothing is said of the pictures in one.
+// - From the finished HTML, each link that is there is recorded as a use, and only then is its file asked for. A link
+//   that something swallowed is an error: its file would be published by a page that does not show it.
+import type { Element, Root as HastRoot } from 'hast';
 import type { Link, Root } from 'mdast';
 
 import { DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
@@ -17,6 +20,7 @@ import { isProblemBox } from './block-problems.js';
 import { type DataLinkMark, markDataLink } from './data-link-html.js';
 import { linkedFileName } from './file-names.js';
 import { noteOnce } from './image-lookup.js';
+import { nestedLinkIssue } from './markdown-field.js';
 import {
   type AssetAnswer,
   type AssetPlace,
@@ -29,6 +33,7 @@ import {
 import { linksOf } from './page-links.js';
 import { type Report, startOf } from './page-walk.js';
 import type { PageResult } from './page.js';
+import { renderedCatalogLinks } from './rendered-links.js';
 
 /** What the links of a page are resolved with. */
 export interface CatalogLinkFacts extends AssetStep {
@@ -44,8 +49,15 @@ interface ReadLink {
   asset: AssetAnswer;
 }
 
-/** Records what the page's links took, once its blocks were read. */
-export type SettleLinks = (tree: Root) => void;
+type BoundLink = ReadLink & { asset: BoundAsset };
+
+/** What is said and recorded of the page's links as it is made. */
+export interface CatalogLinks {
+  /** Reports the problems of the links that the blocks left on the page. */
+  reportProblems(tree: Root): void;
+  /** Records the files that the page's HTML links; one it should link and does not is reported. */
+  recordShown(html: HastRoot): Promise<void>;
+}
 
 /** How many links of one page are asked about at once. */
 const AT_ONCE = 8;
@@ -56,8 +68,14 @@ const NOWHERE = '#';
 /** The content type a version is delivered with; a format that is only downloaded is a file of any type. */
 const typeOf = ({ ext }: AssetVersion): string => DATA_FILE_TYPES[`.${ext}`] ?? 'application/octet-stream';
 
-function markOf(version: AssetVersion, name: string): DataLinkMark {
-  const mark = { type: typeOf(version), kind: version.kind, name };
+interface MarkFacts {
+  version: AssetVersion;
+  name: string;
+  occurrence: string;
+}
+
+function markOf({ version, name, occurrence }: MarkFacts): DataLinkMark {
+  const mark = { type: typeOf(version), kind: version.kind, name, occurrence };
   return version.kind === 'file' ? { ...mark, download: true } : mark;
 }
 
@@ -71,16 +89,43 @@ function rewrite({ link, place, asset }: ReadLink): void {
     return;
   }
   const { version } = asset;
-  markDataLink(link, markOf(version, nameFor(place, asset)));
+  markDataLink(link, markOf({ version, name: nameFor(place, asset), occurrence: place.occ }));
   link.url = `/media/${version.sha256}.${version.ext}`;
 }
 
-/** Records one link that the page shows. */
-function settleOne(facts: CatalogLinkFacts, { at, place, asset }: ReadLink): void {
+/** What is wrong with a link, or cannot be told here. */
+function reportOne(facts: CatalogLinkFacts, { at, asset }: ReadLink): void {
   if (asset.kind === 'problem') return void facts.report(asset.code, at, asset.message, asset.fix);
   if (asset.kind === 'draft') throw new Error('Generator bug: a link was given a draft of a picture');
   if (asset.note) noteOnce(facts, asset.note, at);
-  if (asset.kind === 'bound') facts.assetUses.add(place, at, asset).took.name = nameFor(place, asset);
+}
+
+/** A link of the page that is not in its HTML. */
+function reportSwallowed({ report }: CatalogLinkFacts, { at, place }: ReadLink): void {
+  report(
+    'CONTENT_ASSET_NOT_LINKED',
+    at,
+    `The link to ${JSON.stringify(place.reference)} is not on the page: what it stands in leaves it out, such as a ` +
+      'reference that is shown as a picture, or a cell beyond the columns of its table.',
+    'Move the link to a place that the page shows, or remove it.',
+  );
+}
+
+function reportNested({ report }: CatalogLinkFacts, { at, place }: ReadLink): void {
+  const { code, message, fix } = nestedLinkIssue(place.reference);
+  report(code, at, message, fix);
+}
+
+/** Records the links and asks for their files, when the HTML has them all; else reports the missing ones. */
+async function recordLinks(facts: CatalogLinkFacts, links: readonly BoundLink[], html: HastRoot): Promise<void> {
+  const rendered = renderedCatalogLinks(html);
+  const swallowed = links.filter(({ place }) => !rendered.has(place.occ));
+  const nested = links.filter(({ place }) => rendered.get(place.occ) === 'nested');
+  for (const link of swallowed) reportSwallowed(facts, link);
+  for (const link of nested) reportNested(facts, link);
+  if (swallowed.length + nested.length > 0) return; // no page, so no file of it either
+  for (const { place, at, asset } of links) facts.assetUses.add(place, at, asset).took.name = nameFor(place, asset);
+  await mapBounded(links, AT_ONCE, async ({ place, asset }) => facts.assets.requireFile?.(asset, place));
 }
 
 type Range = NonNullable<Link['position']>;
@@ -93,23 +138,27 @@ function boxesOf(tree: Root): Range[] {
 
 const isInside = ({ line }: SourcePosition, { start, end }: Range): boolean => start.line <= line && line <= end.line;
 
+const isBound = (link: ReadLink): link is BoundLink => link.asset.kind === 'bound';
+
 /** Resolves every link of the page to an item of the catalog, and gives each its address and attributes. */
-export async function resolveCatalogLinks(tree: Root, facts: CatalogLinkFacts): Promise<SettleLinks> {
+export async function resolveCatalogLinks(tree: Root, facts: CatalogLinkFacts): Promise<CatalogLinks> {
   const { id: pageId, source } = facts.result;
   const read = async (link: Link): Promise<ReadLink> => {
     const at = startOf(link);
     const occ = facts.occurrences.files.get(placeKey(at));
     if (occ === undefined) throw new Error(`Generator bug: the link at ${placeKey(at)} has no occurrence`);
     const place: AssetPlace = { reference: link.url.trim(), occ, use: 'file', source, pageId };
-    const asset = await facts.assets.resolve(place);
-    if (asset.kind === 'bound') await facts.assets.requireFile?.(asset, place);
-    return { link, at, place, asset };
+    return { link, at, place, asset: await facts.assets.resolve(place) };
   };
   const links = await mapBounded(linksOf(tree, isAssetReference), AT_ONCE, read);
   links.forEach(rewrite);
-  return (settled) => {
-    const boxes = boxesOf(settled);
-    const shown = links.filter(({ at }) => !boxes.some((box) => isInside(at, box)));
-    for (const each of shown) settleOne(facts, each);
+  let expected: ReadLink[] = links;
+  return {
+    reportProblems(settled) {
+      const boxes = boxesOf(settled);
+      expected = links.filter(({ at }) => !boxes.some((box) => isInside(at, box)));
+      for (const each of expected) reportOne(facts, each);
+    },
+    recordShown: (html) => recordLinks(facts, expected.filter(isBound), html),
   };
 }

@@ -8,7 +8,6 @@ import rehypeSanitize, { type Options as SanitizeSchema } from 'rehype-sanitize'
 import { toHtml } from 'hast-util-to-html';
 import { CODE_LANG_PATTERN, ALLOWED_LINK_SCHEMES } from '@foliwake/release-formats/constants';
 import { COMPONENT_NAMES, OPTION_ID_PATTERN, QUESTION_VERSIONS, SOURCE_ID_PATTERN, type ComponentPayload, type LessonOptionPayload, type LessonQuestionPayload, type QuestionFencePayload } from './schemas.js';
-import { checkLinkUrl } from './urls.js';
 import { IMAGE_SIZES, type DescribedImage } from '../media/index.js';
 import type { ImageLoading } from '../media/resize.js';
 import type { QuestionPayload } from './blocks.js';
@@ -16,7 +15,8 @@ import type { PageSectionNode } from './sections.js';
 import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
 import { applyImageLoading } from './image-loading.js';
-import { dataLinkProperties, withDataAllowances } from './data-link-html.js';
+import { withDataAllowances } from './data-link-html.js';
+import { assertNoNestedLinks, linkHast } from './rendered-links.js';
 import { sectionAllowances, withFieldKindAllowances, type AttributeRules } from './site-sanitize-rules.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
@@ -353,12 +353,7 @@ const handlers = {
     return result;
   },
   link(state: ToHastState, node: Link): Element {
-    const checked = checkLinkUrl(node.url);
-    if (!checked.ok) throw new Error('Generator bug: unsafe link reached the renderer');
-    const properties: Properties = { href: checked.href };
-    if (node.title !== null && node.title !== undefined) properties.title = node.title;
-    Object.assign(properties, dataLinkProperties(node));
-    const result = element('a', properties, state.all(node));
+    const result = linkHast(node, state.all(node));
     state.patch(node, result);
     return result;
   },
@@ -409,7 +404,7 @@ export interface RenderOptions {
   dataLinks?: boolean;
 }
 
-export { applyImageLoading };
+export { applyImageLoading, assertNoNestedLinks };
 
 // Site blocks (`blocks-v2`): the project schema plus the block names of
 // the page's pack and their word attributes. The project schema is never mutated;
@@ -481,25 +476,26 @@ export function serializeHast(hast: HastNodes): string {
 }
 
 /**
- * Throws when an `<a>` has an `<a>` ancestor (content-components.md §5.1,
- * CONTENT_LINK_NESTED). page.ts and the Markdown-field check reject nested
- * links before rendering, and no component emits `<a>` of its own, so this
- * is a generator bug if it fires. The sanitizer does not remove nested links.
- */
-export function assertNoNestedLinks(node: HastNodes, insideLink = false): void {
-  const isLink = node.type === 'element' && node.tagName === 'a';
-  if (isLink && insideLink) throw new Error('Generator bug: a link inside a link reached the renderer');
-  if (!('children' in node)) return;
-  for (const child of node.children) assertNoNestedLinks(child, insideLink || isLink);
-}
-
-/**
  * Renders the prepared mdast body. The sanitizer runs last as defense in
  * depth; if it changes anything, that is a generator bug and we throw.
  * Nested links are asserted absent first (component output included).
  */
-export function renderBody(mdast: MdastRoot, siteBlockNames: readonly string[] = [], sitePage = false, options: RenderOptions = {}): string {
-  const hast = mdastToHast(mdast);
+export function renderBody(
+  mdast: MdastRoot,
+  siteBlockNames: readonly string[] = [],
+  sitePage = false,
+  options: RenderOptions = {},
+): string {
+  return renderHast(mdastToHast(mdast), siteBlockNames, sitePage, options);
+}
+
+/** The same for a body that is hast already (mdastToHast). */
+export function renderHast(
+  hast: HastRoot,
+  siteBlockNames: readonly string[],
+  sitePage: boolean,
+  options: RenderOptions,
+): string {
   assertNoNestedLinks(hast);
   applyImageLoading(hast, options.imageLoading);
   const generated = serializeHast(hast);
