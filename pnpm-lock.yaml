@@ -15,8 +15,8 @@ importers:
         specifier: 0.11.0
         version: 0.11.0
       '@foliwake/cli':
-        specifier: 0.27.0
-        version: 0.27.0
+        specifier: 0.28.0
+        version: 0.28.0
       '@foliwake/drupal':
         specifier: workspace:*
         version: link:plugins/drupal
@@ -93,8 +93,8 @@ importers:
         specifier: 6.0.0
         version: 6.0.0
       create-foliwake:
-        specifier: 0.27.0
-        version: 0.27.0
+        specifier: 0.28.0
+        version: 0.28.0
       docx:
         specifier: 9.15.1
         version: 9.15.1
@@ -454,8 +454,8 @@ packages:
     resolution: {integrity: sha512-AntQj8Kgl1HHR3o6sCUb+5C5EA1NWAktvRbjvj4UT9LsIS9rHCXAr/TfRCGbxt9AWvSztc50fRzbIR1bEAXo1A==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/block-kit@0.27.0':
-    resolution: {integrity: sha512-W1Jb1V8s+ZzUfp/XxaRDspb3LCVsOyVZcoMdult6ZIKc+5b/CMOwqT3v+bK4mHkzMBP1Gg7Sd+UsqrwLwvcWfg==}
+  '@foliwake/block-kit@0.28.0':
+    resolution: {integrity: sha512-X+Tc6Om2zYhP0O9gv49dx61pbaAcAmnKcSn2PCkRw6gdI8qz20HLgINzOEfU8nFZnTh5OHfqxObLky8BJ7Y0Xg==}
     engines: {node: '>=22.22'}
 
   '@foliwake/blocks-contract@0.11.0':
@@ -466,12 +466,12 @@ packages:
     resolution: {integrity: sha512-h36Y13LFwo4JjHbpzvkZHAEPopPDIzE00Z3JwWlj5ARKWiMrRjoh8LrW6p/WviWZTX0S01dmxvc8PWSqWCW3mA==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/blocks-contract@0.27.0':
-    resolution: {integrity: sha512-RPki5SflusaQoYwAZpW0keJ+quU7D+UExPUXvr84Sapu+npubqDDZgz0/YdBWewM9ow/oHfl7+zfrwE0EQ7qow==}
+  '@foliwake/blocks-contract@0.28.0':
+    resolution: {integrity: sha512-1cjnEfO7yl2snmWZ5WHjKuiMf3y4kC4AF3Mmma3S2MxHyDzkJKsIZ1aoq7OA7CNuzMTcfQnF8hU6eHf08ZC2cg==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/cli@0.27.0':
-    resolution: {integrity: sha512-oG1AIKn5ApnkDELw7nDfTHauQ79eu6cFtHo14kxnkRoOGdCXWzi1XL9mclTFrPZJ93TJ6fffKiAaN/xYs9QQHg==}
+  '@foliwake/cli@0.28.0':
+    resolution: {integrity: sha512-bd5ir/NmulFbQz5YGhmP2ug+ULQxIUBTDshMu94uG4AUzz5kZn92EgBI/p/JW8u3eos1WlPLmU6Ml0LZ6Sndow==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -479,8 +479,8 @@ packages:
     resolution: {integrity: sha512-BkHLz+g6HzH9bpEsXqQCchKEi6rZixP5lfXtADz0xmONdid5V5V8zSY7hZ2WZKTWGVuDEb2pmqu3Dmjo56kMxQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/core-contract@0.27.0':
-    resolution: {integrity: sha512-TJsGDSqge/Ooq2k4XtnpUNoLU5UIMIs23/tVNN1tcEnOnmZP9+m6Jiwiv5lYFOergZoozpmboXkpKoY44s0x/w==}
+  '@foliwake/core-contract@0.28.0':
+    resolution: {integrity: sha512-6s+16tmY/XFSoqrXlXOaw2R6wSOjm9ceJuXNIu6U8+ftfZho19kq7/j9QE4vremR6SILN5pbRW84nyyf1FoUzg==}
     engines: {node: '>=22.22'}
 
   '@foliwake/next@0.11.0':
@@ -501,12 +501,12 @@ packages:
     resolution: {integrity: sha512-+UFaFMurX0u0GQyq83etIMhXxMZyU1Qdcq7mPAQiofQWpgqV14Fti75lJG20D+aHSNSCSX3RVXDjrseLpkoTuQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/server@0.27.0':
-    resolution: {integrity: sha512-L8m8S+Wtl+pfSlcBPjdr95XlvLaXbmndyo93PPmmLQSjOO7zNsS3cnTaxtPa6gZaWKrSZvwcLSAp+ggb9QKcWg==}
+  '@foliwake/server@0.28.0':
+    resolution: {integrity: sha512-Fs3PlZj6U0YBIw7L6WDR0P3ffT5JO/NykLRlnvZtIcZFqFCFMS+0mDTO23OJXPCiFsn+U8J/w2HVKhf/uqlWZQ==}
     engines: {node: '>=22.22'}
 
-  '@foliwake/site-check@0.27.0':
-    resolution: {integrity: sha512-EWEpqIASJR6QUg7tcT+bqZ61rRmEQ44HsasxRws3F5wZAaImvh1ggl3GVlZfHumhz7hgBZjo5MK/lH2NIt6PdQ==}
+  '@foliwake/site-check@0.28.0':
+    resolution: {integrity: sha512-v1SPan0WAPQJFdvHhRtbXyI07qOj4TGsW9DytACT+oAy9docECJKcdXTZ3OisaYYEYPx8rYoLVk9OBNvdFcRjw==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -1456,8 +1456,8 @@ packages:
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
 
-  create-foliwake@0.27.0:
-    resolution: {integrity: sha512-Z6tEibtWhyT75CNuvDXWD2oiM02NbJvaS7qSgbQQuNotl2zmxaZ8fx2Rmxv7Lg1QHd9UmxAkhTDZRFsIsiD9HA==}
+  create-foliwake@0.28.0:
+    resolution: {integrity: sha512-knT5qbom9UmoAFhBjyOA8MmZaX35L22ePynC3JjusOF8PSNNCpa9UMfJAoPedrm2HoaKXFIFAksWuU2sPb+syA==}
     engines: {node: '>=22.22'}
     hasBin: true
 
@@ -2307,27 +2307,27 @@ snapshots:
     dependencies:
       '@foliwake/blocks-contract': 0.19.0
 
-  '@foliwake/block-kit@0.27.0':
+  '@foliwake/block-kit@0.28.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.27.0
+      '@foliwake/blocks-contract': 0.28.0
 
   '@foliwake/blocks-contract@0.11.0': {}
 
   '@foliwake/blocks-contract@0.19.0': {}
 
-  '@foliwake/blocks-contract@0.27.0': {}
+  '@foliwake/blocks-contract@0.28.0': {}
 
-  '@foliwake/cli@0.27.0':
+  '@foliwake/cli@0.28.0':
     dependencies:
       '@clack/prompts': 1.8.1
-      '@foliwake/block-kit': 0.27.0
-      '@foliwake/blocks-contract': 0.27.0
-      '@foliwake/core-contract': 0.27.0
-      '@foliwake/server': 0.27.0
-      '@foliwake/site-check': 0.27.0
+      '@foliwake/block-kit': 0.28.0
+      '@foliwake/blocks-contract': 0.28.0
+      '@foliwake/core-contract': 0.28.0
+      '@foliwake/server': 0.28.0
+      '@foliwake/site-check': 0.28.0
       '@oclif/core': 4.14.0
       chokidar: 6.0.0
-      create-foliwake: 0.27.0
+      create-foliwake: 0.28.0
       parse5: 7.3.0
       yaml: 2.9.1
     transitivePeerDependencies:
@@ -2337,7 +2337,7 @@ snapshots:
     dependencies:
       '@foliwake/blocks-contract': 0.11.0
 
-  '@foliwake/core-contract@0.27.0': {}
+  '@foliwake/core-contract@0.28.0': {}
 
   '@foliwake/next@0.11.0(next@16.2.12(@opentelemetry/api@1.9.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react@19.3.0)':
     dependencies:
@@ -2360,15 +2360,15 @@ snapshots:
       htmlparser2: 10.1.0
       jose: 6.2.15
 
-  '@foliwake/server@0.27.0':
+  '@foliwake/server@0.28.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.27.0
+      '@foliwake/blocks-contract': 0.28.0
       htmlparser2: 10.1.0
       jose: 6.2.15
 
-  '@foliwake/site-check@0.27.0':
+  '@foliwake/site-check@0.28.0':
     dependencies:
-      '@foliwake/blocks-contract': 0.27.0
+      '@foliwake/blocks-contract': 0.28.0
       micromark-util-sanitize-uri: 2.0.1
       re2js: 2.11.0
       remark-parse: 11.0.0
@@ -3064,12 +3064,12 @@ snapshots:
 
   comma-separated-tokens@2.0.3: {}
 
-  create-foliwake@0.27.0:
+  create-foliwake@0.28.0:
     dependencies:
       '@clack/prompts': 1.8.1
-      '@foliwake/block-kit': 0.27.0
-      '@foliwake/core-contract': 0.27.0
-      '@foliwake/site-check': 0.27.0
+      '@foliwake/block-kit': 0.28.0
+      '@foliwake/core-contract': 0.28.0
+      '@foliwake/site-check': 0.28.0
       mdast-util-gfm-table: 2.0.0
       micromark-extension-gfm-table: 2.1.2
       remark-frontmatter: 5.0.0
