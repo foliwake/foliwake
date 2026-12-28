@@ -121,10 +121,14 @@ async function reserve(site: FileSite, id: string, part: DeclaredSpoolPart, budg
   }
 }
 
-/** What an attempt is held to: the session's scratch budget, and the signal that its folder or its client is gone. */
+/**
+ * What an attempt is held to: the session's scratch budget, and the signal that its folder or its client is gone.
+ * `gone`: the client alone.
+ */
 interface AttemptLimits {
   budget: number;
   signal: AbortSignal;
+  gone: AbortSignal | undefined;
 }
 
 /** An attempt begun: its part pinned, and its reservation, or null when the folder holds the part already. */
@@ -199,20 +203,27 @@ async function putInPlace(dir: string, temporary: string, part: DeclaredSpoolPar
   ledger.charge(dir, partName(part), part.bytes, part.bytes);
 }
 
+// Settles the folder in its turn, and waits for that unless the client is gone: the folder is settled all the same, but
+// a request that nobody waits for must not hold its disk until a stuck folder moves.
+async function settleFor(dir: string, gone: AbortSignal | undefined): Promise<void> {
+  void settle(dir);
+  await ledger.folderTurns.following(dir, async () => {}, gone).catch(() => {});
+}
+
 // The body written into the reservation and put in place; the reservation is given back in any case.
 async function writeAndPlace(
   dir: string,
   temporary: string,
   part: DeclaredSpoolPart,
   body: Readable,
-  signal: AbortSignal,
+  { signal, gone }: AttemptLimits,
 ) {
   try {
     await writeReserved(temporary, part, body, signal);
     await ledger.folderTurns.following(dir, () => putInPlace(dir, temporary, part, signal), signal);
   } finally {
     await unlinkCharged(dir, path.basename(temporary));
-    await settle(dir);
+    await settleFor(dir, gone);
   }
 }
 
@@ -229,7 +240,7 @@ async function writeOrCheck(
   const begun = await ledger.folderTurns.request(dir, limits.signal, reserving);
   try {
     if (begun.temporary === null) await checkWithoutWriting(part, body, limits.signal);
-    else await writeAndPlace(dir, begun.temporary, part, body, limits.signal);
+    else await writeAndPlace(dir, begun.temporary, part, body, limits);
     return begun.release;
   } catch (error) {
     begun.release();
@@ -259,7 +270,7 @@ export async function spoolPart(
   const attempt = ledger.track(sessionDir(site, session.id));
   const signal = gone ? AbortSignal.any([attempt.signal, gone]) : attempt.signal;
   try {
-    return { release: await writeOrCheck(site, session, part, body, { budget, signal }) };
+    return { release: await writeOrCheck(site, session, part, body, { budget, signal, gone }) };
   } catch (error) {
     if (attempt.signal.aborted) throw new SpoolRemoved(`upload ${session.id}: its spooled parts were removed`);
     gone?.throwIfAborted();

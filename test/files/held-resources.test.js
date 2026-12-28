@@ -171,6 +171,36 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
     await removeSpool({ scratchDir: scratch }, use.id);
   });
 
+  test('a client that leaves with its part written does not wait for the turn of a stuck folder', async () => {
+    const { use } = await claimUpload(contextOf(store), fileOf(bytes));
+    const dir = path.join(scratch, use.id);
+    const piece = bytes.subarray(0, PART);
+    const part = { n: 1, bytes: PART, sha256: sha256Of(piece) };
+    let endBody;
+    const bodyMayEnd = new Promise((resolve) => (endBody = resolve));
+    const body = Readable.from(
+      (async function* () {
+        yield piece;
+        await bodyMayEnd;
+      })(),
+    );
+    const gone = new AbortController();
+    const sent = receivePart(contextOf(store, { signal: gone.signal }), use.id, part, body).catch((error) => error);
+    while (ledger.onDiskIn(dir) < PART) await new Promise((resolve) => setTimeout(resolve, 5));
+    let open;
+    const stuck = ledger.folderTurns.following(dir, () => new Promise((resolve) => (open = resolve)));
+    endBody();
+    await new Promise((resolve) => setTimeout(resolve, 50)); // the part waits for its turn to be put in place
+    gone.abort(new Error('left'));
+    const waited = new Promise((resolve) => setTimeout(resolve, 2_000, 'still waiting'));
+    const ended = await Promise.race([sent, waited]);
+    open();
+    await stuck;
+    assert.equal(ended.message, 'left');
+    assert.equal(ledger.chargedIn(dir), 0, 'its copy is gone');
+    await removeSpool({ scratchDir: scratch }, use.id);
+  });
+
   test('a client that leaves while the file is written does not stop it: the next request finds it', async () => {
     const id = await sessionOf(bytes);
     const gone = new AbortController();
