@@ -1,5 +1,5 @@
 // What a model has in it, and the same in words.
-import { type Box3, type BufferGeometry, InstancedMesh, Mesh, type Object3D, Vector3 } from 'three';
+import { type Box3, type BufferGeometry, Mesh, type Object3D, Vector3 } from 'three';
 
 import { isDrawn } from './load-scene';
 
@@ -16,8 +16,7 @@ const cornersOf = ({ index, attributes }: BufferGeometry): number => index?.coun
 /** Lines and points have none. */
 function trianglesOf(object: Object3D): number {
   if (!(object instanceof Mesh)) return 0;
-  const copies = object instanceof InstancedMesh ? object.count : 1;
-  return Math.floor(cornersOf(object.geometry) / 3) * copies;
+  return Math.floor(cornersOf(object.geometry) / 3);
 }
 
 export function contentsOf(scene: Object3D, box: Box3, animations: number): ModelContents {

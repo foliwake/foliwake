@@ -7,14 +7,13 @@ import { damaged } from './problem';
 const HEADER = 0xa0;
 const BLOCK_BYTES = 8192;
 const BLOCK_POINTS_MAX = 256;
-const STRIDE_MAX = 256;
 const GROUP = 16;
 const TAIL_MIN = 32;
 
 /** Two bits for each of four groups, the lowest first. */
 const modeOf = (modes: Uint8Array, group: number): number => (modes[group >>> 2]! >>> ((group & 3) * 2)) & 3;
 
-/** 16 differences of `width` bits, the highest first; one with all its bits set stands for a whole byte that follows. */
+/** 16 differences of `width` bits, the highest first; one with all its bits set stands for a byte that follows. */
 function readNarrow(source: PackedBytes, width: number, into: Uint8Array): void {
   const packed = source.take((GROUP * width) / 8);
   const isInByte = (1 << width) - 1;
@@ -41,7 +40,7 @@ function readDifferences(source: PackedBytes, points: number, into: Uint8Array):
 }
 
 export function unpackAttributes(target: Uint8Array, count: number, stride: number, bytes: Uint8Array): void {
-  if (bytes[0] !== HEADER || stride === 0 || stride % 4 !== 0 || stride > STRIDE_MAX) throw damaged();
+  if (bytes[0] !== HEADER) throw damaged();
   const source = new PackedBytes(bytes, 1, bytes.length - Math.max(stride, TAIL_MIN));
   // The point before the first one stands at the end.
   const last = bytes.slice(bytes.length - stride);

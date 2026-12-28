@@ -3,10 +3,9 @@ import { type Fields, extensionOf, rowsOf, textsOf } from './fields';
 import { ModelProblem } from './problem';
 
 export const MESHOPT = 'EXT_meshopt_compression';
-export const INSTANCING = 'EXT_mesh_gpu_instancing';
 export const WEBP = 'EXT_texture_webp';
 
-const MATERIALS = [
+export const MATERIAL_EXTENSIONS = [
   'KHR_materials_anisotropy',
   'KHR_materials_clearcoat',
   'KHR_materials_dispersion',
@@ -20,28 +19,24 @@ const MATERIALS = [
   'KHR_materials_volume',
 ];
 
-const READ = [MESHOPT, INSTANCING, WEBP, 'KHR_mesh_quantization', 'KHR_texture_transform', ...MATERIALS];
+const READ = [MESHOPT, WEBP, 'KHR_mesh_quantization', 'KHR_texture_transform', ...MATERIAL_EXTENSIONS];
 
 /** Not used, and the shape is right without them: the light is the viewer's own. */
 const HARMLESS = ['KHR_lights_punctual', 'KHR_materials_variants', 'KHR_xmp_json_ld'];
 
-const DRACO = 'KHR_draco_mesh_compression';
-const KTX2 = 'KHR_texture_basisu';
-
-function refuseIfPacked(names: readonly string[]): void {
-  if (names.includes(DRACO)) {
-    throw new ModelProblem('Its shapes are packed with Draco, which this page does not read.');
-  }
-  if (names.includes(KTX2)) {
-    throw new ModelProblem('Its pictures are packed as KTX2, which this page does not read.');
-  }
-}
+/** Refused wherever they are used: without them a part of the model would be missing. */
+const REFUSED: ReadonlyMap<string, string> = new Map([
+  ['KHR_draco_mesh_compression', 'Its shapes are packed with Draco, which this page does not read.'],
+  ['KHR_texture_basisu', 'Its pictures are packed as KTX2, which this page does not read.'],
+  ['EXT_mesh_gpu_instancing', 'It repeats a shape by “EXT_mesh_gpu_instancing”, which this page does not read.'],
+]);
 
 /** The extensions of the file that are read here; a file that cannot be shown right without another one is refused. */
 export function extensionsOf(description: Fields): string[] {
   const used = textsOf(description.extensionsUsed);
   const required = textsOf(description.extensionsRequired);
-  refuseIfPacked([...used, ...required]);
+  const reason = [...used, ...required].map((name) => REFUSED.get(name)).find((each) => each !== undefined);
+  if (reason !== undefined) throw new ModelProblem(reason);
   const unknown = required.find((name) => !READ.includes(name) && !HARMLESS.includes(name));
   if (unknown !== undefined) {
     throw new ModelProblem(`It needs “${unknown.slice(0, 60)}”, which this page does not read.`);
@@ -49,10 +44,13 @@ export function extensionsOf(description: Fields): string[] {
   return READ.filter((name) => used.includes(name) || required.includes(name));
 }
 
-/** The one extension of a row that is kept, as the `extensions` field of a new row. */
-export function kept(row: Fields, name: string): Fields {
-  const extension = extensionOf(row, name);
-  return extension === null ? {} : { extensions: { [name]: extension } };
+/** The extensions of these names that a row has, as the `extensions` field of a new row. */
+export function kept(row: Fields, names: readonly string[]): Fields {
+  const extensions = names.flatMap((name) => {
+    const extension = extensionOf(row, name);
+    return extension === null ? [] : [[name, extension] as const];
+  });
+  return extensions.length === 0 ? {} : { extensions: Object.fromEntries(extensions) };
 }
 
 /** No part of a model may be read from anywhere but the file itself. */

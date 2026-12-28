@@ -18,7 +18,7 @@ export interface FileSource {
    * Its bytes: all of a file of at most `most`, else the first `most` of it, so whoever needs the whole file compares
    * `most` with the size of the version. Fails with a reason in words; `signal` ends it.
    */
-  read(most: number, signal: AbortSignal): Promise<Uint8Array>;
+  read(most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
   /** Why the server does not let the browser play the file, in words; null when it does. */
   whyUnplayed(signal: AbortSignal): Promise<string | null>;
 }

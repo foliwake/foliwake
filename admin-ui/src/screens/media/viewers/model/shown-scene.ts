@@ -1,6 +1,5 @@
 // The scene of a model that is shown: its nodes are a tree, and how much is drawn for it is counted.
-import { INSTANCING, kept } from './extensions';
-import { type Fields, extensionOf, fieldsOf, only, placesOf, rowAt, rowsOf } from './fields';
+import { type Fields, fieldsOf, only, placesOf, rowAt, rowsOf, wholeOf } from './fields';
 import { countAt } from './geometry-data';
 import { MODEL_LIMITS } from './limits';
 import { ModelProblem, damaged } from './problem';
@@ -44,23 +43,32 @@ function nodesBelow(roots: readonly number[], nodes: readonly Fields[]): Fields[
 interface Drawn {
   parts: number;
   corners: number;
+  /** Corners of the lists its triangles take theirs from: each one is moved by the bones to measure the model. */
+  points: number;
 }
+
+/**
+ * The last way to draw that three.js takes as it is. The two after it, a strip and a fan of triangles, it writes out
+ * anew into three times as many corners; no usual exporter makes them.
+ */
+const TRIANGLES = 4;
+
+function refuseStrips(primitives: readonly Fields[]): void {
+  if (primitives.some(({ mode }) => wholeOf(mode, TRIANGLES) > TRIANGLES)) {
+    throw new ModelProblem('Its triangles are written as strips or fans, which this page does not read.');
+  }
+}
+
+const sumOf = (numbers: readonly number[]): number => numbers.reduce((sum, each) => sum + each, 0);
 
 function drawnOf(mesh: Fields, accessors: readonly Fields[]): Drawn {
   const primitives = rowsOf(mesh.primitives);
-  const corners = primitives.map((primitive) => {
-    const { POSITION: places } = fieldsOf(primitive.attributes);
-    return countAt(accessors, primitive.indices ?? places);
-  });
-  return { parts: primitives.length, corners: corners.reduce((sum, each) => sum + each, 0) };
-}
-
-/** How many times a node draws its mesh. */
-function copiesOf(node: Fields, accessors: readonly Fields[]): number {
-  const instancing = extensionOf(node, INSTANCING);
-  if (instancing === null) return 1;
-  const counts = Object.values(fieldsOf(instancing.attributes)).map((place) => countAt(accessors, place));
-  return Math.max(1, ...counts);
+  refuseStrips(primitives);
+  const points = primitives.map(({ attributes }) => countAt(accessors, fieldsOf(attributes).POSITION));
+  const corners = primitives.map(({ indices }, i) =>
+    indices === undefined ? points[i]! : countAt(accessors, indices),
+  );
+  return { parts: primitives.length, corners: sumOf(corners), points: sumOf(points) };
 }
 
 function refuseTooMuch(shown: readonly Fields[], meshes: readonly Fields[], accessors: readonly Fields[]): void {
@@ -71,7 +79,7 @@ function refuseTooMuch(shown: readonly Fields[], meshes: readonly Fields[], acce
     if (node.mesh === undefined) continue;
     const drawn = rowAt(drawnByMesh, node.mesh);
     parts += drawn.parts;
-    corners += drawn.corners * copiesOf(node, accessors);
+    corners += node.skin === undefined ? drawn.corners : Math.max(drawn.corners, drawn.points);
   }
   if (parts === 0) throw new ModelProblem('There is nothing to look at in it: it has no mesh.');
   if (parts > MODEL_LIMITS.parts || corners > MODEL_LIMITS.corners) throw tooMuch();
@@ -79,7 +87,7 @@ function refuseTooMuch(shown: readonly Fields[], meshes: readonly Fields[], acce
 
 function checkedSkins(description: Fields): Fields[] {
   const skins = rowsOf(description.skins).map((skin) => only(skin, ['joints', 'inverseBindMatrices']));
-  const joints = skins.reduce((sum, skin) => sum + placesOf(skin.joints).length, 0);
+  const joints = sumOf(skins.map((skin) => placesOf(skin.joints).length));
   if (joints > MODEL_LIMITS.joints) throw tooMuch();
   return skins;
 }
@@ -101,7 +109,7 @@ export function checkedScene(description: Fields, accessors: readonly Fields[]):
   return {
     scene: 0,
     scenes: [{ nodes: roots }],
-    nodes: nodes.map((node) => ({ ...only(node, PLACING), ...kept(node, INSTANCING) })),
+    nodes: nodes.map((node) => only(node, PLACING)),
     meshes: meshes.map(meshAtRest),
     skins: checkedSkins(description),
   };

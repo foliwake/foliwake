@@ -2,6 +2,7 @@
 // model, never with the dashboard (../model.tsx).
 import { checkedModel } from './check';
 import { contentsOf } from './contents';
+import { Held } from './held';
 import { type LoadedScene, loadScene } from './load-scene';
 import { DAMAGED, ModelProblem } from './problem';
 import { releaseModel } from './release';
@@ -11,36 +12,48 @@ import { contentsText } from './words';
 export interface ShownModel extends Stage {
   /** What is in it, in words. */
   contents: string;
+  /** Frees everything it holds; nothing else may be called after it. */
+  close: () => void;
 }
 
-export interface ShowOptions extends Omit<StageOptions, 'loaded'> {
+export interface ShowOptions extends Pick<StageOptions, 'host' | 'view'> {
   file: Uint8Array;
   signal: AbortSignal;
+  /** It cannot be shown any longer, for a reason in words. */
+  onBroken: (problem: ModelProblem) => void;
 }
+
+/** What others throw is for the console; a person reads what it means. */
+const problemOf = (cause: unknown, meaning: string): ModelProblem =>
+  cause instanceof ModelProblem ? cause : new ModelProblem(meaning, { cause });
+
+const UNDRAWN = 'This browser could not draw it.';
 
 interface OpenedFile extends LoadedScene {
   animations: number;
 }
 
-/** Anything the check or the library stumbles over in a file is damage of it; their own words are for the console. */
 async function opened(file: Uint8Array): Promise<OpenedFile> {
   try {
     const { glb, animations } = checkedModel(file);
     return { ...(await loadScene(glb)), animations };
-  } catch (cause) {
-    throw cause instanceof ModelProblem ? cause : new ModelProblem(DAMAGED, { cause });
+  } catch (error) {
+    throw problemOf(error, DAMAGED);
   }
 }
 
 /** Throws a `ModelProblem` that says why a file is not shown. */
-export async function showModel({ file, signal, ...options }: ShowOptions): Promise<ShownModel> {
+export async function showModel({ file, signal, onBroken, host, view }: ShowOptions): Promise<ShownModel> {
   const loaded = await opened(file);
+  signal.throwIfAborted();
+  const held = new Held();
+  held.add(() => releaseModel(loaded.scene));
   try {
-    signal.throwIfAborted();
     const contents = contentsText(contentsOf(loaded.scene, loaded.box, loaded.animations));
-    return { contents, ...openStage({ ...options, loaded }) };
+    const stage = openStage({ host, view, loaded, held, onBroken: (error) => onBroken(problemOf(error, UNDRAWN)) });
+    return { ...stage, contents, close: () => held.release() };
   } catch (error) {
-    releaseModel(loaded.scene);
-    throw error;
+    held.release();
+    throw problemOf(error, UNDRAWN);
   }
 }

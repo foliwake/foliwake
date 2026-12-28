@@ -121,7 +121,7 @@ class TriangleReader {
 }
 
 export function unpackTriangles(target: Corners, bytes: Uint8Array): void {
-  if (bytes[0] !== TRIANGLES_HEADER || target.length % 3 !== 0) throw damaged();
+  if (bytes[0] !== TRIANGLES_HEADER) throw damaged();
   const triangles = target.length / 3;
   const end = bytes.length - PAIRS;
   const codes = new PackedBytes(bytes, 1, end).take(triangles);

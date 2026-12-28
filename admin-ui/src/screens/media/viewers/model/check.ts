@@ -1,8 +1,9 @@
-// Between a file that anybody may have made and the library that draws it. The library gets a new file, which holds only
-// what was looked at here and what is shown: no addresses, no cameras, lights, animations or data of other programs.
+// Between a file that anybody may have made and the library that draws it. The library gets a new file, which holds
+// only what was looked at here and what is shown: no addresses, no cameras, lights or animations, no data of other
+// programs.
 import { partsOf, glbOf } from './container';
-import { extensionsOf, refuseOtherFiles } from './extensions';
-import { fieldsOf, only, rowsOf } from './fields';
+import { MATERIAL_EXTENSIONS, WEBP, extensionsOf, kept, refuseOtherFiles } from './extensions';
+import { type Fields, fieldsOf, only, rowsOf } from './fields';
 import { geometryData } from './geometry-data';
 import { damaged } from './problem';
 import { checkedScene } from './shown-scene';
@@ -15,8 +16,12 @@ export interface CheckedModel {
   animations: number;
 }
 
-const TEXTURE = ['sampler', 'source', 'extensions'];
 const SAMPLER = ['magFilter', 'minFilter', 'wrapS', 'wrapT'];
+
+/** The library follows every extension it finds, so a row keeps those that were checked. */
+const textureOf = (texture: Fields): Fields => ({ ...only(texture, ['sampler', 'source']), ...kept(texture, [WEBP]) });
+
+const materialOf = ({ extras: _extras, extensions: _extensions, ...material }: Fields): Fields => material;
 
 /** Throws a `ModelProblem` for a file that is not shown. */
 export function checkedModel(file: Uint8Array): CheckedModel {
@@ -35,8 +40,8 @@ export function checkedModel(file: Uint8Array): CheckedModel {
     ...data,
     images,
     samplers: rowsOf(description.samplers).map((sampler) => only(sampler, SAMPLER)),
-    textures: rowsOf(description.textures).map((texture) => only(texture, TEXTURE)),
-    materials: rowsOf(description.materials).map(({ extras: _extras, ...material }) => material),
+    textures: rowsOf(description.textures).map(textureOf),
+    materials: rowsOf(description.materials).map((row) => ({ ...materialOf(row), ...kept(row, MATERIAL_EXTENSIONS) })),
     ...checkedScene(description, data.accessors),
   };
   return { glb: glbOf(shown, binary), animations: rowsOf(description.animations).length };

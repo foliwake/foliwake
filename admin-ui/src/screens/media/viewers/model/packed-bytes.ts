@@ -26,11 +26,12 @@ export class PackedBytes {
     return this.#bytes.subarray(from, from + length);
   }
 
-  /** A number in groups of seven bits, the lowest first; 32 bits take five of them at most. */
+  /** A number of 32 bits in groups of seven, the lowest first: of the fifth group only four bits are left. */
   nextNumber(): number {
     let number = 0;
     for (let shift = 0; shift < 35; shift += 7) {
       const byte = this.next();
+      if (shift === 28 && byte > 0x0f) throw damaged();
       number |= (byte & 0x7f) << shift;
       if (byte < 0x80) return number >>> 0;
     }

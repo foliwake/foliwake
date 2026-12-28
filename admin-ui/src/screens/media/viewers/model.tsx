@@ -1,6 +1,6 @@
 // A model (.glb) to turn and look at. Nothing of it, nor of the library that draws it, is fetched before a person asks.
 import { Box } from 'lucide-react';
-import { type ReactNode, type RefObject, useEffect, useId, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { formatBytes } from '../../storage/summary-texts';
 import { FileMark } from '../Thumb';
@@ -41,7 +41,7 @@ function ModelStage({ host, name, state, describedBy, className }: StageProps) {
       hidden={!isOpen}
       className={cn(FRAME, className)}
       data-testid="media-model"
-      onKeyDown={(event) => state.is === 'shown' && onModelKey(event, state.model)}
+      onKeyDown={(event) => state.is === 'shown' && onModelKey(event, state.controls)}
     >
       {state.is === 'loading' ? (
         <p role="status" className="absolute inset-0 grid place-items-center text-sm text-[#17201b]">
@@ -66,14 +66,25 @@ function useWheelInFocusOnly(host: RefObject<HTMLElement | null>) {
   }, [host]);
 }
 
-/** Moves the focus along when what had it goes away: to the model that was opened, or back to the button. */
-function useFocus(state: ModelState, host: RefObject<HTMLElement | null>, opener: RefObject<HTMLElement | null>) {
+type Focused = RefObject<HTMLElement | null>;
+
+/** Whether the focus was on something that went away with the change of the page. */
+const isFocusLost = (host: HTMLElement | null): boolean =>
+  document.activeElement === document.body || document.activeElement === host;
+
+/**
+ * Moves the focus along when what had it goes away: to the model that was opened, back to the button that opens it, or
+ * to the one for another try. A model that fails by itself takes the focus from nothing else.
+ */
+function useFocus(state: ModelState, { host, opener, again }: Record<'host' | 'opener' | 'again', Focused>) {
   const isWanted = useRef(false);
-  useEffect(() => {
-    if (!isWanted.current) return;
+  // Before the browser itself moves the focus away from what is hidden now.
+  useLayoutEffect(() => {
+    const isMoved = isWanted.current;
     isWanted.current = false;
-    (state.is === 'closed' ? opener : host).current?.focus();
-  }, [state, host, opener]);
+    if (state.is === 'failed' && (isMoved || isFocusLost(host.current))) again.current?.focus();
+    else if (isMoved) (state.is === 'closed' ? opener : host).current?.focus();
+  }, [state, host, opener, again]);
   return () => void (isWanted.current = true);
 }
 
@@ -86,9 +97,10 @@ interface LookProps extends ViewerProps {
 function Look({ item, title, version, source, frame, children }: LookProps) {
   const host = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   const contents = useId();
   const { state, open, close } = useModel({ item, source }, host);
-  const moveFocus = useFocus(state, host, opener);
+  const moveFocus = useFocus(state, { host, opener, again });
   const start = () => {
     moveFocus();
     open();
@@ -107,9 +119,9 @@ function Look({ item, title, version, source, frame, children }: LookProps) {
           Stop loading
         </Button>
       ) : null}
-      {state.is === 'shown' ? <ModelBar model={state.model} onClose={stop} /> : null}
+      {state.is === 'shown' ? <ModelBar model={state.controls} onClose={stop} /> : null}
       <p id={contents} className="text-muted-foreground text-xs empty:hidden" data-testid="media-model-contents">
-        {state.is === 'shown' ? state.model.contents : null}
+        {state.is === 'shown' ? state.contents : null}
       </p>
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
         {state.is === 'failed' ? (
@@ -117,7 +129,14 @@ function Look({ item, title, version, source, frame, children }: LookProps) {
             <span className="text-destructive">
               Version {version.n} is not shown. {state.reason}
             </span>
-            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={start}>
+            <Button
+              ref={again}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:h-11"
+              onClick={start}
+            >
               Try again
             </Button>
           </>

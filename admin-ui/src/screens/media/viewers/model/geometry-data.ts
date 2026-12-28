@@ -3,6 +3,7 @@
 import { MESHOPT } from './extensions';
 import { type Fields, extensionOf, fieldsOf, only, rowAt, rowsOf, wholeOf } from './fields';
 import { MODEL_LIMITS } from './limits';
+import { unpackedSize } from './packed-shape';
 import { ModelProblem, damaged } from './problem';
 
 const COMPONENT_BYTES: ReadonlyMap<unknown, number> = new Map([
@@ -38,7 +39,11 @@ function refuseOutside(part: Fields, available: number): void {
 
 function packedView(view: Fields, packed: Fields, available: number): Counted {
   refuseOutside(packed, available);
-  const bytes = wholeOf(packed.count) * wholeOf(packed.byteStride);
+  const { mode, filter } = packed;
+  const stride = wholeOf(packed.byteStride);
+  const bytes = unpackedSize({ count: wholeOf(packed.count), stride, mode, filter });
+  const isAsDeclared = wholeOf(view.byteLength) === bytes && wholeOf(view.byteStride, stride) === stride;
+  if (!isAsDeclared) throw damaged();
   const names = ['buffer', 'byteOffset', 'byteLength', 'byteStride', 'count', 'mode', 'filter'];
   const extensions = { [MESHOPT]: only(packed, names) };
   return { row: { ...only(view, ['byteStride']), buffer: 0, byteLength: bytes, extensions }, bytes };

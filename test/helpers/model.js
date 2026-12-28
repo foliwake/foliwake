@@ -7,7 +7,7 @@ const UINT16 = 5123;
 const INT16 = 5122;
 const INT8 = 5120;
 
-/** The six sides of a box: the axis each looks along, with the two axes of its plane so that it is seen from outside. */
+/** The six sides of a box: the axis each looks along, and the two of its plane so that it is seen from outside. */
 const SIDES = [
   { out: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1] },
   { out: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
