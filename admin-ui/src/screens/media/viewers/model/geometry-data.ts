@@ -57,18 +57,11 @@ function viewOf(view: Fields, available: number): Counted {
   return { row, bytes: wholeOf(view.byteLength) };
 }
 
-/** three.js writes the whole view of a sparse list out anew, more than the list says it has. */
-function refuseSparse(accessor: Fields): void {
-  if (accessor.sparse === undefined) return;
-  throw new ModelProblem('Some of its numbers are written as changes to others, which this page does not read.');
-}
-
 function listOf(accessor: Fields): Counted {
-  refuseSparse(accessor);
   const component = COMPONENT_BYTES.get(accessor.componentType);
   const components = COMPONENTS.get(accessor.type);
   if (component === undefined || components === undefined) throw damaged();
-  const names = ['bufferView', 'byteOffset', 'componentType', 'normalized', 'count', 'type', 'min', 'max'];
+  const names = ['bufferView', 'byteOffset', 'componentType', 'normalized', 'count', 'type', 'min', 'max', 'sparse'];
   return { row: only(accessor, names), bytes: wholeOf(accessor.count) * component * components };
 }
 
@@ -87,6 +80,15 @@ export function geometryData(description: Fields, binary: Uint8Array): GeometryD
   return { bufferViews: views.map(({ row }) => row), accessors: lists.map(({ row }) => row) };
 }
 
-/** How many numbers, points or matrices the list at `place` has. */
-export const countAt = (accessors: readonly Fields[], place: unknown): number =>
-  wholeOf(fieldsOf(rowAt(accessors, place)).count);
+/**
+ * How many numbers, points or matrices the list at `place` has, which is one that is read to show the model. A sparse
+ * one is refused: three.js writes its whole view out anew, more than the list says it has. Others may be sparse, as
+ * exporters write the other shapes a mesh can take, which are left out.
+ */
+export function countAt(accessors: readonly Fields[], place: unknown): number {
+  const { count, sparse } = fieldsOf(rowAt(accessors, place));
+  if (sparse !== undefined) {
+    throw new ModelProblem('Some of its numbers are written as changes to others, which this page does not read.');
+  }
+  return wholeOf(count);
+}

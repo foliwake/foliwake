@@ -564,8 +564,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
         - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
           newer `KHR_meshopt_compression`, shapes repeated by `EXT_mesh_gpu_instancing`, triangles written as strips or
-          fans, numbers written as changes to others (sparse accessors), pictures that are damaged or other than PNG, JPEG and WebP, and parts in other files are refused, with
-          the reason.
+          fans, numbers of its shape at rest written as changes to others (sparse accessors), pictures that are damaged
+          or other than PNG, JPEG and WebP, and parts in other files are refused, with the reason.
         - It is refused as too large when it unpacks to more than 512 MB, draws more than 10 million triangles or 20,000
           parts, or has a picture over 8192 pixels wide or high, or pictures of more than 134 million pixels together. A
           model below these may still be slow on a weak computer.

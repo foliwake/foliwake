@@ -141,6 +141,15 @@ describe('models, before they are drawn', () => {
       /as changes to others/,
     );
     refuses(
+      changedBox((box) => (box.accessors.at(-1).sparse = changes)),
+      /as changes to others/,
+    );
+    const withOtherShape = changedBox((box) => {
+      box.accessors.push({ ...box.accessors[0], sparse: changes });
+      box.meshes[0].primitives[0].targets = [{ POSITION: box.accessors.length - 1 }];
+    });
+    assert.equal(shownOf(withOtherShape).meshes[0].primitives[0].targets, undefined);
+    refuses(
       changedBox((box) => (box.accessors[1].count += 1)),
       /damaged/,
     );

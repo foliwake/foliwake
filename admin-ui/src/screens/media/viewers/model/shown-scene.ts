@@ -93,10 +93,15 @@ function refuseTooMuch(shown: readonly Fields[], meshes: readonly Fields[], acce
   if (parts > MODEL_LIMITS.parts || corners > MODEL_LIMITS.corners) throw tooMuch();
 }
 
-function checkedSkins(description: Fields): Fields[] {
+function checkedSkins(description: Fields, accessors: readonly Fields[]): Fields[] {
   const skins = rowsOf(description.skins).map((skin) => only(skin, ['joints', 'inverseBindMatrices']));
   const joints = sumOf(skins.map((skin) => placesOf(skin.joints).length));
   if (joints > MODEL_LIMITS.joints) throw tooMuch();
+  for (const { joints: bones, inverseBindMatrices } of skins) {
+    const isShort =
+      inverseBindMatrices !== undefined && countAt(accessors, inverseBindMatrices) < placesOf(bones).length;
+    if (isShort) throw damaged();
+  }
   return skins;
 }
 
@@ -119,6 +124,6 @@ export function checkedScene(description: Fields, accessors: readonly Fields[]):
     scenes: [{ nodes: roots }],
     nodes: nodes.map((node) => only(node, PLACING)),
     meshes: meshes.map(meshAtRest),
-    skins: checkedSkins(description),
+    skins: checkedSkins(description, accessors),
   };
 }
