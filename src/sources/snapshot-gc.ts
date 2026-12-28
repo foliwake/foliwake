@@ -1,37 +1,37 @@
 // Retention of local source snapshots and their objects. With copy-on-write snapshots (objects.ts) a removed
 // snapshot frees only what no other one links.
 //
-// Kept (the roots), per source, whether it is enabled or not: the selected snapshot; those the live pages and the
-// current preview were prepared from, and those an operation that has not finished names (named-snapshots.ts); the
-// last KEEP_LAST used ones (by their latest selection, else creation); everything used in the last KEEP_DAYS days.
-// A finished operation of the past keeps nothing. Everything else is removed, then every object no snapshot links
-// any more (link count 1). `tmp-*` directories of running acquisitions are not snapshots and never touched here.
+// Kept, per source, whether it is enabled or not: the selected snapshot; those an operation that has not finished may
+// need; those the newest preview was built from (snapshot-uses.ts); the last `keepLast` used ones; everything used in
+// the last `keepDays` days (the site setting `snapshots`, snapshot-retention.ts). Being behind a page that is live is
+// no reason. Everything else is removed, then every object no snapshot links any more (link count 1). When any of
+// this cannot be read, nothing is removed. `tmp-*` directories of running acquisitions are never touched here.
 //
 // A snapshot is renamed before it is deleted: it is whole or it is gone, and a run that stops halfway leaves a
 // `removing-*` directory that the next one deletes.
 //
-// Runs under the state lease (the selection and the objects' interning run under it too), after every
-// accepted selection, and as `foliwake source gc` (a dry run unless --apply). Each run that removes
+// Runs under the state lease (the selection and the objects' interning run under it too), after every sync that
+// selected another snapshot, and as `foliwake source gc` (a dry run unless --apply). Each run that removes
 // something is journaled in the state database (`source_gc`).
-import { readdir, rename, rm, stat } from 'node:fs/promises';
+import { rename, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
-import { type NamedSnapshots, namedSnapshots } from './named-snapshots.js';
+import { count, phase } from '../observability/timings.js';
 import { type SnapshotId, type SourceSite, readManifest, readSelection, sourceDir } from './snapshot-records.js';
-import { filesUnder, groupBytes } from './snapshot-sizes.js';
+import { FOREVER, type SnapshotRetention, retentionOf } from './snapshot-retention.js';
+import { entriesOf, fileKey, filesUnder, groupBytes } from './snapshot-sizes.js';
+import { type OperationUses, operationUses, selectedUntil } from './snapshot-uses.js';
 import { withStateLease } from './snapshots.js';
 
-export const KEEP_LAST = 3;
-export const KEEP_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REMOVING = 'removing-';
 
 /** Why a snapshot is kept, in the order asked: one snapshot counts once, under its first reason. */
-export const KEPT_REASONS = ['selected', 'live', 'preview', 'operations', 'recent', 'young'] as const;
+export const KEPT_REASONS = ['selected', 'operations', 'preview', 'recent', 'young'] as const;
 export type KeptReason = (typeof KEPT_REASONS)[number];
 
-type GcSite = Pick<SourceSite, 'id' | 'stateDir'>;
+type GcSite = Pick<SourceSite, 'id' | 'stateDir' | 'snapshots'>;
 
 export interface GcRemoval {
   source: string;
@@ -40,6 +40,8 @@ export interface GcRemoval {
 
 export interface GcReport {
   dryRun: boolean;
+  /** The setting in force. */
+  retention: SnapshotRetention;
   /** Snapshots removed (or, in a dry run, that would be). */
   removed: GcRemoval[];
   /** Snapshots kept, per reason. */
@@ -53,99 +55,109 @@ export interface GcReport {
 interface Candidate {
   source: string;
   snapshot: string;
+  /** Until when it was selected or named by an operation; of one that never was, when it was made. */
   usedAt: number;
+  wasUsed: boolean;
 }
 
 interface GcPlan {
+  retention: SnapshotRetention;
   remove: Candidate[];
   keep: Record<KeptReason, Candidate[]>;
   /** Directories an interrupted run renamed and did not finish deleting. */
   leftovers: string[];
 }
 
-const tableExists = (db: DatabaseSync, name: string): boolean =>
-  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+/** What the rules ask about the snapshots of one source. */
+interface Rules {
+  selected: string | null;
+  uses: OperationUses;
+  retention: SnapshotRetention;
+  now: number;
+}
 
 const snapshotsDir = (site: GcSite, source: string): string => path.join(sourceDir(site, source), 'snapshots');
 const folderOf = (site: GcSite, { source, snapshot }: GcRemoval): string =>
   path.join(snapshotsDir(site, source), snapshot);
 
-/** When each snapshot was last selected (state database evidence), by `source/snapshot`. */
-function lastSelected(db: DatabaseSync, siteId: string): Map<string, number> {
-  const out = new Map<string, number>();
-  if (!tableExists(db, 'source_selections')) return out;
-  const latest =
-    'SELECT source, snapshot, MAX(at) AS at FROM source_selections WHERE site = ? GROUP BY source, snapshot';
-  for (const row of db.prepare(latest).all(siteId)) {
-    out.set(`${row.source}/${row.snapshot}`, Date.parse(String(row.at)));
-  }
-  return out;
-}
-
-/** When the snapshot was made; of one without a readable manifest, when its folder was last written. */
+/** When the snapshot was made; of one whose manifest is missing or damaged, when its folder was last written. */
 async function createdAt(site: GcSite, source: string, snapshot: string): Promise<number> {
+  const written = (await stat(folderOf(site, { source, snapshot }))).mtimeMs;
   const manifest = await readManifest(site, source, snapshot as SnapshotId).catch(() => null);
   const created = manifest === null ? Number.NaN : Date.parse(manifest.created_at);
-  return Number.isNaN(created) ? (await stat(folderOf(site, { source, snapshot }))).mtimeMs : created;
+  return Number.isNaN(created) ? written : created;
 }
 
-/** The snapshots of one source, the last used first. */
+/** The last used first; those that never were used come after them. */
+const byUse = (a: Candidate, b: Candidate): number =>
+  Number(b.wasUsed) - Number(a.wasUsed) || (a.usedAt === b.usedAt ? 0 : b.usedAt - a.usedAt);
+
+/** The snapshots of one source, in the order of their use. */
 async function snapshotsOf(
   site: GcSite,
   source: string,
   names: readonly string[],
-  selections: ReadonlyMap<string, number>,
+  usedAt: ReadonlyMap<string, number>,
 ): Promise<Candidate[]> {
   const out: Candidate[] = [];
   for (const snapshot of names.filter((name) => name.startsWith('ss_'))) {
     const created = await createdAt(site, source, snapshot);
-    out.push({ source, snapshot, usedAt: Math.max(created, selections.get(`${source}/${snapshot}`) ?? 0) });
+    const used = usedAt.get(snapshot);
+    out.push({ source, snapshot, usedAt: Math.max(created, used ?? 0), wasUsed: used !== undefined });
   }
-  return out.sort((a, b) => b.usedAt - a.usedAt);
+  return out.sort(byUse);
 }
 
-/** The first reason that keeps the snapshot; null: none does. `index`: its place among its source's, last used first. */
-function reasonFor(
-  { snapshot, usedAt }: Candidate,
-  { index, selected, named, now }: { index: number; selected: string | null; named: NamedSnapshots; now: number },
-): KeptReason | null {
+/** The first reason that keeps the snapshot; null: none does. `index`: its place in the order of use. */
+function reasonFor({ snapshot, usedAt }: Candidate, index: number, rules: Rules): KeptReason | null {
+  const { selected, uses, now } = rules;
+  const { keepDays, keepLast } = rules.retention;
   if (snapshot === selected) return 'selected';
-  if (named.live.has(snapshot)) return 'live';
-  if (named.preview.has(snapshot)) return 'preview';
-  if (named.unfinished.has(snapshot)) return 'operations';
-  if (index < KEEP_LAST) return 'recent';
-  return now - usedAt < KEEP_DAYS * DAY_MS ? 'young' : null;
+  if (uses.unfinished.has(snapshot)) return 'operations';
+  if (uses.preview.has(snapshot)) return 'preview';
+  if (index < keepLast.value) return 'recent';
+  return keepDays.value === FOREVER || now - usedAt < keepDays.value * DAY_MS ? 'young' : null;
 }
 
-/** Which snapshots go (none of the roots holds them), and which each rule keeps. */
+/** Snapshot → the later of its two times. */
+function latest(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): Map<string, number> {
+  const out = new Map(a);
+  for (const [snapshot, at] of b) out.set(snapshot, Math.max(at, out.get(snapshot) ?? 0));
+  return out;
+}
+
+async function sourcesOf(site: GcSite, only: string | null): Promise<string[]> {
+  const names = (await entriesOf(path.join(site.stateDir, 'sources'))).map(({ name }) => name);
+  return names.filter((name) => !name.startsWith('.') && (only === null || name === only));
+}
+
+/** Which snapshots go (no rule holds them), and which each rule keeps. Throws when that cannot be told. */
 async function gcPlan(site: GcSite, db: DatabaseSync, now: number, only: string | null): Promise<GcPlan> {
-  const named = namedSnapshots(db);
-  const selections = lastSelected(db, site.id);
-  const plan: GcPlan = {
-    remove: [],
-    keep: { selected: [], live: [], preview: [], operations: [], recent: [], young: [] },
-    leftovers: [],
-  };
-  const sources = await readdir(path.join(site.stateDir, 'sources')).catch(() => [] as string[]);
-  for (const source of sources.filter((name) => !name.startsWith('.') && (only === null || name === only))) {
-    const names = await readdir(snapshotsDir(site, source)).catch(() => [] as string[]);
+  const uses = operationUses(db);
+  const retention = retentionOf(site.snapshots);
+  const keep: GcPlan['keep'] = { selected: [], operations: [], preview: [], recent: [], young: [] };
+  const plan: GcPlan = { retention, remove: [], keep, leftovers: [] };
+  for (const source of await sourcesOf(site, only)) {
+    const names = (await entriesOf(snapshotsDir(site, source))).map(({ name }) => name);
     const left = names.filter((name) => name.startsWith(REMOVING));
     plan.leftovers.push(...left.map((name) => path.join(snapshotsDir(site, source), name)));
-    const selected = (await readSelection(site, source).catch(() => null))?.snapshot ?? null;
-    const candidates = await snapshotsOf(site, source, names, selections);
+    const current = await readSelection(site, source);
+    const rules: Rules = { selected: current?.snapshot ?? null, uses, retention, now };
+    const usedAt = latest(uses.usedAt, selectedUntil(db, site.id, source, current));
+    const candidates = await snapshotsOf(site, source, names, usedAt);
     candidates.forEach((candidate, index) => {
-      const reason = reasonFor(candidate, { index, selected, named, now });
-      (reason === null ? plan.remove : plan.keep[reason]).push(candidate);
+      const reason = reasonFor(candidate, index, rules);
+      (reason === null ? plan.remove : keep[reason]).push(candidate);
     });
   }
   return plan;
 }
 
-/** Inode → links of the files under `dir` (the links a removal takes away from objects). */
-async function linksIn(dir: string, into: Map<number, number>): Promise<void> {
+/** File → its links under `dir` (the links a removal takes away from objects). */
+async function linksIn(dir: string, into: Map<string, number>): Promise<void> {
   for await (const file of filesUnder(dir)) {
-    const { ino } = await stat(file);
-    into.set(ino, (into.get(ino) ?? 0) + 1);
+    const key = fileKey(await stat(file));
+    into.set(key, (into.get(key) ?? 0) + 1);
   }
 }
 
@@ -154,13 +166,13 @@ const objectsDir = (stateDir: string): string => path.join(stateDir, 'objects', 
 /** Objects left with no snapshot once `taken` links are gone: removed unless `dryRun`. */
 async function sweepObjects(
   stateDir: string,
-  taken: ReadonlyMap<number, number>,
+  taken: ReadonlyMap<string, number>,
   dryRun: boolean,
 ): Promise<GcReport['objects']> {
   const out = { removed: 0, bytes: 0 };
   for await (const file of filesUnder(objectsDir(stateDir))) {
     const found = await stat(file).catch(() => null);
-    if (found === null || found.nlink - (taken.get(found.ino) ?? 0) > 1) continue;
+    if (found === null || found.nlink - (taken.get(fileKey(found)) ?? 0) > 1) continue;
     out.removed += 1;
     out.bytes += found.size;
     if (!dryRun) await rm(file, { force: true });
@@ -182,8 +194,8 @@ async function removePlanned(site: GcSite, { remove, leftovers }: GcPlan): Promi
 }
 
 /** The links that go with the plan, counted before anything is removed. */
-async function plannedLinks(site: GcSite, { remove, leftovers }: GcPlan): Promise<Map<number, number>> {
-  const taken = new Map<number, number>();
+async function plannedLinks(site: GcSite, { remove, leftovers }: GcPlan): Promise<Map<string, number>> {
+  const taken = new Map<string, number>();
   for (const folder of [...leftovers, ...remove.map((one) => folderOf(site, one))]) await linksIn(folder, taken);
   return taken;
 }
@@ -210,7 +222,7 @@ export interface GcOptions {
   measure?: boolean;
 }
 
-/** Removes the snapshots no root holds and the objects they alone linked; `db` is the state lease's. */
+/** Removes the snapshots no rule holds and the objects they alone linked; `db` is the state lease's. */
 export async function collectSnapshots(
   site: GcSite,
   db: DatabaseSync,
@@ -218,11 +230,12 @@ export async function collectSnapshots(
 ): Promise<GcReport> {
   const plan = await gcPlan(site, db, now, only);
   const bytes = measure ? { bytes: await plannedBytes(site, plan) } : {};
-  const taken = dryRun ? await plannedLinks(site, plan) : new Map<number, number>();
+  const taken = dryRun ? await plannedLinks(site, plan) : new Map<string, number>();
   if (!dryRun) await removePlanned(site, plan);
   const isNothingToSweep = only !== null && plan.remove.length === 0 && plan.leftovers.length === 0;
   const report: GcReport = {
     dryRun,
+    retention: plan.retention,
     removed: plan.remove.map(({ source, snapshot }) => ({ source, snapshot })),
     kept: countsOf(plan.keep),
     objects: isNothingToSweep ? { removed: 0, bytes: 0 } : await sweepObjects(site.stateDir, taken, dryRun),
@@ -249,9 +262,24 @@ function journal(db: DatabaseSync, siteId: string, { removed, objects }: GcRepor
   db.prepare(insert).run(siteId, at, JSON.stringify(removed), objects.removed, objects.bytes);
 }
 
+/**
+ * The cleanup of a source after another snapshot of it was selected, on the selection's own lease. It never fails the
+ * selection, which is already made: a problem is logged and the next run tries again.
+ */
+export async function cleanAfterSelection(db: DatabaseSync, site: GcSite, source: string, now: Date): Promise<void> {
+  try {
+    const options = { dryRun: false, now: now.getTime(), only: source };
+    const report = await phase('snapshot.gc', () => collectSnapshots(site, db, options));
+    count('snapshot.gc.removed', report.removed.length);
+  } catch (error) {
+    const why = (error as Error).message;
+    console.error(`[sync ${source}] removing old snapshots failed (the selection stands): ${why}`);
+  }
+}
+
 /** collectSnapshots with its sizes, under the site's state lease (`foliwake source gc`). */
 export function runSnapshotGc(
-  site: Pick<SourceSite, 'id' | 'stateDir' | 'dbPath' | 'lockWaitMs'>,
+  site: GcSite & Pick<SourceSite, 'dbPath' | 'lockWaitMs'>,
   options: { dryRun: boolean; now?: number },
 ): Promise<GcReport> {
   const label = options.dryRun ? 'sources gc (dry run)' : 'sources gc';

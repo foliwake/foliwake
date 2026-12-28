@@ -1,12 +1,13 @@
 // Snapshot records of one source (snapshots.ts): paths, selected.json, manifests and the selection CAS.
 import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { type Digest, canonicalJson } from '../shared/canonical.js';
 import { type SourceConfig, SourceError } from './config.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
 import { type SnapshotManifest, isCount, isDigest, parseManifest } from './snapshot-manifest.js';
+import type { SnapshotSetting } from './snapshot-retention.js';
 
 /** `ss_` + 32 hex of the digest of the manifest without `created_at`. */
 export type SnapshotId = `ss_${string}`;
@@ -36,6 +37,8 @@ export interface SourceSite {
   dbPath: string;
   sources: readonly SourceConfig[];
   lockWaitMs?: number | undefined;
+  /** How long its snapshots stay (snapshot-retention.ts); absent: the defaults. */
+  snapshots?: SnapshotSetting;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -118,18 +121,49 @@ export async function readManifest(
   snapshot: SnapshotId,
 ): Promise<SnapshotManifest> {
   const file = path.join(snapshotDir(site, sourceId, snapshot), 'manifest.json');
-  const text = await readFile(file, 'utf8').catch((error: unknown) => {
-    throw errorCode(error) === 'ENOENT' ? snapshotGone(sourceId, snapshot) : error;
+  const text = await readFile(file, 'utf8').catch(async (error: unknown) => {
+    throw await snapshotReadError(snapshotDir(site, sourceId, snapshot), sourceId, error);
   });
   return parseManifest(JSON.parse(text), sourceId, file);
 }
 
-/** Old snapshots are removed once nothing needs them (snapshot-gc.ts). */
-function snapshotGone(sourceId: string, snapshot: SnapshotId): SourceError {
-  const message =
-    `Snapshot ${snapshot} of source "${sourceId}" is not on this server any more: old snapshots are removed once ` +
-    'nothing needs them. Sync the source again, then update the preview. Nothing was changed.';
-  return new SourceError('SOURCE_SNAPSHOT_GONE', message, message);
+const isThere = (file: string): Promise<boolean> =>
+  lstat(file).then(
+    () => true,
+    (error: unknown) => {
+      if (errorCode(error) === 'ENOENT') return false;
+      throw error;
+    },
+  );
+
+/**
+ * What explains `error`, raised by a read inside the snapshot `folder`: the whole snapshot is gone (old ones are
+ * removed, snapshot-gc.ts), or it lost its manifest. Any other error is returned as it is.
+ */
+export async function snapshotReadError(folder: string, sourceId: string, error: unknown): Promise<unknown> {
+  if (errorCode(error) !== 'ENOENT') return error;
+  const name = `Snapshot ${path.basename(folder)} of source "${sourceId}"`;
+  const wayOut = 'Sync the source again, then update the preview.';
+  if (!(await isThere(folder))) {
+    const message = `${name} is not on this server any more: old snapshots are removed after a time. ${wayOut}`;
+    return new SourceError('SOURCE_SNAPSHOT_GONE', message, message);
+  }
+  if (await isThere(path.join(folder, 'manifest.json'))) return error;
+  const message = `${name} is damaged: its manifest is missing. ${wayOut}`;
+  return new SourceError('SOURCE_SNAPSHOT_DAMAGED', message, message);
+}
+
+/** The manifest of the snapshot a sync replaces; null when that snapshot is gone or damaged: the sync mends it. */
+export async function replacedManifest(
+  site: Pick<SourceSite, 'stateDir'>,
+  sourceId: string,
+  { snapshot }: Pick<Selection, 'snapshot'>,
+): Promise<SnapshotManifest | null> {
+  return readManifest(site, sourceId, snapshot).catch((error: unknown) => {
+    const lost = ['SOURCE_SNAPSHOT_GONE', 'SOURCE_SNAPSHOT_DAMAGED'];
+    if (error instanceof SourceError && lost.includes(error.code)) return null;
+    throw error;
+  });
 }
 
 /** Writes `text` to `file` atomically (temp file in the same directory + rename). */

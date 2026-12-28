@@ -126,6 +126,7 @@ export function siteRuntime({
     ...collectionsSettingOf(site),
     ...deliveryCeilingSetting(site.cache),
     ...(site.draftPicturesDir === undefined ? {} : { draftPicturesDir: resolveFrom(dir, site.draftPicturesDir) }),
+    ...(site.snapshots === undefined ? {} : { snapshots: site.snapshots }),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {
       url: top.cacheUrl,

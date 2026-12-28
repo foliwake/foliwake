@@ -7,7 +7,8 @@ import { hasErrors } from '../content/diagnostics.js';
 import type { AssetProblem, AssetUseKind, NamedAsset, PageAssets } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
 import type { SnapshotAsset } from './snapshot-manifest.js';
-import { type Selection, type SourceSite, readManifest } from './snapshots.js';
+import { replacedManifest } from './snapshot-records.js';
+import type { Selection, SourceSite } from './snapshots.js';
 
 /** What a sync is told about the site's catalog; absent: a page that names an item fails the sync. */
 export type SyncAssets = Omit<CheckedAssetsOptions, 'before'>;
@@ -27,7 +28,7 @@ export function namesOfSync(
   previous: Selection | null,
 ): SyncNames {
   const before = async (): Promise<NameMap> =>
-    previous === null ? {} : ((await readManifest(site, source, previous.snapshot)).assets ?? {});
+    previous === null ? {} : ((await replacedManifest(site, source, previous))?.assets ?? {});
   if (options === undefined) {
     return { assets: null, meaning: async (reference) => keptName(reference, await before(), null) };
   }

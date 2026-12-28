@@ -1,7 +1,7 @@
 // F5: retention of local snapshots (src/sources/snapshot-gc.ts) through the REAL engine (google-drive-markdown
 // over loopback Google). After every accepted selection the source's snapshots that no root holds go, with
-// the objects only they linked: kept are the selected one, those an operation names, the last 3 and those
-// used in the last 7 days. `source gc` is a dry run unless applied; a run that removes something is journaled.
+// the objects only they linked: kept are the selected one, those the newest preview names, the last 3 and those
+// used in the last days the site's setting says. `source gc` is a dry run unless applied; a run that removes something is journaled.
 import assert from 'node:assert/strict';
 import { readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -50,7 +50,7 @@ describe('snapshot retention and GC (F5)', () => {
     const registryPath = path.join(ws, 'foliwake.plugins.json');
     await writeFile(registryPath, JSON.stringify({ version: 1, plugins: [{ shipped: 'google-drive-markdown' }] }));
     registry = await loadRegistry({ env: { FOLIWAKE_PLUGINS: registryPath } });
-    site = { ...makeSite({ dir: ws, registry, sources: [{ id: 'lessons', plugin: 'google-drive-markdown', owns: ['/lessons'], settings: { auth: 'service-account', folderId: tree.root }, credentials: { serviceAccountKey: 'DRIVE_SA_KEY' } }] }), dbPath: dbIn(ws) };
+    site = { ...makeSite({ dir: ws, registry, sources: [{ id: 'lessons', plugin: 'google-drive-markdown', owns: ['/lessons'], settings: { auth: 'service-account', folderId: tree.root }, credentials: { serviceAccountKey: 'DRIVE_SA_KEY' } }] }), dbPath: dbIn(ws), snapshots: { keepDays: 7 } };
     assert.equal((await sync()).status, 'selected');
   });
 
@@ -77,13 +77,14 @@ describe('snapshot retention and GC (F5)', () => {
     const named = (await snapshots())[0];
     const db = new DatabaseSync(site.dbPath);
     db.exec('CREATE TABLE IF NOT EXISTS operations (operation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, intent TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, message TEXT)');
-    db.prepare("INSERT INTO operations VALUES ('op_1', 'preview', 'committed', ?, 'x', 'x', NULL)").run(JSON.stringify({ inputs: { lessons: { snapshot: named } } }));
+    db.prepare("INSERT INTO operations VALUES ('op_1', 'preview', 'committed', ?, '2026-11-01T10:00:00.000Z', '2026-11-01T10:00:00.000Z', NULL)").run(JSON.stringify({ inputs: { lessons: { snapshot: named } } }));
     db.close();
+    site.snapshots = { keepDays: 1 };
     const namedManifest = await readManifest(site, 'lessons', named);
     clock += 10 * DAY;
     for (let n = 5; n <= 7; n += 1) await edit(n);
     const kept = await snapshots();
-    assert.ok(kept.includes(named), 'named by an operation');
+    assert.ok(kept.includes(named), 'named by the newest preview');
     assert.equal(kept.length, 4);
     for (const digest of Object.values(namedManifest.files)) assert.ok(await stat(objectPath(site.stateDir, digest)), 'its objects stay');
   });
