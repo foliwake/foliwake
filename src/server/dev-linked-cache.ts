@@ -8,7 +8,7 @@ import { type FileHandle, open, rm, stat } from 'node:fs/promises';
 import type { LocalFile } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
 import { openBlobCache } from '../files/local/blob-cache.js';
-import { linkedFetches } from './dev-linked-fetches.js';
+import { type FileNow, linkedFetches } from './dev-linked-fetches.js';
 import { identityOf, sha256OfHandle } from './file-identity.js';
 
 /** The largest file that is fetched because a browser asked for it: 200 MB. */
@@ -25,8 +25,11 @@ export interface HeldFile {
 }
 
 export interface LinkedCache {
-  /** The file, fetched first when it is not here. Throws TooLargeToFetch, why it cannot be had, or that of `gone`. */
-  open(file: LocalFile, gone: AbortSignal): Promise<HeldFile>;
+  /**
+   * The file, fetched first when it is not here. Throws TooLargeToFetch, NotFound when it may not be fetched any more,
+   * why it cannot be had, or the reason of `gone`.
+   */
+  open(file: LocalFile, fileNow: FileNow, gone: AbortSignal): Promise<HeldFile>;
   /** Ends every fetch; settles once nothing of an unfinished one is left. */
   stop(): Promise<void>;
 }
@@ -83,11 +86,11 @@ export function linkedCache(): LinkedCache {
     }
   }
 
-  async function openFile(file: LocalFile, gone: AbortSignal): Promise<HeldFile> {
+  async function openFile(file: LocalFile, fileNow: FileNow, gone: AbortSignal): Promise<HeldFile> {
     const here = await openHere(file);
     if (here !== null) return here;
     if (file.version.bytes > FETCHED_MAX_BYTES) throw new TooLargeToFetch();
-    await fetches.bring(file, gone);
+    await fetches.bring(file.version, fileNow, gone);
     const fetched = await openHere(file);
     if (fetched === null) throw new Error('its copy on this computer was changed as it came');
     return fetched;

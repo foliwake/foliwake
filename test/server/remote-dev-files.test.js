@@ -189,6 +189,30 @@ describe('a site that answers something else', T, () => {
       () => new Response(Buffer.from('x'), { status: 206 }),
       /without saying which/,
     ],
+    'a part that says it is the whole': [
+      'mp3',
+      null,
+      () => new Response(Buffer.alloc(10), { headers: { 'Content-Range': 'bytes 10-19/100', 'Content-Length': '10' } }),
+      /named a part of the file in an answer with 200/,
+    ],
+    'the same for the range that was asked for': [
+      'mp3',
+      'bytes=10-19',
+      () => new Response(Buffer.alloc(10), { headers: { 'Content-Range': 'bytes 10-19/100' } }),
+      /named a part of the file in an answer with 200/,
+    ],
+    'a length that is no number': [
+      'mp3',
+      null,
+      () => new Response(Buffer.alloc(10), { headers: { 'Content-Length': 'ten' } }),
+      /a length that is no number/,
+    ],
+    'the ETag of another file': [
+      'mp3',
+      null,
+      () => new Response(Buffer.alloc(10), { headers: { ETag: `"${'a'.repeat(64)}"` } }),
+      /the ETag of another file/,
+    ],
     'another length than its span': [
       'mp3',
       'bytes=0-9',
@@ -224,6 +248,23 @@ describe('a site that answers something else', T, () => {
       assert.match(await answer.text(), why);
       assert.equal(log.length, 1);
       assert.match(log[0], why);
+    });
+  }
+
+  const OTHER = `"${'a'.repeat(64)}"`;
+  const ABOUT_ANOTHER = {
+    'a part, to an If-Range of another version': [
+      { Range: 'bytes=0-9', 'If-Range': OTHER },
+      () => part(`bytes 0-9/${TOTAL}`, 10),
+    ],
+    'not modified, of another version': [{ 'If-None-Match': OTHER }, () => new Response(null, { status: 304 })],
+  };
+  for (const [name, [headers, respond]] of Object.entries(ABOUT_ANOTHER)) {
+    test(`${name}: 502`, async () => {
+      const { get } = await answering(respond);
+      const answer = await get(AT, { headers });
+      assert.equal(answer.status, 502);
+      assert.match(await answer.text(), /another version/);
     });
   }
 

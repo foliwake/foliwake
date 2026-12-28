@@ -70,6 +70,7 @@ function cachingOf({ status, headers }: Response): string {
 }
 
 const extensionOf = (path: string): string => path.slice(path.lastIndexOf('.'));
+const sha256Of = (path: string): string => path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.'));
 
 const typeOf = (extension: string): string => DATA_FILE_TYPES[extension] ?? 'application/octet-stream';
 
@@ -94,7 +95,7 @@ function otherType(path: string, { status, headers }: Response): string | null {
 function checkedFile(path: string, asked: AskedFile, response: Response): CheckedAnswer {
   const declared = otherType(path, response);
   if (declared !== null) return { why: `it sent ${declared} for a ${extensionOf(path)} file` };
-  return checkedAnswer(asked, extensionOf(path), response);
+  return checkedAnswer(asked, { sha256: sha256Of(path), extension: extensionOf(path) }, response);
 }
 
 /** Whether a 403 is the answer of a site that sends a large file in parts only, and no refused sign-in. */

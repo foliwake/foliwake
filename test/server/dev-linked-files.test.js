@@ -223,6 +223,36 @@ test('a few files at once for the whole server; one that nobody waits for leaves
   assert.equal((await get(addressOf(queued[0]))).status, 200, 'asked for again, it is fetched');
 });
 
+test('another sign-in that may read it, while a file waits for its turn: every file is sent', T, async () => {
+  const items = Array.from({ length: 6 }, (_, n) => newRecording(`voice/turn-${n}`));
+  const { release, held } = heldState();
+  const { get, state, log } = await opened(items, { held }, { keepSite: true });
+  const before = log.length;
+  const waiting = items.map((item) => get(addressOf(item)));
+  await waitFor(() => state.reads.length === 4);
+  await new Promise((resolve) => setTimeout(resolve, 100)); // time for the others to join the queue
+  state.signIn = 'other';
+  release();
+  const statuses = (await Promise.all(waiting)).map(({ status }) => status);
+  assert.deepEqual(statuses, Array(6).fill(200));
+  assert.equal(log.length, before);
+});
+
+test('a refusal of the sign-in of before says nothing of the others', T, async () => {
+  const [stale, good] = [newRecording('voice/stale'), newRecording('voice/good')];
+  let refuse;
+  const opening = () => new Promise((_, reject) => (refuse = () => reject(new Error('it answered 401 for a file'))));
+  const { get, state } = await opened([stale, good], { opening }, { keepSite: true });
+  const waiting = get(addressOf(stale));
+  await waitFor(() => refuse !== undefined);
+  Object.assign(state, { signIn: 'other', opening: undefined });
+  assert.equal((await get('/a')).status, 200);
+  refuse();
+  assert.equal((await waiting).status, 502);
+  assert.equal((await get(addressOf(good))).status, 200);
+  assert.equal((await get(addressOf(stale))).status, 200);
+});
+
 test('files that a storage holds whole count in the memory budget of downloads', T, async () => {
   const [first, second] = [newRecording('voice/one'), newRecording('voice/two')];
   const { release, held } = heldState();
@@ -439,44 +469,62 @@ test('a data file of the content folder stays what it was beside a linked one', 
   assert.equal((await get(addressOf(item))).status, 200);
 });
 
-describe('a data file of the folder with the address of a catalog file', T, () => {
+describe('a data file of the folder that is called what a catalog file is', T, () => {
   const DATA = { allow: ['.mp3'], maxReleaseBytes: 1e9 };
   const own = recording(7);
   let item;
   let local;
   beforeEach(() => {
     item = newRecording();
-    local = path.join(folder.cwd, 'content', addressOf(item).slice('/media/'.length));
+    local = path.join(folder.cwd, 'content', `${item.version.sha256}.mp3`);
   });
   afterEach(async () => {
     await rm(local, { force: true });
     await rm(`${local}.ptr`, { force: true });
   });
 
-  /** What the address gives when the page links both, or the item alone. */
-  async function sentWith(links) {
-    await folder.writeBody(links.join('\n\n'));
+  /** A page that links both: what each link says besides its address and name, and what its address gives. */
+  async function bothLinks() {
+    await folder.writeBody(`[own](./${path.basename(local)})\n\n[item](asset:voice/intro)`);
     const { get } = await folder.start({ items: [item], reads: [] }, { data: DATA });
-    assert.equal((await get('/a')).status, 200);
-    const answer = await get(addressOf(item));
-    assert.equal(answer.status, 200);
-    return bodyOf(answer);
+    const html = await (await get('/a')).text();
+    const links = [
+      ...html.matchAll(/<a href="([^"]+)" (type="audio\/mpeg" data-file="audio") data-file-name="([^"]+)"/g),
+    ];
+    assert.equal(links.length, 2, html);
+    const answers = [];
+    for (const [, href] of links) {
+      const answer = await get(href, rangeOf('bytes=0-'));
+      answers.push({ href, status: answer.status, bytes: await bodyOf(answer) });
+    }
+    return { answers, names: links.map(([, , , name]) => name) };
   }
-  const both = () => [`[own](./${path.basename(local)})`, '[item](asset:voice/intro)'];
 
-  test('a page links it: it is sent, as any data file', async () => {
+  test('a page links both: two addresses, and each gives its own file', async () => {
     await writeFile(local, own);
-    assert.ok((await sentWith(both())).equals(own));
+    const { answers, names } = await bothLinks();
+    assert.deepEqual(names, [path.basename(local), 'intro.mp3']);
+    assert.notEqual(answers[0].href, answers[1].href);
+    assert.deepEqual(
+      answers.map(({ status }) => status),
+      [206, 206],
+    );
+    assert.ok(answers[0].bytes.equals(own));
+    assert.ok(answers[1].bytes.equals(item.sent));
   });
 
-  test('a page links it, and only its pointer is here: the catalog answers', async () => {
+  test('the local one is refused by its pointer: its link gives nothing, not the file of the catalog', async () => {
     const pointer = { sha256: sha256Of(own), bytes: own.length, type: 'audio/mpeg' };
     await writeFile(`${local}.ptr`, pointerBytes(pointer));
-    assert.ok((await sentWith(both())).equals(item.sent));
+    const { answers } = await bothLinks();
+    assert.equal(answers[0].status, 404);
+    assert.ok(answers[1].bytes.equals(item.sent));
   });
 
-  test('no page links it: the catalog answers', async () => {
-    await writeFile(local, own);
-    assert.ok((await sentWith(both().slice(1))).equals(item.sent));
+  test('the address a file is published at is none of the catalog here', async () => {
+    const { get } = await opened([item], {}, { data: DATA });
+    assert.equal((await get(`/media/${path.basename(local)}`)).status, 404);
+    assert.equal((await get(addressOf(item))).status, 200);
+    assert.equal((await get('/media/.asset/other.mp3')).status, 404);
   });
 });

@@ -161,6 +161,10 @@ test('a linked file is checked by `page check` and `foliwake dev` alike; dev kno
   const shown = await built(LINKS, assets);
   assert.deepEqual(shown.codes, []);
   assert.equal(shown.body, checked.body);
+  assert.match(checked.body, new RegExp(`href="/media/${'1'.repeat(64)}\\.mp3"`), 'the address it is published at');
+  const linkAddress = ({ sha256, ext }) => `/here/${sha256}.${ext}`;
+  const led = await built(LINKS, linked({ item: recording }, { pictures, linkAddress }));
+  assert.equal(led.body, checked.body.replaceAll('/media/', '/here/'), 'nothing else of a link differs in dev');
   assert.match(shown.body, /data-file-name="arm\.mp3"/);
   const pageOf = (body) => ({ body, source: 'a.md', assets: shown.assets });
   assert.deepEqual(assets.shownBy([pageOf('')]), [], 'no picture to send');

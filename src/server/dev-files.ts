@@ -63,45 +63,19 @@ export interface FileRequest {
 export interface CatalogFilesNow {
   pictureOf: PictureOf;
   fileOf: LinkedFileOf;
-  /** Whether a page links this data file of the content folder. */
-  linksLocal: (source: string) => boolean;
-}
-
-const isMissing = (error: unknown): boolean =>
-  error instanceof NotFound || (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
-
-/**
- * A data file of the content folder or of the media catalog. Both have addresses below `/media/`, and a local file
- * may be called what a file of the catalog is: `<sha256>.mp3`. The one rule: a data file that a page of the present
- * site links by its path has its address, with its own checks. The catalog answers when there is none, or when that
- * file cannot be sent, and a data file that no page links comes last.
- */
-async function serveStoredFile(
-  res: ServerResponse,
-  { contentRoot, data, linked }: DevFiles,
-  { path, segments: [first, ...rest], method, headers }: FileRequest,
-  { fileOf, linksLocal }: CatalogFilesNow,
-): Promise<boolean> {
-  const isLocal = first === 'media' && isDevDataRequest(data, rest);
-  const sendLocal = () => serveDevData(res, { contentRoot, data: data!, rest, method, headers }).then(() => true);
-  if (isLocal && linksLocal(rest.join('/'))) {
-    const isSent = await sendLocal().catch((error: unknown) => {
-      if (res.headersSent || !isMissing(error)) throw error;
-      return false;
-    });
-    if (isSent) return true;
-  }
-  if (await linked.serve(res, { path, method, headers }, fileOf)) return true;
-  if (isDownloadAddress(path)) throw new NotFound();
-  return isLocal && sendLocal();
 }
 
 /** Answers a request for one of these files; false for any other path. */
 export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest, now: CatalogFilesNow) {
-  const { cwd, collections, media, pictures } = files;
-  const { path, segments, query, method } = request;
-  if (await serveStoredFile(res, files, request, now)) return true;
+  const { cwd, contentRoot, data, collections, media, pictures, linked } = files;
+  const { path, segments, query, method, headers } = request;
+  if (await linked.serve(res, { path, method, headers }, now.fileOf)) return true;
+  if (isDownloadAddress(path)) throw new NotFound();
   const [first, ...rest] = segments;
+  if (first === 'media' && isDevDataRequest(data, rest)) {
+    await serveDevData(res, { contentRoot, data, rest, method, headers });
+    return true;
+  }
   if (first === 'media' && segments.length > 1) {
     await serveMediaVariant(res, media, rest, query, method);
     return true;

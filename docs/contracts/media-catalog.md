@@ -848,24 +848,23 @@ one before every request is answered, or the question takes 30 seconds, there is
   newest word of the server counts. Without `--watch`, another build that waited for the same original goes by its own
   answer, which ends within the 30 seconds.
 - `page check` reads no original.
-- **Linked files.** A link is checked as at a sync by both, and has the HTML it will be published with. Without an answer
-  it is `<a href="#">`. The nearest names are not told for a link. `foliwake dev` sends the files at their addresses,
-  `/media/<sha256>.<ext>`:
+- **Linked files.** A link is checked as at a sync by both. `page check` gives it the HTML it will be published with, and
+  so does `foliwake dev` but for the address. Without an answer it is `<a href="#">`. The nearest names are not told for
+  a link. `foliwake dev` sends the files at addresses of their own, `/media/.asset/<sha256>.<ext>`: a data file of the
+  content folder is at `/media/<its path>`, and no part of such a path begins with a dot, so the two never share an
+  address, whatever a local file is called, and each link has the checks of its own file.
   - Only a file that a page of the present site links is sent, by the rule of the pictures above: the answer that names
     this item and version still counts, for the same server, site and sign-in. This is asked before anything is done for
     a request, also for a file that is on this computer, and again right before the first byte of the answer, since the
-    fetch may have taken minutes. Any other address is `404`, unless a data file of the content folder has it.
-  - **One address for two files.** A data file of the content folder may be called `<sha256>.<ext>` itself. One that a
-    page of the present site links by its path, or as a companion, has its address, with its own checks (a pointer beside
-    it included). The catalog answers when there is none, or when that file cannot be sent. A data file that no page
-    links comes last.
+    fetch may have taken minutes. Any other of these addresses is `404`.
   - The file is fetched when a browser first asks for it, by item and version (§8), once however many requests wait. It
-    is written to a temporary file as it comes, and gets its name in `<user cache>/files/sha256/<xx>/<sha256>`, the cache
-    that `foliwake asset fetch` fills too, once its size and SHA-256 are right. The requests are answered after that. A
-    browser that leaves ends no fetch that began; a server that sends nothing for 30 seconds does, and so does the end of
-    `dev`. Four files are fetched at once by one `dev`, the others wait; a file that nobody waits for any more leaves
-    that queue. A file that a storage on this computer holds whole in memory while it sends it counts in the 128 MiB of
-    the downloads (§8); one over that cannot be had at the moment (`502`).
+    is written to a temporary file as it comes, and gets its name in `<user cache>/files/sha256/<xx>/<sha256>`, the
+    cache that `foliwake asset fetch` fills too, once its size and SHA-256 are right. The requests are answered after
+    that. A browser that leaves ends no fetch that began; a server that sends nothing for 30 seconds does, and so does
+    the end of `dev`. Four files are fetched at once by one `dev`, the others wait; a file that nobody waits for any
+    more leaves that queue. When its turn comes, the question above is asked for the file again, so it is fetched with
+    the sign-in of then. A file that a storage on this computer holds whole in memory while it sends it counts in the
+    128 MiB of the downloads (§8); one over that cannot be had at the moment (`502`).
   - Every file is hashed whole through the open handle that it is sent from, a fetched one too, once for as long as it is
     the same file (device, inode, size, times of change). One that was replaced or written to is hashed again. A damaged
     one is removed and fetched again.
@@ -875,8 +874,9 @@ one before every request is answered, or the question takes 30 seconds, there is
     its kind (releases-delivery.md §8.6): `206` for a range, `304`, `416`, and a large indexed file in parts only. A file
     that is only downloaded has the policy of §8.1 with every one of these answers, and its name in the link.
   - A file that cannot be had is `502` with the reason, and the terminal says it once, until the file is sent. After a
-    failure that is about the file alone the next request tries again. After any other no linked file and no picture is
-    sent until the next page load, as above.
+    failure that is about the file alone the next request tries again, and so it is after a failure of a link or sign-in
+    that is not the present one any more. After any other no linked file and no picture is sent until the next page
+    load, as above.
   - `dev --remote` passes the files of the deployed site through ([content-components.md](content-components.md) §9).
 - **Where the working files name an item.** `media.uses` (§11) cannot know pages on a computer. The engine tells the open
   CLI of them through its local runtime (`namedPictures`): each name in the pages of the site's working folders, of a
@@ -1237,8 +1237,9 @@ them (§6).
 - A refusal is no answer about the file: `403`, `404`, `422` and `503` say the same for a file that is not there. They
   are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
-- An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder that
-  takes prefixes decides by its default form. The dev servers take for such a file exactly the addresses an origin does; a
+- An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder
+  that takes prefixes decides by its default form. `foliwake dev --remote` takes for such a file exactly the addresses
+  an origin does. `foliwake dev` sends a linked one at its own address (§6.2) and answers `404` at each of these; a
   local file whose folders only look like one (`scripts/demo.fwdl/app.js`) is served as any other.
 
 | Responder | Answer |

@@ -25,7 +25,7 @@ import { CODE_ROOTS, CODE_ROOT_FILES } from '../publish/git.js';
 import type { DevServerOptions } from './dev-options.js';
 import type { PictureName, PictureOf } from './dev-assets.js';
 import { createDraftReporter } from './dev-drafts.js';
-import type { LinkedFileOf, LinkedName } from './dev-linked.js';
+import { type LinkedFileOf, type LinkedName, linkedAddress } from './dev-linked.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
 import { type ObservedTree, SETTLED_AFTER_MS, observeFiles } from './observed-files.js';
@@ -51,8 +51,6 @@ export interface DevSite {
   pictureOf: PictureOf;
   /** The same for a file of the media catalog that a page links. */
   fileOf: LinkedFileOf;
-  /** Whether a page of the present site links this data file of the content folder (its path there), or a companion. */
-  linksLocal: (source: string) => boolean;
 }
 
 export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourceRoots' | 'data' | 'collections'> {
@@ -132,25 +130,13 @@ interface CatalogFiles {
   assets: LocalAssets;
   pictures: ReadonlyMap<string, LocalPicture>;
   linked: ReadonlyMap<string, LocalFile>;
-  /** The data files of the content folder that the pages link, and their companions, by their paths there. */
-  local: ReadonlySet<string>;
-}
-
-/** The data files that finished pages link, each with its companions beside it. */
-function localDataOf(pages: SiteResult['pages']): Set<string> {
-  const files = pages.filter(({ body }) => body !== null).flatMap(({ data }) => Object.entries(data ?? {}));
-  const withCompanions = files.flatMap(([source, { companions }]) => [
-    source,
-    ...companions.map(({ name }) => path.posix.join(path.posix.dirname(source), name)),
-  ]);
-  return new Set(withCompanions);
 }
 
 function catalogFilesOf({ assets, site: { pages } }: BuiltSite): CatalogFiles | null {
   if (assets === null) return null;
   const pictures = assets.shownBy(pages).map((each) => [keyOf({ ...each, ...each.version }), each] as const);
   const linked = assets.linkedBy(pages).map((each) => [keyOfFile(each.version), each] as const);
-  return { assets, pictures: new Map(pictures), linked: new Map(linked), local: localDataOf(pages) };
+  return { assets, pictures: new Map(pictures), linked: new Map(linked) };
 }
 
 /**
@@ -222,8 +208,7 @@ function withCatalogFiles(compile: (assets?: LocalAssets) => Promise<BuiltSite>,
   }
 
   const fileOf = (name: LinkedName) => allowed(({ linked }) => linked.get(keyOfFile(name)));
-  const linksLocal = (source: string) => shown?.local.has(source) ?? false;
-  return { build, again, pictureOf, fileOf, linksLocal };
+  return { build, again, pictureOf, fileOf };
 }
 
 export function createDevSite(options: DevSiteOptions): DevSite {
@@ -241,7 +226,10 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return lastCode;
   }
 
-  const newAssets = () => (assetSource === null ? null : new LocalAssets({ source: assetSource, pictures, drafts }));
+  const newAssets = () =>
+    assetSource === null
+      ? null
+      : new LocalAssets({ source: assetSource, pictures, drafts, linkAddress: linkedAddress });
 
   async function compile(assets = newAssets()): Promise<BuiltSite> {
     const code = await readCode();

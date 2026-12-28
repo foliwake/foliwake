@@ -71,6 +71,8 @@ export interface LocalAssetsOptions {
   pictures?: LocalPictures | null;
   /** The drafts of the project, for `foliwake dev`; absent: they count nowhere. */
   drafts?: DraftSource | null;
+  /** Where links lead that somebody follows here; absent: the address each file is published at. */
+  linkAddress?: ((version: AssetVersion) => string) | undefined;
   now?: () => number;
 }
 
@@ -205,15 +207,18 @@ export class LocalAssets implements PageAssets {
     if (known.item === null) return unknownAsset(reference, near);
     const found = usableAsset(known.item, { reference, use, maxBytes: answer.maxBytes });
     if (found.kind !== 'bound') return found;
-    if (use === 'file') this.#link(found, known.item);
-    else this.#give(found, reference, known.item);
+    if (use === 'file') return this.#link(found, known.item);
+    this.#give(found, reference, known.item);
     return found;
   }
 
-  #link({ item: id, n }: BoundAsset, item: LocalAsset): void {
+  #link(asset: BoundAsset, item: LocalAsset): BoundAsset {
+    const { item: id, n } = asset;
     const pieces = (reading: Reading) => this.#ofServer((server) => server.pieces(item, reading));
     const held = () => this.#ofServer((server) => server.held(item));
     this.#linked.set(`${id}@${n}`, { name: item.path, version: item.version, pieces, held });
+    const address = this.#options.linkAddress?.(item.version);
+    return address === undefined ? asset : { ...asset, address };
   }
 
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
@@ -261,14 +266,21 @@ export class LocalAssets implements PageAssets {
 
   /** What the server whose items these are gives of a file. Only a lost file is about this item alone. */
   async #ofServer<T>(ask: (server: AssetServer) => Promise<T>): Promise<T> {
+    const told = this.#told;
+    const server = await this.#answerer();
+    // The answer is old, which its standing tells everybody who asks.
+    if (server === null) throw new Error('the folder has another link or sign-in now');
     try {
-      const server = await this.#answerer();
-      if (server === null) throw new Error('the folder has another link or sign-in now');
       return await ask(server);
     } catch (error) {
-      if (!(error instanceof OriginalUnavailable)) this.#isLost = true;
+      if (!(error instanceof OriginalUnavailable) && (await this.#isStill(told))) this.#isLost = true;
       throw error;
     }
+  }
+
+  /** Whether `told` is the answer that counts, of the server and sign-in of now: a failure of another one says nothing. */
+  async #isStill(told: Told | null): Promise<boolean> {
+    return (await this.#answerer()) !== null && this.#told === told;
   }
 }
 

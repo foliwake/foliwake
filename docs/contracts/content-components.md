@@ -786,7 +786,7 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   control character: the path rules (§5.2, rule 2) refuse the link with `CONTENT_DATA_PATH`.
 - **Files of the media catalog (amendment 2026-12-28).** A link `[text](asset:<path>)` names an item of the site's media
   catalog that is no picture ([media-catalog.md](media-catalog.md) §6). It gets the same attributes and the address of
-  publication mode, with or without the `files` setting. An item of the kind `file` has `data-file="file"` and
+  publication mode (in `foliwake dev` one of its own, media-catalog.md §6.2), with or without the `files` setting. An item of the kind `file` has `data-file="file"` and
   `download`. Nothing else of this section applies to it.
 - A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
   the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
@@ -1093,6 +1093,7 @@ Checked by the `page check` command.
 | A non-normalized form of an existing path, such as `/questions/` | 308 redirect to the normalized path |
 | `/media/<path>` | File under the content root, using the rules of 5.2 (allowed extensions, inside the root, no dotfiles) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Working-directory file with extension `.js` (`text/javascript`), `.css` (`text/css`) or `.json` (`application/json`), or a font or image file — `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.jpg`/`.jpeg`, `.webp`, `.avif`, `.gif` (their `font/*` / `image/*` types; an `.svg` with `Content-Security-Policy: … sandbox`) — and no dotfiles |
+| `/media/.asset/<sha256>.<ext>` | A file of the media catalog that a page links ([media-catalog.md](media-catalog.md) §6.2) |
 | `/_dev/diagnostics` | HTML list of all current diagnostics in the content root, including those for other files |
 | `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Only with `--watch`: the reload event stream (GET only, otherwise 405), its client script, and the shared worker that holds one stream for all tabs of a browser, which opens at most six connections to an origin (a page without shared workers holds a stream of its own, with that limit); the page names the worker with a version of its content (`?v=`), so it never talks to one of another version; 404 without `--watch` |
 | Anything else, `..`, encoded `/` or `\`, NUL, paths escaping a root | 404 |
@@ -1127,7 +1128,9 @@ with `Accept-Encoding: identity`; several ranges, a range with another `If-Range
 whole file is asked for. A `200`, `206`, `304` or `416` is compared with the request before anything is passed on:
 
 - the span of a `206` is the one that was asked for, of a size that has it, and its length fits; a `416` names a size that
-  the range lies beyond; a `304` answers an `If-None-Match`;
+  the range lies beyond; a `304` answers an `If-None-Match`; no other answer has a `Content-Range`;
+- a length is a number, and an ETag that is a SHA-256 is that of the address, in the answer and, for a `206` or `304`, in
+  the request;
 - a file that is sent in parts only (releases-delivery.md §8.6.8) is not passed on whole or by a range that this rule
   refuses, and an indexed file not without its size;
 - the content type is that of the extension.

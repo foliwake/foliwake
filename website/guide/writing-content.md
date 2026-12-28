@@ -201,7 +201,8 @@ What you may read when a link does not work:
 `foliwake page check` finds the first five. How a file gets into the catalog, and what else is missing, is in the
 [limitations](/reference/limitations#media-downloads).
 
-**While you write.** `foliwake dev` plays and downloads these files too. The first time a browser asks for one, it is
+**While you write.** `foliwake dev` plays and downloads these files too. The address in a link is another one there, so
+code of the site takes it from the link (`href`) and goes by `data-file`, not by the form of the address. The first time a browser asks for one, it is
 fetched from the server your folder is linked to, with your sign-in, and kept on this computer; it starts once all of it
 is here. When a file does not come, the terminal says why, and so does its address in the browser:
 

@@ -93,7 +93,7 @@ function rewrite({ link, place, asset }: ReadLink): void {
   }
   const { version } = asset;
   markDataLink(link, markOf({ version, name: nameFor(place, asset), occurrence: place.occ }));
-  link.url = `/media/${version.sha256}.${version.ext}`;
+  link.url = asset.address ?? `/media/${version.sha256}.${version.ext}`;
 }
 
 /** What is wrong with a link, or cannot be told here. */

@@ -18,6 +18,7 @@ export interface AskedFile {
 export type CheckedAnswer = { why: string } | { why: null; length: number | null; contentRange: string | null };
 
 const SIZE = /^\d{1,15}$/;
+const SHA256_ETAG = /^"[0-9a-f]{64}"$/;
 const SPAN = /^bytes (\d{1,15})-(\d{1,15})\/(\d{1,15})$/;
 const BEYOND = /^bytes \*\/(\d{1,15})$/;
 
@@ -33,7 +34,23 @@ const isEncoded = (headers: Headers): boolean => (headers.get('content-encoding'
 /** The length the answer states of its body as the file has it; null without one. */
 function statedLength(headers: Headers): number | null {
   const value = headers.get('content-length');
-  return value === null || isEncoded(headers) || !SIZE.test(value) ? null : Number(value);
+  return value === null || isEncoded(headers) ? null : Number(value);
+}
+
+/** One file is asked for by its SHA-256, so every ETag that is one has to be the same. */
+const isOther = (etag: string | null | undefined, sha256: string): boolean =>
+  typeof etag === 'string' && SHA256_ETAG.test(etag) && etag !== `"${sha256}"`;
+
+/** What is wrong with an answer of any status by itself: its headers say two things, or something that is no value. */
+function contradiction({ headers: asked }: AskedFile, sha256: string, { status, headers }: Response): string | null {
+  const length = headers.get('content-length');
+  if (length !== null && !SIZE.test(length)) return 'it stated a length that is no number';
+  if (isOther(headers.get('etag'), sha256)) return 'it sent the ETag of another file';
+  const hasSpan = headers.get('content-range') !== null;
+  if (hasSpan && status !== 206 && status !== 416) return `it named a part of the file in an answer with ${status}`;
+  if (status === 206 && isOther(asked['If-Range'], sha256)) return 'it sent a part to a request for another version';
+  if (status === 304 && isOther(asked['If-None-Match'], sha256)) return 'it said "not modified" of another version';
+  return null;
 }
 
 const WHOLE_REFUSED = 'it sent the whole of a file that is sent in parts only';
@@ -67,8 +84,17 @@ function checkedBeyond({ headers: asked }: AskedFile, headers: Headers): Checked
   return isDue ? fits(null, `bytes */${size}`) : wrong('it refused a range that the file has, or did not say its size');
 }
 
-/** Compares an answer (200, 206, 304 or 416) with the request; `extension`: with its dot. */
-export function checkedAnswer(asked: AskedFile, extension: string, { status, headers }: Response): CheckedAnswer {
+/** The file that was asked for: its SHA-256, and its extension with the dot. */
+export interface NamedFile {
+  sha256: string;
+  extension: string;
+}
+
+/** Compares an answer (200, 206, 304 or 416) with the request, and what it says with itself. */
+export function checkedAnswer(asked: AskedFile, { sha256, extension }: NamedFile, response: Response): CheckedAnswer {
+  const { status, headers } = response;
+  const contradicts = contradiction(asked, sha256, response);
+  if (contradicts !== null) return wrong(contradicts);
   if (status === 200) return checkedWhole(asked, extension, headers);
   if (status === 206) return checkedPart(asked, extension, headers);
   if (status === 416) return checkedBeyond(asked, headers);

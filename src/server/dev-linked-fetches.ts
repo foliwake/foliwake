@@ -6,12 +6,14 @@
 import { Readable } from 'node:stream';
 
 import { type LocalFile, OriginalUnavailable } from '../catalog/index.js';
+import type { AssetVersion } from '../content/page-assets.js';
 import type { BlobCache } from '../files/local/blob-cache.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { downloads } from '../http/download-bound.js';
 import { IdleWatch, unlessAborted } from '../shared/idle-watch.js';
 import { turns } from '../shared/turns.js';
 import { watchedPieces } from '../shared/watched-pieces.js';
+import { NotFound } from './local-code.js';
 
 /** How many files are on their way at once. */
 export const FETCHES_AT_ONCE = 4;
@@ -19,9 +21,12 @@ export const FETCHES_AT_ONCE = 4;
 /** How long a server may send nothing. */
 const IDLE_MS = 30_000;
 
+/** The file as the present site has it, with the sign-in of now; null: it may not be sent any more. */
+export type FileNow = () => Promise<LocalFile | null>;
+
 export interface LinkedFetches {
   /** Settles once the file is in the cache, or cannot be had. `gone`: this request waits no more. */
-  bring(file: LocalFile, gone: AbortSignal): Promise<void>;
+  bring(version: AssetVersion, fileNow: FileNow, gone: AbortSignal): Promise<void>;
   /** Ends every fetch; settles once nothing of an unfinished one is left. */
   stop(): Promise<void>;
 }
@@ -56,8 +61,10 @@ export function linkedFetches(cache: BlobCache): LinkedFetches {
   /** By SHA-256. */
   const running = new Map<string, Fetch>();
 
-  async function fetchFile(file: LocalFile): Promise<void> {
-    const { sha256, bytes } = file.version;
+  /** Asked when its turn has come: while it waited, the site may have been built again, or the sign-in be another. */
+  async function fetchFile({ sha256, bytes }: AssetVersion, fileNow: FileNow): Promise<void> {
+    const file = await unlessAborted(fileNow(), stopping.signal);
+    if (file === null) throw new NotFound();
     const watch = new IdleWatch(stopping.signal, IDLE_MS);
     await downloads.run(async (hold) => {
       hold(await watch.during(() => file.held(), silent));
@@ -65,13 +72,13 @@ export function linkedFetches(cache: BlobCache): LinkedFetches {
     });
   }
 
-  function begin(file: LocalFile): Fetch {
-    const { sha256 } = file.version;
+  function begin(version: AssetVersion, fileNow: FileNow): Fetch {
+    const { sha256 } = version;
     const abandoned = new AbortController();
     const fetch: Fetch = { result: Promise.resolve(), waiting: 0, hasTurn: false, abandoned };
     const work = () => {
       fetch.hasTurn = true;
-      return fetchFile(file);
+      return fetchFile(version, fileNow);
     };
     fetch.result = inTurn(AbortSignal.any([abandoned.signal, stopping.signal]), work)
       .catch((error: unknown) => Promise.reject(asBusy(error)))
@@ -92,9 +99,9 @@ export function linkedFetches(cache: BlobCache): LinkedFetches {
     fetch.abandoned.abort(new Error('nobody waits for the file'));
   }
 
-  async function bring(file: LocalFile, gone: AbortSignal): Promise<void> {
-    const { sha256 } = file.version;
-    const fetch = running.get(sha256) ?? begin(file);
+  async function bring(version: AssetVersion, fileNow: FileNow, gone: AbortSignal): Promise<void> {
+    const { sha256 } = version;
+    const fetch = running.get(sha256) ?? begin(version, fileNow);
     fetch.waiting += 1;
     try {
       await unlessAborted(fetch.result, gone);
