@@ -3,7 +3,8 @@
 import { useEffect, useReducer, useRef } from 'react';
 
 import type { CoreClient } from '../../../api/core';
-import type { MediaItem, MediaRow } from '../../../api/media-types';
+import type { MediaItem, MediaList, MediaRow } from '../../../api/media-types';
+import { isPicture } from '../file-kind';
 import { failureOf } from '../use-answer';
 import { type Shown, next } from './shown-model';
 
@@ -11,8 +12,18 @@ import { type Shown, next } from './shown-model';
 export interface Listing {
   items: readonly MediaRow[];
   total: number;
-  /** Reads the next pictures of it; null when all are there. */
+  /** Reads the next page of it; null when all is there. */
   more: (() => void) | null;
+  /** Where the next page begins: another one after each page, also after one that brought no picture. */
+  cursor: string | null;
+}
+
+/** The pictures of a list, for the viewer to walk through; what is known to be another file is not counted. */
+export function listingOf(list: MediaList | null, more: () => void): Listing {
+  if (list === null) return { items: [], total: 0, more: null, cursor: null };
+  const items = list.items.filter(isPicture);
+  const total = list.total - (list.items.length - items.length);
+  return { items, total, more: list.cursor ? more : null, cursor: list.cursor };
 }
 
 /** So many pictures before the end of what was read, the next ones are asked for. */
@@ -24,13 +35,13 @@ export function useShown(core: CoreClient, site: string, start: { item: MediaIte
   });
   const asked = useRef(0);
   const reading = useRef<AbortController | null>(null);
-  const { items, more } = listing;
+  const { items, more, cursor } = listing;
   const at = items.findIndex(({ id }) => id === shown.id);
 
   useEffect(() => {
     if (at >= 0 && at >= items.length - AHEAD) more?.();
-    // Once for each step and each answer: a list that cannot be read is not asked for in a loop.
-  }, [at, items.length]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Once for each step and each page: a list that cannot be read is not asked for in a loop.
+  }, [at, items.length, cursor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => reading.current?.abort(), []);
 
   function open({ id, current }: MediaRow) {

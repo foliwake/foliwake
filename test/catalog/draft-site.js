@@ -24,11 +24,19 @@ export const writePage = (folder, id, body, fields) => write(folder, `content/${
 /** An item at `at` whose versions have these bytes, the last one the current. `history`: whether a server tells them. */
 export function itemOf(
   versions,
-  { at = 'signs/arm', width = 40, alt = 'An arm.', history = true, complete = true, isTrashed = false } = {},
+  {
+    at = 'signs/arm',
+    width = 40,
+    alt = 'An arm.',
+    history = true,
+    complete = true,
+    isTrashed = false,
+    kind = 'image',
+  } = {},
 ) {
   const files = versions.map((bytes, i) => ({ n: i + 1, sha256: sha256(bytes), ext: 'png' }));
   const { n, ...file } = files.at(-1);
-  const version = { ...file, kind: 'image', bytes: versions.at(-1).length, class: 'private' };
+  const version = { ...file, kind, bytes: versions.at(-1).length, class: 'private' };
   const told = { id: ID, path: at, n, version, alt, isTrashed, size: { width, height: 30 } };
   const versionFields = { versions: files, versionsComplete: complete };
   return { bytes: versions.at(-1), told, history: history ? versionFields : {} };

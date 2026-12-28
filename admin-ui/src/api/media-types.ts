@@ -13,6 +13,8 @@ export interface StoredFile {
 
 export interface MediaVersion extends StoredFile {
   n: number;
+  /** Of a file that is only downloaded: the extension its author's file had; else null. */
+  original: string | null;
   at: string;
   by: string;
 }

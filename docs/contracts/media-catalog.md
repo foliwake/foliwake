@@ -3,8 +3,8 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for both schemas of entries),
-with the core procedures `media.*` of §11 over it for still images and the browser sessions of §12. None of
-them takes a file of another kind yet. Of contract B it implements references to pictures
+with the core procedures `media.*` of §11 over it and the browser sessions of §12. Those that read know items of every
+kind; those that write take still images only yet. Of contract B it implements references to pictures
 (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
 that the parts that follow are built against one text and one set of golden vectors (§10). A part marked **reserved**
 is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
@@ -882,7 +882,8 @@ and nothing of the engine writes to it or removes from it.
 - **Invalid.** What claims a name and cannot be its draft is an error of every page that uses the name; the picture of
   the catalog is never shown in its place. It is checked as an original is: one still picture, whole, of the type of
   its extension, within the pixel budget and the size of an original; and within the image limit of the site, when an
-  answer told it. Also invalid: the name of an item in the trash, which only an answer can tell; two files of one name;
+  answer told it. Also invalid: the name of an item in the trash or of an item that is no picture, which only an answer
+  can tell; two files of one name;
   a picture format no page shows (`.svg`, `.heic`); anything but a regular file; and a former path of an item, which
   only an answer can tell. A file whose own name is no item path (`Left arm.png`) is an error for the name `asset push`
   would fold it to, but only when no file has that name exactly.
@@ -1077,11 +1078,27 @@ took.
 
 - The class of a version follows its kind (§4.1): an `image` original is `private`; `audio`, `indexed`, `geojson`,
   `text` and `file` are `media`. Build inputs and other bytes that must never be public are `private`.
-- The API reads an original by its item and version, never by its hash:
+- The API reads the file of a version, of any kind, by its item and version, never by its hash:
   `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
   `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
-  `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer), `429 RATE_LIMITED` over 1,200 requests a minute of one key
-  (not of its account). Whole, `Cache-Control: no-store`; the caller checks the SHA-256.
+  `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer) or `FILE_NOT_STREAMED` (it cannot send a file in pieces),
+  `429 RATE_LIMITED` over 1,200 requests a minute of one key (not of its account), `503 DOWNLOADS_BUSY` as below.
+  - It is sent whole, with the headers of §8.1 for every kind, `Cache-Control: no-store`, and a file name: the last
+    segment of the item's path as it is now, the version, and the extension of its format, or `original` for a file that
+    is only downloaded (`left-arm-v2.png`, `engine-v1.pdf`). No ranges.
+  - It is sent as it comes from the storage. The size is compared before the answer begins; the last piece that holds
+    a byte is sent only once the count of all bytes and their SHA-256 are right. So other bytes of the same size are a
+    `404` when the storage gives the file in one piece; else the connection ends before the answer is complete. The
+    caller checks the SHA-256 all the same.
+  - A storage that fails, or gives nothing for 30 seconds, is `503 MEDIA_ORIGINAL_UNREAD` before the first byte. After
+    it the connection ends, and the server's log says why. The time begins again with each answer and each read that
+    brought something. A client that takes less than 64 KiB in 30 seconds is cut off too.
+  - Four pictures are on their way at once in a server process, the others wait. Other files have a bound of their own,
+    shared with the downloads by hash ([files-api.md](files-api.md) "Download"): 16 at once, and 128 MiB of files that
+    the storage holds whole in memory while it sends them. Over it the answer is `503 DOWNLOADS_BUSY` at once, with
+    `Retry-After`. A local folder holds a file whole that it stored in one row (every file up to 4 MiB, and one that was
+    written in one request); such a file over 128 MiB is sent alone.
+  - Whether the file has a validation receipt is not asked: a version names a file only once it has one (§11).
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
 - The storage graph (`sites.storageGraph`) names the keys of the originals its pages are bound to, and asks the store
@@ -1129,10 +1146,11 @@ one, so today the rules decide only about objects that somebody put into the sto
   ```
 
   Ranges are allowed. `attachment` has no file name at the address by hash, since one address may have several names:
-  the name stands in the `download` of the link. A download by item and version names its file, made by the engine from
-  the path of the item and `original`, both of a restricted alphabet.
+  the name stands in the `download` of the link. A download by item and version (§8) names its file, made by the engine
+  from the path of the item and `original`, both of a restricted alphabet.
 - The policy is one function of the shared formats (`downloadOnlyHeaders`, `@foliwake/release-formats/download-only`).
-  A responder gives it the headers of its own (caching, length, ranges), and none of them can replace one of these.
+  A responder gives it the headers of its own (caching, length, ranges), and none of them can replace one of these. A
+  download by item and version gives it the file name too; any other name than the engine makes is refused.
 - A refusal is no answer about the file: `403`, `404`, `422` and `503` say the same for a file that is not there. They
   are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
@@ -1147,7 +1165,7 @@ one, so today the rules decide only about objects that somebody put into the sto
 | An origin over a store that cannot stream | `503` |
 | Website history, the review route of an integration | `403`; the availability check of a version hashes it as it streams |
 | The files API, with a sign-in key | sends it whole, `GET` only; `Range` is ignored. A dashboard session gets `404` |
-| A version of an item (`GET …/media/items/<item id>/versions/<n>`) | `422 MEDIA_KIND_UNSUPPORTED` (its download is not built yet) |
+| A version of an item (`GET …/media/items/<item id>/versions/<n>`), with a sign-in key or a dashboard session | sends it whole, with a file name (§8), `GET` only; `Range` is ignored |
 | The thumbnail of a version | `422 MEDIA_KIND_UNSUPPORTED`, as for any item that is no picture, also with an `If-None-Match` |
 | `foliwake dev`, `foliwake dev --remote` | `404`, before a file is read or the deployed site is asked |
 | The media proxy of an application (`@foliwake/server`) | `404`, without asking the site: it takes images only |
@@ -1231,8 +1249,9 @@ its uses record key and its bindings digest.
 ## 11. Core procedures
 
 `media.*` of core, over `/api/rpc` for a client with a sign-in key. They serve the files of one site; its scope is
-`{org, site}` of that site. Today they take still images only (kind `image`); a file of another kind is refused
-(`MEDIA_KIND_UNSUPPORTED`).
+`{org, site}` of that site. Those that read answer for items of every kind (§4.1). Those that write take still images
+only (kind `image`) as files yet; a file of another kind is refused (`MEDIA_KIND_UNSUPPORTED`). An item of another kind
+is edited, moved, trashed and restored as a picture is.
 
 | Procedure | Needs | Does |
 | --- | --- | --- |
@@ -1251,6 +1270,10 @@ its uses record key and its bindings digest.
 | `media.trash` | `media.write` and `read` | puts an item that no page of the live site or the preview shows in the trash |
 | `media.restore` | `media.write` | takes an item out of the trash, as it was |
 
+- **Kinds.** Each item says its `kind`, and each version `ext` and `original`: the extension the author's file had for
+  one of the kind `file`, else `null`. Width and height are those of pictures, `null` for any other file. `media.list`
+  with `kind` has the items of one kind. The nearest names that `media.resolve` tells for an unknown one are names of
+  pictures, since a page can show nothing else.
 - **Names.** An item is named by its path, by an alias, or by `~<id>`. The name is resolved first and the item itself is
   authorized (§9).
 - **Versions of a resolved item.** `versions` lists number, SHA-256 and extension of its newest 50 versions, the oldest of
@@ -1346,11 +1369,12 @@ its uses record key and its bindings digest.
   the picture is the one it was, and the catalog keeps no time of them. Of two changes in one second the path decides,
   and a change that was sent again later keeps the time of its request, so what was saved last is not always first. In
   the trash the time is that at which an item was put there.
-- **A missing alt text.** With `withoutAlt: true` a list has only items nobody gave an alt text: they have none, or a map
-  without a language. An empty text was saved on purpose and says that the picture is decoration, so such an item is not
-  among them. A map without a language is also how an edit takes a description away; the dashboard sends it when the
-  text is cleared, and an empty text only when somebody marks the picture as decoration. A text in one language is an
-  alt text: which languages a site needs, the catalog does not know.
+- **A missing alt text.** With `withoutAlt: true` a list has only pictures nobody gave an alt text: they have none, or a
+  map without a language. A file of another kind needs none and is never among them. An empty text was saved on purpose
+  and says that the picture is decoration, so such an item is not among them. A map without a language is also how an
+  edit takes a description away; the dashboard sends it when the text is cleared, and an empty text only when somebody
+  marks the picture as decoration. A text in one language is an alt text: which languages a site needs, the catalog does
+  not know.
 - **Cursors** name the place a list goes on after, its path or its time and path, with a digest of its site, filters and
   order; one of another list is refused (`CURSOR_INVALID`). An item that gets another place between two pages can be
   missed or seen twice: by path one that is renamed, by `newest` one that gets a new version, which then is at the top.
@@ -1390,12 +1414,9 @@ preview host of the same domain, cannot make the browser send anything here.
   GET /api/sites/<site>/media/items/<item id>/versions/<n>      (media.read)
   ```
 
-  The same people may read it as through the API: everybody with `media.read` on the site. It comes whole, to be saved
-  and not to be shown: `Content-Type: application/octet-stream` with `X-Content-Type-Options: nosniff`,
-  `Content-Disposition: attachment` with a file name (the last segment of the item's path as it is now, the version, the
-  extension of its format: `left-arm-v2.png`), `Cache-Control: no-store` and `Cross-Origin-Resource-Policy:
-  same-origin`. The refusals are those of §8, `404 MEDIA_ORIGINAL_MISSING` for a file that is gone or damaged among them;
-  the limit of 1,200 requests a minute counts an account. At most four originals are in the memory of a server process
-  at once, those asked for with a sign-in key among them; the next ones wait. A client that goes away, or takes no byte
-  for 30 seconds, ends its request, the read from the storage included. This is the engine's authenticated API: §8 holds, and no
-  origin, broker or preview host reads a private key.
+  The same people may read it as through the API: everybody with `media.read` on the site. The answer and the refusals
+  are those of §8, for a file of every kind; the limit of 1,200 requests a minute counts an account. At most four
+  pictures are on their way at once in a server process, those asked for with a sign-in key among them; the next ones
+  wait. A file of another kind may take long, so it waits for no turn and takes none. A client that goes away, or takes
+  no byte for 30 seconds, ends its request, the read from the storage included. This is the engine's authenticated API:
+  §8 holds, and no origin, broker or preview host reads a private key.

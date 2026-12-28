@@ -61,6 +61,7 @@ function localBucket(root: string): LocalBucketStore {
     get: async (key, options) => backing(root).get(key, options),
     head: async (key) => backing(root).head(key),
     getStream: async (key, options) => backing(root).getStream(key, options),
+    heldByStream: async (key) => backing(root).heldByStream(key),
     readBounded: async (key, maxBytes, options) => readBounded(backing(root), key, maxBytes, options),
     putCreateOnly: async (key, bytes, contentType, options) =>
       backing(root).putCreateOnly(key, bytes, contentType, options),

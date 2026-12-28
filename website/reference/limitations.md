@@ -470,7 +470,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       that a browser never shows ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)
       §8.1). No upload, page or release takes one.
       - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
-        refuse such a file instead of sending it. It cannot be downloaded by its item and version either.
+        refuse such a file instead of sending it.
+      - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.
+        A damaged file in the storage is found at its last piece, when the rest was already sent: the download then ends
+        before it is complete.
+      - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
+        storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
+        take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.25.0 does not ask again by itself: run it
+        again.
+      - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
+        downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
+        and no new versions of them, and pages cannot link them yet.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of

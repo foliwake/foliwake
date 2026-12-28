@@ -66,6 +66,7 @@
     "EDITOR_NO_LIVE_CODE": "not_found",
     "FIELD_BOUND": "refused",
     "FIELD_SERVER_OWNED": "forbidden",
+    "FILE_NOT_STREAMED": "unavailable",
     "FOLDER_UNKNOWN": "not_found",
     "FORBIDDEN": "forbidden",
     "IDEMPOTENCY_CONFLICT": "conflict",

@@ -3,16 +3,18 @@
 import type { ChannelUses, MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
 import { formatBytes } from '../storage/summary-texts';
 import { DownloadButton, DownloadProblem, useDownload } from './DownloadOriginal';
-import { Thumb } from './Thumb';
+import { FileMark, Thumb } from './Thumb';
+import { formatName, isPicture, isTooLargeToDownload } from './file-kind';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { when } from '@/lib/time';
 
 /** "PNG · 1200 × 800 · 1.8 MB"; without the size in pixels when the storage has no record of it. */
-export function factsOf({ ext, width, height, bytes }: SizedVersion): string {
+export function factsOf(version: SizedVersion): string {
+  const { width, height, bytes } = version;
   const pixels = width === null || height === null ? [] : [`${width} × ${height}`];
-  return [ext.toUpperCase(), ...pixels, formatBytes(bytes)].join(' · ');
+  return [formatName(version), ...pixels, formatBytes(bytes)].join(' · ');
 }
 
 export const currentOf = (item: MediaItem): SizedVersion => item.versions.find(({ n }) => n === item.current)!;
@@ -48,6 +50,14 @@ function Places({ n, current, uses }: { n: number; current: number; uses: MediaU
   );
 }
 
+function LookButton({ site, item, n, onLook }: Pick<VersionsProps, 'site' | 'item' | 'onLook'> & { n: number }) {
+  return (
+    <button type="button" className={LOOK_BUTTON} aria-label={`Look closely at version ${n}`} onClick={() => onLook(n)}>
+      <Thumb of={{ site, item: item.id, version: n }} alt="" className="h-11 w-16 rounded-md" />
+    </button>
+  );
+}
+
 export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps) {
   const current = currentOf(item);
   const download = useDownload(site);
@@ -60,14 +70,11 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
       <ul className="grid text-sm" data-testid="media-versions">
         {item.versions.toReversed().map((version) => (
           <li key={version.n} className="flex items-center gap-3 border-b py-2 last:border-0 max-sm:flex-wrap">
-            <button
-              type="button"
-              className={LOOK_BUTTON}
-              aria-label={`Look closely at version ${version.n}`}
-              onClick={() => onLook(version.n)}
-            >
-              <Thumb of={{ site, item: item.id, version: version.n }} alt="" className="h-11 w-16 rounded-md" />
-            </button>
+            {isPicture(item) ? (
+              <LookButton site={site} item={item} n={version.n} onLook={onLook} />
+            ) : (
+              <FileMark version={version} className="h-11 w-16 shrink-0 rounded-md" />
+            )}
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                 Version {version.n}
@@ -89,7 +96,12 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
                   Restore<span className="sr-only"> version {version.n}</span>
                 </Button>
               ) : null}
-              <DownloadButton download={download} item={item.id} version={version.n} />
+              <DownloadButton
+                download={download}
+                item={item.id}
+                version={version.n}
+                isTooLarge={isTooLargeToDownload(version)}
+              />
             </span>
           </li>
         ))}

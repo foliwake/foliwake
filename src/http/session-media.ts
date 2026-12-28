@@ -2,7 +2,7 @@
 //
 //   PUT …/api/sites/<site>/files/<sha256>.<ext>                                  an original, as with a sign-in key
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>/thumb/<grid|detail>     a small picture of a version
-//   GET …/api/sites/<site>/media/items/<id>/versions/<n>                         the original of a version, to keep
+//   GET …/api/sites/<site>/media/items/<id>/versions/<n>                         the file of a version, to keep
 //
 // The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before; core
 // checks the role: `files.write` for the upload, `media.read` for a thumbnail and an original. Nothing else of the files
@@ -11,7 +11,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
 import type { Grant } from '../core/grants.js';
-import { type OriginalRequest, readOriginal } from '../core/media/original.js';
+import { type OriginalRequest, findOriginal } from '../core/media/original.js';
 import { type ThumbnailRequest, thumbnailOf } from '../core/media/thumbnail.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { originalKindFor } from '../files/kinds.js';
@@ -26,7 +26,6 @@ import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
 import { ORIGINALS_PER_MINUTE, originalAsked } from './media-routes.js';
 import { sendOriginal } from './original-answer.js';
-import { SECURITY_HEADERS } from './wire.js';
 
 const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
 const THUMBNAIL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})\/thumb\/([a-z]+)$/;
@@ -65,13 +64,6 @@ function thumbnailAsked(method: string, pathname: string): ThumbnailRequest | nu
 /** The browser keeps the picture and asks again every time, so a right that was taken away ends at the next look. */
 const PRIVATE_PICTURE = { 'Cache-Control': 'private, no-cache', 'Cross-Origin-Resource-Policy': 'same-origin' };
 
-/** A file to save, never to show: no type a browser would open, no copy kept, and no use by another site. */
-const PRIVATE_FILE = {
-  ...SECURITY_HEADERS,
-  'Content-Type': 'application/octet-stream',
-  'Cross-Origin-Resource-Policy': 'same-origin',
-};
-
 export interface SessionMediaOptions {
   runtime: CoreRuntime;
   /** The limits of this server process, when another listener of it serves files too. */
@@ -100,12 +92,9 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
 
   async function original(res: ServerResponse, asked: OriginalRequest, grant: Grant) {
     if (!originals.hit(grant.principal)) {
-      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this account; wait a minute.');
+      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for files from this account; wait a minute.');
     }
-    await sendOriginal(res, {
-      read: (signal) => readOriginal({ runtime, grant }, asked, signal),
-      headersOf: ({ name }) => ({ ...PRIVATE_FILE, 'Content-Disposition': `attachment; filename="${name}"` }),
-    });
+    await sendOriginal(res, () => findOriginal({ runtime, grant }, asked));
   }
 
   async function picture(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {

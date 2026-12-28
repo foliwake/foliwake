@@ -28,7 +28,9 @@ const WHY = {
   missing: 'the storage of this site no longer holds its file',
   other: 'the storage of this site holds other bytes in its place',
   unread: 'the storage of this site did not answer',
+  cut: 'the answer with its file ended before the file was complete',
   download: 'it is a file to download, which is never held whole',
+  unstreamed: 'the storage of this site cannot send a file in pieces',
 } as const;
 
 /** The original of a version cannot be had, and in one word why. */
@@ -38,13 +40,19 @@ export class OriginalUnavailable extends Error {
   }
 }
 
-/** A question to the store. Of its own failure is told only whether it found damage or did not answer. */
-async function asked<T>(question: Promise<T>): Promise<T> {
+/** What a failure of the store means for the file asked for: only whether it found damage or did not answer. */
+export function storeFailure(error: unknown): OriginalUnavailable {
+  if (error instanceof OriginalUnavailable) return error;
+  const isDamaged = error instanceof StoreError && error.kind === 'integrity';
+  return new OriginalUnavailable(isDamaged ? 'other' : 'unread');
+}
+
+/** A question to the store; its failure is told as `storeFailure` says. */
+export async function asked<T>(question: Promise<T>): Promise<T> {
   try {
     return await question;
   } catch (error) {
-    const isDamaged = error instanceof StoreError && error.kind === 'integrity';
-    throw new OriginalUnavailable(isDamaged ? 'other' : 'unread');
+    throw storeFailure(error);
   }
 }
 

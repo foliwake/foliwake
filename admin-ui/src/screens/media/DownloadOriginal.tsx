@@ -57,10 +57,14 @@ interface DownloadButtonProps {
   version: number;
   /** With its words beside the icon, where there is room. */
   isWide?: boolean;
+  /** The page would hold the whole file: it is not downloaded here. */
+  isTooLarge?: boolean;
 }
 
-export function DownloadButton({ download, item, version, isWide = false }: DownloadButtonProps) {
-  const label = `Download the original of version ${version}`;
+const TOO_LARGE = 'This file is too large to be downloaded on this page.';
+
+export function DownloadButton({ download, item, version, isWide = false, isTooLarge = false }: DownloadButtonProps) {
+  const label = isTooLarge ? TOO_LARGE : `Download the original of version ${version}`;
   return (
     <Button
       type="button"
@@ -70,7 +74,7 @@ export function DownloadButton({ download, item, version, isWide = false }: Down
       aria-label={label}
       title={label}
       aria-busy={download.busy === version}
-      disabled={download.busy !== null}
+      disabled={isTooLarge || download.busy !== null}
       onClick={() => download.start(item, version)}
     >
       <Download aria-hidden="true" />

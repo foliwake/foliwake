@@ -1,7 +1,9 @@
 // How the routes of files and pictures refuse a request: one JSON shape, with the status of the refusal.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { OriginalUnavailable } from '../catalog/index.js';
 import { type CoreFailure, toCoreFailure } from '../core/errors.js';
+import { originalRefusal } from '../core/media/original.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { CheckUnfinished } from '../files/check-pool/unfinished.js';
 import { UploadProblem } from '../files/upload/problems.js';
@@ -29,6 +31,13 @@ function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished)
   sendJson(res, 503, { error: { code, message, ...again } });
 }
 
+// An answer that has begun can only end early, so what went wrong is said in the log.
+function cutOff(req: IncomingMessage, res: ServerResponse, error: unknown, runtime: CoreRuntime): void {
+  const why = error instanceof OriginalUnavailable ? error.message : String((error as Error)?.stack ?? error);
+  runtime.logDetail(`files ${req.method}: an answer was cut off: ${why}`);
+  res.destroy();
+}
+
 // Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
 export function sendFilesFailure(
   req: IncomingMessage,
@@ -37,7 +46,8 @@ export function sendFilesFailure(
   runtime: CoreRuntime,
 ): void {
   if (!req.complete) req.resume();
-  if (res.headersSent || error instanceof ClientGone) return void res.destroy();
+  if (error instanceof ClientGone) return void res.destroy();
+  if (res.headersSent) return cutOff(req, res, error, runtime);
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
   if (error instanceof UploadProblem) {
     if (typeof error.detail.retryAfter === 'number') res.setHeader('Retry-After', String(error.detail.retryAfter));
@@ -46,7 +56,7 @@ export function sendFilesFailure(
   if (error instanceof HttpRefusal) {
     return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
   }
-  const failure = toCoreFailure(error);
+  const failure = toCoreFailure(error instanceof OriginalUnavailable ? originalRefusal(error) : error);
   const { code, message, category } = failure.coreError;
   if (category === 'internal')
     runtime.logDetail(`files ${req.method} failed: ${String((failure.cause as Error)?.stack ?? failure)}`);

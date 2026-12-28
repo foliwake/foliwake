@@ -13,6 +13,9 @@ export interface CatalogKind {
 /** The kinds by id; a Map, so no inherited name such as `toString` is a kind. */
 export type CatalogKinds = ReadonlyMap<string, CatalogKind>;
 
+/** The kind of the items that pages show as pictures. */
+export const PICTURE_KIND = 'image';
+
 /** The kinds of `catalog-entry/1`. Never changed, not even by a new format: old entries are read by this table. */
 export const KINDS_1: CatalogKinds = new Map([
   ['geojson', { exts: ['geojson'], class: 'media' }],
@@ -34,3 +37,9 @@ export function kindOfExt(ext: string, kinds: CatalogKinds = CATALOG_KINDS): str
   for (const [id, kind] of kinds) if (kind.exts.includes(ext)) return id;
   return undefined;
 }
+
+/** Whether a file of this extension is a picture: a small one can be made of it, and a page can show it. */
+export const isPictureVersion = ({ ext }: Pick<VersionFacts, 'ext'>): boolean => kindOfExt(ext) === PICTURE_KIND;
+
+/** The class the versions of a kind are stored in; undefined for a kind this engine does not know. */
+export const classOfKind = (kind: string): VersionFacts['class'] | undefined => CATALOG_KINDS.get(kind)?.class;

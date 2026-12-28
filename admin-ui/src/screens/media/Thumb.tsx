@@ -1,10 +1,12 @@
 // The small picture of a version. It is fetched with the session's CSRF header when it comes near the screen, and shown
 // from memory; a picture that cannot be had leaves an icon, with the reason for a screen reader.
-import { ImageOff } from 'lucide-react';
+import { File as FileIcon, ImageOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { type PictureOf, type ThumbnailProfile, thumbnail } from '../../api/media-files';
+import type { MediaVersion } from '../../api/media-types';
 import { useApp } from '../../app-context';
+import { formatName } from './file-kind';
 
 import { cn } from '@/lib/utils';
 
@@ -76,6 +78,18 @@ export function Thumb({ of, profile = 'grid', alt, className }: ThumbProps) {
       {loaded !== null && loaded !== 'failed' ? (
         <img src={loaded.url} alt={alt} className="absolute inset-0 size-full object-contain" />
       ) : null}
+    </span>
+  );
+}
+
+/** In the place of a small picture, of a file that is none: nothing is asked of the server. */
+export function FileMark({ version, className }: { version: MediaVersion; className?: string }) {
+  return (
+    <span className={cn(FRAME, className)} data-thumb="none">
+      <span className="grid place-items-center gap-0.5">
+        <FileIcon className="size-5" aria-hidden="true" />
+        <span className="text-[0.625rem] leading-none font-medium">{formatName(version)}</span>
+      </span>
     </span>
   );
 }

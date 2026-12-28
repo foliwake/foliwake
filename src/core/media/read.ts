@@ -3,13 +3,12 @@
 // be missed or seen twice.
 import type { z } from 'zod';
 
-import { type CatalogItem, imageLimitOf } from '../../catalog/index.js';
-import { imageFactsOf } from '../../files/upload/receipts.js';
+import { type CatalogItem, PICTURE_KIND, imageLimitOf } from '../../catalog/index.js';
 import type { Media } from './access.js';
 import { type Place, decodeCursor, encodeCursor } from './cursor.js';
 import { currentOf, listedItems, lookUpNames, requireItem } from './lookup.js';
 import type { ItemList, ItemView, RequestView, ResolvedNames, listInput, resolveInput } from './schemas.js';
-import { rowOf, versionsOf, viewOf } from './view.js';
+import { pictureFactsOf, rowOf, versionsOf, viewOf } from './view.js';
 
 type ListInput = z.output<typeof listInput>;
 type ResolveInput = z.output<typeof resolveInput>;
@@ -23,10 +22,11 @@ function textsOf({ path, title, tags, fields }: CatalogItem): string[] {
 }
 
 /**
- * Whether nobody said what the picture shows, in any language. An empty text was saved on purpose: the picture is
- * decoration. A text in one language is one; which languages a site needs, the catalog does not know.
+ * Whether it is a picture and nobody said what it shows, in any language. An empty text was saved on purpose: the
+ * picture is decoration. A text in one language is one; which languages a site needs, the catalog does not know.
  */
-function hasNoAlt({ fields: { alt } }: CatalogItem): boolean {
+function lacksAlt({ kind, fields: { alt } }: CatalogItem): boolean {
+  if (kind !== PICTURE_KIND) return false;
   return alt === undefined || (typeof alt !== 'string' && Object.keys(alt).length === 0);
 }
 
@@ -34,7 +34,7 @@ function fits(item: CatalogItem, { folder, kind, tags, query, withoutAlt }: List
   if (folder !== undefined && !item.path.startsWith(`${folder}/`)) return false;
   if (kind !== undefined && item.kind !== kind) return false;
   if (tags !== undefined && !tags.every((tag) => item.tags.includes(tag))) return false;
-  if (withoutAlt === true && !hasNoAlt(item)) return false;
+  if (withoutAlt === true && !lacksAlt(item)) return false;
   if (query === undefined) return true;
   const wanted = query.toLowerCase();
   return textsOf(item).some((text) => text.toLowerCase().includes(wanted));
@@ -96,7 +96,7 @@ type LookedUp = ReturnType<typeof lookUpNames>[number];
 
 async function resolvedName(media: Media, { name, item, near }: LookedUp, withVersions: boolean) {
   if (item === null) return { name, item, near };
-  const facts = await imageFactsOf(media.store, currentOf(item));
+  const facts = await pictureFactsOf(media, currentOf(item));
   const size = facts && { width: facts.width, height: facts.height };
   const history = withVersions ? versionsOf(media, item) : {};
   return { name, item: { ...rowOf(media, item), size, ...history }, near };

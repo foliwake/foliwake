@@ -18,6 +18,8 @@ import { UploadDialog } from './UploadDialog';
 import { useFolders } from './use-folders';
 import { useIgnoredDrops } from './use-file-drag';
 import type { Failure } from './use-answer';
+import { nounOf } from './file-kind';
+import { listingOf } from './viewer/use-shown';
 import {
   type MediaFilter,
   NO_FILTER,
@@ -72,10 +74,10 @@ interface ResultsProps {
   onRetry: () => void;
 }
 
-const countText = (list: MediaList): string =>
-  list.items.length === list.total
-    ? plural(list.total, 'picture')
-    : `${list.items.length} of ${plural(list.total, 'picture')}`;
+function countText({ items, total }: MediaList): string {
+  const all = plural(total, nounOf(items));
+  return items.length === total ? all : `${items.length} of ${all}`;
+}
 
 function Results({ site, list, answers, failure, view, isLoading, onMore, onClear, onRetry }: ResultsProps) {
   if (list === null) return failure ? <MediaFailed failure={failure} onRetry={onRetry} /> : <LoadingPictures />;
@@ -271,7 +273,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           site={site}
           id={open}
           mayWrite={mayWrite}
-          listing={{ items: list?.items ?? [], total: list?.total ?? 0, more: list?.cursor ? more : null }}
+          listing={listingOf(list, more)}
           onChanged={changed}
           onClose={() => navigate(siteHash(site, 'media'))}
         />

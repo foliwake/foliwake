@@ -103,6 +103,14 @@ test('the name of an item in the trash is said to be there, with the way back, a
   assert.deepEqual(await assets.meaning('asset:a/b'), { kind: 'item', item: ID('1') }, 'a name kept for later');
 });
 
+test('only pictures are suggested: a page shows no item of another kind', async () => {
+  const items = [item(ID('1'), 'a/bcd', { kind: 'audio' }), item(ID('2'), 'a/bcf', { kind: 'file' })];
+  const near = async (...more) =>
+    (await checkedAssets({ ...options, catalog: catalogOf(...items, ...more) }).resolve(place('asset:a/bce'))).fix;
+  assert.doesNotMatch(await near(), /asset:a/);
+  assert.match(await near(item(ID('3'), 'a/bch')), /`asset:a\/bch`\?/);
+});
+
 const taken = item(ID('2'), 'a/b');
 const moved = item(ID('1'), 'c/d', { current: 2, versions: [version(1), version(2)] });
 const BOUND = {

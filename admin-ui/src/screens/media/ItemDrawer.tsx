@@ -15,11 +15,12 @@ import { MoveDialog } from './MoveDialog';
 import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
-import { Thumb } from './Thumb';
+import { FileMark, Thumb } from './Thumb';
 import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
 import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
+import { NOT_ON_PAGES, isPicture } from './file-kind';
 import { type Failure, failureOf } from './use-answer';
 import { useUses } from './use-uses';
 import { Viewer } from './viewer/Viewer';
@@ -79,15 +80,17 @@ function Words({ item }: { item: MediaItem }) {
   const texts = typeof item.alt === 'string' ? [['', item.alt]] : Object.entries(item.alt ?? {});
   return (
     <dl className={reviewListClass}>
-      <div>
-        <dt>Alt text</dt>
-        <dd className="grid gap-1">
-          {texts.map(([language, text]) => (
-            <span key={language}>{language ? `${language}: ${text}` : text}</span>
-          ))}
-          {texts.every(([, text]) => text === '') ? altState(item.alt).label : null}
-        </dd>
-      </div>
+      {isPicture(item) ? (
+        <div>
+          <dt>Alt text</dt>
+          <dd className="grid gap-1">
+            {texts.map(([language, text]) => (
+              <span key={language}>{language ? `${language}: ${text}` : text}</span>
+            ))}
+            {texts.every(([, text]) => text === '') ? altState(item.alt).label : null}
+          </dd>
+        </div>
+      ) : null}
       <div>
         <dt>Tags</dt>
         <dd>{item.tags.join(', ') || 'None'}</dd>
@@ -97,15 +100,17 @@ function Words({ item }: { item: MediaItem }) {
 }
 
 function Names({ item }: { item: MediaItem }) {
-  const reference = `asset:${item.path}`; // as a page names it: ![…](asset:…)
+  // As a page names a picture: ![…](asset:…)
+  const reference = isPicture(item) ? `asset:${item.path}` : null;
   return (
     <section className="grid gap-1.5 text-sm" aria-label="Reference">
       <div className="flex flex-wrap items-center gap-3">
         <code className={cn(codeClass, 'px-2 py-1')} data-testid="media-path">
-          {reference}
+          {reference ?? item.path}
         </code>
-        <CopyButton text={reference} label="reference" />
+        {reference === null ? null : <CopyButton text={reference} label="reference" />}
       </div>
+      {reference === null ? <p className="text-muted-foreground text-xs">{NOT_ON_PAGES}</p> : null}
       {item.aliases.length > 0 ? (
         <p className="text-muted-foreground text-xs">
           Former paths, which still name it:{' '}
@@ -142,6 +147,25 @@ function LargePicture({ picture, item, onLook }: LargePictureProps) {
         Look closely
       </span>
     </button>
+  );
+}
+
+/** How the item looks, and what its current file is. */
+function Face({ picture, item, onLook }: LargePictureProps) {
+  const current = currentOf(item);
+  const isShown = isPicture(item);
+  return (
+    <div className="grid gap-2">
+      {isShown ? (
+        <LargePicture picture={picture} item={item} onLook={onLook} />
+      ) : (
+        <FileMark version={current} className="h-24 w-full rounded-lg" />
+      )}
+      <p className="text-muted-foreground text-xs">
+        {factsOf(current)}
+        {isShown ? ' · private original' : null}
+      </p>
+    </div>
   );
 }
 
@@ -207,6 +231,8 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const isAsked = useLeaveQuestion(guard) !== null;
   /** One in the trash is only looked at, and restored. */
   const mayChange = mayWrite && item?.state === 'active';
+  /** A file that is no picture gets no new version here. */
+  const mayReplace = mayChange && isPicture(item);
   /** Whoever put it there: words that are typed or on their way stay until they are saved or discarded. */
   const hasForm = mayChange || (mayWrite && holds !== null);
   const picture = useMemo(() => (item ? { site, item: item.id, version: item.current } : null), [site, item]);
@@ -223,7 +249,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
           <ItemActions item={item} isSettling={holds === 'sent'} onReplace={() => replaceWith(null)} onAsk={ask} />
         ) : undefined
       }
-      drop={mayChange ? { ...drop.target, cover } : undefined}
+      drop={mayReplace ? { ...drop.target, cover } : undefined}
     >
       <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
@@ -231,10 +257,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
       {item && picture && change ? (
         <>
           {item.trashed ? <InTrash trashed={item.trashed} /> : null}
-          <div className="grid gap-2">
-            <LargePicture picture={picture} item={item} onLook={() => setLooking(item.current)} />
-            <p className="text-muted-foreground text-xs">{factsOf(currentOf(item))} · private original</p>
-          </div>
+          <Face picture={picture} item={item} onLook={() => setLooking(item.current)} />
           <Names item={item} />
           <div ref={where}>
             <Uses site={site} item={item} using={using} />
@@ -245,7 +268,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
             item={item}
             uses={using.uses}
             onLook={setLooking}
-            onRestore={mayChange ? (version) => setDialog({ kind: 'restore', version }) : null}
+            onRestore={mayReplace ? (version) => setDialog({ kind: 'restore', version }) : null}
           />
           <Technical item={item} />
         </>

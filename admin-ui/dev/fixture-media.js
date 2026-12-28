@@ -9,7 +9,12 @@ const AT = '2026-11-02T09:00:00Z';
  * @param {{ alt: any, tags: string[], trashed?: { at: string, by: string } }} words
  */
 function picture(path, n, { alt, tags, trashed }) {
-  const file = { sha256: String(n).repeat(64), ext: 'png', bytes: 180_000 * n };
+  const file = {
+    sha256: String(n).repeat(64),
+    ext: 'png',
+    bytes: 180_000 * n,
+    original: /** @type {string | null} */ (null),
+  };
   const version = { n: 1, ...file, at: AT, by: 'fixture' };
   const id = `as_${String(n).repeat(20)}`;
   const title = path.split('/').at(-1) ?? path;
@@ -27,14 +32,25 @@ function picture(path, n, { alt, tags, trashed }) {
   return { ...item, aliases: [], created: { at: AT, by: 'fixture' }, current: 1, versions: [version] };
 }
 
+/** A file that is only downloaded, beside the pictures. */
+function manual() {
+  const made = picture('manuals/engine', 4, { alt: null, tags: [] });
+  const versions = made.versions.map((version) => ({ ...version, ext: 'fwdl', original: 'pdf' }));
+  return { ...made, kind: 'file', versions };
+}
+
 const PICTURES = [
   picture('signs/no-entry-for-vehicles-over-the-indicated-length', 1, { alt: null, tags: [] }),
+  manual(),
   picture('welcome', 2, { alt: { en: 'A road at dawn' }, tags: ['hero'] }),
   picture('signs/old-map', 3, { alt: 'A map', tags: [], trashed: { at: AT, by: 'fixture' } }),
 ];
 
 /** @param {ReturnType<typeof picture>} item */
 const rowOf = ({ aliases: _aliases, created: _created, versions: [current], ...fields }) => ({ ...fields, current });
+
+/** @param {string} name */
+const folderOf = (name) => ({ name, path: name, items: 1, folders: 0 });
 
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
@@ -53,7 +69,7 @@ export const FIXTURE_MEDIA_PROCEDURES = {
   },
   'media.tree': ({ folder }) =>
     folder === undefined
-      ? { folder: null, items: 1, folders: [{ name: 'signs', path: 'signs', items: 1, folders: 0 }] }
+      ? { folder: null, items: 1, folders: [folderOf('manuals'), folderOf('signs')] }
       : { folder, items: 1, folders: [] },
   'media.tags': () => ({ tags: [{ tag: 'hero', items: 1 }], total: 1 }),
 };

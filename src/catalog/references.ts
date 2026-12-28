@@ -3,6 +3,7 @@
 import { ASSET_SCHEME } from '../content/page-assets.js';
 import { nearestNames } from '../content/near-names.js';
 import type { CatalogItem, CatalogState } from './journal/types.js';
+import { PICTURE_KIND } from './rules/kinds.js';
 import { isItemIdOf, isPath } from './rules/values.js';
 
 /** A name inside a reference: a path (or alias), or an id. */
@@ -26,11 +27,14 @@ export function nameIn(name: string): AssetName | NameProblem {
 /** A name as it stands after `asset:`. */
 export const textOf = (name: AssetName): string => (name.by === 'id' ? `~${name.id}` : name.path);
 
+/** Whether a page could show the item. */
+const isOffered = ({ kind, state }: CatalogItem): boolean => kind === PICTURE_KIND && state !== 'trashed';
+
 /** The items of one state, as references look them up. */
 export class AssetIndex {
   readonly #byId: ReadonlyMap<string, CatalogItem>;
   readonly #byPath = new Map<string, CatalogItem>();
-  /** The names a page may be given: those of items in the trash are taken, and no use to anybody. */
+  /** The names a page may be given: those of pictures, and of none in the trash. */
   readonly #offered: string[] = [];
 
   constructor(state: Pick<CatalogState, 'items'>) {
@@ -38,7 +42,7 @@ export class AssetIndex {
     for (const item of this.#byId.values()) {
       const names = [item.path, ...item.aliases];
       for (const name of names) this.#byPath.set(name, item);
-      if (item.state !== 'trashed') this.#offered.push(...names);
+      if (isOffered(item)) this.#offered.push(...names);
     }
   }
 
@@ -48,7 +52,7 @@ export class AssetIndex {
     return found ?? null;
   }
 
-  /** Up to three names of active items nearest to an unknown path; an alias counts. */
+  /** Up to three names of active pictures nearest to an unknown path; an alias counts. */
   near(path: string): string[] {
     return nearestNames(path, this.#offered, 3);
   }

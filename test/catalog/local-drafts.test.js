@@ -94,6 +94,10 @@ const STATES = {
     () => ({ items: item([mine], { isTrashed: true }) }),
     ...['invalid', null, ['CONTENT_ASSET_DRAFT']],
   ],
+  'an item that is no picture': [
+    () => ({ items: item([first], { kind: 'file' }) }),
+    ...['invalid', null, ['CONTENT_ASSET_DRAFT']],
+  ],
   'over the limit of the site': [() => LARGE, 'invalid', null, ['CONTENT_ASSET_DRAFT']],
 };
 const item = (versions, more) => ({ 'signs/arm': itemOf(versions, more) });

@@ -55,6 +55,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
   const conditional = store.getIfNoneMatch;
   const head = store.head;
   const getStream = store.getStream;
+  const held = store.heldByStream;
   const bounded = store.readBounded;
   const putStream = store.putStreamCreateOnly;
   const throttleDelay = store.throttleDelay;
@@ -67,6 +68,7 @@ export function createPrefixedStore(store: Store, prefix: string): PrefixedStore
       : {}),
     ...(head ? { head: (key: string) => head.call(store, prefix + key) } : {}),
     ...(getStream ? { getStream: streamUnder(prefix, store, getStream) } : {}),
+    ...(held ? { heldByStream: (key: string) => held.call(store, prefix + key) } : {}),
     ...(bounded ? { readBounded: boundedUnder(prefix, store, bounded) } : {}),
     putCreateOnly: (key, bytes, contentType, options) => store.putCreateOnly(prefix + key, bytes, contentType, options),
     ...(putStream ? { putStreamCreateOnly: streamedPutUnder(prefix, store, putStream) } : {}),

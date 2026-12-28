@@ -32,7 +32,7 @@ export function inUse({ pages, total }: ItemUses) {
   const [these, them] = total === 1 ? ['that page', 'it'] : ['these pages', 'them'];
   const how = `Take it off ${these}, preview and publish ${them}, then try again.`;
   // Nothing is said of an earlier try of the request, which may still be on its way.
-  return refusal('MEDIA_ITEM_IN_USE', 'conflict', `The picture cannot go to the trash now. ${where} ${how}`);
+  return refusal('MEDIA_ITEM_IN_USE', 'conflict', `It cannot go to the trash now. ${where} ${how}`);
 }
 
 type StateChange = Pick<z.output<typeof trashInput>, 'request' | 'item' | 'rev'>;

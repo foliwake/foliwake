@@ -3,6 +3,7 @@
 // copy, and the page shows what the catalog shows now. An answer is of one server and one site, and a build has one.
 import { megabytes, restoreCommand } from '../asset-problems.js';
 import type { VersionFile } from '../asset-facts.js';
+import { PICTURE_KIND } from '../rules/kinds.js';
 import type { Draft, DraftPicture } from './drafts.js';
 import type { Answer } from './question.js';
 import type { LocalAsset } from './server.js';
@@ -69,6 +70,10 @@ function verdictOn(name: string, draft: DraftPicture, answer: Answer): Verdict {
     return { state: 'unverified', says, fix: null, shows: draft, item: undefined };
   }
   const item = answer.names.get(name)?.item ?? null;
+  if (item !== null && item.version.kind !== PICTURE_KIND) {
+    const says = `${draft.file} has the name of a file in the media catalog that is no picture (${item.version.kind}).`;
+    return invalid(says, 'Give the file and the reference a new name.', item);
+  }
   if (item?.isTrashed) {
     const says = `${draft.file} has the name of a picture that is in the trash of the media catalog.`;
     return invalid(says, `Restore it: \`${restoreCommand(name)}\`. Or give the file a new name.`, item);

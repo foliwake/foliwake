@@ -11,7 +11,14 @@ import { pathToFileURL } from 'node:url';
 
 import sharp from 'sharp';
 
-import { newRequestId, requestTime } from '../../dist/catalog/index.js';
+import {
+  CATALOG_KINDS,
+  kindOfExt,
+  newItemId,
+  newRequestId,
+  openSiteCatalog,
+  requestTime,
+} from '../../dist/catalog/index.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createCaller, createOperatorCaller } from '../../dist/core/index.js';
 import { closeLocalStores, ensureBucket, openStore } from '../../dist/store/index.js';
@@ -35,6 +42,23 @@ export const fileOf = (bytes, ext = 'png') => ({
   bytes: bytes.length,
   ext,
 });
+
+/**
+ * An item over `bytes` of a kind that is no picture, put into the storage and the catalog past every upload:
+ * `original` makes it a file that is only downloaded. `stored`: the bytes the storage has in their place, or null.
+ */
+export async function placed(t, at, bytes, { ext = 'fwdl', original, stored = bytes, site = 'a' } = {}) {
+  const { store: config, storageTarget, stateDir, dbPath } = await t.runtime.siteSettings(site);
+  const store = openStore(config);
+  const kind = kindOfExt(ext);
+  const file = { ...fileOf(bytes, ext), class: CATALOG_KINDS.get(kind).class, ...(original ? { original } : {}) };
+  if (stored !== null) await store.putCreateOnly(`media/${file.sha256}.${ext}`, stored);
+  const id = newItemId({ org: 'default', site });
+  const change = { op: 'item.create', item: id, kind, path: at, title: at.split('/').at(-1), version: file };
+  const catalog = openSiteCatalog({ org: 'default', id: site, store, storageTarget, stateDir, dbPath });
+  await catalog.write((writer) => writer.commit({ id: newRequest(), by: 'test', changes: [change] }));
+  return { id, file };
+}
 
 /** A grant of a person in the default organisation. */
 export const grantOf = (role, { sites = null, org = 'default', live = false } = {}) => ({

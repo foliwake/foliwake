@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { AssetFacts, AssetLink, AssetServer, NamedItem } from '../catalog/index.js';
-import { OriginalUnavailable, VersionsUnknown } from '../catalog/index.js';
+import { OriginalUnavailable, VersionsUnknown, classOfKind } from '../catalog/index.js';
 import type { CoreError } from '../core/errors.js';
 import type { ResolvedNames } from '../core/media/schemas.js';
 import { UNKNOWN_KEY } from '../core/unknown-key.js';
@@ -56,8 +56,8 @@ function namedItem({ name, item, near }: Resolved): NamedItem {
   if (item === null) return { name, item, near };
   const { id, path: at, kind, alt, state, current, size, versions, versionsComplete } = item;
   const { n, sha256, ext, bytes } = current;
-  // An original is of the private class; what a page is built from is told by the server that builds it.
-  const version = { sha256, ext, kind, bytes, class: 'private' as const };
+  // The class follows from the kind; a kind of a newer server is shown by no page of this engine.
+  const version = { sha256, ext, kind, bytes, class: classOfKind(kind) ?? 'private' };
   const facts: AssetFacts = { id, path: at, n, version, alt, isTrashed: state === 'trashed' };
   return { name, item: { ...facts, size, versions, versionsComplete }, near };
 }
@@ -119,6 +119,18 @@ async function pictureFailure(response: Response): Promise<Error> {
   return why === undefined ? new Error(`it answered ${response.status} for a picture`) : new OriginalUnavailable(why);
 }
 
+/**
+ * The body of an answer that began well. One that ends early is about this picture alone: a server that finds a file
+ * damaged at its end cuts its answer off, since the answer has begun then. That a server is gone shows at the next one.
+ */
+async function wholeBody(response: Response): Promise<Buffer> {
+  try {
+    return Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new OriginalUnavailable('cut');
+  }
+}
+
 async function linkedServer({ origin, site }: Connection, token: string): Promise<AssetServer> {
   const { createRemoteCaller } = await import('@foliwake/cli');
   // The procedure is newer than the contract the package was made with.
@@ -140,7 +152,7 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
         redirect: 'error',
       });
       if (!response.ok) throw await pictureFailure(response);
-      return Buffer.from(await response.arrayBuffer());
+      return wholeBody(response);
     },
   };
 }

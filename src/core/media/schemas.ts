@@ -14,6 +14,9 @@ import { siteId } from '../release-ids.js';
 const TEXT_MAX = 2000;
 const TAGS_MAX = 100;
 
+/** The kinds of items, as the catalog has them (media-catalog.md §4.1). */
+const ITEM_KINDS = ['image', 'audio', 'text', 'geojson', 'indexed', 'file'] as const;
+
 /** The path of an item: 1 to 10 segments of `a-z 0-9 _ -` joined by `/`, at most 200 characters, no extension. */
 export const itemPath = z.string().max(200).refine(isPath);
 
@@ -94,12 +97,12 @@ export const listInput = z.strictObject({
   site: siteId,
   /** Items below this folder, subfolders included. */
   folder: itemPath.optional(),
-  kind: z.enum(['image']).optional(),
+  kind: z.enum(ITEM_KINDS).optional(),
   /** Only items with every one of these tags. */
   tags: tags.optional(),
   /** A text in the path, title, alt or a tag, ignoring case. */
   query: z.string().trim().min(1).max(200).optional(),
-  /** Only items nobody gave an alt text; one saved empty, as decoration, is not among them. */
+  /** Only pictures nobody gave an alt text; one saved empty, as decoration, is not among them. */
   withoutAlt: z.literal(true).optional(),
   /** The items in the trash, which no other list has. */
   trashed: z.literal(true).optional(),
@@ -149,6 +152,8 @@ const versionFields = {
   sha256: z.string(),
   ext: z.string(),
   bytes: z.number(),
+  /** Of a file that is only downloaded (`ext` is `fwdl`): the extension its author's file had; else null. */
+  original: z.string().nullable(),
   at: z.string(),
   by: z.string(),
 };
@@ -158,6 +163,7 @@ const altAnswer = z.union([z.string(), z.record(z.string(), z.string())]).nullab
 const itemFields = {
   id: z.string(),
   path: z.string(),
+  /** `image`, `audio`, `text`, `geojson`, `indexed`, or `file`: one that is only downloaded. */
   kind: z.string(),
   title: z.string(),
   alt: altAnswer,
@@ -189,7 +195,7 @@ export const resolvedSchema = z.object({
           versionsComplete: z.boolean().optional(),
         })
         .nullable(),
-      /** For an unknown path: up to three existing names nearest to it. */
+      /** For an unknown path: up to three names of pictures nearest to it. */
       near: z.array(z.string()),
     }),
   ),
@@ -213,7 +219,7 @@ export const itemSchema = z.object({
   versions: z.array(
     z.object({
       ...versionFields,
-      /** Pixels as the picture is shown; null when the store has no record of its check. */
+      /** Pixels as the picture is shown; null for a file that is none, or without a record of its check. */
       width: z.number().nullable(),
       height: z.number().nullable(),
     }),

@@ -1,5 +1,6 @@
 // The buttons below the details of a picture, and the dialogs they and the versions open.
 import type { MediaItem, SizedVersion } from '../../api/media-types';
+import { isPicture } from './file-kind';
 
 import { Button } from '@/components/ui/button';
 
@@ -27,9 +28,11 @@ export function ItemActions({ item, isSettling, onReplace, onAsk }: ItemActionsP
   }
   return (
     <>
-      <Button type="button" onClick={onReplace}>
-        Replace…
-      </Button>
+      {isPicture(item) ? (
+        <Button type="button" onClick={onReplace}>
+          Replace…
+        </Button>
+      ) : null}
       <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'move' })}>
         Rename or move…
       </Button>

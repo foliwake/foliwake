@@ -1,4 +1,4 @@
-// The media catalog of a site: pictures by name, with versions, above the stored bytes. Reads need `media.read`,
+// The media catalog of a site: files by name, with versions, above the stored bytes. Reads need `media.read`,
 // changes `media.write`; both are rights of people, never of a CI key.
 import { procedure, router } from '../trpc.js';
 import { openMedia } from './access.js';
