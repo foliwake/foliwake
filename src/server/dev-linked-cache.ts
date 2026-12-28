@@ -31,8 +31,8 @@ export interface HeldFile {
 export interface LinkedCache {
   /** The file, fetched first when it is not here. Throws TooLargeToFetch, or why the file cannot be had. */
   open(file: LocalFile): Promise<HeldFile>;
-  /** Ends every fetch; nothing of an unfinished one stays. */
-  stop(): void;
+  /** Ends every fetch; settles once nothing of an unfinished one is left. */
+  stop(): Promise<void>;
 }
 
 const silent = (): Error => new Error(`the server sent nothing for ${IDLE_MS / 1000} seconds`);
@@ -87,5 +87,10 @@ export function linkedCache(): LinkedCache {
     return { handle, isUnchanged: async () => identityOf(await handle.stat()) === identity };
   }
 
-  return { open: openHeld, stop: () => stopping.abort(new Error('foliwake dev stops')) };
+  async function stop(): Promise<void> {
+    stopping.abort(new Error('foliwake dev stops'));
+    await Promise.allSettled(running.values());
+  }
+
+  return { open: openHeld, stop };
 }

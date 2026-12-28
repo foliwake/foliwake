@@ -37,12 +37,15 @@ export const devFiles = (options: DevFilesOptions): DevFiles => ({
   linked: devLinkedFiles((text) => options.log(`[${BRAND.command}] ${text}`)),
 });
 
-/** Ends what is being fetched as soon as `server` is told to close: its open answers may wait for that. */
+/**
+ * Ends what is being fetched as soon as `server` is told to close: its open answers may wait for that. Whoever waits for
+ * the close waits until nothing unfinished is left on the disk, so the process may end then.
+ */
 export function closesWith<T extends Server>(server: T, { linked }: DevFiles): T {
   const close = server.close.bind(server);
   server.close = ((callback) => {
-    linked.stop();
-    return close(callback);
+    const stopped = linked.stop();
+    return close((error) => void stopped.then(() => callback?.(error)));
   }) as typeof server.close;
   return server;
 }

@@ -156,6 +156,16 @@ test('a file whose only reader left is kept for the next one', T, async () => {
   assert.deepEqual(state.reads, ['voice/intro']);
 });
 
+test('stopping dev right after the only reader left: nothing of the file is left when it has stopped', T, async () => {
+  const item = newRecording();
+  const { origin, state } = await opened([item], { held: heldState().held });
+  const request = http.get(`${origin}${addressOf(item)}`).on('error', () => {});
+  await waitFor(async () => state.reads.length === 1 && (await besideCached(item)).length === 1);
+  request.destroy();
+  await folder.stop();
+  assert.deepEqual(await besideCached(item), []);
+});
+
 test('stopping dev ends the fetch at once and leaves nothing of the file', T, async () => {
   const item = newRecording();
   const { get, state, log } = await opened([item], { held: heldState().held });

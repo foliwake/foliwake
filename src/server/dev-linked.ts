@@ -35,8 +35,8 @@ export interface LinkedRequest {
 export interface DevLinkedFiles {
   /** Answers a request for a file that `fileOf` has now; false for any other path. */
   serve(res: ServerResponse, request: LinkedRequest, fileOf: LinkedFileOf): Promise<boolean>;
-  /** Ends what is being fetched. */
-  stop(): void;
+  /** Ends what is being fetched; settles once nothing of it is left. */
+  stop(): Promise<void>;
 }
 
 const MEDIA_KEY = /^media\/([0-9a-f]{64})\.([a-z0-9]+)$/;
@@ -123,7 +123,7 @@ export function devLinkedFiles(log: (text: string) => void): DevLinkedFiles {
     },
     stop() {
       isStopped = true;
-      cache.stop();
+      return cache.stop();
     },
   };
 }

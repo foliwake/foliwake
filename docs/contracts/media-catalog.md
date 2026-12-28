@@ -834,18 +834,19 @@ one before every request is answered, or the question takes 30 seconds, there is
   item, or that access is gone, at the first page load at least 30 seconds after the last question. A page load asks at
   most once. Nobody is asked while nothing is loaded, and an open page does not reload by itself for a change of the
   catalog.
-- **An answer is of one server, site and sign-in.** Before a kept site is shown, and before each picture or linked file of
-  the catalog is answered, the link and the sign-in as they are now are compared with those of the answer. When they are others, the
-  question is asked again first, whatever its age.
+- **An answer is of one server, site and sign-in.** Before a kept site is shown, and before each picture or linked file
+  of the catalog is answered, the link and the sign-in as they are now are compared with those of the answer. When they
+  are others, the question is asked again first, whatever its age.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
   project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
   present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
   pages, shows none. A request for a picture whose answer is 30 seconds old
   renews the site first, as a page load does. Each original is fetched once, however many ask.
 - A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`,
-  `FILE_NOT_STREAMED`, `DOWNLOADS_BUSY`, or other bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
-  page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
-  another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
+  `FILE_NOT_STREAMED`, `DOWNLOADS_BUSY`, or other bytes than its SHA-256) shows a placeholder. After any other failure
+  no picture of the site is shown until the next page load, or until a question that ends later has an answer: the
+  newest word of the server counts. Without `--watch`, another build that waited for the same original goes by its own
+  answer, which ends within the 30 seconds.
 - `page check` reads no original.
 - **Linked files.** A link is checked as at a sync by both, and has the HTML it will be published with. Without an answer
   it is `<a href="#">`. The nearest names are not told for a link. `foliwake dev` sends the files at their addresses,
