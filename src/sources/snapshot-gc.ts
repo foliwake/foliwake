@@ -19,9 +19,9 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { count, phase } from '../observability/timings.js';
 import { type SnapshotId, type SourceSite, readManifest, readSelection, sourceDir } from './snapshot-records.js';
-import { FOREVER, type SnapshotRetention, retentionOf } from './snapshot-retention.js';
+import { FOREVER, type SnapshotRetention, type SnapshotSetting, retentionOf } from './snapshot-retention.js';
 import { entriesOf, fileKey, filesUnder, groupBytes } from './snapshot-sizes.js';
-import { type OperationUses, operationUses, selectedUntil } from './snapshot-uses.js';
+import { type OperationUses, type SelectedUse, operationUses, selectedUses } from './snapshot-uses.js';
 import { withStateLease } from './snapshots.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31,7 +31,7 @@ const REMOVING = 'removing-';
 export const KEPT_REASONS = ['selected', 'operations', 'preview', 'recent', 'young'] as const;
 export type KeptReason = (typeof KEPT_REASONS)[number];
 
-type GcSite = Pick<SourceSite, 'id' | 'stateDir' | 'snapshots'>;
+type GcSite = Pick<SourceSite, 'id' | 'stateDir' | 'snapshots' | 'configFile'>;
 
 export interface GcRemoval {
   source: string;
@@ -46,6 +46,8 @@ export interface GcReport {
   removed: GcRemoval[];
   /** Snapshots kept, per reason. */
   kept: Record<KeptReason, number>;
+  /** Sources left as they are: the state database does not know their current selection. */
+  skipped: string[];
   /** Objects no snapshot links any more, and their bytes. */
   objects: { removed: number; bytes: number };
   /** Disk space, asked for by `source gc`: a file shared by several snapshots counts once, for the first reason. */
@@ -55,15 +57,17 @@ export interface GcReport {
 interface Candidate {
   source: string;
   snapshot: string;
+  /** The sequence of its last selection; 0: it never was the selected one. */
+  sequence: number;
   /** Until when it was selected or named by an operation; of one that never was, when it was made. */
   usedAt: number;
-  wasUsed: boolean;
 }
 
 interface GcPlan {
   retention: SnapshotRetention;
   remove: Candidate[];
   keep: Record<KeptReason, Candidate[]>;
+  skipped: string[];
   /** Directories an interrupted run renamed and did not finish deleting. */
   leftovers: string[];
 }
@@ -88,22 +92,23 @@ async function createdAt(site: GcSite, source: string, snapshot: string): Promis
   return Number.isNaN(created) ? written : created;
 }
 
-/** The last used first; those that never were used come after them. */
-const byUse = (a: Candidate, b: Candidate): number =>
-  Number(b.wasUsed) - Number(a.wasUsed) || (a.usedAt === b.usedAt ? 0 : b.usedAt - a.usedAt);
+/** The last selected first, by sequence and not by the clock; those that never were selected come after them. */
+const byUse = (a: Candidate, b: Candidate): number => b.sequence - a.sequence || b.usedAt - a.usedAt;
 
 /** The snapshots of one source, in the order of their use. */
 async function snapshotsOf(
   site: GcSite,
   source: string,
   names: readonly string[],
-  usedAt: ReadonlyMap<string, number>,
+  selections: ReadonlyMap<string, SelectedUse>,
+  operations: OperationUses,
 ): Promise<Candidate[]> {
   const out: Candidate[] = [];
   for (const snapshot of names.filter((name) => name.startsWith('ss_'))) {
     const created = await createdAt(site, source, snapshot);
-    const used = usedAt.get(snapshot);
-    out.push({ source, snapshot, usedAt: Math.max(created, used ?? 0), wasUsed: used !== undefined });
+    const { sequence, until } = selections.get(snapshot) ?? { sequence: 0, until: 0 };
+    const usedAt = Math.max(created, until, operations.usedAt.get(snapshot) ?? 0);
+    out.push({ source, snapshot, sequence, usedAt });
   }
   return out.sort(byUse);
 }
@@ -119,11 +124,14 @@ function reasonFor({ snapshot, usedAt }: Candidate, index: number, rules: Rules)
   return keepDays.value === FOREVER || now - usedAt < keepDays.value * DAY_MS ? 'young' : null;
 }
 
-/** Snapshot → the later of its two times. */
-function latest(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): Map<string, number> {
-  const out = new Map(a);
-  for (const [snapshot, at] of b) out.set(snapshot, Math.max(at, out.get(snapshot) ?? 0));
-  return out;
+/**
+ * The setting `snapshots` as the configuration has it now: a running service or a long sync may hold an older one.
+ * Throws when it cannot be read.
+ */
+async function currentSetting({ id, configFile, snapshots }: GcSite): Promise<SnapshotSetting | undefined> {
+  if (configFile === undefined) return snapshots;
+  const { chooseSite, loadProjectConfig } = await import('../sites/config.js');
+  return chooseSite(await loadProjectConfig({ file: configFile }), id).snapshots;
 }
 
 async function sourcesOf(site: GcSite, only: string | null): Promise<string[]> {
@@ -134,17 +142,21 @@ async function sourcesOf(site: GcSite, only: string | null): Promise<string[]> {
 /** Which snapshots go (no rule holds them), and which each rule keeps. Throws when that cannot be told. */
 async function gcPlan(site: GcSite, db: DatabaseSync, now: number, only: string | null): Promise<GcPlan> {
   const uses = operationUses(db);
-  const retention = retentionOf(site.snapshots);
+  const retention = retentionOf(await currentSetting(site));
   const keep: GcPlan['keep'] = { selected: [], operations: [], preview: [], recent: [], young: [] };
-  const plan: GcPlan = { retention, remove: [], keep, leftovers: [] };
+  const plan: GcPlan = { retention, remove: [], keep, skipped: [], leftovers: [] };
   for (const source of await sourcesOf(site, only)) {
+    const current = await readSelection(site, source);
+    const selections = selectedUses(db, site.id, source, current);
+    if (selections === null) {
+      plan.skipped.push(source);
+      continue;
+    }
     const names = (await entriesOf(snapshotsDir(site, source))).map(({ name }) => name);
     const left = names.filter((name) => name.startsWith(REMOVING));
     plan.leftovers.push(...left.map((name) => path.join(snapshotsDir(site, source), name)));
-    const current = await readSelection(site, source);
     const rules: Rules = { selected: current?.snapshot ?? null, uses, retention, now };
-    const usedAt = latest(uses.usedAt, selectedUntil(db, site.id, source, current));
-    const candidates = await snapshotsOf(site, source, names, usedAt);
+    const candidates = await snapshotsOf(site, source, names, selections, uses);
     candidates.forEach((candidate, index) => {
       const reason = reasonFor(candidate, index, rules);
       (reason === null ? plan.remove : keep[reason]).push(candidate);
@@ -238,6 +250,7 @@ export async function collectSnapshots(
     retention: plan.retention,
     removed: plan.remove.map(({ source, snapshot }) => ({ source, snapshot })),
     kept: countsOf(plan.keep),
+    skipped: plan.skipped,
     objects: isNothingToSweep ? { removed: 0, bytes: 0 } : await sweepObjects(site.stateDir, taken, dryRun),
     ...bytes,
   };

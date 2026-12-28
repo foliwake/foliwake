@@ -346,8 +346,7 @@ async function recordReads(facts: SelectFacts): Promise<void> {
   const { site, source, sequence, now, acquired } = facts;
   const { snapshot } = acquired;
   const target = snapshotDir(site, source.id, snapshot);
-  // A folder without its manifest is damaged: the new snapshot takes its place.
-  const exists = await lstat(path.join(target, 'manifest.json')).then(
+  const exists = await lstat(target).then(
     () => true,
     () => false,
   );
@@ -385,7 +384,6 @@ async function recordReads(facts: SelectFacts): Promise<void> {
     );
     // F2: the new snapshot's files become links of the site's objects (objects.ts) before it is visible.
     await phase('snapshot.intern', () => internTree(site.stateDir, path.join(acquired.tmp, 'files'), acquired.identity.files));
-    await rm(target, { recursive: true, force: true });
     await rename(acquired.tmp, target);
   }
 }

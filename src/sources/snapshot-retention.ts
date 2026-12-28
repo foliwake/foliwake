@@ -2,13 +2,14 @@
 //
 //   "snapshots": { "keepDays": 30, "keepLast": 3 }
 //
-// `keepDays` has a floor of one day because of running readers. Each opens the snapshot that is selected when it
-// starts, and a snapshot counts as used until another one is selected in its place. So it stays for at least a day
-// from then on, however many syncs follow, while a sync may take 10 minutes and a preview or publication names its
-// snapshots in its operation. That is why the readers register nothing.
+// `keepDays` has a floor of a week because of running readers. Each opens the snapshot that is selected when it
+// starts, and a snapshot counts as used until another one is selected in its place. So it stays for at least a week
+// from then on, however many syncs follow: longer than a sync or a preview runs, also when the clock of the server
+// jumps by a day. That is why the readers register nothing.
 
 export const DEFAULT_KEEP_DAYS = 30;
 export const DEFAULT_KEEP_LAST = 3;
+export const MIN_KEEP_DAYS = 7;
 export const MAX_KEEP_DAYS = 3650;
 export const MAX_KEEP_LAST = 1000;
 /** `keepDays`: nothing is ever removed. */
@@ -31,8 +32,8 @@ export interface SnapshotRetention {
   keepLast: InForce<number>;
 }
 
-const isWithin = (value: unknown, max: number): boolean =>
-  typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max;
+const isWithin = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
 /** The problems of a site entry's `snapshots` (none when absent). */
 export function snapshotSettingProblems(value: unknown): string[] {
@@ -42,10 +43,12 @@ export function snapshotSettingProblems(value: unknown): string[] {
   }
   const { keepDays, keepLast, ...unknown } = value as Record<string, unknown>;
   const problems = Object.keys(unknown).map((key) => `unknown key "snapshots.${key}"`);
-  if (keepDays !== undefined && keepDays !== FOREVER && !isWithin(keepDays, MAX_KEEP_DAYS)) {
-    problems.push(`"snapshots.keepDays" must be a whole number from 1 to ${MAX_KEEP_DAYS}, or "${FOREVER}"`);
+  if (keepDays !== undefined && keepDays !== FOREVER && !isWithin(keepDays, MIN_KEEP_DAYS, MAX_KEEP_DAYS)) {
+    problems.push(
+      `"snapshots.keepDays" must be a whole number from ${MIN_KEEP_DAYS} to ${MAX_KEEP_DAYS}, or "${FOREVER}"`,
+    );
   }
-  if (keepLast !== undefined && !isWithin(keepLast, MAX_KEEP_LAST)) {
+  if (keepLast !== undefined && !isWithin(keepLast, 1, MAX_KEEP_LAST)) {
     problems.push(`"snapshots.keepLast" must be a whole number from 1 to ${MAX_KEEP_LAST}`);
   }
   return problems;

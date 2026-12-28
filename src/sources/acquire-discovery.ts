@@ -8,8 +8,7 @@ import type { PluginSource } from './config.js';
 import { type BindOutcome, type BindRequest, bindAsIs, bindKey, bindPageIds } from './identity.js';
 import type { ItemBatch, ItemDescriptor, ScanHandle, ScanScope } from './plugin-api.js';
 import type { ReadReason, ScopedFallbackCode } from './scoped.js';
-import { replacedManifest } from './snapshot-records.js';
-import type { SourceSite } from './snapshots.js';
+import { type SourceSite, readManifest } from './snapshots.js';
 import { incrementalProblem, readReasons } from './scope-plan.js';
 import type { CheckedSession } from './checked-session.js';
 import { deferralBase } from './deferral.js';
@@ -76,7 +75,7 @@ export async function discover(
   items.splice(0, items.length, ...listed.items);
   count('items.ignored', listed.ignored.size);
   if (items.length === 0 && ctx.previous) {
-    const previousItems = (await replacedManifest(site, source.id, ctx.previous))?.items.length ?? 0;
+    const previousItems = (await readManifest(site, source.id, ctx.previous.snapshot)).items.length;
     if (previousItems > 0)
       diagnostics.push(
         diag(
@@ -214,7 +213,7 @@ async function bindIdentities(
         items,
         rules: compileRules(source.mappings),
         state: ctx.state,
-        previous: ctx.previous ? ((await replacedManifest(site, source.id, ctx.previous))?.items ?? []) : [],
+        previous: ctx.previous ? (await readManifest(site, source.id, ctx.previous.snapshot)).items : [],
       })
     : { outcome: bindAsIs(requests), replacements: [], items, predicted: new Map() };
   const { outcome } = replace;

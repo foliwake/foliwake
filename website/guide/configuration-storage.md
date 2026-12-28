@@ -130,12 +130,13 @@ time that you can set per site:
 
 | Setting | Default | Values | Meaning |
 |---|---|---|---|
-| `snapshots.keepDays` | `30` | 1 to 3650, or `"forever"` | A snapshot stays for this many days after its last use. `"forever"` keeps every one. |
+| `snapshots.keepDays` | `30` | 7 to 3650, or `"forever"` | A snapshot stays for this many days after its last use. `"forever"` keeps every one. |
 | `snapshots.keepLast` | `3` | 1 to 1000 | The last used snapshots of each source stay, however old. |
 
 A snapshot is in use while it is the selected one of its source, and when a preview or publication is made from it. The
-selected snapshot, those an unfinished operation may need and those of the newest preview always stay. One day is the
-least for `keepDays`, so that a snapshot never goes while something still reads it.
+selected snapshot, those an unfinished operation may need and those of the newest preview always stay. A week is the
+least for `keepDays`, which leaves a running sync or preview time to finish with a snapshot that was just replaced.
+What reads one for longer, such as a `foliwake dev` left open, may lose it and has to be started again.
 
 ```sh
 foliwake site set --site my-site snapshots.keepDays 90

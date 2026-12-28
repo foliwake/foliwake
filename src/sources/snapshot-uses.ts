@@ -23,6 +23,7 @@ interface Operation {
   at: number;
   snapshots: string[];
   target: string | null;
+  generation: number;
   /** The other releases it names: the one it starts from, goes back to, or was reviewed in. */
   releases: string[];
 }
@@ -33,9 +34,9 @@ const FINISHED = new Set([...COMMITTED, 'failed', 'conflict', 'superseded', 'noo
 
 // One JSON list per row: SQLite parses the body, and its page entries never reach this process.
 const OPERATIONS = `SELECT operation_id, kind, state, updated_at,
-    json_extract(intent, '$.inputs', '$.target.site_release', '$.base.site_release', '$.migration.preview',
-      '$.expect.preview', '$.rollback_to') AS facts
-  FROM operations ORDER BY created_at, rowid`;
+    json_extract(intent, '$.inputs', '$.target.site_release', '$.target.generation', '$.base.site_release',
+      '$.migration.preview', '$.expect.preview', '$.rollback_to') AS facts
+  FROM operations`;
 
 const NOTHING_REMOVED = 'No snapshot was removed.';
 
@@ -66,7 +67,7 @@ function snapshotsIn(inputs: unknown, operation: string): string[] {
 function toOperation(row: Record<string, unknown>): Operation {
   const id = String(row.operation_id);
   const kind = String(row.kind);
-  const [inputs, target, base, migrated, reviewed, rollbackTo] = JSON.parse(String(row.facts)) as unknown[];
+  const [inputs, target, generation, base, migrated, reviewed, rollbackTo] = JSON.parse(String(row.facts)) as unknown[];
   // A rollback of code alone names a code release there.
   const named = [base, migrated, reviewed, kind === 'rollback_full' ? rollbackTo : null];
   return {
@@ -76,11 +77,11 @@ function toOperation(row: Record<string, unknown>): Operation {
     at: timeOf(row.updated_at),
     snapshots: snapshotsIn(inputs, id),
     target: typeof target === 'string' ? target : null,
+    generation: typeof generation === 'number' ? generation : 0,
     releases: named.filter((release): release is string => typeof release === 'string'),
   };
 }
 
-/** Oldest first. */
 function readOperations(db: DatabaseSync): Operation[] {
   if (!hasTable(db, 'operations')) return [];
   let rows: Array<Record<string, unknown>>;
@@ -118,7 +119,9 @@ export function operationUses(db: DatabaseSync): OperationUses {
     for (const snapshot of snapshots) usedAt.set(snapshot, Math.max(at, usedAt.get(snapshot) ?? 0));
   }
   const unfinished = operations.filter(({ state }) => !FINISHED.has(state));
-  const preview = operations.findLast(({ kind, state }) => kind === 'preview' && COMMITTED.has(state));
+  const previews = operations.filter(({ kind, state }) => kind === 'preview' && COMMITTED.has(state));
+  // By the generation of the preview, never by the clock.
+  const [preview] = previews.sort((a, b) => b.generation - a.generation);
   return {
     unfinished: new Set(unfinished.flatMap((operation) => neededBy(operation, makers))),
     preview: new Set(preview?.snapshots),
@@ -126,29 +129,39 @@ export function operationUses(db: DatabaseSync): OperationUses {
   };
 }
 
+/** A snapshot as the selected one of its source. */
+export interface SelectedUse {
+  /** The sequence of its last selection. */
+  sequence: number;
+  /** When the next one was selected; the current one has no end. */
+  until: number;
+}
+
 /**
- * Snapshot → until when it was the selected one of its source: the time the next one was selected. The current
- * one has no end, so it comes before the one it has just replaced. A row still `selecting` under a newer selection never was one (selection-evidence.ts).
+ * Snapshot → its last use as the selected one. A row still `selecting` under a newer selection never was one
+ * (selection-evidence.ts). Null when this database does not know the current selection (it was restored from an
+ * older backup, or selected.json is lost): then it does not know the ones just before either.
  */
-export function selectedUntil(
+export function selectedUses(
   db: DatabaseSync,
   site: string,
   source: string,
   current: Selection | null,
-): Map<string, number> {
-  const until = new Map<string, number>(current === null ? [] : [[current.snapshot, NO_END]]);
-  if (!hasTable(db, 'source_selections')) return until;
-  const selections = db
-    .prepare(
-      'SELECT snapshot, sequence, state, at FROM source_selections WHERE site = ? AND source = ? ORDER BY sequence',
-    )
-    .all(site, source)
-    .filter((row) => row.state === 'selected' || row.sequence === current?.sequence);
+): Map<string, SelectedUse> | null {
+  const query =
+    'SELECT snapshot, sequence, state, at FROM source_selections WHERE site = ? AND source = ? ORDER BY sequence';
+  const rows = hasTable(db, 'source_selections') ? db.prepare(query).all(site, source) : [];
+  const isCurrent = (row: Record<string, unknown>): boolean =>
+    row.sequence === current?.sequence && row.snapshot === current?.snapshot;
+  const selections = rows.filter((row) => row.state === 'selected' || isCurrent(row));
+  if (current === null ? selections.length > 0 : !selections.some(isCurrent)) return null;
+  const uses = new Map<string, SelectedUse>();
   selections.forEach((row, index) => {
     const next = selections[index + 1];
-    const snapshot = String(row.snapshot);
-    const end = next === undefined ? NO_END : timeOf(next.at);
-    until.set(snapshot, Math.max(end, until.get(snapshot) ?? 0));
+    uses.set(String(row.snapshot), {
+      sequence: Number(row.sequence),
+      until: next === undefined ? NO_END : timeOf(next.at),
+    });
   });
-  return until;
+  return uses;
 }

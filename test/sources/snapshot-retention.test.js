@@ -7,7 +7,9 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 
+import { siteTables } from '../../dist/collections/table-source.js';
 import { editedPages } from '../../dist/core/pages/edited.js';
+import { bindArticle, loadSnapshotView } from '../../dist/integration/binding.js';
 import { readLiveSiteBlocks } from '../../dist/operations/site-content.js';
 import { readSourceInputs } from '../../dist/operations/source-inputs.js';
 import { syncSource } from '../../dist/sources/coordinator.js';
@@ -70,7 +72,7 @@ async function siteWithDocs(t) {
   const pageId = {};
 
   /** The cleanup after the sync is the engine's own. */
-  async function syncNow() {
+  async function syncNow(afterBindings) {
     const result = await syncSource(site, 'docs', {
       registry,
       publishedPages: NO_PUBLISHED,
@@ -78,6 +80,7 @@ async function siteWithDocs(t) {
       env: { DOCS_TOKEN: TOKEN },
       minFreeBytes: 0,
       now: () => new Date(clock),
+      ...(afterBindings ? { hooks: { afterBindings } } : {}),
     });
     assert.ok(result.accepted, `${result.code}: ${JSON.stringify(result.diagnostics)}`);
     for (const item of result.items) pageId[item.native_id.slice('doc:'.length)] = item.page_id;
@@ -85,7 +88,7 @@ async function siteWithDocs(t) {
   }
 
   /** Every page changes, `days` after the last sync; returns the new snapshot. */
-  async function sync(days = 20) {
+  async function sync(days = 20, afterBindings = null) {
     version += 1;
     clock += days * DAY;
     const items = PAGES.map((name) => ({
@@ -95,7 +98,7 @@ async function siteWithDocs(t) {
       body: `Page ${name}, version ${version}.`,
     }));
     await writeFixturePages(path.join(dir, 'docs'), { revision: `r${version}`, token: TOKEN, items });
-    const result = await syncNow();
+    const result = await syncNow(afterBindings);
     assert.equal(result.status, 'selected');
     return result.snapshot;
   }
@@ -121,13 +124,12 @@ async function siteWithDocs(t) {
     }
   }
   const idsOf = (names) => names.map((name) => pageId[name]);
-  const gc = (dryRun) => runSnapshotGc(site, { dryRun, now: clock });
+  const gc = (dryRun, later = 0) => runSnapshotGc(site, { dryRun, now: clock + later });
   t.after(() => rm(dir, { recursive: true, force: true }));
   return {
     site,
     store,
     sync,
-    syncAgain: async () => (await syncNow()).status,
     gc,
     idsOf,
     now: () => clock,
@@ -169,7 +171,7 @@ async function assertOnlyKept(context, expected, message) {
 
 const selectedOf = async (context) => (await readSelection(context.site, 'docs')).snapshot;
 
-test('a live page is no reason: its old snapshot goes, and the page is published again from the selected one', async (t) => {
+test('a live page is no reason to keep its old snapshot', async (t) => {
   const context = await siteWithDocs(t);
   const published = await context.sync();
   await context.publish('a', 'b', 'c');
@@ -195,7 +197,7 @@ test('a paused source is cleaned by the same rule, and keeps its selected snapsh
   assert.ok((await context.snapshots()).includes(await selectedOf(context)));
 });
 
-test('the newest preview keeps what it was built from, so its edits can be told; older previews keep nothing', async (t) => {
+test('the newest preview keeps what it was built from; older previews keep nothing', async (t) => {
   const context = await siteWithDocs(t);
   await context.sync();
   await context.publish('a', 'b', 'c');
@@ -227,7 +229,7 @@ test('a rollback goes to a release whose snapshots are gone', async (t) => {
   await context.publish('b');
 });
 
-test('an unfinished operation keeps its snapshots and those of the releases it names, until it is settled', async (t) => {
+test('an unfinished operation keeps its snapshots and those of the releases it names', async (t) => {
   const context = await siteWithDocs(t);
   context.site.snapshots = { keepDays: 'forever' };
   const ofTarget = await context.sync();
@@ -261,11 +263,11 @@ test('an unfinished operation keeps its snapshots and those of the releases it n
   assert.equal((await context.gc(true)).kept.operations, 1, 'its own snapshots');
 });
 
-test('nothing is removed when what an operation needs, or what is selected, cannot be read', async (t) => {
+test('nothing is removed when an operation or a selection cannot be read', async (t) => {
   const context = await siteWithDocs(t);
   context.site.snapshots = { keepDays: 'forever' };
   for (let n = 0; n < 5; n += 1) await context.sync();
-  context.site.snapshots = { keepDays: 1, keepLast: 1 };
+  context.site.snapshots = { keepDays: 7, keepLast: 1 };
   const all = await context.snapshots();
   const refused = async (message) => {
     await assert.rejects(context.gc(false), message);
@@ -291,9 +293,9 @@ test('nothing is removed when what an operation needs, or what is selected, cann
   assert.equal((await context.gc(false)).removed.length, 3, 'all but the selected one and the one just replaced');
 });
 
-test('three quick selections do not take the snapshot that a reader opened just before', async (t) => {
+test('three quick selections do not take a snapshot that was just opened', async (t) => {
   const context = await siteWithDocs(t);
-  context.site.snapshots = { keepDays: 1, keepLast: 1 };
+  context.site.snapshots = { keepDays: 7, keepLast: 1 };
   const opened = await context.sync();
   await context.sync(100);
   const reading = await selectedOf(context);
@@ -303,11 +305,11 @@ test('three quick selections do not take the snapshot that a reader opened just 
   const kept = await context.snapshots();
   assert.ok(kept.includes(reading), 'selected 100 days ago, replaced minutes ago');
   assert.ok(!kept.includes(opened), 'replaced 100 days ago');
-  await context.sync(2);
-  assert.ok(!(await context.snapshots()).includes(reading), 'more than a day after it was replaced');
+  await context.sync(8);
+  assert.ok(!(await context.snapshots()).includes(reading), 'more than a week after it was replaced');
 });
 
-test('the setting: days, count and forever take effect at the next cleanup, and the report says where they come from', async (t) => {
+test('days, count and forever take effect at the next cleanup, and the report names them', async (t) => {
   const context = await siteWithDocs(t);
   context.site.snapshots = { keepDays: 'forever', keepLast: 1 };
   for (let n = 0; n < 6; n += 1) await context.sync();
@@ -331,7 +333,7 @@ test('the setting: days, count and forever take effect at the next cleanup, and 
   assert.equal((await context.snapshots()).length, 3);
 });
 
-test('an operation counts as a use at its own time; a snapshot that was never selected does not push out a used one', async (t) => {
+test('an operation counts as a use; a snapshot never selected pushes out no used one', async (t) => {
   const context = await siteWithDocs(t);
   context.site.snapshots = { keepDays: 'forever' };
   const oldest = await context.sync();
@@ -357,42 +359,118 @@ test('an operation counts as a use at its own time; a snapshot that was never se
   const outcome = await selectWithEvidence(db, context.site, 'docs', request);
   db.close();
   assert.equal(outcome.selected, false);
-  context.site.snapshots = { keepDays: 1, keepLast: 2 };
+  context.site.snapshots = { keepDays: 7, keepLast: 2 };
   const report = await context.gc(true);
   assert.equal(report.kept.recent, 1, 'the one used before the selected one');
   assert.equal(report.kept.young, 1, 'the new one, by its age alone');
 });
 
-test('a snapshot that is gone, one that is damaged and a disk error are told apart; a sync mends the first two', async (t) => {
+test('a snapshot that is gone, one that is damaged and a disk error are told apart', async (t) => {
   const context = await siteWithDocs(t);
   const old = await context.sync();
   await context.age();
-  const gone = {
-    code: 'SOURCE_SNAPSHOT_GONE',
-    message: /old snapshots are removed after a time\. Sync the source again/,
-  };
+  const gone = { code: 'SOURCE_SNAPSHOT_GONE', message: /old snapshots are removed after a time\. Sync the source/ };
   await assert.rejects(readManifest(context.site, 'docs', old), gone);
 
-  const manifestOf = (snapshot) => path.join(snapshotDir(context.site, 'docs', snapshot), 'manifest.json');
+  const selected = snapshotDir(context.site, 'docs', await selectedOf(context));
   const openRoot = () =>
     resolveContentRoot(context.site, { registry, persistIdentity: false, publishedPages: NO_PUBLISHED });
   if (process.getuid?.() !== 0) {
-    await chmod(manifestOf(await selectedOf(context)), 0);
+    await chmod(path.join(selected, 'manifest.json'), 0);
     await assert.rejects(openRoot(), { code: 'EACCES' });
-    await chmod(manifestOf(await selectedOf(context)), 0o600);
   }
-  await rm(manifestOf(await selectedOf(context)));
+  await rm(path.join(selected, 'manifest.json'), { force: true });
   await assert.rejects(openRoot(), { code: 'SOURCE_SNAPSHOT_DAMAGED', message: /its manifest is missing/ });
-  assert.equal(await context.syncAgain(), 'unchanged', 'the same pages: the folder is made again');
-  await (await openRoot()).dispose();
-
-  await rm(snapshotDir(context.site, 'docs', await selectedOf(context)), { recursive: true });
+  await rm(selected, { recursive: true });
   await assert.rejects(openRoot(), { code: 'SOURCE_SNAPSHOT_GONE' });
-  assert.equal(await context.syncAgain(), 'unchanged');
-  await (await openRoot()).dispose();
 });
 
-test('the dry run says the bytes per reason, equal to the real run; a stopped cleanup is finished by the next', async (t) => {
+test('the editor integration and the reader of tables say that a snapshot is gone', async (t) => {
+  const context = await siteWithDocs(t);
+  const old = await context.sync();
+  const view = await loadSnapshotView(context.site, 'docs', old);
+  await context.age();
+  const [item] = view.manifest.items;
+  const proof = { uuid: 'x', langcode: 'en', inputs: { node: { vid: 1, alias: item.path } } };
+  view.manifest.items = [{ ...item, native_id: 'x:en', revision: 'n1.1' }];
+  await assert.rejects(loadSnapshotView(context.site, 'docs', old), { code: 'SOURCE_SNAPSHOT_GONE' });
+  await assert.rejects(bindArticle(view, proof), { code: 'SOURCE_SNAPSHOT_GONE' });
+
+  const from = { source: 'docs', path: 'data/events.csv', tab: null };
+  const tables = siteTables(context.site, { docs: { snapshot: old } });
+  await assert.rejects(tables.read({ from }, {}), { code: 'SOURCE_SNAPSHOT_GONE', message: /Sync the source again/ });
+});
+
+test('by generation and sequence, not by the clock: a clock that went back keeps the newest', async (t) => {
+  const context = await siteWithDocs(t);
+  context.site.snapshots = { keepDays: 'forever' };
+  await context.sync();
+  await context.publish('a', 'b', 'c');
+  await context.sync();
+  await context.preview();
+  const newest = await context.sync(-30);
+  await context.preview();
+  const last = [await context.sync(-1), await context.sync(-1)];
+  await context.sync(-1);
+  context.site.snapshots = { keepDays: 7, keepLast: 3 };
+  const report = await context.gc(true, 100 * DAY);
+  const gone = report.removed.map(({ snapshot }) => snapshot);
+  assert.deepEqual([report.kept.selected, report.kept.preview, report.kept.recent], [1, 1, 2]);
+  for (const snapshot of [newest, ...last]) assert.ok(!gone.includes(snapshot));
+});
+
+test('a restored state database that does not know the current selection removes nothing of the source', async (t) => {
+  const context = await siteWithDocs(t);
+  context.site.snapshots = { keepDays: 'forever' };
+  for (let n = 0; n < 5; n += 1) await context.sync();
+  context.site.snapshots = { keepDays: 7, keepLast: 1 };
+  const { sequence } = await readSelection(context.site, 'docs');
+  context.sql(`DELETE FROM source_selections WHERE sequence >= ${sequence - 1}`);
+  const report = await context.gc(false);
+  assert.deepEqual([report.removed, report.skipped], [[], ['docs']]);
+  assert.equal((await context.snapshots()).length, 5);
+  await rm(path.join(sourceDir(context.site, 'docs'), 'selected.json'));
+  assert.deepEqual((await context.gc(false)).skipped, ['docs'], 'the file is lost, the database had one');
+});
+
+test('a sync cleans by the setting of now, not of its start; one it cannot read removes nothing', async (t) => {
+  const context = await siteWithDocs(t);
+  const { site } = context;
+  const configFile = path.join(path.dirname(site.stateDir), 'foliwake.config.json');
+  const configure = (snapshots) =>
+    writeFile(
+      configFile,
+      JSON.stringify({
+        version: 1,
+        sites: [
+          {
+            id: site.id,
+            code: { root: '.' },
+            sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
+            storage: { endpoint: 'http://127.0.0.1:8333', bucket: 'foliwake-test' },
+            stateDir: './state',
+            liveHosts: ['a.localhost'],
+            previewBaseHost: 'preview.a.localhost',
+            snapshots,
+          },
+        ],
+      }),
+    );
+  await configure({ keepDays: 7, keepLast: 1 });
+  Object.assign(site, { configFile, snapshots: { keepDays: 7, keepLast: 1 } });
+  for (let n = 0; n < 3; n += 1) await context.sync();
+  assert.equal((await context.snapshots()).length, 2, 'the selected one and the one just replaced');
+
+  await context.sync(20, () => configure({ keepDays: 'forever' }));
+  assert.equal((await context.snapshots()).length, 3);
+  await context.sync(20, () => writeFile(configFile, '{'));
+  assert.equal((await context.snapshots()).length, 4, 'the sync stands, nothing was removed');
+  await configure({ keepDays: 7, keepLast: 1 });
+  await context.sync();
+  assert.equal((await context.snapshots()).length, 2);
+});
+
+test('the dry run equals the real run, bytes too; a stopped cleanup is finished by the next', async (t) => {
   const context = await siteWithDocs(t);
   await context.age();
   const folder = path.join(sourceDir(context.site, 'docs'), 'snapshots');

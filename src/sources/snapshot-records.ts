@@ -39,6 +39,8 @@ export interface SourceSite {
   lockWaitMs?: number | undefined;
   /** How long its snapshots stay (snapshot-retention.ts); absent: the defaults. */
   snapshots?: SnapshotSetting;
+  /** The project configuration the site came from; a cleanup reads `snapshots` there as it is now. */
+  configFile?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -143,27 +145,15 @@ const isThere = (file: string): Promise<boolean> =>
 export async function snapshotReadError(folder: string, sourceId: string, error: unknown): Promise<unknown> {
   if (errorCode(error) !== 'ENOENT') return error;
   const name = `Snapshot ${path.basename(folder)} of source "${sourceId}"`;
-  const wayOut = 'Sync the source again, then update the preview.';
   if (!(await isThere(folder))) {
-    const message = `${name} is not on this server any more: old snapshots are removed after a time. ${wayOut}`;
+    const message =
+      `${name} is not on this server any more: old snapshots are removed after a time. ` +
+      'Sync the source again, then update the preview.';
     return new SourceError('SOURCE_SNAPSHOT_GONE', message, message);
   }
   if (await isThere(path.join(folder, 'manifest.json'))) return error;
-  const message = `${name} is damaged: its manifest is missing. ${wayOut}`;
+  const message = `${name} is damaged: its manifest is missing. Restore the state folder from a backup.`;
   return new SourceError('SOURCE_SNAPSHOT_DAMAGED', message, message);
-}
-
-/** The manifest of the snapshot a sync replaces; null when that snapshot is gone or damaged: the sync mends it. */
-export async function replacedManifest(
-  site: Pick<SourceSite, 'stateDir'>,
-  sourceId: string,
-  { snapshot }: Pick<Selection, 'snapshot'>,
-): Promise<SnapshotManifest | null> {
-  return readManifest(site, sourceId, snapshot).catch((error: unknown) => {
-    const lost = ['SOURCE_SNAPSHOT_GONE', 'SOURCE_SNAPSHOT_DAMAGED'];
-    if (error instanceof SourceError && lost.includes(error.code)) return null;
-    throw error;
-  });
 }
 
 /** Writes `text` to `file` atomically (temp file in the same directory + rename). */

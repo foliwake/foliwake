@@ -42,9 +42,9 @@ const REFUSED = [
   [[], /"snapshots" must be an object/],
   [null, /"snapshots" must be an object/],
   [{ days: 3 }, /unknown key "snapshots\.days"/],
-  ...[0, -1, 1.5, 3651, '30', 'Forever', null].map((keepDays) => [
+  ...[0, 6, -1, 7.5, 3651, '30', 'Forever', null].map((keepDays) => [
     { keepDays },
-    /"snapshots\.keepDays" must be a whole number from 1 to 3650, or "forever"/,
+    /"snapshots\.keepDays" must be a whole number from 7 to 3650, or "forever"/,
   ]),
   ...[0, 1001, 'forever'].map((keepLast) => [
     { keepLast },
@@ -54,7 +54,7 @@ const REFUSED = [
 
 test('the setting reaches the site as written; without it the site has none', async () => {
   assert.equal(selectSite(await load(undefined), 'a').snapshots, undefined);
-  for (const value of [{}, { keepDays: 1, keepLast: 1 }, { keepDays: 3650, keepLast: 1000 }, { keepDays: 'forever' }]) {
+  for (const value of [{}, { keepDays: 7, keepLast: 1 }, { keepDays: 3650, keepLast: 1000 }, { keepDays: 'forever' }]) {
     assert.deepEqual(selectSite(await load(value), 'a').snapshots, value);
   }
 });
@@ -78,7 +78,7 @@ test('the site database takes it with the same rules', async () => {
     const writes = [{ id: 'gadget', entry: { ...structuredClone(entry), snapshots }, expect: { revision } }];
     return writeSites({ configFile: file, store, writes, actor: 'test', action: 'update', env });
   };
-  await assert.rejects(write({ keepDays: 0 }), ConfigError);
+  await assert.rejects(write({ keepDays: 6 }), ConfigError);
   await write({ keepDays: 'forever' });
   assert.deepEqual((await store.get('gadget')).entry.snapshots, { keepDays: 'forever' });
 });
