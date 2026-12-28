@@ -122,7 +122,7 @@ async function hasRoom(request: DiskRequest, signal: AbortSignal): Promise<boole
   return rest <= free - outstanding(since, dir) - keptFree;
 }
 
-/** How many uploads may be judged or wait for it at once: a disk answers in milliseconds, so more mean that it hangs. */
+/** How many uploads may be judged or wait for it at once: a disk answers in milliseconds, so more mean it hangs. */
 export const ADMISSIONS_AT_ONCE = 64;
 
 const oneByOne: InTurn = turns(1);
