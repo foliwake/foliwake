@@ -519,6 +519,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         with one that was cut off: it starts again. A damaged file in the storage is found at its last piece, when the
         rest was already sent: the download then ends before it is complete. A range is not checked for damage. A
         download by hash has no ranges.
+      - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
+        that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
+        https or localhost. A server process sends to 8 players at once, of the 16 places below; one more says that and
+        can be tried again. How much a browser fetches ahead, how long a paused player keeps its place, and whether it
+        goes on by itself after the server ended an answer that nobody took for 30 seconds, is decided by the browser.
+        Several large recordings that a local folder stored in one row can use up the 128 MiB below, also for downloads.
+      - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
+        storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
+        take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
+        again.
+      - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
+        downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
+        and no new versions of them.
       - <a id="media-models"></a>The Media page shows 3D models as `.glb` files of glTF 2.0 up to 50 MB, and no others:
         not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
         - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
@@ -533,19 +546,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
           are of about the same size. Nothing marks what differs.
         - It needs WebGL 2. The list shows no small picture of a model. No block for a model comes with Foliwake: a page
           links it as a download.
-      - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
-        that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
-        https or localhost. A server process sends to 8 players at once, of the 16 places below; one more says that and
-        can be tried again. How much a browser fetches ahead, how long a paused player keeps its place, and whether it
-        goes on by itself after the server ended an answer that nobody took for 30 seconds, is decided by the browser.
-        Several large recordings that a local folder stored in one row can use up the 128 MiB below, also for downloads.
-      - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
-        storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
-        take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
-        again.
-      - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
-        downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
-        and no new versions of them.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of
