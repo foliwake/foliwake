@@ -4,6 +4,7 @@ import {
   type ItemVersion,
   OriginalUnavailable,
   isPictureVersion,
+  heldByOriginal,
   openOriginal,
   readOriginal,
 } from '../../catalog/index.js';
@@ -26,6 +27,8 @@ export interface OriginalFile {
   name: string;
   bytes: number;
   isPicture: boolean;
+  /** How many of its bytes are in memory at once while it is sent, when the store says that this may be many. */
+  held(): Promise<number>;
   /** Its bytes in pieces; `signal`: aborted when nobody waits for them any more. */
   open(signal: AbortSignal): Promise<AsyncGenerator<Uint8Array>>;
 }
@@ -39,6 +42,7 @@ export async function findOriginal(ctx: CoreContext, request: OriginalRequest): 
     name: fileNameOf(item.path, version),
     bytes: version.bytes,
     isPicture: isPictureVersion(version),
+    held: () => refusing(() => heldByOriginal(media.store, version), undefined),
     open: (signal) => refusing(() => openOriginal(media.store, version, signal), signal),
   };
 }
@@ -68,6 +72,6 @@ export function originalRefusal({ why, message }: OriginalUnavailable) {
   const text = `The file cannot be read: ${message}.`;
   if (why === 'download') return refusal('MEDIA_KIND_UNSUPPORTED', 'refused', text);
   if (why === 'unstreamed') return refusal('FILE_NOT_STREAMED', 'unavailable', text);
-  if (why === 'unread') return refusal('MEDIA_ORIGINAL_UNREAD', 'unavailable', text);
+  if (why === 'unread' || why === 'cut') return refusal('MEDIA_ORIGINAL_UNREAD', 'unavailable', text);
   return refusal('MEDIA_ORIGINAL_MISSING', 'not_found', text);
 }

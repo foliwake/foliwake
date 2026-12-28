@@ -101,6 +101,12 @@ the site does not take; those of the catalog take it. **Its receipt is not asked
 a receipt says only that its bytes have the SHA-256 of its key. That was compared before the key was written, and the
 caller compares it again. A version of the catalog names the file only with its receipt all the same.
 
+A server process sends at most 16 files at once, these and the files of catalog items that are no pictures together,
+and holds at most 128 MiB of files that the storage gives only whole. Over that the answer is `503 DOWNLOADS_BUSY` with
+`retryAfter` and a `Retry-After` header; the same request may be sent again. A storage that fails while the file is
+read, or gives nothing for 30 seconds, is `503 FILE_UNREAD` before the first byte. After it the connection ends before
+the answer is complete. A client that takes nothing for 30 seconds is cut off.
+
 The scope of a download is every stored file of an allowed kind and every file that is only downloaded, published or not
 (an author may read what was uploaded for a preview); publicly a file is served only once a live release lists it.
 

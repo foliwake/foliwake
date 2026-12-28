@@ -102,4 +102,17 @@ describe('Media, files beside pictures', { timeout: 200_000 }, () => {
     for (const url of thumbnails) assert.ok(url.includes(id), url);
     assert.deepEqual(problems, []);
   });
+
+  test('the viewer reaches a picture behind whole pages of other files', async () => {
+    const file = await t.upload('a', await picture('dunes'));
+    await t.author.media.create({ site: 'a', request: newRequest(), path: 'files/zebra', file });
+    for (let n = 100; n < 220; n += 1)
+      await placed(t, `files/part-${n}`, Buffer.from(`part ${n}`), { original: 'pdf' });
+    await page.reload(); // the address names the item, so its details open again
+    await drawer().getByTestId('media-look').click();
+    await page.getByText('picture 1 of 2').first().waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.getByText('picture 2 of 2').first().waitFor();
+    assert.deepEqual(problems, []);
+  });
 });

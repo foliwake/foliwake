@@ -9,7 +9,7 @@ import type { BoundedReadOptions, BoundedReadResult } from './bounded-read.js';
 import { streamFromBytes } from './byte-ranges.js';
 import { BOUNDED_SQL, readObjectWithin } from './filesystem-bounded-read.js';
 import { streamChunks, wholeOfChunks } from './filesystem-chunk-stream.js';
-import { type ChunkTables, isStreamedRow } from './filesystem-chunks.js';
+import { CHUNK_BYTES, type ChunkTables, isStreamedRow } from './filesystem-chunks.js';
 import { checkedBytes, factsOfRow, selectRow, streamedBodyOf } from './filesystem-rows.js';
 import type { GetResult, HeadResult, StreamResult } from './types.js';
 
@@ -81,6 +81,13 @@ export function streamObject(
   return streamFromBytes(checkedBytes(found.row, key), factsOfRow(found.row), range);
 }
 
+/** heldByStream(): the whole of an object in its row, which node:sqlite reads only whole; one chunk of a streamed one. */
+function heldByStream(selectFacts: StatementSync, key: string): number {
+  const row = selectRow(selectFacts, 'heldByStream', key);
+  if (!row) return 0;
+  return isStreamedRow(row) ? CHUNK_BYTES : Number(row.size);
+}
+
 export type ReadOp = 'get' | 'head' | 'getStream';
 
 /**
@@ -103,6 +110,9 @@ export function createReads(db: DatabaseSync, chunks: ChunkTables, failIfInjecte
     async getStream(key: string, { range }: { range?: string } = {}): Promise<StreamResult> {
       failIfInjected('getStream', key);
       return streamObject(select, key, range, chunks);
+    },
+    async heldByStream(key: string): Promise<number> {
+      return heldByStream(selectFacts, key);
     },
     async readBounded(key: string, maxBytes: number, options?: BoundedReadOptions): Promise<BoundedReadResult> {
       failIfInjected('get', key);

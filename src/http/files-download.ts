@@ -8,18 +8,20 @@
 //
 // A file of the media catalog that is only downloaded (`.fwdl`, media-catalog.md §8.1) is sent whatever the site's
 // `files` setting says, with the headers of its policy, and only as a stream: it may have any size.
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import type { ServerResponse } from 'node:http';
 
 import { DOWNLOAD_ONLY_EXTENSION, downloadOnlyHeaders, isDownloadOnly } from '@foliwake/release-formats/download-only';
 
+import { OriginalUnavailable, storedPieces } from '../catalog/index.js';
 import { storedKeyOf } from '../files/key-class.js';
 import { formatOf, kindFor, originalKindFor } from '../files/kinds.js';
 import { type UploadContext, isLarge } from '../files/upload/context.js';
 import { type DeclaredFile, extensionOf, mediaKeyOf } from '../files/upload/declared.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { hasReceipt } from '../files/upload/receipts.js';
+import type { Store } from '../store/types.js';
+import { DOWNLOADS_HELD_BYTES, type DownloadBound, downloads } from './download-bound.js';
+import { type OpenedFile, sendInPieces } from './stream-answer.js';
 import { SECURITY_HEADERS } from './wire.js';
 
 const NOT_STORED = () => new UploadProblem(404, 'FILE_NOT_STORED', "The site's store does not hold this file.");
@@ -49,26 +51,40 @@ function askedFile(context: UploadContext, request: FileRequest): Omit<DeclaredF
   return { sha256: request.sha256, kind, format, key: mediaKeyOf(request.sha256, format) };
 }
 
+const UNREAD = () =>
+  new UploadProblem(503, 'FILE_UNREAD', "The site's store did not give this file; send the same request again.");
+
 /** A stored object before anybody reads it: its size, how to let it go, and its bytes for the answer. */
 interface Opened {
   size: number;
   cancel(): void;
-  body(): Readable;
+  body(): AsyncGenerator<Uint8Array>;
 }
 
-// The object opened: the store's own stream, or its bytes read whole on a store without streaming reads. The stream
-// becomes a Node stream only when it is sent: a Node stream that fails while nobody listens ends the process.
-async function openStored(context: UploadContext, key: string): Promise<Opened | null> {
-  const { store } = context.site;
+async function* oneBody(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
+  yield bytes;
+}
+
+// The object opened: the store's own stream, or its bytes read whole on a store without streaming reads.
+async function openStored(store: Store, key: string, signal: AbortSignal): Promise<Opened | null> {
   if (store.getStream) {
-    const found = await store.getStream(key);
+    const found = await store.getStream(key, { signal });
     if (found.status !== 'ok') return null;
     const { stream, size } = found;
-    return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => Readable.fromWeb(stream as never) };
+    return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => storedPieces(stream, signal) };
   }
-  const found = await store.get(key);
+  const found = await store.get(key, { signal });
   if (found.status !== 'ok') return null;
-  return { size: found.body.byteLength, cancel: () => {}, body: () => Readable.from([found.body]) };
+  return { size: found.body.byteLength, cancel: () => {}, body: () => oneBody(found.body) };
+}
+
+/** How many bytes of an object the store holds in memory while it is sent; of one it reads whole, all of them. */
+async function heldOf(store: Store, key: string): Promise<number> {
+  if (store.heldByStream) return store.heldByStream(key);
+  if (store.getStream) return 0;
+  const found = await store.head?.(key);
+  if (found === undefined) return DOWNLOADS_HELD_BYTES;
+  return found.status === 'ok' ? found.size : 0;
 }
 
 // Refuses a large file without its receipt; any other file is sent as it is stored.
@@ -77,32 +93,61 @@ async function requireVerified(context: UploadContext, file: DeclaredFile): Prom
   if (!(await hasReceipt(context.site.store, file))) throw NOT_VERIFIED();
 }
 
-// A file that is only downloaded: no kind and no receipt; the caller checks its SHA-256 as of any file.
-async function sendDownloadOnly(res: ServerResponse, context: UploadContext, sha256: string): Promise<void> {
-  if (!context.site.store.getStream) throw NOT_STREAMED();
-  const found = await openStored(context, storedKeyOf('media', sha256, DOWNLOAD_ONLY_EXTENSION));
-  if (found === null) throw NOT_STORED();
-  res.writeHead(200, downloadOnlyHeaders({ ...SECURITY_HEADERS, 'content-length': String(found.size) }));
-  await pipeline(found.body(), res);
+/** A file to send: its key, the check before it is sent, and the headers beside those of every answer. */
+interface Asked {
+  key: string;
+  check(size: number): Promise<void>;
+  headers(own: Record<string, string>): Record<string, string>;
 }
 
-/** Sends the stored file; a refusal before any byte throws UploadProblem. */
-export async function sendDownload(res: ServerResponse, context: UploadContext, request: FileRequest): Promise<void> {
-  if (isDownloadOnly(request.ext)) return sendDownloadOnly(res, context, request.sha256);
-  const asked = askedFile(context, request);
-  const found = await openStored(context, asked.key);
+// A file that is only downloaded: no kind and no receipt; the caller checks its SHA-256 as of any file.
+function askedDownloadOnly(context: UploadContext, sha256: string): Asked {
+  if (!context.site.store.getStream) throw NOT_STREAMED();
+  const key = storedKeyOf('media', sha256, DOWNLOAD_ONLY_EXTENSION);
+  return { key, check: async () => {}, headers: downloadOnlyHeaders };
+}
+
+function askedDataFile(context: UploadContext, request: FileRequest): Asked {
+  const file = askedFile(context, request);
+  const own = { 'content-type': file.format.contentType, 'content-disposition': 'attachment' };
+  return {
+    key: file.key,
+    check: (bytes) => requireVerified(context, { ...file, bytes }),
+    headers: (shared) => ({ ...shared, ...own }),
+  };
+}
+
+async function openChecked(store: Store, asked: Asked, signal: AbortSignal): Promise<OpenedFile> {
+  const found = await openStored(store, asked.key, signal);
   if (found === null) throw NOT_STORED();
   try {
-    await requireVerified(context, { ...asked, bytes: found.size });
+    await asked.check(found.size);
   } catch (error) {
     found.cancel();
     throw error;
   }
-  res.writeHead(200, {
-    ...SECURITY_HEADERS,
-    'content-type': asked.format.contentType,
-    'content-length': String(found.size),
-    'content-disposition': 'attachment',
-  });
-  await pipeline(found.body(), res);
+  return {
+    headers: asked.headers({ ...SECURITY_HEADERS, 'content-length': String(found.size) }),
+    pieces: found.body(),
+  };
+}
+
+/** Sends the stored file; a refusal before any byte throws UploadProblem. */
+export async function sendDownload(
+  res: ServerResponse,
+  context: UploadContext,
+  request: FileRequest,
+  { gone, others = downloads, idleMs }: { gone: AbortSignal; others?: DownloadBound; idleMs?: number },
+): Promise<void> {
+  const { store } = context.site;
+  const asked = isDownloadOnly(request.ext)
+    ? askedDownloadOnly(context, request.sha256)
+    : askedDataFile(context, request);
+  const send = () => sendInPieces(res, (signal) => openChecked(store, asked, signal), { gone, idleMs });
+  try {
+    await others.run(() => heldOf(store, asked.key), send);
+  } catch (error) {
+    if (res.headersSent || !(error instanceof OriginalUnavailable)) throw error;
+    throw error.why === 'unread' ? UNREAD() : NOT_STORED();
+  }
 }

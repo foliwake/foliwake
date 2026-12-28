@@ -151,6 +151,12 @@ export interface Store {
    */
   getStream?(key: string, options?: { range?: string; signal?: AbortSignal }): Promise<StreamResult>;
   /**
+   * Optional: how many bytes of an object one getStream() of it holds in memory at once, told without reading them; 0
+   * for an object that is not there. A store has it when that may be the whole object. Without it a stream holds a few
+   * pieces only.
+   */
+  heldByStream?(key: string): Promise<number>;
+  /**
    * Optional: the object only when it has at most `maxBytes`, refused by its size before its bytes are
    * materialized (a store whose other reads load an object whole before they know its size has it). Callers use
    * readBounded(store, …) of bounded-read.ts, which reads any other store through getStream. A store that wraps
