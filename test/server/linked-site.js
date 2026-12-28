@@ -34,7 +34,8 @@ const inPieces = (bytes, size) =>
 /**
  * Who answers about `state.items`. `state.fails`: why no file is given; `state.cutAfter`: how many pieces come before
  * the end; `state.held`: what the second piece waits for; `state.inMemory`: the bytes a file takes there while it is
- * sent; `state.opening`: what the server does before it answers for a file; `state.unasked`: nobody is signed in. Fills `state.reads`.
+ * sent; `state.opening`: what the server does before it answers for a file; `state.unasked`: nobody is signed in.
+ * Fills `state.reads`.
  */
 export const linkTo = (state) => async () => {
   if (state.unasked) return { kind: 'unasked', why: 'This computer is not signed in.', fix: 'Sign in.' };

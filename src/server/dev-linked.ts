@@ -1,8 +1,9 @@
-// The files of the media catalog that pages link, in `foliwake dev` (docs/contracts/media-catalog.md §6.2): recordings,
-// tables, map layers, indexed files and files that are only downloaded, at addresses of their own. Only a file that a page of the present site links is sent, and only while its server, site
-// and sign-in still stand for it (dev-site.ts): asked before anything is done for it, and again right before the first
-// byte goes out, since a fetch may have taken minutes. It comes from this computer (dev-linked-cache.ts), with the
-// ranges and headers an origin gives its kind. What cannot be sent is said to the browser and, once, in the terminal.
+// The files of the media catalog that pages link, in `foliwake dev` (docs/contracts/media-catalog.md §6.2):
+// recordings, tables, map layers, indexed files and files that are only downloaded, at addresses of their own. Only a
+// file that a page of the present site links is sent, and only while its server, site and sign-in still stand for it
+// (dev-site.ts): asked before anything is done for it, and again right before the first byte goes out, since a fetch
+// may have taken minutes. It comes from this computer (dev-linked-cache.ts), with the ranges and headers an origin
+// gives its kind. What cannot be sent is said to the browser and, once, in the terminal.
 import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
 import {

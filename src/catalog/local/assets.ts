@@ -278,7 +278,7 @@ export class LocalAssets implements PageAssets {
     }
   }
 
-  /** Whether `told` is the answer that counts, of the server and sign-in of now: a failure of another one says nothing. */
+  /** Whether `told` is the answer that counts, of the server and sign-in of now: the failure of another says nothing. */
   async #isStill(told: Told | null): Promise<boolean> {
     return (await this.#answerer()) !== null && this.#told === told;
   }
