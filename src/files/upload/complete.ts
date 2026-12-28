@@ -215,8 +215,9 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
   }));
   const done = await completeAtStore(context, file, current, parts);
   if (done.status === 'created') {
+    const completed = await markComplete(context, current, await acceptCreated(context, file));
     await noteEnded(context.site.store, session.id);
-    return markComplete(context, current, await acceptCreated(context, file));
+    return completed;
   }
   // Another upload of the file came first: its object is checked like any existing one before it is relied on.
   await abortStoreUpload(context, session);

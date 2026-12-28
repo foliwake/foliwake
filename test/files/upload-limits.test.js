@@ -168,6 +168,7 @@ describe('large uploads', { timeout: 120_000 }, () => {
       assert.equal((await batch(t, [own])).body.objects[0].status, 'missing', 'the one that has room goes on');
       await request(t, sessions[taken], { method: 'DELETE' });
       assert.equal((await sendPart(other.href, other.bytes, 1)).status, 200, 'the room is given back');
+      await request(t, other.href, { method: 'DELETE' });
     });
 
     test('the promise of an idle upload lapses', async () => {

@@ -185,8 +185,9 @@ server answers `404 NOT_FOUND`.
 
 **The way out.** A refusal of a file as one of a known format never turns it into a download. Its message ends with what
 the caller can do: upload the file as `fwdl`, and name it with `original`. This is so for `FILE_FORMAT_UNKNOWN`,
-`CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` and `FILE_ORIGINAL_ANIMATED`, in every answer of these routes and of
-`media.*`, and for no other code. A client offers it by the code, and lets a person decide.
+`CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` and `FILE_ORIGINAL_ANIMATED` of any file that was not declared as
+`fwdl`, in the answers of these routes and of `media.*` (where an unknown format is `MEDIA_KIND_UNSUPPORTED`), and for
+no other code. A client offers it by the code, and lets a person decide.
 
 What else is different here:
 

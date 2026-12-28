@@ -205,6 +205,8 @@ test('no route of a session names bytes by their hash or takes another file', as
     ['GET', uploadPath(file)],
     ['PUT', uploadPath(fileOf(text, 'json')), text],
     ['POST', '/api/sites/a/files/batch', text],
+    ['POST', '/api/sites/a/media/files/batch', text],
+    ['PUT', uploadPath(file).replace('/files/', '/media/files/'), bytes],
     ['GET', originalPath(item, { n: 2 })],
     ['GET', originalPath({ id: file.sha256.slice(0, 40) })],
     ['PUT', originalPath(item), text],

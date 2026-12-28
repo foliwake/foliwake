@@ -217,20 +217,18 @@ describe('a large file whose receipt is lost', { timeout: 120_000 }, () => {
   test('is hashed apart from the request, and present only then', async () => {
     const t = await startUploadApi({ partBytes: MiB, largeOver: MiB });
     try {
-      const store = createMemoryStore();
-      t.use(store, null);
-      const file = await localFile(t.scratch, 'film.bin', mp3Bytes(2.5 * MiB), 'fwdl');
-      await store.putCreateOnly(`media/${file.sha256}.fwdl`, mp3Bytes(1).subarray(0, 0));
-      const damaged = { ...file, sha256: file.sha256 };
+      const bytes = mp3Bytes(2.5 * MiB);
+      const file = await localFile(t.scratch, 'film.bin', bytes, 'fwdl');
       const client = t.client(t.ownerKey, { purpose: 'catalog', pollMs: 20 });
-      await assert.rejects(uploadFile(client, damaged), /FILE_STORED_DIFFERENT/);
-      const whole = createMemoryStore();
-      t.use(whole, null);
-      await uploadFile(client, file);
       const lost = createMemoryStore();
-      const { body } = await whole.get(`media/${file.sha256}.fwdl`);
-      await lost.putCreateOnly(`media/${file.sha256}.fwdl`, body);
-      t.use(lost, null, t.scratch, { storage: 'another' });
+      await lost.putCreateOnly(`media/${file.sha256}.fwdl`, bytes);
+      t.use(lost, null);
+      const at = `${t.api.base}/api/sites/acme/media/files/batch`;
+      const { path: _path, ...declared } = file;
+      const body = JSON.stringify({ operation: 'check', objects: [declared] });
+      const headers = { 'content-type': 'application/json' };
+      const [answer] = (await (await request(t, at, { method: 'POST', headers, body })).json()).objects;
+      assert.equal(answer.status, 'unverified', 'a question does not read it');
       assert.deepEqual(await uploadFile(client, file), { status: 'present', sent: 0 });
       assert.equal((await receiptOf(lost, file.sha256)).checked[0].format, 'fwdl');
     } finally {

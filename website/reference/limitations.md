@@ -487,7 +487,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         otherwise) is not checked, neither at the upload nor at a preview.
       - A storage without create-only multipart uploads takes files up to 100 MiB, except a local folder, which takes
         every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
-      - An upload of 5 GB was never tried on a real storage service, only the steps of it on small files.
+      - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real
+        storage service.
       - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
         refuse such a file instead of sending it.
       - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.
