@@ -4,6 +4,7 @@
 import { BRAND } from '@foliwake/release-formats/brand';
 import type { CloudflarePlan, PublishConfig, StoreConfig } from '../shared/config.js';
 import type { SourceConfig } from '../sources/config.js';
+import type { SnapshotSetting } from '../sources/snapshot-retention.js';
 import { type AddressDefaults, type ResolvedSiteAddresses, HOST_PATTERN } from './addresses.js';
 import type { CodeReleaseMode } from './code-release.js';
 import type { RawMediaSetting } from '../media/resize.js';
@@ -120,6 +121,8 @@ export interface RawSiteConfig {
   collections?: Record<string, never>;
   /** The folder of draft pictures (src/sites/draft-pictures-dir.ts); absent = `.foliwake/drafts` of the code root. */
   draftPicturesDir?: string;
+  /** How long source snapshots stay on the server (src/sources/snapshot-retention.ts); absent = its defaults. */
+  snapshots?: SnapshotSetting;
 }
 
 /** A site entry with its effective addresses filled in (what the registry rules and the runtime use). */
@@ -213,6 +216,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   collections?: true;
   /** The folder that the setting `draftPicturesDir` names, absolute; absent: the usual place. */
   draftPicturesDir?: string;
+  /** The setting `snapshots` as written; absent: the defaults. */
+  snapshots?: SnapshotSetting;
 }
 
 /** A Site with storage whose credentials are all present (selectSite(), assertCredentials()). */

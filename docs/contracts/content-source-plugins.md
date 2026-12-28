@@ -280,7 +280,44 @@ Foliwake owns snapshot manifests, completeness, immutable storage and selection 
 
 Recovery reuses retained acquired bytes and pinned inputs. If an observed-current source can no longer supply the requested revision and complete bytes were not retained, that job fails; a new explicit sync creates a new job. Do not secretly resume with current upstream content under the old snapshot identity.
 
-Sync never changes refs (neither refs/preview.json nor refs/live.json). A successful preview changes refs/preview.json by contract, never refs/live.json; publication changes refs/live.json. Preview and publication name selected retained snapshots, preserve unrelated pages, and reuse existing code-compatibility/rebase checks. Rollback and visitor delivery work when every source is offline. Disabling/uninstalling a plugin leaves published pages, ownership reservations and retained snapshots intact; further sync fails with an actionable unavailable-plugin status that says the source is disabled or the plugin uninstalled, which snapshot stays selected, that published pages are kept and that ownership stays reserved. *Disabled sources:* a disabled source whose plugin is not installed is accepted in the configuration; its last complete valid snapshot may be explicitly published without the plugin; code-compatibility and path-conflict checks remain mandatory.
+**Retention of snapshots.** Source files of old versions are kept on the server for a limited, configurable time. Live
+pages, history and rollback come from the object store and do not need them, so being behind a live page is no reason
+to keep a snapshot. Per source, enabled or not, a snapshot stays while one of these holds:
+
+- it is the selected one;
+- an operation that has not finished may need it: the operation names it, or names a release made from it (its target
+  and its base, since a reference write may or may not have landed; the target of a rollback; the preview a migration
+  or a review is about). One step: what those releases were built on is not followed, and a rollback itself reads the
+  store only;
+- the newest preview was built from it. That preview may wait longer than the days below, and its edits, the revision
+  in its source links and a review with changed tables only are read from there;
+- it is among the last `keepLast` used ones (3);
+- it was used in the last `keepDays` days (30; `"forever"`: nothing is removed).
+
+Used means selected, until the moment another one is selected in its place, or named by an operation, at the operation's
+time. The two numbers are the site setting `snapshots: { keepDays, keepLast }`; who wants every source file sets
+`"forever"`, or relies on Git or the document itself.
+
+*Order.* The newest preview is the one of the highest generation, the last used snapshots go by the sequence of their
+selection, never by the clock. When the state database does not know the current selection of a source (it was restored
+from an older backup), nothing of that source is removed and the report names it. A selection recorded as not finished may have finished after such a
+backup: its snapshot counts as used until the next selection, but not among the last `keepLast`.
+
+*Running readers.* `keepDays` is at least 7. A reader opens the snapshot that is selected when it starts; that one stays
+for a week or more after it is replaced, however many selections follow. So readers register nothing. A process that
+reads one snapshot for longer than `keepDays` after it was replaced (a `foliwake dev` left open) has to be restarted,
+and an editor integration command that stopped halfway and is resumed later than that may end with `SOURCE_SNAPSHOT_GONE`.
+
+*Cleanup.* It runs after every sync that selected another snapshot (not after one that found no changes), and for every
+source as `foliwake source gc --apply`, by the setting as the configuration has it at that moment. A snapshot leaves its folder in one step, so it is whole or gone. When the
+setting, the selection or an operation's record cannot be read, or an unfinished operation names a release the state database does
+not know, nothing is removed.
+
+*Missing snapshots.* Asking for a snapshot that is not there is `SOURCE_SNAPSHOT_GONE`; for one without its manifest,
+`SOURCE_SNAPSHOT_DAMAGED`. The cleanup never removes the selected one; a lost one is restored from a backup. Other errors of the file system stay what
+they are.
+
+Sync never changes refs (neither refs/preview.json nor refs/live.json). A successful preview changes refs/preview.json by contract, never refs/live.json; publication changes refs/live.json. Preview and publication name selected retained snapshots, preserve unrelated pages, and reuse existing code-compatibility/rebase checks. Rollback and visitor delivery work when every source is offline. Disabling/uninstalling a plugin leaves published pages, ownership reservations and the selected snapshot intact; further sync fails with an actionable unavailable-plugin status that says the source is disabled or the plugin uninstalled, which snapshot stays selected, that published pages are kept and that ownership stays reserved. *Disabled sources:* a disabled source whose plugin is not installed is accepted in the configuration; its last complete valid snapshot may be explicitly published without the plugin; code-compatibility and path-conflict checks remain mandatory.
 
 *Release 1 from a preview:* a preview that brings its code to a site without any live release makes release 1 from
 it first, the code and no pages (releases-delivery.md §3.4). It is the one preview after which refs/live.json exists

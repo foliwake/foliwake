@@ -262,6 +262,13 @@ foliwake docker start
 
 `backup` runs while the server runs: every database in the volume is copied consistently (SQLite `VACUUM INTO`), the other files as they are; caches the server rebuilds (media variants, source download caches) are left out. Each database is consistent in itself; a publication that runs during the backup may be in one database and not yet in another, so take backups between publications when you can. The archive holds the server's secrets (`foliwake.env`, the sign-in secret, stored credentials): it is written private (0600); keep it so. A bucket on S3 or R2 is not in it: back that up with your provider.
 
+**Size of a backup.** Published pages, code and media are in the storage, so a backup is mostly the source snapshots (the files as the last syncs fetched them) and the databases. Foliwake removes old snapshots after a sync, by the [setting `snapshots`](/guide/configuration-storage#snapshots) (30 days by default), but not those of a paused source. To see what each reason keeps, and to remove the rest before a backup:
+
+```sh
+foliwake docker exec -- source gc --site <site>            # a dry run: what would go, and the bytes each reason keeps
+foliwake docker exec -- source gc --site <site> --apply
+```
+
 `restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`, which deletes that data first. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
 
 ## Settings

@@ -118,6 +118,38 @@ In a terminal, `foliwake inspect page /articles/tides` lists the stored files of
 of the media catalog and their originals; `--diff` compares with the
 version before, `--preview` opens the preview, and `--json` prints everything ([flags](/reference/cli)).
 
+## How long source files stay on the server {#snapshots}
+
+Each sync of a source keeps the files it fetched as a **snapshot** in the state folder. Published pages, code and media
+are in the object store, so live pages, history and rollback do not need old snapshots. Foliwake removes them after a
+time that you can set per site:
+
+```json
+{ "id": "docs-site", "snapshots": { "keepDays": 30, "keepLast": 3 } }
+```
+
+| Setting | Default | Values | Meaning |
+|---|---|---|---|
+| `snapshots.keepDays` | `30` | 7 to 3650, or `"forever"` | A snapshot stays for this many days after its last use. `"forever"` keeps every one. |
+| `snapshots.keepLast` | `3` | 1 to 1000 | The last used snapshots of each source stay, however old. |
+
+A snapshot is in use while it is the selected one of its source, and when a preview or publication is made from it. The
+selected snapshot, those an unfinished operation may need and those of the newest preview always stay. A week is the
+least for `keepDays`, which leaves a running sync or preview time to finish with a snapshot that was just replaced.
+What reads one for longer, such as a `foliwake dev` left open, may lose it and has to be started again.
+
+```sh
+foliwake site set --site my-site snapshots.keepDays 90
+foliwake site set --site my-site snapshots.keepDays forever    # keep every source file
+foliwake site set --site my-site snapshots --unset             # back to the defaults
+foliwake source gc --site my-site                              # the values in force, and what would go
+```
+
+A changed setting takes effect at the next cleanup: after the next sync that brings something new, or with
+`foliwake source gc --apply`. What is removed cannot be brought back. For the source files of every old version, set
+`"forever"`, or rely on Git or the document's own history. An engine older than the setting refuses a configuration
+that has it (`unknown key`).
+
 ## Data files {#data-files}
 
 Data files are off unless the site entry has `"files"`: `"files": {}` lets pages link GeoJSON and MP3 files, `"files": {"allow": ["text"]}` also CSV, JSON and text files, `"files": {"allow": ["indexed"]}` indexed files (`.fwix`; list both kinds to allow both), and `"maxReleaseBytes"` (default 52428800, 50 MB; at most the installation's ceiling, 1 GB unless it sets another) caps the data files one release may list; a release over it is refused with `PUBLISH_DATA_LIMIT`. A site without `files` is unchanged: no source is read again, no page or release changes. See [data files](/guide/writing-content#data-files).

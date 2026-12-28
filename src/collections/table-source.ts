@@ -18,8 +18,9 @@ import {
 } from '@foliwake/tabular-core';
 
 import type { Site } from '../sites/config.js';
-import type { SourceConfig } from '../sources/config.js';
+import { type SourceConfig, SourceError } from '../sources/config.js';
 import { readLocalTableFile } from '../sources/local-markdown/table-files.js';
+import { snapshotReadError } from '../sources/snapshot-records.js';
 import { isWorkingFolder, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
 import { openWorkingFolder } from '../sources/working-folder.js';
 import { tableKey } from './requests.js';
@@ -83,7 +84,11 @@ async function snapshotTable(site: Site, source: SourceConfig, snapshot: Snapsho
     const why = `the selected snapshot of "${source.id}" holds no table ${what}; sync the source`;
     throw new CollectionProblem('COLLECTION_NEEDS_SYNC', why);
   }
-  return parseRawTable(await readFile(tableFile(snapshotDir(site, source.id, snapshot), digest)));
+  const folder = snapshotDir(site, source.id, snapshot);
+  const bytes = await readFile(tableFile(folder, digest)).catch(async (error: unknown) => {
+    throw await snapshotReadError(folder, source.id, error);
+  });
+  return parseRawTable(bytes);
 }
 
 /** The snapshot of each snapshot-mode source an operation pinned its pages with (its `inputs`). */
@@ -98,6 +103,7 @@ async function safely<T>(collection: Collection, read: () => Promise<T>): Promis
     return await read();
   } catch (error) {
     if (error instanceof TabularError || error instanceof CollectionProblem) throw error;
+    if (error instanceof SourceError && error.shown !== null) throw new CollectionProblem(error.code, error.shown);
     if (error instanceof Error && error.name === 'AbortError') throw error;
     const code = (error as NodeJS.ErrnoException).code;
     const why = typeof code === 'string' && /^E[A-Z]+$/.test(code) ? ` (${code})` : '';

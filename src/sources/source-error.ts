@@ -31,6 +31,10 @@ export type EngineSourceCode =
   | 'SOURCE_PROVENANCE_MISSING'
   | 'SOURCE_PROVENANCE_INVALID'
   | 'SOURCE_HISTORY_LIMIT'
+  /** A snapshot asked for by its ID is not there any more: old ones are removed (snapshot-gc.ts). */
+  | 'SOURCE_SNAPSHOT_GONE'
+  /** A snapshot's folder is there without its manifest: something else than the cleanup removed it. */
+  | 'SOURCE_SNAPSHOT_DAMAGED'
   /** The selected snapshots kept changing while a preview/publication pinned its content (nothing was changed). */
   | 'SOURCE_SELECTION_CHANGED'
   /**
