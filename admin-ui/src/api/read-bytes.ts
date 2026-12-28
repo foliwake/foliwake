@@ -13,7 +13,7 @@ async function nextPiece(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
 }
 
 /** Its first `length` bytes; what comes after them is not read. */
-export async function readAtMost({ body }: Pick<Response, 'body'>, length: number): Promise<Uint8Array> {
+export async function readAtMost({ body }: Pick<Response, 'body'>, length: number): Promise<Uint8Array<ArrayBuffer>> {
   if (body === null) throw cutOff();
   const bytes = new Uint8Array(length);
   const reader = body.getReader();

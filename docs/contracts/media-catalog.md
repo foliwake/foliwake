@@ -1558,5 +1558,23 @@ of a player, below; there the browser itself says that a page of the dashboard s
 - **A model is looked at** from the same address too, read by the page as a download is, with the CSRF header. Such an
   item is a file that is only downloaded (`file`) whose version has `original: glb`; the server knows no kind for it and
   answers as for any other. The page reads up to 50,000,000 bytes, when a person asks, checks the file and draws it
-  itself. Nothing a model names outside its own bytes is requested, and the Content-Security-Policy of the dashboard is
-  what it was: no `connect-src` for `blob:`, no WebAssembly.
+  itself. Nothing a model names outside its own bytes is requested, and it needs nothing of the Content-Security-Policy
+  of the dashboard: no `connect-src` for `blob:`, no WebAssembly.
+- **A drawing, a text and a PDF are looked at** from the same address in the same way, and the server knows nothing of
+  it. Which viewer a version has is decided by its kind (`text`, `geojson`), or for a `file` by its `original`: `svg`,
+  `pdf`, and the extensions of text. What is in the file is not trusted:
+  - An SVG, up to 5,000,000 bytes, is shown by an `<img>` from a `blob:` address of the type `image/svg+xml`. A browser
+    runs no script in it and requests nothing it names. Its markup is never put into the page. The address is given back
+    as soon as the drawing is drawn, so it cannot be opened as a document, which would have the dashboard's origin.
+  - Of a text the first 64,000 bytes are asked for, by a range, and shown as characters. HTML and scripts are text here
+    too.
+  - A PDF, up to 50,000,000 bytes, is read when a person asks, and shown by the browser's own viewer in an `<iframe>`
+    from a `blob:` address. The page checks that the file begins with `%PDF-` and sets the type `application/pdf`
+    itself. A file that says it is a PDF and is a page is refused.
+- **The Content-Security-Policy of the dashboard** is `default-src 'self'; img-src 'self' blob:; frame-src blob:;
+  frame-ancestors 'self'`.
+  - `frame-src blob:` is there for the PDF. Only a script of the dashboard can make such an address, and no address of
+    the network can be framed. The PDF viewer is the one place of the dashboard with a frame, and gives it the type
+    `application/pdf` only.
+  - `frame-ancestors` is `'self'`: a `blob:` document takes the policy of its page over, and with `'none'` Safari shows
+    no PDF. No other origin can frame the dashboard, and by `frame-src` it cannot frame itself.

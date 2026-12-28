@@ -278,6 +278,13 @@ grid lies under it, which says which way is up and whether it floats. The light 
 shoulder of whoever looks. It never turns by itself. The drawing library (three.js) is loaded with the first model that
 somebody opens.
 
+### A drawing, a text or a PDF in the details
+
+An SVG lies on a quiet chequer of two middle greys, the same in both themes, so black and white lines are both seen. Text
+is 12 px in a box of its own that scrolls by itself, up to 20 rem high; a table has its head fixed and scrolls sideways
+in there, never the drawer. A line above says how much of the file is shown. A PDF has the toolbar and the colours of the
+browser. What can be closed has its button above it, before the keyboard goes into the file.
+
 ### The picture viewer
 
 A picture of Media over the whole window, on the muted neutral of an empty picture frame: no scrim and no black room, the

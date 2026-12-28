@@ -78,7 +78,7 @@ export async function readVersion(
   { bytes, ...of }: FileToRead,
   most: number,
   signal: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const length = Math.min(bytes, most);
   if (length === 0) return new Uint8Array();
   const headers = length < bytes ? { Range: `bytes=0-${length - 1}` } : undefined;

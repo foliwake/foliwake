@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { Env } from '@foliwake/release-formats/brand';
 import { hostAllowed, refuseForeignRequest } from './auth.js';
 import { StartError, resolveConfigPath, uiFiles } from './start-files.js';
+import { SECURITY_HEADERS } from './security-headers.js';
 import { sendUiFile } from './ui-files.js';
 export { StartError as AdminStartError } from './start-files.js';
 import { type AdminAccounts, adminAccounts } from './account-session.js';
@@ -57,14 +58,6 @@ import { noMail } from '../auth/mail.js';
 import { openPeople } from '../accounts/people.js';
 import { limitRequestTimes } from '../shared/request-times.js';
 // ---- end Worker B
-
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
-  'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'same-origin',
-  'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'",
-});
 
 export const DEFAULT_ADMIN_PORT = 8099;
 const DEFAULT_UI_DIR = fileURLToPath(new URL('../admin-ui/', import.meta.url));

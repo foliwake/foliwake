@@ -34,7 +34,7 @@ export const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; frame-src blob:; frame-ancestors 'self'",
 };
 
 const SITE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;

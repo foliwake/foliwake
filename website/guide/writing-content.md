@@ -190,6 +190,10 @@ The name has no extension. The published link has the address of the file and sa
   again. Below it stand its size in metres and how many triangles, materials and animations it has. One model is open at
   a time, and the next version opens from the same side, so you see what changed. On a page a model is a file to
   download.
+- To look at a drawing (`.svg`), a text or a PDF, open it on the Media page too. A drawing and a text are shown at once,
+  a large drawing and a PDF after a click, and earlier versions have a button in the list. Of a text you see the first
+  64 KB; a CSV file is a table of its first 50 rows, and a JSON file up to that size has a line for every value. On a
+  page these files are links, as any other file.
 - **A published file is public.** Anyone with its address can download it, also when the page that links it is
   restricted. The result of a preview names such pages.
 

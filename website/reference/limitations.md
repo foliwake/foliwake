@@ -546,6 +546,24 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
           are of about the same size. Nothing marks what differs.
         - It needs WebGL 2. The list shows no small picture of a model. No block for a model comes with Foliwake: a page
           links it as a download.
+      - <a id="media-documents"></a>The Media page shows drawings, text and PDFs to look at, not to change, and the list
+        has no small pictures of them.
+        - A drawing (`.svg`) up to 5 MB, from 500 KB after a click. It is shown as a picture: scripts, links and
+          anything it takes from another address (pictures, fonts, styles) are left out, so it can look different on a
+          site. One with neither a size nor a `viewBox` is cut off when it is larger than its frame. One that asks for
+          more than 100,000 shapes, repeated ones counted, is refused; one below that can still be slow. `.svgz` is not
+          shown.
+        - Text in UTF-8 only: CSV, JSON, GeoJSON, plain text, and files called `md`, `log`, `tsv`, `jsonl`, `xml`,
+          `yaml`, `yml`, `toml`, `ini`, `vtt`, `srt`, `html`, `htm`, `css`, `js` or `mjs`. Only the first 64 KB are
+          read, without a way to see more. There are no colours, no search, and GeoJSON is no map.
+        - A CSV file shows 50 rows and 50 columns at most. Its separator (comma, semicolon or tab) is guessed by the
+          first row, which is always taken for the names of the columns. A file that breaks the rules of quotes is shown
+          as text, with the reason.
+        - A PDF up to 50 MB, in the browser's own viewer. How it looks, and what the keyboard does in it, is that of the
+          browser. Safari on an iPhone or iPad may show the first page only. A browser without a viewer, or one set to
+          download PDFs, offers the download.
+        - A link in a PDF can open in place of the dashboard. **Back** returns to it, and when the title or the tags have
+          changes that are not saved, the browser asks first.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of
