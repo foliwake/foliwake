@@ -17,6 +17,7 @@ import {
 } from '../files/kinds.js';
 import type { SourceData } from '../sources/data-digest.js';
 import { DEFAULT_FILE_CEILINGS, type FileCeilings, type KindLimit, kindLimitOf } from '../files/size-limits.js';
+import type { FileRules } from '../files/upload/catalog-files.js';
 import { type RawFileLimits, bytesProblems, limitsProblems, siteBoundOf } from './file-limits.js';
 
 /** `files` as written in the configuration file. */
@@ -151,3 +152,9 @@ export function dataSettingOf(site: RawFileKeys, ceilings: FileCeilings = DEFAUL
   const named = isDefaultCeilings(ceilings) ? {} : { fileCeilings: ceilings };
   return { ...(data === null ? {} : { data }), ...named };
 }
+
+/** What a resolved site and its installation say of the files the site takes, also without the setting. */
+export const fileRulesOf = (site: { data?: DataSettings; fileCeilings?: FileCeilings }): FileRules => ({
+  settings: site.data ?? null,
+  ceilings: site.fileCeilings,
+});

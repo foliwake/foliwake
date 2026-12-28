@@ -110,7 +110,8 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   checked ([media-catalog.md](media-catalog.md) §8.1). The rules above decide who is sent it; its headers are those of
   that section on every responder, never those of a data file. The read broker of a Worker answers it only once the
   committed live history lists it, not by the shape of its key. In the Worker's cache these files have keys of their own
-  (`download-v1`); those of all other assets stay `v10`. Nothing writes such an object yet.
+  (`download-v1`); those of all other assets stay `v10`. The uploads for the media catalog write such objects; no
+  release lists one yet.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.

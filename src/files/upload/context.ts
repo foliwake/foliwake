@@ -5,8 +5,9 @@ import { hasMultipart } from '@foliwake/versioned-repository/store';
 
 import type { Store } from '../../store/types.js';
 import { isCheckedWhole } from '../byte-reader.js';
-import { type CheckRun, isLargeStream } from '../check-format.js';
-import type { DataSettings } from '../kinds.js';
+import { type CheckRun, isLargeStream, isLongRead } from '../check-format.js';
+import type { BodyBudget } from './body-budget.js';
+import type { FileRules, UploadPurpose } from './catalog-files.js';
 import type { DeclaredFile } from './declared.js';
 import type { LargeChecking } from './large-checks.js';
 import type { UploadMode } from './sessions.js';
@@ -15,13 +16,11 @@ import type { UploadMode } from './sessions.js';
 export const DEFAULT_PART_BYTES = 16 * 1024 * 1024;
 
 /** One site, as the upload steps need it. */
-export interface FileSite {
+export interface FileSite extends FileRules {
   id: string;
   store: Store;
   /** Which storage `store` is, the same for every request of the site: checks of one file are joined by it. */
   storage: string;
-  /** The site's `files` setting; null: the site takes no data files. */
-  settings: DataSettings | null;
   /** This server process's own scratch folder for the site's spooled uploads, shared with no other (spool.ts). */
   scratchDir: string;
   /**
@@ -30,6 +29,8 @@ export interface FileSite {
    * have copied everything but this file. `files`: the kinds or the limits the answer was made with. Absent: nothing.
    */
   changed?(): Promise<'storage' | 'files' | null>;
+  /** The free bytes of the disk the scratch folder is on; absent: the disk is asked (scratch-space.ts). */
+  freeBytes?(): Promise<number>;
 }
 
 export interface UploadSettings {
@@ -45,6 +46,10 @@ export interface UploadContext {
   site: FileSite;
   settings: UploadSettings;
   principal: string;
+  /** What the files are for; a session of one purpose is unknown to the other. */
+  purpose: UploadPurpose;
+  /** The bytes of pictures this process holds whole while it receives and checks them. */
+  bodies: BodyBudget;
   /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
   run?: CheckRun;
   /** The checks of large files in this process (large-checks.ts). */
@@ -56,6 +61,13 @@ export function checkPartBytes(partBytes: number): void {
   const usable = Number.isSafeInteger(partBytes) && partBytes >= 64 && partBytes % 64 === 0;
   if (!usable) throw new TypeError(`partBytes must be a positive multiple of 64, got ${partBytes}`);
 }
+
+/**
+ * Whether a stored object of this file is not read within a request, only apart from it (large-checks.ts): a large
+ * indexed file, or a large file that is only downloaded, whose hash alone takes minutes.
+ */
+export const isReadApart = (file: DeclaredFile, run?: CheckRun): boolean =>
+  isLongRead(file.format, file.bytes, run?.largeOver);
 
 /** Whether the whole check of this file is too long for a request, so only its receipt accepts it (check-format.ts). */
 export const isLarge = (file: DeclaredFile, run?: CheckRun): boolean =>

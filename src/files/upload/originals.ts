@@ -1,7 +1,8 @@
 // Originals: the bytes of a kind of the `private` key class (src/files/key-class.ts), today an image a catalog item
-// will name. An original is uploaded whole, in one PUT of at most its kind's limit, and stored create-only at
-// `private/<sha256>.<ext>`; its check decodes it whole (src/files/image-decode.ts) before a byte is stored. The batch
-// check, upload sessions and downloads by hash never name one (declared.ts, files-download.ts).
+// will name. It is stored create-only at `private/<sha256>.<ext>`; its check decodes it whole
+// (src/files/image-decode.ts) before a byte is stored. Among the files of sources it is uploaded whole, in one PUT of
+// at most its kind's limit, and their batch check and upload sessions never name one (declared.ts); the uploads for the
+// catalog take it as any other file (catalog-files.ts). No download by hash names one (files-download.ts).
 //
 // An original needs no `files` setting: it is no data file, and nothing of it is delivered. Its limit is the site's
 // `files.limits.<kind>` when the site sets one, else the kind's default, and never more than ORIGINAL_MAX_BYTES.
@@ -9,7 +10,15 @@ import { type DataSettings, type FileFormat, type FileKind, formatOf, originalKi
 import { storedKeyOf } from '../key-class.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { limitOf, sizeText } from '../size-limits.js';
-import { type Declaration, type DeclaredFile, declare, extensionOf, refused, shapeRefusal } from './declared.js';
+import {
+  type Declaration,
+  type DeclaredFile,
+  type DeclaredInput,
+  declare,
+  extensionOf,
+  refused,
+  shapeRefusal,
+} from './declared.js';
 
 /** Whether a declared file is an original: of the private key class, sent whole. */
 export const isOriginal = (file: Pick<DeclaredFile, 'kind'>): boolean => file.kind.keyClass === 'private';
@@ -31,10 +40,7 @@ function overLimit(kind: FileKind, settings: DataSettings | null, bytes: number)
 }
 
 /** An original declared for a whole PUT: where it is stored, or why it is refused before any byte. */
-export function declareOriginal(
-  settings: DataSettings | null,
-  input: { sha256: unknown; bytes: unknown; ext: unknown },
-): Declaration {
+export function declareOriginal(settings: DataSettings | null, input: DeclaredInput): Declaration {
   const extension = extensionOf(input.ext);
   const shape = shapeRefusal(input.sha256, input.bytes, extension);
   if (shape) return shape;
@@ -49,7 +55,7 @@ export function declareOriginal(
 }
 
 /** A file declared for a whole PUT: an original by its extension, else a data file of the site. */
-export function declareWhole(settings: DataSettings | null, input: { sha256: unknown; bytes: unknown; ext: unknown }) {
+export function declareWhole(settings: DataSettings | null, input: DeclaredInput) {
   const extension = extensionOf(input.ext);
   const isOriginalExtension = extension !== null && originalKindFor(extension) !== null;
   return isOriginalExtension ? declareOriginal(settings, input) : declare(settings, input);

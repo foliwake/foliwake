@@ -21,11 +21,15 @@ export function currentOf({ versions, current }: CatalogItem): ItemVersion {
   return last.n === current ? last : versions.find(({ n }) => n === current)!;
 }
 
-/** Whether the item shows this very file now: the bytes and the format of its current version. */
-export function showsFile(item: CatalogItem, { sha256, ext }: VersionFacts): boolean {
+/** Whether the current version of the item has these bytes, in this format. */
+function hasBytes(item: CatalogItem, { sha256, ext }: VersionFacts): boolean {
   const current = currentOf(item);
   return current.sha256 === sha256 && current.ext === ext;
 }
+
+/** Whether the item shows this very file now: its bytes and format, and what its author called it. */
+export const showsFile = (item: CatalogItem, version: VersionFacts): boolean =>
+  hasBytes(item, version) && currentOf(item).original === version.original;
 
 /** The item a path names now: its own path, or a former one; null for none. */
 function itemAt(state: CatalogState, path: string): CatalogItem | null {
@@ -119,15 +123,15 @@ export function reservedRefusal({ path }: CatalogItem) {
 }
 
 /**
- * Whether an active item shows the file now; null when none does. `item` is the first one the caller may read, in path
- * order, and null when they may read none.
+ * Whether an active item has the bytes of the file now, whatever its author called it; null when none does. `item` is
+ * the first one the caller may read, in path order, and null when they may read none.
  */
 export function duplicateOf(
   media: Media,
   state: CatalogState,
   version: VersionFacts,
 ): { item: CatalogItem | null } | null {
-  const same = allItems(state).filter((item) => item.state === 'active' && showsFile(item, version));
+  const same = allItems(state).filter((item) => item.state === 'active' && hasBytes(item, version));
   if (same.length === 0) return null;
   const readable = same.filter((item) => mayUse(media, item, 'read'));
   const [first = null] = readable.sort((a, b) => (a.path < b.path ? -1 : 1));

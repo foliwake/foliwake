@@ -4,7 +4,8 @@
 // process than the one that checks, or one that was restarted, so the client goes on asking.
 import { largeCheckDeadlineMs } from '../limits.js';
 import type { CheckAnswer } from './batch.js';
-import { type UploadClientOptions, UploadClientError, call, isLost, sleep, unexpectedAnswer } from './client-http.js';
+import { type UploadClientOptions, UploadClientError, call, filesUrl } from './client-http.js';
+import { isLost, sleep, unexpectedAnswer } from './client-http.js';
 
 /** Seconds between two questions when the server does not say. */
 const POLL_S = 5;
@@ -68,7 +69,7 @@ async function askOnce(
   { sha256, bytes, ext }: Declared,
   { until, signal }: CheckWait & { signal: AbortSignal },
 ): Promise<CheckAnswer> {
-  const url = `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files/batch`;
+  const url = `${filesUrl(options)}/batch`;
   const body = JSON.stringify({ operation: 'check', objects: [{ sha256, bytes, ext }] });
   const headers = { 'content-type': 'application/json' };
   const { objects } = await call(options, url, { method: 'POST', headers, body, signal }, until);

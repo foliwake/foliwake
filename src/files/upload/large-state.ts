@@ -1,6 +1,7 @@
 // What an upload request is told of a large file (context.ts isLarge). An upload that finds it stored without a receipt
 // starts its check (startCheck); a question never does (stateOf).
-import { type UploadContext, isLarge } from './context.js';
+import { withWayOut } from './catalog-files.js';
+import { type UploadContext, isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import type { KnownCheck } from './large-checks.js';
 import { type KnownBytes, type StoredState, storedState } from './stored.js';
@@ -29,8 +30,10 @@ const VERIFYING: Unaccepted = { status: 'verifying', retryAfter: CHECK_POLL_S };
 export const startCheck = (context: UploadContext, file: DeclaredFile, bytes: KnownBytes): Unaccepted =>
   context.largeChecks.start(context.site, file, bytes) === 'verifying' ? VERIFYING : BUSY;
 
-const stateOfCheck = (known: KnownCheck): StoredState | Unaccepted =>
-  known.status === 'verifying' ? VERIFYING : known;
+function stateOfCheck(file: DeclaredFile, known: KnownCheck): StoredState | Unaccepted {
+  if (known.status === 'verifying') return VERIFYING;
+  return known.status === 'refused' ? { ...known, refusal: withWayOut(file, known.refusal) } : known;
+}
 
 /**
  * What the store has of the file and, for a large one without a receipt, what this process knows of its check. The
@@ -38,7 +41,7 @@ const stateOfCheck = (known: KnownCheck): StoredState | Unaccepted =>
  * as still running, never as unknown.
  */
 export async function stateOf(context: UploadContext, file: DeclaredFile): Promise<StoredState | Unaccepted> {
-  const known = isLarge(file, context.run) ? context.largeChecks.known(context.site, file) : null;
+  const known = isReadApart(file, context.run) ? context.largeChecks.known(context.site, file) : null;
   const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
-  return stored.status === 'unverified' && known !== null ? stateOfCheck(known) : stored;
+  return stored.status === 'unverified' && known !== null ? stateOfCheck(file, known) : stored;
 }

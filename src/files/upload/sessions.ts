@@ -1,7 +1,8 @@
 // Upload sessions and upload claims (file-layer §6.2 "Resume"), records in the site's store:
 //
 //   uploads/<id>.json                    one session: what is uploaded, its parts so far, the running hash
-//   uploads/claims/<sha256><ext>.json    which session uploads that file now
+//   uploads/claims/<sha256><ext>.json    which session uploads that file now (`catalog-<sha256><ext>.json` for the
+// catalog)
 //
 // A session is changed only over the token it was read with, so two requests never both extend it. A claim lets a
 // second uploader of the same file wait instead of sending the bytes again: while the claimed session is open and
@@ -47,6 +48,8 @@ export interface UploadSessionRecord {
   /** The format's extension, with the dot. */
   ext: string;
   key: string;
+  /** Begun for the media catalog; absent: for a data file of a source. */
+  purpose?: 'catalog';
   mode: UploadMode;
   partBytes: number;
   parts: ReceivedPart[];
@@ -80,8 +83,9 @@ const UPLOAD_ID = /^up_[0-9a-f]{32}$/;
 
 export const isUploadId = (value: string): boolean => UPLOAD_ID.test(value);
 export const sessionKey = (id: string): string => `uploads/${id}.json`;
-export const claimKey = (file: Pick<DeclaredFile, 'sha256' | 'format'>): string =>
-  `uploads/claims/${file.sha256}${file.format.ext}.json`;
+/** Uploads for the catalog have claims of their own: other rules judge them, so they join no session of a source. */
+export const claimKey = ({ sha256, format, purpose }: Pick<DeclaredFile, 'sha256' | 'format' | 'purpose'>): string =>
+  `uploads/claims/${purpose === undefined ? '' : `${purpose}-`}${sha256}${format.ext}.json`;
 
 /** The part a session expects next. */
 export const nextPartOf = (session: UploadSessionRecord): number => session.parts.length + 1;
@@ -123,6 +127,7 @@ export async function createSession(store: Store, request: NewSession): Promise<
     bytes: file.bytes,
     ext: file.format.ext,
     key: file.key,
+    ...(file.purpose === undefined ? {} : { purpose: file.purpose }),
     mode,
     partBytes,
     parts: [],
@@ -173,10 +178,13 @@ export async function readClaim(store: Store, file: DeclaredFile): Promise<Store
   throw new StoreError('integrity', `${claimKey(file)} is not this file's upload claim`);
 }
 
+const isSessionOf = (session: UploadSessionRecord, { sha256, format, purpose }: DeclaredFile): boolean =>
+  session.sha256 === sha256 && session.ext === format.ext && session.purpose === purpose;
+
 /** The session a claim of `file` names, or null; a session of another file is an integrity failure. */
 export async function readClaimedSession(store: Store, file: DeclaredFile, claim: Stored<UploadClaim>) {
   const found = await readSession(store, claim.value.session);
-  if (found === null || (found.value.sha256 === file.sha256 && found.value.ext === file.format.ext)) return found;
+  if (found === null || isSessionOf(found.value, file)) return found;
   throw new StoreError('integrity', `${claimKey(file)} names an upload session of another file`);
 }
 

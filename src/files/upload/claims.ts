@@ -3,12 +3,11 @@
 // to resume) or is told to wait because another caller's session is active. A session idle for CLAIM_IDLE_MS,
 // expired or ended without the object is taken over: marked aborted over its token (so a part that arrives at the
 // same moment loses), its store upload aborted, and a new session claimed.
-import { hasMultipart } from '@foliwake/versioned-repository/store';
-
 import { refusal } from '../../core/errors.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { type UploadContext, modeOf } from './context.js';
 import type { DeclaredFile } from './declared.js';
+import { dropStoreUpload } from './open-uploads.js';
 import {
   type UploadClaim,
   type UploadSessionRecord,
@@ -73,12 +72,9 @@ export async function endGoneUpload(context: UploadContext, current: Stored<Uplo
   return new UploadProblem(410, UPLOAD_GONE.code, UPLOAD_GONE.message);
 }
 
-/** Drops a session's parts at the store; best effort (a store lifecycle rule removes what is left). */
-export async function abortStoreUpload(context: UploadContext, session: UploadSessionRecord): Promise<void> {
-  const { store } = context.site;
-  if (session.storeUploadId === undefined || !hasMultipart(store)) return;
-  await store.abortMultipart(session.key, session.storeUploadId).catch(() => {});
-}
+/** Drops a session's parts at the store; what cannot be dropped now is left to a sweep (open-uploads.ts). */
+export const abortStoreUpload = (context: UploadContext, session: UploadSessionRecord): Promise<void> =>
+  dropStoreUpload(context.site.store, session);
 
 const TAKEN_OVER = { code: 'UPLOAD_TAKEN_OVER', message: 'Another upload of the same file took over this session.' };
 

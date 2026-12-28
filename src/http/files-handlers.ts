@@ -1,19 +1,22 @@
-// What each `/api/sites/<site>/files/*` request is, and its work (files-routes.ts checks who asks first).
+// What each request under `/api/sites/<site>/files/` and `/api/sites/<site>/media/files/` is, and its work
+// (files-routes.ts checks who asks first). The first are the data files of sources, the second the files of the media
+// catalog: the same uploads, judged by other rules (src/files/upload/catalog-files.ts).
 import type { IncomingMessage } from 'node:http';
 
 import { type UploadLinks, answerBatch, batchObjects } from '../files/upload/batch.js';
-import type { BodyBudget } from '../files/upload/body-budget.js';
+import { holdingBody } from '../files/upload/body-budget.js';
+import { type UploadPurpose, declareWholeFor } from '../files/upload/catalog-files.js';
 import { completeUpload } from '../files/upload/complete.js';
 import type { UploadContext } from '../files/upload/context.js';
 import type { DeclaredFile } from '../files/upload/declared.js';
-import { declareWhole, isOriginal } from '../files/upload/originals.js';
+import { isOriginal } from '../files/upload/originals.js';
 import { receivePart } from '../files/upload/parts.js';
 import { UploadProblem } from '../files/upload/problems.js';
 import { abortUpload, openSessionOf, sessionOf, sessionStatus } from '../files/upload/session-state.js';
 import { storeSingle } from '../files/upload/single.js';
 import { readJson } from './wire.js';
 
-/** What a path and method under `/api/sites/<site>/files/` name. */
+/** What a path and method below the files of a site name. */
 type Routed =
   | { kind: 'batch' }
   | { kind: 'single' | 'download'; sha256: string; ext: string }
@@ -24,12 +27,14 @@ type Routed =
 /** Which rate limit counts a request: checks and whole files, or the requests of sessions (parts and the rest). */
 export type FilesBudget = 'files' | 'sessions';
 
-/** One request under `/api/sites/<site>/files/`. */
-export type FilesRequest = { site: string; budget: FilesBudget } & Routed;
+/** One request of the files of a site. */
+export type FilesRequest = { site: string; purpose: UploadPurpose; budget: FilesBudget } & Routed;
 
 type SingleRequest = { sha256: string; ext: string };
 
-const FILES_PATH = /^\/api\/sites\/([^/]+)\/files\/(.+)$/;
+const FILES_PATH = /^\/api\/sites\/([^/]+)\/(files|media\/files)\/(.+)$/;
+const PURPOSES: Readonly<Record<string, UploadPurpose>> = { files: 'sources', 'media/files': 'catalog' };
+const PATHS: Readonly<Record<UploadPurpose, string>> = { sources: 'files', catalog: 'media/files' };
 const SINGLE = /^([0-9a-f]{64})(\.[a-z0-9]{1,16})$/;
 const SESSION = /^uploads\/([^/]+)$/;
 const PART = /^uploads\/([^/]+)\/parts\/([1-9][0-9]{0,4})$/;
@@ -37,6 +42,13 @@ const COMPLETE = /^uploads\/([^/]+)\/complete$/;
 
 /** A batch body: a thousand objects of about a hundred bytes each. */
 const MAX_BATCH_BODY = 512 * 1024;
+
+/** A file of the catalog is read by its item and version (media-routes.ts), so only uploads are there. */
+function routeFor(purpose: UploadPurpose, method: string, rest: string): Routed {
+  const routed = routeOf(method, rest);
+  const isRead = purpose === 'catalog' && routed.kind === 'download';
+  return isRead ? { kind: 'none', allowed: 'PUT' } : routed;
+}
 
 // The route a path and method name; `none` with the methods the path takes, or for no route at all.
 function routeOf(method: string, rest: string): Routed {
@@ -57,7 +69,7 @@ function routeOf(method: string, rest: string): Routed {
   return { kind: 'none', allowed: '' };
 }
 
-/** The request a method and path name; null when the path is not under `/api/sites/<site>/files/`. */
+/** The request a method and path name; null when the path is not one of the files of a site. */
 export function filesRequestOf(method: string, pathname: string): FilesRequest | null {
   const match = FILES_PATH.exec(pathname);
   if (!match) return null;
@@ -67,9 +79,10 @@ export function filesRequestOf(method: string, pathname: string): FilesRequest |
   } catch {
     return null;
   }
-  const routed = routeOf(method, match[2]!);
+  const purpose = PURPOSES[match[2]!]!;
+  const routed = routeFor(purpose, method, match[3]!);
   const budget: FilesBudget = ['batch', 'single', 'download'].includes(routed.kind) ? 'files' : 'sessions';
-  return { site, budget, ...routed } as FilesRequest;
+  return { site, purpose, budget, ...routed } as FilesRequest;
 }
 
 /** The request's Content-Length, required (no chunked bodies): a body is held to its declared size. */
@@ -95,8 +108,8 @@ async function readBody(req: IncomingMessage, length: number): Promise<Buffer> {
   return body;
 }
 
-function linksOf(publicOrigin: string, site: string): UploadLinks {
-  const base = `${publicOrigin}/api/sites/${encodeURIComponent(site)}/files`;
+function linksOf(publicOrigin: string, { site, purpose }: UploadContext): UploadLinks {
+  const base = `${publicOrigin}/api/sites/${encodeURIComponent(site.id)}/${PATHS[purpose]}`;
   return {
     single: (file: DeclaredFile) => `${base}/${file.sha256}${file.format.ext}`,
     session: (id: string) => `${base}/uploads/${id}`,
@@ -106,41 +119,26 @@ function linksOf(publicOrigin: string, site: string): UploadLinks {
 async function batch(req: IncomingMessage, context: UploadContext, publicOrigin: string) {
   const request = batchObjects(await readJson(req, MAX_BATCH_BODY));
   if (typeof request === 'string') throw new UploadProblem(400, 'BATCH_INVALID', request);
-  return answerBatch(context, linksOf(publicOrigin, context.site.id), request.objects, request.operation);
+  return answerBatch(context, linksOf(publicOrigin, context), request.objects, request.operation);
 }
 
-/** How long a client waits before it sends an original again that found the body budget full, in seconds. */
-const BODIES_RETRY_AFTER_S = 5;
-
-const BODIES_BUSY = () =>
-  new UploadProblem(503, 'FILE_UPLOADS_BUSY', 'Other originals are being received and checked; ask again shortly.', {
-    retryAfter: BODIES_RETRY_AFTER_S,
-  });
-
-// The body held and stored; an original only within the process's budget of bodies, released however it ends.
-async function storeBody(req: IncomingMessage, context: UploadContext, file: DeclaredFile, bodies: BodyBudget) {
-  const release = isOriginal(file) ? bodies.reserve(file.bytes) : () => {};
-  if (release === null) throw BODIES_BUSY();
-  try {
-    return await storeSingle(context, file, await readBody(req, file.bytes));
-  } finally {
-    release();
-  }
-}
-
-async function single(req: IncomingMessage, context: UploadContext, request: SingleRequest, bodies: BodyBudget) {
+async function single(req: IncomingMessage, context: UploadContext, request: SingleRequest) {
   const bytes = contentLength(req);
-  const declared = declareWhole(context.site.settings, { ...request, bytes });
+  const declared = declareWholeFor(context.purpose, context.site, { ...request, bytes });
   if (!declared.ok) throw new UploadProblem(422, declared.refusal.code, declared.refusal.message);
-  // An original is always sent whole: its kind's limit, checked above, and the budget of bodies bound what is held.
-  if (!isOriginal(declared.file) && bytes > context.settings.partBytes) {
+  const { file } = declared;
+  // Outside of the catalog's uploads an original is always sent whole: its kind's limit, checked above, and the budget
+  // of bodies bound what is held.
+  const isAnySize = context.purpose === 'sources' && isOriginal(file);
+  if (!isAnySize && bytes > context.settings.partBytes) {
     throw new UploadProblem(
       413,
       'UPLOAD_USE_PARTS',
       'A file larger than one part is uploaded in parts; ask the batch check.',
     );
   }
-  const outcome = await storeBody(req, context, declared.file, bodies);
+  const store = async () => storeSingle(context, file, await readBody(req, file.bytes));
+  const outcome = await holdingBody(context.bodies, file, store);
   if (outcome.status === 'refused') throw new UploadProblem(422, outcome.refusal.code, outcome.refusal.message);
   return outcome;
 }
@@ -168,17 +166,12 @@ async function status(context: UploadContext, id: string) {
 }
 
 /** The answer of one request (JSON); a refusal throws UploadProblem or a core refusal. */
-export async function handleFiles(
-  req: IncomingMessage,
-  request: FilesRequest,
-  context: UploadContext,
-  { origin, bodies }: { origin: string; bodies: BodyBudget },
-) {
+export async function handleFiles(req: IncomingMessage, request: FilesRequest, context: UploadContext, origin: string) {
   switch (request.kind) {
     case 'batch':
       return batch(req, context, origin);
     case 'single':
-      return single(req, context, request, bodies);
+      return single(req, context, request);
     case 'download':
       throw new Error('a download is sent by sendDownload (files-download.ts), not answered as JSON');
     case 'status':

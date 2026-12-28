@@ -97,7 +97,8 @@ export async function putImmutableStream(
   options: StreamPutOptions,
 ): Promise<{ key: string; digest: Digest; created: boolean }> {
   const declared = declarationOf(options); // the caller may change its options object meanwhile
-  const result = await writeStreamed(store, key, open, declared);
+  const { onWritten } = options;
+  const result = await writeStreamed(store, key, open, onWritten ? { ...declared, onWritten } : declared);
   const digest: Digest = `sha256:${declared.sha256}`;
   if (result.status === 'created') {
     count('upload.created');

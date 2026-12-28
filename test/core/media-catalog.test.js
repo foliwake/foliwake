@@ -170,11 +170,11 @@ describe('a file must be stored in the site before a version names it', () => {
       assert.deepEqual(answers[0], answers[1]);
     });
 
-    test(`${name}: a wrong size and a file that is no picture are refused`, async () => {
+    test(`${name}: a wrong size and a format the catalog does not know are refused`, async () => {
       const file = await stored();
       const wrongSize = await refusedWith(core.media[name](await inputOf({ ...file, bytes: file.bytes + 1 })));
       assert.equal(wrongSize.code, 'FILE_STORED_DIFFERENT');
-      const notImage = await refusedWith(core.media[name](await inputOf({ ...file, ext: 'mp3' })));
+      const notImage = await refusedWith(core.media[name](await inputOf({ ...file, ext: 'pdf' })));
       assert.equal(notImage.code, 'MEDIA_KIND_UNSUPPORTED');
     });
   }

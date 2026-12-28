@@ -11,8 +11,10 @@ import { memorySource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
 import type { FileFacts } from '../facts.js';
 import type { UploadContext } from './context.js';
+import { withWayOut } from './catalog-files.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { writeReceipt } from './receipts.js';
+import { inStepTime } from './step-time.js';
 import { checkStored } from './stored.js';
 
 export type SingleOutcome = { status: 'present'; created: boolean } | { status: 'refused'; refusal: Refusal };
@@ -33,19 +35,31 @@ export async function checkBody(file: DeclaredFile, body: Uint8Array, run?: Chec
   const reader = bytesReader(loaded, file.bytes);
   const named = { format: file.format, label: 'The uploaded file' };
   const checked = await checkFormat(named, reader, memorySource(body), run);
-  if (!checked.ok) return { refusal: { code: checked.code, message: checked.message } };
+  if (!checked.ok) return { refusal: withWayOut(file, { code: checked.code, message: checked.message }) };
   return { refusal: null, facts: checked.facts };
 }
 
-/** Stores a whole small body (or an original, at its key of the private class), checked first; its receipt follows. */
-export async function storeSingle(context: UploadContext, file: DeclaredFile, body: Uint8Array) {
+/**
+ * Stores a whole small body (or an original, at its key of the private class), checked first; its receipt follows. All
+ * of it in the time of a step: an original holds its bytes of the shared budget meanwhile.
+ */
+export const storeSingle = (context: UploadContext, file: DeclaredFile, body: Uint8Array): Promise<SingleOutcome> =>
+  inStepTime(context, file, (timed, ends) => storeBody(timed, { file, body }, ends));
+
+async function storeBody(
+  context: UploadContext,
+  { file, body }: { file: DeclaredFile; body: Uint8Array },
+  ends: AbortSignal,
+) {
   const checked = await checkBody(file, body, context.run);
   if (checked.refusal) return { status: 'refused', refusal: checked.refusal } as SingleOutcome;
+  ends.throwIfAborted();
   const { store } = context.site;
   const written = await putImmutable(store, file.key, body, file.format.contentType);
   // An object that was there already is read and hashed before a receipt names it (stored.ts), never by its ETag.
   const problem = written.created ? null : await checkStored(store, file, context.run);
   if (problem) return { status: 'refused', refusal: problem } as SingleOutcome;
+  ends.throwIfAborted();
   await writeReceipt(store, file, checked.facts);
   return { status: 'present', created: written.created } as SingleOutcome;
 }

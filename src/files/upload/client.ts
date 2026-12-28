@@ -11,7 +11,7 @@ import { formatOf, kindForAny } from '../kinds.js';
 import type { ObjectAnswer, UploadAction } from './batch.js';
 import { CheckClock, type RequestLimit, requireNoEnd } from './client-check.js';
 import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
-import { call, isLost, unexpectedAnswer, waitOf } from './client-http.js';
+import { call, filesUrl, isLost, unexpectedAnswer, waitOf } from './client-http.js';
 
 /** A file as the batch check declares it; `path`: where it is on disk, null when only the store may have it. */
 export interface LocalFile {
@@ -66,7 +66,7 @@ export async function batchCheck(
   files: readonly Omit<LocalFile, 'path'>[],
   limit: RequestLimit = {},
 ) {
-  const url = `${options.origin}/api/sites/${encodeURIComponent(options.site)}/files/batch`;
+  const url = `${filesUrl(options)}/batch`;
   const objects = files.map(({ sha256, bytes, ext }) => ({ sha256, bytes, ext }));
   const body = JSON.stringify({ operation: 'upload', objects });
   const headers = { 'content-type': 'application/json' };

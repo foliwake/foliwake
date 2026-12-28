@@ -6,6 +6,8 @@
 // refused.
 import { type FileHandle, open } from 'node:fs/promises';
 
+import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+
 import { type ByteReader, readerOfHandle } from './byte-reader.js';
 import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
 import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
@@ -20,6 +22,10 @@ import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
  */
 export const isLargeStream = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
   format.validate === 'stream' && size > over;
+
+/** Whether a stored object is too large to be read whole within a request: such a stream, or a large download. */
+export const isLongRead = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
+  isLargeStream(format, size, over) || (isDownloadOnly(format.ext) && size > over);
 
 /**
  * Why a file of this size is not accepted as a plain file of the content; null when it is. A large `stream` file comes
@@ -65,6 +71,8 @@ export interface CheckRun {
   pool?: Pick<CheckPool, 'check'>;
   /** A stored `stream` object over this size needs its receipt (isLargeStream); tests lower it to use small files. */
   largeOver?: number;
+  /** The time of the check, its reads included; default: by the size of the file. Tests lower it. */
+  deadlineMs?: number | undefined;
   /** A command that waits as long as it takes may check a large `stream` file itself (`asset add`). */
   anySize?: boolean;
 }
@@ -97,7 +105,8 @@ export function checkWhole(
   before?: PoolCheck['before'],
 ): Promise<FileCheck> {
   const { signal, whenBusy = 'wait', pool = checkPool() } = run;
-  const deadlineMs = isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined;
+  const deadlineMs =
+    run.deadlineMs ?? (isLargeStream(format, source.size) ? largeCheckDeadlineMs(source.size) : undefined);
   return pool.check({ ext: format.ext, label, source, signal, whenBusy, before, deadlineMs });
 }
 

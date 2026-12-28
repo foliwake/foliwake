@@ -3,12 +3,11 @@
 import type { z } from 'zod';
 
 import type { CatalogItem, CatalogState, VersionFacts } from '../../catalog/index.js';
-import { declareOriginal } from '../../files/upload/originals.js';
 import { CoreFailure } from '../errors.js';
 import type { Media } from './access.js';
 import { duplicateOf, occupantOf, showsFile } from './lookup.js';
 import type { CreatePlan, PlannedFile, createPlanInput } from './schemas.js';
-import { requireTaken, versionOfFile } from './stored-file.js';
+import { requireDeclared, versionOfFile } from './stored-file.js';
 
 /**
  * `unchanged`: the item at the path shows this very file. `taken`: it shows another one. `trashed`: it is in the trash,
@@ -33,8 +32,9 @@ type PlanInput = z.output<typeof createPlanInput>;
 
 function planned(media: Media, state: CatalogState, { path, file }: PlanInput['files'][number]): PlannedFile {
   try {
-    requireTaken(declareOriginal(media.config.data ?? null, file));
-    const { outcome, item } = placingOf(media, state, path, versionOfFile(file));
+    const version = versionOfFile(file);
+    requireDeclared(media, file);
+    const { outcome, item } = placingOf(media, state, path, version);
     return { outcome, item: item && { id: item.id, path: item.path }, problem: null };
   } catch (error) {
     if (!(error instanceof CoreFailure)) throw error;

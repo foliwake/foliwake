@@ -175,6 +175,7 @@ export function addVersion(media: Media, input: z.output<typeof addVersionInput>
   };
   const decide = (state: CatalogState) => {
     const item = requireActive(media, state, input.item);
+    if (item.kind !== kindOfExt(version.ext)) throw voidRefusal('kind-differs');
     if (showsFile(item, version)) throw new Unchanged(item);
   };
   return run(media, { request, outcome: 'changed', file, payload, decide });
