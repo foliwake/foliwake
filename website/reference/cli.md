@@ -2621,7 +2621,7 @@ foliwake source check --site my-site --input '{"site":"my-site","candidate":{…
 
 Remove local source snapshots nothing needs any more, and the bytes only they held (a dry run unless --apply)
 
-Keeps, per source: the selected snapshot, every snapshot a preview or publication (or its history) names, the last 3 used ones and those used in the last 7 days. The same runs after every accepted sync. Never touches the store.
+Keeps, per source: the selected snapshot, those the pages of live and of the current preview were prepared from, those an operation that has not finished names, the last 3 used ones and those used in the last 7 days. An old finished preview or publication keeps nothing. Says how many bytes each group holds. The same runs for one source after every accepted sync of it. Never touches the store.
 
 ```text
 foliwake source gc [flags]

@@ -31,6 +31,8 @@ export type EngineSourceCode =
   | 'SOURCE_PROVENANCE_MISSING'
   | 'SOURCE_PROVENANCE_INVALID'
   | 'SOURCE_HISTORY_LIMIT'
+  /** A snapshot asked for by its ID was removed: nothing needed it any more (snapshot-gc.ts). */
+  | 'SOURCE_SNAPSHOT_GONE'
   /** The selected snapshots kept changing while a preview/publication pinned its content (nothing was changed). */
   | 'SOURCE_SELECTION_CHANGED'
   /**

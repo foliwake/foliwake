@@ -583,7 +583,7 @@ The stored content digest identifies content only; it is never sent as the HTML 
 
 Unless a scenario says otherwise, it starts from the state right after 6.1 (gen 2, `/questions` entry `EXAMPLE_ENTRY_Q_2`). 6.3 continues from 6.2 (gen 3), and 6.10 from 6.3 (gen 5). Generation numbers therefore restart in each branch; IDs stay distinct.
 
-**Selected-page publish rule.** The new content release starts from the **current live entries**, then replaces only the selected pages with entries generated from their **pinned immutable source snapshots**. The publisher never builds a release from "everything in the working directory". A missing or unreadable source never removes a live entry; only an explicit `unpublish` removes one.
+**Selected-page publish rule.** The new content release starts from the **current live entries**, then replaces only the selected pages with entries generated from their **pinned immutable source snapshots**. The publisher never builds a release from "everything in the working directory". A missing or unreadable source never removes a live entry; only an explicit `unpublish` removes one. The snapshots the live pages were prepared from are retained while those pages are live ([content-source-plugins.md](content-source-plugins.md), retention of snapshots).
 
 ### 6.1 Publish draft A while B also has edits
 

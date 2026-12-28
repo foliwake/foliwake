@@ -280,6 +280,22 @@ Foliwake owns snapshot manifests, completeness, immutable storage and selection 
 
 Recovery reuses retained acquired bytes and pinned inputs. If an observed-current source can no longer supply the requested revision and complete bytes were not retained, that job fails; a new explicit sync creates a new job. Do not secretly resume with current upstream content under the old snapshot identity.
 
+**Retention of snapshots.** Per source, enabled or not, Foliwake keeps:
+
+- the selected snapshot;
+- those the pages that are live now were prepared from. A release entry does not name its snapshot; the operation that
+  prepared the page does (`inputs`), so live is followed back page by page through its operations. A live release may
+  hold pages from several old snapshots, and all of them stay. Where the state database does not know a release of the
+  chain, every older live operation counts;
+- those the current preview was built from, and those its kept pages were prepared from;
+- those an operation that has not finished names;
+- the last 3 used, and those used in the last 7 days.
+
+A finished operation of the past keeps nothing by itself. The rest is removed after every accepted sync of the source,
+and by `foliwake source gc --apply` for every source; a snapshot leaves its folder in one step, so it is whole or gone.
+If an operation record cannot be read, nothing is removed. Rollback needs no snapshot. Asking for a removed one by its
+ID is `SOURCE_SNAPSHOT_GONE`: sync the source, then update the preview.
+
 Sync never changes refs (neither refs/preview.json nor refs/live.json). A successful preview changes refs/preview.json by contract, never refs/live.json; publication changes refs/live.json. Preview and publication name selected retained snapshots, preserve unrelated pages, and reuse existing code-compatibility/rebase checks. Rollback and visitor delivery work when every source is offline. Disabling/uninstalling a plugin leaves published pages, ownership reservations and retained snapshots intact; further sync fails with an actionable unavailable-plugin status that says the source is disabled or the plugin uninstalled, which snapshot stays selected, that published pages are kept and that ownership stays reserved. *Disabled sources:* a disabled source whose plugin is not installed is accepted in the configuration; its last complete valid snapshot may be explicitly published without the plugin; code-compatibility and path-conflict checks remain mandatory.
 
 *Release 1 from a preview:* a preview that brings its code to a site without any live release makes release 1 from

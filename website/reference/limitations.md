@@ -1041,10 +1041,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   folder (`objects/sha256/…`): a sync keeps unchanged files as links, and a preview or publication pins the
   snapshots with links, in `<state>/tmp`, instead of copying them. This needs one file system: across file systems
   the files are copied as before. Snapshots taken before this change are linked as later syncs keep their files.
-  After every accepted sync, that source's snapshots are removed unless selected, named by a recorded preview or
-  publication (any of the history, so they are never removed while that history exists), among the last 3 used,
-  or used in the last 7 days; then the objects no snapshot links. `foliwake source gc` shows the same for every
-  source (`--apply` removes). There is no way yet to drop old operations' claims on snapshots.
+  After every accepted sync, that source's snapshots are removed unless one of these holds: it is selected; a page
+  that is live now, or a page of the current preview, was prepared from it; an operation that has not finished names
+  it; it is among the last 3 used, or was used in the last 7 days. Then the objects no snapshot links go. A finished
+  preview or publication of the past keeps nothing. A paused source has no syncs, so only `foliwake source gc --apply`
+  cleans it; without `--apply` that command shows, for every source, what would go, and how many bytes each reason
+  keeps.
+- Published versions are in the object store, so history and rollback work without the old snapshots. The source files
+  of an old version are not kept on the server. After a rollback, a page is changed as always: edit it in its source,
+  sync, preview and publish. A command that asks for a removed snapshot answers `SOURCE_SNAPSHOT_GONE`: sync the
+  source, then update the preview.
+- The state database keeps the whole record of every operation, however old, with its full result, and there is no
+  command to shorten it yet. On a site with months of history it can reach hundreds of megabytes.
 
 ### Author view (`/_foliwake/view/<document>`)
 

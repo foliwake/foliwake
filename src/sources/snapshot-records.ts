@@ -118,7 +118,18 @@ export async function readManifest(
   snapshot: SnapshotId,
 ): Promise<SnapshotManifest> {
   const file = path.join(snapshotDir(site, sourceId, snapshot), 'manifest.json');
-  return parseManifest(JSON.parse(await readFile(file, 'utf8')), sourceId, file);
+  const text = await readFile(file, 'utf8').catch((error: unknown) => {
+    throw errorCode(error) === 'ENOENT' ? snapshotGone(sourceId, snapshot) : error;
+  });
+  return parseManifest(JSON.parse(text), sourceId, file);
+}
+
+/** Old snapshots are removed once nothing needs them (snapshot-gc.ts). */
+function snapshotGone(sourceId: string, snapshot: SnapshotId): SourceError {
+  const message =
+    `Snapshot ${snapshot} of source "${sourceId}" is not on this server any more: old snapshots are removed once ` +
+    'nothing needs them. Sync the source again, then update the preview. Nothing was changed.';
+  return new SourceError('SOURCE_SNAPSHOT_GONE', message, message);
 }
 
 /** Writes `text` to `file` atomically (temp file in the same directory + rename). */
