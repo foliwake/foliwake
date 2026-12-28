@@ -8,6 +8,8 @@ import { spokenAlt } from '../alt-rows';
 import { viewerOf } from './registry';
 import { fileSource } from './source';
 
+import { Button } from '@/components/ui/button';
+
 /** React catches what a component throws in a class only. */
 class Unbroken extends Component<{ n: number; children: ReactNode }, { isBroken: boolean }> {
   state = { isBroken: false };
@@ -19,9 +21,18 @@ class Unbroken extends Component<{ n: number; children: ReactNode }, { isBroken:
   render() {
     if (!this.state.isBroken) return this.props.children;
     return (
-      <p role="alert" className="text-destructive min-w-0 flex-1 text-sm">
-        Version {this.props.n} cannot be shown here. Download it to look at it.
-      </p>
+      <div role="alert" className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm">
+        <span className="text-destructive">Version {this.props.n} cannot be shown here.</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="pointer-coarse:h-11"
+          onClick={() => this.setState({ isBroken: false })}
+        >
+          Try again
+        </Button>
+      </div>
     );
   }
 }

@@ -109,6 +109,9 @@ describe('the file of a version', () => {
     const part = await fetch(at, { headers });
     assert.deepEqual([part.status, await part.text()], [206, 'a recording']);
     assert.equal(part.headers.get('content-range'), `bytes 4-${MP3.length - 1}/${MP3.length}`);
+    const player = { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'audio', 'x-foliwake-player': '1' };
+    const asPlayer = await fetch(at, { headers: { ...headers, ...player } });
+    assert.equal(asPlayer.headers.get('content-type'), 'application/octet-stream', 'a key is no player');
     const beyond = await fetch(at, { headers: { ...headers, range: 'bytes=99-' } });
     assert.deepEqual([beyond.status, beyond.headers.get('content-range')], [416, `bytes */${MP3.length}`]);
     assert.equal((await fetch(at, { headers: { range: 'bytes=4-' } })).status, 401);

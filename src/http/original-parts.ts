@@ -11,7 +11,6 @@ import type { ByteSpan } from '../catalog/index.js';
 import { refusal } from '../core/errors.js';
 import type { OriginalFile } from '../core/media/original.js';
 import { askedRange } from '../shared/asked-range.js';
-import { isAskedByPlayer } from './player-request.js';
 import { SECURITY_HEADERS } from './wire.js';
 
 /** The method and headers of the request. */
@@ -27,15 +26,15 @@ export interface OriginalAnswer {
 }
 
 /** The type a player is told; null for any other request, which gets a file to save. */
-function typeForPlayer(file: DescribedFile, asking: OriginalAsking): string | null {
-  if (!isAskedByPlayer(asking)) return null;
+function typeForPlayer(file: DescribedFile, isPlayer: boolean): string | null {
+  if (!isPlayer) return null;
   if (file.playedAs === null) throw refusal('MEDIA_KIND_UNSUPPORTED', 'refused', 'Only a recording can be played.');
   return file.playedAs;
 }
 
-export function originalAnswerOf(file: DescribedFile, asking: OriginalAsking): OriginalAnswer {
+export function originalAnswerOf(file: DescribedFile, asking: OriginalAsking, isPlayer: boolean): OriginalAnswer {
   const { name, bytes: size, etag } = file;
-  const type = typeForPlayer(file, asking);
+  const type = typeForPlayer(file, isPlayer);
   const headersWith = (own: Record<string, string>) => ({
     ...downloadOnlyHeaders({ ...SECURITY_HEADERS, 'Accept-Ranges': 'bytes', ...own }, name),
     ...(type === null ? {} : { 'Content-Type': type }),

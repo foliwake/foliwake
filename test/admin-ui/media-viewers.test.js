@@ -1,6 +1,6 @@
 // What the details of an item show of its file (admin-ui/src/screens/media/viewers) in Chrome against a real
-// `foliwake admin`: a kind the dashboard has no viewer for gets the mark with its type, and a viewer that breaks says so
-// in its place while everything else in the details goes on working. FOLIWAKE_SHOTS=<folder> keeps a screenshot.
+// `foliwake admin`: a kind the dashboard has no viewer for gets the mark with its type, and a viewer that breaks says
+// so in its place while everything else in the details goes on working. FOLIWAKE_SHOTS=<folder> keeps a screenshot.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
@@ -68,6 +68,7 @@ describe('Media, viewers', { timeout: 120_000 }, () => {
     await openList();
     // The small pictures of the list are watched already; those of the details break when they are to be.
     await page.evaluate(() => {
+      window.whole = window.IntersectionObserver;
       window.IntersectionObserver = class {
         constructor() {
           throw new Error('broken on purpose');
@@ -75,7 +76,7 @@ describe('Media, viewers', { timeout: 120_000 }, () => {
       };
     });
     await openItem('files/harbour');
-    const said = drawer().getByText('Version 1 cannot be shown here. Download it to look at it.');
+    const said = drawer().getByText('Version 1 cannot be shown here.');
     await said.first().waitFor();
     assert.equal(await said.count(), 2, 'at the top and beside the version');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/viewer-broken.png` });
@@ -85,5 +86,10 @@ describe('Media, viewers', { timeout: 120_000 }, () => {
     const started = page.waitForEvent('download');
     await versions().getByRole('button', { name: 'Download the original of version 1' }).click();
     assert.equal((await started).suggestedFilename(), 'harbour-v1.png');
+
+    await page.evaluate(() => (window.IntersectionObserver = window.whole));
+    await drawer().getByRole('button', { name: 'Try again' }).first().click();
+    await drawer().getByTestId('media-look').waitFor();
+    assert.equal(await said.count(), 1, 'the other one is as it was');
   });
 });

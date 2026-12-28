@@ -45,10 +45,15 @@ const versionPath = ({ site, item, version }: PictureOf): string =>
 /** Where a player reads a recording. */
 export const originalAddress = versionPath;
 
-/** Fails with the server's reason when a version cannot be read; its first byte is asked for, not the file. */
-export async function whyUnread(api: AdminApi, of: PictureOf): Promise<void> {
-  const first = { range: 'bytes=0-0' };
-  await (await send(api, versionPath(of), { method: 'GET', headers: first })).arrayBuffer();
+/** Asks the server to answer as it would answer a player (src/http/player-request.ts). */
+const PLAYER_HEADER = 'X-Foliwake-Player';
+
+/** Fails with the server's reason when a player would not get a version. It asks for the first byte only. */
+export async function whyUnplayed(api: AdminApi, of: PictureOf, signal: AbortSignal): Promise<void> {
+  const headers = { Range: 'bytes=0-0', [PLAYER_HEADER]: '1' };
+  const response = await send(api, versionPath(of), { method: 'GET', headers, signal });
+  // That it answers is all there is to know, also of a server that sends the whole file.
+  await response.body?.cancel();
 }
 
 /** The original of a version as it was uploaded, under the name the server gives the file. */

@@ -27,7 +27,7 @@ import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
 import { ORIGINALS_PER_MINUTE, originalAsked } from './media-routes.js';
 import { sendOriginal } from './original-answer.js';
-import { isAskedByPlayer } from './player-request.js';
+import { isAskedByPlayer, isForPlayer } from './player-request.js';
 
 const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
 const THUMBNAIL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})\/thumb\/([a-z]+)$/;
@@ -103,7 +103,7 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
     if (!originals.hit(grant.principal)) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for files from this account; wait a minute.');
     }
-    await sendOriginal(res, () => findOriginal({ runtime, grant }, asked), { asking: req });
+    await sendOriginal(res, () => findOriginal({ runtime, grant }, asked), { asking: req, isPlayer: isForPlayer(req) });
   }
 
   async function picture(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {

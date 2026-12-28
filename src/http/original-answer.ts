@@ -23,8 +23,10 @@ const WHOLE: OriginalAsking = { method: 'GET', headers: {} };
 
 /** What the answers of a process share, and how long one waits for a silent store or client. */
 export interface OriginalSending {
-  /** The request, for its range and for who asks. Default: one for the whole file. */
+  /** The request, for its range. Default: one for the whole file. */
   asking?: OriginalAsking;
+  /** Whether it is for a player of the dashboard: only a recording, in a place that players may have. */
+  isPlayer?: boolean;
   pictures?: InTurn;
   others?: Pick<DownloadBound, 'run'>;
   idleMs?: number;
@@ -34,15 +36,15 @@ export interface OriginalSending {
 export async function sendOriginal(
   res: ServerResponse,
   find: () => Promise<OriginalFile>,
-  { asking = WHOLE, pictures = inTurn, others = downloads, idleMs }: OriginalSending = {},
+  { asking = WHOLE, isPlayer = false, pictures = inTurn, others = downloads, idleMs }: OriginalSending = {},
 ): Promise<void> {
   const gone = goneSignal(res);
   const file = await find();
-  const { status, headers, span } = originalAnswerOf(file, asking);
+  const { status, headers, span } = originalAnswerOf(file, asking, isPlayer);
   if (status === 416) return void res.writeHead(status, headers).end();
   const open = async (reading: Reading) => ({ status, headers, pieces: await file.open(reading, span) });
   const send = (admit?: () => Promise<void>) =>
     sendInPieces(res, { open, ...(admit ? { admit } : {}) }, { gone, idleMs });
   if (file.isPicture) return pictures(gone, () => send());
-  return others.run((hold) => send(async () => hold(await file.held())));
+  return others.run((hold) => send(async () => hold(await file.held())), isPlayer);
 }

@@ -44,10 +44,30 @@ export async function* storedPieces(
 }
 
 /**
- * The pieces of `stream`, the last byte among them only when all together are the file: its count of bytes and its
- * SHA-256. The last piece that holds a byte waits here for that. A piece is passed on only once another byte came after
- * it within the size of the file, so an empty piece at the end or bytes too many never bring the last one out.
+ * The pieces of `stream`, the last byte among them only when all together are exactly `bytes`; `short`: what a stream
+ * is that ends before. The last piece that holds a byte waits here for the end. A piece is passed on only once another
+ * byte came after it within that size, so an empty piece at the end or bytes too many never bring the last one out:
+ * nobody who was told the size takes such an answer for complete.
  */
+async function* exactPieces(
+  stream: ReadableStream<Uint8Array>,
+  bytes: number,
+  reading: Reading,
+  short: 'other' | 'cut',
+): AsyncGenerator<Uint8Array> {
+  let count = 0;
+  let held: Uint8Array | null = null;
+  for await (const piece of storedPieces(stream, reading)) {
+    count += piece.byteLength;
+    if (count > bytes) throw new OriginalUnavailable('other');
+    if (held !== null) yield held;
+    held = piece;
+  }
+  if (count !== bytes) throw new OriginalUnavailable(short);
+  if (held !== null) yield held;
+}
+
+/** The pieces of a whole file, the last one only when the SHA-256 of all is that of the file too. */
 async function* checkedPieces(
   stream: ReadableStream<Uint8Array>,
   { sha256, bytes }: Pick<StreamedVersion, 'sha256' | 'bytes'>,
@@ -55,16 +75,13 @@ async function* checkedPieces(
 ) {
   const hash = createHash('sha256');
   let count = 0;
-  let held: Uint8Array | null = null;
-  for await (const piece of storedPieces(stream, reading)) {
+  for await (const piece of exactPieces(stream, bytes, reading, 'other')) {
     count += piece.byteLength;
-    if (count > bytes) throw new OriginalUnavailable('other');
-    if (held !== null) yield held;
     hash.update(piece);
-    held = piece;
+    const isLast = count === bytes;
+    if (isLast && hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
+    yield piece;
   }
-  if (count !== bytes || hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
-  if (held !== null) yield held;
 }
 
 /** The object of a version opened, whole or the one range of it. Refused unasked when the store cannot send pieces. */
@@ -84,18 +101,10 @@ async function openStored(
   return found;
 }
 
-/** The pieces of a part, exactly as many bytes as it has; they cannot be held to the SHA-256 of the whole file. */
-async function* countedPieces(stream: ReadableStream<Uint8Array>, bytes: number, reading: Reading) {
-  let count = 0;
-  for await (const piece of storedPieces(stream, reading)) {
-    count += piece.byteLength;
-    if (count > bytes) throw new OriginalUnavailable('other');
-    yield piece;
-  }
-  if (count !== bytes) throw new OriginalUnavailable('cut');
-}
-
-/** Asks the store for the part only. One that sends the whole object instead is let go, never read up to the part. */
+/**
+ * Asks the store for the part only, whose size and place have to be those asked for; its bytes cannot be held to the
+ * SHA-256 of the whole file. A store that sends the whole object instead is let go, never read up to the part.
+ */
 async function openPart(
   store: Pick<Store, 'getStream'>,
   version: StreamedVersion,
@@ -103,8 +112,9 @@ async function openPart(
   { start, end }: ByteSpan,
 ): Promise<AsyncGenerator<Uint8Array>> {
   const found = await openStored(store, version, reading, `bytes=${start}-${end}`);
-  const isAsked = found.contentRange?.toLowerCase() === contentRangeOf(start, end, version.bytes);
-  if (isAsked) return countedPieces(found.stream, end - start + 1, reading);
+  const size = end - start + 1;
+  const isPlace = found.contentRange?.toLowerCase() === contentRangeOf(start, end, version.bytes);
+  if (isPlace && found.size === size) return exactPieces(found.stream, size, reading, 'cut');
   await found.stream.cancel().catch(() => {});
   throw new OriginalUnavailable(found.contentRange === null ? 'unstreamed' : 'other');
 }

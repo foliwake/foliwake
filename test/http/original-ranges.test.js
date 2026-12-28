@@ -16,12 +16,17 @@ import { assertPolicy } from '../helpers/download-site.js';
 const BYTES = Buffer.from('0123456789');
 const sha256 = createHash('sha256').update(BYTES).digest('hex');
 const ETAG = `"${sha256}"`;
-const PLAYER = { 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'audio', 'sec-fetch-mode': 'no-cors' };
+/** A header of this test's server, which stands for a player of the dashboard. */
+const PLAYER = { 'x-player': '1' };
 
 /** The ranges the store was asked for; null for the whole object. */
 const asked = [];
 let server;
 let playedAs = null;
+/** What the store answers instead of the bytes it has; null: those. */
+let instead = null;
+/** What the server says of answers that were cut off. */
+const log = [];
 
 before(async () => {
   const store = createMemoryStore();
@@ -29,7 +34,7 @@ before(async () => {
   const noting = {
     getStream(key, options) {
       asked.push(options.range ?? null);
-      return store.getStream(key, options);
+      return instead ?? store.getStream(key, options);
     },
   };
   const version = { sha256, ext: 'fwix', bytes: BYTES.length, class: 'media' };
@@ -38,13 +43,18 @@ before(async () => {
     held: async () => 0,
     open: (reading, span) => openOriginal(noting, version, reading, span),
   });
-  const runtime = { logDetail: (line) => assert.fail(line) };
+  const runtime = { logDetail: (line) => log.push(line) };
   server = http.createServer((req, res) => {
-    sendOriginal(res, find, { asking: req }).catch((error) => sendFilesFailure(req, res, error, runtime));
+    const sending = { asking: req, isPlayer: req.headers['x-player'] === '1' };
+    sendOriginal(res, find, sending).catch((error) => sendFilesFailure(req, res, error, runtime));
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
 after(() => {
+  assert.deepEqual(
+    log.filter((line) => !line.includes('cut off')),
+    [],
+  );
   server.closeAllConnections();
   return new Promise((resolve) => server.close(resolve));
 });
@@ -56,8 +66,10 @@ function get(headers = {}) {
     const request = http.get({ port: server.address().port, host: '127.0.0.1', headers }, (response) => {
       const pieces = [];
       response.on('data', (piece) => pieces.push(piece));
-      response.on('end', () => {
-        resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(pieces).toString() });
+      response.on('error', () => {});
+      response.on('close', () => {
+        const { statusCode: status, headers: got, complete: isComplete } = response;
+        resolve({ status, headers: got, isComplete, body: Buffer.concat(pieces).toString() });
       });
     });
     request.on('error', reject);
@@ -119,6 +131,39 @@ test('If-Range: a part of this file, the whole of any other', async () => {
   for (const [ifRange, status] of Object.entries(expected)) {
     assert.equal((await get({ range: 'bytes=0-1', 'if-range': ifRange })).status, status, ifRange);
   }
+});
+
+describe('a store that gives something else than it was asked for', () => {
+  /** Three bytes were asked for, `bytes=4-6`; each piece comes in a read of its own. */
+  const answered = (pieces, size = 3) => {
+    const left = pieces.map((text) => Buffer.from(text));
+    const pull = (controller) => (left.length > 0 ? controller.enqueue(left.shift()) : controller.close());
+    return { status: 'ok', stream: new ReadableStream({ pull }), size, contentRange: 'bytes 4-6/10' };
+  };
+  const ask = async (answer) => {
+    log.length = 0;
+    instead = answer;
+    const got = await get({ range: 'bytes=4-6' });
+    instead = null;
+    return got;
+  };
+
+  for (const [name, pieces] of Object.entries({ 'a byte too many': ['4', '56', '7'], 'a byte too few': ['4', '5'] })) {
+    test(`${name}, after the answer began: the client is left with an incomplete one`, async () => {
+      const { status, headers, isComplete, body } = await ask(answered(pieces));
+      assert.deepEqual([status, headers['content-length'], isComplete, body], [206, '3', false, '4']);
+      assert.match(log.join(), /an answer was cut off/);
+    });
+  }
+
+  test('a part of another size than it says, or bytes too many in one read: refused, and no byte is sent', async () => {
+    for (const answer of [answered(['456'], 4), answered(['4567']), answered(['456', '7'])]) {
+      const { status, headers, isComplete, body } = await ask(answer);
+      assert.deepEqual([status, isComplete], [404, true]);
+      assert.equal(JSON.parse(body).error.code, 'MEDIA_ORIGINAL_MISSING');
+      assert.equal(headers['content-range'], undefined);
+    }
+  });
 });
 
 describe('a player', () => {

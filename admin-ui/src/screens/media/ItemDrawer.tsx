@@ -194,7 +194,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const cover = item && !isBusy && !isAsked ? <DropZone title={item.title} version={nextNumber(item)} /> : null;
   const body = (
     <Drawer
-      title={item?.title ?? 'Picture'}
+      title={item?.title ?? 'File'}
       onClose={close}
       testId="media-drawer"
       footer={
@@ -206,7 +206,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
     >
       <TooManyFiles count={drop.tooMany} />
       {failure ? <MediaFailed failure={failure} onRetry={() => void read()} /> : null}
-      {!item && !failure ? <p role="status">Loading the picture…</p> : null}
+      {!item && !failure ? <p role="status">Loading the file…</p> : null}
       {item && change ? (
         <>
           {item.trashed ? <InTrash trashed={item.trashed} /> : null}

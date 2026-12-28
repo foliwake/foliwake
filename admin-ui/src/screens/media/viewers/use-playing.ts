@@ -1,5 +1,6 @@
-// What players share, whatever they play: one plays at a time, and one that cannot says why in words.
-import { type RefObject, useEffect, useState } from 'react';
+// What players share, whatever they play: one plays at a time, one that cannot play says why in words, and one that
+// goes away gives back what the browser holds for it.
+import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import type { FileSource } from './viewer';
 
@@ -12,28 +13,44 @@ export function playAlone(media: HTMLMediaElement): void {
   started = media;
 }
 
-function forget(media: HTMLMediaElement | null): void {
+/** Ends what the browser still reads: an element out of the page may go on with it, and the server with its answer. */
+function release(media: HTMLMediaElement): void {
   if (started === media) started = null;
+  media.pause();
+  media.removeAttribute('src');
+  media.load();
 }
 
-const UNPLAYABLE = 'The browser cannot play this file. Download it to open it in another program.';
+const NO_REASON = 'The browser could not play it, and the server gives no reason.';
 
 /**
- * The failure of a player, in words, and another try. The element tells no reason, so the server is asked for one; when
- * it has none, the bytes are not what the browser plays.
+ * Gives the element of `ref` the file of `source`, and takes it away with the player. `ask` is for its error event: the
+ * element tells no reason, so the server is asked for one. `again` is another try, from the same place.
  */
-export function usePlayFailure(source: FileSource, ref: RefObject<HTMLMediaElement | null>) {
+export function usePlayer(source: FileSource, ref: RefObject<HTMLMediaElement | null>) {
   const [reason, setReason] = useState<string | null>(null);
+  const asking = useRef<AbortController | null>(null);
   useEffect(() => {
     const media = ref.current;
-    return () => forget(media);
-  }, [ref]);
-  const ask = () => void source.whyUnread().then((why) => setReason(why ?? UNPLAYABLE));
+    if (media === null) return;
+    media.src = source.address;
+    return () => {
+      asking.current?.abort();
+      release(media);
+    };
+  }, [source, ref]);
+  const ask = () => {
+    asking.current?.abort();
+    const { signal } = (asking.current = new AbortController());
+    void source.whyUnplayed(signal).then((why) => signal.aborted || setReason(why ?? NO_REASON));
+  };
   const again = () => {
     const media = ref.current;
     if (media === null) return;
+    const place = media.currentTime;
     setReason(null);
     media.load();
+    if (place > 0) media.currentTime = place;
     // One that fails again says so by its error event.
     media.play().catch(() => {});
     media.focus();

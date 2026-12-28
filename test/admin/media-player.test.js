@@ -3,11 +3,13 @@
 // else comes without the header, and rights are asked as ever.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { after, before, describe, test } from 'node:test';
 
 import { fileOf, mediaSites, newRequest, placed, png } from '../core/media-site.js';
 import { recording } from '../helpers/recording.js';
-import { request, signIn, startAdmin } from './helpers.js';
+import { PLAYERS_AT_ONCE } from '../../dist/http/download-bound.js';
+import { request, signIn, startAdmin, waitFor } from './helpers.js';
 
 const MP3 = recording(2);
 const PLAYER = { 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Dest': 'audio', 'Sec-Fetch-Mode': 'no-cors' };
@@ -26,6 +28,7 @@ const play = (path, more = {}, client = owner, method = 'GET') =>
 before(async () => {
   t = await mediaSites();
   items.recording = (await placed(t, 'voice/greeting', MP3, { ext: 'mp3' })).id;
+  items.long = (await placed(t, 'voice/long', recording(500), { ext: 'mp3' })).id;
   items.page = (await placed(t, 'files/page', Buffer.from('<script>1</script>'), { original: 'html' })).id;
   items.renamed = (await placed(t, 'files/renamed', recording(1), { original: 'mp3' })).id;
   items.film = (await placed(t, 'files/film', Buffer.from('a film'), { original: 'mp4' })).id;
@@ -101,4 +104,48 @@ test('a player needs a session, and the right to read the site', async () => {
     assert.deepEqual([refused.status, refused.json.error.code], [403, 'FORBIDDEN'], Range);
     assert.equal(refused.headers['content-range'], undefined, 'not even the size is told');
   }
+});
+
+/** A player that takes the first bytes and then no more, as a browser with a full buffer does. */
+const heldUp = (path) =>
+  new Promise((resolve, reject) => {
+    const headers = { Host: `127.0.0.1:${admin.port}`, Cookie: owner.cookie, ...PLAYER, Range: 'bytes=0-' };
+    const asked = http.get({ host: '127.0.0.1', port: admin.port, path, headers }, (response) => {
+      response.on('error', () => {});
+      response.pause();
+      resolve({ status: response.statusCode, leave: () => asked.destroy() });
+    });
+    asked.on('error', reject);
+  });
+
+describe('as many players as may play at once', () => {
+  const players = [];
+  after(() => players.forEach(({ leave }) => leave()));
+
+  test('one more is refused, and the dashboard is told why', async () => {
+    for (let n = 0; n < PLAYERS_AT_ONCE; n += 1) players.push(await heldUp(versionOf(items.long)));
+    assert.deepEqual([...new Set(players.map(({ status }) => status))], [206]);
+    const refused = await play(versionOf(items.recording));
+    const diagnosed = await owner.get(versionOf(items.recording), { Range: 'bytes=0-0', 'X-Foliwake-Player': '1' });
+    for (const got of [refused, diagnosed]) {
+      assert.deepEqual([got.status, got.json.error.code], [503, 'PLAYERS_BUSY']);
+      assert.match(got.headers['retry-after'], /^[1-9]\d*$/);
+    }
+  });
+
+  test('a download still has a place, of the same file too', async () => {
+    for (const name of ['page', 'long']) assert.equal((await owner.get(versionOf(items[name]))).status, 200, name);
+  });
+
+  test('one that leaves makes room for the next', async () => {
+    players.pop().leave();
+    const hasRoom = async () => (await play(versionOf(items.recording))).status === 200;
+    await waitFor(hasRoom, 'the place of the player that left is free');
+  });
+
+  test('the header of the dashboard alone opens nothing', async () => {
+    const headers = { Cookie: owner.cookie, 'Sec-Fetch-Site': 'same-origin', 'X-Foliwake-Player': '1' };
+    const got = await request(admin, { path: versionOf(items.recording), headers });
+    assert.deepEqual([got.status, got.json.error.code], [403, 'CSRF']);
+  });
 });

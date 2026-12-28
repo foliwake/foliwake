@@ -1169,10 +1169,12 @@ took.
     `Content-Range: bytes */<size>`, before the storage is asked. Several ranges, and a value that is no range, get the
     whole file (`200`), and so does an `If-Range` with anything but the ETag. `If-None-Match` is not looked at. This
     holds for every kind and size: an indexed file is not held to parts here (releases-delivery.md §8.6.8).
-  - Of a range only that range is asked of the storage. It has to be of an object of the version's size and as long as
-    was asked, but it cannot be held to the SHA-256 of the file; a range that is the whole file is read and checked as
-    one. A storage that sends the whole object instead of a range is refused (`503 FILE_NOT_STREAMED`). The access
-    check, the limits and the bounds below are the same for a range and for the whole file.
+  - Of a range only that range is asked of the storage. It has to be of an object of the version's size, at the place
+    and of the length asked for, but it cannot be held to the SHA-256 of the file; a range that is the whole file is
+    read and checked as one. Its last piece is sent only once the storage has ended the range at exactly that length,
+    so a range with bytes missing or too many is refused before the first byte or ends incomplete. A storage that sends
+    the whole object instead of a range is refused (`503 FILE_NOT_STREAMED`). The access check, the limits and the
+    bounds below are the same for a range and for the whole file.
   - The whole file is sent as it comes from the storage. The size is compared before the answer begins; the last piece
     that holds a byte is sent only once the count of all bytes and their SHA-256 are right. So other bytes of the same
     size are a `404` when the storage gives the file in one piece; else the connection ends before the answer is
@@ -1183,9 +1185,13 @@ took.
   - Four pictures are on their way at once in a server process, the others wait. Other files have a bound of their own,
     shared with the downloads by hash ([files-api.md](files-api.md) "Download"): 16 at once, and 128 MiB of files that
     the storage holds whole in memory while it sends them. Over it the answer is `503 DOWNLOADS_BUSY` at once, with
-    `Retry-After`. A local folder holds a file whole that it stored in one row (every file up to 4 MiB, and one that was
-    written in one request); such a file over 128 MiB is sent alone. It reads such a file whole for a range too, and the
-    range counts with the bytes of the whole file.
+    `Retry-After`. A local folder holds a file whole that it stored in one row (every file up to 4 MiB, and one that
+    was written in one request); such a file over 128 MiB is sent alone. This is the one exception from reading only
+    the range asked for: of a file in one row it reads all of it for any range, and the range counts with the bytes of
+    the whole file. A file stored in chunks is read by those chunks alone that the range touches.
+  - Of the 16 places, players of the dashboard (§12) have at most 8 at once; one more is `503 PLAYERS_BUSY`, with
+    `Retry-After`. A browser decides itself how long it keeps the answer of a player open, and this leaves places to
+    downloads. The 128 MiB are shared by both.
   - Whether the file has a validation receipt is not asked: a version names a file only once it has one (§11).
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
@@ -1542,5 +1548,9 @@ of a player, below; there the browser itself says that a page of the dashboard s
   included.
   - The session, the access check of §9, the limits and the bounds are those of any read of an original.
   - A recording (the kind `audio` of the engine's kinds registry) has the `Content-Type` of its format in this answer,
-    `audio/mpeg`; the other headers of §8.1 stay. A file of any other kind is refused, `422 MEDIA_KIND_UNSUPPORTED`,
-    also one that is only downloaded and whose `original` is `mp3`.
+    `audio/mpeg`; the other headers of §8.1 stay. A request with a sign-in key is never that of a player. A file of any
+    other kind is refused, `422 MEDIA_KIND_UNSUPPORTED`, also one that is only downloaded and whose `original` is
+    `mp3`.
+  - An element is not told why it got nothing. So the dashboard asks for the first byte itself, with the CSRF header and
+    `X-Foliwake-Player: 1`: a request of a session with that header is answered as that of a player, its refusals
+    included. The header stands for no check, and alone it opens nothing.

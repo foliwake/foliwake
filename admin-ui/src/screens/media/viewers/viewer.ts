@@ -14,8 +14,8 @@ export interface FileSource {
   address: string;
   /** A small picture of it; only of a picture. */
   thumbnail(profile: ThumbnailProfile, signal: AbortSignal): Promise<Blob>;
-  /** Why the server does not give the file, in words; null when it does. */
-  whyUnread(): Promise<string | null>;
+  /** Why the server does not let the browser play the file, in words; null when it does. */
+  whyUnplayed(signal: AbortSignal): Promise<string | null>;
 }
 
 export interface ViewerProps {

@@ -65,6 +65,7 @@ describe('what is not the part', () => {
     'the whole object, from a store that ignores ranges': [{ size: 13, contentRange: null }, 'unstreamed'],
     'a part of an object of another size': [{ contentRange: 'bytes 4-6/99' }, 'other'],
     'another part': [{ contentRange: 'bytes 0-2/13' }, 'other'],
+    'a part of another size than its place': [{ size: 4 }, 'other'],
   };
   for (const [name, [answer, expected]] of Object.entries(REFUSED)) {
     test(`${name}: refused before a byte is read, and the store is let go`, async () => {
@@ -82,8 +83,20 @@ describe('what is not the part', () => {
     await assert.rejects(open({}, SPAN), why('unstreamed'));
   });
 
-  test('too few bytes or too many are never taken for the part', async () => {
-    await assert.rejects(async () => read(await open(storeOf(['tw']), SPAN)), why('cut'));
-    await assert.rejects(async () => read(await open(storeOf(['two', '!']), SPAN)), why('other'));
-  });
+  const WRONG = {
+    'too few bytes': [['t', 'w'], 't', 'cut'],
+    'bytes too many in a piece of their own': [['t', 'wo', '!'], 't', 'other'],
+    'bytes too many in the last piece': [['t', 'wo!'], '', 'other'],
+    'bytes too many after a single piece': [['two', '', '!'], '', 'other'],
+  };
+  for (const [name, [pieces, passedOn, expected]] of Object.entries(WRONG)) {
+    test(`${name}: the last piece is never passed on`, async () => {
+      const got = [];
+      const reading = async () => {
+        for await (const piece of await open(storeOf(pieces), SPAN)) got.push(Buffer.from(piece));
+      };
+      await assert.rejects(reading, why(expected));
+      assert.equal(Buffer.concat(got).toString(), passedOn);
+    });
+  }
 });

@@ -54,7 +54,7 @@ export function TrashDialog({ using, ...dialog }: ItemDialogProps & { using: Usi
       {isInUse ? null : (
         <p>
           <code className={codeClass}>{item.path}</code> leaves the lists, and no page can newly show it. Its versions
-          and texts are kept, and so are its names: no other picture can have them. You can restore it at any time.
+          and texts are kept, and so are its names: no other file can have them. You can restore it at any time.
         </p>
       )}
       <Standing site={site} item={item} using={using} />
@@ -96,7 +96,7 @@ export function InTrash({ trashed }: { trashed: NonNullable<MediaItem['trashed']
   return (
     <div data-testid="media-in-trash">
       <Note title="In the trash.">
-        Since {when(trashed.at)}. No page can newly show this picture. Restore it to change it or to use it again.
+        Since {when(trashed.at)}. No page can newly show this file. Restore it to change it or to use it again.
       </Note>
     </div>
   );

@@ -207,7 +207,7 @@ export function createMemoryStore(): MemoryStore {
       const object = objects.get(key);
       if (!object) return { status: 'missing' };
       const facts = { token: object.token, contentType: object.contentType };
-      return streamFromBytes(Buffer.from(object.body), facts, range);
+      return streamFromBytes(object.body, facts, range, (part) => Buffer.from(part));
     },
     readBounded: boundedReads({ objects, log, maybeFail }),
     async putCreateOnly(key, bytes, contentType = 'application/octet-stream'): Promise<PutCreateOnlyResult> {
