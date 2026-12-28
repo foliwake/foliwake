@@ -1,16 +1,17 @@
 // Files of the media catalog that pages link, in `foliwake dev` (src/server/dev-linked.ts,
-// docs/contracts/media-catalog.md §6.2): what a player's requests get the first time and from the cache, one fetch for all who ask, who may be sent
-// what, and what is said when a file cannot be had.
+// docs/contracts/media-catalog.md §6.2): what a player's requests get the first time and from the cache, one fetch for
+// all who ask, how many come at once, who may be sent what, and what is said when a file cannot be had.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { after, afterEach, before, mock, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, mock, test } from 'node:test';
 
 import { OriginalUnavailable } from '../../dist/catalog/index.js';
+import { pointerBytes } from '../../dist/files/pointer.js';
 import { assertPolicy } from '../helpers/download-site.js';
-import { addressOf, itemOf, linkedFolder, recording } from './linked-site.js';
+import { addressOf, itemOf, linkedFolder, recording, sha256Of } from './linked-site.js';
 
 const T = { timeout: 60_000 };
 const MIB = 1024 * 1024;
@@ -53,8 +54,11 @@ const isCached = (item) =>
     () => true,
     () => false,
   );
-/** What is in the folder of the cache where the file of `item` belongs. */
-const besideCached = (item) => readdir(path.dirname(cachedAt(item))).catch(() => []);
+/** What the cache holds of the file of `item`, unfinished or not: other files may lie in the same folder of it. */
+async function besideCached(item) {
+  const names = await readdir(path.dirname(cachedAt(item))).catch(() => []);
+  return names.filter((name) => name.includes(item.version.sha256));
+}
 
 test('a player: the page has no warning, ranges the first time and from the cache, one fetch', T, async () => {
   const item = newRecording();
@@ -82,6 +86,8 @@ test('a player: the page has no warning, ranges the first time and from the cach
     assert.ok((await bodyOf(whole)).equals(item.sent));
   }
   assert.equal((await get(addressOf(item), rangeOf(`bytes=${size}-`))).status, 416);
+  assert.equal((await get(addressOf(item), rangeOf('Bytes=0-9'))).status, 206, 'the unit has no case');
+  assert.equal((await get(addressOf(item), rangeOf(`bytes=${'9'.repeat(30)}-`))).status, 416);
   const head = await get(addressOf(item), { method: 'HEAD' });
   assert.deepEqual([head.status, head.headers.get('content-length')], [200, String(size)]);
   const held = await get(addressOf(item), { headers: { 'If-None-Match': told.etag } });
@@ -141,6 +147,95 @@ test('several requests while the file comes share one fetch, and one that leaves
   );
   assert.ok((await bodyOf(answers[1])).equals(item.sent.subarray(5, 10)));
   assert.deepEqual(state.reads, ['voice/intro']);
+});
+
+/** What changes while a request waits for the fetch → what the waiting request gets. */
+const MEANWHILE = {
+  nothing: [async () => {}, 206],
+  'another sign-in that may read it': [async (state) => (state.signIn = 'other'), 206],
+  'another sign-in that may not': [async (state) => Object.assign(state, { signIn: 'other', items: [] }), 404],
+  'nobody is signed in': [async (state) => (state.unasked = true), 404],
+  'the page links it no more': [
+    async (state, get) => {
+      await folder.write([]);
+      assert.equal((await get('/a')).status, 200);
+    },
+    404,
+  ],
+};
+for (const keepSite of [true, false]) {
+  for (const [name, [happens, status]] of Object.entries(MEANWHILE)) {
+    test(`${name} while the file comes, the site ${keepSite ? 'kept' : 'not kept'}: ${status}`, T, async () => {
+      const item = newRecording();
+      const { release, held } = heldState();
+      const { get, state } = await opened([item], { held }, { keepSite });
+      const waiting = get(addressOf(item), rangeOf('bytes=0-9'));
+      await waitFor(() => state.reads.length === 1);
+      await happens(state, get);
+      release();
+      const answer = await waiting;
+      assert.equal(answer.status, status);
+      assert.equal((await bodyOf(answer)).equals(item.sent.subarray(0, 10)), status === 206);
+    });
+  }
+}
+
+test('a file that is replaced again and again: what is sent is always what was compared', T, async () => {
+  const item = newRecording();
+  const { get } = await opened([item]);
+  assert.equal((await get(addressOf(item))).status, 200);
+  const other = Buffer.alloc(item.sent.length, 1);
+  let isOver = false;
+  const replacing = (async () => {
+    for (let n = 0; !isOver; n += 1) {
+      const temporary = path.join(folder.cwd, 'replacement');
+      await writeFile(temporary, n % 2 === 0 ? other : item.sent);
+      await rename(temporary, cachedAt(item));
+    }
+  })();
+  const seen = new Set();
+  for (let n = 0; n < 300; n += 1) {
+    const answer = await get(addressOf(item), rangeOf('bytes=1000-1999')).catch(() => null);
+    const body = await answer?.arrayBuffer().catch(() => null);
+    seen.add(answer?.status);
+    if (answer?.status === 206 && body) assert.ok(Buffer.from(body).equals(item.sent.subarray(1000, 2000)), `${n}`);
+  }
+  isOver = true;
+  await replacing;
+  assert.ok(seen.has(206));
+});
+
+test('a few files at once for the whole server; one that nobody waits for leaves the queue', T, async () => {
+  const items = Array.from({ length: 9 }, (_, n) => newRecording(`voice/part-${n}`));
+  const { release, held } = heldState();
+  const { origin, get, state } = await opened(items, { held });
+  const requests = items.slice(0, 6).map((item) => http.get(`${origin}${addressOf(item)}`).on('error', () => {}));
+  await waitFor(() => state.reads.length === 4);
+  const later = get(addressOf(items[6]));
+  await new Promise((resolve) => setTimeout(resolve, 100)); // time for more of them to begin, if they would
+  assert.equal(state.reads.length, 4);
+  const queued = items.slice(0, 6).filter(({ path: name }) => !state.reads.includes(name));
+  for (const request of requests) request.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 100)); // time for the server to see that they left
+  release();
+  assert.equal((await later).status, 200);
+  assert.deepEqual(state.reads.slice(4), [items[6].path], 'the two that waited were never fetched');
+  assert.equal((await get(addressOf(queued[0]))).status, 200, 'asked for again, it is fetched');
+});
+
+test('files that a storage holds whole count in the memory budget of downloads', T, async () => {
+  const [first, second] = [newRecording('voice/one'), newRecording('voice/two')];
+  const { release, held } = heldState();
+  const { get, state } = await opened([first, second], { held, inMemory: 100 * MIB });
+  const running = get(addressOf(first));
+  await waitFor(() => state.reads.length === 1);
+  const refused = await get(addressOf(second));
+  assert.equal(refused.status, 502);
+  assert.match(await refused.text(), /as many files as it can/);
+  assert.deepEqual(state.reads, ['voice/one']);
+  release();
+  assert.equal((await running).status, 200);
+  assert.equal((await get(addressOf(second))).status, 200);
 });
 
 test('a file whose only reader left is kept for the next one', T, async () => {
@@ -342,4 +437,46 @@ test('a data file of the content folder stays what it was beside a linked one', 
   );
   assert.deepEqual(state.reads, []);
   assert.equal((await get(addressOf(item))).status, 200);
+});
+
+describe('a data file of the folder with the address of a catalog file', T, () => {
+  const DATA = { allow: ['.mp3'], maxReleaseBytes: 1e9 };
+  const own = recording(7);
+  let item;
+  let local;
+  beforeEach(() => {
+    item = newRecording();
+    local = path.join(folder.cwd, 'content', addressOf(item).slice('/media/'.length));
+  });
+  afterEach(async () => {
+    await rm(local, { force: true });
+    await rm(`${local}.ptr`, { force: true });
+  });
+
+  /** What the address gives when the page links both, or the item alone. */
+  async function sentWith(links) {
+    await folder.writeBody(links.join('\n\n'));
+    const { get } = await folder.start({ items: [item], reads: [] }, { data: DATA });
+    assert.equal((await get('/a')).status, 200);
+    const answer = await get(addressOf(item));
+    assert.equal(answer.status, 200);
+    return bodyOf(answer);
+  }
+  const both = () => [`[own](./${path.basename(local)})`, '[item](asset:voice/intro)'];
+
+  test('a page links it: it is sent, as any data file', async () => {
+    await writeFile(local, own);
+    assert.ok((await sentWith(both())).equals(own));
+  });
+
+  test('a page links it, and only its pointer is here: the catalog answers', async () => {
+    const pointer = { sha256: sha256Of(own), bytes: own.length, type: 'audio/mpeg' };
+    await writeFile(`${local}.ptr`, pointerBytes(pointer));
+    assert.ok((await sentWith(both())).equals(item.sent));
+  });
+
+  test('no page links it: the catalog answers', async () => {
+    await writeFile(local, own);
+    assert.ok((await sentWith(both().slice(1))).equals(item.sent));
+  });
 });

@@ -59,7 +59,15 @@ import {
   upstreamSteps,
 } from './remote-dev-steps.js';
 import { fileStep } from './remote-dev-files.js';
-import { diagnosticsStep, mediaAnswerStep, mediaRefusalStep, mediaStep, pageAnswerStep, pageErrorStep, pageStep } from './remote-dev-serve.js';
+import {
+  diagnosticsStep,
+  mediaAnswerStep,
+  mediaRefusalStep,
+  mediaStep,
+  pageAnswerStep,
+  pageErrorStep,
+  pageStep,
+} from './remote-dev-serve.js';
 
 export {
   type LocalRequestCheck,
@@ -135,7 +143,8 @@ export function createRemoteDevServer({ cwd, target, authorization, redact = (t)
 
   const core: RemoteCore = { cwd, target, channel, origin, say, redact, reload, authHint };
   const { send, sendText, sendHtml, sendError, generations } = responseSteps(core);
-  const { withUpstreamSignal, withUpstreamWatch, abortActive, dropCancelled, fetchRemote } = upstreamSteps({ timeoutMs, fetchImpl, authorization });
+  const upstream = upstreamSteps({ timeoutMs, fetchImpl, authorization });
+  const { withUpstreamSignal, withUpstreamWatch, abortActive, dropCancelled, fetchRemote } = upstream;
   const { redirect } = redirectStep(core, { send, sendText, sendError });
   const { descriptorState, renderRemote } = renderSteps(core);
   const { answerPageError } = pageErrorStep(core, { sendError, sendHtml, renderRemote });

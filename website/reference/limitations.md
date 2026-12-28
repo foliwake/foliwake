@@ -481,7 +481,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       asset` and the Media page add pictures only.
       - Pages link them with `[text](asset:<name>)` ([writing content](/guide/writing-content#media-files)). Not yet:
         - `foliwake dev` sends a file only once all of it is on this computer: a player waits for the first one, and a
-          download shows no progress. What was fetched stays in the user's cache folder (`files/`, on macOS
+          download shows no progress. Four files are fetched at once, the others wait for them. What was fetched stays in the user's cache folder (`files/`, on macOS
           `~/Library/Caches/foliwake/files`), which has no limit of its size, as that of the pictures beside it has
           none. Delete it to free the space; nothing else is lost.
         - A file over 200 MB is not fetched by `foliwake dev`. The command it names, `foliwake asset fetch --item`, is

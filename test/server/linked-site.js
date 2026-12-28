@@ -33,7 +33,8 @@ const inPieces = (bytes, size) =>
 
 /**
  * Who answers about `state.items`. `state.fails`: why no file is given; `state.cutAfter`: how many pieces come before
- * the end; `state.held`: what the second piece waits for; `state.unasked`: nobody is signed in. Fills `state.reads`.
+ * the end; `state.held`: what the second piece waits for; `state.inMemory`: the bytes a file takes there while it is
+ * sent; `state.unasked`: nobody is signed in. Fills `state.reads`.
  */
 export const linkTo = (state) => async () => {
   if (state.unasked) return { kind: 'unasked', why: 'This computer is not signed in.', fix: 'Sign in.' };
@@ -59,6 +60,7 @@ function serverOf(state) {
       if (state.names) throw state.names;
       return { names: names.map((name) => ({ name, item: itemAt(name), near: [] })), maxBytes: 1_000_000 };
     },
+    held: async () => state.inMemory ?? 0,
     async pieces(item, reading) {
       state.reads.push(item.path);
       if (state.fails) throw state.fails;
@@ -76,8 +78,8 @@ export async function linkedFolder() {
   await mkdir(path.join(cwd, 'content'), { recursive: true });
   const servers = [];
 
-  async function write(names) {
-    const body = names.map((name) => `[${name}](asset:${name})`).join('\n\n');
+  const write = (names) => writeBody(names.map((name) => `[${name}](asset:${name})`).join('\n\n'));
+  async function writeBody(body) {
     await writeFile(path.join(cwd, 'content/a.md'), page('a', body));
     await new Promise((resolve) => setTimeout(resolve, 80)); // past the time a change needs to settle
   }
@@ -99,7 +101,7 @@ export async function linkedFolder() {
     else process.env.FOLIWAKE_CACHE_DIR = before;
     await rm(root, { recursive: true, force: true });
   }
-  return { cwd, cache: path.join(root, 'cache/files/sha256'), write, start, stop, close };
+  return { cwd, cache: path.join(root, 'cache/files/sha256'), write, writeBody, start, stop, close };
 }
 
 export const addressOf = ({ version }) => `/media/${version.sha256}.${version.ext}`;

@@ -1122,15 +1122,23 @@ file of a template the local site code declares, as in local mode; without such 
 `/templates/…` paths are page paths. Paths are compared decoded.
 
 A file that is no image (2026-12-28) is passed on in a stream, whatever its size, `GET` as `GET` and `HEAD` as `HEAD`.
-One range (`bytes=<n>-<m>`, `bytes=<n>-`, `bytes=-<n>`), an `If-Range` and an `If-None-Match` that are a SHA-256 ETag go
-to the remote origin, with `Accept-Encoding: identity`; a range of another form, or with another `If-Range`, is left out.
-`200`, `206`, `304` and `416` come back with the `Content-Length`, `Content-Range`, `Accept-Ranges` and `ETag` of the
-remote answer, each only in its own form, and `Cache-Control: private, max-age=300` (`no-store` for a `416`, and where
-the remote answer has it). The content type, `Content-Disposition` and the policy of a file that is only downloaded
-(media-catalog.md §8.1) are those of the engine that runs `dev`; another type of the remote answer is a `502`. The `403`
-for a large indexed file that is sent in parts only (releases-delivery.md §8.6.8) comes back as it is; every other
-status as for an image. No wait for the remote origin may take longer than 15 seconds, the whole file may. One that
-breaks off ends the local answer before its length, and the terminal says so.
+One range in any of its forms, an `If-Range` and an `If-None-Match` that are a SHA-256 ETag go to the remote origin,
+with `Accept-Encoding: identity`; several ranges, a range with another `If-Range` and one of a `HEAD` are left out, so the
+whole file is asked for. A `200`, `206`, `304` or `416` is compared with the request before anything is passed on:
+
+- the span of a `206` is the one that was asked for, of a size that has it, and its length fits; a `416` names a size that
+  the range lies beyond; a `304` answers an `If-None-Match`;
+- a file that is sent in parts only (releases-delivery.md §8.6.8) is not passed on whole or by a range that this rule
+  refuses, and an indexed file not without its size;
+- the content type is that of the extension.
+
+Any other answer is a `502` with the reason, also in the terminal. What fits comes back with `Content-Length`,
+`Content-Range`, `Accept-Ranges`, the `ETag`, `nosniff` and `Cache-Control: private, max-age=300` (`no-store` for a `416`,
+and where the remote answer has it). The content type, `Content-Disposition` and the policy of a file that is only
+downloaded (media-catalog.md §8.1) are those of the engine that runs `dev`. The `403` for a large indexed file that is
+sent in parts only comes back as it is; every other status as for an image. No wait for the remote origin may take longer
+than 15 seconds, the whole file may. One that breaks off, or has another length than it said, ends the local answer before
+its end, and the terminal says so.
 
 Remote requests use `redirect: manual`, a fixed header set (`Accept`, a validated `Accept-Language`, `User-Agent:
 foliwake-dev`, `Cache-Control: no-cache` for pages, the configured `Authorization`) and no browser headers or cookies.

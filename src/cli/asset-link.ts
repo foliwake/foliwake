@@ -172,6 +172,7 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
     },
     original: async (version) => wholeBody(await askFile(version, AbortSignal.timeout(PICTURE_MS))),
     pieces: async (version, reading) => bodyPieces(await askFile(version, reading.signal), reading),
+    held: async () => 0,
   };
 }
 

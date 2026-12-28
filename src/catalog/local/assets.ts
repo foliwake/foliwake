@@ -51,6 +51,8 @@ export interface LocalFile {
   version: AssetVersion;
   /** Its bytes in pieces; whoever reads them checks the size and the SHA-256. */
   pieces: (reading: Reading) => Promise<AsyncGenerator<Uint8Array>>;
+  /** How many of them are in memory at once meanwhile; 0: a few pieces. */
+  held: () => Promise<number>;
 }
 
 /** The pictures as `foliwake dev` shows them; `page check` shows none. */
@@ -210,7 +212,8 @@ export class LocalAssets implements PageAssets {
 
   #link({ item: id, n }: BoundAsset, item: LocalAsset): void {
     const pieces = (reading: Reading) => this.#ofServer((server) => server.pieces(item, reading));
-    this.#linked.set(`${id}@${n}`, { name: item.path, version: item.version, pieces });
+    const held = () => this.#ofServer((server) => server.held(item));
+    this.#linked.set(`${id}@${n}`, { name: item.path, version: item.version, pieces, held });
   }
 
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {

@@ -1,96 +1,97 @@
 // The files of the media catalog that `foliwake dev` sends, on this computer (docs/contracts/media-catalog.md §6.2):
-// the user's cache of stored files (files/local/blob-cache.ts), which `foliwake asset fetch` fills too. A file that is not
-// there is fetched when a browser first asks for it, once however many ask, and it gets its name in the cache only
-// after its size and SHA-256 were checked. Nobody who leaves ends a fetch: a player leaves and asks again all the time.
-// What is in the cache is no permission to send it: that is asked before (dev-site.ts).
-import type { FileHandle } from 'node:fs/promises';
-import { open, stat } from 'node:fs/promises';
-import { Readable } from 'node:stream';
+// the user's cache of stored files (files/local/blob-cache.ts), which `foliwake asset fetch` fills too. A file that is
+// not there is fetched first (dev-linked-fetches.ts). Every file is hashed through the handle that it is then sent from,
+// a fetched one too, once for as long as it is the same file (file-identity.ts). What is in the cache is no permission
+// to send it: that is asked before and after (dev-linked.ts).
+import { type FileHandle, open, rm, stat } from 'node:fs/promises';
 
-import { type LocalFile, OriginalUnavailable } from '../catalog/index.js';
+import type { LocalFile } from '../catalog/index.js';
+import type { AssetVersion } from '../content/page-assets.js';
 import { openBlobCache } from '../files/local/blob-cache.js';
-import { IdleWatch } from '../shared/idle-watch.js';
-import { watchedPieces } from '../shared/watched-pieces.js';
-import { identityOf } from './file-identity.js';
+import { linkedFetches } from './dev-linked-fetches.js';
+import { identityOf, sha256OfHandle } from './file-identity.js';
 
 /** The largest file that is fetched because a browser asked for it: 200 MB. */
 export const FETCHED_MAX_BYTES = 200_000_000;
 
-/** How long a server may send nothing. */
-const IDLE_MS = 30_000;
-
 /** The file is not on this computer, and it is too large to be fetched unasked. */
 export class TooLargeToFetch extends Error {}
 
-/** A file of the cache, open; the caller closes it. */
+/** A file of the cache, open, whose bytes were compared with its version; the caller closes it. */
 export interface HeldFile {
   handle: FileHandle;
+  /** Whether it is still what was compared. */
   isUnchanged(): Promise<boolean>;
 }
 
 export interface LinkedCache {
-  /** The file, fetched first when it is not here. Throws TooLargeToFetch, or why the file cannot be had. */
-  open(file: LocalFile): Promise<HeldFile>;
+  /** The file, fetched first when it is not here. Throws TooLargeToFetch, why it cannot be had, or that of `gone`. */
+  open(file: LocalFile, gone: AbortSignal): Promise<HeldFile>;
   /** Ends every fetch; settles once nothing of an unfinished one is left. */
   stop(): Promise<void>;
 }
 
-const silent = (): Error => new Error(`the server sent nothing for ${IDLE_MS / 1000} seconds`);
+/** Compares open files with the versions they stand for; each file is read once while it stays the same. */
+function fileProofs() {
+  /** SHA-256 → the identity of the file last found to have it. */
+  const proved = new Map<string, string>();
+  /** The comparisons on their way, by SHA-256 and identity: requests for one file share one. */
+  const running = new Map<string, Promise<boolean>>();
 
-/** The pieces of the file from its server, and an error as soon as they are more than the file has. */
-async function* fetchedPieces(file: LocalFile, stopping: AbortSignal): AsyncGenerator<Uint8Array> {
-  const watch = new IdleWatch(stopping, IDLE_MS);
-  let left = file.version.bytes;
-  for await (const piece of watchedPieces(() => file.pieces(watch), watch, silent)) {
-    left -= piece.byteLength;
-    if (left < 0) throw new OriginalUnavailable('other');
-    yield piece;
+  async function compare(handle: FileHandle, version: AssetVersion, identity: string): Promise<boolean> {
+    if ((await sha256OfHandle(handle, version.bytes)) !== version.sha256) return false;
+    if (identityOf(await handle.stat()) !== identity) return false; // written to while it was read
+    proved.set(version.sha256, identity);
+    return true;
   }
+
+  return async (handle: FileHandle, version: AssetVersion, identity: string): Promise<boolean> => {
+    if (proved.get(version.sha256) === identity) return true;
+    const key = `${version.sha256} ${identity}`;
+    const comparing = running.get(key) ?? compare(handle, version, identity).finally(() => running.delete(key));
+    running.set(key, comparing);
+    return comparing;
+  };
 }
 
 export function linkedCache(): LinkedCache {
   const cache = openBlobCache();
-  const stopping = new AbortController();
-  /** SHA-256 → what the file was when its bytes were checked: each is read whole once, not for every range. */
-  const checked = new Map<string, string>();
-  /** The files that are being checked or fetched, by SHA-256. */
-  const running = new Map<string, Promise<void>>();
+  const fetches = linkedFetches(cache);
+  const isProved = fileProofs();
 
-  async function isChecked(sha256: string): Promise<boolean> {
-    const found = await stat(cache.pathOf(sha256)).catch(() => null);
-    return found !== null && checked.get(sha256) === identityOf(found);
+  /** Removes a damaged file, but no other that was put in its place meanwhile. */
+  async function removeDamaged(place: string, identity: string): Promise<void> {
+    const now = await stat(place).catch(() => null);
+    if (now !== null && identityOf(now) === identity) await rm(place, { force: true });
   }
 
-  async function bring(file: LocalFile): Promise<void> {
-    const { sha256, bytes } = file.version;
-    if (!(await cache.verified(sha256, bytes))) {
-      if (bytes > FETCHED_MAX_BYTES) throw new TooLargeToFetch();
-      await cache.put(sha256, bytes, Readable.from(fetchedPieces(file, stopping.signal)));
+  /** The file as it is here now; null without one, or with one that has other bytes. */
+  async function openHere({ version }: LocalFile): Promise<HeldFile | null> {
+    const place = cache.pathOf(version.sha256);
+    const handle = await open(place, 'r').catch(() => null);
+    if (handle === null) return null;
+    let isRight = false;
+    try {
+      const found = await handle.stat();
+      const identity = identityOf(found);
+      isRight = found.size === version.bytes && (await isProved(handle, version, identity));
+      if (isRight) return { handle, isUnchanged: async () => identityOf(await handle.stat()) === identity };
+      await removeDamaged(place, identity);
+      return null;
+    } finally {
+      if (!isRight) await handle.close();
     }
-    checked.set(sha256, identityOf(await stat(cache.pathOf(sha256))));
   }
 
-  function hold(file: LocalFile): Promise<void> {
-    const { sha256 } = file.version;
-    const before = running.get(sha256);
-    if (before !== undefined) return before;
-    const started = bring(file).finally(() => running.delete(sha256));
-    running.set(sha256, started);
-    return started;
+  async function openFile(file: LocalFile, gone: AbortSignal): Promise<HeldFile> {
+    const here = await openHere(file);
+    if (here !== null) return here;
+    if (file.version.bytes > FETCHED_MAX_BYTES) throw new TooLargeToFetch();
+    await fetches.bring(file, gone);
+    const fetched = await openHere(file);
+    if (fetched === null) throw new Error('its copy on this computer was changed as it came');
+    return fetched;
   }
 
-  async function openHeld(file: LocalFile): Promise<HeldFile> {
-    const { sha256 } = file.version;
-    if (running.has(sha256) || !(await isChecked(sha256))) await hold(file);
-    const identity = checked.get(sha256);
-    const handle = await open(cache.pathOf(sha256), 'r');
-    return { handle, isUnchanged: async () => identityOf(await handle.stat()) === identity };
-  }
-
-  async function stop(): Promise<void> {
-    stopping.abort(new Error('foliwake dev stops'));
-    await Promise.allSettled(running.values());
-  }
-
-  return { open: openHeld, stop };
+  return { open: openFile, stop: fetches.stop };
 }

@@ -50,6 +50,8 @@ export interface AssetServer {
    * one that ends early fails with OriginalUnavailable. The caller checks its size and its SHA-256.
    */
   pieces(version: ItemVersionRef, reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
+  /** How many bytes of the file this process holds in memory at once while `pieces` gives them; 0: a few pieces. */
+  held(version: ItemVersionRef): Promise<number>;
 }
 
 /** One version of one item. */
@@ -65,6 +67,7 @@ export interface OwnAssetsOptions {
   catalog: AssetCatalog;
   original(version: AssetFacts['version']): Promise<Buffer>;
   pieces(version: AssetFacts['version'], reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
+  held(version: AssetFacts['version']): Promise<number>;
   maxBytes: number;
   /** Whether the names of other items may be told. */
   suggest: boolean;
@@ -76,7 +79,7 @@ function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
 }
 
 /** The site's own catalog and storage as such a server. */
-export function ownAssets({ catalog, original, pieces, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
+export function ownAssets({ catalog, original, pieces, held, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
     signIn: '',
@@ -93,5 +96,6 @@ export function ownAssets({ catalog, original, pieces, maxBytes, suggest }: OwnA
     },
     original: ({ version }) => original(version),
     pieces: ({ version }, reading) => pieces(version, reading),
+    held: ({ version }) => held(version),
   };
 }

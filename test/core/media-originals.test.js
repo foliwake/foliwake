@@ -187,8 +187,10 @@ test('a version in pieces, from the server as from the storage at hand', async (
   const own = siteAssetServer(project.sites.get('a'), true);
   const { names } = await own.resolve(['maps/old-town'], { versions: false });
   assert.ok((await joined(own.pieces(names[0].item, READING))).equals(second));
+  assert.equal(await own.held(names[0].item), second.length, 'a small file of a local folder is read whole');
   await linkedTo(t.api.base, async (linked) => {
     assert.ok((await joined(linked.pieces({ id: item.id, n: 1 }, READING))).equals(bytes));
+    assert.equal(await linked.held({ id: item.id, n: 1 }), 0);
   });
 });
 

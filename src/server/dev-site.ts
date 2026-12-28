@@ -51,6 +51,8 @@ export interface DevSite {
   pictureOf: PictureOf;
   /** The same for a file of the media catalog that a page links. */
   fileOf: LinkedFileOf;
+  /** Whether a page of the present site links this data file of the content folder (its path there), or a companion. */
+  linksLocal: (source: string) => boolean;
 }
 
 export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourceRoots' | 'data' | 'collections'> {
@@ -130,13 +132,25 @@ interface CatalogFiles {
   assets: LocalAssets;
   pictures: ReadonlyMap<string, LocalPicture>;
   linked: ReadonlyMap<string, LocalFile>;
+  /** The data files of the content folder that the pages link, and their companions, by their paths there. */
+  local: ReadonlySet<string>;
+}
+
+/** The data files that finished pages link, each with its companions beside it. */
+function localDataOf(pages: SiteResult['pages']): Set<string> {
+  const files = pages.filter(({ body }) => body !== null).flatMap(({ data }) => Object.entries(data ?? {}));
+  const withCompanions = files.flatMap(([source, { companions }]) => [
+    source,
+    ...companions.map(({ name }) => path.posix.join(path.posix.dirname(source), name)),
+  ]);
+  return new Set(withCompanions);
 }
 
 function catalogFilesOf({ assets, site: { pages } }: BuiltSite): CatalogFiles | null {
   if (assets === null) return null;
   const pictures = assets.shownBy(pages).map((each) => [keyOf({ ...each, ...each.version }), each] as const);
   const linked = assets.linkedBy(pages).map((each) => [keyOfFile(each.version), each] as const);
-  return { assets, pictures: new Map(pictures), linked: new Map(linked) };
+  return { assets, pictures: new Map(pictures), linked: new Map(linked), local: localDataOf(pages) };
 }
 
 /**
@@ -208,7 +222,8 @@ function withCatalogFiles(compile: (assets?: LocalAssets) => Promise<BuiltSite>,
   }
 
   const fileOf = (name: LinkedName) => allowed(({ linked }) => linked.get(keyOfFile(name)));
-  return { build, again, pictureOf, fileOf };
+  const linksLocal = (source: string) => shown?.local.has(source) ?? false;
+  return { build, again, pictureOf, fileOf, linksLocal };
 }
 
 export function createDevSite(options: DevSiteOptions): DevSite {
@@ -254,7 +269,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return { site, code, assets };
   }
 
-  const { build, again, pictureOf, fileOf } = withCatalogFiles(compile, () => current());
+  const { build, again, ...now } = withCatalogFiles(compile, () => current());
   const inputs = inputsOf(options, draftsFolder);
   const settleMs = SETTLED_AFTER_MS + 1; // a change is settled once it is older
   // A site whose answer about the media catalog is old, missing or of another server asks again without a changed file.
@@ -264,7 +279,6 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     current,
     currentCode: keep ? createKeptBuild({ observe: inputs.code, build: readCode, settleMs }) : readCode,
     lastCode: () => lastCode,
-    pictureOf,
-    fileOf,
+    ...now,
   };
 }

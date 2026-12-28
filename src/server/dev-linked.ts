@@ -1,8 +1,9 @@
 // The files of the media catalog that pages link, in `foliwake dev` (docs/contracts/media-catalog.md §6.2): recordings,
 // tables, map layers, indexed files and files that are only downloaded, at the address they have on the site,
 // `/media/<sha256>.<ext>`. Only a file that a page of the present site links is sent, and only while its server, site
-// and sign-in still stand for it (dev-site.ts); it comes from this computer (dev-linked-cache.ts), with the ranges and
-// headers an origin gives its kind. What cannot be sent is said to the browser and, once, in the terminal.
+// and sign-in still stand for it (dev-site.ts): asked before anything is done for it, and again right before the first
+// byte goes out, since a fetch may have taken minutes. It comes from this computer (dev-linked-cache.ts), with the
+// ranges and headers an origin gives its kind. What cannot be sent is said to the browser and, once, in the terminal.
 import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 
 import { assetKeyOf } from '@foliwake/origin/asset-urls';
@@ -16,9 +17,10 @@ import { downloadOnlyHeaders } from '@foliwake/release-formats/download-only';
 
 import type { LocalFile } from '../catalog/index.js';
 import type { AssetVersion } from '../content/page-assets.js';
+import { goneSignal } from '../shared/gone-signal.js';
 import { FETCHED_MAX_BYTES, type HeldFile, TooLargeToFetch, linkedCache } from './dev-linked-cache.js';
 import { type DevRangedFile, answerDevFile, refusedByForm } from './dev-ranges.js';
-import { BASE_HEADERS } from './local-code.js';
+import { BASE_HEADERS, NotFound } from './local-code.js';
 
 /** What an address says of a file. */
 export type LinkedName = Pick<AssetVersion, 'sha256' | 'ext'>;
@@ -97,17 +99,41 @@ export function devLinkedFiles(log: (text: string) => void): DevLinkedFiles {
     log(text);
   }
 
-  async function send(res: ServerResponse, file: LocalFile, request: LinkedRequest): Promise<void> {
+  function refuse(res: ServerResponse, file: LocalFile, error: unknown, method: string | undefined): void {
+    const { status, text } = refusalOf(file, error);
+    tell(file, text);
+    sendText(res, status, text, method);
+  }
+
+  /** The open file, when it may still be sent and is still what was compared; else it is closed. */
+  async function readyToSend(held: HeldFile, mayStill: () => Promise<boolean>): Promise<HeldFile> {
+    try {
+      if (!(await mayStill())) throw new NotFound();
+      if (!(await held.isUnchanged())) throw new Error('its copy on this computer was changed');
+      return held;
+    } catch (error) {
+      await held.handle.close();
+      throw error;
+    }
+  }
+
+  async function send(
+    res: ServerResponse,
+    file: LocalFile,
+    request: LinkedRequest,
+    mayStill: () => Promise<boolean>,
+  ): Promise<void> {
     const { version } = file;
     const delivery = deliveryOf(version);
     if (delivery.rangesOnly && refusedByForm(res, request, version.bytes)) return;
+    const gone = goneSignal(res);
     let held: HeldFile;
     try {
-      held = await cache.open(file);
+      held = await readyToSend(await cache.open(file, gone), mayStill);
     } catch (error) {
-      const { status, text } = refusalOf(file, error);
-      tell(file, text);
-      return sendText(res, status, text, request.method);
+      if (gone.aborted) return; // nobody reads the answer
+      if (error instanceof NotFound) throw error;
+      return refuse(res, file, error, request.method);
     }
     told.delete(version.sha256);
     await answerDevFile(res, request, { ...held, ...delivery, size: version.bytes, sha256: version.sha256 });
@@ -117,8 +143,8 @@ export function devLinkedFiles(log: (text: string) => void): DevLinkedFiles {
     async serve(res, request, fileOf) {
       const name = linkedName(request.path);
       const file = name && (await fileOf(name));
-      if (file === null) return false;
-      await send(res, file, request);
+      if (name === null || file === null) return false;
+      await send(res, file, request, async () => (await fileOf(name)) !== null);
       return true;
     },
     stop() {

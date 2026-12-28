@@ -852,14 +852,23 @@ one before every request is answered, or the question takes 30 seconds, there is
   it is `<a href="#">`. The nearest names are not told for a link. `foliwake dev` sends the files at their addresses,
   `/media/<sha256>.<ext>`:
   - Only a file that a page of the present site links is sent, by the rule of the pictures above: the answer that names
-    this item and version still counts, for the same server, site and sign-in. This is asked before every request, also
-    for a file that is on this computer. Any other address is `404`, unless a data file of the content folder has it.
+    this item and version still counts, for the same server, site and sign-in. This is asked before anything is done for
+    a request, also for a file that is on this computer, and again right before the first byte of the answer, since the
+    fetch may have taken minutes. Any other address is `404`, unless a data file of the content folder has it.
+  - **One address for two files.** A data file of the content folder may be called `<sha256>.<ext>` itself. One that a
+    page of the present site links by its path, or as a companion, has its address, with its own checks (a pointer beside
+    it included). The catalog answers when there is none, or when that file cannot be sent. A data file that no page
+    links comes last.
   - The file is fetched when a browser first asks for it, by item and version (§8), once however many requests wait. It
     is written to a temporary file as it comes, and gets its name in `<user cache>/files/sha256/<xx>/<sha256>`, the cache
     that `foliwake asset fetch` fills too, once its size and SHA-256 are right. The requests are answered after that. A
-    browser that leaves ends no fetch; a server that sends nothing for 30 seconds does, and so does the end of `dev`.
-  - A file found in the cache is read whole and compared once in a run of `dev`, and again when it was written to. A
-    damaged one is removed and fetched again.
+    browser that leaves ends no fetch that began; a server that sends nothing for 30 seconds does, and so does the end of
+    `dev`. Four files are fetched at once by one `dev`, the others wait; a file that nobody waits for any more leaves
+    that queue. A file that a storage on this computer holds whole in memory while it sends it counts in the 128 MiB of
+    the downloads (§8); one over that cannot be had at the moment (`502`).
+  - Every file is hashed whole through the open handle that it is sent from, a fetched one too, once for as long as it is
+    the same file (device, inode, size, times of change). One that was replaced or written to is hashed again. A damaged
+    one is removed and fetched again.
   - **Over 200 MB** (200,000,000 bytes) a file that is not in the cache is not fetched: `503`, with a text that names
     `foliwake asset fetch --item <name>`.
   - It is sent from the disk with `Cache-Control: no-store`, the SHA-256 as its ETag, and the type, ranges and headers of

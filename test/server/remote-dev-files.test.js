@@ -8,7 +8,7 @@ import { after, afterEach, before, describe, test } from 'node:test';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
-import { fileRequestHeaders } from '../../dist/server/remote-dev-files.js';
+import { askedOf } from '../../dist/server/remote-dev-files.js';
 import { classifyRemoteRoute, createRemoteDevServer } from '../../dist/server/remote-dev.js';
 import { deployedSite } from '../helpers/download-responders.js';
 import { CODE_RELEASE, chainRecords, putRecords } from '../helpers/download-site.js';
@@ -54,11 +54,15 @@ test('which addresses are files of the site', () => {
 
 test('what of a request is told to the site: one range and an ETag, each in its one form', () => {
   const identity = { 'Accept-Encoding': 'identity' };
+  const fileRequestHeaders = (headers, method = 'GET') => askedOf({ method, headers }).headers;
   assert.deepEqual(fileRequestHeaders({ cookie: 'a=b', authorization: 'Basic x', referer: 'x' }), identity);
   const sure = { range: 'bytes=0-', 'if-range': ETAG };
   assert.deepEqual(fileRequestHeaders(sure), { ...identity, Range: 'bytes=0-', 'If-Range': ETAG });
   assert.deepEqual(fileRequestHeaders({ range: 'bytes=0-', 'if-range': 'Mon, 1 Jan 2024' }), identity);
   assert.deepEqual(fileRequestHeaders({ 'if-none-match': ETAG }), { ...identity, 'If-None-Match': ETAG });
+  const far = '9'.repeat(30);
+  assert.deepEqual(fileRequestHeaders({ range: `Bytes=${far}-` }), { ...identity, Range: `bytes=${far}-` });
+  assert.deepEqual(fileRequestHeaders({ range: 'bytes=0-1' }, 'HEAD'), identity, 'a HEAD has no range');
   for (const range of ['bytes=0-1,4-5', 'items=0-1', 'bytes=-', 'bytes=a-b']) {
     assert.deepEqual(fileRequestHeaders({ range }), identity, range);
   }
@@ -89,6 +93,7 @@ describe('over an origin', T, () => {
     assert.equal(whole.status, 200);
     assert.equal(whole.headers.get('content-type'), 'audio/mpeg');
     assert.equal(whole.headers.get('accept-ranges'), 'bytes');
+    assert.equal(whole.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(whole.headers.get('cache-control'), 'private, max-age=300');
     assert.equal(whole.headers.get('content-length'), String(MP3.length));
     assert.ok(Buffer.from(await whole.arrayBuffer()).equals(MP3));
@@ -106,6 +111,8 @@ describe('over an origin', T, () => {
     assert.equal(beyond.status, 416);
     assert.equal(beyond.headers.get('content-range'), `bytes */${MP3.length}`);
     assert.equal(beyond.headers.get('cache-control'), 'no-store');
+    assert.equal((await get(at, { headers: { Range: 'BYTES=0-9' } })).status, 206);
+    assert.equal((await get(at, { headers: { Range: `bytes=${'9'.repeat(30)}-` } })).status, 416);
   });
 
   test('a large indexed file: its parts, and the refusal of the site for the whole, which is no sign-in', async () => {
@@ -163,6 +170,78 @@ describe('a site that answers something else', T, () => {
       assert.equal(answer.status, status);
       assert.equal(answer.headers.get('content-type'), 'text/plain; charset=utf-8');
       assert.equal(answer.headers.get('cache-control'), 'no-store');
+    });
+  }
+
+  const TOTAL = 100;
+  const LARGE = 9 * 1024 * 1024;
+  const part = (range, bytes, more = {}) =>
+    new Response(Buffer.alloc(bytes), { status: 206, headers: { 'Content-Range': range, ...more } });
+  /** Extension, the range asked for, the answer of the site, and why it is not passed on. */
+  const UNFIT = {
+    'another span': ['mp3', 'bytes=0-9', () => part(`bytes 10-19/${TOTAL}`, 10), /not the range/],
+    'a longer span': ['mp3', 'bytes=0-9', () => part(`bytes 0-19/${TOTAL}`, 20), /not the range/],
+    'a span beyond its total': ['mp3', 'bytes=0-', () => part('bytes 0-99/50', 100), /not the range/],
+    'a part nobody asked for': ['mp3', null, () => part(`bytes 0-9/${TOTAL}`, 10), /not the range/],
+    'a part without its span': [
+      'mp3',
+      'bytes=0-9',
+      () => new Response(Buffer.from('x'), { status: 206 }),
+      /without saying which/,
+    ],
+    'another length than its span': [
+      'mp3',
+      'bytes=0-9',
+      () => part(`bytes 0-9/${TOTAL}`, 5, { 'Content-Length': '5' }),
+      /5 bytes as a part of 10/,
+    ],
+    'a 416 for a range the file has': [
+      'mp3',
+      'bytes=0-9',
+      () => new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${TOTAL}` } }),
+      /refused a range that the file has/,
+    ],
+    'not modified, to nobody who asked': ['mp3', null, () => new Response(null, { status: 304 }), /not modified/],
+    'a large indexed file whole': [
+      'fwix',
+      null,
+      () => new Response(Buffer.from('x'), { headers: { 'Content-Length': String(LARGE) } }),
+      /whole of a file that is sent in parts only/,
+    ],
+    'an indexed file of no size': ['fwix', null, () => new Response(Buffer.from('x')), /did not say the size/],
+    'a large indexed file by an open range': [
+      'fwix',
+      'bytes=0-',
+      () => part(`bytes 0-${LARGE - 1}/${LARGE}`, 1),
+      /whole of a file that is sent in parts only/,
+    ],
+  };
+  for (const [name, [ext, range, respond, why]] of Object.entries(UNFIT)) {
+    test(`${name}: 502 with the reason, and no byte of it`, async () => {
+      const { get, log } = await answering(respond);
+      const answer = await get(`/media/${HASH}.${ext}`, range === null ? {} : { headers: { Range: range } });
+      assert.equal(answer.status, 502);
+      assert.match(await answer.text(), why);
+      assert.equal(log.length, 1);
+      assert.match(log[0], why);
+    });
+  }
+
+  test('a small indexed file whole, and a range that the site answers with the whole file, are passed on', async () => {
+    const whole = () => new Response(Buffer.from('bytes'), { headers: { 'Content-Length': '5' } });
+    const { get } = await answering(whole);
+    assert.equal(await (await get(`/media/${HASH}.fwix`)).text(), 'bytes');
+    const answer = await get(AT, { headers: { Range: 'bytes=0-1' } });
+    assert.deepEqual([answer.status, await answer.text()], [200, 'bytes']);
+  });
+
+  for (const [name, sent] of Object.entries({ fewer: 'four', more: 'far more' })) {
+    test(`${name} bytes than the site said: the answer does not end as a whole one`, async () => {
+      const { get, log } = await answering(
+        () => new Response(Buffer.from(sent), { headers: { 'Content-Length': '5' } }),
+      );
+      await assert.rejects(get(AT).then((answer) => answer.arrayBuffer()));
+      assert.match(log.at(-1), new RegExp(`was cut off: it sent ${name} bytes than it said`));
     });
   }
 

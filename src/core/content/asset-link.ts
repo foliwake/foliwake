@@ -2,6 +2,7 @@
 // where its storage is at hand, on a server as in a local project; else the server the runtime names.
 import {
   type AssetLink,
+  heldByOriginal,
   imageLimitOf,
   openOriginal,
   ownAssets,
@@ -37,6 +38,7 @@ export function siteAssetServer(site: SiteWithStorage, suggest: boolean) {
     catalog: siteAssetCatalog(site),
     original: storedOriginals(store, undefined),
     pieces: (version, reading) => openOriginal(store, version, reading),
+    held: (version) => heldByOriginal(store, version),
     maxBytes: imageLimitOf(site),
     suggest,
   });
