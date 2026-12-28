@@ -144,7 +144,7 @@ export const changeDetailSchema = z.object({
   partsKnown: z.boolean(),
   /** Whether Media said what its items are now; null: no item to ask about. */
   names: z.enum(['read', 'unread']).nullable(),
-  /** With `select`: whether `edited` and `dataUpdated` of `selected` could be told; false: they are false everywhere. */
+  /** With `select`: whether `edited` and `dataUpdated` of `selected` are known; else they are false everywhere. */
   marks: z.object({ editsKnown: z.boolean(), dataKnown: z.boolean() }).nullable(),
   /** Every page that differs, those only on live too. */
   total: z.number(),
