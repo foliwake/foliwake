@@ -108,6 +108,17 @@ test('thirty recordings on one page: thirty links, each its own file, and the ca
   assert.equal((await site.uses(lesson)).at(-1).occ, 'body:file:30');
 });
 
+const LESSON = [
+  '```component',
+  'name: lesson',
+  'lessonId: l',
+  'steps:',
+  '  - id: s',
+  '    title: S',
+  '    body: "[x](asset:voice/intro-after)"',
+  '```',
+].join('\n');
+
 /** What is written → the code, and what the author reads. */
 const REFUSED = {
   'a picture in a link': ['[x](asset:signs/arm)', 'CONTENT_ASSET_KIND', /is a picture, and a link takes a file/],
@@ -124,11 +135,7 @@ const REFUSED = {
     'CONTENT_ASSET_TRASHED',
     /foliwake asset restore voice\/gone.*file/,
   ],
-  'a link in lesson text': [
-    '```component\nname: lesson\nlessonId: l\nsteps:\n  - id: s\n    title: S\n    body: "[x](asset:voice/intro-after)"\n```',
-    'CONTENT_URL_SCHEME',
-    /a link cannot do that here.*in the text of the page/,
-  ],
+  'a link in lesson text': [LESSON, 'CONTENT_URL_SCHEME', /a link cannot do that here.*in the text of the page/],
 };
 for (const [name, [body, code, says]] of Object.entries(REFUSED)) {
   test(`${name}: ${code}, once, and the page stays out of the preview`, T, async () => {

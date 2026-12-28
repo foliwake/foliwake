@@ -86,7 +86,7 @@ test('one link of two is swallowed: the page has no body, so the other is no use
   assert.deepEqual([page.codes, page.assets, page.asked], [['CONTENT_ASSET_NOT_LINKED'], undefined, []]);
 });
 
-test('a link in the text of a term that is a link itself is a nested link, in running text and in a block', async () => {
+test('a link in the text of a term with an address is a nested link, in running text and in a block', async () => {
   for (const [text, options] of [[`[${LINK}](law:1)`], [inBlock(`[${LINK}](law:1)`), { authoring: 'blocks-v2' }]]) {
     const page = await compiled(text, options);
     assert.deepEqual([page.codes, page.assets, page.asked], [['CONTENT_LINK_NESTED'], undefined, []]);
