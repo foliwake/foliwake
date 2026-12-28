@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.27.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.28.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -485,13 +485,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
           download shows no progress. Four files are fetched at once, the others wait for them. What was fetched stays in the user's cache folder (`files/`, on macOS
           `~/Library/Caches/foliwake/files`), which has no limit of its size, as that of the pictures beside it has
           none. Delete it to free the space; nothing else is lost.
-        - A file over 200 MB is not fetched by `foliwake dev`. The command it names, `foliwake asset fetch --item`, is
-          not in `@foliwake/cli` 0.26.0; until a release has it and puts the file into that cache folder, open such a
-          file in the [preview](/guide/preview-publish).
+        - A file over 200 MB is not fetched by `foliwake dev`: it names `foliwake asset fetch --item`, which puts the file
+          into that cache folder (`@foliwake/cli` 0.28.0 or newer).
         - `foliwake dev` that the npm command line runs in Docker has neither the sign-in nor the cache folder of this
           computer: links to the catalog lead nowhere there.
-        - `foliwake dev --remote` passes such files, and the data files of pages, through. The one of the npm command
-          line (`@foliwake/cli` 0.26.0) is a copy of its own and still shows images only.
+        - `foliwake dev --remote` passes such files, and the data files of pages, through. The npm command line does so
+          since `@foliwake/cli` 0.28.0.
         - A block has no field of its own for a file: a link stands in a text or list field. The Markdown text of a
           lesson component takes none.
         - Collections, indexed file readers and other inputs that name a file by its path take no name of the catalog.

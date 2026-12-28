@@ -278,7 +278,7 @@ foliwake asset fetch [FOLDER] [flags]
 | `--beside` | also write each file beside its pointer (never over an existing file) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--file <value>` | only the pointer of this file (the path without .ptr) |
-| `--item <value>` | instead: the current file of this item of the media catalog, written into the folder you are in |
+| `--item <value>` | instead: the current file of this item of the media catalog, into the cache and into the folder you are in |
 | `--json` | Format output as json. |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
@@ -1247,7 +1247,7 @@ foliwake docker install [NAME] [flags]
 | `--storage-region <value>` | with --storage s3: the region (default us-east-1; `auto` on R2) |
 | `--trace-url-template <value>` | with --traces external: your collector's trace page with {traceId} (FOLIWAKE_TRACE_URL_TEMPLATE), for links from the dashboard and `operation get` |
 | `--traces <value>` | traces: none (default), Jaeger beside the server (UI on 127.0.0.1), or your own OTLP collector |
-| `--yes` | do not ask «Install?» at the end of the questions |
+| `--yes` | accepted for older scripts; the install starts after the last question without asking |
 
 ```bash
 foliwake docker install
