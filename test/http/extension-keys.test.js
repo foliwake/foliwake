@@ -47,6 +47,16 @@ describe('author extension keys', () => {
     assert.equal(await coreCode(preview), 'PREVIEW_UNAVAILABLE');
   });
 
+  test('channels.changes is served to it, but not its detail, which tells what this key may not ask for', async () => {
+    const key = await keyFor(t, undefined, EXTENSION);
+    const ask = (more) => {
+      const input = { site: 'acme', preview: `sr_${'0'.repeat(32)}`, ...more };
+      return rpc(t.base, key, `channels.changes?input=${encodeURIComponent(JSON.stringify(input))}`);
+    };
+    assert.equal(await coreCode(await ask({ detail: true })), 'KEY_FORBIDS');
+    assert.notEqual(await coreCode(await ask({})), 'KEY_FORBIDS');
+  });
+
   test("it is listed with the person's keys as an extension key, with its own expiry", async () => {
     const cli = await keyFor(t);
     await keyFor(t, undefined, EXTENSION);

@@ -923,6 +923,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   version need `foliwake page unpublish a b c --expect <live sr_…>`. The confirmation of **Make this version live**
   and **Undo** lists every page that changes but does not single out a header or footer page among them
   ([#44](https://github.com/foliwake/foliwake/issues/44)).
+- `channels.changes` with `detail` tells how the preview differs from live, page by page: pictures and files a page
+  would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` needs a release of
+  `@foliwake/cli` after 0.26.0; no screen shows it yet.
+  It does not compare texts (the dashboard's page drawer does), nor list the changed files of the code. Pictures of a
+  source have no names in a release, so for these it tells only whether the lists of stored files differ: a picture
+  shown twice and now once is not noticed there, while a picture of Media is counted by its places. It compares the
+  current preview with live, not a branch and not any two releases.
 - A server fetches the commit CI names only over HTTPS, with a read token stored as `<SITE>__CODE_TOKEN`; SSH deploy
   keys are not supported. `credential list` does not show these tokens.
 - On a site with a repository, `code deploy`, `code prepare` and `branch update` release only a commit on the allowed

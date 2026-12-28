@@ -11,7 +11,8 @@ import { isValidId } from '../../content/paths.js';
 import { operationResultSchema } from '../operation-result.js';
 import { idempotencyKeySchema, operationSchemaOf } from '../operations/schemas.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
-import { pageSchema, selectSchema } from '../pages/schemas.js';
+import { cursorSchema, pageSchema, selectSchema } from '../pages/schemas.js';
+import { DETAIL_PAGES_MAX, changeDetailSchema } from './change-detail-schema.js';
 
 const expectLive = z.strictObject({ live: siteReleaseId });
 
@@ -44,7 +45,11 @@ export type ChannelOperation = z.output<typeof channelOperationSchema>;
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /** The same bound as `sites.create`'s bundle: 512 KiB under the API's 1 MB body. */
-const bundle = z.string().min(1).max(Math.ceil((512 * 1024) / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+const bundle = z
+  .string()
+  .min(1)
+  .max(Math.ceil((512 * 1024) / 3) * 4)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
 
 /**
  * `channels.preview`: rebuild the preview from the selected sources. `expect.preview` is the preview
@@ -73,7 +78,21 @@ export const previewWork = z.strictObject({
  * `channels.changes`: what publishing the preview the caller saw would change on live. With `select`
  * (pages/schemas.ts), only what a publication of that selection would change.
  */
-export const changesInput = z.strictObject({ site: siteId, preview: siteReleaseId, select: selectSchema.optional() });
+export const changesInput = z
+  .strictObject({
+    site: siteId,
+    preview: siteReleaseId,
+    select: selectSchema.optional(),
+    /** Also how each page differs, and what a publication does about code (change-detail-schema.ts). */
+    detail: z.boolean().optional(),
+    /** With `detail`: goes on where an answer stopped; refused (CURSOR_STALE) when a release is another one now. */
+    cursor: cursorSchema.optional(),
+    /** With `detail`: pages per answer. */
+    limit: z.number().int().min(1).max(DETAIL_PAGES_MAX).optional(),
+  })
+  .refine((input) => input.detail || (input.cursor === undefined && input.limit === undefined), {
+    message: 'cursor and limit need detail.',
+  });
 export const changesSchema = z.object({
   preview: z.string(),
   live: z.string().nullable(),
@@ -83,6 +102,8 @@ export const changesSchema = z.object({
   onlyLive: z.array(z.object({ id: z.string(), path: z.string() })),
   /** With `select`: exactly the pages a publication of it sends, in path order. */
   selected: z.array(pageSchema).optional(),
+  /** With `detail` only. */
+  detail: changeDetailSchema.optional(),
 });
 
 /**

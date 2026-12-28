@@ -123,6 +123,21 @@ function entriesOf(all: unknown, prefix: string): Map<string, SideEntry> {
   return entries;
 }
 
+/** The side its two records give, for a caller that has read them. */
+export function sideOfRecords(
+  channel: Channel,
+  release: string,
+  { site, content }: { site: Json; content: Json },
+): Side {
+  const prefix = channel === 'preview' ? 'preview/' : '';
+  return {
+    release,
+    code: text(site.code_release),
+    update: text(site.preview_update),
+    entries: entriesOf(content.entries, prefix),
+  };
+}
+
 /** The pages of the site release `release` of `channel`; refused (thrown) when its records are unreadable. */
 export async function readSide(store: Pick<Store, 'get'>, channel: Channel, release: string): Promise<Side> {
   const reader = createRawReader(store);
@@ -132,11 +147,5 @@ export async function readSide(store: Pick<Store, 'get'>, channel: Channel, rele
     ? await readJson(reader.readContentReleaseRecord(channel, contentId as ContentReleaseId))
     : null;
   if (!isObject(site) || !isObject(content)) throw new Error(`the release records of ${channel} are unreadable`);
-  const prefix = channel === 'preview' ? 'preview/' : '';
-  return {
-    release,
-    code: text(site.code_release),
-    update: text(site.preview_update),
-    entries: entriesOf(content.entries, prefix),
-  };
+  return sideOfRecords(channel, release, { site, content });
 }

@@ -3,30 +3,41 @@
 // The publisher enforces `expect` (the preview, and its code against live) as for the CLI
 // and the admin; the API always requires it, a client may only fill it in.
 import { previewChanges } from '../../operations/preview-changes.js';
+import { openStore } from '../../store/index.js';
 import { refusal } from '../errors.js';
-import type { Grant } from '../grants.js';
 import { requireGrant, requireSiteAccess } from '../grants.js';
 import { executorOf } from '../operations/executor-of.js';
 import type { Handler } from '../operations/executor.js';
 import type { Operation } from '../operations/schemas.js';
-import type { CoreRuntime } from '../runtime.js';
+import type { CoreContext } from '../trpc.js';
 import { credentialsOfRuntime } from '../credentials/uses.js';
 import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
+import { detailedChanges, previewChanged } from './change-detail.js';
+import { requireDetailKey } from './detail-rights.js';
 import { outcomeOf } from './publisher-work.js';
 import type { changesInput, publishAnswerSchema, publishInput } from './schemas.js';
 import { changesSchema, publishWork } from './schemas.js';
 import { selectedChanges, selectedWork } from './select.js';
 import type { z } from 'zod';
 
-type Ctx = { runtime: CoreRuntime; grant: Grant | null };
+type Ctx = Pick<CoreContext, 'runtime' | 'grant' | 'keyMayCall'>;
 
-export async function readChanges(ctx: Ctx, input: z.output<typeof changesInput>): Promise<z.output<typeof changesSchema>> {
+export async function readChanges(
+  ctx: Ctx,
+  input: z.output<typeof changesInput>,
+): Promise<z.output<typeof changesSchema>> {
   const site = await requireSiteAccess(ctx, input.site, 'read');
+  if (input.detail) {
+    requireDetailKey(ctx);
+    const config = await credentialedSite(ctx.runtime, site.id);
+    const reads = { ctx, runtime: ctx.runtime, site, config, store: openStore(config.store) };
+    return changesSchema.parse(await detailedChanges(reads, input));
+  }
   if (input.select) return selectedChanges(ctx.runtime, site, { preview: input.preview, select: input.select });
   const changes = await previewChanges(await credentialedSite(ctx.runtime, site.id));
-  if (changes.preview !== input.preview) throw refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
+  if (changes.preview !== input.preview) throw previewChanged();
   return changesSchema.parse(changes);
 }
 
@@ -37,7 +48,8 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
-  if (!ctx.runtime.runContent) throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
+  if (!ctx.runtime.runContent)
+    throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
   const grant = requireGrant(ctx.grant);
   const submission = { runtime: ctx.runtime, grant, site, kind: 'publish' as const, idempotencyKey };

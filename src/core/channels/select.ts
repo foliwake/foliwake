@@ -11,7 +11,7 @@ import { isWithin } from '../pages/folders.js';
 import type { PageRow } from '../pages/page-rows.js';
 import type { Select } from '../pages/schemas.js';
 import { resolveSelect, selectedRows } from '../pages/select.js';
-import { readView } from '../pages/view.js';
+import { type PagesView, readView } from '../pages/view.js';
 import { type changesSchema, publishWork } from './schemas.js';
 
 type Changes = z.output<typeof changesSchema>;
@@ -24,13 +24,8 @@ function liveOnlyIn(rows: readonly PageRow[], folders: readonly string[]): Chang
   return rows.filter((row) => row.status === 'live-only' && inFolders(row)).map(({ id, path }) => ({ id, path }));
 }
 
-/** What a publication of `select` would change on live, and the pages it would send. */
-export async function selectedChanges(
-  runtime: CoreRuntime,
-  site: CoreSite,
-  input: { preview: string; select: Select },
-): Promise<Changes> {
-  const view = await readView(runtime, site.id, input.preview);
+/** What a publication of `select` would change on live, and the pages it would send, from a view of the preview. */
+export function changesIn(view: PagesView, site: CoreSite, input: { preview: string; select: Select }): Changes {
   const rows = selectedRows(view, input.select);
   return {
     preview: input.preview,
@@ -39,6 +34,14 @@ export async function selectedChanges(
     onlyLive: liveOnlyIn(view.rows, input.select.folders ?? []),
     selected: rows.map(answersOf(view, site)),
   };
+}
+
+export async function selectedChanges(
+  runtime: CoreRuntime,
+  site: CoreSite,
+  input: { preview: string; select: Select },
+): Promise<Changes> {
+  return changesIn(await readView(runtime, site.id, input.preview), site, input);
 }
 
 /** The input an earlier request with this retry key stored, when it was a selection. */

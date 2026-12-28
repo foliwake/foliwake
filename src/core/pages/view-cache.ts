@@ -4,7 +4,10 @@
 // the oldest views are dropped. Kept per runtime: two servers in one process share nothing.
 import type { CoreRuntime } from '../runtime.js';
 
-/** Values kept per site: of a view its two releases, the header and footer of its code, its facts and its rows. */
+/**
+ * Values kept per site: of a view its two releases, the header and footer of its code, its facts and its rows; of
+ * `channels.changes` with `detail` the records of the two releases and the facts of their codes.
+ */
 const VALUES_PER_SITE = 8;
 
 type Entries<T> = Map<string, Promise<T>>;

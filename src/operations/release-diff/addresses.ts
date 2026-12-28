@@ -1,0 +1,150 @@
+// The public addresses that a publication takes away without taking away a page: of a page that becomes a header or a
+// footer, and those that are no page: query indexes, the sitemap, /favicon.ico, and /index.plain.html, which answers
+// 409 once a release has both `/` and `/index`. An address goes when a result has it no more, and also when it closes:
+// what it holds may close it under the same access rules. The origin's own function decides that. Files of the code
+// and stored media stay public once they were live.
+import { routeIsOpen } from '@foliwake/origin/route-access';
+import { indexFilter, sitemapTargetOf } from '@foliwake/release-formats/query';
+import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
+
+import { type ChannelRelease, pagesById } from '../preview-changes.js';
+import type { CodeFacts } from './code-facts.js';
+import type { Entries, Outcome, OutcomeName } from './outcomes.js';
+
+export type AddressKind = 'index' | 'sitemap' | 'icon' | 'plain';
+
+export interface AddressGone {
+  path: string;
+  kind: AddressKind;
+  /** `removed`: a result does not answer it; `closed`: it answers only with a token, where anyone could read it. */
+  how: 'removed' | 'closed';
+  /** The results in which it goes so. */
+  when: OutcomeName[];
+}
+
+/** A release or a result: the addresses it answers, the pages it has and the code that decides about them. */
+interface Answering {
+  addresses: ReadonlyMap<string, AddressKind>;
+  entries: Entries;
+  code: CodeFacts;
+}
+
+const ICON_PATH = '/favicon.ico';
+const PLAIN_INDEX_PATH = '/index.plain.html';
+
+const hasPage = (entries: Entries, path: string): boolean => Object.hasOwn(entries, path);
+
+function besidesQueries({ hasIcon }: CodeFacts, entries: Entries): Array<[string, AddressKind]> {
+  const answers = ['/', '/index'].filter((path) => hasPage(entries, path)).length;
+  return [
+    ...(hasIcon ? [[ICON_PATH, 'icon'] as [string, AddressKind]] : []),
+    ...(answers === 1 ? [[PLAIN_INDEX_PATH, 'plain'] as [string, AddressKind]] : []),
+  ];
+}
+
+/** Live, with the indexes and the sitemap that its release lists. */
+function answeringLive({ sr, cr: { entries } }: ChannelRelease, code: CodeFacts): Answering {
+  const indexes = Object.keys(sr.indexes ?? {}).map((path): [string, AddressKind] => [path, 'index']);
+  const sitemap = sitemapTargetOf(sr.sitemap);
+  const addresses = new Map([
+    ...indexes,
+    ...(sitemap === null ? [] : [[sitemap, 'sitemap'] as [string, AddressKind]]),
+    ...besidesQueries(code, entries),
+  ]);
+  return { addresses, entries, code };
+}
+
+/** A result: a release builds its indexes from its code, and the sitemap only for a configured origin. */
+function answeringResult({ code, entries }: Outcome, sitemapOrigin: string | null): Answering {
+  const indexes = (code.query?.indices ?? []).map(({ target }): [string, AddressKind] => [target, 'index']);
+  const sitemap = sitemapOrigin === null ? null : (code.query?.sitemap ?? null);
+  const addresses = new Map([
+    ...indexes,
+    ...(sitemap === null ? [] : [[sitemap.target, 'sitemap'] as [string, AddressKind]]),
+    ...besidesQueries(code, entries),
+  ]);
+  return { addresses, entries, code };
+}
+
+/** The pages an index lists, as the publisher builds it (src/publish/indexes.ts): never a header or footer. */
+export function pagesInIndex({ entries, code }: Pick<Answering, 'entries' | 'code'>, target: string): string[] | null {
+  const index = code.query?.indices.find((each) => each.target === target);
+  if (index === undefined) return null;
+  const parts = fragmentPaths(code.chrome, entries);
+  const isIncluded = indexFilter(index);
+  return Object.keys(entries).filter((path) => isIncluded(path) && !parts.has(path));
+}
+
+/** Whether anyone may read the address, where the origin applies access rules. */
+function isOpen({ addresses, entries, code }: Answering, path: string): Promise<boolean> {
+  return routeIsOpen(path, {
+    config: code.access?.config ?? null,
+    index: addresses.get(path) === 'index' ? { digest: path } : null,
+    entries: async () => entries,
+    indexRows: async (target) => pagesInIndex({ entries, code }, target)?.map((page) => [page]) ?? null,
+  });
+}
+
+async function wayGone(path: string, live: Answering, result: Answering): Promise<AddressGone['how'] | null> {
+  if (result.addresses.has(path)) return (await isOpen(live, path)) && !(await isOpen(result, path)) ? 'closed' : null;
+  // `/` or `/index` gone as a page is told as that page; only the clash of the two is told here.
+  const isPageGone = path === PLAIN_INDEX_PATH && !['/', '/index'].some((page) => hasPage(result.entries, page));
+  return isPageGone ? null : 'removed';
+}
+
+export interface AddressesFrom {
+  live: ChannelRelease;
+  code: CodeFacts;
+  outcomes: readonly Outcome[];
+  /** The site's `sitemap.origin`; null: no sitemap is built. */
+  sitemapOrigin: string | null;
+}
+
+/**
+ * The addresses that are no pages, that live answers and a result would not (`removed`), or that anyone may read on live
+ * and nobody without a token in a result (`closed`).
+ */
+export async function addressesGone({ live, code, outcomes, sitemapOrigin }: AddressesFrom): Promise<AddressGone[]> {
+  const now = answeringLive(live, code);
+  const gone: AddressGone[] = [];
+  for (const [path, kind] of [...now.addresses].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const when: Record<AddressGone['how'], OutcomeName[]> = { removed: [], closed: [] };
+    for (const outcome of outcomes) {
+      const how = await wayGone(path, now, answeringResult(outcome, sitemapOrigin));
+      if (how !== null) when[how].push(outcome.name);
+    }
+    for (const how of ['removed', 'closed'] as const)
+      if (when[how].length > 0) gone.push({ path, kind, how, when: when[how] });
+  }
+  return gone;
+}
+
+/** A page of live that has an address of its own on one side only; a header or footer page has none. */
+export interface RoleChange {
+  code: 'PAGE_BECOMES_PART' | 'PART_BECOMES_PAGE';
+  when: OutcomeName[];
+}
+
+/** By page ID. A page that a result does not have has no role there. */
+export function roleChanges(live: ChannelRelease, code: CodeFacts, outcomes: readonly Outcome[]) {
+  const parts = fragmentPaths(code.chrome, live.cr.entries);
+  const results = outcomes.map(({ name, entries, code: { chrome } }) => {
+    const paths = new Map(Object.entries(entries).map(([path, entry]) => [entry.page_id, path]));
+    return { name, paths, parts: fragmentPaths(chrome, entries) };
+  });
+  const changes = new Map<string, RoleChange>();
+  for (const [id, { path }] of pagesById(live)) {
+    const wasPart = parts.has(path);
+    const isOther = ({ paths, parts: now }: (typeof results)[number]) =>
+      paths.has(id) && now.has(paths.get(id)!) !== wasPart;
+    const when = results.filter(isOther).map(({ name }) => name);
+    if (when.length > 0) changes.set(id, { code: wasPart ? 'PART_BECOMES_PAGE' : 'PAGE_BECOMES_PART', when });
+  }
+  return changes;
+}
+
+export type RoleChanges = ReturnType<typeof roleChanges>;
+
+/** The results whose code has other access rules than live's: addresses may close or open with them. */
+export const otherAccessRules = (code: CodeFacts, outcomes: readonly Outcome[]): OutcomeName[] =>
+  outcomes.filter((outcome) => outcome.code.access?.digest !== code.access?.digest).map(({ name }) => name);

@@ -59,8 +59,16 @@ function clientLog(runtime: CoreRuntime) {
   };
 }
 
+export interface CoreHandlerOptions {
+  runtime: CoreRuntime;
+  basePath: string;
+  grantOf: (req: IncomingMessage) => Grant | null;
+  /** Whether the class of the request's key may call a procedure; absent: any. */
+  keyMayCall?: (req: IncomingMessage, procedure: string) => boolean;
+}
+
 /** Core's router on tRPC's HTTP wire under `basePath`, each request with the grant `grantOf` gives it. */
-export function coreHandler({ runtime, basePath, grantOf }: { runtime: CoreRuntime; basePath: string; grantOf: (req: IncomingMessage) => Grant | null }) {
+export function coreHandler({ runtime, basePath, grantOf, keyMayCall = () => true }: CoreHandlerOptions) {
   const clients = clientLog(runtime);
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const cli = cliOf(req);
@@ -73,7 +81,7 @@ export function coreHandler({ runtime, basePath, grantOf }: { runtime: CoreRunti
       // An error here answers every call of the request, and none of its procedures runs.
       createContext: async ({ info }): Promise<CoreContext> => {
         if (info.isBatchCall) requireBatchable(info.calls.map((call) => call.path));
-        return { runtime, grant: grantOf(req) };
+        return { runtime, grant: grantOf(req), keyMayCall: (procedure) => keyMayCall(req, procedure) };
       },
       onError: ({ error, path }) => {
         if (error.code === 'NOT_FOUND' && !(error instanceof CoreFailure)) clients.unknown(path, cli);
@@ -101,6 +109,10 @@ export function rpcRoute({ runtime, grantOf, mayCall = () => true }: RpcRouteOpt
   const handler = coreHandler({
     runtime,
     basePath: RPC_BASE,
+    keyMayCall: (req, procedure) => {
+      const token = bearerOf(req);
+      return token != null && mayCall(token, procedure);
+    },
     grantOf: (req) => {
       const token = bearerOf(req);
       if (token == null) return null;

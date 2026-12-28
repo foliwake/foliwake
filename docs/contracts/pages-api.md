@@ -140,7 +140,8 @@ the same `selected`, also after live changed; another request with that key is `
 `channels.changes` with `select` answers what a publication of it would send: `selected` (the full page answers, as
 `pages.list` gives them), `pages` (those of them that change live) and `onlyLive` (live-only pages in the named
 folders). It refuses unknown pages and folders as `channels.publish` does, and answers an empty selection.
-Without `select`, `channels.changes` is unchanged.
+Without `select`, `channels.changes` is unchanged. With `detail` it also tells how each page differs
+([release-diff.md](release-diff.md)).
 
 ## Access
 

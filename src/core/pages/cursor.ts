@@ -2,8 +2,14 @@
 // (by path and ID, so a list continues where it stopped). A cursor of other releases is refused: the
 // pages may have moved, so the client starts again from the first page.
 import { refusal } from '../errors.js';
-import type { PageRow } from './page-rows.js';
-import type { PagesView } from './view.js';
+
+/** The releases a list was read from. */
+type Releases = Pick<Position, 'preview' | 'live'>;
+
+/** A row of a list, by the key it is sorted by. */
+interface Keyed {
+  key: string;
+}
 
 interface Position {
   preview: string | null;
@@ -17,7 +23,7 @@ interface Position {
 const STALE = 'The pages changed since this cursor was given; start again from the first page.';
 const INVALID = 'This cursor is not one this list gave.';
 
-export function encodeCursor(view: PagesView, scope: string, last: PageRow): string {
+export function encodeCursor(view: Releases, scope: string, last: Keyed): string {
   const position: Position = { preview: view.preview, live: view.live, scope, after: last.key };
   return Buffer.from(JSON.stringify(position)).toString('base64url');
 }
@@ -34,7 +40,7 @@ function parsed(cursor: string): Position {
 }
 
 /** The key after which the answer goes on; null without a cursor. */
-export function decodeCursor(cursor: string | undefined, view: PagesView, scope: string): string | null {
+export function decodeCursor(cursor: string | undefined, view: Releases, scope: string): string | null {
   if (cursor === undefined) return null;
   const position = parsed(cursor);
   if (position.scope !== scope) throw refusal('CURSOR_INVALID', 'invalid', INVALID);
@@ -45,7 +51,7 @@ export function decodeCursor(cursor: string | undefined, view: PagesView, scope:
 }
 
 /** The first index of `rows` (sorted by key) after `after`. */
-function firstAfter(rows: readonly PageRow[], after: string): number {
+function firstAfter(rows: readonly Keyed[], after: string): number {
   let low = 0;
   let high = rows.length;
   while (low < high) {
@@ -57,7 +63,7 @@ function firstAfter(rows: readonly PageRow[], after: string): number {
 }
 
 /** Up to `limit` rows after the cursor's key, and the cursor of the rest (null: none left). */
-export function pageOf(rows: readonly PageRow[], after: string | null, limit: number) {
+export function pageOf<Row extends Keyed>(rows: readonly Row[], after: string | null, limit: number) {
   const start = after === null ? 0 : firstAfter(rows, after);
   const page = rows.slice(start, start + limit);
   const more = start + limit < rows.length;
