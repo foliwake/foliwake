@@ -106,6 +106,24 @@ test('a heading field takes no data link whatever the settings say; an ordinary 
   assert.match(ordinary.message, /^"link" is not supported in block fields yet/);
 });
 
+test(
+  'a relative link to a video on a site that does not name the kind: the HTML it had, and a warning',
+  T,
+  async () => {
+    for (const data of [null, settingsOf({ files: {} })]) {
+      const page = await bodyPage(
+        '[Turn](./clips/turn.mp4) [Far](https://example.org/a.mp4) [Root](/clips/b.mp4)',
+        data,
+      );
+      assert.deepEqual(errors(page), []);
+      assert.equal(warnings(page).filter(({ code }) => code === CODE).length, 1, 'the one beside the page');
+      assert.match(page.body, /<a href="\.\/clips\/turn\.mp4">Turn<\/a>/);
+      assert.match(page.body, /<a href="\/clips\/b\.mp4">Root<\/a>/);
+      assert.equal(page.data, undefined);
+    }
+  },
+);
+
 test('links that name no data file next to the page say nothing', T, async () => {
   const links = '[a](https://example.org/a.fwix) [b](/data/b.csv) [c](./c.md) [d](./d.pdf) [e](#x.csv)';
   const codes = (await bodyPage(links, null)).diagnostics.map(({ code }) => code);

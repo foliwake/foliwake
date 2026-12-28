@@ -22,6 +22,7 @@ import { startUploadApi } from '../files/upload-helpers.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
 import { makeWorkspace } from '../publish/helpers.js';
 import { BRANCH_HOST, PREVIEW_HOST, PUBLISHED, downloadStore, watchedDownloads } from './download-site.js';
+import { LISTED_VIDEO } from './download-site.js';
 import { request } from './ranges-only-site.js';
 import { current } from './service-token-fixture.js';
 import { loadWorker, setWorkerEnv } from './worker-runtime/register.js';
@@ -29,6 +30,7 @@ import { loadWorker, setWorkerEnv } from './worker-runtime/register.js';
 const PREVIEW_TOKEN = 'download-site-preview-token';
 const PREVIEW_LOGIN = { Authorization: `Basic ${Buffer.from(`preview:${PREVIEW_TOKEN}`).toString('base64')}` };
 const quiet = () => {};
+const LISTED = [...Object.values(PUBLISHED), LISTED_VIDEO];
 
 const listening = (server) =>
   new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
@@ -130,7 +132,7 @@ async function historyResponder() {
   const read = async (key) => JSON.parse((await memory.get(key)).body.toString());
   const contentKey = `content-releases/${(await read(`site-releases/${release}.json`)).content_release}.json`;
   const record = await read(contentKey);
-  for (const { key, bytes } of Object.values(PUBLISHED)) {
+  for (const { key, bytes } of LISTED) {
     record.entries['/'].media.push(key);
     await memory.putCreateOnly(key, bytes);
   }
@@ -154,7 +156,7 @@ async function historyResponder() {
 
 async function reviewResponder() {
   const { reads, store } = watchedDownloads(await downloadStore());
-  const listed = new Set(Object.values(PUBLISHED).map(({ key }) => key));
+  const listed = new Set(LISTED.map(({ key }) => key));
   const runtime = {
     config: { id: 'c1', drupalOrigin: 'http://drupal.example.com' },
     engine: { store },

@@ -47,7 +47,7 @@ test('a list is narrowed by any kind the catalog has', async () => {
   const pathsOf = async (kind) => (await core.media.list({ site: 'a', kind })).items.map(({ path }) => path);
   const expected = { image: ['mixed/photo'], audio: ['mixed/greeting'], file: ['mixed/engine'] };
   for (const kind of CATALOG_KINDS.keys()) assert.deepEqual(await pathsOf(kind), expected[kind] ?? [], kind);
-  assert.equal((await refusedWith(pathsOf('video'))).code, 'INVALID_INPUT');
+  assert.equal((await refusedWith(pathsOf('hologram'))).code, 'INVALID_INPUT');
 });
 
 test('only a picture can lack an alt text, and only pictures are suggested for a name', async () => {

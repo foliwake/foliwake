@@ -8,6 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { MOVING_SQUARE } from '../helpers/video.js';
 import { T, assetSite, codeOf, done, faultyStore, previewed } from './asset-site.js';
 
 const by = { requestedBy: 'test' };
@@ -57,6 +58,34 @@ for (const [change, apply] of Object.entries(AFTER_THE_REVIEW)) {
     }
   });
 }
+
+test('a video goes live as any file of the catalog does, and an earlier mp4 to download stays that', T, async () => {
+  const site = await assetSite({ pages: { talk: 'Nothing yet.' }, store: createMemoryStore() });
+  try {
+    await site.editor.createFile('films/turn', MOVING_SQUARE, { kind: 'video', ext: 'mp4' });
+    await site.editor.createFile('films/old', MOVING_SQUARE, { kind: 'file', ext: 'fwdl', original: 'mp4' });
+    await site.write('talk', '[Watch](asset:films/turn) [Save](asset:films/old)');
+    done(await publish(site, ['talk'], await previewed(site)));
+    const { talk } = await site.entries('live');
+    const hash = sha(MOVING_SQUARE);
+    assert.deepEqual([...talk.media].sort(), [`media/${hash}.fwdl`, `media/${hash}.mp4`]);
+    const rows = Object.values(talk.metadata.files).map(({ ext, kind, type }) => [ext, kind, type]);
+    assert.deepEqual(rows.sort(), [
+      ['fwdl', 'file', 'application/octet-stream'],
+      ['mp4', 'video', 'video/mp4'],
+    ]);
+    const body = await site.body(talk, '');
+    assert.ok(
+      body.includes(`<a href="/media/${hash}.mp4" type="video/mp4" data-file="video" data-file-name="turn.mp4">`),
+    );
+    assert.match(
+      body,
+      /\.fwdl" type="application\/octet-stream" data-file="file" data-file-name="old\.mp4" download="old/,
+    );
+  } finally {
+    await site.close();
+  }
+});
 
 test('the next preview has the new version; a full rollback brings the earlier one back', T, async () => {
   const site = await talkSite();

@@ -22,6 +22,8 @@ export interface DataFileDelivery {
   readonly disposition: 'inline' | 'attachment';
   /** `Content-Security-Policy: default-src 'none'; sandbox`, for a type a browser could open as a document. */
   readonly sandbox: boolean;
+  /** Never held whole in memory, whatever its size: a responder that cannot send it in pieces refuses it. */
+  readonly streamedOnly?: true;
 }
 
 /** One stored data file format: its media type and its delivery. */
@@ -35,6 +37,7 @@ const WHOLE: DataFileDelivery = Object.freeze({ ...INLINE, range: false, rangesO
 const RANGED: DataFileDelivery = Object.freeze({ ...INLINE, range: true, rangesOnlyAbove: null });
 // A reader may load an indexed file of up to 8 MiB whole; a larger one it reads block by block.
 const INDEXED: DataFileDelivery = Object.freeze({ ...INLINE, range: true, rangesOnlyAbove: 8 * MIB });
+const VIDEO: DataFileDelivery = Object.freeze({ ...RANGED, streamedOnly: true });
 const DOWNLOAD: DataFileDelivery = Object.freeze({ ...RANGED, disposition: 'attachment' });
 
 const format = (type: string, delivery: DataFileDelivery): DataFileFormat => Object.freeze({ type, delivery });
@@ -43,6 +46,7 @@ const format = (type: string, delivery: DataFileDelivery): DataFileFormat => Obj
 export const DATA_FILE_FORMATS: Readonly<Record<string, DataFileFormat>> = Object.freeze({
   '.geojson': format('application/geo+json', WHOLE),
   '.mp3': format('audio/mpeg', RANGED),
+  '.mp4': format('video/mp4', VIDEO),
   '.csv': format('text/csv; charset=utf-8', WHOLE),
   '.json': format('application/json', WHOLE),
   '.txt': format('text/plain; charset=utf-8', WHOLE),
@@ -73,6 +77,11 @@ export function dataFileHeaders(extension: string): Readonly<Record<string, stri
 /** Whether a stored file of this extension answers a byte range; any type that is no data file does. */
 export function dataFileAcceptsRanges(extension: string): boolean {
   return DATA_FILE_FORMATS[extension]?.delivery.range ?? true;
+}
+
+/** Whether a data file of this extension is never held whole in memory, whatever its size. */
+export function isStreamedOnly(extension: string): boolean {
+  return DATA_FILE_FORMATS[extension]?.delivery.streamedOnly ?? false;
 }
 
 /** The size above which a data file of this extension is delivered by ranges only; null when it has no such rule. */

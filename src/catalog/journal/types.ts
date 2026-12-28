@@ -48,8 +48,8 @@ export type CatalogChange =
 /** The changes a writer may ask for; `epoch.open` is written by the journal itself. */
 export type ItemChange = Exclude<CatalogChange, { op: 'epoch.open' }>;
 
-/** The schemas of entries (contract §3): `/2` has every change of `/1` with the same meaning, and more. */
-export type EntrySchema = 'catalog-entry/1' | 'catalog-entry/2';
+/** The schemas of entries (contract §3): each has every change of the one before with the same meaning, and more. */
+export type EntrySchema = 'catalog-entry/1' | 'catalog-entry/2' | 'catalog-entry/3';
 
 export interface CatalogEntry {
   schema: EntrySchema;

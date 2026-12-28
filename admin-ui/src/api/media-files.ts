@@ -1,6 +1,6 @@
 // The bytes of pictures, outside core's JSON calls (src/http/session-media.ts): an original sent and read whole, and the
 // small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never named in an <img>.
-// Only an <audio> names an address: the server takes it from a player of this page without the header.
+// Only an <audio> or a <video> names an address: the server takes it from a player of this page without the header.
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
@@ -42,7 +42,7 @@ export async function sendOriginal(
 const versionPath = ({ site, item, version }: PictureOf): string =>
   `/api/sites/${enc(site)}/media/items/${enc(item)}/versions/${version}`;
 
-/** Where a player reads a recording. */
+/** Where a player reads a recording or a video. */
 export const originalAddress = versionPath;
 
 /** Asks the server to answer as it would answer a player (src/http/player-request.ts). */

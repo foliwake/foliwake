@@ -7,11 +7,12 @@ import { createReadStream } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 
-import { checkStoredStream, putImmutableStream } from '@foliwake/versioned-repository/store';
+import { putImmutableStream } from '@foliwake/versioned-repository/store';
 
 import { digestBytes } from '../shared/canonical.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { checkStoredFile, requireStreamFor } from '../store/whole-reads.js';
 import { PublishError } from './errors.js';
 import { putEntryObjectVerified } from './object-copy.js';
 import type { UploadFile } from './snapshot.js';
@@ -59,12 +60,13 @@ export interface FileUpload {
  * was already there is read again, hashed as it arrives, and its SHA-256 compared (no ETag shortcut).
  */
 export async function putFileVerified(store: Store, upload: FileUpload, verifyExisting: boolean): Promise<void> {
-  if (!store.putStreamCreateOnly) return putReadWhole(store, upload, verifyExisting);
   const { key, file, contentType } = upload;
+  requireStreamFor(store, key);
+  if (!store.putStreamCreateOnly) return putReadWhole(store, upload, verifyExisting);
   const options = { bytes: file.bytes, sha256: file.sha256, contentType };
   const write = await putImmutableStream(store, key, () => fileStream(file), options);
   if (!verifyExisting || write.created) return;
-  const found = await checkStoredStream(store, key, fileDigestOf(file), null);
+  const found = await checkStoredFile(store, key, fileDigestOf(file), null);
   if (found.status !== 'same') {
     throw new StoreError('integrity', `Immutable key ${key} does not hold the bytes just stored there`);
   }

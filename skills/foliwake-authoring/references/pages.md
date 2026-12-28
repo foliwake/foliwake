@@ -246,7 +246,7 @@ other from inside blocks. The [café site][cafe] keeps its page links in `refere
 - Limits: 20 MiB and 40 megapixels per image by default (`CONTENT_IMAGE_TOO_LARGE`, `CONTENT_IMAGE_DECODE`).
 - Some sites name pictures by an art key, `![alt](art:watering/can-near-bed)`, from a folder `_art/`.
 - On a site with data files (`"files"` in the site's configuration), a page may link `.geojson`, `.mp3` and, when
-  allowed, `.csv`/`.json`/`.txt` and `.fwix` files next to it: `[The route](./data/route.geojson)`. Problems are
+  allowed, `.csv`/`.json`/`.txt`, `.fwix` and `.mp4` files next to it: `[The route](./data/route.geojson)`. Problems are
   `CONTENT_DATA_*`. In blocks, data links are allowed where images are (not in heading fields). Large files go
   behind a pointer (see workflow.md).
 

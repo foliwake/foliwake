@@ -31,14 +31,14 @@ import { DEFAULT_LIMITS } from '../../dist/media/index.js';
 const NONE = { allow: [], maxReleaseBytes: 1 };
 const NEVER = ['.html', '.htm', '.xhtml', '.svg', '.js', '.mjs', '.wasm', '.exe', '.sh'];
 
-test('the registry: geojson, audio, text, indexed and the image policy entry; each extension in one format', () => {
+test('the registry: the data kinds and the image policy entry; each extension in one format', () => {
   assert.deepEqual(
     FILE_KINDS.map((kind) => kind.id),
-    ['geojson', 'audio', 'text', 'indexed', 'image'],
+    ['geojson', 'audio', 'text', 'indexed', 'video', 'image'],
   );
   assert.deepEqual(
     DATA_KINDS.map((kind) => kind.id),
-    ['geojson', 'audio', 'text', 'indexed'],
+    ['geojson', 'audio', 'text', 'indexed', 'video'],
   );
   const all = FILE_KINDS.flatMap(extensionsOf);
   assert.equal(new Set(all).size, all.length, 'no extension in two formats');
@@ -56,6 +56,7 @@ test('defaults and ceilings are registry data; a kind checked whole stays within
     audio: [20 * MB, 200 * MB],
     text: [5 * MB, 50 * MB],
     indexed: [100 * MB, 2048 * MB],
+    video: [100 * MB, 2048 * MB],
     image: [20 * MB, 20 * MB],
   });
   for (const kind of FILE_KINDS.filter((each) => each.formats.some((format) => format.validate === 'whole'))) {
@@ -99,7 +100,8 @@ test('the rules catch a broken entry: two formats of one extension, a never-kind
 
 test('key classes: data files are media, image originals private; the rules hold every kind to its class', () => {
   const classes = Object.fromEntries(FILE_KINDS.map((kind) => [kind.id, kind.keyClass]));
-  assert.deepEqual(classes, { geojson: 'media', audio: 'media', text: 'media', indexed: 'media', image: 'private' });
+  const data = { geojson: 'media', audio: 'media', text: 'media', indexed: 'media', video: 'media' };
+  assert.deepEqual(classes, { ...data, image: 'private' });
   for (const extension of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']) {
     assert.equal(originalKindFor(extension)?.id, 'image', extension);
   }
@@ -126,7 +128,7 @@ test('never a kind: types a browser runs or renders as a page', () => {
 });
 
 test('the key keeps the format extension: .webm is never MP4, .json never .csv; image is no data kind', () => {
-  assert.equal(kindForAny('.webm'), null, 'no video kind before slice V1');
+  assert.equal(kindForAny('.webm'), null, 'MP4 is the one video format');
   assert.equal(storedExtOf('.webm'), 'webm');
   assert.equal(fileContentType('.webm'), 'application/octet-stream');
   assert.equal(storedExtOf('.json'), 'json');
@@ -155,10 +157,11 @@ test('lookups: nothing without the setting; `allow` kinds only when the site lis
   assert.equal(kindFor('.MP3'.toLowerCase(), NONE)?.id, 'audio');
   assert.equal(kindFor('.csv', NONE), null);
   assert.equal(kindFor('.csv', { allow: ['.csv'], maxReleaseBytes: 1 })?.id, 'text');
+  assert.equal(kindFor('.mp4', NONE), null, 'a link to one means what it meant before there was the kind');
   assert.equal(kindFor('.json', { allow: ['.csv'], maxReleaseBytes: 1 }), null);
   assert.deepEqual(
     allowableKinds().map((kind) => kind.id),
-    ['text', 'indexed'],
+    ['text', 'indexed', 'video'],
   );
 });
 

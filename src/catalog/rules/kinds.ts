@@ -26,11 +26,14 @@ export const KINDS_1: CatalogKinds = new Map([
   ['image', { exts: ['jpg', 'png', 'webp', 'gif', 'avif'], class: 'private' }],
 ]);
 
-/** The kinds of `catalog-entry/2`, and so of every item: those of `/1`, and a file of any format, only downloaded. */
-export const CATALOG_KINDS: CatalogKinds = new Map([
-  ...KINDS_1,
-  ['file', { exts: ['fwdl'], class: 'media', opaque: true }],
-]);
+/** The kinds of `catalog-entry/2`: those of `/1`, and a file of any format, only downloaded. Never changed either. */
+export const KINDS_2: CatalogKinds = new Map([...KINDS_1, ['file', { exts: ['fwdl'], class: 'media', opaque: true }]]);
+
+/** The kinds of `catalog-entry/3`: those of `/2`, and a video. */
+export const KINDS_3: CatalogKinds = new Map([...KINDS_2, ['video', { exts: ['mp4'], class: 'media' }]]);
+
+/** The kinds of every item: those of the latest schema. */
+export const CATALOG_KINDS: CatalogKinds = KINDS_3;
 
 /** The kind an extension belongs to; undefined for an extension of no kind. */
 export function kindOfExt(ext: string, kinds: CatalogKinds = CATALOG_KINDS): string | undefined {

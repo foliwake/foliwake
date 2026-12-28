@@ -12,6 +12,7 @@ import { goneSignal } from '../shared/gone-signal.js';
 import { type InTurn, turns } from '../shared/turns.js';
 import { type DownloadBound, downloads } from './download-bound.js';
 import { type OriginalAsking, originalAnswerOf } from './original-parts.js';
+import type { PlayerElement } from './player-request.js';
 import { sendInPieces } from './stream-answer.js';
 
 /** Pictures on their way at once. */
@@ -25,8 +26,10 @@ const WHOLE: OriginalAsking = { method: 'GET', headers: {} };
 export interface OriginalSending {
   /** The request, for its range. Default: one for the whole file. */
   asking?: OriginalAsking;
-  /** Whether it is for a player of the dashboard: only a recording, in a place that players may have. */
+  /** Whether it is for a player of the dashboard: only a recording or a video, in a place that players may have. */
   isPlayer?: boolean;
+  /** The element that plays, which gets its own kind of file only; null when the dashboard asks in its place. */
+  element?: PlayerElement | null;
   pictures?: InTurn;
   others?: Pick<DownloadBound, 'run'>;
   idleMs?: number;
@@ -36,11 +39,12 @@ export interface OriginalSending {
 export async function sendOriginal(
   res: ServerResponse,
   find: () => Promise<OriginalFile>,
-  { asking = WHOLE, isPlayer = false, pictures = inTurn, others = downloads, idleMs }: OriginalSending = {},
+  sending: OriginalSending = {},
 ): Promise<void> {
+  const { asking = WHOLE, isPlayer = false, element = null, pictures = inTurn, others = downloads, idleMs } = sending;
   const gone = goneSignal(res);
   const file = await find();
-  const { status, headers, span } = originalAnswerOf(file, asking, isPlayer);
+  const { status, headers, span } = originalAnswerOf(file, asking, isPlayer ? (element ?? 'any') : null);
   if (status === 416) return void res.writeHead(status, headers).end();
   const open = async (reading: Reading) => ({ status, headers, pieces: await file.open(reading, span) });
   const send = (admit?: () => Promise<void>) =>

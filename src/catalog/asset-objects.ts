@@ -2,7 +2,7 @@
 // the shared retention walk (src/bindings/retention.ts), and the bytes of an original from the site's store. A private
 // key is read here and nowhere else, and it never leaves here: every failure of a read ends in OriginalUnavailable,
 // whose message holds no key and nothing a store said.
-import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+import { isNeverHeldWhole } from '@foliwake/release-formats/download-only';
 
 import type { DomainObjects } from '../bindings/retention.js';
 import type { AssetVersion } from '../content/page-assets.js';
@@ -29,7 +29,7 @@ const WHY = {
   other: 'the storage of this site holds other bytes in its place',
   unread: 'the storage of this site did not answer',
   cut: 'the answer with its file ended before the file was complete',
-  download: 'it is a file to download, which is never held whole',
+  download: 'it is a file that is never held whole',
   unasked: 'the storage of this site cannot tell whether it holds the file',
   unstreamed: 'the storage of this site cannot send a file in pieces',
   busy: 'the server sends as many files as it can already',
@@ -71,7 +71,7 @@ export async function requireOriginal(store: OriginalStore, version: StoredVersi
 }
 
 /**
- * The original from the store, whole; its bytes hash to the version. A file that is only downloaded may have any size:
+ * The original from the store, whole; its bytes hash to the version. A download or a video is never held whole:
  * refused before the store is asked. `signal`: nobody waits for it any more.
  */
 export async function readOriginal(
@@ -79,7 +79,7 @@ export async function readOriginal(
   version: StoredVersion,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  if (isDownloadOnly(`.${version.ext}`)) throw new OriginalUnavailable('download');
+  if (isNeverHeldWhole(`.${version.ext}`)) throw new OriginalUnavailable('download');
   const options = signal === undefined ? undefined : { signal };
   const object = await asked(store.get(objectKeyOf(version), options));
   if (object.status !== 'ok') throw new OriginalUnavailable('missing');

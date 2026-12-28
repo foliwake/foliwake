@@ -127,7 +127,7 @@ can be digested.
 | `json` | canonical JSON, at most 16 levels | exactly one of `paths` (1 to 64 JSON pointers of object members, each leading to a scalar) or `"acknowledgeSubtree": "all of <name> is public"` (P3) |
 | `markdown` | Foliwake Markdown text | — |
 | `ref` | the key of an entity of another collection; a visitor sees the target's display (§5.2) | `collection` (required): that collection's name |
-| `file` | a file reference as written: a relative path (§5.4) beside the table, or with `"from": "code"` under `collections/<collection>/` of the site code (§5.3); later `asset:<name>` | `kinds` (1 to 5 of `image`, `audio`, `geojson`, `text`, `indexed`); `"from": "code"` for a picture shipped with site code, whose `kinds`, when given, include `image` |
+| `file` | a file reference as written: a relative path (§5.4) beside the table, or with `"from": "code"` under `collections/<collection>/` of the site code (§5.3); later `asset:<name>` | `kinds` (1 to 6 of `image`, `audio`, `geojson`, `text`, `indexed`, `video`); `"from": "code"` for a picture shipped with site code, whose `kinds`, when given, include `image` |
 | `url` | a site path (`/…`, not `//…`) or an `https:` address | — |
 
 A localized value in a version is an object of language → text holding the languages that have a value, or `null`
