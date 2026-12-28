@@ -81,11 +81,11 @@ against the preview alone:
 
 `PAGE_BECOMES_PART`, `PART_BECOMES_PAGE`, `PUBLIC_ADDRESS_GONE` and `ACCESS_RULES_DIFFER` carry `when`: the results they
 are about. `addressesGone` lists what the origin answers from a release beside its pages. `how` is `removed`: a result
-does not have it, whoever may read it on live, where it may ask for a token already; or `closed`: anyone may read it on
-live, and it would ask for a token. The second is decided by the origin's own function from the access rules of the code (`access.yaml`) and from what the address holds: a restricted
-page that joins a public index closes the index, with the same rules. It counts where the origin applies such rules,
-which the engine cannot see; nor does it see an emergency restriction. One address may be there twice, gone in another
-way in another result. The kinds:
+does not have it, whoever may read it on live, where it may ask for a token already; or `closed`: anyone may read it
+on live, and it would ask for a token. The second is decided by the origin's own function from the access rules of the
+code (`access.yaml`) and from what the address holds: a restricted page that joins a public index closes the index,
+with the same rules. It counts where the origin applies such rules, which the engine cannot see; nor does it see an
+emergency restriction. One address may be there twice, gone in another way in another result. The kinds:
 
 - `index`: a query index, at its target in `query.yaml`;
 - `sitemap`: the sitemap, at its target. It goes too when the site has no `sitemap.origin` any more;
