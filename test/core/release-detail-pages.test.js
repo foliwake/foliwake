@@ -142,7 +142,7 @@ describe('headers and footers', () => {
 
   const whenOf = (answer, code) => answer.detail.warnings.find((warning) => warning.code === code)?.when;
 
-  test('a page that moves in the preview but is not selected is judged where it stays: it becomes the header', async () => {
+  test('a page that moves in the preview but is not selected is judged where it stays', async () => {
     const live = [await s.page('p'), await s.page('x')];
     const preview = [await s.page('p', { fields: { header: '/x' } }), await s.page('x', { path: '/y' })];
     const chosen = await s.changes(live, preview, { input: { select: { pages: ['p'] } } });
@@ -174,7 +174,7 @@ describe('headers and footers', () => {
     assert.deepEqual(whenOf(named, 'PAGE_BECOMES_PART'), ['new-code']);
   });
 
-  test('pages that name a header the release does not have are counted as names, and it is told to be absent', async () => {
+  test('a header the release does not have is counted by its names, and told to be absent', async () => {
     const answer = await s.changes([await s.page('x')], [await s.page('p', { fields: { header: '/x' } })]);
     assert.deepEqual(pageIn(answer, 'x').shared.preview, { slots: ['header'], pages: 1, present: false });
   });
