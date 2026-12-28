@@ -341,7 +341,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     more. A proxy in front of the server may give up earlier. The timeout and the size of a part have no setting.
   - When the storage asks for fewer requests (`429`), the server repeats its own small requests, but a part is sent
     again by the client (`503 STORE_BUSY`), since its bytes are kept nowhere. The `foliwake asset` commands of
-    `@foliwake/cli` up to 0.25.0 do not know this answer: they take it for a failed server, ask twice more and stop; the
+    `@foliwake/cli` up to 0.26.0 do not know this answer: they take it for a failed server, ask twice more and stop; the
     same command again goes on from the last part.
   - Uploads that nobody finished are ended by a later upload on the same site, once their 7 days are over. On a site
     where nobody uploads any more, and for an upload whose server stopped in the moment it began, only a lifecycle rule
