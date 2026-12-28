@@ -646,7 +646,8 @@ describe('dev --remote --watch', () => {
 
   test('pages carry the dev client; a local edit sends one reload; the remote is not polled', async () => {
     const html = await (await dev.get('/articles')).text();
-    assert.match(html, /<script src="\/_dev\/reload\.js" data-generation="0" defer><\/script>\n<\/head>/);
+    const client = /<script src="\/_dev\/reload\.js" data-generation="0" data-server="[\w-]+" defer><\/script>\n<\/head>/;
+    assert.match(html, client);
     const stream = events();
     try {
       await waitFor(() => stream.received.some((e) => e.type === 'hello'));

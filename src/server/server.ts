@@ -77,7 +77,7 @@ export function createDevServer({
   // Every HTML response of the dev server goes through here, so with --watch
   // pages, diagnostics pages and 404 pages all reload after the next change.
   function sendHtml(res: ServerResponse, status: number, html: string, method: Method): void {
-    send(res, status, { 'Content-Type': 'text/html; charset=utf-8' }, reload ? injectDevClient(html, reload.generation()) : html, method);
+    send(res, status, { 'Content-Type': 'text/html; charset=utf-8' }, reload ? injectDevClient(html, reload) : html, method);
   }
 
   const serveCode = (res: ServerResponse, prefix: string, rest: string[], method: Method): Promise<void> => serveCodeFile(res, cwd, prefix, rest, method);

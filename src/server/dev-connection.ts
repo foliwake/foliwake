@@ -5,6 +5,8 @@
 //
 // Both use the same code, FOLLOW, plain ES2017 as the page client is.
 
+import { createHash } from 'node:crypto';
+
 export const DEV_EVENTS_PATH = '/_dev/events';
 export const DEV_WORKER_PATH = '/_dev/reload-worker.js';
 
@@ -71,12 +73,17 @@ export const DEV_WORKER_SCRIPT = `// foliwake dev --watch: one event stream for 
 })();
 `;
 
+// A shared worker is known by its address, and an older one lives while any tab of it is open. The address changes with
+// the script, so a page never talks to the worker of another version.
+const WORKER_VERSION = createHash('sha256').update(DEV_WORKER_SCRIPT).digest('hex').slice(0, 16);
+const DEV_WORKER_URL = `${DEV_WORKER_PATH}?v=${WORKER_VERSION}`;
+
 /** `followShared(tell)` in a page: through the shared worker, else with a stream of its own. */
 export const FOLLOW_SHARED = `${FOLLOW}
   function followShared(tell) {
     var worker;
     try {
-      worker = new SharedWorker('${DEV_WORKER_PATH}');
+      worker = new SharedWorker('${DEV_WORKER_URL}');
     } catch (e) { follow(tell); return; } // no shared workers here
     worker.onerror = function () { worker.onerror = null; follow(tell); }; // it could not be loaded
     worker.port.onmessage = function (e) { tell(e.data.type, e.data.data); };

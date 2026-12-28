@@ -74,7 +74,7 @@ export function responseSteps(core: RemoteCore) {
     method: Method,
     headers: OutgoingHttpHeaders = {},
   ): void {
-    const page = reload ? injectDevClient(html, generations.get(res) ?? reload.generation()) : html;
+    const page = reload ? injectDevClient(html, reload, generations.get(res)) : html;
     send(
       res,
       status,
