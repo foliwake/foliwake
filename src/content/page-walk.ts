@@ -108,7 +108,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
-  // Links to files of the media catalog: before both, so that their scheme is no kind of a reference.
+  // Links to files of the media catalog: before the references, so that their scheme is no kind of one.
   const readCatalogLinks = async (): Promise<SettleLinks> => {
     readAssetNames(assetStep, tree, result);
     return resolveCatalogLinks(tree, { ...assetStep, report, result });

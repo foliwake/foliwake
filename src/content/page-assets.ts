@@ -216,8 +216,8 @@ export interface NamedAsset extends SourcePosition {
 
 /**
  * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): the page
- * image (`imageAt`), images in Markdown and image fields of component fences, then the links in Markdown, by the
- * Markdown parser's own reading.
+ * image (`imageAt`), images in Markdown, image fields of component fences and links in Markdown, by the Markdown
+ * parser's own reading, in the order of the page.
  */
 export function namedAssets(
   tree: Root,
@@ -227,7 +227,8 @@ export function namedAssets(
   const front = typeof pageImage === 'string' ? [{ reference: pageImage, ...imageAt }] : [];
   const placed = [...front, ...placedImageReferences(tree), ...placedLinks(tree)];
   const named = placed.filter(({ reference }) => isAssetReference(reference));
-  return named.map((each) => ({ ...each, reference: each.reference.trim() }));
+  const inOrder = named.sort((a, b) => a.line - b.line || a.column - b.column);
+  return inOrder.map((each) => ({ ...each, reference: each.reference.trim() }));
 }
 
 /** What the images and links of one page need to name items (image-lookup.ts, catalog-links.ts). */
