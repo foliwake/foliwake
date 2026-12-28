@@ -21,13 +21,14 @@ const versionOf = (name, kind) => {
 };
 
 /** `metadata.assets` of a page that uses `names` (`<item>@<n>`), one place each, and its uses record. */
-export function assetsOf(names, kind = 'image') {
+export function assetsOf(names, kind = 'image', more = {}) {
   const uses = names.map((to, at) => ({
     occ: `body:${kind === 'image' ? 'image' : 'file'}:${at + 1}`,
     as: `asset:~${to.split('@')[0]}`,
     use: kind === 'image' ? 'image' : 'file',
     to,
     took: {},
+    ...more,
   }));
   const record = canonicalBytes({ schema: 'asset-uses/1', uses });
   const versions = Object.fromEntries(names.map((name) => [name, versionOf(name, kind)]));
@@ -49,10 +50,11 @@ export async function releaseDetailSite() {
   const { store } = site.acme;
 
   /** A page that shows `items`; `isKept: false` leaves its uses record out of the store. */
-  async function page(id, { items = [], kind = 'image', files, isKept = true, path = `/${id}`, ...more } = {}) {
+  async function page(id, options = {}) {
+    const { items = [], kind = 'image', files, isKept = true, path = `/${id}`, ...more } = options;
     const bindings = files === undefined ? {} : { files };
     if (items.length > 0) {
-      const { assets, record } = assetsOf(items, kind);
+      const { assets, record } = assetsOf(items, kind, Object.hasOwn(options, 'occ') ? { occ: options.occ } : {});
       if (isKept) await store.putCreateOnly(usesKey('assets', assets.uses), Buffer.from(record), 'application/json');
       bindings.assets = assets;
     }
@@ -70,15 +72,17 @@ export async function releaseDetailSite() {
     return as().channels.changes({ site: 'acme', preview: id, detail: true, ...input });
   }
 
-  /** The store of the site as another handle, whose `get` calls `onGet` first. */
-  async function watched(onGet) {
+  /** The store of the site as another handle: `get` and `head` call `onGet` first; every other call calls `onOther`. */
+  async function watched(onGet, onOther = () => {}) {
     const { store: config } = await site.runtime.siteSettings('acme');
     const real = openStore(config);
-    const get = async (key, ...rest) => {
-      await onGet(key);
-      return real.get(key, ...rest);
-    };
-    return new Proxy(real, { get: (target, name) => (name === 'get' ? get : target[name]) });
+    const call =
+      (name) =>
+      async (key, ...rest) => {
+        await (name === 'get' || name === 'head' ? onGet : onOther)(key, name);
+        return real[name](key, ...rest);
+      };
+    return new Proxy(real, { get: (target, name) => (typeof target[name] === 'function' ? call(name) : target[name]) });
   }
 
   return { ...site, page, as, changes, watched };

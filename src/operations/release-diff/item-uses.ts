@@ -1,34 +1,13 @@
-// Which items of the media catalog a page shows or links on live and in the preview (docs/contracts/media-catalog.md
-// §7.1), compared by item and by the number of places. The versions come from the page's entry; how often each is used
-// is only in its uses record. A record that is gone or damaged leaves the numbers unknown: they are null then, never 0.
-import { bindingsOf } from '../../bindings/records.js';
-import { usesKey } from '../../bindings/store.js';
-import { type Reference, bindsTheSame, boundVersion, referencesIn } from '../../inspect/bound-versions.js';
-import type { Channel, ContentEntry } from '../../publish/records.js';
-import { mapBounded } from '../../shared/bounded.js';
-import type { Digest } from '../../shared/canonical.js';
-import type { Store } from '../../store/types.js';
-
-/** How many uses records are read at once. */
-const RECORDS_AT_ONCE = 8;
-
-const DIGEST = /^sha256:[0-9a-f]{64}$/;
-
-/** A page's entry, and the channel it was read from. */
-export interface ChannelEntry {
-  channel: Channel;
-  entry: ContentEntry;
-}
+// Which items of the media catalog a page shows or links on live and in the preview, compared by item, by the number of
+// places and, where both sides use an item at the same occurrences, by each place. Occurrences in running text are
+// numbered, so an insertion shifts them: which place became which is then not certain, and is not told.
+import type { ContentEntry } from '../../publish/records.js';
+import { type PageBinding, type PlacesOfItems, type UsesRecords, bindingOf, placesOf } from './item-binding.js';
 
 export interface EntryPair {
   live: ContentEntry;
   preview: ContentEntry;
 }
-
-export type UsesRead = { state: 'read'; references: Reference[] } | { state: 'missing' } | { state: 'unreadable' };
-
-/** The uses records of one answer, by digest. */
-export type UsesRecords = ReadonlyMap<string, UsesRead>;
 
 /** `places`: how many places of the page use this version; null: not known. */
 export interface VersionPlaces {
@@ -38,7 +17,8 @@ export interface VersionPlaces {
 
 /**
  * `removed`: at no place any more; `added`: at none before; `fewer`, `more`: at another number of places; `replaced`:
- * at as many places, some with another version; `other-versions`: the versions differ and the places are not known.
+ * at the same occurrences, some with another version; `other-versions`: other versions, and which place got which is
+ * not certain.
  */
 export type ItemChangeKind = 'removed' | 'added' | 'fewer' | 'more' | 'replaced' | 'other-versions';
 
@@ -48,166 +28,118 @@ export interface ItemChange {
   change: ItemChangeKind;
   live: VersionPlaces[];
   preview: VersionPlaces[];
-  /** The places that kept the item and got another version of it; null: not known. */
+  /** With `replaced`: at how many occurrences the version is another; else null. */
   replaced: number | null;
 }
 
-/** `compared`: every item of the page is told; else only what the versions of the entries tell without the record. */
-export type ItemsState = 'compared' | 'record-missing' | 'record-unreadable';
+/** `compared`: every item of the page is told; else only what the versions of whole bindings tell. */
+export type ItemsState = 'compared' | 'record-missing' | 'record-unreadable' | 'binding-unreadable';
 
 export interface ItemsCompared {
   state: ItemsState;
   changes: ItemChange[];
 }
 
-/** The versions of one item on a page, with the number of places of each. */
-interface ItemOnPage {
-  kind: string;
-  versions: Map<number, number | null>;
+interface Bindings {
+  live: PageBinding;
+  preview: PageBinding;
 }
 
-type ItemsOnPage = Map<string, ItemOnPage>;
-
-const usesOf = (entry: ContentEntry): string | null => bindingsOf(entry.metadata).assets?.uses ?? null;
+function bindingsOf({ live, preview }: EntryPair): Bindings | null {
+  const [before, now] = [bindingOf(live, 'live'), bindingOf(preview, 'preview')];
+  if (before === null || now === null) return null;
+  // One record binds one set of versions: with others beside it, one of the two bindings is wrong.
+  const isTorn = before.uses === now.uses && before.versionsDigest !== now.versionsDigest;
+  return isTorn ? null : { live: before, preview: now };
+}
 
 /** The uses records a comparison of the two needs: none when both name the same, or none at all. */
-export function recordsNeeded({ live, preview }: EntryPair): string[] {
-  const [before, now] = [usesOf(live), usesOf(preview)];
-  return before === now ? [] : [before, now].filter((digest) => digest !== null);
+export function recordsNeeded(pair: EntryPair): string[] {
+  const bindings = bindingsOf(pair);
+  if (bindings === null || bindings.live.uses === bindings.preview.uses) return [];
+  return [bindings.live.uses, bindings.preview.uses].filter((digest) => digest !== null);
 }
 
-function parsed(body: Buffer): unknown {
-  try {
-    return JSON.parse(body.toString('utf8'));
-  } catch {
-    return null;
-  }
-}
+type Places = ReadonlyMap<string, number>;
 
-async function readRecord(store: Pick<Store, 'get'>, digest: string): Promise<UsesRead> {
-  if (!DIGEST.test(digest)) return { state: 'unreadable' };
-  const object = await store.get(usesKey('assets', digest as Digest));
-  if (object.status !== 'ok') return { state: 'missing' };
-  const references = referencesIn({ body: object.body, value: parsed(object.body) }, digest as Digest);
-  return references === null ? { state: 'unreadable' } : { state: 'read', references };
-}
+const NOWHERE: Places = new Map();
 
-/** Reads each record once, a few at a time. A store that does not answer fails the whole: that is no missing record. */
-export async function readUsesRecords(store: Pick<Store, 'get'>, digests: Iterable<string>): Promise<UsesRecords> {
-  const wanted = [...new Set(digests)];
-  const read = await mapBounded(wanted, RECORDS_AT_ONCE, (digest) => readRecord(store, digest));
-  return new Map(wanted.map((digest, at) => [digest, read[at]!]));
-}
-
-/** The items an entry binds, their places not counted; null when its list of versions cannot be read. */
-function itemsBound({ channel, entry }: ChannelEntry): ItemsOnPage | null {
-  const items: ItemsOnPage = new Map();
-  const versions = bindingsOf(entry.metadata).assets?.versions ?? {};
-  for (const [name, value] of Object.entries(versions)) {
-    const bound = boundVersion(name, value, channel);
-    if (bound === null) return null;
-    const { id, kind, version } = bound.item;
-    const item = items.get(id) ?? { kind, versions: new Map<number, number | null>() };
-    item.versions.set(version, null);
-    items.set(id, item);
-  }
-  return items;
-}
-
-function withPlaces(items: ItemsOnPage, references: readonly Reference[]): void {
-  for (const { to } of references) {
-    const [id, version] = to.split('@') as [string, string];
-    const { versions } = items.get(id)!;
-    versions.set(Number(version), (versions.get(Number(version)) ?? 0) + 1);
-  }
-}
-
-interface SideItems {
-  state: ItemsState;
-  items: ItemsOnPage;
-}
-
-function itemsOn(side: ChannelEntry, records: UsesRecords): SideItems {
-  const items = itemsBound(side);
-  if (items === null) return { state: 'record-unreadable', items: new Map() };
-  const digest = usesOf(side.entry);
-  if (digest === null) return { state: 'compared', items };
-  const record = records.get(digest);
-  if (record === undefined || record.state === 'missing') return { state: 'record-missing', items };
-  if (record.state === 'unreadable') return { state: 'record-unreadable', items };
-  if (!bindsTheSame(side.entry, record.references)) return { state: 'record-unreadable', items };
-  withPlaces(items, record.references);
-  return { state: 'compared', items };
-}
-
-type Versions = ReadonlyMap<number, number | null>;
-
-const NONE: Versions = new Map();
-
-const listed = (versions: Versions, isCounted: boolean): VersionPlaces[] =>
-  [...versions]
-    .map(([version, places]) => ({ version, places: isCounted ? places : null }))
-    .sort((a, b) => a.version - b.version);
-
-const total = (versions: Versions): number => [...versions.values()].reduce<number>((sum, n) => sum + (n ?? 0), 0);
-
-/** The places of `versions` that `others` does not have with the same version. */
-function placesNotIn(versions: Versions, others: Versions): number {
-  let places = 0;
-  for (const [version, n] of versions) places += Math.max(0, (n ?? 0) - (others.get(version) ?? 0));
-  return places;
+function counted(places: Places): VersionPlaces[] {
+  const counts = new Map<number, number>();
+  for (const version of places.values()) counts.set(version, (counts.get(version) ?? 0) + 1);
+  return [...counts].map(([version, n]) => ({ version, places: n })).sort((a, b) => a.version - b.version);
 }
 
 type Told = Pick<ItemChange, 'change' | 'replaced'>;
 
-function countedChange(live: Versions, preview: Versions): Told | null {
-  const [gone, come] = [placesNotIn(live, preview), placesNotIn(preview, live)];
-  if (gone === 0 && come === 0) return null;
-  const replaced = Math.min(gone, come);
-  if (preview.size === 0) return { change: 'removed', replaced };
-  if (live.size === 0) return { change: 'added', replaced };
-  const [before, now] = [total(live), total(preview)];
-  if (before === now) return { change: 'replaced', replaced };
-  return { change: now < before ? 'fewer' : 'more', replaced };
+const told = (change: ItemChangeKind, replaced: number | null = null): Told => ({ change, replaced });
+
+/** At how many occurrences the version is another; null when the two sides use the item at different ones. */
+function replacedAt(live: Places, preview: Places): number | null {
+  if (![...live.keys()].every((occ) => preview.has(occ))) return null;
+  return [...live].filter(([occ, version]) => preview.get(occ) !== version).length;
 }
 
-/** What the lists of versions tell alone. Equal lists tell nothing: the numbers of places may differ. */
-function uncountedChange(live: Versions, preview: Versions): Told | null {
-  if (preview.size === 0) return { change: 'removed', replaced: null };
-  if (live.size === 0) return { change: 'added', replaced: null };
-  const isSame = live.size === preview.size && [...live.keys()].every((version) => preview.has(version));
-  return isSame ? null : { change: 'other-versions', replaced: null };
+function placedChange(live: Places, preview: Places): Told | null {
+  if (preview.size === 0) return told('removed');
+  if (live.size === 0) return told('added');
+  if (live.size !== preview.size) return told(preview.size < live.size ? 'fewer' : 'more');
+  const replaced = replacedAt(live, preview);
+  if (replaced !== null) return replaced === 0 ? null : told('replaced', replaced);
+  const isSame = JSON.stringify(counted(live)) === JSON.stringify(counted(preview));
+  return isSame ? null : told('other-versions');
 }
 
-function stateOf(live: SideItems, preview: SideItems): ItemsState {
-  return live.state === 'compared' ? preview.state : live.state;
-}
-
-/** Whether the versions of a side can be told: an entry whose own list is damaged tells of no item. */
-const isListed = (side: ChannelEntry): boolean => itemsBound(side) !== null;
-
-function changesOf(live: ItemsOnPage, preview: ItemsOnPage, isCounted: boolean): ItemChange[] {
+function placedChanges(bindings: Bindings, live: PlacesOfItems, preview: PlacesOfItems): ItemChange[] {
   const changes: ItemChange[] = [];
-  for (const item of [...new Set([...live.keys(), ...preview.keys()])].sort()) {
-    const [before, now] = [live.get(item), preview.get(item)];
-    const [was, is] = [before?.versions ?? NONE, now?.versions ?? NONE];
-    const told = isCounted ? countedChange(was, is) : uncountedChange(was, is);
-    if (told === null) continue;
-    const { kind } = (now ?? before)!;
-    changes.push({ item, kind, ...told, live: listed(was, isCounted), preview: listed(is, isCounted) });
+  for (const [item, kind] of kindsOf(bindings)) {
+    const [before, now] = [live.get(item) ?? NOWHERE, preview.get(item) ?? NOWHERE];
+    const change = placedChange(before, now);
+    if (change !== null) changes.push({ item, kind, ...change, live: counted(before), preview: counted(now) });
   }
   return changes;
 }
 
+type Versions = ReadonlySet<number>;
+
+const NO_VERSION: Versions = new Set();
+
+const uncounted = (versions: Versions): VersionPlaces[] =>
+  [...versions].sort((a, b) => a - b).map((version) => ({ version, places: null }));
+
+/** What the lists of versions tell alone. Equal lists tell nothing: the numbers of places may differ. */
+function versionsChange(live: Versions, preview: Versions): Told | null {
+  if (preview.size === 0) return told('removed');
+  if (live.size === 0) return told('added');
+  const isSame = live.size === preview.size && [...live].every((version) => preview.has(version));
+  return isSame ? null : told('other-versions');
+}
+
+function versionsChanges({ live, preview }: Bindings): ItemChange[] {
+  const changes: ItemChange[] = [];
+  for (const [item, kind] of kindsOf({ live, preview })) {
+    const before = live.items.get(item)?.versions ?? NO_VERSION;
+    const now = preview.items.get(item)?.versions ?? NO_VERSION;
+    const change = versionsChange(before, now);
+    if (change !== null) changes.push({ item, kind, ...change, live: uncounted(before), preview: uncounted(now) });
+  }
+  return changes;
+}
+
+/** Every item of the two sides with its kind, by ID. */
+const kindsOf = ({ live, preview }: Bindings): Array<[string, string]> =>
+  [...new Map([...live.items, ...preview.items])]
+    .map(([item, { kind }]): [string, string] => [item, kind])
+    .sort(([a], [b]) => (a < b ? -1 : 1));
+
 /** The items of a page on live against those in the preview; `records`: at least those `recordsNeeded` names. */
-export function compareItems({ live, preview }: EntryPair, records: UsesRecords): ItemsCompared {
-  if (usesOf(live) === usesOf(preview)) return { state: 'compared', changes: [] };
-  const sides = [
-    { channel: 'live', entry: live },
-    { channel: 'preview', entry: preview },
-  ] as const satisfies readonly ChannelEntry[];
-  const [before, now] = [itemsOn(sides[0], records), itemsOn(sides[1], records)];
-  const state = stateOf(before, now);
-  if (!sides.every(isListed)) return { state, changes: [] };
-  return { state, changes: changesOf(before.items, now.items, state === 'compared') };
+export function compareItems(pair: EntryPair, records: UsesRecords): ItemsCompared {
+  const bindings = bindingsOf(pair);
+  if (bindings === null) return { state: 'binding-unreadable', changes: [] };
+  if (bindings.live.uses === bindings.preview.uses) return { state: 'compared', changes: [] };
+  const live = placesOf(pair.live, bindings.live, records);
+  const preview = placesOf(pair.preview, bindings.preview, records);
+  if (live.state !== 'compared') return { state: live.state, changes: versionsChanges(bindings) };
+  if (preview.state !== 'compared') return { state: preview.state, changes: versionsChanges(bindings) };
+  return { state: 'compared', changes: placedChanges(bindings, live.places, preview.places) };
 }

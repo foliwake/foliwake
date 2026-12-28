@@ -4,14 +4,15 @@ import { samePageInputs } from '../../bindings/review.js';
 import { PICTURE_KIND } from '../../catalog/index.js';
 import { asLiveEntry } from '../../publish/preview-entries.js';
 import { type ContentEntry, entryDigest } from '../../publish/records.js';
-import { type FileChange, type PictureFiles, compareFiles, comparePictureFiles } from './files.js';
-import { type EntryPair, type ItemChange, type ItemsCompared, type UsesRecords, compareItems } from './item-uses.js';
+import { type FilesCompared, type PictureFiles, compareFiles, comparePictureFiles } from './files.js';
+import type { UsesRecords } from './item-binding.js';
+import { type EntryPair, type ItemChange, type ItemsCompared, compareItems } from './item-uses.js';
 
 export interface PageDifference {
   /** Made from the same source and the same versions of data and items; false: not the same, or not recorded. */
   sameInputs: boolean;
   items: ItemsCompared;
-  files: FileChange[];
+  files: FilesCompared;
   /** The stored files of its pictures; `not-known`: the lists differ, and a picture of the catalog may be why. */
   pictureFiles: PictureFiles | 'not-known';
   /**
@@ -40,13 +41,13 @@ const isSameEntry = ({ live, preview }: EntryPair): boolean =>
 
 /** Values that no item and no file can change. */
 const ownValues = ({ metadata }: ContentEntry): string =>
-  JSON.stringify([metadata.title, metadata.description, metadata.lang]);
+  JSON.stringify([metadata.title, metadata.description, metadata.lang, metadata.fields]);
 
 function otherOf(pair: EntryPair, { items, files, pictureFiles }: Omit<PageDifference, 'other'>) {
   if (isSameEntry(pair)) return 'none';
   if (ownValues(pair.live) !== ownValues(pair.preview)) return 'differs';
-  const isUnexplained =
-    items.state === 'compared' && items.changes.length === 0 && files.length === 0 && pictureFiles === 'same';
+  const isWhole = items.state === 'compared' && files.state === 'compared';
+  const isUnexplained = isWhole && items.changes.length === 0 && files.changes.length === 0 && pictureFiles === 'same';
   return isUnexplained ? 'differs' : 'not-known';
 }
 
@@ -65,9 +66,9 @@ export function pageWarnings({ items, files, pictureFiles }: PageDifference): Pa
   const lost = items.changes.filter(isLoss);
   const warnings: PageWarning[] = [];
   if (lost.some(isPicture)) warnings.push('PAGE_LOST_PICTURES');
-  if (lost.some((item) => !isPicture(item)) || files.some(({ change }) => change === 'removed'))
+  if (lost.some((item) => !isPicture(item)) || files.changes.some(({ change }) => change === 'removed'))
     warnings.push('PAGE_LOST_FILES');
   if (pictureFiles === 'fewer') warnings.push('PAGE_FEWER_PICTURE_FILES');
-  if (items.state !== 'compared') warnings.push('PAGE_NOT_COMPARED');
+  if (items.state !== 'compared' || files.state !== 'compared') warnings.push('PAGE_NOT_COMPARED');
   return warnings;
 }

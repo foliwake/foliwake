@@ -90,6 +90,59 @@ describe('headers and footers', () => {
     assert.equal(pageIn(answer, 'special').shared, null);
   });
 
+  /** The changes where the page `p` takes `/x` for its header on the sides named; `x`: where the page `x` is. */
+  async function withOverride({ live, preview, x = {}, input }) {
+    const side = async (isOver, text, hasX) => {
+      const p = await s.page('p', { text, ...(isOver ? { fields: { header: '/x' } } : {}) });
+      return hasX ? [p, await s.page('x')] : [p];
+    };
+    return s.changes(await side(live, '1', true), await side(preview, '2', x.preview ?? true), { input });
+  }
+
+  test('an equal page that becomes a header has a row and a warning: its address goes', async () => {
+    const answer = await withOverride({ live: false, preview: true });
+    const x = pageIn(answer, 'x');
+    assert.deepEqual([x.change, x.difference.other], ['role', 'none']);
+    assert.deepEqual(x.shared, { live: null, preview: { slots: ['header'], pages: 1 } });
+    assert.deepEqual(codesOf(answer), ['PAGE_BECOMES_PART x']);
+    assert.deepEqual(
+      answer.pages.map(({ id }) => id),
+      ['p'],
+      'a publication sends the page with the field alone',
+    );
+  });
+
+  test('the reverse gives it an address; the same role on both sides is no row', async () => {
+    const answer = await withOverride({ live: true, preview: false });
+    assert.equal(pageIn(answer, 'x').change, 'role');
+    assert.deepEqual(codesOf(answer), ['PART_BECOMES_PAGE x']);
+    const same = await withOverride({ live: true, preview: true });
+    assert.deepEqual([pageIn(same, 'x'), codesOf(same)], [undefined, []]);
+  });
+
+  test('a page only on live stays at its address, and loses it to a field of the preview all the same', async () => {
+    const answer = await withOverride({ live: false, preview: true, x: { preview: false } });
+    assert.equal(pageIn(answer, 'x').change, 'live-only');
+    assert.deepEqual(codesOf(answer), ['PAGE_BECOMES_PART x', 'PAGES_ONLY_ON_LIVE']);
+  });
+
+  test('a selection never leaves the role out', async () => {
+    const answer = await withOverride({ live: false, preview: true, input: { select: { pages: ['p'] } } });
+    assert.deepEqual(
+      answer.detail.pages.map(({ id, change }) => [id, change]),
+      [
+        ['p', 'changed'],
+        ['x', 'role'],
+      ],
+    );
+  });
+
+  test('another header field is another content of the page, whatever its pictures do', async () => {
+    const live = [await s.page('p', { items: [`${newItem()}@1`] })];
+    const answer = await s.changes(live, [await s.page('p', { fields: { header: '/nowhere' } })]);
+    assert.equal(pageIn(answer, 'p').difference.other, 'differs');
+  });
+
   test('a code whose records cannot be read: not known, and said', async () => {
     const unknown = `cd_${'e'.repeat(64)}`;
     const answer = await s.changes([await s.page('p')], [await s.page('p', { text: 'other' })], {
@@ -106,8 +159,8 @@ describe('what a publication does about code', () => {
     ['no new code', {}, 'pages-only', null, 'stay', true],
     ['prepared for new code', { record: { prepared_for_code: NEW_CODE } }, 'pages-and-code', NEW_CODE, 'stay', true],
     ['prepared for code that is live now', { record: { prepared_for_code: CODE } }, 'pages-only', null, 'stay', true],
-    ['new code waits', { update: 'migration', code: NEW_CODE }, 'code-waits', NEW_CODE, 'removed-with-the-code', false],
-    ['a migration whose code is live', { update: 'migration' }, 'pages-only', null, 'stay', true],
+    ['new code waits', { update: 'migration', code: NEW_CODE }, 'code-waits', NEW_CODE, 'removed-by-migration', false],
+    ['a migration on the code live has', { update: 'migration' }, 'pages-only', null, 'removed-by-migration', true],
   ];
   for (const [name, previewOptions, code, newCode, onlyLive, sameCode] of cases) {
     test(`${name}: ${code}`, async () => {
@@ -182,12 +235,18 @@ describe('long lists and releases that move', () => {
     assert.equal(await codeOf(ask(preview, { cursor })), 'PREVIEW_CHANGED');
   });
 
+  /**
+   * A runtime that keeps nothing from before. The settings of the site are not read through it: a part of an answer
+   * that opened a store of its own would be read past the counted one.
+   */
+  const ownRuntime = () => ({ ...s.runtime, siteSettings: () => assert.fail('a second store for one answer') });
+
   /** Answers through a store that calls `onGet` before each read. */
-  async function through(onGet, input) {
+  async function through(onGet, input, { onOther, runtime = ownRuntime() } = {}) {
     const [site] = await s.runtime.sites();
     const config = await s.runtime.siteSettings('acme');
-    const ctx = { runtime: s.runtime, grant: asRole('acme', 'author') };
-    const reads = { ctx, runtime: s.runtime, site, config, store: await s.watched(onGet) };
+    const ctx = { runtime, grant: asRole('acme', 'author') };
+    const reads = { ctx, runtime, site, config, store: await s.watched(onGet, onOther) };
     return detailedChanges(reads, { site: 'acme', detail: true, ...input });
   }
 
@@ -213,7 +272,8 @@ describe('long lists and releases that move', () => {
     );
   });
 
-  test('300 changed pages with pictures: three answers, and two records a page at most', async () => {
+  /** Both releases with 300 changed pages that show pictures. */
+  async function threeHundred() {
     const item = newItem();
     const [before, now] = [[], []];
     for (let at = 0; at < 300; at += 1) {
@@ -222,28 +282,58 @@ describe('long lists and releases that move', () => {
       now.push(await s.page(id, { items: [`${item}@${at + 1}`] }));
     }
     await s.acme.release('live', before);
-    const preview = await s.acme.release('preview', now);
-    const reads = {};
-    const kindOf = (key) =>
-      key
-        .split('/')
-        .slice(0, key.startsWith('bindings/') ? 1 : -1)
-        .join('/') || key;
-    const count = (key) => (reads[kindOf(key)] = (reads[kindOf(key)] ?? 0) + 1);
+    return s.acme.release('preview', now);
+  }
+
+  /** The keys each answer of a list reads, and every other call of the store. */
+  async function readsOf(input) {
+    const [answers, others] = [[], []];
+    const runtime = ownRuntime();
+    const onOther = (key, name) => others.push(`${name} ${key}`);
     let cursor;
-    const perAnswer = [];
     do {
-      const from = reads.bindings ?? 0;
-      const { detail } = await through(count, { preview, ...(cursor ? { cursor } : {}) });
-      assert.equal(detail.pages.length, 100);
-      perAnswer.push(reads.bindings - from);
-      cursor = detail.cursor;
+      const keys = [];
+      const answer = await through(
+        (key) => keys.push(key),
+        { ...input, ...(cursor ? { cursor } : {}) },
+        { onOther, runtime },
+      );
+      answers.push({ keys, answer });
+      cursor = answer.detail.cursor;
     } while (cursor);
-    assert.deepEqual(perAnswer, [200, 200, 200]);
-    const { bindings, refs, ...others } = reads;
-    assert.deepEqual([bindings, refs], [600, 12], 'two refs before and two after each answer');
-    const rest = Object.values(others).reduce((sum, n) => sum + n, 0);
-    assert.ok(rest <= 12, `the releases and codes once, and the catalog's root: ${JSON.stringify(others)}`);
+    return { answers, others };
+  }
+
+  for (const [name, more] of [
+    ['every page', {}],
+    ['a selection of folders', { select: { folders: ['/'] } }],
+    ['a selection of pages', { select: { pages: Array.from({ length: 300 }, (_, at) => `p${at}`) } }],
+  ]) {
+    test(`300 changed pages, ${name}: 200 records an answer, nothing twice, nothing written`, async () => {
+      const preview = await threeHundred();
+      const { answers, others } = await readsOf({ preview, ...more });
+      assert.deepEqual(others, [], 'reads only');
+      assert.deepEqual(
+        answers.map(({ answer }) => answer.detail.pages.length),
+        [100, 100, 100],
+      );
+      for (const [at, { keys }] of answers.entries()) {
+        const records = keys.filter((key) => key.startsWith('bindings/'));
+        assert.deepEqual([records.length, new Set(records).size], [200, 200], `answer ${at}`);
+        assert.equal(keys.filter((key) => key.startsWith('refs/')).length, 4);
+        const rest = keys.filter((key) => !/^(bindings|refs)\//.test(key));
+        assert.equal(new Set(rest).size, rest.length, `read once: ${rest}`);
+        const kept = rest.filter((key) => !key.startsWith('catalog/'));
+        assert.equal(kept.length, at === 0 ? 6 : 0, 'the releases and the code are kept for the next answer');
+      }
+    });
+  }
+
+  test('with a selection the marks that were not asked for are told to be unknown', async () => {
+    const preview = await s.acme.release('preview', [await s.page('p', { items: [`${newItem()}@1`], isKept: false })]);
+    const answer = await ask(preview, { select: { pages: ['p'] } });
+    assert.deepEqual(answer.detail.marks, { editsKnown: false, dataKnown: false });
+    assert.equal((await ask(preview)).detail.marks, null);
   });
 });
 

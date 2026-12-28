@@ -95,10 +95,12 @@ test('one of two uses lost, a picture replaced and renamed: told with its name o
   assert.equal(answer.detail.names, 'read');
 });
 
-test('who may not read Media is told the ids alone, and that the names were not allowed', T, async () => {
+test('who may not read Media is told how many of its items changed, and that the rest is withheld', T, async () => {
   const answer = await changes(t.as(grantOf('ci')));
-  const [change] = pageIn(answer, 'once').difference.items.changes;
-  assert.deepEqual([answer.detail.names, change.item, change.now], ['not-allowed', arm.id, null]);
+  const { items } = pageIn(answer, 'once').difference;
+  assert.deepEqual(items, { state: 'compared', details: 'withheld', count: 1, changes: [] });
+  assert.equal(answer.detail.names, null);
+  assert.ok(!JSON.stringify(answer).includes(arm.id));
 });
 
 test('a source synced after the preview is known to block a publication', T, async () => {
@@ -119,7 +121,7 @@ test('new code waits: its pages are told apart from edits, and the release of th
   assert.deepEqual(publication, {
     code: 'code-waits',
     newCode: codeRelease,
-    onlyLive: 'removed-with-the-code',
+    onlyLive: 'removed-by-migration',
     blocked: [],
   });
   assert.deepEqual([sameCode, releases.preview.code], [false, codeRelease]);
@@ -129,4 +131,19 @@ test('new code waits: its pages are told apart from edits, and the release of th
   committed(await core.migration.commit({ site: 'a', expect: { preview: releases.preview.id, code: codeRelease } }));
   const { detail } = await changes();
   assert.deepEqual([detail.total, detail.publication.code], [0, 'pages-only'], 'the page left live with the code');
+});
+
+test('a migration on the code live has: what it left out is told to go, and goes', T, async () => {
+  const code = (await core.sites.status({ site: 'a' })).live.code_release;
+  committed(await core.migration.prepare({ site: 'a', code, remove: ['once'] }));
+  const answer = await changes();
+  const { sameCode, publication } = answer.detail;
+  assert.deepEqual([sameCode, publication.code, publication.onlyLive], [true, 'pages-only', 'removed-by-migration']);
+  assert.deepEqual(codesOf(answer), ['PAGES_ONLY_ON_LIVE']);
+  committed(await core.migration.commit({ site: 'a', expect: { preview: answer.preview, code } }));
+  const live = (await core.pages.list({ site: 'a' })).pages.filter(({ livePath }) => livePath !== null);
+  assert.deepEqual(
+    live.map(({ id }) => id),
+    ['twice'],
+  );
 });

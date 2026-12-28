@@ -78,15 +78,25 @@ function publicationOf(pair: PinnedPair, from: Omit<BlockedFrom, 'code'>): Publi
   const { preview, live } = pair;
   if (live === null) return null;
   const code = publicationCode(preview.sr, live.sr.code_release);
-  const onlyLive = code.code === 'code-waits' ? 'removed-with-the-code' : 'stay';
+  const onlyLive = preview.sr.preview_update === 'migration' ? 'removed-by-migration' : 'stay';
   return { ...code, onlyLive, blocked: blockedOf(pair, { ...from, code }) };
 }
 
-export async function pairFacts(site: CredentialedSite, pair: PinnedPair, scrub: Scrub): Promise<PairFacts> {
-  const { preview, live } = pair;
+/** What the server's own state tells of the two releases, read once for an answer. */
+export interface LocalFacts {
+  /** Null: the state database could not be read, or nothing is live. */
+  recorded: { preview: RecordedRelease | null; live: RecordedRelease | null };
+  selections: Selections | null;
+}
+
+export async function readLocalFacts(site: CredentialedSite, { preview, live }: PinnedPair): Promise<LocalFacts> {
   const recordedOf = ({ sr }: PinnedRelease) => recordedRelease(site.dbPath, sr).catch(() => null);
   const recorded = { preview: await recordedOf(preview), live: live && (await recordedOf(live)) };
-  const selections = await readSelections(site);
+  return { recorded, selections: await readSelections(site) };
+}
+
+export function pairFacts(pair: PinnedPair, { recorded, selections }: LocalFacts, scrub: Scrub): PairFacts {
+  const { preview, live } = pair;
   return {
     releases: {
       preview: factsOf(preview, recorded.preview, scrub),

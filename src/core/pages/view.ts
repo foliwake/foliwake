@@ -7,6 +7,7 @@
 import { siteAssets } from '../../catalog/index.js';
 import { siteReading } from '../../collections/reading.js';
 import { recordedPreview } from '../../operations/recorded-preview.js';
+import type { SourceInputs } from '../../operations/source-inputs.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { siteLinks } from '../../sites/urls.js';
 import { readIdentityFile } from '../../sources/identity.js';
@@ -99,6 +100,26 @@ function viewOf(facts: ViewFacts, media: DataUpdates): Omit<PagesView, 'links'> 
   const folders = buildFolders(rows);
   const known = { editsKnown: edited.known, dataKnown: data.known, dataKeep: data.keep };
   return { preview: refs.preview, live: refs.live, ...known, rows, previewPages, folders };
+}
+
+/** What a caller that has read the two releases brings for a view of its own. */
+export interface ReleasesRead extends ChannelSides {
+  chrome: Chrome | undefined;
+  selections: Selections | null;
+  /** The snapshots the preview was built from; null: not recorded. */
+  inputs: SourceInputs | null;
+}
+
+/**
+ * A view of releases that were read already: the store is not asked. So its data marks are untold (`dataKnown` false):
+ * telling them costs a read for every page with a binding, and may store an index.
+ */
+export async function viewOfReleases(site: CredentialedSite, read: ReleasesRead): Promise<PagesView> {
+  const { preview, live, chrome, selections, inputs } = read;
+  const refs = { preview: preview?.release ?? null, live: live?.release ?? null };
+  const edited = await editedPages(site, inputs, selections);
+  const facts = { refs, preview, live, chrome, edited, collections: UNTOLD, sourceOf: await sourcesOf(site) };
+  return { ...viewOf(facts, UNTOLD), links: linkBases(site) };
 }
 
 /** Whether a built view may be kept for its releases and selections; else the next request builds it again. */

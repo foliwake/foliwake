@@ -12,6 +12,8 @@ export interface CoreContext {
   grant: Grant | null;
   /** Set only by createOperatorCaller: the CLI on the server itself, which may raise the limits of an inspection. */
   localOperator?: boolean;
+  /** Whether the class of the caller's sign-in key may call a procedure (src/http/key-classes.ts); absent: any. */
+  keyMayCall?: (procedure: string) => boolean;
 }
 
 /** Procedures that are asked for alone: each has limits of its own for one request (`sites.storageGraph`). */
@@ -62,7 +64,9 @@ const entryName = (path: string): string => path.replace(/[A-Z]/g, (letter) => `
 // are not traced. A refused or failed mutation resolves `next()` to `{ ok: false, error }`: its root
 // ends as that error (status and code).
 const failedResult = (result: { ok: boolean; error?: unknown }): unknown => (result.ok ? null : result.error);
-const traced = t.middleware(({ type, path, next }) => (type === 'mutation' ? traceEntry(entryName(path), next, failedResult) : next()));
+const traced = t.middleware(({ type, path, next }) =>
+  type === 'mutation' ? traceEntry(entryName(path), next, failedResult) : next(),
+);
 
 export const router = t.router;
 export const createCallerFactory = t.createCallerFactory;

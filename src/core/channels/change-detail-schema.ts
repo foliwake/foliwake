@@ -28,10 +28,10 @@ const publication = z.object({
   /** The code that is not live yet; null with `pages-only`. */
   newCode: z.string().nullable(),
   /**
-   * What becomes of the pages only on live. `stay`: a publication leaves them; `removed-with-the-code`: a publication
-   * of pages leaves them, and the release of the waiting code with this very preview takes them off live.
+   * What becomes of the pages only on live. `stay`: a publication leaves them; `removed-by-migration`: a publication
+   * of pages leaves them, and the commit of this preview, which a migration made, takes them off live.
    */
-  onlyLive: z.enum(['stay', 'removed-with-the-code']),
+  onlyLive: z.enum(['stay', 'removed-by-migration']),
   /** Why a publication would be refused as far as known now; it may be overstated. Null: could not be told. */
   blocked: z
     .array(
@@ -53,7 +53,7 @@ const itemChange = z.object({
   change: z.enum(['removed', 'added', 'fewer', 'more', 'replaced', 'other-versions']),
   live: versions,
   preview: versions,
-  /** The places that kept the item and got another version of it; null: not known. */
+  /** With `replaced`: at how many occurrences the version is another; else null. */
   replaced: z.number().nullable(),
   /** The item in Media now; null: Media has none for this caller, or `names` says why it was not asked. */
   now: z.object({ title: z.string(), path: z.string(), version: z.number() }).nullable(),
@@ -61,24 +61,35 @@ const itemChange = z.object({
 
 const fileFacts = z.object({ sha256: z.string(), bytes: z.number() }).nullable();
 
+/** `withheld`: this caller may not read them; `count` and the warnings are told all the same. */
+const details = z.enum(['shown', 'withheld']);
+
 const difference = z.object({
   /** Made from the same source and the same versions of data and items; false: not the same, or not recorded. */
   sameInputs: z.boolean(),
   items: z.object({
-    /** Not `compared`: only what the versions tell without the record of the places. */
-    state: z.enum(['compared', 'record-missing', 'record-unreadable']),
+    /** Not `compared`: only what whole lists of versions tell without the record of the places. */
+    state: z.enum(['compared', 'record-missing', 'record-unreadable', 'binding-unreadable']),
+    details,
+    /** The items told as changed. */
+    count: z.number(),
     changes: z.array(itemChange),
   }),
   /** Data files of the source. */
-  files: z.array(
-    z.object({
-      name: z.string(),
-      companionOf: z.string().nullable(),
-      change: z.enum(['added', 'removed', 'changed']),
-      live: fileFacts,
-      preview: fileFacts,
-    }),
-  ),
+  files: z.object({
+    state: z.enum(['compared', 'unreadable']),
+    details,
+    count: z.number(),
+    changes: z.array(
+      z.object({
+        name: z.string(),
+        companionOf: z.string().nullable(),
+        change: z.enum(['added', 'removed', 'changed']),
+        live: fileFacts,
+        preview: fileFacts,
+      }),
+    ),
+  }),
   /** The stored files of the page's pictures, which have no names. */
   pictureFiles: z.enum(['same', 'fewer', 'differ', 'not-known']),
   /** A difference besides these, such as the text. */
@@ -92,11 +103,15 @@ const changedPage = z.object({
   /** Its address in the preview; of a page only on live, the one there. */
   path: z.string(),
   title: z.string().nullable(),
-  change: z.enum(['new', 'changed', 'moved', 'live-only']),
+  /** `role`: its entry is the same, and it is a header or footer page on one side only. */
+  change: z.enum(['new', 'changed', 'moved', 'live-only', 'role']),
   livePath: z.string().nullable(),
   /** `moved` and `live-only`: the page that has its live address in the preview; null: none. */
   livePathTakenBy: z.string().nullable(),
-  /** The page is a header or footer: how many pages show it, on each channel. Null: it is none on either. */
+  /**
+   * Its address names a header or footer: how many pages show it, on each channel. Null: it does on neither. A page
+   * only on live is told by its live address on both.
+   */
   shared: z.object({ live: partShown, preview: partShown }).nullable(),
   /** Null for a page that is on one side only. */
   difference: difference.nullable(),
@@ -107,6 +122,8 @@ export const WARNING_CODES = [
   'PAGE_LOST_FILES',
   'PAGE_FEWER_PICTURE_FILES',
   'PAGE_NOT_COMPARED',
+  'PAGE_BECOMES_PART',
+  'PART_BECOMES_PAGE',
   'PAGES_ONLY_ON_LIVE',
   'PREVIEW_MOVED',
   'LIVE_MOVED',
@@ -126,7 +143,9 @@ export const changeDetailSchema = z.object({
   /** False: the header and footer pages could not be told, and `shared` is null everywhere. */
   partsKnown: z.boolean(),
   /** Whether Media said what its items are now; null: no item to ask about. */
-  names: z.enum(['read', 'unread', 'not-allowed']).nullable(),
+  names: z.enum(['read', 'unread']).nullable(),
+  /** With `select`: whether `edited` and `dataUpdated` of `selected` could be told; false: they are false everywhere. */
+  marks: z.object({ editsKnown: z.boolean(), dataKnown: z.boolean() }).nullable(),
   /** Every page that differs, those only on live too. */
   total: z.number(),
   /** Up to `limit` of them, by address. */

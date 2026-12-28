@@ -21,11 +21,13 @@ What cannot be known has a value of its own (`not-known`, `record-missing`, a `n
 - `preview` is the preview the caller saw; another one now is `conflict` / `PREVIEW_CHANGED`.
 - `select` ([pages-api.md](pages-api.md)) narrows the list to those pages. Which pages differ is then decided as for a
   publication of that selection: while new code waits, by path and by what a page is made from. How they differ is still
-  told from the stored entries.
+  told from the stored entries. Pages whose role changes are listed whatever is selected: a field of another page
+  decides it.
 - `limit` is 1 to 100 pages an answer, 100 by default. `cursor` and `limit` need `detail`.
 
 The fields of the answer without `detail` (`preview`, `live`, `pages`, `onlyLive`, `selected`) are in every answer,
-whole. A publication without a selection sends exactly `pages`, against live as it was read: `expect.preview` pins the
+whole. `selected` carries the marks `edited` and `dataUpdated` of the Pages API, and `marks` says whether they could be
+told. A publication without a selection sends exactly `pages`, against live as it was read: `expect.preview` pins the
 preview and not live.
 
 ## `detail`
@@ -38,8 +40,9 @@ preview and not live.
 | `warnings` | `{ "code", "page" }`, below. |
 | `complete` | Every page of this answer was compared, and the header and footer pages are known. |
 | `partsKnown` | False: which pages are headers and footers could not be read, and `shared` is null everywhere. |
-| `names` | Whether Media told what its items are now: `read`, `unread`, or `not-allowed` for this caller. Null: there was no item to ask about. |
-| `total`, `pages`, `cursor` | The pages that differ, those only on live too, by address. |
+| `names` | Whether Media told what its items are now: `read` or `unread`. Null: there was no item to ask about, or items are withheld. |
+| `marks` | With `select`: `editsKnown` and `dataKnown` ([pages-api.md](pages-api.md)). False: the mark is false everywhere because it is not known. `dataKnown` is always false here: telling it costs a read for every page of the preview; `pages.list` tells it. Null without `select`. |
+| `total`, `pages`, `cursor` | The pages that differ, those only on live and those whose role changes too, by address. |
 
 `sources` are the snapshots the operation of that release was given, with their upstream revisions; null means "not
 recorded on this server". The other pages of a release may come from earlier snapshots. `codeRevisions` are all the
@@ -56,44 +59,58 @@ revisions its code is recorded to come from (equal files give one code release);
 Where pages are built again, what goes live may differ byte for byte from the stored pages compared here. It may also be
 identical.
 
-`onlyLive` says what becomes of the pages only on live. `stay`: a publication leaves them. `removed-with-the-code`: a
-publication of pages leaves them, but the release of the waiting code with this very preview (`migration.commit`) takes
-them off live.
+`onlyLive` says what becomes of the pages only on live. `stay`: a publication leaves them. `removed-by-migration`: a
+migration made this preview, whatever its code. A publication of pages leaves them, but the commit of this very preview
+(`migration.commit`), when it is accepted, takes them off live.
 
 `blocked` lists the reasons for a refusal that are known now: `SNAPSHOT_CHANGED` (with its `source`), `CODE_CHANGED`,
 `PREVIEW_UNVERIFIED`, as the dashboard tells them. They may be overstated: a source that changed in its tables alone can
-pass. An empty list is no promise, and running operations are not looked at. Null: they could not be told.
+pass. An empty list is no promise: running operations, addresses that are taken, and blocks the code cannot build are
+not looked at. Null: they could not be told.
 
 ### A page
 
 | Field | Meaning |
 | --- | --- |
-| `change` | `new`; `changed`; `moved`: another address, and its content may differ too; `live-only`. |
+| `change` | `new`; `changed`; `moved`: another address, and its content may differ too; `live-only`; `role`: its entry is the same, and it is a header or footer on one side only. Such a page is not in the top-level `pages`: a publication of the page that names it, or of code, changes its role. |
 | `path`, `livePath` | Its address in the preview, and on live. A page that moved leaves `livePath`. |
 | `livePathTakenBy` | For `moved` and `live-only`: the page the preview has at that address, or null. |
-| `shared` | It is a header or footer page: `slots`, and the number of `pages` that show it, per channel by that channel's own code and page fields. A change of it changes those pages and no others. |
+| `shared` | Its address names a header or footer: `slots`, and the number of `pages` that show it, per channel by that channel's own code and page fields. A change of it changes those pages and no others. Such a page has no public address. A page only on live is told by its live address on both channels, since it stays there. |
 | `difference` | How it differs. Null for a page on one side only. |
 
 `difference`:
 
 - `sameInputs`: true when both are made from the same source and bound to the same versions of data and items. While
   new code waits, such a page differs by the code alone. False means "not the same, or not recorded".
-- `items`: the items of the media catalog, by item and by the number of places of the page that use each version
-  ([media-catalog.md](media-catalog.md) §7.1). `change`: `removed` (at no place any more), `added`, `fewer`, `more`,
-  `replaced` (at as many places, some with another version). `replaced` counts the places that kept the item and got
-  another version. `kind` is `image` or the kind of a file. `now` is the item's title, path and version in Media today;
-  null with `names: "read"` means that Media has no such item for this caller.
+- `items`: the items of the media catalog, compared by item and by the occurrences that use it
+  ([media-catalog.md](media-catalog.md) §7.1). `live` and `preview` list the versions with the number of places of each.
+  `kind` is `image` or the kind of a file. `now` is the item's title, path and version in Media today; null with
+  `names: "read"` means that Media has no such item for this caller. `change`:
+  - `removed` (at no place any more), `added`, `fewer`, `more`: by the number of places;
+  - `replaced`: at the same occurrences on both sides, and `replaced` counts those with another version. Two versions
+    that changed places are two;
+  - `other-versions`: other versions, and which place got which is not certain.
+
+  Occurrences in running text are numbered, so an insertion or a removal shifts them. An item at other occurrences than
+  before is told by its numbers alone, with `replaced: null`. That an item only moved on the page, or that two versions
+  of it did, is not told as an item change; `other` is not `none` then.
 - `items.state` other than `compared`: the record that holds the places is gone (`record-missing`) or damaged
-  (`record-unreadable`). The lists of versions still tell what is `removed` or `added` as a whole, and
-  `other-versions`; every number is null. No change listed then does not mean that there is none.
+  (`record-unreadable`), or the entry's binding itself is not whole (`binding-unreadable`): a list of versions without a
+  record, a record without versions, a value no engine writes. With a whole list of versions it still tells what is
+  `removed` or `added` as a whole, and `other-versions`; every number is null. No change listed then does not mean that
+  there is none.
 - `files`: the data files of the page's source, by name, `added`, `removed` or `changed` (other bytes), with the files
-  prepared beside them (`companionOf`).
+  prepared beside them (`companionOf`). `state: "unreadable"`: the record of one is damaged, and none is told. How often
+  a page links a file is not told.
+- `items.details` and `files.details` are `withheld` for a caller who may not read them (below): `changes` is empty
+  then, and `count` and the warnings are told all the same.
 - `pictureFiles`: the stored files the pictures of the page are made of have no names, so only the lists are compared:
   `same`; `fewer`: live lists files the preview does not, and the preview adds none; `differ`; `not-known`: the lists
   differ, and a changed picture of the catalog may be why. `same` does not say how often a picture of the source is
   shown.
-- `other`: a difference besides those, such as the text. `none`: the stored entries are equal, and the page only moved
-  or the HTML contract is another one. `not-known`: what is told above may be the whole difference, or not.
+- `other`: a difference besides those, such as the text or values from collections. `none`: the stored entries are
+  equal, and only the address, the role or the HTML contract is another one. `not-known`: what is told above may be the
+  whole difference, or not.
 
 ### Warnings
 
@@ -102,29 +119,49 @@ pass. An empty list is no promise, and running operations are not looked at. Nul
 | `PAGE_LOST_PICTURES` | The page shows a picture of Media at fewer places than on live, or not at all. |
 | `PAGE_LOST_FILES` | The same for another file of Media, or a data file of its source is gone from the page. |
 | `PAGE_FEWER_PICTURE_FILES` | `pictureFiles` is `fewer`: a picture of the source may be gone. |
-| `PAGE_NOT_COMPARED` | `items.state` is not `compared`. |
+| `PAGE_NOT_COMPARED` | `items.state` or `files.state` is not `compared`. |
+| `PAGE_BECOMES_PART` | A page of live is a header or footer in the preview: its public address goes. |
+| `PART_BECOMES_PAGE` | A header or footer of live is a page of its own in the preview: it gets a public address. |
 | `PAGES_ONLY_ON_LIVE` | Live has pages the preview does not (with `select`: in its folders). |
 | `PARTS_NOT_KNOWN` | `partsKnown` is false. |
 | `PREVIEW_MOVED`, `LIVE_MOVED` | The channel has another release now than the one compared. |
 
-`page` is the page's ID, or null for a warning about the whole. The pages' warnings come first and are about the pages of
-that answer; the others are repeated in every answer of a list. More codes may be added.
+`page` is the page's ID, or null for a warning about the whole. The pages' warnings come first and are about the pages
+of that answer; the others are repeated in every answer of a list. More codes may be added.
 
 ## Long lists, and releases that move
 
 The cursor names both releases. When one of them is another one now, the next answer is refused: `PREVIEW_CHANGED`, or
-`CURSOR_STALE` for live; start again. Both references are read once more at the end of every answer, the only one too, and
-`PREVIEW_MOVED` and `LIVE_MOVED` tell a change while it was made. With `select`, a site that changes at each of two
-attempts is `busy` / `SITE_CHANGING`.
+`CURSOR_STALE` for live; start again. Both references are read once more at the end of every answer, the only one too,
+and `PREVIEW_MOVED` and `LIVE_MOVED` tell a change while it was made. A selection is resolved against the same two
+releases.
 
 ## Access
 
-The site's `read` action, as `channels.changes`. The names of items are told only to a caller with `media.read`; others
-get their IDs.
+The site's `read` action, as `channels.changes`. The answer tells each fact only to who may ask its own endpoint:
+
+| Facts | Right |
+| --- | --- |
+| Releases, code, revisions, source snapshots, `publication` | `read`, as `sites.status` and `sources.list` |
+| Pages: ids, addresses, titles, changes, `shared`, `selected` | `read`, as `pages.list` |
+| `sameInputs`, `pictureFiles`, `other`, `state`, `count`, warnings | `read`: they say that something differs and name nothing |
+| `items.changes`: ids, kinds, versions, places, names | `media.read`, as `media.uses` |
+| `files.changes`: names, companions, hashes, sizes | `files.read`, as the files API |
+
+A CI key has `read` alone. The key of the author extension may ask `channels.changes`, but not with `detail`
+(`forbidden` / `KEY_FORBIDS`): it may not ask for the status or the pages of a site either.
 
 ## Cost
 
 An answer reads the two references twice. The releases and the records of their code are read once and kept in the
 server's memory. A page costs reads only when its items differ: one uses record for each side, at most 200 an answer, 8
-at a time. The catalog is read once an answer, and only when an item is named. A storage that does not answer for a uses
-record fails the request; it is never told as a missing record.
+at a time, with a selection too. The catalog is read once an answer, and only when an item is named. Nothing is written.
+A storage that does not answer for a uses record fails the request; it is never told as a missing record.
+
+## Not told
+
+- Texts, and which values from collections changed: `other` tells that there is a difference.
+- The changed files of the code, and what they change on pages: `sameCode` tells that the code is another one.
+- Query indexes and the sitemap, which follow from the pages and the code.
+- Edits of the sources that are in no preview, and pages an update of the preview left out for their errors.
+- Pages only on live outside the folders of a `select`.

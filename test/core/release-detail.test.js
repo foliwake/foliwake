@@ -54,6 +54,8 @@ describe('items of Media on a page', () => {
     const { answer, page } = await itemsOf({ items: [`${A}@1`, `${A}@1`] }, { items: [`${A}@1`] });
     assert.deepEqual(page.difference.items, {
       state: 'compared',
+      details: 'shown',
+      count: 1,
       changes: [
         {
           item: A,
@@ -61,7 +63,7 @@ describe('items of Media on a page', () => {
           change: 'fewer',
           live: [{ version: 1, places: 2 }],
           preview: [{ version: 1, places: 1 }],
-          replaced: 0,
+          replaced: null,
           now: null,
         },
       ],
@@ -72,11 +74,12 @@ describe('items of Media on a page', () => {
 
   const cases = [
     ['replaced', [`${A}@2`], [`${A}@3`], [['replaced', 1]], []],
-    ['removed', [`${A}@1`], [], [['removed', 0]], ['PAGE_LOST_PICTURES p']],
-    ['added', [], [`${A}@1`], [['added', 0]], []],
-    ['more', [`${A}@1`], [`${A}@1`, `${A}@1`], [['more', 0]], []],
-    ['fewer, and another version', [`${A}@1`, `${A}@1`], [`${A}@2`], [['fewer', 1]], ['PAGE_LOST_PICTURES p']],
+    ['removed', [`${A}@1`], [], [['removed', null]], ['PAGE_LOST_PICTURES p']],
+    ['added', [], [`${A}@1`], [['added', null]], []],
+    ['more', [`${A}@1`], [`${A}@1`, `${A}@1`], [['more', null]], []],
+    ['fewer, and another version', [`${A}@1`, `${A}@1`], [`${A}@2`], [['fewer', null]], ['PAGE_LOST_PICTURES p']],
     ['one of two versions', [`${A}@1`, `${A}@2`], [`${A}@2`, `${A}@2`], [['replaced', 1]], []],
+    ['two versions swapped', [`${A}@1`, `${A}@2`], [`${A}@2`, `${A}@1`], [['replaced', 2]], []],
   ];
   for (const [name, live, preview, expected, warnings] of cases) {
     test(`${name}: [${live.length}] → [${preview.length}]`, async () => {
@@ -90,6 +93,23 @@ describe('items of Media on a page', () => {
       assert.deepEqual(codesOf(answer), warnings);
     });
   }
+
+  /** The items of the page alone, by `[item, change, replaced]`. */
+  const toldOf = (page) => page.difference.items.changes.map(({ item, change, replaced }) => [item, change, replaced]);
+
+  test('at another occurrence with another version: other versions, and no kept place is claimed', async () => {
+    const live = { items: [`${A}@1`, `${B}@1`] };
+    const { page } = await itemsOf(live, { items: [`${B}@1`, `${A}@2`] });
+    assert.deepEqual(toldOf(page), [[A, 'other-versions', null]]);
+    assert.deepEqual(page.difference.items.changes[0].preview, [{ version: 2, places: 1 }], 'its places are known');
+  });
+
+  test('an insertion that shifts the numbers: what is certain, and a difference besides', async () => {
+    const added = await itemsOf({ items: [`${A}@1`, `${A}@2`] }, { items: [`${A}@3`, `${A}@1`, `${A}@2`] });
+    assert.deepEqual(toldOf(added.page), [[A, 'more', null]]);
+    const moved = await itemsOf({ items: [`${A}@1`, `${B}@1`] }, { items: [`${B}@1`, `${A}@1`] });
+    assert.deepEqual([toldOf(moved.page), moved.page.difference.other], [[], 'differs']);
+  });
 
   test('one picture taken for another: one is lost, and the other is no excuse', async () => {
     const { answer, page } = await itemsOf({ items: [`${A}@1`] }, { items: [`${B}@1`] });
@@ -130,14 +150,14 @@ describe('a uses record that is gone or damaged', () => {
   test('the same versions: no change is listed, and the page says that it was not compared', async () => {
     const item = newItem();
     const { answer, page } = await itemsOf({ items: [`${item}@1`, `${item}@1`], ...lost }, { items: [`${item}@1`] });
-    assert.deepEqual(page.difference.items, { state: 'record-missing', changes: [] });
+    assert.deepEqual([page.difference.items.state, page.difference.items.changes], ['record-missing', []]);
     assert.deepEqual(codesOf(answer), ['PAGE_NOT_COMPARED p']);
   });
 
   test('both sides name the same record: nothing is asked, and nothing is unknown', async () => {
     const items = [`${newItem()}@1`];
     const { page } = await itemsOf({ items, ...lost }, { items, ...lost, text: 'other' });
-    assert.deepEqual(page.difference.items, { state: 'compared', changes: [] });
+    assert.deepEqual([page.difference.items.state, page.difference.items.changes], ['compared', []]);
     assert.equal(page.difference.other, 'differs');
   });
 
@@ -155,7 +175,93 @@ describe('a uses record that is gone or damaged', () => {
   });
 });
 
+describe('a binding that is not whole', () => {
+  const versionsAlone = async () => {
+    const page = await s.page('p', { items: [`${newItem()}@1`] });
+    delete page.bindings.assets.uses;
+    return page;
+  };
+  const halves = {
+    'versions without a uses digest': versionsAlone,
+    'a uses digest of no form': async () => {
+      const page = await versionsAlone();
+      page.bindings.assets.uses = 'sha256:short';
+      return page;
+    },
+    'a uses digest without versions': async () => {
+      const page = await s.page('p', { items: [`${newItem()}@1`] });
+      delete page.bindings.assets.versions;
+      return page;
+    },
+    'no binding at all where a file of Media is listed': async () =>
+      s.page('p', { files: { [`asset:~${newItem()}@1`]: dataFile('c') } }),
+    'null in its place': async () => {
+      const page = await versionsAlone();
+      page.bindings.assets = null;
+      return page;
+    },
+  };
+  for (const [name, half] of Object.entries(halves)) {
+    test(`${name}: not known on either side, with the warning`, async () => {
+      const whole = await s.page('p', { text: 'other' });
+      for (const [live, preview] of [
+        [await half(), whole],
+        [whole, await half()],
+      ]) {
+        const answer = await s.changes([live], [preview]);
+        const { state, changes } = pageIn(answer, 'p').difference.items;
+        assert.deepEqual([state, changes], ['binding-unreadable', []]);
+        assert.deepEqual(codesOf(answer), ['PAGE_NOT_COMPARED p']);
+        assert.equal(answer.detail.complete, false);
+      }
+    });
+  }
+
+  test('the same half on both sides is no equality either', async () => {
+    const live = await versionsAlone();
+    const answer = await s.changes([live], [{ ...live, body: 'other' }]);
+    assert.equal(pageIn(answer, 'p').difference.items.state, 'binding-unreadable');
+  });
+
+  test('one record beside two lists of versions: one of them is wrong', async () => {
+    const live = await s.page('p', { items: [`${A}@1`] });
+    const preview = structuredClone({ ...live, body: 'other' });
+    preview.bindings.assets.versions = {};
+    const answer = await s.changes([live], [preview]);
+    assert.equal(pageIn(answer, 'p').difference.items.state, 'binding-unreadable');
+  });
+
+  test('a record that names one place twice, or no place, is unreadable', async () => {
+    for (const occ of ['body:image:1', 'nowhere']) {
+      const live = await s.page('p', { items: [`${A}@1`, `${A}@1`], occ });
+      const answer = await s.changes([live], [await s.page('p')]);
+      assert.equal(pageIn(answer, 'p').difference.items.state, 'record-unreadable');
+    }
+  });
+});
+
 describe('files of the source and stored pictures', () => {
+  test('a damaged record of a file: not known, and no loss is made of it', async () => {
+    const damaged = { 'data/a.geojson': { ...dataFile('a'), sha256: undefined } };
+    const { answer, page } = await itemsOf({ files: damaged }, {});
+    assert.deepEqual([page.difference.files.state, page.difference.files.changes], ['unreadable', []]);
+    assert.deepEqual(codesOf(answer), ['PAGE_NOT_COMPARED p']);
+  });
+
+  test('who may not read files or Media gets the losses and the numbers, and is told what is withheld', async () => {
+    const live = { files: { 'data/secret-name.geojson': dataFile('a') }, items: [`${A}@1`] };
+    const { answer } = await itemsOf(live, {});
+    const asked = { site: 'acme', preview: answer.preview, detail: true };
+    const forCi = await s.as('ci').channels.changes(asked);
+    const { items, files } = pageIn(forCi, 'p').difference;
+    const withheld = { state: 'compared', details: 'withheld', count: 1, changes: [] };
+    assert.deepEqual([items, files, forCi.detail.names], [withheld, withheld, null]);
+    assert.deepEqual(codesOf(forCi), codesOf(answer));
+    assert.deepEqual(codesOf(forCi), ['PAGE_LOST_PICTURES p', 'PAGE_LOST_FILES p']);
+    const text = JSON.stringify(forCi);
+    for (const fact of ['secret-name', sha('a'), A]) assert.ok(!text.includes(fact), fact);
+  });
+
   test('data files are told by name, with their companions; a file of Media among them is not', async () => {
     const zip = dataFile('zip', { name: 'data/a.zip', ext: 'zip', kind: 'shapefile-zip', type: 'application/zip' });
     const live = {
@@ -163,10 +269,15 @@ describe('files of the source and stored pictures', () => {
       'data/b.geojson': dataFile('b'),
       [`asset:~${A}@1`]: dataFile('c'),
     };
-    const preview = { 'data/b.geojson': dataFile('b2'), 'data/new.geojson': dataFile('n') };
-    const { answer, page } = await itemsOf({ files: live }, { files: preview });
+    const preview = {
+      'data/b.geojson': dataFile('b2'),
+      'data/new.geojson': dataFile('n'),
+      [`asset:~${A}@1`]: dataFile('c2'),
+    };
+    const items = [`${A}@1`];
+    const { answer, page } = await itemsOf({ files: live, items }, { files: preview, items });
     assert.deepEqual(
-      page.difference.files.map(({ name, companionOf, change }) => [name, companionOf, change]),
+      page.difference.files.changes.map(({ name, companionOf, change }) => [name, companionOf, change]),
       [
         ['data/a.geojson', null, 'removed'],
         ['data/a.zip', 'data/a.geojson', 'removed'],
@@ -174,7 +285,7 @@ describe('files of the source and stored pictures', () => {
         ['data/new.geojson', null, 'added'],
       ],
     );
-    const changed = page.difference.files[2];
+    const changed = page.difference.files.changes[2];
     assert.deepEqual(changed.live, { sha256: sha('b'), bytes: 1 });
     assert.deepEqual(changed.preview, { sha256: sha('b2'), bytes: 2 });
     assert.deepEqual(codesOf(answer), ['PAGE_LOST_FILES p']);
