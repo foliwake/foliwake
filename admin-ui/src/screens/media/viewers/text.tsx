@@ -4,6 +4,8 @@ import { FileText } from 'lucide-react';
 import { type FileToShow, type ShownProps, lookViewer } from './look/Look';
 import { TEXT_READ_BYTES, type TextContents, readContents } from './text/contents';
 import type { Table } from './text/table';
+import { FILLS } from './window/FullWindow';
+import { KEEPS_PLACE } from './window/keep-place';
 
 import { cn } from '@/lib/utils';
 
@@ -14,7 +16,8 @@ async function load({ source, version, type }: FileToShow, signal: AbortSignal):
 
 /** A box that scrolls by itself, by the arrow keys too. */
 const BOX = cn(
-  'max-h-80 overflow-auto rounded-lg border',
+  'max-h-80 overflow-auto rounded-lg border group-data-full/window:max-h-none',
+  FILLS,
   'focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]',
 );
 
@@ -49,11 +52,18 @@ function Rows({ head, rows }: Table) {
 
 function Text({ what, name }: ShownProps<TextContents>) {
   return (
-    <div role="region" aria-label={`Contents of ${name}`} tabIndex={0} className={BOX} data-testid="media-text">
+    <div
+      role="region"
+      aria-label={`Contents of ${name}`}
+      tabIndex={0}
+      className={BOX}
+      data-testid="media-text"
+      {...KEEPS_PLACE}
+    >
       {what.as === 'table' ? (
         <Rows {...what.table} />
       ) : (
-        <pre className="p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{what.text}</pre>
+        <pre className="mx-auto max-w-[100ch] p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere">{what.text}</pre>
       )}
     </div>
   );

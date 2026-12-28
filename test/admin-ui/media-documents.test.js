@@ -1,6 +1,6 @@
 // Drawings (SVG), text and PDFs of Media in Chrome against a real `foliwake admin`, under its real
-// Content-Security-Policy: nothing in a file runs, nothing it names is fetched, no more of it is read than is shown, and
-// a file that is not shown says why while the rest of the details goes on. FOLIWAKE_SHOTS=<folder> keeps screenshots.
+// Content-Security-Policy: nothing in a file runs, nothing it names is fetched, no more of it is read than is shown,
+// and a file that is not shown says why while the rest of the details goes on. FOLIWAKE_SHOTS=<folder> keeps screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
@@ -21,7 +21,8 @@ const svg = (attributes, body) => Buffer.from(`<svg ${SVG} ${attributes}>${body}
 const line = (colour, y) => `<path d="M10 ${y}H110" stroke="${colour}" stroke-width="3"/>`;
 const RED_SQUARE = '<rect width="100" height="100" fill="#ff0000"/>';
 const LINES = ['black', 'white', '#1a6b3c'].map((colour, i) => line(colour, 15 + 15 * i)).join('');
-const ROWS = ['name,town,note', ...Array.from({ length: 70 }, (_, i) => `"Reader ${i}",თბილისი,"a, b\nand c"`)];
+const readerRow = (_, i) => `"Reader ${i}",თბილისი,"a, b\nand c"`;
+const ROWS = ['name,town,note', ...Array.from({ length: 70 }, readerRow)];
 
 describe('Media, documents', { timeout: 300_000 }, () => {
   let t;
@@ -178,6 +179,17 @@ describe('Media, documents', { timeout: 300_000 }, () => {
         await page.emulateMedia({ colorScheme });
         await open('drawings/lines');
         await picture().waitFor();
+        await settled();
+        const isDark = await page.evaluate(() => document.documentElement.classList.contains('dark'));
+        assert.equal(isDark, colorScheme === 'dark');
+        const { data, info } = await sharp(await picture().screenshot())
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const has = (from, to) =>
+          Array.from({ length: info.width * info.height }, (_, i) => data[i * info.channels]).some(
+            (red) => red >= from && red <= to,
+          );
+        assert.ok(has(0, 5) && has(250, 255) && has(160, 190), 'black, white, and the grey behind both');
         await shot(`svg-lines-${colorScheme}`);
         await button(drawer(), 'Close').click();
       }
@@ -305,7 +317,8 @@ describe('Media, documents', { timeout: 300_000 }, () => {
       await open('pdf/manual');
       await settled();
       assert.deepEqual(ofFile(), []);
-      assert.equal(await page.frames().length, 1);
+      assert.equal(page.frames().length, 1);
+      assert.equal(await drawer().getByText('A link in a PDF can open in place of this dashboard.').count(), 3);
       await shot('pdf-closed');
       await look('PDF').first().click();
       await isShown();
@@ -369,6 +382,10 @@ describe('Media, documents', { timeout: 300_000 }, () => {
       await open('pdf/manual');
       await look('PDF').first().click();
       await isShown();
+      const { x, width } = await frame().boundingBox();
+      assert.ok(x >= 0 && width > 300 && x + width <= 375, `${x}, ${width}`);
+      const body = drawer().locator('[data-slot="drawer-body"]');
+      assert.ok((await body.evaluate((el) => el.scrollWidth)) <= 375, 'nothing scrolls sideways');
       await page.waitForTimeout(1500);
       await shot('pdf-375-dark');
     });

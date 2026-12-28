@@ -1,8 +1,9 @@
 // Files for the viewers of Media: a small PDF, an SVG that tries everything a document may do, and one whose few lines
 // ask for a hundred million shapes.
 
+const RESOURCES = '/Resources << /Font << /F1 3 0 R >> >>';
 const page = (n, at) => ({
-  page: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${at} 0 R >>`,
+  page: `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] ${RESOURCES} /Contents ${at} 0 R >>`,
   text: `BT /F1 36 Tf 72 700 Td (Page ${n}) Tj ET 0.1 0.4 0.2 rg 72 400 300 200 re f`,
 });
 
@@ -66,7 +67,6 @@ export const hostileSvg = () =>
 export function bombSvg() {
   const uses = (n) => `<use href="#g${n}"/>`.repeat(10);
   const groups = Array.from({ length: 8 }, (_, n) => `<g id="g${n + 1}">${uses(n)}</g>`);
-  return Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect id="g0" width="1" height="1"/>${groups.join('')}</svg>`,
-  );
+  const shape = '<rect id="g0" width="1" height="1"/>';
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9">${shape}${groups.join('')}</svg>`);
 }

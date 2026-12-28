@@ -31,8 +31,9 @@ function cornersOf({ min, max }: Box3): Vector3[] {
 }
 
 /** How far from the middle of `box` a camera looking along `FROM` stands to have every corner of it in its picture. */
-function distanceFor(box: Box3, center: Vector3, { fov, aspect }: PerspectiveCamera): number {
-  const up = Math.tan(MathUtils.degToRad(fov / 2));
+function distanceFor(box: Box3, center: Vector3, camera: PerspectiveCamera): number {
+  const { aspect } = camera;
+  const up = Math.tan(MathUtils.degToRad(camera.getEffectiveFOV() / 2));
   const right = new Vector3().crossVectors(new Vector3(0, 1, 0), FROM).normalize();
   const above = new Vector3().crossVectors(FROM, right);
   const needed = cornersOf(box).map((corner) => {

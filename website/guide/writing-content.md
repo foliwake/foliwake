@@ -197,6 +197,8 @@ The name has no extension. The published link has the address of the file and sa
   a large drawing and a PDF after a click, and earlier versions have a button in the list. Of a text you see the first
   64 KB; a CSV file is a table of its first 50 rows, and a JSON file up to that size has a line for every value. On a
   page these files are links, as any other file.
+- **Full window** gives a model, a drawing, a text or a PDF the whole window; Escape or **Back to the details** returns
+  to where you were, on the same page of the PDF and with the model turned as it was.
 - **A published file is public.** Anyone with its address can download it, also when the page that links it is
   restricted. The result of a preview names such pages.
 

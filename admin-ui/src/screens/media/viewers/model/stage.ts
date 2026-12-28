@@ -64,11 +64,18 @@ function canvasIn(host: HTMLElement, held: Held): HTMLCanvasElement {
   return canvas;
 }
 
-/** Runs `draw` once before the browser paints next, however often it is asked. */
-function onNextFrame(draw: () => void, { held, onBroken }: Pick<StageOptions, 'held' | 'onBroken'>): () => void {
+interface Drawing {
+  /** Draws once before the browser paints next, however often it is asked. */
+  ask: () => void;
+  /** Draws at once. */
+  now: () => void;
+}
+
+function drawingWith(draw: () => void, { held, onBroken }: Pick<StageOptions, 'held' | 'onBroken'>): Drawing {
   let frame = 0;
   held.add(() => cancelAnimationFrame(frame));
-  const run = () => {
+  const now = () => {
+    cancelAnimationFrame(frame);
     frame = 0;
     try {
       draw();
@@ -76,9 +83,10 @@ function onNextFrame(draw: () => void, { held, onBroken }: Pick<StageOptions, 'h
       onBroken(error);
     }
   };
-  return () => {
-    if (frame === 0) frame = requestAnimationFrame(run);
+  const ask = () => {
+    if (frame === 0) frame = requestAnimationFrame(now);
   };
+  return { ask, now };
 }
 
 /** Keeps what the camera sees between a plane before the model and one behind it, wherever the camera went. */
@@ -89,12 +97,17 @@ function fitDepth(camera: PerspectiveCamera, controls: OrbitControls, radius: nu
   camera.updateProjectionMatrix();
 }
 
-function sizeTo(host: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera): void {
+/**
+ * `opened` is the shape of the picture the model was opened in, width by height. In a narrower one the camera takes in
+ * more above and below, so what was seen from side to side still is.
+ */
+function sizeTo(host: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, opened: number): void {
   const width = Math.max(1, host.clientWidth);
   const height = Math.max(1, host.clientHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, PIXEL_RATIO_MAX));
   renderer.setSize(width, height);
   camera.aspect = width / height;
+  camera.zoom = Math.min(1, camera.aspect / opened);
   camera.updateProjectionMatrix();
 }
 
@@ -125,19 +138,16 @@ export function openStage({ host, loaded: { scene: model, box }, view, held, onB
   const around = aroundOf(box);
   const canvas = canvasIn(host, held);
   const renderer = rendererOn(canvas, held);
-  sizeTo(host, renderer, camera);
+  const opened = Math.max(1, host.clientWidth) / Math.max(1, host.clientHeight);
+  sizeTo(host, renderer, camera, opened);
   const scene = studioFor(renderer, camera, box, held);
   scene.add(model);
   const controls = controlsFor(camera, canvas, around.radius, held);
-  let hasNewSize = false;
   const draw = () => {
-    // Together with the drawing: a canvas of a new size is empty.
-    if (hasNewSize) sizeTo(host, renderer, camera);
-    hasNewSize = false;
     fitDepth(camera, controls, around.radius);
     renderer.render(scene, camera);
   };
-  const ask = onNextFrame(draw, { held, onBroken });
+  const { ask, now } = drawingWith(draw, { held, onBroken });
   const lookFrom = ({ position, target }: ModelView) => {
     camera.position.copy(position);
     controls.target.copy(target);
@@ -146,8 +156,9 @@ export function openStage({ host, loaded: { scene: model, box }, view, held, onB
   };
   controls.addEventListener('change', ask);
   onResize(host, held, () => {
-    hasNewSize = true;
-    ask();
+    sizeTo(host, renderer, camera, opened);
+    // A canvas of a new size is empty, and the browser paints right after this.
+    now();
   });
   onLostContext(canvas, { held, onBroken });
   lookFrom(view !== null && isViewFor(view, around) ? view : wholeView(box, camera));

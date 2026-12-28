@@ -1,5 +1,5 @@
 // The controls under a model, and its keys: both do the same.
-import { Maximize, Minus, Plus, X } from 'lucide-react';
+import { Maximize, Minus, Plus } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import type { ModelControls } from './stage';
@@ -52,7 +52,7 @@ function IconButton({ label, onClick, children }: IconButtonProps) {
   );
 }
 
-export function ModelBar({ model, onClose }: { model: ModelControls; onClose: () => void }) {
+export function ModelBar({ model }: { model: ModelControls }) {
   return (
     <div role="group" aria-label="The model" className="flex flex-wrap items-center gap-1">
       <IconButton label="Zoom out" onClick={() => model.zoom(1 / ZOOM)}>
@@ -64,12 +64,6 @@ export function ModelBar({ model, onClose }: { model: ModelControls; onClose: ()
       <Button type="button" variant="ghost" className="pointer-coarse:h-11" onClick={model.reset}>
         <Maximize aria-hidden="true" />
         Reset view
-      </Button>
-      <Button type="button" variant="ghost" className="ml-auto pointer-coarse:h-11" onClick={onClose}>
-        <X aria-hidden="true" />
-        <span>
-          Close<span className="max-sm:sr-only"> the model</span>
-        </span>
       </Button>
     </div>
   );

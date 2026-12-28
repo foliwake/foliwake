@@ -43,7 +43,7 @@ function isTooMuch(root: Element): boolean {
     if (!isOpen.has(element)) {
       isOpen.add(element);
       // One that is open already names itself in a circle, which the browser does not draw.
-      waiting.push(...parts.filter((part) => !counted.has(part) && !isOpen.has(part)));
+      for (const part of parts) if (!counted.has(part) && !isOpen.has(part)) waiting.push(part);
       continue;
     }
     waiting.pop();

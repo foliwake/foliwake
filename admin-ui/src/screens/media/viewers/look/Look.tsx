@@ -1,13 +1,14 @@
 // What viewers share that read a file and then show it: a button that opens it, with the size, or no button where it is
 // small enough to be shown at once; the wait, which can be stopped; what is shown, with a line about it and a button
 // that closes it; and why it is not shown. A viewer says how its file is read and how it looks (`Shown`).
-import { type LucideIcon, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { type ComponentType, type ReactNode, type RefObject, useCallback, useEffect, useRef } from 'react';
 
 import type { SizedVersion } from '../../../../api/media-types';
 import { formatBytes } from '../../../storage/summary-texts';
 import { FileMark } from '../../Thumb';
 import type { FileSource, FileViewer, ViewerProps } from '../viewer';
+import { FullWindow } from '../window/FullWindow';
 import { SaveFile } from './SaveFile';
 import { type LookState, useLook } from './use-look';
 
@@ -36,6 +37,8 @@ export interface LookOf<What> {
   atOnceBytes: number;
   /** Why a file is not offered to be looked at, in words; null when it is. */
   refuses: (bytes: number) => string | null;
+  /** To be known before it is opened. */
+  warning?: string;
   /** The browser holds one of them at a time. */
   isHeavy: boolean;
   /** Reads and checks the file. A `NotShown` says why it cannot be shown, whoever tries again. */
@@ -44,6 +47,8 @@ export interface LookOf<What> {
   about: (what: What) => string | null;
   Shown: ComponentType<ShownProps<What>>;
 }
+
+const Reason = ({ children }: { children: string }) => <p className="text-muted-foreground text-xs">{children}</p>;
 
 type Opener = (open: () => void, ref: RefObject<HTMLButtonElement | null>) => ReactNode;
 
@@ -56,30 +61,6 @@ function useFocus(isClosed: boolean, host: RefObject<HTMLElement | null>, opener
     (isClosed ? opener : host).current?.focus();
   }, [isClosed, host, opener]);
   return () => void (isWanted.current = true);
-}
-
-interface BarProps {
-  children: ReactNode;
-  noun: string;
-  label: string;
-  /** Null for a file that is shown at once: it goes away with the details. */
-  onClose: (() => void) | null;
-}
-
-function Bar({ children, noun, label, onClose }: BarProps) {
-  if (children === null && onClose === null) return null;
-  return (
-    <div className="flex min-h-8 items-center gap-2">
-      <div className="text-muted-foreground min-w-0 flex-1 text-xs">{children}</div>
-      {onClose === null ? null : (
-        <Button type="button" variant="ghost" size="sm" className="pointer-coarse:h-11" onClick={onClose}>
-          <X aria-hidden="true" />
-          {label}
-          <span className="sr-only"> {noun}</span>
-        </Button>
-      )}
-    </div>
-  );
 }
 
 interface FailedProps {
@@ -116,9 +97,12 @@ function Look<What>({ look, isAtOnce, title, version, source, children }: LookPr
   const { n } = version;
   const file: FileToShow = { source, version, type: typeOf(version) };
   // A source is of one version, whose file never changes: another object that says the same is no other file.
-  const loadThis = useCallback((signal: AbortSignal) => load(file, signal), [load, source]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadThis = useCallback(
+    (signal: AbortSignal) => load(file, signal),
+    [load, source], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const { state, open, close } = useLook({ load: loadThis, isAtOnce, isHeavy });
-  const host = useRef<HTMLDivElement>(null);
+  const host = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const moveFocus = useFocus(state.is === 'closed', host, opener);
   const start = () => {
@@ -129,34 +113,30 @@ function Look<What>({ look, isAtOnce, title, version, source, children }: LookPr
     moveFocus();
     close();
   };
-  if (state.is === 'closed') return children(start, opener);
-  const name = `${title}, version ${n}`;
-  const onClose = isAtOnce ? null : stop;
+  if (state.is === 'closed') {
+    return (
+      <div className="grid gap-1.5">
+        {children(start, opener)}
+        {look.warning === undefined ? null : <Reason>{look.warning}</Reason>}
+      </div>
+    );
+  }
+  const isLoading = state.is === 'loading';
   return (
-    <div
+    <FullWindow
       ref={host}
-      role="group"
-      aria-label={name}
-      aria-busy={state.is === 'loading'}
-      tabIndex={-1}
-      className="grid min-w-0 gap-1.5 outline-none"
-      data-look={state.is}
+      title={title}
+      n={n}
+      noun={noun}
+      about={state.is === 'shown' ? about(state.what) : isLoading ? <span role="status">Loading {noun}…</span> : null}
+      isShown={state.is === 'shown'}
+      isBusy={isLoading}
+      closeLabel={isLoading ? 'Stop loading' : 'Close'}
+      onClose={isAtOnce || state.is === 'failed' ? null : stop}
     >
-      {state.is === 'loading' ? (
-        <Bar noun={noun} label="Stop loading" onClose={onClose}>
-          <span role="status">Loading {noun}…</span>
-        </Bar>
-      ) : null}
-      {state.is === 'shown' ? (
-        <>
-          <Bar noun={noun} label="Close" onClose={onClose}>
-            {about(state.what)}
-          </Bar>
-          <Shown what={state.what} name={name} file={file} />
-        </>
-      ) : null}
+      {state.is === 'shown' ? <Shown what={state.what} name={`${title}, version ${n}`} file={file} /> : null}
       {state.is === 'failed' ? <Failed n={n} state={state} onRetry={open} /> : null}
-    </div>
+    </FullWindow>
   );
 }
 
@@ -164,8 +144,6 @@ const TILE = cn(
   'bg-muted hover:bg-accent grid h-40 w-full cursor-pointer place-items-center rounded-lg text-sm',
   'focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]',
 );
-
-const Reason = ({ children }: { children: string }) => <p className="text-muted-foreground text-xs">{children}</p>;
 
 function currentOf<What>(look: LookOf<What>) {
   return function CurrentFile(props: ViewerProps) {

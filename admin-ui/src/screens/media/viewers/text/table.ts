@@ -24,24 +24,26 @@ interface Input {
   isCut: boolean;
 }
 
-/** Every whole row. Fails with the parser's reason. */
-function rowsOf({ text, isCut }: Input, delimiter: CsvDelimiter): string[][] {
+/** Every whole row, without the empty lines; `""` alone in a line is a row. Fails with the parser's reason. */
+function* rowsOf({ text, isCut }: Input, delimiter: CsvDelimiter): Generator<string[]> {
   const parser = new CsvParser(delimiter);
-  const rows = parser.push(text);
-  return isCut ? rows : [...rows, ...parser.end()];
+  for (const line of text.split(/(?<=\n)/)) {
+    const rows = parser.push(line);
+    const isEmptyLine = line.trim() === '' && rows.length === 1 && rows[0]!.length === 1 && rows[0]![0]!.trim() === '';
+    if (!isEmptyLine) yield* rows;
+  }
+  if (!isCut) yield* parser.end();
 }
 
 /** How many columns the first row has with a delimiter; 0 when it cannot be read so. */
-function columnsWith({ text, isCut }: Input, delimiter: CsvDelimiter): number {
-  const parser = new CsvParser(delimiter);
+function columnsWith(input: Input, delimiter: CsvDelimiter): number {
   try {
-    for (const line of text.split(/(?<=\n)/)) {
-      const [first] = parser.push(line);
-      if (first) return first.length;
-    }
-    return isCut ? 0 : (parser.end()[0]?.length ?? 0);
+    const [first] = rowsOf(input, delimiter);
+    return first?.length ?? 0;
   } catch {
-    return 0;
+    // Without quotes only the number of columns is refused: this is the delimiter, and the parser says what is wrong.
+    const line = /[^\r\n]+/.exec(input.text)?.[0] ?? '';
+    return line.includes('"') ? 0 : line.split(delimiter).length;
   }
 }
 
@@ -49,8 +51,6 @@ function delimiterOf(input: Input): CsvDelimiter {
   const columns = DELIMITERS.map((delimiter) => columnsWith(input, delimiter));
   return DELIMITERS[columns.indexOf(Math.max(...columns))]!;
 }
-
-const isBlank = (row: readonly string[]): boolean => row.length === 1 && row[0] === '';
 
 /** A row with as many cells as the table has columns. */
 function filled(row: readonly string[], columns: number): string[] {
@@ -62,14 +62,14 @@ function filled(row: readonly string[], columns: number): string[] {
 export function readTable(input: Input): Table | { problem: string } {
   let all: string[][];
   try {
-    all = rowsOf(input, delimiterOf(input)).filter((row) => !isBlank(row));
+    all = [...rowsOf(input, delimiterOf(input))];
   } catch (error) {
     return { problem: error instanceof Error ? error.message : String(error) };
   }
   const [head, ...rows] = all;
   if (head === undefined) return { problem: 'no whole row was read' };
   const shown = rows.slice(0, ROWS_SHOWN);
-  const columns = Math.max(...[head, ...shown].map((row) => row.length));
+  const columns = all.reduce((most, row) => Math.max(most, row.length), 0);
   return {
     head: filled(head, columns),
     rows: shown.map((row) => filled(row, columns)),

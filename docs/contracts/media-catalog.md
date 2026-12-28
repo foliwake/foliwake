@@ -1616,6 +1616,7 @@ of a player, below; there the browser itself says that a page of the dashboard s
   - A PDF, up to 50,000,000 bytes, is read when a person asks, and shown by the browser's own viewer in an `<iframe>`
     from a `blob:` address. The page checks that the file begins with `%PDF-` and sets the type `application/pdf`
     itself. A file that says it is a PDF and is a page is refused.
+  - Over the whole window it is the same element as in the details, so nothing is read again.
 - **The Content-Security-Policy of the dashboard** is `default-src 'self'; img-src 'self' blob:; frame-src blob:;
   frame-ancestors 'self'`.
   - `frame-src blob:` is there for the PDF. Only a script of the dashboard can make such an address, and no address of

@@ -7,6 +7,9 @@ import { type FileToShow, type ShownProps, lookViewer, upTo } from './look/Look'
 import { NotShown } from './look/problem';
 import { SaveFile } from './look/SaveFile';
 import { useBlobAddress } from './look/use-blob-address';
+import { FILLS } from './window/FullWindow';
+
+import { cn } from '@/lib/utils';
 
 const PDF_MAX_BYTES = 50_000_000;
 const PDF_START = '%PDF-';
@@ -32,14 +35,16 @@ function Pdf({ what, name, file: { source, version } }: ShownProps<Blob>) {
         <iframe
           src={`${address}${VIEW}`}
           title={name}
-          className="bg-muted h-[70dvh] w-full rounded-lg border"
+          className={cn('bg-muted h-[70dvh] w-full shrink-0 rounded-lg border', FILLS)}
           data-testid="media-pdf"
         />
       )}
-      <p className="text-muted-foreground text-xs">
-        Some phones show the first page only, or nothing. Then download the file.
-      </p>
-      <SaveFile version={version} source={source} />
+      <div className="grid gap-1.5 group-data-full/window:hidden">
+        <p className="text-muted-foreground text-xs">
+          Some phones show the first page only, or nothing. Then download the file.
+        </p>
+        <SaveFile version={version} source={source} />
+      </div>
     </>
   );
 }
@@ -52,6 +57,7 @@ export const pdf = lookViewer<Blob>({
   icon: FileText,
   atOnceBytes: 0,
   refuses: (bytes) => (navigator.pdfViewerEnabled ? isTooLarge(bytes) : NO_VIEWER),
+  warning: 'A link in a PDF can open in place of this dashboard.',
   isHeavy: true,
   load,
   about: () => null,

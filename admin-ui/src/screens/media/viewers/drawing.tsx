@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { DAMAGED, checkDrawing } from './drawing/check';
 import { type FileToShow, type ShownProps, lookViewer, upTo } from './look/Look';
 import { useBlobAddress } from './look/use-blob-address';
+import { FILLS } from './window/FullWindow';
 
 import { cn } from '@/lib/utils';
 
@@ -34,7 +35,7 @@ function Drawing({ what, name }: ShownProps<Blob>) {
     );
   }
   return (
-    <div className={cn('h-64 overflow-hidden rounded-lg border p-3', CHEQUER)}>
+    <div className={cn('h-64 overflow-hidden rounded-lg border p-3', FILLS, CHEQUER)}>
       {address === null ? null : (
         <img
           src={address}
@@ -43,7 +44,10 @@ function Drawing({ what, name }: ShownProps<Blob>) {
           data-testid="media-drawing"
           // Once it is drawn nobody needs the address, and "Open image in new tab" would make a page of it.
           onLoad={() => URL.revokeObjectURL(address)}
-          onError={() => setIsBroken(true)}
+          onError={() => {
+            URL.revokeObjectURL(address);
+            setIsBroken(true);
+          }}
         />
       )}
     </div>

@@ -140,6 +140,25 @@ describe('CSV', () => {
     ]);
   });
 
+  test('an empty value in quotes is a row, and an empty line is none', () => {
+    assert.deepEqual(tableOf('a\n""\n\nb\n""').rows, [[''], ['b'], ['']]);
+    assert.deepEqual(tableOf('\n\na,b\n1,2\n').head, ['a', 'b']);
+  });
+
+  test('more columns than the parser takes are said, not taken for one', () => {
+    const wide = Array.from({ length: 257 }, (_, i) => `c${i}`);
+    for (const sign of [',', ';', '\t']) {
+      const { problem } = tableOf(`${wide.join(sign)}\n`);
+      assert.match(problem, /more than 256 fields/);
+    }
+  });
+
+  test('columns of rows that are not shown are counted', () => {
+    const rows = ['a,b', ...Array.from({ length: 60 }, () => '1,2'), '1,2,3'];
+    const { columns, head } = tableOf(rows.join('\n'));
+    assert.deepEqual([columns, head], [3, ['a', 'b', '']]);
+  });
+
   test('it says how many rows and columns there are', () => {
     const wide = Array.from({ length: 60 }, (_, i) => `c${i}`).join(',');
     const file = (rows, line = '1,2') => ['a,b', ...Array.from({ length: rows }, () => line)].join('\n');

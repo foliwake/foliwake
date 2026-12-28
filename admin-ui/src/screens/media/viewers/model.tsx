@@ -8,6 +8,7 @@ import { ModelBar, onModelKey } from './model/ModelBar';
 import { MODEL_MAX_BYTES } from './model/limits';
 import { type ModelState, useModel } from './model/use-model';
 import type { FileViewer, ViewerProps } from './viewer';
+import { FILLS, FullWindow } from './window/FullWindow';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -52,14 +53,15 @@ function ModelStage({ host, name, state, describedBy, className }: StageProps) {
   );
 }
 
-/** The wheel zooms a model that has the focus; over any other one it moves the page, as everywhere. */
+/** The wheel zooms a model that has the focus or the whole window; over any other one it moves the page. */
 function useWheelInFocusOnly(host: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const element = host.current;
     if (element === null) return;
     const onWheel = (event: WheelEvent) => {
       const isPinch = event.ctrlKey;
-      if (!isPinch && document.activeElement !== element) event.stopPropagation();
+      const isAlone = element.closest('[data-full]') !== null;
+      if (!isPinch && !isAlone && document.activeElement !== element) event.stopPropagation();
     };
     element.addEventListener('wheel', onWheel, { capture: true, passive: true });
     return () => element.removeEventListener('wheel', onWheel, { capture: true });
@@ -96,6 +98,7 @@ interface LookProps extends ViewerProps {
 
 function Look({ item, title, version, source, frame, children }: LookProps) {
   const host = useRef<HTMLDivElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const again = useRef<HTMLButtonElement>(null);
   const contents = useId();
@@ -111,15 +114,22 @@ function Look({ item, title, version, source, frame, children }: LookProps) {
   };
   const name = `${title}, version ${version.n}`;
   return (
-    <div className="grid gap-1.5">
+    <FullWindow
+      ref={dialog}
+      title={title}
+      n={version.n}
+      noun="the model"
+      isShown={state.is === 'shown'}
+      onClose={state.is === 'shown' ? stop : null}
+    >
       {state.is === 'closed' ? children(start, opener) : null}
-      <ModelStage host={host} name={name} state={state} describedBy={contents} className={frame} />
+      <ModelStage host={host} name={name} state={state} describedBy={contents} className={cn(frame, FILLS)} />
       {state.is === 'loading' ? (
         <Button type="button" variant="ghost" className="justify-self-end pointer-coarse:h-11" onClick={stop}>
           Stop loading
         </Button>
       ) : null}
-      {state.is === 'shown' ? <ModelBar model={state.controls} onClose={stop} /> : null}
+      {state.is === 'shown' ? <ModelBar model={state.controls} /> : null}
       <p id={contents} className="text-muted-foreground text-xs empty:hidden" data-testid="media-model-contents">
         {state.is === 'shown' ? state.contents : null}
       </p>
@@ -142,7 +152,7 @@ function Look({ item, title, version, source, frame, children }: LookProps) {
           </>
         ) : null}
       </div>
-    </div>
+    </FullWindow>
   );
 }
 
