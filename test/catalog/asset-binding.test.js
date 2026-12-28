@@ -57,7 +57,7 @@ test('the forms of a reference', () => {
 });
 
 test('an item is found by its path, a former path and its id; near names count former paths', () => {
-  const item = { id: ITEM, path: 'maps/old-town', aliases: ['town/map'] };
+  const item = { id: ITEM, kind: 'image', path: 'maps/old-town', aliases: ['town/map'] };
   const index = new AssetIndex({ items: { [ITEM]: item } });
   for (const name of ['maps/old-town', 'town/map']) assert.equal(index.find({ by: 'path', path: name }), item);
   assert.equal(index.find({ by: 'id', id: ITEM }), item);
