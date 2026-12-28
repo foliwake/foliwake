@@ -3,7 +3,19 @@ import { procedure, router } from '../trpc.js';
 import { readChanges, submitPublish } from './publish.js';
 import { submitPreview } from './preview.js';
 import { readRollbackChanges } from './rollback-changes.js';
-import { changesInput, changesSchema, channelOperationSchema, previewInput, publishAnswerSchema, publishInput, rollbackChangesInput, rollbackChangesSchema, rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
+import {
+  changesInput,
+  changesSchema,
+  channelOperationSchema,
+  previewInput,
+  publishAnswerSchema,
+  publishInput,
+  rollbackChangesInput,
+  rollbackChangesSchema,
+  rollbackInput,
+  unpreviewInput,
+  unpublishInput,
+} from './schemas.js';
 
 export const channelsRouter = router({
   /** What publishing the preview the caller saw would change on live, page by page. */
@@ -25,12 +37,16 @@ export const channelsRouter = router({
   unpublish: procedure
     .input(unpublishInput)
     .output(channelOperationSchema)
-    .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitOperation(ctx, input, 'unpublish', 'publish.live'))),
+    .mutation(async ({ ctx, input }) =>
+      channelOperationSchema.parse(await submitOperation(ctx, input, 'unpublish', 'publish.live')),
+    ),
   /** Removes one page from the preview (by its path); live is unchanged. Answers the operation. */
   unpreview: procedure
     .input(unpreviewInput)
     .output(channelOperationSchema)
-    .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitOperation(ctx, input, 'unpreview', 'preview'))),
+    .mutation(async ({ ctx, input }) =>
+      channelOperationSchema.parse(await submitOperation(ctx, input, 'unpreview', 'preview')),
+    ),
   /** What making an earlier site release live again would change on live now (pages and code). */
   rollbackChanges: procedure
     .input(rollbackChangesInput)
@@ -40,5 +56,7 @@ export const channelsRouter = router({
   rollback: procedure
     .input(rollbackInput)
     .output(channelOperationSchema)
-    .mutation(async ({ ctx, input }) => channelOperationSchema.parse(await submitOperation(ctx, input, 'rollback', 'release.rollback'))),
+    .mutation(async ({ ctx, input }) =>
+      channelOperationSchema.parse(await submitOperation(ctx, input, 'rollback', 'release.rollback')),
+    ),
 });

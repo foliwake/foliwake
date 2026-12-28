@@ -1,8 +1,22 @@
 // What a preview would change on live, page by page:
 // the pages of the preview's content release that live does not have, or has with
 // another rendering (entry digests), and the pages live has that the preview does not.
-import { PREVIEW_PREFIX, contentReleaseKey, createRecordReader, entryDigest, findEntry, refKey, siteReleaseKey } from '../publish/records.js';
-import type { ContentReleaseRecord, KeyPrefix, SiteRefRecord, SiteReleaseId, SiteReleaseRecord } from '../publish/records.js';
+import {
+  PREVIEW_PREFIX,
+  contentReleaseKey,
+  createRecordReader,
+  entryDigest,
+  findEntry,
+  refKey,
+  siteReleaseKey,
+} from '../publish/records.js';
+import type {
+  ContentReleaseRecord,
+  KeyPrefix,
+  SiteRefRecord,
+  SiteReleaseId,
+  SiteReleaseRecord,
+} from '../publish/records.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { openStore } from '../store/index.js';
 
@@ -37,10 +51,19 @@ export async function previewChanges(site: CredentialedSite): Promise<PreviewCha
     }
     // As the publisher compares: the preview's media keys without their `preview/` prefix, and the
     // page's path too (a move changes no digest).
-    const asLive = { ...entry, media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)) };
-    if (before.path !== entryPath || entryDigest(before.entry, liveContent!.html_contract) !== entryDigest(asLive, previewContent!.html_contract)) pages.push({ id: entry.page_id, path: entryPath, change: 'changed' });
+    const asLive = {
+      ...entry,
+      media: entry.media.map((key) => (key.startsWith(PREVIEW_PREFIX) ? key.slice(PREVIEW_PREFIX.length) : key)),
+    };
+    if (
+      before.path !== entryPath ||
+      entryDigest(before.entry, liveContent!.html_contract) !== entryDigest(asLive, previewContent!.html_contract)
+    )
+      pages.push({ id: entry.page_id, path: entryPath, change: 'changed' });
   }
   const inPreview = new Set(Object.values(previewContent?.entries ?? {}).map((entry) => entry.page_id));
-  const onlyLive = Object.entries(liveContent?.entries ?? {}).filter(([, entry]) => !inPreview.has(entry.page_id)).map(([entryPath, entry]) => ({ id: entry.page_id, path: entryPath }));
+  const onlyLive = Object.entries(liveContent?.entries ?? {})
+    .filter(([, entry]) => !inPreview.has(entry.page_id))
+    .map(([entryPath, entry]) => ({ id: entry.page_id, path: entryPath }));
   return { preview: previewRef?.site_release ?? null, live: liveRef?.site_release ?? null, pages, onlyLive };
 }

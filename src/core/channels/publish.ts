@@ -22,11 +22,15 @@ import type { z } from 'zod';
 
 type Ctx = { runtime: CoreRuntime; grant: Grant | null };
 
-export async function readChanges(ctx: Ctx, input: z.output<typeof changesInput>): Promise<z.output<typeof changesSchema>> {
+export async function readChanges(
+  ctx: Ctx,
+  input: z.output<typeof changesInput>,
+): Promise<z.output<typeof changesSchema>> {
   const site = await requireSiteAccess(ctx, input.site, 'read');
   if (input.select) return selectedChanges(ctx.runtime, site, { preview: input.preview, select: input.select });
   const changes = await previewChanges(await credentialedSite(ctx.runtime, site.id));
-  if (changes.preview !== input.preview) throw refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
+  if (changes.preview !== input.preview)
+    throw refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
   return changesSchema.parse(changes);
 }
 
@@ -37,7 +41,8 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
-  if (!ctx.runtime.runContent) throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
+  if (!ctx.runtime.runContent)
+    throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
   const grant = requireGrant(ctx.grant);
   const submission = { runtime: ctx.runtime, grant, site, kind: 'publish' as const, idempotencyKey };

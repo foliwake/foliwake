@@ -44,7 +44,11 @@ export type ChannelOperation = z.output<typeof channelOperationSchema>;
 
 const commit = z.string().regex(/^[0-9a-f]{40}$/);
 /** The same bound as `sites.create`'s bundle: 512 KiB under the API's 1 MB body. */
-const bundle = z.string().min(1).max(Math.ceil((512 * 1024) / 3) * 4).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+const bundle = z
+  .string()
+  .min(1)
+  .max(Math.ceil((512 * 1024) / 3) * 4)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/);
 
 /**
  * `channels.preview`: rebuild the preview from the selected sources. `expect.preview` is the preview
