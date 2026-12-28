@@ -311,8 +311,8 @@ describe('public addresses that are no pages', () => {
     const { buildIndexes, parseIndexObject } = await import('../../dist/publish/indexes.js');
     const { pagesInIndex } = await import('../../dist/operations/release-diff/addresses.js');
     const { parseQueryConfig } = await import('../../dist/publish/query.js');
-    const text =
-      "version: 1\nindices:\n  a:\n    include: ['/x/**']\n    exclude: ['/x/no']\n    target: /a.json\n    properties: [title]\n";
+    const index = "{include: ['/x/**'], exclude: ['/x/no'], target: /a.json, properties: [title]}";
+    const text = `version: 1\nindices:\n  a: ${index}\n`;
     const { config } = parseQueryConfig(Buffer.from(text));
     const entry = (fields) => ({ page_id: 'p', metadata: { title: null, fields } });
     const entries = { '/x/a': entry(), '/x/no': entry(), '/y': entry({ header: '/x/part' }), '/x/part': entry() };
