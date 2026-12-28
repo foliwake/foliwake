@@ -1,8 +1,8 @@
 // The files of the media catalog that `foliwake dev` sends, on this computer (docs/contracts/media-catalog.md §6.2):
-// the user's cache of stored files (files/local/blob-cache.ts), which `foliwake asset fetch` fills too. A file that is
-// not there is fetched first (dev-linked-fetches.ts). Every file is hashed through the handle that it is then sent from,
-// a fetched one too, once for as long as it is the same file (file-identity.ts). What is in the cache is no permission
-// to send it: that is asked before and after (dev-linked.ts).
+// the user's cache of stored files (files/local/blob-cache.ts), which `foliwake asset fetch` fills too. A file that
+// is not there is fetched first (dev-linked-fetches.ts). Every file is hashed through the handle that it is then sent
+// from, a fetched one too, once for as long as it is the same file (file-identity.ts). What is in the cache is no
+// permission to send it: that is asked before and after (dev-linked.ts).
 import { type FileHandle, open, rm, stat } from 'node:fs/promises';
 
 import type { LocalFile } from '../catalog/index.js';

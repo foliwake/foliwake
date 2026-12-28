@@ -38,8 +38,8 @@ export const devFiles = (options: DevFilesOptions): DevFiles => ({
 });
 
 /**
- * Ends what is being fetched as soon as `server` is told to close: its open answers may wait for that. Whoever waits for
- * the close waits until nothing unfinished is left on the disk, so the process may end then.
+ * Ends what is being fetched as soon as `server` is told to close: its open answers may wait for that. Whoever waits
+ * for the close waits until nothing unfinished is left on the disk, so the process may end then.
  */
 export function closesWith<T extends Server>(server: T, { linked }: DevFiles): T {
   const close = server.close.bind(server);
@@ -71,10 +71,10 @@ const isMissing = (error: unknown): boolean =>
   error instanceof NotFound || (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
 
 /**
- * A data file of the content folder or of the media catalog. Both have addresses below `/media/`, and a local file may be
- * called what a file of the catalog is: `<sha256>.mp3`. The one rule: a data file that a page of the present site links
- * by its path has its address, with its own checks. The catalog answers when there is none, or when that file cannot be
- * sent, and a data file that no page links comes last.
+ * A data file of the content folder or of the media catalog. Both have addresses below `/media/`, and a local file
+ * may be called what a file of the catalog is: `<sha256>.mp3`. The one rule: a data file that a page of the present
+ * site links by its path has its address, with its own checks. The catalog answers when there is none, or when that
+ * file cannot be sent, and a data file that no page links comes last.
  */
 async function serveStoredFile(
   res: ServerResponse,

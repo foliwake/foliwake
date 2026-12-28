@@ -1,8 +1,8 @@
-// The files of the media catalog that `foliwake dev` fetches into the user's cache (dev-linked-cache.ts), a few at a time
-// for the whole server. Each is fetched once, however many requests wait for it. A request that is gone waits no more:
-// a file that nobody waits for leaves the queue, and one whose fetch began is finished, since a player leaves and asks
-// again all the time. Files that a storage on this computer holds whole while it sends them count in the one budget of
-// this process for that (http/download-bound.ts).
+// The files of the media catalog that `foliwake dev` fetches into the user's cache (dev-linked-cache.ts), a few at a
+// time for the whole server. Each is fetched once, however many requests wait for it. A request that is gone waits no
+// more: a file that nobody waits for leaves the queue, and one whose fetch began is finished, since a player leaves
+// and asks again all the time. Files that a storage on this computer holds whole while it sends them count in the one
+// budget of this process for that (http/download-bound.ts).
 import { Readable } from 'node:stream';
 
 import { type LocalFile, OriginalUnavailable } from '../catalog/index.js';

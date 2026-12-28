@@ -1,8 +1,9 @@
-// The files of the deployed site that are no images, in `foliwake dev --remote`: recordings, tables, map layers, indexed
-// files and files that are only downloaded (`/media/<sha256>.<ext>`). Each is passed on as it comes, whatever its size:
-// the browser's range and ETag go to the site when they have the one form a player sends, and what the site answers
-// about the bytes (status, length, range, ETag) comes back. The type and the policy of a kind are this engine's own
-// (release-formats), never what the site said, so no answer is shown or run that should only be downloaded.
+// The files of the deployed site that are no images, in `foliwake dev --remote`: recordings, tables, map layers,
+// indexed files and files that are only downloaded (`/media/<sha256>.<ext>`). Each is passed on as it comes, whatever
+// its size: the browser's range and ETag go to the site when they have the one form a player sends, and what the site
+// answers about the bytes (status, length, range, ETag) comes back. The type and the policy of a kind are this
+// engine's own (release-formats), never what the site said, so no answer is shown or run that should only be
+// downloaded. An answer that does not fit the request is not passed on (remote-file-checks.ts).
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';

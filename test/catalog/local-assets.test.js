@@ -153,7 +153,7 @@ const recording = {
 };
 const LINKS = '[a](asset:signs/arm)\n\n[b](asset:signs/arm)';
 
-test('a linked file is checked by `page check` and `foliwake dev` alike; dev knows which files pages link', async () => {
+test('a linked file is checked by `page check` and `foliwake dev` alike; dev knows which pages link', async () => {
   const checked = await built(LINKS, linked({ item: recording }));
   assert.deepEqual(checked.codes, []);
   const pictures = { describe: async () => assert.fail('no picture'), placeholder: () => ({ ok: true }) };
