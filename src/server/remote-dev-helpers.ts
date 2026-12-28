@@ -3,9 +3,12 @@
 
 import { BRAND } from '@foliwake/release-formats/brand';
 import { BLOCK_CATALOG_PATH } from '@foliwake/release-formats/block-catalog';
+import { unprefixedAssetPath } from '@foliwake/release-formats/delivery-paths';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
+import { isDownloadAddress } from './dev-downloads.js';
 import { CODE_PREFIXES, decodeSegments, isEngineFile } from './local-code.js';
 import type { RemoteTarget } from './remote-config.js';
+import { isTemplateAssetPath } from './site-code-routes.js';
 
 export const TAG = `[${BRAND.command}]`;
 export const LISTEN_HOST = '127.0.0.1';
@@ -45,6 +48,16 @@ export type RemoteRoute =
   | { kind: 'page'; path: string }
   | { kind: 'not-found' };
 
+/**
+ * A path that is no local file and no page: an image under an asset prefix (`/news/_fw/media/…`), fetched by its
+ * default form, or a file that is only downloaded, which never reaches the remote site. Null for any other path.
+ */
+function prefixedAssetRoute(rawPath: string): RemoteRoute | null {
+  if (isDownloadAddress(rawPath)) return { kind: 'not-found' };
+  const assetPath = unprefixedAssetPath(rawPath);
+  return REMOTE_MEDIA_PATTERN.test(assetPath) ? { kind: 'media', path: assetPath } : null;
+}
+
 /** Classifies a raw request path (without the query). Unsafe paths are `not-found` and never reach the remote site. */
 export function classifyRemoteRoute(rawPath: string): RemoteRoute {
   if (!rawPath.startsWith('/') || rawPath.length > MAX_PATH_LENGTH) return { kind: 'not-found' };
@@ -65,7 +78,9 @@ export function classifyRemoteRoute(rawPath: string): RemoteRoute {
   if (segments.slice(0, -1).some((s) => s === '')) return { kind: 'not-found' };
   if (segments.some((s) => s.startsWith('.'))) return { kind: 'not-found' };
   if (/[\u0000-\u0020\u007f]/.test(rawPath)) return { kind: 'not-found' };
-  return { kind: 'page', path: rawPath };
+  // A template's file is served from the working directory (serveSiteCode), whatever its folders are called.
+  const page: RemoteRoute = { kind: 'page', path: rawPath };
+  return isTemplateAssetPath(segments) ? page : (prefixedAssetRoute(rawPath) ?? page);
 }
 
 /** The remote URL of a page or media path: always on `origin`, or null. */

@@ -150,6 +150,15 @@ test(DELIVERY_TEST, async () => {
   assert.equal(ranged.headers['accept-ranges'], 'bytes');
 });
 
+test('a file that is only downloaded has cache keys of its own; all other assets keep theirs', async () => {
+  const { assetCacheKey } = await import('@foliwake/origin/response-cache');
+  const hash = sha(GEO);
+  assert.equal(assetCacheKey('test', `media/${hash}.fwdl`), `download-v1/asset/test/media/${hash}.fwdl`);
+  for (const key of [`media/${hash}.jpg`, `media/${hash}.mp3`, `code/cd_${'1'.repeat(32)}/a.js`]) {
+    assert.equal(assetCacheKey('test', key), `v10/asset/test/${key}`);
+  }
+});
+
 test('an asset cached before the registry delivery (format v9) is never served: asset keys are v10', async () => {
   const { assetCacheKey } = await import('@foliwake/origin/response-cache');
   const { assetFromCache } = await import('../../packages/worker-origin/src/asset-response.js');

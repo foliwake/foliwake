@@ -1070,7 +1070,8 @@ took.
     ([releases-delivery.md](releases-delivery.md) §2.1);
   - preview and branch hosts, by the rules of that document (§3.4.1);
   - the read broker of a store of one site, by the key's shape; on a store an organisation shares, only a key the
-    site's committed chain lists.
+    site's committed chain lists;
+  - a file that is only downloaded (`fwdl`) by the narrower rules of §8.1.
 - **`private`**, at `private/<sha256>.<ext>`, is sent by the engine's authenticated API only, to a caller with
   `media.read` on the scope, after the check of §9.
 
@@ -1094,8 +1095,9 @@ took.
 
 ### 8.1 Files that are only downloaded (`fwdl`)
 
-The policy for versions of the kind `file` (§4.1). It is written before anything stores or sends one: every part that
-does must follow it, and until then no key `media/<sha256>.fwdl` is written.
+The policy for versions of the kind `file` (§4.1). Every responder below follows it. Nothing writes a key
+`media/<sha256>.fwdl` yet: no upload takes one, no procedure of the catalog makes such a version and no release lists
+one, so today the rules decide only about objects that somebody put into the storage by other means.
 
 - **Key.** `media/<sha256>.fwdl`, written once, at the upload. There is no private copy and no second one for
   publication. `original` is no part of the key: two items may share the bytes under two names.
@@ -1103,13 +1105,20 @@ does must follow it, and until then no key `media/<sha256>.fwdl` is written.
   - Public HTTP: only once a committed release of the site's live history lists the key, as for every key of `media/`.
   - Protected preview and branch hosts: once a committed release of the preview's history lists it, not the current one
     alone.
-  - The read broker: only by the committed **live** history, in all four of its operations, also on a store of one site,
-    where other keys of `media/` are answered by their shape. A preview never goes through it.
-  - The engine's API: to a member who may read the files of the site. An upload that was never published is guarded as a
-    recording behind a pointer is, not as an original of an image.
+  - The read broker: only by the committed **live** history, in each operation that streams the file or tells its
+    facts, also on a store of one site, where other keys of `media/` are answered by their shape. A preview never goes
+    through it. Its read of a whole object (`read()`) refuses every such file, listed or not, before it reads anything.
+    It proves this itself, as an origin does (releases-delivery.md §2.1): the release live now first, then its
+    history. A file that history does not list is refused; a history longer than one read may walk is `503` until the
+    reads after it have walked the rest (releases-delivery.md §8.6.6). The origin and the broker of a Worker each walk
+    for themselves: the broker begins once the origin has its proof, so such a file takes about twice as many requests
+    as an image that the same release lists.
+  - The engine's API: to a member who may read the files of the site (`files.read`), by hash
+    ([files-api.md](files-api.md) "Download"). An upload that was never published is guarded as a recording behind a
+    pointer is, not as an original of an image.
 - A file that was published is public under its address from then on, also when the page that links it is restricted.
-- **Headers.** One policy for every responder and every kind of answer (`GET`, `HEAD`, `206`, `304`, an answer from a
-  cache), whatever `original` says:
+- **Headers.** One policy for every responder and every answer about the file, whatever `original` says: `GET`, `HEAD`,
+  `206`, `304`, the `416` of a range beyond its end, and an answer from a cache:
 
   ```http
   Content-Type: application/octet-stream
@@ -1122,7 +1131,31 @@ does must follow it, and until then no key `media/<sha256>.fwdl` is written.
   Ranges are allowed. `attachment` has no file name at the address by hash, since one address may have several names:
   the name stands in the `download` of the link. A download by item and version names its file, made by the engine from
   the path of the item and `original`, both of a restricted alphabet.
+- The policy is one function of the shared formats (`downloadOnlyHeaders`, `@foliwake/release-formats/download-only`).
+  A responder gives it the headers of its own (caching, length, ranges), and none of them can replace one of these.
+- A refusal is no answer about the file: `403`, `404`, `422` and `503` say the same for a file that is not there. They
+  are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
+- An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder that
+  takes prefixes decides by its default form. The dev servers refuse exactly the addresses an origin takes for such a
+  file; a local file whose folders only look like one (`scripts/demo.fwdl/app.js`) is served as any other.
+
+| Responder | Answer |
+| --- | --- |
+| Live, preview and branch listeners, also behind the one-port server's sign-in; the delivery Worker | sends it: `GET`, `HEAD`, one range, `304`; `416` for a range beyond the end |
+| The Worker's edge cache | the same headers for a hit; ranges go to the store. The files have cache keys of their own (`download-v1`), so images and data files keep theirs |
+| An origin over a store that cannot stream | `503` |
+| Website history, the review route of an integration | `403`; the availability check of a version hashes it as it streams |
+| The files API, with a sign-in key | sends it whole, `GET` only; `Range` is ignored. A dashboard session gets `404` |
+| A version of an item (`GET …/media/items/<item id>/versions/<n>`) | `422 MEDIA_KIND_UNSUPPORTED` (its download is not built yet) |
+| The thumbnail of a version | `422 MEDIA_KIND_UNSUPPORTED`, as for any item that is no picture, also with an `If-None-Match` |
+| `foliwake dev`, `foliwake dev --remote` | `404`, before a file is read or the deployed site is asked |
+| The media proxy of an application (`@foliwake/server`) | `404`, without asking the site: it takes images only |
+| Varnish, both templates | passes every such address, keeps no copy |
+
+- An address with another spelling of the extension (`.FWDL`) or with the author's own (`.html`) names no such file.
+- `fwdl` is no kind of data file: the engine's kinds registry refuses to start with it, `files.allow` cannot name it,
+  and a page, a pointer, a push or an upload that names one gets what any unknown extension gets.
 - The promise is that opening the address never shows or runs the file. It is not that scripts of the site cannot fetch
   its bytes: they are the site's own code.
 

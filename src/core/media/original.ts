@@ -46,9 +46,12 @@ export async function originalBytes(store: Store, version: ItemVersion, signal?:
   }
 }
 
+const NO_DOWNLOADS_YET = 'This item is a file to download, not a picture; it cannot be read by its item yet.';
+
 /** Missing or damaged is a "no" for this picture; a storage that did not answer may answer later. */
 function unavailable({ why, message }: OriginalUnavailable) {
   const text = `The picture cannot be read: ${message}.`;
+  if (why === 'download') return refusal('MEDIA_KIND_UNSUPPORTED', 'refused', NO_DOWNLOADS_YET);
   if (why === 'unread') return refusal('MEDIA_ORIGINAL_UNREAD', 'unavailable', text);
   return refusal('MEDIA_ORIGINAL_MISSING', 'not_found', text);
 }

@@ -7,6 +7,7 @@ import { test } from 'node:test';
 
 import { IMAGE_EXTENSIONS } from '@foliwake/release-formats/constants';
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
+import { DOWNLOAD_ONLY_EXTENSION } from '@foliwake/release-formats/download-only';
 
 import { REFERENCE_IMAGE_EXTENSIONS } from '../../dist/content/reference-images.js';
 import {
@@ -60,8 +61,9 @@ test('anything else is refused: other namespaces, channels, traversal, names and
   for (const [key, channel] of refused) assert.equal(parsePublicObject(key, channel), null, `${key} on ${channel}`);
 });
 
-test('the media extensions are the union of the three engine tables', () => {
-  const union = new Set([...IMAGE_EXTENSIONS, ...REFERENCE_IMAGE_EXTENSIONS, ...Object.keys(DATA_FILE_FORMATS)]);
+test('the media extensions are the union of the three engine tables and the format of downloads', () => {
+  const tables = [...IMAGE_EXTENSIONS, ...REFERENCE_IMAGE_EXTENSIONS, ...Object.keys(DATA_FILE_FORMATS)];
+  const union = new Set([...tables, DOWNLOAD_ONLY_EXTENSION]);
   assert.deepEqual([...PUBLIC_MEDIA_EXTENSIONS], [...union].sort());
   assert.ok(PUBLIC_MEDIA_EXTENSIONS.includes('.svg'));
 });

@@ -634,15 +634,21 @@ test('a walk that passed kept evidence dropped under it answers 503, then the ne
   assert.equal((await get(port, nothing)).statusCode, 404, 'release 0 read again, release 1 kept: all checked');
 });
 
-test('progress lost to the budget between batches answers 503 on every request, never 404', async () => {
-  const { store } = storeWithHistory(30);
+test('evidence lost to the budget between batches: each request still goes on below the last, never 404', async () => {
+  const { store, reads } = storeWithHistory(30);
   // A release costs 3 evidence keys (its media key, its id and its parent): about 15 releases fit.
   const readLimits = { ...limits, evidenceBytes: 15 * 3 * 180 };
   const { port, logged } = await originOver(store, { readLimits });
-  for (let attempt = 0; attempt < 4; attempt++) {
-    assert.equal((await get(port, `/${mediaKeyOf(25)}`)).statusCode, 503, `attempt ${attempt}`);
+  for (const expected of [503, 503, 200, 200]) {
+    reads.length = 0;
+    assert.equal((await get(port, `/${mediaKeyOf(25)}`)).statusCode, expected);
+    assert.ok(countOf(reads, 'site-releases/') <= 10, 'a bounded batch');
   }
   assert.ok(logged.some((line) => line.includes('over its budget')));
+  const nothing = `/media/${'f'.repeat(64)}.png`;
+  const answers = [];
+  for (let attempt = 0; attempt < 3; attempt++) answers.push((await get(port, nothing)).statusCode);
+  assert.deepEqual(answers, [503, 503, 404], 'an absence is proved by the whole chain only');
   assert.equal((await get(port, `/${mediaKeyOf(5)}`)).statusCode, 200, 'within the first batch');
 });
 

@@ -106,6 +106,11 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   keeps its format's own extension; only true aliases of one format are folded, and no data format has one yet. An
   origin deployed before a row was added serves that format without its type: deploy the origins (a Worker, the Docker
   server) before a site allows a new kind.
+- **Files that are only downloaded (amendment 2026-12-28).** `media/<sha256>.fwdl` holds a file of any type that nobody
+  checked ([media-catalog.md](media-catalog.md) §8.1). The rules above decide who is sent it; its headers are those of
+  that section on every responder, never those of a data file. The read broker of a Worker answers it only once the
+  committed live history lists it, not by the shape of its key. In the Worker's cache these files have keys of their own
+  (`download-v1`); those of all other assets stay `v10`. Nothing writes such an object yet.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -826,8 +831,8 @@ Why `CDN-Cache-Control` instead of `s-maxage` with `stale-if-error`: in [RFC 911
   neither the asset prefix nor the query string, so neither may make another copy in a shared cache:
   - Both Varnish templates drop an accepted prefix and the query string of an asset before the hash and before the
     request to the origin. They use the origin's own prefix rule, so an address the origin refuses stays refused.
-    `.fwix` addresses are passed as they were sent (§8.6.8). A BAN by the path of an asset takes the same form, so a
-    prefixed path evicts the one copy.
+    `.fwix` addresses are passed as they were sent (§8.6.8), and so are `.fwdl` ones (§2.1). A BAN by the path of an
+    asset takes the same form, so a prefixed path evicts the one copy.
   - An asset asked with a query string is answered as without one, except `Cache-Control: private, max-age=31536000,
     immutable` (on `206` and `304` too): the browser keeps it, a shared cache does not. The origin, the Worker and
     Varnish all say so, which covers a CDN in front of any of them. It is not refused or redirected, because a
@@ -959,8 +964,8 @@ differences:
   against its SHA-256 (SQLite reads a value only whole); an S3-compatible store reads only the range.
 - Behind Varnish (`foliwake server` with its cache, `cache:up`), Varnish drops `Range` from a cacheable fetch, fetches
   the whole file, which the origin checks as above, and answers ranges and `If-Range` from its copy. A request that
-  Varnish passes (credentials, cookies, an unknown host, every `.fwix` address) reaches the origin with its `Range`, and
-  the origin's `206` is not stored. A passed `Range` that is not one range is answered as the origin decides.
+  Varnish passes (credentials, cookies, an unknown host, every `.fwix` and `.fwdl` address) reaches the origin with its
+  `Range`, and the origin's `206` is not stored. A passed `Range` that is not one range is answered as the origin decides.
 
 `foliwake dev` answers one range of a data file whose format takes ranges (registry v2 amendment, §2.1) the same way,
 with `Cache-Control: no-store` and the SHA-256 of the file as its ETag, and a matching `If-None-Match` with `304`.
@@ -1030,6 +1035,7 @@ A Worker isolate has 128 MiB, shared by all its requests, and going over ends th
 | Cache copies held until proved | 16 MiB, at most 4 | Not copied: another store read on the next request. Over 16 MiB, never cached |
 | Eligibility evidence | 4 MiB of heap, held to it at the end of each request | Dropped and proved again. Over it a walk still checks every release it reads, and keeps nothing of them (amended 2026-12-13) |
 | Releases read by one history walk | 100 | `503 no-store`, never `404`, when the walk has not reached the end of the chain; logged. The next request goes on below what was kept (amended 2026-12-13) |
+| Places of walks kept | 1,000 for media, 1,000 for code, and 1,000 in the read broker; about 0.6 MiB each (estimated) | The one used longest ago is forgotten: the next request for that asset starts at the newest release, or below what the evidence keeps (added 2026-12-28) |
 | Largest code or media file delivered (`maxAssetBytes`) | 100 MiB, set by `MAX_ASSET_BYTES` in the Worker's configuration | `503 no-store`, before any of it is read; logged with its key and size |
 
 Eligibility looks in the current release first, so the usual asset request walks no history. A walk stops at the release that proves the asset. A code file's proof reads no content release, and of all the code releases it passes it reads only the one asked for: the walk keeps their ids, not their file names. A negative answer is never kept. A burst of misses reads a record or body once per isolate. A history that loops answers 503, in every mode.
@@ -1050,12 +1056,17 @@ passes those releases without reading them and goes on below, so a history longe
 batches of 100, one per request, and a key that only an older release lists is served after a `503` or more,
 never answered `404`. A release whose evidence is not kept (over the budget) is still checked for the key asked
 for; it is only checked again by the next walk. Only a walk that kept every release on its path records the path
-as fully known. Evidence over the budget is still dropped at the end of a request, progress with it, and the
-next walk starts again from the reference. A proof stops the walk at the release that lists the key; an absence
-needs the whole chain checked. So a key in batch *n* (or an absence) is reached only while the evidence of the
-*n − 1* completed batches before it is kept together, in the same isolate, with no drop in between; the batch
-that holds the key need not fit, since over the budget a release is still checked. When those preceding batches
-do not fit 4 MiB, the key answers `503` on every request. A new isolate starts from nothing. Delivery by Docker sets no limits: its walk
+as fully known. Evidence over the budget is still dropped at the end of a request. A proof stops the walk at the
+release that lists the key; an absence needs the whole chain checked.
+
+**The place of a walk (added 2026-12-28).** So that a dropped budget puts no walk back to its start, a walk that
+stopped also keeps, for the key it was asked for, how far it looked: the release it began at and the one to go on
+from. Releases never change, so nothing makes that wrong, and it is never an answer by itself. It takes the same few
+bytes whatever the releases list, and is not dropped with the evidence. A later request for the same key therefore
+goes on below the one before it, and a key in batch *n* (or an absence) is answered by request *n*, also when no batch
+fits 4 MiB. A proof keeps its release as the place too, so that proving it again takes one release beside the newest.
+Two things put a walk back: a new isolate starts from nothing, and of more than 1,000 keys asked for in turn the
+oldest place is forgotten. Delivery by Docker sets no limits: its walk
 reads the whole chain, and has no such outcome.
 
 **CPU time and the asset ceiling.** Delivery by a Worker requires Workers Paid. Its CPU allowance, `limits.cpu_ms`, is set in the Worker's configuration. By [Cloudflare's limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time) a request has 10 ms of CPU on Workers Free, and on Paid 30 seconds by default and up to 5 minutes. Hashing is what costs: about 18 ms of CPU per MiB read, which is **one measurement**, of one 4.7 MiB trial on the test Worker, not a rate to rely on. At that rate a file of 100 MiB costs about 1.8 s, and one small enough to cache costs twice its share on its first miss.

@@ -1,20 +1,23 @@
 // The views that hold a whole stored file in memory, the history viewer and the integration's review, refuse an
-// indexed file that delivery sends in parts only, by its size, before they read it (src/files/side-view.ts). The
-// history's availability check hashes such a file as it streams.
+// indexed file that delivery sends in parts only, by its size, before they read it (src/files/side-view.ts), and every
+// file that is only downloaded (download-only-responders.test.js). The history's availability check hashes both as they
+// stream.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
-import { isSentInPartsOnly } from '../../dist/files/side-view.js';
+import { isSentInPartsOnly, viewRefusal } from '../../dist/files/side-view.js';
 import { HistoryService } from '../../dist/history/origin.js';
 import { startIntegrationServer } from '../../dist/integration/server.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
+import { PUBLISHED } from '../helpers/download-site.js';
 import { rangesOnlyFiles, request } from '../helpers/ranges-only-site.js';
 import { LIVE_HOST, SITE, buildHistoryFixture } from '../history/fixture.js';
 import { cleanupAll } from '../publish/helpers.js';
 
 const T = { timeout: 120_000 };
 const { large, small, audio } = rangesOnlyFiles();
+const download = PUBLISHED.html;
 const REFUSAL = 'This file is too large to open here; the site sends it in parts only.\n';
 
 after(cleanupAll);
@@ -25,11 +28,11 @@ function assertRefused(response) {
   assert.match(response.headers['cache-control'], /no-store/);
 }
 
-/** `store`, with its reads of indexed files recorded. */
+/** `store`, with its reads of indexed files and downloads recorded. */
 function watched(store) {
   const reads = [];
   const noted = (op, read) => (key, options) => {
-    if (key.endsWith('.fwix')) reads.push(`${op} ${key}`);
+    if (/\.(fwix|fwdl)$/.test(key)) reads.push(`${op} ${key}`);
     return read(key, options);
   };
   return {
@@ -46,6 +49,8 @@ function watched(store) {
 test('a store that cannot tell a size: an indexed file is not shown, others cost no question', async () => {
   assert.equal(await isSentInPartsOnly({}, small.key), true);
   assert.equal(await isSentInPartsOnly({}, audio.key), false);
+  assert.match(await viewRefusal({}, download.key), /is a download/, 'a download is refused by its name alone');
+  assert.equal(await viewRefusal({}, audio.key), null);
 });
 
 describe('the review route', () => {
@@ -102,7 +107,7 @@ describe('the history viewer', () => {
     const { content_release: content } = await read(`site-releases/${fx.releases.R1}.json`);
     const key = `content-releases/${content}.json`;
     const record = await read(key);
-    record.entries['/'].media.push(large.key, small.key);
+    record.entries['/'].media.push(large.key, small.key, download.key);
     const { get } = seen.store;
     const edited = { status: 'ok', body: Buffer.from(JSON.stringify(record)), token: '"edited"', contentType: null };
     seen.store.get = (asked) => (asked === key ? Promise.resolve(edited) : get(asked));
@@ -111,7 +116,7 @@ describe('the history viewer', () => {
   before(async () => {
     memory = createMemoryStore();
     fx = await buildHistoryFixture(memory);
-    for (const { key, bytes } of [large, small]) await memory.putCreateOnly(key, bytes);
+    for (const { key, bytes } of [large, small, download]) await memory.putCreateOnly(key, bytes);
     seen = watched(memory);
     await listFiles();
     const site = { id: SITE, store: seen.store, liveHosts: [LIVE_HOST], dbPath: fx.dbPath };
@@ -142,25 +147,33 @@ describe('the history viewer', () => {
     assert.ok(whole.body.equals(small.bytes));
   });
 
-  test('the availability check streams the large file, and tells a damaged or missing one', T, async () => {
-    const check = async () => (await service.availability(SITE, fx.releases.R1)).problems;
-    seen.reads.length = 0;
-    assert.deepEqual(await check(), []);
-    assert.deepEqual(
-      seen.reads.filter((read) => read.endsWith(large.key)),
-      [`head ${large.key}`, `getStream ${large.key}`],
-    );
-    const { getStream, head } = seen.store;
-    const damaged = Buffer.from(large.bytes);
-    damaged[large.size - 1] ^= 1;
-    const other = createMemoryStore();
-    await other.putCreateOnly(large.key, damaged);
-    seen.store.getStream = (key) => other.getStream(key);
-    assert.deepEqual(await check(), [{ object: large.key, problem: 'corrupt' }]);
-    seen.store.head = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : head(key));
-    const { get } = seen.store;
-    seen.store.get = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : get(key));
-    assert.deepEqual(await check(), [{ object: large.key, problem: 'missing' }]);
-    Object.assign(seen.store, { getStream, head, get });
-  });
+  test(
+    'the availability check streams the large file and a download, and tells a damaged or missing one',
+    T,
+    async () => {
+      const check = async () => (await service.availability(SITE, fx.releases.R1)).problems;
+      seen.reads.length = 0;
+      assert.deepEqual(await check(), []);
+      assert.deepEqual(
+        seen.reads.filter((read) => read.endsWith(large.key)),
+        [`head ${large.key}`, `getStream ${large.key}`],
+      );
+      assert.deepEqual(
+        seen.reads.filter((read) => read.endsWith(download.key)),
+        [`getStream ${download.key}`],
+      );
+      const { getStream, head } = seen.store;
+      const damaged = Buffer.from(large.bytes);
+      damaged[large.size - 1] ^= 1;
+      const other = createMemoryStore();
+      await other.putCreateOnly(large.key, damaged);
+      seen.store.getStream = (key) => (key === large.key ? other : memory).getStream(key);
+      assert.deepEqual(await check(), [{ object: large.key, problem: 'corrupt' }]);
+      seen.store.head = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : head(key));
+      const { get } = seen.store;
+      seen.store.get = (key) => (key === large.key ? Promise.resolve({ status: 'missing' }) : get(key));
+      assert.deepEqual(await check(), [{ object: large.key, problem: 'missing' }]);
+      Object.assign(seen.store, { getStream, head, get });
+    },
+  );
 });

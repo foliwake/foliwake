@@ -41,6 +41,8 @@ describe('route classification', () => {
     assert.deepEqual(classifyRemoteRoute('/scripts/components.js'), { kind: 'code', prefix: 'scripts', rest: ['components.js'] });
     assert.deepEqual(classifyRemoteRoute('/components/hero/hero.css'), { kind: 'code', prefix: 'components', rest: ['hero', 'hero.css'] });
     assert.deepEqual(classifyRemoteRoute(`/media/${HASH}.webp`), { kind: 'media', path: `/media/${HASH}.webp` });
+    const media = { kind: 'media', path: `/media/${HASH}.webp` };
+    assert.deepEqual(classifyRemoteRoute(`/news/_fw/media/${HASH}.webp`), media);
     assert.deepEqual(classifyRemoteRoute('/code/cd_x/scripts/components.js'), { kind: 'deployed-code' });
     assert.deepEqual(classifyRemoteRoute('/code'), { kind: 'deployed-code' });
     assert.deepEqual(classifyRemoteRoute('/_dev/diagnostics'), { kind: 'dev', path: '/_dev/diagnostics' });

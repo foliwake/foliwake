@@ -66,8 +66,9 @@ sub vcl_recv {
   set req.http.Host = "live";
   # Indexed files go to the origin, which sends a large one in parts only (one range with both ends, no-store).
   # Passed before the hash: a cacheable miss would drop Range and fetch the whole file, and a whole copy would then
-  # answer anyone. By extension, on any path, so asset prefixes and query strings are covered.
-  if (req.url ~ "(?i)^[^?#]*\.fwix([?#]|$)") {
+  # answer anyone. Files that are only downloaded are passed too: they may be of any size, and one would push every
+  # page out. By extension, on any path, so asset prefixes and query strings are covered.
+  if (req.url ~ "(?i)^[^?#]*\.(?:fwix|fwdl)([?#]|$)") {
     return (pass);
   }
   # Credentials or cookies are never served from or stored in the shared cache.

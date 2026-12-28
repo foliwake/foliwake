@@ -8,7 +8,9 @@ import type { LocalMediaProvider } from '../media/index.js';
 import { type DevPictures, type PictureOf, devPictures } from './dev-assets.js';
 import { isPictureRequest, serveCollectionPicture } from './dev-collections.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
+import { isDownloadAddress } from './dev-downloads.js';
 import { devMediaProvider, serveMediaVariant } from './dev-media.js';
+import { NotFound } from './local-code.js';
 
 export interface DevFilesOptions {
   cwd: string;
@@ -42,6 +44,7 @@ export interface FileRequest {
 export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest, pictureOf: PictureOf) {
   const { cwd, contentRoot, data, collections, media, pictures } = files;
   const { path, segments, query, method, headers } = request;
+  if (isDownloadAddress(path)) throw new NotFound();
   const [first, ...rest] = segments;
   if (first === 'media' && isDevDataRequest(data, rest)) {
     await serveDevData(res, { contentRoot, data, rest, method, headers });

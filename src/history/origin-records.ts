@@ -15,7 +15,7 @@ import type {
 } from '../publish/records.js';
 import type { ShellRecord } from '../publish/code.js';
 import { TEMPLATES_FILE, parseTemplateRegistry } from '@foliwake/release-formats/templates';
-import { isSentInPartsOnly } from '../files/side-view.js';
+import { viewRefusal } from '../files/side-view.js';
 import { StoreError } from '../store/errors.js';
 import { openablePath } from './access.js';
 import { type HistoryEntry, HistoryUnavailable } from './chain.js';
@@ -47,9 +47,9 @@ export async function readObject(state: SiteState, key: string): Promise<Buffer 
   return got.status === 'ok' ? got.body : null;
 }
 
-/** Whether a retained media file is too large for this origin, which holds what it sends whole (side-view.ts). */
-export function isTooLargeToShow(state: SiteState, key: string): Promise<boolean> {
-  return fromStore(key, () => isSentInPartsOnly(state.config.store, key));
+/** Why this origin, which holds what it sends whole, does not send a retained media file (side-view.ts); or null. */
+export function refusalToShow(state: SiteState, key: string): Promise<string | null> {
+  return fromStore(key, () => viewRefusal(state.config.store, key));
 }
 
 // A retained release record through the raw reader, with this origin's policy: cached by key once
@@ -223,7 +223,8 @@ async function objectProblem(
   key: string,
   verify: (bytes: Buffer) => boolean,
 ): Promise<ObjectProblem | null> {
-  if (await isTooLargeToShow(state, key)) return fromStore(key, () => largeMediaProblem(state.config.store, key));
+  if ((await refusalToShow(state, key)) !== null)
+    return fromStore(key, () => largeMediaProblem(state.config.store, key));
   const bytes = await readObject(state, key);
   if (!bytes) return 'missing';
   return verify(bytes) ? null : 'corrupt';

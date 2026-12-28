@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { CODE_ASSET_TYPES, codeFileHeaders } from '@foliwake/release-formats/code-files';
 
-import { NOT_SENT_WHOLE, isSentInPartsOnly } from '../files/side-view.js';
+import { viewRefusal } from '../files/side-view.js';
 import type { Store } from '../store/types.js';
 
 const REVIEW_HEADERS = {
@@ -39,14 +39,15 @@ export function sendText(
   res.end(method === 'HEAD' ? undefined : text);
 }
 
-/** One stored object, held whole; a file that delivery sends in parts only is refused before it is read. */
+/** One stored object, held whole; a file that no view holds (side-view.ts) is refused before it is read. */
 export async function sendStored(
   res: ServerResponse,
   method: string,
   store: Pick<Store, 'get' | 'head'>,
   key: string,
 ): Promise<void> {
-  if (await isSentInPartsOnly(store, key)) return sendText(res, 403, NOT_SENT_WHOLE, method);
+  const refusal = await viewRefusal(store, key);
+  if (refusal !== null) return sendText(res, 403, refusal, method);
   const object = await store.get(key);
   if (object.status !== 'ok') return sendText(res, 404, 'Not found\n', method);
   const extension = path.extname(key).toLowerCase();

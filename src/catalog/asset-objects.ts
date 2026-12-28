@@ -2,6 +2,8 @@
 // the shared retention walk (src/bindings/retention.ts), and the bytes of an original from the site's store. A private
 // key is read here and nowhere else, and it never leaves here: every failure of a read ends in OriginalUnavailable,
 // whose message holds no key and nothing a store said.
+import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+
 import type { DomainObjects } from '../bindings/retention.js';
 import type { AssetVersion } from '../content/page-assets.js';
 import { storedKeyOf } from '../files/key-class.js';
@@ -26,9 +28,10 @@ const WHY = {
   missing: 'the storage of this site no longer holds its file',
   other: 'the storage of this site holds other bytes in its place',
   unread: 'the storage of this site did not answer',
+  download: 'it is a file to download, which is never held whole',
 } as const;
 
-/** The original of a version cannot be had, and in one of three words why. */
+/** The original of a version cannot be had, and in one word why. */
 export class OriginalUnavailable extends Error {
   constructor(readonly why: keyof typeof WHY) {
     super(WHY[why]);
@@ -53,12 +56,16 @@ export async function requireOriginal(store: OriginalStore, version: StoredVersi
   if (found.size !== version.bytes) throw new OriginalUnavailable('other');
 }
 
-/** The original from the store; its bytes hash to the version. `signal`: nobody waits for it any more. */
+/**
+ * The original from the store, whole; its bytes hash to the version. A file that is only downloaded may have any size:
+ * refused before the store is asked. `signal`: nobody waits for it any more.
+ */
 export async function readOriginal(
   store: OriginalStore,
   version: StoredVersion,
   signal?: AbortSignal,
 ): Promise<Buffer> {
+  if (isDownloadOnly(`.${version.ext}`)) throw new OriginalUnavailable('download');
   const options = signal === undefined ? undefined : { signal };
   const object = await asked(store.get(objectKeyOf(version), options));
   if (object.status !== 'ok') throw new OriginalUnavailable('missing');

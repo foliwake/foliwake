@@ -4,9 +4,11 @@
 //   public objects     the live pointer, release records of any age, code files, media, index pieces
 //   route objects      a page body, an index, a sitemap: must belong to the route in the live release,
 //                      and a closed route needs a service token the broker verifies itself
+//   downloads          `media/<sha256>.fwdl`: only once the committed live history lists it (broker-downloads.ts),
+//                      and only as a stream: such a file may have any size, so read() never takes one
 //   everything else    refused: preview, drafts, anything unknown
 //
-// Media are `media/<sha256>.<ext>` by shape alone: the broker does not check which release lists one. A file
+// Other media are `media/<sha256>.<ext>` by shape alone: the broker does not check which release lists one. A file
 // uploaded for a publish that never committed, and since the no-copy change (contract §2) a file stored only
 // for a preview, is therefore readable here by its hash. Public delivery still serves only files a committed
 // live release lists (delivery's eligibility check, contract §2.1).
@@ -20,6 +22,7 @@
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and
 // body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
+import { isDownloadOnly } from '@foliwake/release-formats/download-only';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import {
   type GetResult,
@@ -29,11 +32,12 @@ import {
   cancelQuietly,
   readBounded,
 } from '@foliwake/versioned-repository/store';
-import { BoundedMap } from './bounded-map.js';
 import type { BrokerRefusal, BrokerStreamResult } from './broker-answers.js';
+import { liveDownloads } from './broker-downloads.js';
+import { ReadRefused, brokerRecords } from './broker-records.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
-import { createSharedReads, signalledGet, withReadSignal } from './broker-signals.js';
-import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
+import { signalledGet, withReadSignal } from './broker-signals.js';
+import { type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
 import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
 import { type BrokerPages, hashOf, isChromeBodyOf } from './broker-chrome.js';
@@ -49,18 +53,20 @@ export { WORKER_READ_LIMITS } from './read-limits.js';
 export { answerStream } from './broker-frames.js';
 export { BROKER_CONTRACT, brokerEntrypoint } from './broker-entrypoint.js';
 
-export class ReadRefused extends Error {}
+export { ReadRefused } from './broker-records.js';
 
 export interface ReadBroker {
+  /** The whole object in memory. A file that is only downloaded is refused, listed or not: it is streamed. */
   read(key: string, grant: ReadGrant | null): Promise<GetResult>;
   /**
-   * The same decision as read(), with the bytes as a stream, so that the broker holds none of them. A refusal
+   * The same decision as read(), with the bytes as a stream, so that the broker holds none of them. A file that is
+   * only downloaded is sent here, once live history lists it. A refusal
    * is a value here (broker-answers.ts), so that it crosses RPC as one; `signal` ends the store's request.
    */
   readStream(key: string, grant: ReadGrant | null, options?: { signal?: AbortSignal }): Promise<BrokerStreamResult>;
-  /** A code or media file's facts, for anyone. */
+  /** A code or media file's facts, for anyone; of a download, only once live history lists it. */
   headAsset(key: string): Promise<HeadResult>;
-  /** A code or media file's bytes as a stream, for anyone. `range`: an RFC 9110 `bytes=` value. */
+  /** The same file's bytes as a stream, for the same callers. `range`: an RFC 9110 `bytes=` value. */
   openAsset(key: string, range?: string): Promise<StreamResult>;
 }
 
@@ -82,6 +88,7 @@ type PageEntries = BrokerPages;
 
 type StoreObject =
   | { kind: 'public' }
+  | { kind: 'download' }
   | { kind: 'page-body' | 'index' | 'sitemap'; hash: string }
   | { kind: 'unknown' };
 
@@ -115,7 +122,7 @@ function isUnsafeKey(key: string): boolean {
 function classifyKey(key: string): StoreObject {
   if (isUnsafeKey(key)) return { kind: 'unknown' };
   const isPublic = PUBLIC_KEYS.some((pattern) => pattern.test(key));
-  if (isPublic) return { kind: 'public' };
+  if (isPublic) return { kind: isDownloadOnly(key) ? 'download' : 'public' };
   for (const { kind, pattern } of ROUTE_KEYS) {
     const match = pattern.exec(key);
     if (match) return { kind, hash: match[1] };
@@ -167,6 +174,12 @@ async function streamUnlessRefused(
   return streamWithinCeiling(key, await store.getStream(key, { signal }));
 }
 
+/** A file that is only downloaded is never held whole: refused before anything is read, whatever live lists. */
+function refusalOfWholeRead(key: string): Refusal | null {
+  if (!isDownloadOnly(key)) return null;
+  return refusal('class', `read of ${key} refused: a download is streamed, never read whole`);
+}
+
 /** The whole object; under its key's limit, refused by its size before any of its bytes are read. */
 async function readWithinCeiling(store: BrokerStore, key: string): Promise<GetResult> {
   const ceiling = ceilingOfKey(key);
@@ -184,10 +197,6 @@ function pageOfRoute(route: string, pages: PageEntries): string {
   if (plainPage === null) return route;
   const namesRootPage = plainPage === '/index' && !Object.hasOwn(pages, '/index');
   return namesRootPage ? '/' : plainPage;
-}
-
-function costOfRecord(limits: ReadLimits | null, recordBytes: number): number {
-  return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
 }
 
 /** The rows of an index object, or null when it is missing or replaced: such an index is not open. */
@@ -210,33 +219,14 @@ export function createReadBroker({
   const readsToInspect: Pick<Store, 'get'> = signalledGet(
     limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store,
   );
-  // Release records never change, so they can be kept; eviction only costs another read.
-  const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? 500, () => 1);
-  const sharedRecord = createSharedReads<unknown>();
-
-  async function readAndKeepRecord(key: string): Promise<unknown> {
-    const object = await readsToInspect.get(key);
-    if (object.status !== 'ok') throw new ReadRefused(`${key} is missing`);
-    const record: unknown = JSON.parse(object.body.toString('utf8'));
-    immutableRecords.set(key, record, costOfRecord(limits, object.body.length));
-    return record;
-  }
-
-  // One read at a time per record: a burst of misses would otherwise hold one copy each.
-  async function readImmutable<T>(key: string): Promise<T> {
-    if (immutableRecords.has(key)) return immutableRecords.get(key) as T;
-    return (await sharedRecord(key, () => readAndKeepRecord(key))) as T;
-  }
-
-  async function readPointer(): Promise<{ site_release: string }> {
-    const object = await readsToInspect.get('refs/live.json');
-    if (object.status !== 'ok') throw new ReadRefused('refs/live.json is missing');
-    return JSON.parse(object.body.toString('utf8')) as { site_release: string };
-  }
+  const records = brokerRecords(readsToInspect, limits);
+  const { readImmutable } = records;
+  const isLiveDownload = liveDownloads(records, limits);
 
   /** The release live now. Always read from the store: this decision must not lag behind a publication. */
   async function readLiveRelease(): Promise<SiteRelease> {
-    const pointer = await readPointer();
+    const pointer = await records.readLiveRef();
+    if (pointer === null) throw new ReadRefused('refs/live.json is missing');
     return readImmutable<SiteRelease>(`site-releases/${pointer.site_release}.json`);
   }
 
@@ -273,7 +263,7 @@ export function createReadBroker({
 
   /** Whether the object is the one the live release uses for this route. */
   async function objectBelongsToRoute(
-    object: Exclude<StoreObject, { kind: 'public' | 'unknown' }>,
+    object: Exclude<StoreObject, { kind: 'public' | 'download' | 'unknown' }>,
     route: string,
     release: SiteRelease,
   ): Promise<boolean> {
@@ -310,6 +300,9 @@ export function createReadBroker({
     const object = classifyKey(key);
     if (object.kind === 'public') return null;
     if (object.kind === 'unknown') return refusal('class', `read of ${key} refused`);
+    if (object.kind === 'download') {
+      return (await isLiveDownload(key)) ? null : refusal('key', `read of ${key} refused: live does not list it`);
+    }
     if (!grant) return refusal('key', `read of ${key} refused`);
 
     const release = await readLiveRelease();
@@ -318,26 +311,28 @@ export function createReadBroker({
     return allowed ? null : refusal('key', `read of ${key} refused for ${grant.path}`);
   }
 
-  /** The key, if it names a code or media file: public, and all a stream is for. */
-  function assetKeyOrRefuse(key: string): string {
-    const isAsset = classifyKey(key).kind === 'public' && /^(code|media)\//.test(key);
-    if (!isAsset) throw new ReadRefused(`asset read of ${key} refused`);
+  /** The key, if it names a code or media file anyone may read: all a stream is for. */
+  async function assetKeyOrRefuse(key: string): Promise<string> {
+    const { kind } = classifyKey(key);
+    const isFile = (kind === 'public' || kind === 'download') && /^(code|media)\//.test(key);
+    if (!isFile) throw new ReadRefused(`asset read of ${key} refused`);
+    throwRefusal(await refusalOf(key, null));
     return key;
   }
 
   return {
     async headAsset(key) {
       if (!store.head) throw new ReadRefused('this store cannot read objects without their bytes');
-      return store.head(assetKeyOrRefuse(key));
+      return store.head(await assetKeyOrRefuse(key));
     },
 
     async openAsset(key, range) {
       if (!store.getStream) throw new ReadRefused('this store cannot stream');
-      return store.getStream(assetKeyOrRefuse(key), { range });
+      return store.getStream(await assetKeyOrRefuse(key), { range });
     },
 
     async read(key, grant) {
-      throwRefusal(await refusalOf(key, grant));
+      throwRefusal(refusalOfWholeRead(key) ?? (await refusalOf(key, grant)));
       return readWithinCeiling(store, key);
     },
 

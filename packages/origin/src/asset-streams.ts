@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import type { OutgoingHttpHeaders } from 'node:http';
 
 import { type HeadResult, type StreamResult, normalizedByteRange } from '@foliwake/versioned-repository/store';
+import { downloadOnlyHeaders, isDownloadOnly } from '@foliwake/release-formats/download-only';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import type { AssetStreams } from './options.js';
@@ -149,10 +150,11 @@ export async function openOrFail(
   return opened;
 }
 
-function answerUnsatisfiable(state: HandlerState, exchange: Exchange, totalSize: number | null): void {
+/** An answer about the file, not a refusal page: of a file that is only downloaded it has the policy of all others. */
+function unsatisfiableHeaders({ key }: StreamedAsset, totalSize: number | null): OutgoingHttpHeaders {
   const headers: OutgoingHttpHeaders = { 'Cache-Control': 'no-store' };
   if (totalSize !== null) headers['Content-Range'] = `bytes */${totalSize}`;
-  send(state, exchange, 416, headers, '');
+  return isDownloadOnly(key) ? downloadOnlyHeaders(headers) : headers;
 }
 
 async function answerHead(state: HandlerState, exchange: Exchange, streams: AssetStreams, asset: StreamedAsset): Promise<void> {
@@ -186,7 +188,7 @@ async function answerRange(state: HandlerState, exchange: Exchange, streams: Ass
   const opened = await openOrFail(streams, asset.key, range);
   if (opened.status === 'unsatisfiable') {
     if (opened.totalSize !== null) refuseOverCeiling(state, asset.key, opened.totalSize);
-    return answerUnsatisfiable(state, exchange, opened.totalSize);
+    return send(state, exchange, 416, unsatisfiableHeaders(asset, opened.totalSize), '');
   }
   await refuseRangeOverCeiling(state, streams, asset, opened);
   const headers = fullHeaders(asset, opened.size);

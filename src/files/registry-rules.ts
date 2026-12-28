@@ -1,19 +1,24 @@
 // The rules every registry entry keeps (src/files/kinds.ts), checked when the registry loads: an engine with a
 // broken registry does not start. An extension or alias is in one format of one kind; nothing a browser runs or
-// renders as a page is ever a kind; a data format has the type and delivery of the shared table that origins
+// renders as a page is ever a kind, nor is the storage format of files that are only downloaded; a data format has the type and delivery of the shared table that origins
 // read; a default is at most its ceiling; a kind checked whole in memory has a ceiling a whole read can hold; a format
 // checked whole in pieces (`stream`) says how; a kind origins deliver is of the `media` key class, an image original of
 // the `private` one (key-class.ts).
 import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
+import { DOWNLOAD_ONLY_EXTENSION } from '@foliwake/release-formats/download-only';
 import { isDeepStrictEqual } from 'node:util';
 
 import type { FileFormat, FileKind } from './kinds.js';
 import { WHOLE_VALIDATION_MAX } from './limits.js';
 
-/** Never a kind or a format: types a browser or an operating system runs or renders as a page. */
+/**
+ * Never a kind or a format: types a browser or an operating system runs or renders as a page, and the format of files
+ * of the media catalog that are only downloaded: a page cannot link one as a data file, and no upload takes one.
+ */
 export const NEVER_KIND_EXTENSIONS: readonly string[] = Object.freeze([
   ...['.html', '.htm', '.xhtml', '.svg', '.svgz', '.xml', '.js', '.mjs', '.cjs', '.wasm'],
   ...['.exe', '.dmg', '.apk', '.sh', '.bat', '.cmd', '.jar', '.msi', '.app'],
+  DOWNLOAD_ONLY_EXTENSION,
 ]);
 
 const extensionsOf = (format: FileFormat): string[] => [format.ext, ...(format.aliases ?? [])];

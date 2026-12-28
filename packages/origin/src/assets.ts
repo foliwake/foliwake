@@ -1,4 +1,5 @@
 // Committed code and media files, each behind its proof of eligibility.
+import type { OutgoingHttpHeaders } from 'node:http';
 import path from 'node:path';
 
 import { type Digest, hexOf, sha256Hex } from '@foliwake/versioned-repository/canonical';
@@ -11,6 +12,7 @@ import {
   isRangesOnly,
   rangesOnlyAbove,
 } from '@foliwake/release-formats/data-files';
+import { downloadOnlyHeaders, isDownloadOnly } from '@foliwake/release-formats/download-only';
 import { IMMUTABLE_CACHE_CONTROL, MEDIA_FILE_NAME, UNSERVED_CODE_FILES, UNSERVED_CODE_FOLDERS } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
@@ -57,13 +59,15 @@ function sharedAssetRead(state: HandlerState, key: string): Promise<GetResult> {
 }
 
 // An SVG is sandboxed whether it is a code file or media (a reference image copied from code); a data
-// archive is a download.
-function assetHeaders(extension: string, isCodeFile: boolean) {
+// archive is a download; a file that is only downloaded has the policy of its own (download-only.ts).
+function assetHeaders(extension: string, isCodeFile: boolean): OutgoingHttpHeaders {
+  const caching = { 'Cache-Control': IMMUTABLE_CACHE_CONTROL };
+  if (isDownloadOnly(extension)) return downloadOnlyHeaders(caching);
   return {
     ...codeFileHeaders(extension),
     ...(isCodeFile ? {} : dataFileHeaders(extension)),
     'Content-Type': contentTypeOf(extension, isCodeFile),
-    'Cache-Control': IMMUTABLE_CACHE_CONTROL,
+    ...caching,
   };
 }
 
@@ -83,6 +87,8 @@ async function serveAsset(
     const ranges = acceptsRanges(extension, isCodeFile);
     return serveStreamedAsset(state, exchange, state.assetStreams, { key, hash: await hashOf(), headers, ranges });
   }
+  // Any size, and never held in memory: refused before a byte of it is read.
+  if (isDownloadOnly(key)) throw new Unavailable(`asset ${key}: this origin cannot stream a file`);
   const result = await sharedAssetRead(state, key);
   if (result.status !== 'ok') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   const headers = {
