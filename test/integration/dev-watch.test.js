@@ -167,12 +167,13 @@ describe('dev --watch', () => {
   test('pages, diagnostics and 404 pages carry the client; endpoints are GET-only and same-origin', async () => {
     for (const pathname of ['/', '/_dev/diagnostics', '/nope']) {
       const html = await (await get(app.origin, pathname)).text();
-      assert.match(html, /<script src="\/_dev\/reload\.js" data-generation="\d+" defer><\/script>\n<\/head>/, pathname);
+      const client = /<script src="\/_dev\/reload\.js" data-generation="\d+" data-server="[\w-]+" defer><\/script>\n<\/head>/;
+      assert.match(html, client, pathname);
     }
     const script = await get(app.origin, '/_dev/reload.js');
     assert.equal(script.status, 200);
     assert.equal(script.headers.get('content-type'), 'text/javascript; charset=utf-8');
-    assert.match(await script.text(), /new SharedWorker\('\/_dev\/reload-worker\.js'\)/);
+    assert.match(await script.text(), /new SharedWorker\('\/_dev\/reload-worker\.js\?v=[0-9a-f]{16}'\)/);
     const worker = await get(app.origin, '/_dev/reload-worker.js');
     assert.equal(worker.status, 200);
     assert.equal(worker.headers.get('content-type'), 'text/javascript; charset=utf-8');

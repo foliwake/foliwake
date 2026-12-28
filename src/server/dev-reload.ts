@@ -9,10 +9,11 @@
 // - hub.handleEvents(): the Server-Sent Events endpoint (DEV_EVENTS_PATH).
 //   A new stream first gets `hello` (server id, change generation, current
 //   problems). Every flush increments the generation. The page carries the
-//   generation it was rendered at (data-generation on the client script tag),
-//   so a client reloads when `hello` shows another server id OR another
-//   generation: changes made while the stream was disconnected, or between
-//   rendering the page and connecting, are never missed.
+//   server that rendered it and the generation it was rendered at (data-server
+//   and data-generation on the client script tag), so a client reloads
+//   when `hello` shows another server id OR another generation: a restart, or
+//   changes made while the stream was disconnected, or between rendering the
+//   page and connecting, are never missed.
 // - DEV_WORKER_SCRIPT (dev-connection.ts): the shared worker that holds the one stream of all tabs of a browser.
 // - injectDevClient(): the single injection point; adds the client script
 //   (DEV_CLIENT_PATH, DEV_CLIENT_SCRIPT) to an HTML document.
@@ -193,12 +194,15 @@ export function createReloadHub({ debounceMs = DEFAULT_RELOAD_DEBOUNCE_MS, check
 }
 
 /**
- * The one place a dev client is added to an HTML document (any dev page source).
- * `generation` is the hub's change generation when the document was produced;
- * the client reloads when the server's generation differs after (re)connecting.
+ * The one place a dev client is added to an HTML document (any dev page source). The page carries which server made it
+ * and that server's change generation when it did; the client reloads when a `hello` names others.
  */
-export function injectDevClient(html: string, generation: number | null = null): string {
-  const attr = Number.isSafeInteger(generation) && (generation as number) >= 0 ? ` data-generation="${generation}"` : '';
+export function injectDevClient(
+  html: string,
+  hub: Pick<ReloadHub, 'serverId' | 'generation'> | null = null,
+  generation: number | undefined = hub?.generation(),
+): string {
+  const attr = hub ? ` data-generation="${generation}" data-server="${hub.serverId}"` : '';
   const tag = `<script src="${DEV_CLIENT_PATH}"${attr} defer></script>`;
   const head = html.search(/<\/head>/i);
   if (head >= 0) return `${html.slice(0, head)}  ${tag}\n${html.slice(head)}`;
@@ -216,13 +220,12 @@ export const DEV_CLIENT_SCRIPT = `// foliwake dev --watch: reload after changes,
   'use strict';
   if (window.__foliwakeDevClient) return;
   window.__foliwakeDevClient = true;
-  var serverId = null;
-  // The change generation this page was rendered at (null: unknown, e.g. an
-  // older tag); compared with every hello so changes made while disconnected
-  // are not missed.
+  // The server that made this page and its change generation then (null: unknown); compared with every hello, so
+  // a restart or a change before the first one is not missed.
+  var tag = document.currentScript;
+  var serverId = tag && tag.getAttribute('data-server');
   var pageGeneration = (function () {
-    var s = document.currentScript;
-    var g = s && s.getAttribute('data-generation');
+    var g = tag && tag.getAttribute('data-generation');
     return g != null && /^\\d+$/.test(g) ? Number(g) : null;
   })();
   var serverProblems = [];

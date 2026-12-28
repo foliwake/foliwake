@@ -1,6 +1,7 @@
 // Many tabs of one browser on `foliwake dev --watch`. A browser opens at most six HTTP/1.1 connections to an origin, so a
 // stream for each tab left the later ones without a connection to load anything. All tabs share one stream now.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 
 import { startDevServer } from '../../dist/server/server.js';
@@ -41,6 +42,31 @@ describe('dev --watch with many tabs', () => {
     await browser?.close();
     if (server) await stop();
     await workspace?.remove();
+  });
+
+  test('a restart before the page followed the first server, with no edit ever sent: it reloads', async () => {
+    const { port } = server.address();
+    const page = await context.newPage();
+    const held = new Promise((resolve) => page.route('**/_dev/reload.js', resolve, { times: 1 }));
+    await page.goto(`http://127.0.0.1:${port}/questions`, { waitUntil: 'commit' });
+    const client = await held;
+    await page.evaluate(() => (window.__seen = true));
+    await stop();
+    await workspace.write('styles/styles.css', 'body { background-color: rgb(3, 2, 1); }\n');
+    server = await start(port);
+    assert.equal(server.reload.generation(), 0);
+    await client.continue();
+    await page.waitForFunction(isNew, null, { timeout: 20_000 });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(3, 2, 1)');
+    await page.close();
+  });
+
+  test('the address of the worker changes with its content', async () => {
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const textOf = async (address) => (await fetch(`${origin}${address}`)).text();
+    const [, address] = /new SharedWorker\('([^']+)'\)/.exec(await textOf('/_dev/reload.js'));
+    const digest = createHash('sha256').update(await textOf(address));
+    assert.equal(address, `/_dev/reload-worker.js?v=${digest.digest('hex').slice(0, 16)}`);
   });
 
   test('every tab loads, and all of them hold one stream', async () => {
