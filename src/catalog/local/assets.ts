@@ -11,6 +11,7 @@ import type {
   AssetAnswer,
   AssetNote,
   AssetPlace,
+  AssetUseKind,
   AssetVersion,
   BoundAsset,
   DraftAsset,
@@ -23,6 +24,7 @@ import type { MediaDescription } from '../../media/index.js';
 import { OriginalUnavailable } from '../asset-objects.js';
 import { altIn } from '../asset-facts.js';
 import { badDraft, badReference, unknownAsset } from '../asset-problems.js';
+import type { Reading } from '../original-stream.js';
 import { UNSEEN } from '../page-assets.js';
 import { nameOf, textOf } from '../references.js';
 import { usableAsset } from '../usable.js';
@@ -42,6 +44,17 @@ export interface LocalPicture {
   draft: string | null;
 }
 
+/** A file a page links, and how its bytes are had when they are not here. */
+export interface LocalFile {
+  /** The name of its item now, for messages and commands. */
+  name: string;
+  version: AssetVersion;
+  /** Its bytes in pieces; whoever reads them checks the size and the SHA-256. */
+  pieces: (reading: Reading) => Promise<AsyncGenerator<Uint8Array>>;
+  /** How many of them are in memory at once meanwhile; 0: a few pieces. */
+  held: () => Promise<number>;
+}
+
 /** The pictures as `foliwake dev` shows them; `page check` shows none. */
 export interface LocalPictures {
   /** The picture as a page shows it; its bytes are read when a browser asks for it, or now without a size. */
@@ -51,14 +64,6 @@ export interface LocalPictures {
 
 const unchecked = (note: AssetNote): UncheckedAsset => ({ kind: 'unchecked', note });
 
-/** `foliwake dev` sends no file of the catalog that is linked: its address answers 404 there. */
-const FILES_NOT_SENT: AssetNote = {
-  message:
-    'This page links files of the media catalog. Their links are checked, but `foliwake dev` does not send such ' +
-    'files yet: a link to one answers 404 here.',
-  fix: 'To open or play them, preview the page on its site.',
-};
-
 export interface LocalAssetsOptions {
   /** Who answers now: asked before every request, so a link or a sign-in that changed counts at once. */
   source: AssetSource;
@@ -66,6 +71,8 @@ export interface LocalAssetsOptions {
   pictures?: LocalPictures | null;
   /** The drafts of the project, for `foliwake dev`; absent: they count nowhere. */
   drafts?: DraftSource | null;
+  /** Where links lead that somebody follows here; absent: the address each file is published at. */
+  linkAddress?: ((version: AssetVersion) => string) | undefined;
   now?: () => number;
 }
 
@@ -98,6 +105,14 @@ const draftAsset = ({ name, item }: JudgedDraft): DraftAsset => ({
   alt: (language) => (item ? altIn(item.alt, language) : item),
 });
 
+const finishedOf = (pages: readonly PageResult[]) => pages.filter(({ body }) => body !== null);
+
+/** The versions that pages bind for one kind of place, as `<item>@<n>`. */
+function boundOn(pages: readonly PageResult[], place: AssetUseKind): Set<string> {
+  const uses = pages.flatMap(({ assets }) => assets?.uses ?? []);
+  return new Set(uses.filter(({ use }) => use === place).map(({ to }) => to));
+}
+
 export class LocalAssets implements PageAssets {
   readonly #options: LocalAssetsOptions;
   /** An answer that was had before the build began (`again`). */
@@ -109,8 +124,10 @@ export class LocalAssets implements PageAssets {
   #isLost = false;
   /** Whether each picture could be shown when its page was made: no later answer mends a placeholder in a page. */
   #isWhole = true;
-  /** What the pages were given, by bound version (`<item>@<n>`). */
+  /** The pictures the pages were given, by bound version (`<item>@<n>`). */
   readonly #given = new Map<string, LocalPicture>();
+  /** The files the pages were given for their links, by bound version. */
+  readonly #linked = new Map<string, LocalFile>();
   /** The drafts of the names, each with the pages it is on. */
   #drafts: ReadonlyMap<string, JudgedDraft & { sources: Set<string> }> = new Map();
 
@@ -190,19 +207,23 @@ export class LocalAssets implements PageAssets {
     if (known.item === null) return unknownAsset(reference, near);
     const found = usableAsset(known.item, { reference, use, maxBytes: answer.maxBytes });
     if (found.kind !== 'bound') return found;
-    if (use === 'file') return this.#linked(found);
+    if (use === 'file') return this.#link(found, known.item);
     this.#give(found, reference, known.item);
     return found;
   }
 
-  /** A page that is looked at says that its linked files are not sent here; `page check` opens none. */
-  #linked(asset: BoundAsset): BoundAsset {
-    return this.#options.pictures ? { ...asset, note: FILES_NOT_SENT } : asset;
+  #link(asset: BoundAsset, item: LocalAsset): BoundAsset {
+    const { item: id, n } = asset;
+    const pieces = (reading: Reading) => this.#ofServer((server) => server.pieces(item, reading));
+    const held = () => this.#ofServer((server) => server.held(item));
+    this.#linked.set(`${id}@${n}`, { name: item.path, version: item.version, pieces, held });
+    const address = this.#options.linkAddress?.(item.version);
+    return address === undefined ? asset : { ...asset, address };
   }
 
   #give({ item: id, n }: BoundAsset, reference: string, item: LocalAsset): void {
     const { version, size } = item;
-    const read = () => this.#read(item);
+    const read = () => this.#ofServer((server) => server.original(item));
     this.#given.set(`${id}@${n}`, { reference, version, size, read, draft: null });
   }
 
@@ -225,13 +246,17 @@ export class LocalAssets implements PageAssets {
 
   /** The pictures that finished pages really show. */
   shownBy(pages: readonly PageResult[]): LocalPicture[] {
-    const finished = pages.filter(({ body }) => body !== null);
-    const uses = finished.flatMap(({ assets }) => assets?.uses ?? []);
-    const bound = new Set(uses.filter(({ use }) => use === 'image').map(({ to }) => to));
+    const finished = finishedOf(pages);
+    const bound = boundOn(finished, 'image');
     const sources = new Set(finished.map(({ source }) => source));
     const used = this.draftsInUse().filter((draft) => [...draft.sources].some((source) => sources.has(source)));
     const drafts = used.map(({ name }) => this.#draftPicture(name)).filter((picture) => picture !== null);
     return [...[...bound].map((version) => this.#given.get(version)!), ...drafts];
+  }
+
+  /** The files that finished pages really link. */
+  linkedBy(pages: readonly PageResult[]): LocalFile[] {
+    return [...boundOn(finishedOf(pages), 'file')].map((version) => this.#linked.get(version)!);
   }
 
   /** The drafts of the names on pages, whatever their state, by name. */
@@ -239,16 +264,23 @@ export class LocalAssets implements PageAssets {
     return [...this.#drafts.values()].filter(({ sources }) => sources.size > 0);
   }
 
-  /** The bytes, from the server whose item it is. Only a lost file is about this picture alone. */
-  async #read(item: LocalAsset): Promise<Buffer> {
+  /** What the server whose items these are gives of a file. Only a lost file is about this item alone. */
+  async #ofServer<T>(ask: (server: AssetServer) => Promise<T>): Promise<T> {
+    const told = this.#told;
+    const server = await this.#answerer();
+    // The answer is old, which its standing tells everybody who asks.
+    if (server === null) throw new Error('the folder has another link or sign-in now');
     try {
-      const server = await this.#answerer();
-      if (server === null) throw new Error('the folder has another link or sign-in now');
-      return await server.original(item);
+      return await ask(server);
     } catch (error) {
-      if (!(error instanceof OriginalUnavailable)) this.#isLost = true;
+      if (!(error instanceof OriginalUnavailable) && (await this.#isStill(told))) this.#isLost = true;
       throw error;
     }
+  }
+
+  /** Whether `told` is the answer that counts, of the server and sign-in of now: another one says nothing. */
+  async #isStill(told: Told | null): Promise<boolean> {
+    return (await this.#answerer()) !== null && this.#told === told;
   }
 }
 

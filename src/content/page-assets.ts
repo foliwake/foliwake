@@ -77,10 +77,10 @@ export interface BoundAsset {
   version: AssetVersion;
   /** The item's alt text in a language; null when it has none. */
   alt(language: string): string | null;
+  /** `foliwake dev` only: where a link to the file leads there; absent: the address the file is published at. */
+  address?: string;
   /** The file name a reviewed page gave a link; absent: it is made from the reference (file-names.ts). */
   name?: string;
-  /** Local work only: what does not work here yet with this item. */
-  note?: AssetNote;
 }
 
 /** Local work only: a reference nobody could check. The page shows a placeholder and says why. */

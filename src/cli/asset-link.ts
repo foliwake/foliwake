@@ -4,7 +4,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import type { AssetFacts, AssetLink, AssetServer, NamedItem } from '../catalog/index.js';
+import { piecesOf } from '@foliwake/versioned-repository/store';
+
+import type { AssetFacts, AssetLink, AssetServer, ItemVersionRef, NamedItem, Reading } from '../catalog/index.js';
 import { OriginalUnavailable, VersionsUnknown, classOfKind } from '../catalog/index.js';
 import type { CoreError } from '../core/errors.js';
 import type { ResolvedNames } from '../core/media/schemas.js';
@@ -106,18 +108,20 @@ export function firstRequest(names: readonly string[]): readonly string[] {
   return end === -1 ? names : names.slice(0, end);
 }
 
-/** The answers that are about the file of one picture; any other failure is about the site or the connection. */
+/** The answers that are about the file of one version; any other failure is about the site or the connection. */
 const LOST: Readonly<Record<string, OriginalUnavailable['why']>> = {
   MEDIA_ORIGINAL_MISSING: 'missing',
   MEDIA_ORIGINAL_UNREAD: 'unread',
+  FILE_NOT_STREAMED: 'unstreamed',
+  DOWNLOADS_BUSY: 'busy',
 };
 
-/** An answer without the picture as what it says. */
-async function pictureFailure(response: Response): Promise<Error> {
+/** An answer without the file as what it says. */
+async function fileFailure(response: Response): Promise<Error> {
   const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null;
   const code = body?.error?.code;
   const why = typeof code === 'string' && Object.hasOwn(LOST, code) ? LOST[code] : undefined;
-  return why === undefined ? new Error(`it answered ${response.status} for a picture`) : new OriginalUnavailable(why);
+  return why === undefined ? new Error(`it answered ${response.status} for a file`) : new OriginalUnavailable(why);
 }
 
 /**
@@ -132,11 +136,31 @@ async function wholeBody(response: Response): Promise<Buffer> {
   }
 }
 
+/** The same for a body that is read as it comes; `reading` ends it with its own reason. */
+async function* bodyPieces(response: Response, { signal, moved }: Reading): AsyncGenerator<Uint8Array> {
+  if (response.body === null) return;
+  try {
+    for await (const piece of piecesOf(response.body, signal)) {
+      moved();
+      yield piece;
+    }
+  } catch {
+    signal.throwIfAborted();
+    throw new OriginalUnavailable('cut');
+  }
+}
+
 async function linkedServer({ origin, site }: Connection, token: string): Promise<AssetServer> {
   const { createRemoteCaller } = await import('@foliwake/cli');
   // The procedure is newer than the contract the package was made with.
   const manifest = { 'media.resolve': 'query' } as never;
   const caller = createRemoteCaller({ origin, token, manifest, fetch: within(NAMES_MS) }) as unknown as MediaCaller;
+  async function askFile({ id, n }: ItemVersionRef, signal: AbortSignal): Promise<Response> {
+    const url = `${origin}/api/sites/${encodeURIComponent(site)}/media/items/${id}/versions/${n}`;
+    const response = await fetch(url, { headers: { authorization: `Bearer ${token}` }, redirect: 'error', signal });
+    if (!response.ok) throw await fileFailure(response);
+    return response;
+  }
   return {
     title: origin,
     signIn: JSON.stringify([origin, site, token]),
@@ -146,15 +170,9 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
       const answer = await (versions ? askWithVersions(caller, input) : caller.media.resolve(input));
       return { names: answer.names.map(namedItem), maxBytes: answer.maxBytes };
     },
-    async original({ id, n }) {
-      const url = `${origin}/api/sites/${encodeURIComponent(site)}/media/items/${id}/versions/${n}`;
-      const response = await within(PICTURE_MS)(url, {
-        headers: { authorization: `Bearer ${token}` },
-        redirect: 'error',
-      });
-      if (!response.ok) throw await pictureFailure(response);
-      return wholeBody(response);
-    },
+    original: async (version) => wholeBody(await askFile(version, AbortSignal.timeout(PICTURE_MS))),
+    pieces: async (version, reading) => bodyPieces(await askFile(version, reading.signal), reading),
+    held: async () => 0,
   };
 }
 

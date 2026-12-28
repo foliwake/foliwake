@@ -786,7 +786,7 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   control character: the path rules (§5.2, rule 2) refuse the link with `CONTENT_DATA_PATH`.
 - **Files of the media catalog (amendment 2026-12-28).** A link `[text](asset:<path>)` names an item of the site's media
   catalog that is no picture ([media-catalog.md](media-catalog.md) §6). It gets the same attributes and the address of
-  publication mode, with or without the `files` setting. An item of the kind `file` has `data-file="file"` and
+  publication mode (in `foliwake dev` one of its own, media-catalog.md §6.2), with or without the `files` setting. An item of the kind `file` has `data-file="file"` and
   `download`. Nothing else of this section applies to it.
 - A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
   the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
@@ -940,7 +940,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_ASSET_REBOUND` | error | At sync: a reference would mean another item than in the selected snapshot (media-catalog.md §6.1) |
 | `CONTENT_ASSET_UNAVAILABLE` | error | 5.2 rule 13: a build without a catalog |
 | `CONTENT_ASSET_DRAFT` | error | Only in `foliwake dev`: a file of the drafts folder claims the name and cannot be shown for it (media-catalog.md §6.3) |
-| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up, or `foliwake dev` does not send the linked files of the page (media-catalog.md §6.2) |
+| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up (media-catalog.md §6.2) |
 | `CONTENT_LINK_UNNAMED` | warning | 5.2: a link without text whose pictures are all decorative |
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
@@ -1093,6 +1093,7 @@ Checked by the `page check` command.
 | A non-normalized form of an existing path, such as `/questions/` | 308 redirect to the normalized path |
 | `/media/<path>` | File under the content root, using the rules of 5.2 (allowed extensions, inside the root, no dotfiles) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Working-directory file with extension `.js` (`text/javascript`), `.css` (`text/css`) or `.json` (`application/json`), or a font or image file — `.woff2`, `.woff`, `.ttf`, `.otf`, `.svg`, `.png`, `.jpg`/`.jpeg`, `.webp`, `.avif`, `.gif` (their `font/*` / `image/*` types; an `.svg` with `Content-Security-Policy: … sandbox`) — and no dotfiles |
+| `/media/.asset/<sha256>.<ext>` | A file of the media catalog that a page links ([media-catalog.md](media-catalog.md) §6.2) |
 | `/_dev/diagnostics` | HTML list of all current diagnostics in the content root, including those for other files |
 | `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Only with `--watch`: the reload event stream (GET only, otherwise 405), its client script, and the shared worker that holds one stream for all tabs of a browser, which opens at most six connections to an origin (a page without shared workers holds a stream of its own, with that limit); the page names the worker with a version of its content (`?v=`), so it never talks to one of another version; 404 without `--watch` |
 | Anything else, `..`, encoded `/` or `\`, NUL, paths escaping a root | 404 |
@@ -1104,7 +1105,8 @@ Checked by the `page check` command.
 | `/components/components.json` | The local descriptor, below (`no-store`) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Local working-directory file, as above (`no-store`) |
 | `/templates/<name>/…/<code file>` | A local template asset, below (`no-store`); never forwarded |
-| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300`; any other `/media` path is 404 locally |
+| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300` |
+| `/media/<64 lowercase hex>.(geojson\|mp3\|csv\|json\|txt\|fwix\|zip\|fwdl)`, also under an asset prefix | The file of the remote origin as it comes, below; any other `/media` path is 404 locally |
 | `/code/**` | 404: deployed code is never loaded in local development |
 | `/_dev/diagnostics`, `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Local (target, descriptor diagnostics; `--watch` endpoints as above) |
 | Anything else (path and query preserved) | The remote page in the local shell, below (`no-store`) |
@@ -1119,6 +1121,27 @@ otherwise the descriptor the engine generates from the block folders and `site.y
 `templates/<name>/…/<file>` with a code-file extension (`.css`, `.js`, `.json`, fonts, images) is the working-directory
 file of a template the local site code declares, as in local mode; without such a template it is a local 404. Other
 `/templates/…` paths are page paths. Paths are compared decoded.
+
+A file that is no image (2026-12-28) is passed on in a stream, whatever its size, `GET` as `GET` and `HEAD` as `HEAD`.
+One range in any of its forms, an `If-Range` and an `If-None-Match` that are a SHA-256 ETag go to the remote origin,
+with `Accept-Encoding: identity`; several ranges, a range with another `If-Range` and one of a `HEAD` are left out, so the
+whole file is asked for. A `200`, `206`, `304` or `416` is compared with the request before anything is passed on:
+
+- the span of a `206` is the one that was asked for, of a size that has it, and its length fits; a `416` names a size that
+  the range lies beyond; a `304` answers an `If-None-Match`; no other answer has a `Content-Range`;
+- a length is a number, and an ETag that is a SHA-256 is that of the address, in the answer and, for a `206` or `304`, in
+  the request;
+- a file that is sent in parts only (releases-delivery.md §8.6.8) is not passed on whole or by a range that this rule
+  refuses, and an indexed file not without its size;
+- the content type is that of the extension.
+
+Any other answer is a `502` with the reason, also in the terminal. What fits comes back with `Content-Length`,
+`Content-Range`, `Accept-Ranges`, the `ETag`, `nosniff` and `Cache-Control: private, max-age=300` (`no-store` for a `416`,
+and where the remote answer has it). The content type, `Content-Disposition` and the policy of a file that is only
+downloaded (media-catalog.md §8.1) are those of the engine that runs `dev`. The `403` for a large indexed file that is
+sent in parts only comes back as it is; every other status as for an image. No wait for the remote origin may take longer
+than 15 seconds, the whole file may. One that breaks off, or has another length than it said, ends the local answer before
+its end, and the terminal says so.
 
 Remote requests use `redirect: manual`, a fixed header set (`Accept`, a validated `Accept-Language`, `User-Agent:
 foliwake-dev`, `Cache-Control: no-cache` for pages, the configured `Authorization`) and no browser headers or cookies.

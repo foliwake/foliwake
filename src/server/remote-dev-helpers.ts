@@ -3,9 +3,10 @@
 
 import { BRAND } from '@foliwake/release-formats/brand';
 import { BLOCK_CATALOG_PATH } from '@foliwake/release-formats/block-catalog';
+import { DATA_FILE_FORMATS } from '@foliwake/release-formats/data-files';
 import { unprefixedAssetPath } from '@foliwake/release-formats/delivery-paths';
+import { DOWNLOAD_ONLY_EXTENSION } from '@foliwake/release-formats/download-only';
 import { isLoopbackHost, MISDIRECTED_TEXT } from '@foliwake/release-formats/hosts';
-import { isDownloadAddress } from './dev-downloads.js';
 import { CODE_PREFIXES, decodeSegments, isEngineFile } from './local-code.js';
 import type { RemoteTarget } from './remote-config.js';
 import { isTemplateAssetPath } from './site-code-routes.js';
@@ -13,8 +14,11 @@ import { isTemplateAssetPath } from './site-code-routes.js';
 export const TAG = `[${BRAND.command}]`;
 export const LISTEN_HOST = '127.0.0.1';
 
-/** Content-addressed media of the deployed origin: the only /media paths fetched. */
+/** Content-addressed images of the deployed origin. With REMOTE_FILE_PATTERN the only /media paths fetched. */
 export const REMOTE_MEDIA_PATTERN = /^\/media\/[0-9a-f]{64}\.(?:jpg|jpeg|png|gif|webp|avif)$/;
+const FILE_EXTENSIONS = [...Object.keys(DATA_FILE_FORMATS), DOWNLOAD_ONLY_EXTENSION].map((ext) => ext.slice(1));
+/** Its data files and the files that are only downloaded, passed through as they come (remote-dev-files.ts). */
+export const REMOTE_FILE_PATTERN = new RegExp(`^/media/[0-9a-f]{64}\\.(?:${FILE_EXTENSIONS.join('|')})$`);
 export const MEDIA_TYPES: Readonly<Record<string, string>> = {
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -43,19 +47,20 @@ export const DEPLOYED_CODE_TEXT =
 export type RemoteRoute =
   | { kind: 'code'; prefix: string; rest: string[] }
   | { kind: 'media'; path: string }
+  | { kind: 'file'; path: string }
   | { kind: 'deployed-code' }
   | { kind: 'dev'; path: string }
   | { kind: 'page'; path: string }
   | { kind: 'not-found' };
 
 /**
- * A path that is no local file and no page: an image under an asset prefix (`/news/_fw/media/…`), fetched by its
- * default form, or a file that is only downloaded, which never reaches the remote site. Null for any other path.
+ * An image or another file of the deployed site by its hash; under an asset prefix (`/news/_fw/media/…`) by its default
+ * form. Null for any other path.
  */
-function prefixedAssetRoute(rawPath: string): RemoteRoute | null {
-  if (isDownloadAddress(rawPath)) return { kind: 'not-found' };
+function assetRoute(rawPath: string): RemoteRoute | null {
   const assetPath = unprefixedAssetPath(rawPath);
-  return REMOTE_MEDIA_PATTERN.test(assetPath) ? { kind: 'media', path: assetPath } : null;
+  if (REMOTE_MEDIA_PATTERN.test(assetPath)) return { kind: 'media', path: assetPath };
+  return REMOTE_FILE_PATTERN.test(assetPath) ? { kind: 'file', path: assetPath } : null;
 }
 
 /** Classifies a raw request path (without the query). Unsafe paths are `not-found` and never reach the remote site. */
@@ -69,8 +74,7 @@ export function classifyRemoteRoute(rawPath: string): RemoteRoute {
   }
   const [first, ...rest] = segments;
   if (CODE_PREFIXES.includes(first) || isEngineFile(segments)) return { kind: 'code', prefix: first, rest };
-  if (first === 'media')
-    return REMOTE_MEDIA_PATTERN.test(rawPath) ? { kind: 'media', path: rawPath } : { kind: 'not-found' };
+  if (first === 'media') return assetRoute(rawPath) ?? { kind: 'not-found' };
   if (first === 'code') return { kind: 'deployed-code' };
   if (first === '_dev' || rawPath === BLOCK_CATALOG_PATH || rawPath.startsWith(`${BLOCK_CATALOG_PATH}/`))
     return { kind: 'dev', path: rawPath };
@@ -80,7 +84,7 @@ export function classifyRemoteRoute(rawPath: string): RemoteRoute {
   if (/[\u0000-\u0020\u007f]/.test(rawPath)) return { kind: 'not-found' };
   // A template's file is served from the working directory (serveSiteCode), whatever its folders are called.
   const page: RemoteRoute = { kind: 'page', path: rawPath };
-  return isTemplateAssetPath(segments) ? page : (prefixedAssetRoute(rawPath) ?? page);
+  return isTemplateAssetPath(segments) ? page : (assetRoute(rawPath) ?? page);
 }
 
 /** The remote URL of a page or media path: always on `origin`, or null. */
@@ -125,22 +129,32 @@ export function checkLocalRequest(
 
 const ACCEPT_LANGUAGE = /^[A-Za-z0-9*,;=. -]{1,256}$/;
 
+/** What is asked of the remote site. */
+export type RemoteKind = 'page' | 'media' | 'file';
+
+const ACCEPT: Readonly<Record<RemoteKind, string>> = {
+  page: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+  media: 'image/avif,image/webp,image/*;q=0.8',
+  file: '*/*',
+};
+
 /**
  * The complete set of headers sent to the remote site: fixed values, a
  * validated Accept-Language and the configured Authorization. Nothing else
- * from the browser request is forwarded (no cookies, no browser credentials).
+ * from the browser request is forwarded (no cookies, no browser credentials),
+ * but for the range of a file (remote-dev-files.ts).
  */
 export function remoteRequestHeaders({
   kind,
   acceptLanguage,
   authorization,
 }: {
-  kind: 'page' | 'media';
+  kind: RemoteKind;
   acceptLanguage?: string | string[] | undefined;
   authorization: string | null;
 }): Record<string, string> {
   const headers: Record<string, string> = {
-    Accept: kind === 'page' ? 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1' : 'image/avif,image/webp,image/*;q=0.8',
+    Accept: ACCEPT[kind],
     'User-Agent': 'foliwake-dev',
   };
   if (kind === 'page') headers['Cache-Control'] = 'no-cache';

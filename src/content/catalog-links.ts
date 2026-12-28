@@ -93,14 +93,14 @@ function rewrite({ link, place, asset }: ReadLink): void {
   }
   const { version } = asset;
   markDataLink(link, markOf({ version, name: nameFor(place, asset), occurrence: place.occ }));
-  link.url = `/media/${version.sha256}.${version.ext}`;
+  link.url = asset.address ?? `/media/${version.sha256}.${version.ext}`;
 }
 
 /** What is wrong with a link, or cannot be told here. */
 function reportOne(facts: CatalogLinkFacts, { at, asset }: ReadLink): void {
   if (asset.kind === 'problem') return void facts.report(asset.code, at, asset.message, asset.fix);
   if (asset.kind === 'draft') throw new Error('Generator bug: a link was given a draft of a picture');
-  if (asset.note) noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
 }
 
 /** A link of the page that is not in its HTML. */

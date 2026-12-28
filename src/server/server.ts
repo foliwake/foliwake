@@ -25,7 +25,7 @@ import { devPlainPath, plainPageOf } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
 import { type BuiltSite, createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
-import { devFiles, serveDevFile } from './dev-files.js';
+import { closesWith, devFiles, serveDevFile } from './dev-files.js';
 import { withDrafts } from './dev-drafts.js';
 import { watchContent } from './dev-watching.js';
 
@@ -65,8 +65,8 @@ export function createDevServer({
   drafts,
   keepSite = false,
 }: DevServerOptions): DevServer {
-  const files = devFiles({ cwd, contentRoot, data, collections });
-  const devSite = createDevSite({ ...files, assetSource, drafts, mapper, sourceRoots, log, keep: keepSite });
+  const files = devFiles({ cwd, contentRoot, data, collections, log });
+  const devSite = createDevSite({ ...files, assetSource, drafts, mapper, sourceRoots, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
 
   function send(res: ServerResponse, status: number, headers: OutgoingHttpHeaders, body: string | Buffer, method: Method): void {
@@ -153,7 +153,7 @@ export function createDevServer({
       if ((CODE_PREFIXES.includes(first) && segments.length > 1) || isEngineFile(segments)) return await serveCode(res, first, rest, method);
       if (isTemplateAsset(segments, devSite.lastCode()?.templates)) return await serveCode(res, first, rest, method);
       const fileRequest = { path: rawPath, segments, query, method, headers: req.headers };
-      if (await serveDevFile(res, files, fileRequest, devSite.pictureOf)) return;
+      if (await serveDevFile(res, files, fileRequest, devSite)) return;
       if (rawPath === '/_dev/diagnostics') return await serveDiagnostics(res, method);
       const blocksPage = await devBlocksPage(cwd, rawPath, lang);
       if (blocksPage) return sendHtml(res, blocksPage.status, blocksPage.html, method);
@@ -179,7 +179,7 @@ export function createDevServer({
   const server = http.createServer((req, res) => {
     handle(req, res);
   });
-  return Object.assign(server, { loadSite });
+  return Object.assign(closesWith(server, files), { loadSite });
 }
 
 // Starts listening on loopback. Rejects (instead of choosing another port)

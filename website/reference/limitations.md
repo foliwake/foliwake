@@ -481,8 +481,17 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       `foliwake asset add <file> --as <name>` of `@foliwake/cli` 0.27.0 or newer, or the API: the Media page adds pictures
       only.
       - Pages link them with `[text](asset:<name>)` ([writing content](/guide/writing-content#media-files)). Not yet:
-        - `foliwake dev` checks such links and does not send the files: their addresses answer `404` there, and each page
-          that has some says so. `foliwake dev --remote` does not pass them through. A preview delivers them.
+        - `foliwake dev` sends a file only once all of it is on this computer: a player waits for the first one, and a
+          download shows no progress. Four files are fetched at once, the others wait for them. What was fetched stays in the user's cache folder (`files/`, on macOS
+          `~/Library/Caches/foliwake/files`), which has no limit of its size, as that of the pictures beside it has
+          none. Delete it to free the space; nothing else is lost.
+        - A file over 200 MB is not fetched by `foliwake dev`. The command it names, `foliwake asset fetch --item`, is
+          not in `@foliwake/cli` 0.26.0; until a release has it and puts the file into that cache folder, open such a
+          file in the [preview](/guide/preview-publish).
+        - `foliwake dev` that the npm command line runs in Docker has neither the sign-in nor the cache folder of this
+          computer: links to the catalog lead nowhere there.
+        - `foliwake dev --remote` passes such files, and the data files of pages, through. The one of the npm command
+          line (`@foliwake/cli` 0.26.0) is a copy of its own and still shows images only.
         - A block has no field of its own for a file: a link stands in a text or list field. The Markdown text of a
           lesson component takes none.
         - Collections, indexed file readers and other inputs that name a file by its path take no name of the catalog.
@@ -505,8 +514,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
       - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real
         storage service.
-      - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
-        refuse such a file instead of sending it.
+      - Website history, the review pages of an integration and the media proxy of `@foliwake/server` refuse such a file
+        instead of sending it.
       - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.
         A damaged file in the storage is found at its last piece, when the rest was already sent: the download then ends
         before it is complete.
@@ -635,7 +644,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       reserve of a commit for its last reconciliation (3 seconds). The read settings stay at 32 keys of an older epoch
       and 16 reads in flight: on short epochs 16 keys and 8 reads read fewer keys and ran faster, which is not tuned
       yet. Memory and times were measured on a local folder store only, not on S3 or R2.
-  - The history viewer and `foliwake dev --remote` show images only, not data files.
+  - The history viewer shows images only, not data files.
   - `data` is accepted as the older name of `files` (its `allow` lists extensions such as `".csv"`); it will be
     removed once nothing uses it.
 - Indexed files (`.fwix`, format 2, draft; `foliwake index build` and `index verify`, first version,

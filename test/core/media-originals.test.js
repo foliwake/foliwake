@@ -174,6 +174,49 @@ async function withOlderServer(work) {
   }
 }
 
+const READING = { signal: new AbortController().signal, moved: () => {} };
+
+async function joined(pieces) {
+  const all = [];
+  for await (const piece of await pieces) all.push(piece);
+  return Buffer.concat(all);
+}
+
+test('a version in pieces, from the server as from the storage at hand', async () => {
+  const project = await loadProjectConfig({ file: t.project.file });
+  const own = siteAssetServer(project.sites.get('a'), true);
+  const { names } = await own.resolve(['maps/old-town'], { versions: false });
+  assert.ok((await joined(own.pieces(names[0].item, READING))).equals(second));
+  assert.equal(await own.held(names[0].item), second.length, 'a small file of a local folder is read whole');
+  await linkedTo(t.api.base, async (linked) => {
+    assert.ok((await joined(linked.pieces({ id: item.id, n: 1 }, READING))).equals(bytes));
+    assert.equal(await linked.held({ id: item.id, n: 1 }), 0);
+  });
+});
+
+/** What a server says instead of the file, or while it sends it → what is wrong with this file alone. */
+const FILE_REFUSALS = {
+  busy: (res) => res.writeHead(503).end(JSON.stringify({ error: { code: 'DOWNLOADS_BUSY' } })),
+  unstreamed: (res) => res.writeHead(503).end(JSON.stringify({ error: { code: 'FILE_NOT_STREAMED' } })),
+  cut: (res) => {
+    res.writeHead(200, { 'content-length': '9' });
+    res.write('some', () => res.destroy());
+  },
+};
+for (const [why, answer] of Object.entries(FILE_REFUSALS)) {
+  test(`a file in pieces, ${why}: this file alone is missing`, async () => {
+    const server = http.createServer((req, res) => answer(res));
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      await linkedTo(`http://127.0.0.1:${server.address().port}`, async (linked) => {
+        await assert.rejects(joined(linked.pieces({ id: item.id, n: 1 }, READING)), (error) => error.why === why);
+      });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+}
+
 const NAMES = ['maps/old-town', 'maps/none'];
 const historyIn = ({ names }) =>
   names.map(
@@ -309,8 +352,11 @@ test('a folder that names two hundred long paths asks in requests the server rea
     const version = { id: item.id, n: 1, version: {} };
     await assert.rejects(refused.server.original(version), isAboutSite);
     await assert.rejects(server.original({ ...version, n: 9 }), isAboutSite);
+    await assert.rejects(refused.server.pieces(version, READING), isAboutSite);
+    await assert.rejects(server.pieces({ ...version, n: 9 }, READING), isAboutSite);
     await withDamagedOriginal(async () => {
       await assert.rejects(server.original(version), ({ why }) => why === 'missing');
+      await assert.rejects(server.pieces(version, READING), ({ why }) => why === 'missing');
     });
   } finally {
     await rm(folder, { recursive: true, force: true });

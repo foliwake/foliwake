@@ -150,12 +150,13 @@ for (const [name, start] of Object.entries(RESPONDERS)) {
 
 describe('the dev servers', T, () => {
   const { hash, path: address, bytes } = PUBLISHED.html;
-  const SPELLINGS = [address, `/media/${hash}.%66wdl`, `/news/_FW${address}`, `${address}/`, `/files${address}`];
-  for (const name of ['foliwake dev', 'foliwake dev --remote']) {
+  const OTHERS = [`/media/${hash}.%66wdl`, `/news/_FW${address}`, `${address}/`, `/files${address}`];
+  const REFUSED_AT = { 'foliwake dev': [address, ...OTHERS], 'foliwake dev --remote': OTHERS };
+  for (const [name, refusedAt] of Object.entries(REFUSED_AT)) {
     test(`${name}: no other spelling of the address gives the file, whatever its query`, async () => {
       const responder = await RESPONDERS[name]();
       try {
-        const addresses = SPELLINGS.flatMap((path) => [path, `${path}?w=320`]);
+        const addresses = refusedAt.flatMap((path) => [path, `${path}?w=320`]);
         await assertRefusedUnread(responder, addresses, bytes, name);
       } finally {
         await responder.close();

@@ -1,7 +1,8 @@
 // The user's local cache of stored files (file-layer §8.3): `<user cache folder>/files/sha256/<xx>/<hex>`, shared by
 // every project of the user. A file enters it only after its SHA-256 was checked while it was written: a temporary
 // file in the same folder, hashed as it arrives, renamed into place when the hash and size match, removed otherwise.
-// `foliwake asset fetch` fills it; `foliwake dev` will read it once the dev cache lands.
+// `foliwake asset fetch` fills it, and so does `foliwake dev` with the files of the media catalog that pages link
+// (src/server/dev-linked-cache.ts).
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';

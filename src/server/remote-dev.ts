@@ -19,14 +19,15 @@
 //   /templates/<name>/…/<code file>       local: a declared template's asset, else a local 404
 //   local code roots, including /editor/…   local working files (as in local mode)
 //   /media/<64 hex>.<image ext>           fetched from the remote origin
+//   /media/<64 hex>.<any other kind>      the same, passed on as it comes, with ranges (remote-dev-files.ts)
 //   /code/…                               refused (404 with an explanation)
 //   /_dev/…, /_foliwake/blocks             local dev endpoints (block catalog: dev-blocks.ts)
 //   anything else                         the remote page, in the local shell
 //
 // It is not a proxy: requests go only to the one configured origin, with GET,
 // a fixed set of request headers (remoteRequestHeaders) and redirect:'manual';
-// nothing from the browser request is forwarded except the path, the query and
-// a validated Accept-Language. Only a fixed set of response headers is
+// nothing from the browser request is forwarded except the path, the query,
+// a validated Accept-Language and, for a file, a validated range and ETag. Only a fixed set of response headers is
 // produced (pickRemoteHeaders). The credential stays in this process.
 //
 // Remote mode reads the local site code (block folders, templates, site.yaml),
@@ -57,13 +58,23 @@ import {
   responseSteps,
   upstreamSteps,
 } from './remote-dev-steps.js';
-import { diagnosticsStep, mediaAnswerStep, mediaStep, pageAnswerStep, pageErrorStep, pageStep } from './remote-dev-serve.js';
+import { fileStep } from './remote-dev-files.js';
+import {
+  diagnosticsStep,
+  mediaAnswerStep,
+  mediaRefusalStep,
+  mediaStep,
+  pageAnswerStep,
+  pageErrorStep,
+  pageStep,
+} from './remote-dev-serve.js';
 
 export {
   type LocalRequestCheck,
   type RemoteRoute,
   DEFAULT_REMOTE_TIMEOUT_MS,
   DEPLOYED_CODE_TEXT,
+  REMOTE_FILE_PATTERN,
   REMOTE_MEDIA_CACHE,
   REMOTE_MEDIA_PATTERN,
   checkLocalRequest,
@@ -132,14 +143,17 @@ export function createRemoteDevServer({ cwd, target, authorization, redact = (t)
 
   const core: RemoteCore = { cwd, target, channel, origin, say, redact, reload, authHint };
   const { send, sendText, sendHtml, sendError, generations } = responseSteps(core);
-  const { withUpstreamSignal, abortActive, dropCancelled, fetchRemote } = upstreamSteps({ timeoutMs, fetchImpl, authorization });
+  const upstream = upstreamSteps({ timeoutMs, fetchImpl, authorization });
+  const { withUpstreamSignal, withUpstreamWatch, abortActive, dropCancelled, fetchRemote } = upstream;
   const { redirect } = redirectStep(core, { send, sendText, sendError });
   const { descriptorState, renderRemote } = renderSteps(core);
   const { answerPageError } = pageErrorStep(core, { sendError, sendHtml, renderRemote });
   const { answerPage } = pageAnswerStep(core, { sendError, sendHtml, renderRemote, answerPageError });
   const { servePage } = pageStep(core, { fetchRemote, dropCancelled, sendError, redirect, answerPage });
   const { answerMedia } = mediaAnswerStep(core, { dropCancelled, send, sendText });
-  const { serveMedia } = mediaStep(core, { fetchRemote, dropCancelled, sendText, redirect, answerMedia });
+  const { refuseMedia } = mediaRefusalStep(core, { sendText });
+  const { serveMedia } = mediaStep(core, { fetchRemote, dropCancelled, sendText, redirect, refuseMedia, answerMedia });
+  const { serveFile } = fileStep(core, { fetchRemote, dropCancelled, send, sendText, redirect, refuseMedia });
   const { serveDiagnostics } = diagnosticsStep(core, { descriptorState, sendHtml });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -168,6 +182,8 @@ export function createRemoteDevServer({ cwd, target, authorization, redact = (t)
           return await serveCodeFile(res, cwd, route.prefix, route.rest, method);
         case 'media':
           return await withUpstreamSignal(res, (signal, cancelled) => serveMedia(req, res, route.path, method, signal, cancelled));
+        case 'file':
+          return await withUpstreamWatch(res, (watch, cancelled) => serveFile(req, res, route.path, watch, cancelled));
         case 'deployed-code':
           return sendText(res, 404, DEPLOYED_CODE_TEXT, method);
         case 'dev':

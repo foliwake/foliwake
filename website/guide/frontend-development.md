@@ -154,6 +154,8 @@ Frontend repo ── local CSS + JavaScript ────────┘
 
 There is no direct browser request to Drupal or Google Docs in this flow. Those sources must first be synced and prepared as Foliwake preview content. A Drupal save alone does not update the hosted preview.
 
+Images, recordings and other files of the hosted pages come from the hosted site too, so a player or a map of your local code works with them, whatever their size.
+
 `--watch` watches your local frontend files, not the remote CMS. After someone updates the hosted preview, refresh the local page to fetch it again. A local code change also triggers a reload and a fresh page request.
 
 ## Work with live content

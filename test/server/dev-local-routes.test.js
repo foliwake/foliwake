@@ -7,6 +7,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { createRemoteDevServer } from '../../dist/server/remote-dev.js';
 import { createDevServer } from '../../dist/server/server.js';
+import { assertPolicy } from '../helpers/download-site.js';
 import { request } from '../helpers/ranges-only-site.js';
 import { SVG, writeFiles } from '../integration/dev-collections-site.js';
 import { cleanupAll, makeWorkspace } from '../publish/helpers.js';
@@ -31,6 +32,13 @@ const FILES = {
 };
 /** The local files both servers have a route for, each with its type. */
 const LOCAL = { [MENU]: JS, [HASHED]: 'image/svg+xml', [HASHED_PNG]: 'image/png', [SCRIPT]: JS };
+
+/** The stored files of the deployed site: it has a page at every other address. */
+const DEPLOYED = {
+  [`/media/${HASH}.png`]: ['deployed picture', 'image/png'],
+  [`/media/${HASH}.mp3`]: ['deployed recording', 'audio/mpeg'],
+  [`/media/${HASH}.fwdl`]: ['deployed download', 'application/octet-stream'],
+};
 
 const quiet = () => {};
 const listening = (server) =>
@@ -82,9 +90,8 @@ describe('foliwake dev --remote', T, () => {
     const target = { channel: 'live', origin: 'https://files.example.com', auth: null, from: 'test' };
     const deployedSite = async (url) => {
       fetched.push(url.pathname);
-      const isImage = url.pathname.endsWith('.png') && url.pathname.startsWith('/media/');
-      const headers = { 'Content-Type': isImage ? 'image/png' : 'text/html; charset=utf-8' };
-      return new Response(isImage ? 'deployed picture' : PAGE, { headers });
+      const [body, type] = DEPLOYED[url.pathname] ?? [PAGE, 'text/html; charset=utf-8'];
+      return new Response(body, { headers: { 'Content-Type': type } });
     };
     server = createRemoteDevServer({ cwd, target, authorization: null, log: quiet, fetch: deployedSite });
     port = await listening(server);
@@ -98,7 +105,7 @@ describe('foliwake dev --remote', T, () => {
   });
 
   test('every other address is asked of the deployed site as it was sent', async () => {
-    const addresses = [ICON, '/news/_fw/code/cd_1/app.js', `/news/_fw/media/${HASH}.mp3`, '/files/demo.fwdl/guide'];
+    const addresses = [ICON, '/news/_fw/code/cd_1/app.js', '/files/demo.fwdl/guide'];
     for (const address of addresses) {
       fetched.length = 0;
       assert.equal((await request(port, address)).status, 200, address);
@@ -106,24 +113,24 @@ describe('foliwake dev --remote', T, () => {
     }
   });
 
-  test('a picture under an asset prefix is the deployed one', async () => {
-    fetched.length = 0;
-    const answer = await request(port, `/news/_fw/media/${HASH}.png`);
-    assert.deepEqual([answer.status, answer.body.toString()], [200, 'deployed picture']);
-    assert.deepEqual(fetched, [`/media/${HASH}.png`]);
-  });
+  for (const [stored, [body, type]] of Object.entries(DEPLOYED)) {
+    test(`${type} under an asset prefix is the deployed file, asked for by its default address`, async () => {
+      fetched.length = 0;
+      const answer = await request(port, `/news/_fw${stored}`);
+      assert.deepEqual([answer.status, answer.body.toString()], [200, body]);
+      assert.equal(answer.headers['content-type'], type);
+      assert.deepEqual(fetched, [stored]);
+    });
+  }
 
-  test('a file that is only downloaded is asked for at none of its addresses', async () => {
-    fetched.length = 0;
-    const name = `media/${HASH}.fwdl`;
-    for (const address of [
-      `/${name}`,
-      `/news/_fw/${name}`,
-      `/templates/shop/_assets/${name}`,
-      `/collections/_a/${name}`,
-    ]) {
-      assert.equal((await request(port, address)).status, 404, address);
+  test('a file that is only downloaded has its policy at each of its addresses', async () => {
+    const stored = `/media/${HASH}.fwdl`;
+    for (const prefix of ['', '/news/_fw', '/templates/shop/_assets', '/collections/_a']) {
+      fetched.length = 0;
+      const answer = await request(port, `${prefix}${stored}`);
+      assert.equal(answer.status, 200, prefix);
+      assertPolicy(answer, prefix);
+      assert.deepEqual(fetched, [stored], prefix);
     }
-    assert.deepEqual(fetched, []);
   });
 });

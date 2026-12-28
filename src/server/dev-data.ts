@@ -12,13 +12,11 @@
 // An indexed file over 64 MiB is served only beside its pointer, checked like the page that links it: its SHA-256 and
 // its first bytes (its whole check belongs to the upload, src/files/pointed.ts).
 // A large file sent in parts only refuses a whole GET and the like by its size, before it is read (contract §8.6.8).
-import { createHash } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { type FileHandle, open, stat } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { refusalAnswer, refusalByForm } from '@foliwake/origin/server';
 import { dataFileHeaders, isRangesOnly } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
@@ -27,8 +25,9 @@ import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, s
 import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
 import { ClientGone, goneSignal } from '../shared/gone-signal.js';
-import { answerDevFile } from './dev-ranges.js';
-import { BASE_HEADERS, NotFound } from './local-code.js';
+import { answerDevFile, refusedByForm } from './dev-ranges.js';
+import { identityOf, sha256OfHandle } from './file-identity.js';
+import { NotFound } from './local-code.js';
 
 /** Whether `/media/<rest>` names a data file this site takes (decided by the extension alone). */
 export function isDevDataRequest(data: DataSettings | null, rest: readonly string[]): data is DataSettings {
@@ -100,12 +99,7 @@ async function refusedUnread(
   const { size } = stats;
   if (!isWithinLimit(stats, kind, request.data) || !isRangesOnly(extension, size)) return false;
   if (needsPointer(found, size) && !isPointed) return false;
-  const refusal = refusalByForm({ method: request.method, headers: request.headers ?? {} }, size);
-  if (refusal === null) return false;
-  const { status, headers, text } = refusalAnswer(refusal, size);
-  res.writeHead(status, { ...BASE_HEADERS, ...headers });
-  res.end(text);
-  return true;
+  return refusedByForm(res, { method: request.method, headers: request.headers ?? {} }, size);
 }
 
 function isWithinLimit(stats: Stats, kind: FileKind, data: DataSettings): boolean {
@@ -143,26 +137,6 @@ async function findDataFile({ contentRoot, data, rest }: DevDataRequest): Promis
   const found = await findExactFile(contentRoot, rest);
   if (kind === null || !found.ok) throw new NotFound();
   return { realPath: found.realPath, kind, contentType: fileContentType(extension), extension };
-}
-
-// The SHA-256 of the open file's first `size` bytes (its ETag), read in chunks and never past `size`; NotFound when
-// the file holds fewer.
-async function sha256Of(handle: FileHandle, size: number): Promise<string> {
-  const hasher = createHash('sha256');
-  let read = 0;
-  if (size > 0) {
-    for await (const chunk of handle.createReadStream({ start: 0, end: size - 1, autoClose: false })) {
-      read += (chunk as Buffer).length;
-      hasher.update(chunk as Buffer);
-    }
-  }
-  if (read !== size) throw new NotFound();
-  return hasher.digest('hex');
-}
-
-// What changes when the file's contents do: another file at the path, or the same one written to.
-function identityOf(stats: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): string {
-  return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
 }
 
 function remember(checkedAs: string, checked: CheckedFile): void {
@@ -213,9 +187,9 @@ async function checkedFacts(checking: Checking) {
   const known = checkedFiles.get(checkedAs);
   if (known?.identity === identity) return { size: stats.size, sha256: known.sha256, identity };
   if (!(await passesCheck(checking, stats.size))) throw new NotFound();
-  const sha256 = await sha256Of(handle, stats.size);
+  const sha256 = await sha256OfHandle(handle, stats.size);
   // Written to while it was checked or hashed: what was hashed may not be the file that was checked.
-  if (identityOf(await handle.stat()) !== identity) throw new NotFound();
+  if (sha256 === null || identityOf(await handle.stat()) !== identity) throw new NotFound();
   remember(checkedAs, { identity, sha256 });
   return { size: stats.size, sha256, identity };
 }

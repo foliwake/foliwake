@@ -10,7 +10,13 @@ import type { FileHandle } from 'node:fs/promises';
 import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Transform, type TransformCallback, pipeline } from 'node:stream';
 
-import { decideRangesOnly, ifNoneMatchHits, rangesOnlyAnswer } from '@foliwake/origin/server';
+import {
+  decideRangesOnly,
+  ifNoneMatchHits,
+  rangesOnlyAnswer,
+  refusalAnswer,
+  refusalByForm,
+} from '@foliwake/origin/server';
 import { contentRangeOf, resolveByteRange } from '@foliwake/versioned-repository/store';
 
 import { BASE_HEADERS, NotFound } from './local-code.js';
@@ -22,6 +28,8 @@ export interface DevRangedFile {
   /** The SHA-256 of the checked bytes, in hex; the ETag names it. */
   sha256: string;
   headers: OutgoingHttpHeaders;
+  /** Those of them that the answer to a range beyond the end has too. Default: none. */
+  refusalHeaders?: OutgoingHttpHeaders;
   /** False for a kind delivered without ranges (its registry entry): `Range` is ignored. Default: true. */
   ranges?: boolean;
   /** True for a file too large to be sent whole (data-files.ts isRangesOnly). Default: false. */
@@ -75,7 +83,8 @@ function answerOf(request: DevRangeRequest, file: DevRangedFile): DevAnswer {
   if (ifNoneMatchHits(ifNoneMatch, etag)) return { status: 304, headers, bytes: null };
   const asked = resolveByteRange(ranges ? askedRange(request, etag) : undefined, size);
   if (asked.kind === 'unsatisfiable') {
-    return { status: 416, headers: { ...BASE_HEADERS, 'Content-Range': `bytes */${size}` }, bytes: null };
+    const unsatisfiable = { ...BASE_HEADERS, ...file.refusalHeaders, 'Content-Range': `bytes */${size}` };
+    return { status: 416, headers: unsatisfiable, bytes: null };
   }
   if (asked.kind === 'whole') return wholeAnswer(request, headers, size);
   const { start, end } = asked;
@@ -144,6 +153,19 @@ async function sendPart(res: ServerResponse, file: DevRangedFile, answer: DevAns
   const bytes = await unchangedBytes(file, answer.bytes).finally(() => file.handle.close());
   res.writeHead(answer.status, answer.headers);
   res.end(bytes);
+}
+
+/**
+ * Answers a request that a file sent in parts only refuses in any version (a whole GET, say), from its size alone;
+ * false when the answer depends on the file.
+ */
+export function refusedByForm(res: ServerResponse, request: DevRangeRequest, size: number): boolean {
+  const refusal = refusalByForm(request, size);
+  if (refusal === null) return false;
+  const { status, headers, text } = refusalAnswer(refusal, size);
+  res.writeHead(status, { ...BASE_HEADERS, ...headers });
+  res.end(text);
+  return true;
 }
 
 /** Answers `request` from `file`: 304, 200 whole, 206 one range, 416, or 403 for a file sent in parts only. */
