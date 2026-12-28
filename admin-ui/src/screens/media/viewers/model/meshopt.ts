@@ -3,16 +3,13 @@
 // enough for the sizes that are shown here. It is tested against that library (test/admin-ui/model-meshopt.test.js).
 // It is written from the specification of the extension and follows the steps of meshoptimizer's reference decoder
 // (MIT License, Copyright (c) 2016-2026 Arseny Kapoulkine, https://github.com/zeux/meshoptimizer).
-import { damaged } from './problem';
+import { unpackedSize } from './packed-shape';
 import { unpackAttributes } from './unpack-attributes';
 import { unfilter } from './unpack-filters';
 import { type Corners, unpackSequence, unpackTriangles } from './unpack-indices';
 
-function cornersOf(target: Uint8Array, stride: number): Corners {
-  if (stride === 2) return new Uint16Array(target.buffer);
-  if (stride === 4) return new Uint32Array(target.buffer);
-  throw damaged();
-}
+const cornersOf = (target: Uint8Array<ArrayBuffer>, stride: number): Corners =>
+  stride === 2 ? new Uint16Array(target.buffer) : new Uint32Array(target.buffer);
 
 /** `count` rows of `stride` bytes, in a buffer of their own. */
 export function unpacked(
@@ -22,21 +19,14 @@ export function unpacked(
   mode: string,
   filter?: string,
 ): Uint8Array<ArrayBuffer> {
-  const target = new Uint8Array(count * stride);
-  switch (mode) {
-    case 'ATTRIBUTES':
-      unpackAttributes(target, count, stride, source);
-      unfilter(target, stride, filter);
-      return target;
-    case 'TRIANGLES':
-      unpackTriangles(cornersOf(target, stride), source);
-      return target;
-    case 'INDICES':
-      unpackSequence(cornersOf(target, stride), source);
-      return target;
-    default:
-      throw damaged();
+  const target = new Uint8Array(unpackedSize({ count, stride, mode, filter }));
+  if (mode === 'TRIANGLES') unpackTriangles(cornersOf(target, stride), source);
+  else if (mode === 'INDICES') unpackSequence(cornersOf(target, stride), source);
+  else {
+    unpackAttributes(target, count, stride, source);
+    unfilter(target, stride, filter);
   }
+  return target;
 }
 
 export const meshoptDecoder = {

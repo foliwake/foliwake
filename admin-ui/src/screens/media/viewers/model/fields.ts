@@ -1,4 +1,5 @@
-// Reads the description of a model, which anybody may have written: a field is what it should be, or the file is damaged.
+// Reads the description of a model, which anybody may have written: a field is what it should be, or the file is
+// damaged.
 import { damaged } from './problem';
 
 export type Fields = Record<string, unknown>;

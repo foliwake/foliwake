@@ -13,12 +13,14 @@ import { pdf } from './pdf';
 import { picture } from './picture';
 import { recording } from './recording';
 import { text } from './text';
+import { video } from './video';
 import type { FileViewer } from './viewer';
 
 /** By the kinds of the catalog; a Map, so no inherited name such as `toString` is a kind. */
 const VIEWERS: ReadonlyMap<string, FileViewer> = new Map([
   ['image', picture],
   ['audio', recording],
+  ['video', video],
   ['text', text],
   ['geojson', text],
 ]);

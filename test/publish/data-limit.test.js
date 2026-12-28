@@ -206,6 +206,28 @@ test('the refusals: exact bytes, and a raise is suggested only while the install
   assert.match(below.message, /Replace the file, or raise "files\.limits\.audio\.maxBytes" up to 200 MB/);
 });
 
+test('a video of a page is held to what delivers the site, behind a pointer too; no other kind is', async () => {
+  const { dataLimit } = await import('../../dist/publish/data-limit.js');
+  const { resolveDataSettings } = await import('../../dist/sites/file-settings.js');
+  const entryWith = (file) => ({
+    page_id: 'turn',
+    metadata: { files: { 'clips/turn': { ...file, bytes: 150 * MB } } },
+  });
+  const video = { sha256: 'a'.repeat(64), ext: 'mp4', kind: 'video', type: 'video/mp4', pointer: true };
+  const audio = { ...video, ext: 'mp3', kind: 'audio', type: 'audio/mpeg' };
+  const settings = resolveDataSettings({
+    files: { allow: ['video'], limits: { video: { maxBytes: 200 * MB }, audio: { maxBytes: 200 * MB } } },
+  });
+  const check = (file, delivery) => dataLimit(settings, undefined, delivery).checkDataLimit([entryWith(file)]);
+  const worker = { maxBytes: 100 * MB, isStated: false };
+  assert.throws(() => check(video, worker), {
+    code: 'PUBLISH_DATA_LIMIT',
+    message: /"clips\/turn" of the page "turn"/,
+  });
+  assert.doesNotThrow(() => check(video, null), 'nothing is known that limits it');
+  assert.doesNotThrow(() => check(audio, worker));
+});
+
 test('a site that dropped `files` still holds the data files of its entries to the installation ceilings', async () => {
   const ws = await makeWorkspace();
   const store = createMemoryStore();

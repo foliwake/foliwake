@@ -51,7 +51,7 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
   const drawer = (of = page) => of.getByTestId('media-drawer');
   const row = (at, of = page) => of.locator(`[data-item="${at}"]`);
   const trashEntry = (of = page) => of.getByTestId('media-trash').getByRole('button', { name: /^Trash/ });
-  const allPictures = (of = page) => of.getByTestId('media-folders').getByRole('button', { name: /^All pictures/ });
+  const allFiles = (of = page) => of.getByTestId('media-folders').getByRole('button', { name: /^All files/ });
   const button = (within, name) => within.getByRole('button', { name, exact: true });
   const dialog = (of = page) => of.getByTestId('media-trash-dialog');
   const mayMove = (of = page) => button(dialog(of), 'Move to trash');
@@ -334,7 +334,7 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
     await putInTrash('signs/spare');
     const ways = [
       [trashEntry, true, 'signs/shown', 'signs/spare'],
-      [allPictures, false, 'signs/spare', 'signs/shown'],
+      [allFiles, false, 'signs/spare', 'signs/shown'],
     ];
     for (const [pick, isTrash, gone, here] of ways) {
       const later = Promise.withResolvers();
@@ -400,7 +400,7 @@ describe('Media, the trash', { timeout: 280_000 }, () => {
         await button(drawer(), 'Replace…').waitFor();
         await closeDrawer();
         await trashEntry().getByText('0').waitFor();
-        await allPictures().click();
+        await allFiles().click();
         await page.getByTestId('media-failed').waitFor();
         assert.equal(await page.getByTestId('media-empty').count(), 0);
       },

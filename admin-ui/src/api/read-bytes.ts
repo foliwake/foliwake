@@ -28,3 +28,27 @@ export async function readAtMost({ body }: Pick<Response, 'body'>, length: numbe
   await reader.cancel();
   return bytes;
 }
+
+/** What an answer that fails may take: its words are short, whoever sends them. */
+const REASON_MAX_BYTES = 64 * 1024;
+
+/** The JSON of a short answer; null for one that is too long, broken off or something else. */
+export async function shortJson({ body }: Pick<Response, 'body'>): Promise<unknown> {
+  if (body === null) return null;
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  let bytes = 0;
+  try {
+    for (let piece = await nextPiece(reader); piece !== null; piece = await nextPiece(reader)) {
+      bytes += piece.length;
+      if (bytes > REASON_MAX_BYTES) return null;
+      text += decoder.decode(piece, { stream: true });
+    }
+    return JSON.parse(text);
+  } catch {
+    return null;
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+}

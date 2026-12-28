@@ -1,15 +1,11 @@
 // What EXT_meshopt_compression does to numbers before it packs them, taken back in place: directions, turns, and
 // numbers with an exponent of their own.
 // https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Vendor/EXT_meshopt_compression/README.md
-import { damaged } from './problem';
 
 const INT16_MAX = 32767;
 
-function signedOf(target: Uint8Array, stride: number): Int8Array | Int16Array {
-  if (stride === 4) return new Int8Array(target.buffer);
-  if (stride === 8) return new Int16Array(target.buffer);
-  throw damaged();
-}
+const signedOf = (target: Uint8Array, stride: number): Int8Array | Int16Array =>
+  stride === 4 ? new Int8Array(target.buffer) : new Int16Array(target.buffer);
 
 /** Directions, told by a point on an octahedron. */
 function octahedral(target: Uint8Array, stride: number): void {
@@ -31,8 +27,7 @@ function octahedral(target: Uint8Array, stride: number): void {
 }
 
 /** Turns: three parts of a quaternion, and which one is missing because it is the largest. */
-function quaternion(target: Uint8Array, stride: number): void {
-  if (stride !== 8) throw damaged();
+function quaternion(target: Uint8Array): void {
   const values = new Int16Array(target.buffer);
   for (let i = 0; i < values.length; i += 4) {
     const told = values[i + 3]!;
@@ -58,18 +53,14 @@ function exponential(target: Uint8Array): void {
   }
 }
 
+/** Leaves the numbers as they are without one of these filters. */
 export function unfilter(target: Uint8Array, stride: number, filter: string | undefined): void {
   switch (filter) {
-    case undefined:
-    case 'NONE':
-      return;
     case 'OCTAHEDRAL':
       return octahedral(target, stride);
     case 'QUATERNION':
-      return quaternion(target, stride);
+      return quaternion(target);
     case 'EXPONENTIAL':
       return exponential(target);
-    default:
-      throw damaged();
   }
 }

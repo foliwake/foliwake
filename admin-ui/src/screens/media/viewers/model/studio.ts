@@ -7,10 +7,12 @@ import {
   type Material,
   PMREMGenerator,
   Scene,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+import { Held } from './held';
 import { aroundOf } from './view';
 
 const ROOM_LIGHT = 0.8;
@@ -22,25 +24,28 @@ const GRID_LINES = 12;
 const GRID_COLOR = 0x5b625e;
 const GRID_OPACITY = 0.35;
 
-export interface Studio {
-  scene: Scene;
-  dispose: () => void;
-}
-
 /** Soft light from all sides, without which metal is black. */
-function roomLight(renderer: WebGLRenderer) {
-  const generator = new PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const target = generator.fromScene(room, 0.04);
-  room.dispose();
-  generator.dispose();
-  return target;
+function roomLight(renderer: WebGLRenderer, held: Held): Texture {
+  // Both are needed for this only.
+  const making = new Held();
+  try {
+    const generator = new PMREMGenerator(renderer);
+    making.add(() => generator.dispose());
+    const room = new RoomEnvironment();
+    making.add(() => room.dispose());
+    const target = generator.fromScene(room, 0.04);
+    held.add(() => target.dispose());
+    return target.texture;
+  } finally {
+    making.release();
+  }
 }
 
 /** The ground right under the model: which way is up, and whether it stands or floats. */
-function groundUnder(box: Box3): GridHelper {
+function groundUnder(box: Box3, held: Held): GridHelper {
   const { center, radius } = aroundOf(box);
   const grid = new GridHelper(radius * 3, GRID_LINES, GRID_COLOR, GRID_COLOR);
+  held.add(() => grid.dispose());
   grid.position.set(center.x, box.min.y - radius * 0.002, center.z);
   const lines = grid.material as Material;
   lines.transparent = true;
@@ -49,19 +54,13 @@ function groundUnder(box: Box3): GridHelper {
   return grid;
 }
 
-export function studioFor(renderer: WebGLRenderer, camera: Camera, box: Box3): Studio {
+export function studioFor(renderer: WebGLRenderer, camera: Camera, box: Box3, held: Held): Scene {
   const scene = new Scene();
-  const room = roomLight(renderer);
-  const ground = groundUnder(box);
   const key = new DirectionalLight(0xffffff, KEY_LIGHT);
   key.position.set(...KEY_PLACE);
   camera.add(key, key.target);
-  scene.environment = room.texture;
+  scene.environment = roomLight(renderer, held);
   scene.environmentIntensity = ROOM_LIGHT;
-  scene.add(camera, ground);
-  const dispose = () => {
-    room.dispose();
-    ground.dispose();
-  };
-  return { scene, dispose };
+  scene.add(camera, groundUnder(box, held));
+  return scene;
 }

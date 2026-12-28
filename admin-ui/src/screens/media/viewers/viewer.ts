@@ -10,7 +10,7 @@ import type { SizedVersion } from '../../../api/media-types';
  * file that a new kind needs, such as parts of its bytes, is one more member here and in source.ts.
  */
 export interface FileSource {
-  /** Where the browser's own player reads the file, in parts. The server lets it have a recording only. */
+  /** Where the browser's own player reads the file, in parts. The server lets it have a recording or a video only. */
   address: string;
   /** A small picture of it; only of a picture. */
   thumbnail(profile: ThumbnailProfile, signal: AbortSignal): Promise<Blob>;

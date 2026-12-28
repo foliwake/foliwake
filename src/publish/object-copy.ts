@@ -2,7 +2,6 @@
 // how many run at a time, and the release copy of a reviewed preview object to live.
 import {
   checkStoredBytes,
-  checkStoredStream,
   knownContentEtag,
   rememberContentEtag,
 } from '@foliwake/versioned-repository/store';
@@ -12,6 +11,7 @@ import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { checkStoredFile } from '../store/whole-reads.js';
 import { checkCatalogStream } from './catalog-file-checks.js';
 import { PublishError } from './errors.js';
 import { PREVIEW_PREFIX } from './records.js';
@@ -41,7 +41,7 @@ export async function requireSharedObject(
   const etag = verifyExisting ? null : knownContentEtag(digest);
   const found = isOfCatalog
     ? await checkCatalogStream(store, key, digest)
-    : await checkStoredStream(store, key, digest, etag); // a data file is hashed as it streams
+    : await checkStoredFile(store, key, digest, etag); // a data file is hashed as it streams
   if (found.status === 'same') {
     count('upload.shared-kept');
     return;

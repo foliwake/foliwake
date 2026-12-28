@@ -10,6 +10,7 @@ import { createMemoryStore } from '@foliwake/versioned-repository/store';
 import { uploadFile } from '../../dist/files/upload/client.js';
 import { fileCeilingsOf } from '../../dist/sites/file-limits.js';
 import { resolveDataSettings } from '../../dist/sites/file-settings.js';
+import { smallVideo, stretched } from '../helpers/video.js';
 import { animated, factsOf, noisy, receiptOf } from './originals-helpers.js';
 import { AUTHOR, MiB, localFile, mp3Bytes, request, sha256Of, startUploadApi, writesOf } from './upload-helpers.js';
 
@@ -210,6 +211,74 @@ describe('uploads for the media catalog', { timeout: 120_000 }, () => {
     assert.deepEqual([read.status, (await read.json()).error.message], [405, 'Use PUT.']);
     assert.equal((await put(PDF, 'fwdl', { token: t.authorKey })).status, 'present', `${AUTHOR} may write media`);
     assert.equal((await put(PDF, 'fwdl', { token: 'nonsense' })).status, 401);
+  });
+});
+
+describe('videos', { timeout: 120_000 }, () => {
+  const LARGE_OVER = 2 * MiB;
+  const ALLOWED = resolveDataSettings({ files: { allow: ['video'] } });
+  let t;
+  let store;
+  before(async () => (t = await startUploadApi({ partBytes: MiB, largeOver: LARGE_OVER })));
+  after(() => t?.close());
+  beforeEach(() => {
+    store = createMemoryStore();
+    t.use(store, ALLOWED);
+  });
+  const client = () => t.client(t.ownerKey, { purpose: 'catalog', pollMs: 20, largeOver: LARGE_OVER });
+  const filmOf = (bytes) => localFile(t.scratch, 'film.mp4', bytes);
+
+  test('one goes in parts and is stored for browsers, with the receipt of its check', async () => {
+    for (const bytes of [stretched(1.5 * MiB), stretched(2.5 * MiB)]) {
+      const file = await filmOf(bytes);
+      assert.deepEqual(await uploadFile(client(), file), { status: 'present', sent: bytes.length });
+      assert.equal((await receiptOf(store, file.sha256)).checked[0].format, 'mp4');
+      assert.ok(store.keys().includes(`media/${file.sha256}.mp4`));
+    }
+  });
+
+  test('one that is cut off is refused by the check of the whole file, large or small, with the way out', async () => {
+    for (const size of [1.5 * MiB, 2.5 * MiB]) {
+      const file = await filmOf(stretched(size).subarray(0, -1));
+      await assert.rejects(uploadFile(client(), file), ({ code, message }) => {
+        assert.equal(code, 'CONTENT_DATA_INVALID');
+        assert.match(message, /is cut off or damaged/);
+        return true;
+      });
+      assert.equal(await receiptOf(store, file.sha256), null, 'nothing says that it was accepted');
+    }
+  });
+
+  test('only a site that names the kind takes one: at the question, and at an upload that is open', async () => {
+    const file = await filmOf(stretched(1.5 * MiB));
+    const off = [null, resolveDataSettings({ files: {} }), resolveDataSettings({ files: { allow: ['text'] } })];
+    for (const settings of off) {
+      t.use(store, settings);
+      await assert.rejects(uploadFile(client(), file), ({ code, message }) => {
+        assert.equal(code, 'FILE_KIND_NOT_ALLOWED');
+        assert.match(message, WAY_OUT);
+        return true;
+      });
+      assert.deepEqual(writesOf(store), []);
+    }
+    t.use(store, ALLOWED);
+    const stopped = { ...client(), onPart: (n) => n === 1 && t.use(store, null) };
+    await assert.rejects(uploadFile(stopped, file), { code: 'FILE_KIND_NOT_ALLOWED' });
+  });
+
+  test('the limit is 100 MB, more where the site says so, and never over that of the installation', async () => {
+    const asked = async (bytes) => {
+      const url = `${t.api.base}/api/sites/acme/media/files/batch`;
+      const object = { sha256: sha256Of(smallVideo()), bytes, ext: 'mp4' };
+      const body = JSON.stringify({ operation: 'check', objects: [object] });
+      const headers = { 'content-type': 'application/json' };
+      return (await (await request(t, url, { method: 'POST', headers, body })).json()).objects[0];
+    };
+    assert.equal((await asked(100 * MiB)).status, 'missing');
+    assert.equal((await asked(100 * MiB + 1)).code, 'CONTENT_DATA_TOO_LARGE');
+    t.use(store, resolveDataSettings({ files: { allow: ['video'], limits: { video: { maxBytes: 2048 * MiB } } } }));
+    assert.equal((await asked(2048 * MiB)).status, 'missing');
+    assert.equal((await asked(2048 * MiB + 1)).code, 'CONTENT_DATA_TOO_LARGE');
   });
 });
 

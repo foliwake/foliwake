@@ -12,11 +12,11 @@ import { isMutableKey } from '@foliwake/versioned-repository/foliwake-records';
 import { EPOCH_KEY, GENESIS_KEY, entryKey } from '../../dist/catalog/index.js';
 import { openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { replay } from '../../dist/catalog/journal/replay.js';
-import { CATALOG_KINDS, KINDS_1 } from '../../dist/catalog/rules/kinds.js';
+import * as engineKinds from '../../dist/catalog/rules/kinds.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import { ENTRIES, JOURNAL, SCOPE, STATE, T, vector } from './helpers.js';
 import { storeOfMap } from './implementations.js';
-import { KINDS, KINDS_2 } from './reference-entry.js';
+import { KINDS, KINDS_2, KINDS_3 } from './reference-entry.js';
 import { replay as referenceReplay } from './reference-replay.js';
 import * as reference from './reference-store.js';
 
@@ -75,8 +75,10 @@ test('an entry nested thousands of levels deep is an integrity failure of the en
 test('the engine kinds are the kinds of the contract, for each schema of entries', T, () => {
   const tableOf = (kinds) =>
     Object.fromEntries([...kinds].map(([id, kind]) => [id, { exts: [...kind.exts], class: kind.class }]));
-  assert.deepEqual(tableOf(KINDS_1), KINDS);
-  assert.deepEqual(tableOf(CATALOG_KINDS), KINDS_2);
+  assert.deepEqual(tableOf(engineKinds.KINDS_1), KINDS);
+  assert.deepEqual(tableOf(engineKinds.KINDS_2), KINDS_2);
+  assert.deepEqual(tableOf(engineKinds.KINDS_3), KINDS_3);
+  assert.equal(engineKinds.CATALOG_KINDS, engineKinds.KINDS_3, 'items have the kinds of the latest');
 });
 
 /** The golden requests after the opening, as a caller sends them: id, principal and changes. */

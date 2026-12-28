@@ -12,7 +12,7 @@ import {
   isRangesOnly,
   rangesOnlyAbove,
 } from '@foliwake/release-formats/data-files';
-import { downloadOnlyHeaders, isDownloadOnly } from '@foliwake/release-formats/download-only';
+import { downloadOnlyHeaders, isDownloadOnly, isNeverHeldWhole } from '@foliwake/release-formats/download-only';
 import { IMMUTABLE_CACHE_CONTROL, MEDIA_FILE_NAME, UNSERVED_CODE_FILES, UNSERVED_CODE_FOLDERS } from './asset-urls.js';
 import { type RequestBranch, answeredUnknownBranchOfAsset } from './branch-hosts.js';
 import { hasRangeRequest, serveStreamedAsset } from './asset-streams.js';
@@ -87,8 +87,8 @@ async function serveAsset(
     const ranges = acceptsRanges(extension, isCodeFile);
     return serveStreamedAsset(state, exchange, state.assetStreams, { key, hash: await hashOf(), headers, ranges });
   }
-  // Any size, and never held in memory: refused before a byte of it is read.
-  if (isDownloadOnly(key)) throw new Unavailable(`asset ${key}: this origin cannot stream a file`);
+  // Never held in memory: refused before a byte of it is read. A file of a code release has no such rule.
+  if (!isCodeFile && isNeverHeldWhole(key)) throw new Unavailable(`asset ${key}: this origin cannot stream a file`);
   const result = await sharedAssetRead(state, key);
   if (result.status !== 'ok') throw new Unavailable(`eligible asset ${key} is missing from the store`);
   const headers = {

@@ -1,6 +1,6 @@
 // The decoder of EXT_meshopt_compression in the dashboard (admin-ui/src/screens/media/viewers/model/meshopt.ts) against
-// the library that defines the format: what meshoptimizer packs is unpacked as its own decoder does it, and data that is
-// cut or changed ends in an error or in other numbers, never in a loop.
+// the library that defines the format: what meshoptimizer packs is unpacked as its own decoder does it, and data that
+// is cut or changed ends in an error or in other numbers, never in a loop.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
@@ -153,6 +153,15 @@ describe('meshopt decoder', { timeout: 60_000 }, () => {
     }
   });
 
+  test('a number that does not fit into 32 bits is refused', () => {
+    const tail = [0, 0, 0, 0];
+    const row = (last) => Uint8Array.from([0xd1, 0xff, 0xff, 0xff, 0xff, last, ...tail]);
+    assert.equal(unpacked(1, 4, row(0x0f), 'INDICES').length, 4);
+    for (const last of [0x10, 0x1f, 0x7f, 0xff]) {
+      assert.throws(() => unpacked(1, 4, row(last), 'INDICES'), { name: 'ModelProblem' });
+    }
+  });
+
   test('what the format does not have is refused', () => {
     const packed = MeshoptEncoder.encodeGltfBuffer(rows(16, 4, randomFrom(6)), 16, 4, 'ATTRIBUTES', 0);
     const refused = { name: 'ModelProblem' };
@@ -160,5 +169,8 @@ describe('meshopt decoder', { timeout: 60_000 }, () => {
     assert.throws(() => unpacked(16, 4, packed, 'ATTRIBUTES', 'OTHER'), refused);
     assert.throws(() => unpacked(16, 0, packed, 'ATTRIBUTES'), refused);
     assert.throws(() => unpacked(16, 3, packed, 'TRIANGLES'), refused);
+    // Before memory is taken: this much cannot be had at all.
+    assert.throws(() => unpacked(2 ** 50, 6, packed, 'ATTRIBUTES'), refused);
+    assert.throws(() => unpacked(2 ** 52, 256, packed, 'ATTRIBUTES'), refused);
   });
 });

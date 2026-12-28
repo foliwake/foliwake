@@ -5,15 +5,25 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { failureOf } from '../../use-answer';
 import type { ViewerProps } from '../viewer';
 import { MODEL_MAX_BYTES } from './limits';
-import { ModelProblem } from './problem';
+import { ModelProblem, logProblem } from './problem';
 import type { ShownModel } from './show-model';
+import type { ModelControls } from './stage';
 import { type OpenModel, endTurn, takeTurn } from './turns';
 
+/** The controls of a model that is closed do nothing. */
 export type ModelState =
-  { is: 'closed' } | { is: 'loading' } | { is: 'shown'; model: ShownModel } | { is: 'failed'; reason: string };
+  | { is: 'closed' }
+  | { is: 'loading' }
+  | { is: 'shown'; contents: string; controls: ModelControls }
+  | { is: 'failed'; reason: string };
+
+/**
+ * Why a signal is aborted, made once and here: a signal keeps its reason, and an error made where a model breaks keeps
+ * what was at work there, which is the model.
+ */
+const ENDED = new DOMException('The model was closed.', 'AbortError');
 
 const CLOSED: ModelState = { is: 'closed' };
-const LOST = 'The browser took the graphics memory away from it. Opening it again may help.';
 
 /** The 3D library, which is fetched with the first model that is opened. */
 const library = () =>
@@ -23,7 +33,12 @@ const library = () =>
 
 type Opened = Pick<ViewerProps, 'item' | 'source'>;
 
-/** Opens a model in `host`; the answer closes it. `tell` hears what becomes of it, and nothing after it was closed. */
+/**
+ * Opens a model in `host`; the answer closes it. `tell` hears what becomes of it, and nothing after its end.
+ *
+ * The model itself is in `shown` and nowhere else: React keeps states and refs of the past, and a model that one of
+ * them had would stay in memory after it was closed.
+ */
 function openModel({ item, source }: Opened, host: HTMLElement, tell: (state: ModelState) => void): () => void {
   const controller = new AbortController();
   const { signal } = controller;
@@ -31,27 +46,33 @@ function openModel({ item, source }: Opened, host: HTMLElement, tell: (state: Mo
   const end = (state: ModelState) => {
     if (signal.aborted) return;
     endTurn(turn);
-    controller.abort();
+    controller.abort(ENDED);
     shown?.close();
+    shown = null;
     tell(state);
   };
   const turn: OpenModel = { item, view: () => shown?.view() ?? null, close: () => end(CLOSED) };
-  const fail = (reason: string) => end({ is: 'failed', reason });
+  const fail = (error: unknown) => {
+    if (signal.aborted) return;
+    logProblem('A model is not shown.', error);
+    end({ is: 'failed', reason: failureOf(error).message });
+  };
+  const controls: ModelControls = {
+    turn: (right, down) => shown?.turn(right, down),
+    zoom: (by) => shown?.zoom(by),
+    reset: () => shown?.reset(),
+  };
   const view = takeTurn(turn);
   const show = async () => {
     const [{ showModel }, file] = await Promise.all([library(), source.read(MODEL_MAX_BYTES, signal)]);
     signal.throwIfAborted();
-    const model = await showModel({ host, file, view, signal, onLost: () => fail(LOST) });
+    const model = await showModel({ host, file, view, signal, onBroken: fail });
     if (signal.aborted) return model.close();
     shown = model;
-    tell({ is: 'shown', model });
+    tell({ is: 'shown', contents: model.contents, controls });
   };
   tell({ is: 'loading' });
-  show().catch((error: unknown) => {
-    if (signal.aborted) return;
-    console.warn('A model was not shown.', error);
-    fail(failureOf(error).message);
-  });
+  show().catch(fail);
   return turn.close;
 }
 

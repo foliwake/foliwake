@@ -1,10 +1,11 @@
-// The bytes of pictures, outside core's JSON calls (src/http/session-media.ts): an original sent and read whole, and the
-// small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never named in an <img>.
-// Only an <audio> names an address: the server takes it from a player of this page without the header.
+// The bytes of files, outside core's JSON calls (src/http/session-media.ts): an original sent, and read whole or its
+// first part, and the small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never
+// named in an <img>.
+// Only an <audio> or a <video> names an address: the server takes it from a player of this page without the header.
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
-import { readAtMost } from './read-bytes';
+import { readAtMost, shortJson } from './read-bytes';
 
 export type ThumbnailProfile = 'grid' | 'detail';
 
@@ -25,7 +26,7 @@ async function send(api: AdminApi, path: string, init: RequestInit): Promise<Res
   });
   if (response.ok) return response;
   if (response.status === 401) api.onUnauthorized?.();
-  const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+  const body = (await shortJson(response)) as ApiErrorBody | null;
   throw new ApiError(response.status, body?.error);
 }
 
@@ -43,7 +44,7 @@ export async function sendOriginal(
 const versionPath = ({ site, item, version }: PictureOf): string =>
   `/api/sites/${enc(site)}/media/items/${enc(item)}/versions/${version}`;
 
-/** Where a player reads a recording. */
+/** Where a player reads a recording or a video. */
 export const originalAddress = versionPath;
 
 /** Asks the server to answer as it would answer a player (src/http/player-request.ts). */

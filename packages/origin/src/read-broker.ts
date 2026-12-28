@@ -22,7 +22,7 @@
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and
 // body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
-import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+import { isDownloadOnly, isNeverHeldWhole } from '@foliwake/release-formats/download-only';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import {
   type GetResult,
@@ -174,10 +174,11 @@ async function streamUnlessRefused(
   return streamWithinCeiling(key, await store.getStream(key, { signal }));
 }
 
-/** A file that is only downloaded is never held whole: refused before anything is read, whatever live lists. */
+/** A download or a video is never held whole: refused before anything is read, whatever live lists. */
 function refusalOfWholeRead(key: string): Refusal | null {
-  if (!isDownloadOnly(key)) return null;
-  return refusal('class', `read of ${key} refused: a download is streamed, never read whole`);
+  if (!isNeverHeldWhole(key)) return null;
+  const what = isDownloadOnly(key) ? 'a download' : 'a video';
+  return refusal('class', `read of ${key} refused: ${what} is streamed, never read whole`);
 }
 
 /** The whole object; under its key's limit, refused by its size before any of its bytes are read. */

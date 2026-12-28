@@ -107,12 +107,14 @@ what it received before it keeps it. No ranges yet: the file of a version of a c
 ([media-catalog.md](media-catalog.md) §8). A large indexed file is had whole here, or as a version of an item; a site's
 own address sends it in parts only (releases-delivery.md §8.6.8).
 
-A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent whatever the site's `files` setting says,
-with the headers of [media-catalog.md](media-catalog.md) §8.1, and only as a stream: `503 FILE_NOT_STREAMED`, before the
-store is asked, when the site's store cannot stream. The uploads of this section refuse such a file like any extension
-the site does not take; those of the catalog take it. **Its receipt is not asked for.** Nobody checks what it holds, so
-a receipt says only that its bytes have the SHA-256 of its key. That was compared before the key was written, and the
-caller compares it again. A version of the catalog names the file only with its receipt all the same.
+A video, too, is sent only as a stream: `503 FILE_NOT_STREAMED` when the site's store cannot stream, here and wherever
+an upload would read a stored one. A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent
+whatever the site's `files` setting says, with the headers of [media-catalog.md](media-catalog.md) §8.1, and only as a
+stream: `503 FILE_NOT_STREAMED`, before the store is asked, when the site's store cannot stream. The uploads of this
+section refuse such a file like any extension the site does not take; those of the catalog take it. **Its receipt is not
+asked for.** Nobody checks what it holds, so a receipt says only that its bytes have the SHA-256 of its key. That was
+compared before the key was written, and the caller compares it again. A version of the catalog names the file only with
+its receipt all the same.
 
 A server process sends at most 16 files at once, these and the files of catalog items that are no pictures together,
 and holds at most 128 MiB of files that the storage gives only whole. Over that the answer is `503 DOWNLOADS_BUSY` with
@@ -193,11 +195,12 @@ server answers `404 NOT_FOUND`.
 
 **The extension says what the caller wants**, and the server never tries another one:
 
-- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`): the file has
-  to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is about
-  the pages, and a site without the `files` setting takes these files too. The limit is the site's
-  `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the installation, which holds on
-  every site.
+- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`; `mp4`): the
+  file has to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is
+  about the pages, and a site without the `files` setting takes these files too. One format is an exception: `mp4` is
+  refused (`FILE_KIND_NOT_ALLOWED`) unless `files.allow` names `video` ([media-catalog.md](media-catalog.md) §8.2). The
+  limit is the site's `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the
+  installation, which holds on every site.
 - **`fwdl`**: a file of any content that is only ever downloaded. Nobody looks at its bytes. It has 1 to 5,000,000,000
   bytes; no setting changes that. It is stored at `media/<sha256>.fwdl` with a receipt of its own, `{"format": "fwdl"}`,
   which says that the bytes have this SHA-256.
@@ -207,7 +210,7 @@ server answers `404 NOT_FOUND`.
 the caller can do: upload the file as `fwdl`, and name it with `original`. This is so for `FILE_FORMAT_UNKNOWN`,
 `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` and `FILE_ORIGINAL_ANIMATED` of any file that was not declared as
 `fwdl`, in the answers of these routes and of `media.*` (where an unknown format is `MEDIA_KIND_UNSUPPORTED`), and for
-no other code. A client offers it by the code, and lets a person decide.
+no other code but the `FILE_KIND_NOT_ALLOWED` of a video. A client offers it by the code, and lets a person decide.
 
 What else is different here:
 

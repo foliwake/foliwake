@@ -11,11 +11,12 @@
 // Its check runs apart from requests (large-checks.ts), through checkLarge.
 // Its receipt is trusted with FOLIWAKE_VERIFY_EXISTING=1 too. All of this holds for a large file that is only
 // downloaded as well: it has no check, but only a hash of the whole object can say what a lost receipt said.
-import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
+import { piecesOf } from '@foliwake/versioned-repository/store';
 
 import { unlessAborted } from '../../shared/idle-watch.js';
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
+import { checkStoredFile, getWhole } from '../../store/whole-reads.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
@@ -51,7 +52,7 @@ async function storedSize(store: Store, key: string): Promise<number | null> {
     const found = await store.head(key);
     return found.status === 'ok' ? found.size : null;
   }
-  const found = await store.get(key);
+  const found = await getWhole(store, key);
   return found.status === 'ok' ? found.body.byteLength : null;
 }
 
@@ -71,7 +72,7 @@ async function leadingOf(stream: ReadableStream<Uint8Array>, length: number, sig
 async function readLeading(store: Store, key: string, length: number, signal?: AbortSignal): Promise<Buffer> {
   if (length === 0) return Buffer.alloc(0);
   if (!store.getStream) {
-    const found = await store.get(key);
+    const found = await getWhole(store, key);
     return found.status === 'ok' ? found.body.subarray(0, length) : Buffer.alloc(0);
   }
   const found = await store.getStream(key, { range: `bytes=0-${length - 1}`, ...signalOf(signal) });
@@ -102,7 +103,7 @@ function storedSource(store: Store, file: DeclaredFile): ByteSource {
   }
   let whole: Promise<ByteSource> | undefined;
   const readWhole = async (): Promise<ByteSource> => {
-    const found = await store.get(file.key);
+    const found = await getWhole(store, file.key);
     if (found.status !== 'ok') throw new StoreError('unavailable', `read ${file.key}: it is gone`);
     return memorySource(found.body);
   };
@@ -133,7 +134,7 @@ async function readStored(
   { signal, bytes = 'unknown' }: { signal?: AbortSignal | undefined; bytes?: KnownBytes },
 ): Promise<ByteReader> {
   if (bytes === 'unknown') {
-    const read = await checkStoredStream(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
+    const read = await checkStoredFile(store, file.key, `sha256:${file.sha256}`, null, { signal }); // never an ETag
     const isWhole = read.status !== 'missing' && read.read === file.bytes;
     if (!isWhole) throw incomplete(file);
     if (read.status === 'different') throw new StoredDifferent();

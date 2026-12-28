@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createDevServer } from '../../dist/server/server.js';
 import { page } from '../catalog/asset-site.js';
 
-const KINDS = { mp3: 'audio', csv: 'text', geojson: 'geojson', fwix: 'indexed', fwdl: 'file' };
+const KINDS = { mp3: 'audio', csv: 'text', geojson: 'geojson', fwix: 'indexed', mp4: 'video', fwdl: 'file' };
 
 export const sha256Of = (bytes) => createHash('sha256').update(bytes).digest('hex');
 

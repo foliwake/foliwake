@@ -1,6 +1,6 @@
 // What the dashboard looks at in a model file before a library reads it (admin-ui/src/screens/media/viewers/model/
-// check.ts): a file that is wrong, too large for what it is, or made to harm is refused in words, and of a good one only
-// what is shown goes on.
+// check.ts): a file that is wrong, too large for what it is, or made to harm is refused in words, and of a good one
+// only what is shown goes on.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
@@ -81,6 +81,7 @@ describe('models, before they are drawn', () => {
     for (const field of ['extensionsUsed', 'extensionsRequired']) {
       refuses(using('KHR_draco_mesh_compression', field), /packed with Draco/);
       refuses(using('KHR_texture_basisu', field), /KTX2/);
+      refuses(using('EXT_mesh_gpu_instancing', field), /repeats a shape/);
     }
     refuses(using('EXT_something_new', 'extensionsRequired'), /“EXT_something_new”/);
     assert.equal(shownOf(using('EXT_something_new', 'extensionsUsed')).extensionsUsed, undefined);
@@ -92,7 +93,9 @@ describe('models, before they are drawn', () => {
       /unpacks to more/,
     );
     const { description, binary } = partsOf(await packedBoxModel());
-    description.bufferViews[0].extensions.EXT_meshopt_compression.count = 1e9;
+    const [view] = description.bufferViews;
+    view.extensions.EXT_meshopt_compression.count = 1e9;
+    view.byteLength = 1e9 * view.byteStride;
     refuses(glb(description, binary), /unpacks to more/);
     const megabyte = Buffer.alloc(1_000_000);
     const again = Array.from({ length: 600 }, () => ({ buffer: 0, byteLength: megabyte.length }));
@@ -104,13 +107,96 @@ describe('models, before they are drawn', () => {
       }),
       /more parts or triangles/,
     );
+    // Measuring a model with bones goes through all its points at every place it stands, however few it draws.
     refuses(
       changedBox((box) => {
-        box.accessors.push({ componentType: 5120, count: 1_000_000, type: 'VEC3' });
-        box.nodes[0].extensions = { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 3 } } };
+        const million = { componentType: 5120, count: 1_000_000, type: 'VEC3' };
+        box.accessors.splice(0, 2, million, million);
+        box.skins = [{ joints: [0] }];
+        box.nodes = Array.from({ length: 31 }, () => ({ mesh: 0, skin: 0 }));
+        box.scenes = [{ nodes: [...box.nodes.keys()] }];
       }),
       /more parts or triangles/,
     );
+  });
+
+  test('ways the library reads at a part of the file, whatever the file declares', () => {
+    const asking = (part, name) => changedBox((box) => (part(box).extensions = { [name]: {} }));
+    refuses(
+      asking((box) => box.nodes[0], 'EXT_mesh_gpu_instancing'),
+      /repeats a shape/,
+    );
+    refuses(
+      asking((box) => box.meshes[0].primitives[0], 'KHR_draco_mesh_compression'),
+      /packed with Draco/,
+    );
+    const unknown = asking((box) => box.nodes[0], 'EXT_something_new');
+    assert.equal(shownOf(unknown).nodes[0].extensions, undefined);
+  });
+
+  test('numbers written as changes to others, and lists of one shape that differ in length', () => {
+    const changes = { count: 1, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 0 } };
+    refuses(
+      changedBox((box) => (box.accessors[0].sparse = changes)),
+      /as changes to others/,
+    );
+    refuses(
+      changedBox((box) => (box.accessors.at(-1).sparse = changes)),
+      /as changes to others/,
+    );
+    const withOtherShape = changedBox((box) => {
+      box.accessors.push({ ...box.accessors[0], sparse: changes });
+      box.meshes[0].primitives[0].targets = [{ POSITION: box.accessors.length - 1 }];
+    });
+    assert.equal(shownOf(withOtherShape).meshes[0].primitives[0].targets, undefined);
+    refuses(
+      changedBox((box) => (box.accessors[1].count += 1)),
+      /damaged/,
+    );
+    refuses(
+      changedBox((box) => {
+        box.accessors.push({ componentType: 5126, count: 5000, type: 'VEC4' });
+        box.meshes[0].primitives[0].attributes.WEIGHTS_0 = box.accessors.length - 1;
+      }),
+      /damaged/,
+    );
+  });
+
+  test('what the library would make larger than it is told: strips, fans and repeated shapes', () => {
+    for (const mode of [5, 6]) {
+      refuses(
+        changedBox((box) => (box.meshes[0].primitives[0].mode = mode)),
+        /strips or fans/,
+      );
+    }
+    for (const mode of [0, 1, 4]) {
+      assert.equal(shownOf(changedBox((box) => (box.meshes[0].primitives[0].mode = mode))).meshes.length, 1);
+    }
+  });
+
+  test('a packed part that is not what it says it is', async () => {
+    const { description, binary } = partsOf(await packedBoxModel());
+    const packedOf = (view) => view.extensions.EXT_meshopt_compression;
+    const changes = [
+      (view) => (view.byteLength -= 4),
+      (view) => (view.byteStride = 12),
+      (view) => (packedOf(view).byteStride = 6),
+      (view) => (packedOf(view).count = 23),
+      (view) => (packedOf(view).count = 2 ** 52),
+      (view) => (packedOf(view).mode = 'TRIANGLES'),
+      (view) => (packedOf(view).mode = 'OTHER'),
+      (view) => (packedOf(view).filter = 'QUATERNION'),
+      (view) => (packedOf(view).filter = 'OTHER'),
+    ];
+    for (const change of changes) {
+      // The second one: directions, of four bytes each.
+      const changed = structuredClone(description);
+      change(changed.bufferViews[1]);
+      refuses(glb(changed, binary), /damaged/);
+    }
+    const filtered = structuredClone(description);
+    packedOf(filtered.bufferViews[2]).filter = 'OCTAHEDRAL';
+    refuses(glb(filtered, binary), /damaged/);
   });
 
   test('nodes that are no tree, and a tree without end', () => {
@@ -198,5 +284,16 @@ describe('models, before they are drawn', () => {
     const shown = shownOf(file);
     assert.doesNotMatch(JSON.stringify(shown), /camera|light|animation|secret|extras|targets/);
     assert.deepEqual(shown.nodes, [{ mesh: 0 }]);
+  });
+
+  test('of the extensions of textures and materials, those that were checked go on', async () => {
+    const png = await solid(8, 4).png().toBuffer();
+    const { description, binary } = partsOf(picturedBox(png));
+    const webp = { EXT_texture_webp: { source: 0 } };
+    description.textures[0].extensions = { ...webp, EXT_texture_avif: { source: 99 } };
+    description.materials[0].extensions = { KHR_materials_ior: { ior: 2 }, EXT_materials_bump: { bumpTexture: {} } };
+    const { textures, materials } = shownOf(glb(description, binary));
+    assert.deepEqual(textures, [{ source: 0, extensions: webp }]);
+    assert.deepEqual(materials[0].extensions, { KHR_materials_ior: { ior: 2 } });
   });
 });

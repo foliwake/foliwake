@@ -1,6 +1,15 @@
 // Has three.js read a checked file. Nothing is fetched for it: the file is whole, and an address of anything else is
 // refused here once more.
-import { Box3, type Group, LoadingManager, type Mesh, type Object3D, TextureLoader, Vector3 } from 'three';
+import {
+  Box3,
+  type BufferGeometry,
+  type Group,
+  LoadingManager,
+  type Mesh,
+  type Object3D,
+  TextureLoader,
+  Vector3,
+} from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import { meshoptDecoder } from './meshopt';
@@ -22,12 +31,36 @@ function ownOnly(): LoadingManager {
   return manager;
 }
 
-function loaderOf(): GLTFLoader {
-  const loader = new GLTFLoader(ownOnly());
+/**
+ * The pictures inside a file. GLTFLoader shows a model without a picture that fails and forgets the address it made for
+ * it, so both are seen to here.
+ */
+class OwnPictures extends TextureLoader {
+  hasFailed = false;
+
+  override load(...[url, onLoad, onProgress, onError]: Parameters<TextureLoader['load']>) {
+    const fail = () => {
+      this.hasFailed = true;
+      URL.revokeObjectURL(url);
+    };
+    try {
+      return super.load(url, onLoad, onProgress, (error) => {
+        fail();
+        onError?.(error);
+      });
+    } catch (error) {
+      fail();
+      throw error;
+    }
+  }
+}
+
+function loaderWith(manager: LoadingManager, pictures: OwnPictures): GLTFLoader {
+  const loader = new GLTFLoader(manager);
   loader.setMeshoptDecoder(meshoptDecoder as unknown as Parameters<GLTFLoader['setMeshoptDecoder']>[0]);
   loader.register((parser) => {
     // Otherwise pictures are fetched, and the policy of the page lets an <img> have such an address, not a fetch.
-    parser.textureLoader = new TextureLoader(parser.options.manager);
+    parser.textureLoader = pictures;
     return { name: 'pictures-by-img' };
   });
   return loader;
@@ -35,13 +68,27 @@ function loaderOf(): GLTFLoader {
 
 export const isDrawn = (object: Object3D): object is Mesh => 'geometry' in object && 'material' in object;
 
-/** Measures every shape itself: what the file says of its size may be wrong. */
+/** Goes through the points themselves: what the file says of its size may be wrong. */
+function measureShape(shape: BufferGeometry): void {
+  shape.computeBoundingBox();
+  shape.computeBoundingSphere();
+}
+
+/** A shape that stands in many places is measured once, and so are points that many shapes share. */
 function measured(scene: Group): Box3 {
   scene.updateMatrixWorld(true);
+  const byPoints = new Map<unknown, BufferGeometry>();
   scene.traverse((object) => {
     if (!isDrawn(object)) return;
-    object.geometry.computeBoundingBox();
-    object.geometry.computeBoundingSphere();
+    const { geometry } = object;
+    const same = byPoints.get(geometry.attributes.position);
+    if (same === undefined) {
+      measureShape(geometry);
+      byPoints.set(geometry.attributes.position, geometry);
+    } else {
+      geometry.boundingBox = same.boundingBox;
+      geometry.boundingSphere = same.boundingSphere;
+    }
   });
   return new Box3().setFromObject(scene);
 }
@@ -62,7 +109,10 @@ export interface LoadedScene {
 }
 
 export async function loadScene(glb: ArrayBuffer): Promise<LoadedScene> {
-  const { scene } = await loaderOf().parseAsync(glb, '');
+  const manager = ownOnly();
+  const pictures = new OwnPictures(manager);
+  const { scene } = await loaderWith(manager, pictures).parseAsync(glb, '');
+  if (pictures.hasFailed) throw new ModelProblem('A picture in it is damaged.');
   const box = measured(scene);
   refuseUnseen(box);
   return { scene, box };

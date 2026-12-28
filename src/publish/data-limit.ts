@@ -18,7 +18,7 @@ import {
   sizeText,
 } from '../files/size-limits.js';
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
-import { linkedFilesOf, splitFiles } from './catalog-files.js';
+import { type LinkedFile, linkedFilesOf, splitFiles } from './catalog-files.js';
 import { refuseUndeliverable } from './delivery-ceiling.js';
 import { PublishError } from './errors.js';
 import type { ContentEntry, ContentReleaseRecord, EntryStoredFile } from './records.js';
@@ -117,10 +117,17 @@ function ceilingSettings(ceilings: FileCeilings): ReleaseSettings {
   return { maxReleaseBytes: ceilings.maxReleaseBytes, releaseCeilingBytes: ceilings.maxReleaseBytes, limits };
 }
 
+/** The videos of the pages' own folders: the one kind of data files that is held to what delivers the site. */
+const ownVideosOf = (entries: readonly ContentEntry[]): LinkedFile[] =>
+  entries.flatMap((entry) => {
+    const videos = splitFiles(entry).own.filter(([, { kind }]) => kind === 'video');
+    return videos.map(([name, { sha256, ext, bytes }]) => ({ name, sha256, ext, bytes, pages: [entry.page_id] }));
+  });
+
 /**
  * The publisher step: checks the limits of the site's data setting; on a site without one, the data files its
  * entries still list against the installation's ceilings (nothing to check when they list none). On every site: that
- * its linked files of the media catalog can be delivered.
+ * its linked files of the media catalog, and its videos, can be delivered.
  */
 export function dataLimit(
   settings: DataSettings | null,
@@ -131,7 +138,7 @@ export function dataLimit(
   function checkDataLimit(entries: Iterable<ContentEntry>): void {
     const listed = [...entries];
     refuseOversizedData(listed, effective);
-    refuseUndeliverable(linkedFilesOf(listed), delivery);
+    refuseUndeliverable([...linkedFilesOf(listed), ...ownVideosOf(listed)], delivery);
   }
   return { checkDataLimit };
 }

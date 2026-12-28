@@ -69,6 +69,17 @@ for (const authoring of ['blocks-v2', 'blocks-v3']) {
   });
 }
 
+test('a video: its type and kind, for a block of the site to play, with or without `files`', async () => {
+  const video = { versions: [{ n: 1, sha256: '3'.repeat(64), ext: 'mp4', bytes: 5, class: 'media' }], kind: 'video' };
+  const assets = assetsOf(itemOf('3', 'video/turn', video));
+  const facts = { href: `/media/${'3'.repeat(64)}.mp4`, type: 'video/mp4', kind: 'video', name: 'turn.mp4' };
+  for (const data of [undefined, DATA]) {
+    const { codes, body } = await compiled('[Watch](asset:video/turn)', { assets, ...(data ? { data } : {}) });
+    assert.deepEqual(codes, []);
+    assert.ok(body.includes(`${dataLinkTag(facts)}Watch</a>`), body);
+  }
+});
+
 test('a heading field takes no link to a file', async () => {
   const wrong = await compiled(':::story-map\n\n## [Map](asset:voice/intro)\n\n:::', { authoring: 'blocks-v2' });
   assert.equal(wrong.body, null);

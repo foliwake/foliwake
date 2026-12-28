@@ -2,7 +2,7 @@
 import { Maximize, Minus, Plus, X } from 'lucide-react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
-import type { ShownModel } from './show-model';
+import type { ModelControls } from './stage';
 
 import { Button } from '@/components/ui/button';
 
@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 const TURN = Math.PI / 12;
 const ZOOM = 1.25;
 
-const KEYS: Readonly<Record<string, (model: ShownModel) => void>> = {
+const KEYS: Readonly<Record<string, (model: ModelControls) => void>> = {
   ArrowLeft: (model) => model.turn(-TURN, 0),
   ArrowRight: (model) => model.turn(TURN, 0),
   ArrowUp: (model) => model.turn(0, -TURN),
@@ -22,7 +22,7 @@ const KEYS: Readonly<Record<string, (model: ShownModel) => void>> = {
 };
 
 /** Runs what a key means; keys with Ctrl, Alt or Cmd are the browser's. */
-export function onModelKey(event: KeyboardEvent<HTMLElement>, model: ShownModel): void {
+export function onModelKey(event: KeyboardEvent<HTMLElement>, model: ModelControls): void {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const run = KEYS[event.key];
   if (run === undefined) return;
@@ -52,9 +52,9 @@ function IconButton({ label, onClick, children }: IconButtonProps) {
   );
 }
 
-export function ModelBar({ model, onClose }: { model: ShownModel; onClose: () => void }) {
+export function ModelBar({ model, onClose }: { model: ModelControls; onClose: () => void }) {
   return (
-    <div role="group" aria-label="The model" className="flex items-center gap-1">
+    <div role="group" aria-label="The model" className="flex flex-wrap items-center gap-1">
       <IconButton label="Zoom out" onClick={() => model.zoom(1 / ZOOM)}>
         <Minus aria-hidden="true" />
       </IconButton>

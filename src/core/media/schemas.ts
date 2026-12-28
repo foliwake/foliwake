@@ -15,7 +15,7 @@ const TEXT_MAX = 2000;
 const TAGS_MAX = 100;
 
 /** The kinds of items, as the catalog has them (media-catalog.md §4.1). */
-const ITEM_KINDS = ['image', 'audio', 'text', 'geojson', 'indexed', 'file'] as const;
+const ITEM_KINDS = ['image', 'audio', 'text', 'geojson', 'indexed', 'video', 'file'] as const;
 
 /** The path of an item: 1 to 10 segments of `a-z 0-9 _ -` joined by `/`, at most 200 characters, no extension. */
 export const itemPath = z.string().max(200).refine(isPath);
@@ -170,7 +170,7 @@ const altAnswer = z.union([z.string(), z.record(z.string(), z.string())]).nullab
 const itemFields = {
   id: z.string(),
   path: z.string(),
-  /** `image`, `audio`, `text`, `geojson`, `indexed`, or `file`: one that is only downloaded. */
+  /** `image`, `audio`, `text`, `geojson`, `indexed`, `video`, or `file`: one that is only downloaded. */
   kind: z.string(),
   title: z.string(),
   alt: altAnswer,

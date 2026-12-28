@@ -42,7 +42,7 @@ async function start(origin, options = {}) {
 }
 
 test('which addresses are files of the site', () => {
-  for (const ext of ['mp3', 'csv', 'json', 'txt', 'geojson', 'fwix', 'zip', 'fwdl']) {
+  for (const ext of ['mp3', 'mp4', 'csv', 'json', 'txt', 'geojson', 'fwix', 'zip', 'fwdl']) {
     const path = `/media/${HASH}.${ext}`;
     assert.deepEqual(classifyRemoteRoute(path), { kind: 'file', path });
     assert.deepEqual(classifyRemoteRoute(`/news/_fw${path}`), { kind: 'file', path });

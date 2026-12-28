@@ -95,12 +95,16 @@ async function checkNarration(
   if (problem) page.facts.report(problem.code, startOf(link), problem.message, problem.fix);
 }
 
+const verifyFix = (source: string): string =>
+  `To check the whole file on this computer, run \`foliwake index verify <folder>/${source}\`.`;
+const SERVER_CHECK_FIX = 'There is nothing to do: the server checks the whole file when `foliwake asset add` sends it.';
+
 // A large local copy beside its pointer passed only a part of its check: said, so that nobody takes it for the whole.
-function reportPartlyChecked(link: Link, facts: PageDataFacts, { source }: DescribedData): void {
+function reportPartlyChecked(link: Link, facts: PageDataFacts, { source, kind }: DescribedData): void {
   const message =
     `${JSON.stringify(link.url)} is the file its pointer names (size and SHA-256), but only its first bytes were ` +
     'checked here. The server checks a file of this size whole before a page can be previewed or published with it.';
-  const fix = `To check the whole file on this computer, run \`foliwake index verify <folder>/${source}\`.`;
+  const fix = kind === 'indexed' ? verifyFix(source) : SERVER_CHECK_FIX;
   facts.report('CONTENT_DATA_PARTLY_CHECKED', startOf(link), message, fix);
 }
 

@@ -1,0 +1,953 @@
+{
+  "entries": [
+    {
+      "case": "a video at the name of a file",
+      "result": "void",
+      "reason": "name-taken",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:29e6b177c5089500828b31c2c8dbb77d7e2d404578b3d4fd2cdbf455ed402c36",
+      "bytes": 657,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T091500Z_151515151515",
+          "at": "2026-01-06T09:15:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:95ce144b44c6fc9ecf3512e8b2c3a7ab3025119435d42bd2b86375f355bdeaf7"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "manuals/engine",
+            "title": "The turn",
+            "version": {
+              "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "ext": "mp4",
+              "bytes": 104857600,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a video",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000025.json",
+      "digest": "sha256:c690b1b7e432ca56a62bcf3561e91aad5db903299b7b00d9ab25aeb2a525bef4",
+      "bytes": 657,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 25,
+        "prev": "sha256:29e6b177c5089500828b31c2c8dbb77d7e2d404578b3d4fd2cdbf455ed402c36",
+        "request": {
+          "id": "rq_20260106T091600Z_161616161616",
+          "at": "2026-01-06T09:16:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:3624dc1eb9b98d8ad4dad0a0f5bbe733e376649283577a2a9f132666d399ac3e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "ext": "mp4",
+              "bytes": 104857600,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "an edit of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000026.json",
+      "digest": "sha256:b5047b0d774e4f2a4cde22c79eea565eef23658be1e9b8c0f614e450e2ff3ec8",
+      "bytes": 511,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 26,
+        "prev": "sha256:c690b1b7e432ca56a62bcf3561e91aad5db903299b7b00d9ab25aeb2a525bef4",
+        "request": {
+          "id": "rq_20260106T091700Z_171717171717",
+          "at": "2026-01-06T09:17:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:d91e1b6094c70f26d2669ae9fa7d754d173b55e0425641727af082033090fefb"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.edit",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 1
+            },
+            "set": {
+              "tags": [
+                "maneuvers"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a move of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000027.json",
+      "digest": "sha256:2b9a95deb7e072a351e48492e158b63c25fd51d97fba8a7ba366dad2739a8965",
+      "bytes": 509,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 27,
+        "prev": "sha256:b5047b0d774e4f2a4cde22c79eea565eef23658be1e9b8c0f614e450e2ff3ec8",
+        "request": {
+          "id": "rq_20260106T091800Z_181818181818",
+          "at": "2026-01-06T09:18:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:f0cfed9e7e2536c6442bd737ef5d47b2e269bea129143ee5828a1ccb8d059652"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.move",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 2
+            },
+            "to": "maneuvers/left-turn"
+          }
+        ]
+      }
+    },
+    {
+      "case": "another version of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000028.json",
+      "digest": "sha256:511817eac7a3056b7cac11f35ba49cc0764e8b7c47cc1ef3abffaf880ec6d45e",
+      "bytes": 613,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 28,
+        "prev": "sha256:2b9a95deb7e072a351e48492e158b63c25fd51d97fba8a7ba366dad2739a8965",
+        "request": {
+          "id": "rq_20260106T091900Z_191919191919",
+          "at": "2026-01-06T09:19:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:a902831e5acf05d9b16c060bb6b906be3d82eda6a3377cf96852e336bd39fa73"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 3
+            },
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp4",
+              "bytes": 9300,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a trash of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000029.json",
+      "digest": "sha256:259ed4fa7f0ec47a83cf9db192680aa2b075777bedb121e320fdd5a1980de0d2",
+      "bytes": 483,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 29,
+        "prev": "sha256:511817eac7a3056b7cac11f35ba49cc0764e8b7c47cc1ef3abffaf880ec6d45e",
+        "request": {
+          "id": "rq_20260106T092000Z_202020202020",
+          "at": "2026-01-06T09:20:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:8414832f247227ee8b3826079fa49420bacfa41389d7fe44dd1a91bcbc1130e3"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.trash",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a version for it in the trash",
+      "result": "void",
+      "reason": "item-trashed",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000030.json",
+      "digest": "sha256:4a287e2ee2559e27778b3ec712041f53b97aa32a9a9f487a610628c42cae3373",
+      "bytes": 610,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 30,
+        "prev": "sha256:259ed4fa7f0ec47a83cf9db192680aa2b075777bedb121e320fdd5a1980de0d2",
+        "request": {
+          "id": "rq_20260106T092100Z_212121212121",
+          "at": "2026-01-06T09:21:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:74b56b921b2bfe63a1baf4938d064a7080c5308ea255a2ae2929d69437943ab0"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 5
+            },
+            "version": {
+              "sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+              "ext": "mp4",
+              "bytes": 1,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a restore of it",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000031.json",
+      "digest": "sha256:fa706220c20851cc9be8ecff7764614b1f9549363c3fa0993050f3d1df8b1bd4",
+      "bytes": 485,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 31,
+        "prev": "sha256:4a287e2ee2559e27778b3ec712041f53b97aa32a9a9f487a610628c42cae3373",
+        "request": {
+          "id": "rq_20260106T092200Z_222222222222",
+          "at": "2026-01-06T09:22:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:a3695921d8c2fb1e9c82ac65771becd7014234bd767d3a284b85dc4327f3a6e8"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.restore",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 5
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a file that was an mp4",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000032.json",
+      "digest": "sha256:44b4b34606f8c239b918583538355ffb6eccdb6c47fbda3b4ad3f6fb0e63f4d7",
+      "bytes": 631,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 32,
+        "prev": "sha256:fa706220c20851cc9be8ecff7764614b1f9549363c3fa0993050f3d1df8b1bd4",
+        "request": {
+          "id": "rq_20260106T092300Z_232323232323",
+          "at": "2026-01-06T09:23:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:d0899f23f9a87ca6bad0b4ef1358323a24305a4e83e837d39ef59390ec71f603"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_1d5h9m3r7w0b4f8k2p6t",
+            "expect": {
+              "rev": 2
+            },
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "fwdl",
+              "bytes": 9300,
+              "class": "media",
+              "original": "mp4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a video for that file",
+      "result": "void",
+      "reason": "kind-differs",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000033.json",
+      "digest": "sha256:982278aa8329ca90583ab35ab316bc7d07b1ff9a59d22224260725238270be82",
+      "bytes": 613,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 33,
+        "prev": "sha256:44b4b34606f8c239b918583538355ffb6eccdb6c47fbda3b4ad3f6fb0e63f4d7",
+        "request": {
+          "id": "rq_20260106T092400Z_242424242424",
+          "at": "2026-01-06T09:24:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:94b609ea488d3a3c6968e877783d5279fd8f53a580ce8357a5dc736d73ec0113"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_1d5h9m3r7w0b4f8k2p6t",
+            "expect": {
+              "rev": 3
+            },
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp4",
+              "bytes": 9300,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a file for the video",
+      "result": "void",
+      "reason": "kind-differs",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000034.json",
+      "digest": "sha256:314d7a63bf9ede2a0ca11d4427af6594a25df91bd6111744b8dba07cc1a88075",
+      "bytes": 631,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 34,
+        "prev": "sha256:982278aa8329ca90583ab35ab316bc7d07b1ff9a59d22224260725238270be82",
+        "request": {
+          "id": "rq_20260106T092500Z_252525252525",
+          "at": "2026-01-06T09:25:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:c905c4319a93e2e4ca6f108542b2badb92d2ec4d7968ff4325a4fed11a9b5d4e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 6
+            },
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "fwdl",
+              "bytes": 9300,
+              "class": "media",
+              "original": "mp4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a picture, a trash and a video in one entry",
+      "result": "applied",
+      "reason": null,
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000035.json",
+      "digest": "sha256:e5ef97272c3e8e921aa0f1e76cd16b52dd37ce880f9385e51f8adbe4d8f3fd3b",
+      "bytes": 883,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 35,
+        "prev": "sha256:314d7a63bf9ede2a0ca11d4427af6594a25df91bd6111744b8dba07cc1a88075",
+        "request": {
+          "id": "rq_20260106T092600Z_262626262626",
+          "at": "2026-01-06T09:26:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:11d5778cb265cfdb97e0651b5f08d2cf5bd17195efa01bacf3d014e5d13c758d"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 6
+            },
+            "version": {
+              "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+              "ext": "png",
+              "bytes": 7,
+              "class": "private"
+            }
+          },
+          {
+            "op": "item.trash",
+            "item": "as_1d5h9m3r7w0b4f8k2p6t",
+            "expect": {
+              "rev": 3
+            }
+          },
+          {
+            "op": "version.add",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "expect": {
+              "rev": 6
+            },
+            "version": {
+              "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+              "ext": "mp4",
+              "bytes": 7,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "state": {
+    "after_seq": 35,
+    "digest": "sha256:2943a4274442390924377ea36fb20feb09b1463ea1fecc51cb62aa8cdbfd832a",
+    "items": {
+      "as_7k2m9x4q1c8v5b3n6d0f": {
+        "id": "as_7k2m9x4q1c8v5b3n6d0f",
+        "kind": "image",
+        "path": "maneuvers/driver-left-arm",
+        "title": "Arm signal — left turn",
+        "aliases": [
+          "signals/arm-left"
+        ],
+        "tags": [
+          "maneuvers",
+          "signals"
+        ],
+        "fields": {
+          "alt": {
+            "en": "A driver signals a left turn by arm."
+          }
+        },
+        "origins": [],
+        "state": "active",
+        "rev": 7,
+        "current": 3,
+        "versions": [
+          {
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ext": "png",
+            "bytes": 482113,
+            "class": "private",
+            "n": 1,
+            "at": "2026-01-05T09:01:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "ext": "png",
+            "bytes": 501220,
+            "class": "private",
+            "n": 2,
+            "at": "2026-01-05T10:00:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+            "ext": "png",
+            "bytes": 7,
+            "class": "private",
+            "n": 3,
+            "at": "2026-01-06T09:26:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-05T09:01:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_3q9v6c2x8m4k1b7n5d0h": {
+        "id": "as_3q9v6c2x8m4k1b7n5d0h",
+        "kind": "audio",
+        "path": "signals/arm-left-spoken",
+        "title": "Arm signal, spoken",
+        "aliases": [],
+        "tags": [],
+        "fields": {},
+        "origins": [],
+        "state": "trashed",
+        "rev": 2,
+        "current": 1,
+        "versions": [
+          {
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "ext": "mp3",
+            "bytes": 73211,
+            "class": "media",
+            "n": 1,
+            "at": "2026-01-06T08:10:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T08:10:00Z",
+          "by": "acct_0123456789abcdef"
+        },
+        "trashed": {
+          "at": "2026-01-06T09:14:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_1d5h9m3r7w0b4f8k2p6t": {
+        "id": "as_1d5h9m3r7w0b4f8k2p6t",
+        "kind": "file",
+        "path": "manuals/engine",
+        "title": "Engine manual",
+        "aliases": [],
+        "tags": [],
+        "fields": {},
+        "origins": [],
+        "state": "trashed",
+        "rev": 4,
+        "current": 3,
+        "versions": [
+          {
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "ext": "fwdl",
+            "bytes": 5000000000,
+            "class": "media",
+            "original": "pdf",
+            "n": 1,
+            "at": "2026-01-06T09:10:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "ext": "fwdl",
+            "bytes": 4096,
+            "class": "media",
+            "original": "bin",
+            "n": 2,
+            "at": "2026-01-06T09:11:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "ext": "fwdl",
+            "bytes": 9300,
+            "class": "media",
+            "original": "mp4",
+            "n": 3,
+            "at": "2026-01-06T09:23:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T09:10:00Z",
+          "by": "acct_0123456789abcdef"
+        },
+        "trashed": {
+          "at": "2026-01-06T09:26:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      },
+      "as_4t8w2c6j0n5r9x3g7k1m": {
+        "id": "as_4t8w2c6j0n5r9x3g7k1m",
+        "kind": "video",
+        "path": "maneuvers/left-turn",
+        "title": "The turn",
+        "aliases": [
+          "maneuvers/turn"
+        ],
+        "tags": [
+          "maneuvers"
+        ],
+        "fields": {},
+        "origins": [],
+        "state": "active",
+        "rev": 7,
+        "current": 3,
+        "versions": [
+          {
+            "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "ext": "mp4",
+            "bytes": 104857600,
+            "class": "media",
+            "n": 1,
+            "at": "2026-01-06T09:16:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+            "ext": "mp4",
+            "bytes": 9300,
+            "class": "media",
+            "n": 2,
+            "at": "2026-01-06T09:19:00Z",
+            "by": "acct_0123456789abcdef"
+          },
+          {
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+            "ext": "mp4",
+            "bytes": 7,
+            "class": "media",
+            "n": 3,
+            "at": "2026-01-06T09:26:00Z",
+            "by": "acct_0123456789abcdef"
+          }
+        ],
+        "created": {
+          "at": "2026-01-06T09:16:00Z",
+          "by": "acct_0123456789abcdef"
+        }
+      }
+    }
+  },
+  "stops": [
+    {
+      "case": "a video in /1",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:281b29557530d7d0c21ca2e5ad020da40dc0a31889192686856b7bdc0811fe34",
+      "bytes": 657,
+      "record": {
+        "schema": "catalog-entry/1",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:3624dc1eb9b98d8ad4dad0a0f5bbe733e376649283577a2a9f132666d399ac3e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "ext": "mp4",
+              "bytes": 104857600,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a video in /2",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:211fd52954ed5baef98465ac297e68e273e80ec3680cf4bdfe5e5ab441adb3ab",
+      "bytes": 657,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:3624dc1eb9b98d8ad4dad0a0f5bbe733e376649283577a2a9f132666d399ac3e"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "ext": "mp4",
+              "bytes": 104857600,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a version of a video in /2",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:755abafb4ed81c065866b217f04c2b88dd288957a3c1f9174e1105f5ed0c1ff1",
+      "bytes": 610,
+      "record": {
+        "schema": "catalog-entry/2",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:319c4c8bffc880e38091a419bf44fa029e15d572fb7fb7bcb127aa9948192e01"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "version.add",
+            "item": "as_7k2m9x4q1c8v5b3n6d0f",
+            "expect": {
+              "rev": 6
+            },
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp4",
+              "bytes": 7,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a private video",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:ca1e6d9b0d96e00b309157ed611e28ea5f93c0a28684aa211a0e73f320646a02",
+      "bytes": 651,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:af880b2deb0e283a621eeeede4cda43648ec9b9b943925fe2760fda4629efc19"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp4",
+              "bytes": 7,
+              "class": "private"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a video with an original extension",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:220b46e717b5caab3581c7728e5bc0a40cde05a2e117c46c236968e14d004a4a",
+      "bytes": 666,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:a7eb6d29645436a3e8a49c74fd5ad84bce4548180df4ee6913eb9a5bc1356cbd"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp4",
+              "bytes": 7,
+              "class": "media",
+              "original": "mp4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a video that is a recording",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:d8c19e65917f342c65dbb508fad0fc8a18d07433cd203d5176ed67463ece7b8c",
+      "bytes": 649,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:04964c549a76bc20f5e9a269bd01479d99261b28afc0ec7184e0a18073fad079"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "video",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+              "ext": "mp3",
+              "bytes": 7,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case": "a file stored as a video",
+      "key": "catalog/v1/journal/ep_0v3k8m2q7x1c5b9n4d6f/000000000024.json",
+      "digest": "sha256:7d1d2ac2e5fc15b417b3aaaa33025da84ee732b3f0b89bf1926c1760c590c416",
+      "bytes": 656,
+      "record": {
+        "schema": "catalog-entry/3",
+        "scope": {
+          "org": "default",
+          "site": "example"
+        },
+        "epoch": "ep_0v3k8m2q7x1c5b9n4d6f",
+        "seq": 24,
+        "prev": "sha256:d41a34ae96e578e5f05b45ce1677b214f4b5490abd074afe7e57808b2ff1a43a",
+        "request": {
+          "id": "rq_20260106T090100Z_111111111111",
+          "at": "2026-01-06T09:01:00Z",
+          "by": "acct_0123456789abcdef",
+          "payload": "sha256:c8b7acdb96d2be17296b2e128aefd487c230ba0de1171818c612fcb5d523588b"
+        },
+        "job": null,
+        "changes": [
+          {
+            "op": "item.create",
+            "item": "as_4t8w2c6j0n5r9x3g7k1m",
+            "kind": "file",
+            "path": "maneuvers/turn",
+            "title": "The turn",
+            "version": {
+              "sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "ext": "mp4",
+              "bytes": 104857600,
+              "class": "media"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

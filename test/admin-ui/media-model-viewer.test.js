@@ -32,9 +32,34 @@ function boxWithPartElsewhere() {
   return glb(description, binary);
 }
 
-/** Runs in the page before its own code: keeps every drawing context, and counts what is drawn. */
+/** A box with a picture that has the right beginning and nothing behind it. */
+async function boxWithBrokenPicture() {
+  const red = { create: { width: 64, height: 64, channels: 3, background: 'red' } };
+  const picture = await sharp(red).png().toBuffer();
+  return picturedBox(Buffer.concat([picture.subarray(0, 33), Buffer.alloc(40)]));
+}
+
+/**
+ * Runs in the page before its own code: keeps every drawing context, counts what is drawn, and remembers without
+ * holding them the numbers of the shapes that were given to the graphics card, and the addresses made for pictures.
+ */
 function watchDrawing() {
-  window.drawing = { contexts: new Set(), draws: 0 };
+  window.drawing = { contexts: new Set(), draws: 0, shapes: [], addresses: new Set() };
+  const { bufferData } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.bufferData = function (target, data, ...more) {
+    if (ArrayBuffer.isView(data)) window.drawing.shapes.push(new WeakRef(data));
+    return bufferData.call(this, target, data, ...more);
+  };
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = (what) => {
+    const address = createObjectURL.call(URL, what);
+    window.drawing.addresses.add(address);
+    return address;
+  };
+  URL.revokeObjectURL = (address) => {
+    window.drawing.addresses.delete(address);
+    revokeObjectURL.call(URL, address);
+  };
   const { getContext } = HTMLCanvasElement.prototype;
   HTMLCanvasElement.prototype.getContext = function (...asked) {
     const context = getContext.apply(this, asked);
@@ -70,6 +95,22 @@ describe('Media, models', { timeout: 200_000 }, () => {
   const contents = () => drawer().getByTestId('media-model-contents').filter({ hasText: /./ });
   const openContexts = () =>
     page.evaluate(() => [...window.drawing.contexts].filter((context) => !context.isContextLost()).length);
+  const heldAddresses = () => page.evaluate(() => window.drawing.addresses.size);
+  /** Shapes that something in the page can still reach. */
+  async function shapesInMemory() {
+    const client = await page.context().newCDPSession(page);
+    await settled();
+    await client.send('HeapProfiler.collectGarbage');
+    await client.detach();
+    return page.evaluate(() => window.drawing.shapes.filter((shape) => shape.deref() !== undefined).length);
+  }
+  /** Everything a model took is given back: its context, its canvas and its memory. */
+  async function nothingIsLeft() {
+    assert.equal(await openContexts(), 0);
+    assert.equal(await page.locator('canvas').count(), 0);
+    assert.equal(await shapesInMemory(), 0);
+  }
+  const hasFocus = (locator) => locator.evaluate((el) => el === document.activeElement);
   const draws = () => page.evaluate(() => window.drawing.draws);
   const settled = () => page.waitForTimeout(300);
 
@@ -102,6 +143,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
     await t.author.media.addVersion({ ...change, file: { ...file, original: 'glb' } });
     const blue = { create: { width: 64, height: 64, channels: 3, background: '#0000ff' } };
     await model('models/pictured', picturedBox(await sharp(blue).png().toBuffer()));
+    await model('models/badpicture', await boxWithBrokenPicture());
     await model('models/broken', Buffer.from('no model at all'));
     await model('models/elsewhere', boxWithPartElsewhere());
     await model('models/nowhere', boxWithCornerAt(Number.NaN));
@@ -243,8 +285,8 @@ describe('Media, models', { timeout: 200_000 }, () => {
     await page.keyboard.press('0');
     assert.ok(!kept.equals(await seen(1)), 'the view was that of the other version');
     await button(versions(), 'Close the model').click();
-    assert.ok(await lookAt(1).evaluate((el) => el === document.activeElement), 'the focus is back');
-    assert.equal(await openContexts(), 0);
+    assert.ok(await hasFocus(lookAt(1)), 'the focus is back');
+    await nothingIsLeft();
   });
 
   test('closing the details gives everything back', async () => {
@@ -252,9 +294,10 @@ describe('Media, models', { timeout: 200_000 }, () => {
     await look().click();
     await contents().waitFor();
     assert.equal(await openContexts(), 1);
+    assert.ok((await shapesInMemory()) > 0, 'its shape is seen by the test while it is open');
     await button(drawer(), 'Close').click();
     await drawer().waitFor({ state: 'detached' });
-    assert.equal(await openContexts(), 0);
+    await nothingIsLeft();
     const drawn = await draws();
     await page.setViewportSize({ width: 1000, height: 700 });
     await settled();
@@ -291,6 +334,7 @@ describe('Media, models', { timeout: 200_000 }, () => {
   for (const [at, reason] of [
     ['broken', /The file is damaged/],
     ['elsewhere', /Parts of it are in other files/],
+    ['badpicture', /A picture in it is damaged/],
     ['nowhere', /no place that could be drawn/],
     ['far', /too far apart/],
     ['lost', /not in the storage|storage/],
@@ -302,6 +346,8 @@ describe('Media, models', { timeout: 200_000 }, () => {
       await said.waitFor();
       assert.match(await said.innerText(), reason);
       assert.equal(await openContexts(), 0);
+      assert.equal(await heldAddresses(), 0);
+      assert.ok(await hasFocus(button(drawer(), 'Try again')));
       assert.deepEqual(
         requests.filter((url) => url.includes('example.com')),
         [],
@@ -322,9 +368,80 @@ describe('Media, models', { timeout: 200_000 }, () => {
       context.getExtension('WEBGL_lose_context').loseContext();
     });
     await drawer().getByText('The browser took the graphics memory away').waitFor();
+    assert.ok(await hasFocus(button(drawer(), 'Try again')));
+    await nothingIsLeft();
     await button(drawer(), 'Try again').click();
     await contents().waitFor();
     assert.equal(await openContexts(), 1);
+  });
+
+  const undrawn = () => drawer().getByText('Version 2 is not shown. This browser could not draw it.');
+
+  test('a failure while it is being opened gives everything back', async () => {
+    await open('models/box');
+    // One of the last things that are made before a model is drawn.
+    await page.evaluate(() => {
+      window.whole = window.ResizeObserver;
+      window.ResizeObserver = class {
+        constructor() {
+          throw new Error('broken on purpose');
+        }
+      };
+    });
+    await look().click();
+    await undrawn().waitFor();
+    await nothingIsLeft();
+    await page.evaluate(() => (window.ResizeObserver = window.whole));
+    await button(drawer(), 'Try again').click();
+    await contents().waitFor();
+    assert.equal(await openContexts(), 1);
+  });
+
+  test('a failure while it is drawn gives everything back', async () => {
+    await open('models/box');
+    await look().click();
+    await contents().waitFor();
+    await settled();
+    await page.evaluate(() => {
+      WebGL2RenderingContext.prototype.drawElements = () => {
+        throw new Error('broken on purpose');
+      };
+    });
+    await page.keyboard.press('ArrowRight');
+    await undrawn().waitFor();
+    await nothingIsLeft();
+  });
+
+  test('two clicks at once, and one version right after the other, leave one model', async () => {
+    await open('models/box');
+    await look().evaluate((el) => {
+      el.click();
+      el.click();
+    });
+    await contents().waitFor();
+    await settled();
+    assert.equal(await openContexts(), 1);
+    assert.equal(await page.locator('canvas').count(), 1);
+    await lookAt(2).evaluate((el) => el.click());
+    await lookAt(1).evaluate((el) => el.click());
+    await stage(1).locator('canvas').waitFor();
+    await settled();
+    assert.equal(await openContexts(), 1);
+    assert.equal(await page.locator('canvas').count(), 1);
+    await button(versions(), 'Close the model').click();
+    await nothingIsLeft();
+  });
+
+  test('on a narrow phone nothing is wider than the screen', async () => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open('models/box');
+    await look().click();
+    await contents().waitFor();
+    await settled();
+    const body = drawer().locator('[data-slot="drawer-body"]');
+    const [content, seen] = await body.evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    assert.equal(content, seen);
+    await shot('model-320');
   });
 
   test('a browser without WebGL', async () => {
