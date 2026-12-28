@@ -138,9 +138,7 @@ export async function sendDownload(
   { gone, others = downloads, idleMs }: { gone: AbortSignal; others?: DownloadBound; idleMs?: number },
 ): Promise<void> {
   const { store } = context.site;
-  const asked = isDownloadOnly(request.ext)
-    ? askedDownloadOnly(request.sha256)
-    : askedDataFile(context, request);
+  const asked = isDownloadOnly(request.ext) ? askedDownloadOnly(request.sha256) : askedDataFile(context, request);
   requireStreamFor(store, asked.key);
   const open = (reading: Reading) => openChecked(store, asked, reading);
   try {
