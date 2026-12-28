@@ -110,6 +110,7 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
     ...publishFileOptions(site),
     // The site's media catalog, read at the first `asset:` reference of a preparation.
     assets: siteAssets(site, store),
+    deliveryCeiling: site.deliveryCeiling ?? null,
   };
 }
 

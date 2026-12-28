@@ -3,6 +3,8 @@
 // commit makes exactly that pair live with one conditional write of refs/live.json, recompiling nothing.
 // The migration preview's own steps are migration-preview.ts.
 import { refuseUnavailableBindings, refuseUnfitBindings } from './binding-checks.js';
+import { keepLinkedFiles } from './catalog-file-checks.js';
+import { catalogKeysOf } from './catalog-files.js';
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CodeArtifact, isCodeReleaseId } from './code.js';
@@ -103,10 +105,15 @@ export function prepareMigrationOp({ db, ts }: PublisherCore, steps: PrepareMigr
   return { prepareMigration };
 }
 
+/** An object of the reviewed preview, and whether it is a file of the media catalog. */
+type ReviewedObject = EntryObject & { isOfCatalog: boolean };
+
 // Every object the reviewed preview's entries name, as they name it (Markdown stays preview-only).
-function reviewedObjects(reviewed: ContentReleaseRecord): EntryObject[] {
+function reviewedObjects(reviewed: ContentReleaseRecord): ReviewedObject[] {
   const entries = Object.values(reviewed.entries).map(withoutMarkdown);
-  return uniqueByKey(entries.flatMap((entry) => entryObjectKeys(entry, PREVIEW_PREFIX)));
+  const ofCatalog = catalogKeysOf(entries);
+  const objects = uniqueByKey(entries.flatMap((entry) => entryObjectKeys(entry, PREVIEW_PREFIX)));
+  return objects.map((object) => ({ ...object, isOfCatalog: ofCatalog.has(object.key) }));
 }
 
 // A shared media key is already where live reads it; a preview/ object (bodies, media of older previews) is
@@ -114,14 +121,15 @@ function reviewedObjects(reviewed: ContentReleaseRecord): EntryObject[] {
 // verifyExisting: a shared object is read and its SHA-256 compared, never proved by a cached ETag.
 function objectToLive(
   store: Store,
-  object: EntryObject,
+  object: ReviewedObject,
   { onLive, verifyExisting }: { onLive: ReadonlySet<string>; verifyExisting: boolean },
 ): Promise<void> {
-  if (isSharedMediaKey(object.key) && object.digest !== null) {
-    return requireSharedObject(store, { key: object.key, digest: object.digest }, { verifyExisting });
+  const { key, digest, isOfCatalog } = object;
+  if (isSharedMediaKey(key) && digest !== null) {
+    return requireSharedObject(store, { key, digest, isOfCatalog }, { verifyExisting });
   }
-  const liveKey = object.key.slice(PREVIEW_PREFIX.length);
-  return copyPreviewObjectToLive(store, { key: liveKey, digest: object.digest }, onLive, { verifyExisting });
+  const liveKey = key.slice(PREVIEW_PREFIX.length);
+  return copyPreviewObjectToLive(store, { key: liveKey, digest }, onLive, { verifyExisting });
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
@@ -143,6 +151,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     checkDataLimit(Object.values(entries)); // the site's limit now, before any copy to live
     // Bound pages carry their reviewed bindings.
     await refuseUnavailableBindings(store, Object.values(entries), forEachBounded);
+    keepLinkedFiles(intent, Object.values(entries));
     const crRecord = contentReleaseRecord(entries, reviewed.cr.html_contract);
     const crId = contentReleaseId(crRecord);
     const builtIndexes = await prepareIndexes(entries, artifact.id, intent, artifact.record);

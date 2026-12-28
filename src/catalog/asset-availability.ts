@@ -17,7 +17,8 @@ async function isStored(store: ObjectStore, version: AssetVersion): Promise<bool
   } catch (error) {
     if (!(error instanceof OriginalUnavailable)) throw error;
     // A store failure, so an unknown commit stays unknown and is tried again. Its cause may hold a private key.
-    if (error.why === 'unread') throw new StoreError('unavailable', `The original of a picture: ${error.message}`);
+    if (error.why === 'unread')
+      throw new StoreError('unavailable', `The original of a picture, or a linked file: ${error.message}`);
     return false;
   }
 }

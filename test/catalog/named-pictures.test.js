@@ -69,6 +69,7 @@ test('every way a page names an item, by the reading of the Markdown parser, wit
     'content/a.md:10 signs/arm',
     'content/a.md:12 signs/former',
     `content/a.md:14 ${ID}`,
+    'content/a.md:22 in/link',
     'content/a.md:26 signs/hero',
   ]);
   assert.deepEqual(found.named[0].page, { id: 'a', path: '/a' });

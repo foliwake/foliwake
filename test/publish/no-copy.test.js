@@ -463,7 +463,7 @@ test('verifyExisting: an untrusted base kept entry is read back, a warmed ETag c
   const bodyDigest = `sha256:${createHash('sha256').update(body).digest('hex')}`;
   const store = await lyingStoreWith(key, file);
   await store.putCreateOnly(`preview/${blobKey(bodyDigest)}`, body, 'text/html');
-  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key] } }];
+  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key], metadata: {} } }];
   const forEachBounded = async (items, fn) => {
     for (const item of items) await fn(item);
   };
@@ -494,7 +494,7 @@ test('verifyExisting: shared media a trusted base kept is read back; its preview
   const key = `media/${sha(file)}.mp3`;
   const bodyDigest = `sha256:${sha(Buffer.from('<main>kept</main>'))}`;
   const store = await lyingStoreWith(key, file);
-  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key] } }];
+  const kept = [{ path: '/walk', entry: { page_id: 'walk', body: bodyDigest, media: [key], metadata: {} } }];
   const checks = (verifyExisting) =>
     previewChecks({ store }, { forEachBounded: inOrder, previewRecorded: () => true, verifyExisting });
   // The body under preview/ is not in the store: only the shared media key is checked in verify mode.

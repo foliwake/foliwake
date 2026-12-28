@@ -19,6 +19,7 @@ import type { PublishIntent } from './db.js';
 import { dialectBasisOf } from './dialects.js';
 import { deferToOperationEnd } from './operation-scope.js';
 import { PublishError } from './errors.js';
+import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import type { PublisherCore } from './publisher-core.js';
 import { boundCollectionNames, once, previousEntries } from './previous-entries.js';
 import { type CodeReleaseId, codeReleaseKey, type KeyPrefix, optionalPropertyOf } from './records.js';
@@ -46,6 +47,8 @@ export type PinSettings = Pick<
   collections?: CollectionReading | null;
   /** How the site's media catalog is read; absent or null: a page that names an item of it is an error. */
   assets?: AssetReading | null;
+  /** The largest file that can be delivered; null or absent: any. */
+  deliveryCeiling?: DeliveryCeiling | null;
 };
 
 /** The pages chosen for preparation (null: a requested page that cannot be), and the pages left out. */
@@ -101,7 +104,7 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
   return { chosen, skipped: [], skippedProblems: [] };
 }
 
-export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot'> &
+export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot' | 'askForFile'> &
   Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'externalLinksOf' | 'referencesOf'>;
 
 /**
@@ -224,9 +227,10 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
   const { db, store, readStoredRecord } = core;
   const { progress, hook, observeSnapshot } = steps;
   const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
-  const { dbPath, collections, assets, ...pinOptions } = settings;
+  const { dbPath, collections, assets, deliveryCeiling = null, ...pinOptions } = settings;
   const { sourceRoots } = pinOptions;
-  const catalog = { reading: assets, store, cacheDir: originalsCacheDirOf(dbPath), sourceRoots };
+  const cacheDir = originalsCacheDirOf(dbPath);
+  const catalog = { reading: assets, store, cacheDir, sourceRoots, deliveryCeiling, askForFile: steps.askForFile };
 
   // The entries of the chosen pages, prepared from the pinned copy, with build progress.
   async function prepareChosen(intent: PublishIntent, snapshot: PinnedSnapshot, chosen: Choice['chosen']) {

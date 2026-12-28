@@ -1,15 +1,16 @@
-// Pictures of the media catalog on a page (docs/contracts/media-catalog.md §6, §7): `asset:<path>` or `asset:~<id>`
-// wherever an image path stands. The content generator knows only the scheme and where each reference is; which item
-// and version a reference means is told by the `PageAssets` the caller brings (src/catalog/page-assets.ts), because
-// that differs: a sync resolves names, a preview binds versions, a working folder asks a server. A page then lists
-// its uses, the versions they bind and the items its names mean (`PageAssetUse`).
+// Items of the media catalog on a page (docs/contracts/media-catalog.md §6, §7): `asset:<path>` or `asset:~<id>`
+// wherever an image path stands, or the address of a link (catalog-links.ts). The content generator knows only the
+// scheme and where each reference is; which item and version a reference means is told by the `PageAssets` the caller
+// brings (src/catalog/page-assets.ts), because that differs: a sync resolves names, a preview binds versions, a working
+// folder asks a server. A page then lists its uses, the versions they bind and the items its names mean
+// (`PageAssetUse`).
 import type { Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 
 import { occurrenceId } from '../bindings/occurrences.js';
 import type { MediaDescription } from '../media/index.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { definitionsOf, placedImageReferences } from './page-image-references.js';
+import { definitionsOf, placedImageReferences, placedLinks } from './page-image-references.js';
 
 export const ASSET_SCHEME = 'asset:';
 
@@ -24,18 +25,23 @@ export interface AssetVersion {
   kind: string;
   bytes: number;
   class: 'media' | 'private';
+  /** Only of the kind `file`: the extension the author's file had, without the dot. */
+  original?: string;
 }
+
+/** What a place of a page takes: a picture that it shows, or a file that it links. */
+export type AssetUseKind = 'image' | 'file';
 
 /** One row of the uses record `asset-uses/1` (contract §7.1). */
 export interface AssetUse {
   occ: string;
   /** The reference as the author wrote it. */
   as: string;
-  use: 'image';
+  use: AssetUseKind;
   /** The bound version, `<item id>@<n>`. */
   to: string;
-  /** Every value the HTML took from the item: its alt text, when the author wrote none. */
-  took: { alt?: string };
+  /** Every value the HTML took from the item: its alt text, when the author wrote none; the name of a linked file. */
+  took: { alt?: string; name?: string };
 }
 
 /** What a page took from the catalog. */
@@ -52,6 +58,7 @@ export interface PageAssetUse {
 export interface AssetPlace {
   reference: string;
   occ: string;
+  use: AssetUseKind;
   source: string;
   pageId: string | null;
 }
@@ -70,6 +77,10 @@ export interface BoundAsset {
   version: AssetVersion;
   /** The item's alt text in a language; null when it has none. */
   alt(language: string): string | null;
+  /** The file name a reviewed page gave a link; absent: it is made from the reference (file-names.ts). */
+  name?: string;
+  /** Local work only: what does not work here yet with this item. */
+  note?: AssetNote;
 }
 
 /** Local work only: a reference nobody could check. The page shows a placeholder and says why. */
@@ -90,7 +101,7 @@ export interface DraftAsset {
   alt(language: string): string | null | undefined;
 }
 
-/** What a place that takes an image may be given. */
+/** What a place of a page may be given. */
 export type ShownAsset = BoundAsset | UncheckedAsset | DraftAsset;
 
 export interface AssetProblem {
@@ -108,6 +119,8 @@ export interface PageAssets {
   prepare?(references: readonly string[]): Promise<void>;
   resolve(place: AssetPlace): Promise<AssetAnswer>;
   describe(asset: ShownAsset, place: AssetPlace): Promise<MediaDescription>;
+  /** Asked before a page links a file: refuses the whole build when it cannot be delivered. Absent: nothing to ask. */
+  requireFile?(asset: BoundAsset, place: AssetPlace): Promise<void>;
 }
 
 /** The answer of a build that has no catalog at all: never a placeholder, so that nothing unbound is published. */
@@ -115,7 +128,7 @@ const NO_CATALOG: AssetProblem = {
   kind: 'problem',
   code: 'CONTENT_ASSET_UNAVAILABLE',
   message: 'This page names an item of the media catalog, and there is no catalog here to look it up in.',
-  fix: 'Use an image file beside the page, or preview the page on its site.',
+  fix: 'Use a file beside the page, or preview the page on its site.',
 };
 
 const WITHOUT_CATALOG: PageAssets = {
@@ -127,6 +140,8 @@ const WITHOUT_CATALOG: PageAssets = {
 export interface AssetOccurrences {
   /** Position of an image in Markdown that names an item → `body:image:<n>`. */
   images: ReadonlyMap<string, string>;
+  /** Position of a link in Markdown that names an item → `body:file:<n>`. */
+  files: ReadonlyMap<string, string>;
   /** Position of a component fence → its ordinal among the page's fences. */
   fences: ReadonlyMap<string, number>;
 }
@@ -146,7 +161,12 @@ function assetOccurrences(tree: Root): AssetOccurrences {
     const url = node.type === 'image' ? node.url : definitions.get(node.identifier)?.url;
     if (url !== undefined && isAssetReference(url)) images.set(key, occurrenceId('body', 'image', images.size + 1));
   });
-  return { images, fences };
+  return { images, files: fileOccurrences(tree), fences };
+}
+
+function fileOccurrences(tree: Root): Map<string, string> {
+  const named = placedLinks(tree).filter(({ reference }) => isAssetReference(reference));
+  return new Map(named.map((link, index) => [placeKey(link), occurrenceId('body', 'file', index + 1)]));
 }
 
 /** The occurrence of a field of a component fence: `steps[0].image.src` of the second → `block:2:steps-0-image-src`. */
@@ -166,7 +186,7 @@ export class AssetUses {
     const use: AssetUse = {
       occ: place.occ,
       as: place.reference,
-      use: 'image',
+      use: place.use,
       to: `${bound.item}@${bound.n}`,
       took: {},
     };
@@ -195,8 +215,9 @@ export interface NamedAsset extends SourcePosition {
 }
 
 /**
- * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): images in
- * Markdown and image fields of component fences, by the Markdown parser's own reading, and the page image (`imageAt`).
+ * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): the page
+ * image (`imageAt`), images in Markdown, image fields of component fences and links in Markdown, by the Markdown
+ * parser's own reading, in the order of the page.
  */
 export function namedAssets(
   tree: Root,
@@ -204,11 +225,13 @@ export function namedAssets(
   imageAt: SourcePosition = { line: 1, column: 1 },
 ): NamedAsset[] {
   const front = typeof pageImage === 'string' ? [{ reference: pageImage, ...imageAt }] : [];
-  const named = [...front, ...placedImageReferences(tree)].filter(({ reference }) => isAssetReference(reference));
-  return named.map((each) => ({ ...each, reference: each.reference.trim() }));
+  const placed = [...front, ...placedImageReferences(tree), ...placedLinks(tree)];
+  const named = placed.filter(({ reference }) => isAssetReference(reference));
+  const inOrder = named.sort((a, b) => a.line - b.line || a.column - b.column);
+  return inOrder.map((each) => ({ ...each, reference: each.reference.trim() }));
 }
 
-/** What the images of one page need to name items (image-lookup.ts). */
+/** What the images and links of one page need to name items (image-lookup.ts, catalog-links.ts). */
 export interface AssetStep {
   assets: PageAssets;
   assetUses: AssetUses;
@@ -221,7 +244,7 @@ export interface AssetStep {
 export const assetStepOf = (assets: PageAssets | null | undefined): AssetStep => ({
   assets: assets ?? WITHOUT_CATALOG,
   assetUses: new AssetUses(),
-  occurrences: { images: new Map(), fences: new Map() },
+  occurrences: { images: new Map(), files: new Map(), fences: new Map() },
   assetNotes: new Set(),
 });
 

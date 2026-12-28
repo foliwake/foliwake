@@ -20,9 +20,9 @@ import {
 import { plainText } from './phrasing-text.js';
 import { PAGE_PROBLEMS, type ProblemText } from './reference-messages.js';
 import { sourceOccurrences } from './source-occurrences.js';
+import { REFERENCE_KIND_PATTERN } from './reference-kinds.js';
 import {
   DEFAULT_SET,
-  REFERENCE_KIND_PATTERN,
   REFERENCE_LIMITS,
   type ReferenceEntry,
   type ReferenceTable,

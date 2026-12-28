@@ -1,5 +1,6 @@
-// A Git workspace whose pages name pictures of a media catalog, with a real publisher and a real journal over one memory
-// store, for the tests of `asset:` references (media-catalog.md §6, §7). Not a test file: the tests import it.
+// A Git workspace whose pages name pictures and files of a media catalog, with a real publisher and a real journal over
+// one memory store, for the tests of `asset:` references (media-catalog.md §6, §7). Not a test file: the tests import
+// it.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -38,11 +39,15 @@ export function catalogEditor(store, scope = SCOPE) {
     const answer = await catalog.commit({ id: newRequestId(at), by: 'acct_0123456789abcdef', changes: [change] });
     assert.equal(answer.outcome ?? answer.status ?? 'applied', 'applied', JSON.stringify(answer));
   };
-  const stored = async (bytes) => {
-    const version = { sha256: sha256(bytes), ext: 'png', bytes: bytes.length, class: 'private' };
+  const stored = async (bytes, format = { ext: 'png', class: 'private' }) => {
+    const version = { sha256: sha256(bytes), bytes: bytes.length, ...format };
     await store.putCreateOnly(objectKeyOf(version), bytes, 'image/png');
     return version;
   };
+  const versionOf = (bytes, { size, ...format }) =>
+    size === undefined
+      ? stored(bytes, { class: 'media', ...format })
+      : { sha256: sha256(bytes), bytes: size, class: 'media', ...format };
   const itemOf = async (id) => (await catalog.read()).state.items[id];
   const expect = async (id) => ({ rev: (await itemOf(id)).rev });
   return {
@@ -55,6 +60,19 @@ export function catalogEditor(store, scope = SCOPE) {
       await commit({ op: 'item.create', item, kind: 'image', path: at, title: at, version: await stored(bytes) });
       if (alt !== undefined) await commit({ op: 'item.edit', item, expect: await expect(item), set: { fields } });
       return item;
+    },
+    /**
+     * A new item that is no picture: `format` is `{kind, ext, original?}`. With `size` the version says so and nothing
+     * is stored, for a file too large to make.
+     */
+    async createFile(at, bytes, { kind, ...format }) {
+      const item = newItemId(scope);
+      const version = await versionOf(bytes, format);
+      await commit({ op: 'item.create', item, kind, path: at, title: at, version });
+      return item;
+    },
+    async replaceFile(item, bytes, format) {
+      await commit({ op: 'version.add', item, expect: await expect(item), version: await versionOf(bytes, format) });
     },
     async replace(item, bytes) {
       await commit({ op: 'version.add', item, expect: await expect(item), version: await stored(bytes) });
@@ -173,7 +191,7 @@ export async function assetSite({ pages, options = {}, store = createMemoryStore
     uses: (entry) => usesOf(store, entry),
     body: async (entry, prefix = 'preview/') =>
       (await store.get(`${prefix}blobs/sha256/${entry.body.slice('sha256:'.length)}`)).body.toString('utf8'),
-    another: () => open({ dbPath: path.join(workspace.cwd, '.foliwake', 'other.sqlite'), hooks: {} }),
+    another: (more = {}) => open({ dbPath: path.join(workspace.cwd, '.foliwake', 'other.sqlite'), hooks: {}, ...more }),
     async reopen(more) {
       site.publisher.close();
       site.publisher = await open(more);

@@ -79,6 +79,22 @@ test('without providers: exactly what it was', async () => {
   assert.equal(await cachePurger(await projectWith(null)), null);
 });
 
+test('a site delivered by a Worker has a largest file it can deliver: the default, or what it states', async () => {
+  const worker = BOTH[1];
+  const stated = { ...worker, maxAssetBytes: 500_000_000 };
+  const cases = [
+    [undefined, undefined],
+    [{ purgeTokenEnv: 'VARNISH_TOKEN' }, undefined],
+    [{ providers: [BOTH[0]] }, undefined],
+    [worker, { maxBytes: 100 * 1024 * 1024, isStated: false }],
+    [stated, { maxBytes: 500_000_000, isStated: true }],
+    [{ providers: [BOTH[0], stated] }, { maxBytes: 500_000_000, isStated: true }],
+  ];
+  for (const [cache, expected] of cases) {
+    assert.deepEqual((await projectWith(cache)).deliveryCeiling, expected, JSON.stringify(cache));
+  }
+});
+
 test('a configuration that cannot mean anything is refused, by name', async () => {
   const refused = [
     [{ providers: [] }, /non-empty list/],
@@ -87,6 +103,10 @@ test('a configuration that cannot mean anything is refused, by name', async () =
     [{ providers: [{ provider: 'varnish' }, { provider: 'varnish' }] }, /lists varnish twice/],
     [{ providers: [{ provider: 'cloudflare', zoneIdEnv: 'ZONE' }] }, /needs "zoneIdEnv" and "purgeTokenEnv"/],
     [{ providers: [{ ...BOTH[1], plan: 'gold' }] }, /"plan" must be one of/],
+    [{ ...BOTH[1], maxAssetBytes: 0 }, /"maxAssetBytes" must be a whole number of bytes over 0/],
+    [{ providers: [{ ...BOTH[1], maxAssetBytes: '9' }] }, /"maxAssetBytes" must be a whole number of bytes over 0/],
+    [{ providers: [{ ...BOTH[0], maxAssetBytes: 9 }] }, /"maxAssetBytes" belongs to a "cloudflare" provider/],
+    [{ maxAssetBytes: 9 }, /"maxAssetBytes" belongs to a "cloudflare" provider/],
     [{ providers: BOTH, purgeTokenEnv: 'VARNISH_TOKEN' }, /replaces "cache.purgeTokenEnv"/],
     [{ provider: 'cloudflare', zoneIdEnv: 'ZONE', purgeTokenEnv: 'CF_TOKEN', plan: 'gold' }, /"cache.plan" must be one of/],
   ];

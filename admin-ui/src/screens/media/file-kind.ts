@@ -16,5 +16,5 @@ const DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024;
 
 export const isTooLargeToDownload = ({ bytes }: Pick<MediaVersion, 'bytes'>): boolean => bytes > DOWNLOAD_MAX_BYTES;
 
-/** The pages of the site cannot name such an item yet, so its reference is of no use to an author. */
-export const NOT_ON_PAGES = 'Pages cannot link this file yet.';
+/** How a page names such an item: it is linked, not shown. */
+export const LINK_IT = 'Link it in a page: [text](asset:…).';

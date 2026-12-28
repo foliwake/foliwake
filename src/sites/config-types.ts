@@ -13,6 +13,7 @@ import type { RawDataSetting, RawFilesSetting } from './file-settings.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { FileCeilings } from '../files/size-limits.js';
 import type { RawInstallationFiles } from './file-limits.js';
+import type { DeliveryCeiling } from './delivery-ceiling.js';
 
 export const CONFIG_FILE_NAME = `${BRAND.command}.config.json`;
 
@@ -87,6 +88,8 @@ export interface RawSiteConfig {
     purgeTokenEnv?: string;
     zoneIdEnv?: string;
     plan?: CloudflarePlan;
+    /** With `provider: cloudflare`: the MAX_ASSET_BYTES of the Worker (delivery-ceiling.ts); absent: its default. */
+    maxAssetBytes?: number;
     providers?: RawCacheProvider[];
   };
   /** Public base address of the preview (origin only; review links of the dashboard, src/sites/urls.ts). */
@@ -204,6 +207,8 @@ export interface Site extends Omit<PublishConfig, 'store'> {
   data?: DataSettings;
   /** The installation's file ceilings (its top-level `files`); absent: it names none (the registry's). */
   fileCeilings?: FileCeilings;
+  /** The largest file that what delivers the site can send (delivery-ceiling.ts); absent: any. */
+  deliveryCeiling?: DeliveryCeiling;
   /** True with the site setting `collections`: syncs read the tables of its collections. Absent: off. */
   collections?: true;
   /** The folder that the setting `draftPicturesDir` names, absolute; absent: the usual place. */

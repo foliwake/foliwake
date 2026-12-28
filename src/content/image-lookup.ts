@@ -75,7 +75,11 @@ async function fileImage(facts: ImageLookupFacts, reference: string): Promise<Fo
 }
 
 /** Says a remark once a page, at the first reference it is about. */
-function noteOnce({ report, assetNotes }: ImageLookupFacts, note: AssetNote, at: SourcePosition): void {
+export function noteOnce(
+  { report, assetNotes }: Pick<ImageLookupFacts, 'report' | 'assetNotes'>,
+  note: AssetNote,
+  at: SourcePosition,
+): void {
   if (assetNotes.has(note.message)) return;
   assetNotes.add(note.message);
   report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix);
@@ -107,7 +111,7 @@ async function assetImage(
   const occurrence = occ ?? facts.occurrences.images.get(placeKey(at));
   if (occurrence === undefined) throw new Error(`Generator bug: the image at ${placeKey(at)} has no occurrence`);
   const { source, id, lang } = facts.result;
-  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, source, pageId: id };
+  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id };
   const asset = await facts.assets.resolve(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);

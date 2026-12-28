@@ -4,6 +4,7 @@
 // preview-request.ts.
 import { putContentRelease, putSiteRelease } from '@foliwake/versioned-repository/foliwake-records';
 
+import { catalogKeysOf } from './catalog-files.js';
 import { noteBoundPages, writePreviewEvidence } from './preview-evidence.js';
 import { isCodeReleaseId, verifyCodeArtifact } from './code.js';
 import type { codeRules } from './code-capture.js';
@@ -39,14 +40,14 @@ import * as timings from '../observability/timings.js';
 
 export type PreviewContentSteps = Pick<
   PublisherSteps,
-  'uploadSession' | 'forEachBounded' | 'upload' | 'checkDataLimit'
+  'uploadSession' | 'forEachBounded' | 'upload' | 'checkDataLimit' | 'requireCatalogFiles'
 > &
   ReturnType<typeof previewCopies> &
   ReturnType<typeof previewChecks>;
 
 /** The uploads and the content release of a composed preview. */
 export function previewContent({ store }: PublisherCore, steps: PreviewContentSteps) {
-  const { uploadSession, forEachBounded, upload, checkDataLimit } = steps;
+  const { uploadSession, forEachBounded, upload, checkDataLimit, requireCatalogFiles } = steps;
   const { copyToPreview, requireLiveMedia, previewReferences } = steps;
   const { verifyKept, verifyInherited, trustedBaseObjects } = steps;
 
@@ -58,7 +59,9 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     composition: PreviewComposition,
     prepared: readonly PreparedEntry[],
   ): Promise<ContentReleaseId> {
-    checkDataLimit(Object.values(composition.entries)); // before any upload, on every attempt
+    const entries = Object.values(composition.entries);
+    checkDataLimit(entries); // before any upload, on every attempt
+    await requireCatalogFiles(intent, entries);
     timings.count('pages.from-live', composition.fromLive.length);
     timings.count('pages.kept', composition.kept.length);
     const references = await previewReferences(intent);
@@ -80,7 +83,7 @@ export function previewContent({ store }: PublisherCore, steps: PreviewContentSt
     await timings.phase('verify.kept', () => verifyKept(composition.kept, session, base));
     await timings.phase('verify.markdown', () => verifyInherited(composition.inherited, session, trusted));
     const crRecord = contentReleaseRecord(composition.entries, HTML_CONTRACT);
-    noteBoundPages(intent, Object.values(composition.entries));
+    noteBoundPages(intent, entries);
     if (live.cd.html_contract !== crRecord.html_contract) {
       throw new PublishError(
         'INCOMPATIBLE_HTML_CONTRACT',
@@ -103,8 +106,10 @@ function liveBodiesOf(entries: readonly ContentEntry[]) {
 
 // The shared media keys of live entries a preview lists as they are: checked in place, never copied.
 function liveMediaOf(entries: readonly ContentEntry[]) {
+  const ofCatalog = catalogKeysOf(entries);
   const objects = entries.flatMap((entry) => entryObjectKeys(entry, ''));
-  return uniqueByKey(objects.filter((object) => isSharedMediaKey(object.key)));
+  const shared = uniqueByKey(objects.filter((object) => isSharedMediaKey(object.key)));
+  return shared.map((object) => ({ ...object, isOfCatalog: ofCatalog.has(object.key) }));
 }
 
 export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'>;
@@ -169,7 +174,7 @@ export function previewSiteRelease(
 }
 
 export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewBase' | 'walkChain' | 'requireLive'> &
-  Pick<PublisherSteps, 'commitLoop'> &
+  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles'> &
   Pick<ReturnType<typeof previewContent>, 'writePreviewContent'> &
   Pick<ReturnType<typeof previewSiteRelease>, 'preparePreviewSiteRelease'> & {
     composePreview: (
@@ -187,7 +192,7 @@ export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewB
 //   entries (their uploads are done); a prepared page another update changed meanwhile → conflict.
 // - no preview_mode (not a preview operation): never re-interpreted → conflict.
 export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewSteps) {
-  const { terminal, readPreviewBase, walkChain, requireLive, commitLoop } = steps;
+  const { terminal, readPreviewBase, walkChain, requireLive, commitLoop, recheckLinkedFiles } = steps;
   const { composePreview, writePreviewContent, preparePreviewSiteRelease } = steps;
 
   async function rebasePreview(intent: PublishIntent): Promise<PublishResult> {
@@ -233,6 +238,7 @@ export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewS
           );
         }
       }
+      await recheckLinkedFiles(intent);
       await preparePreviewSiteRelease(intent);
       return commitLoop(intent);
     }

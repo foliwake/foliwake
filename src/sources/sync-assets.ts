@@ -4,7 +4,7 @@
 import type { CheckedAssets, CheckedAssetsOptions, NameMap } from '../catalog/index.js';
 import { checkAgain, checkedAssets, keptName } from '../catalog/index.js';
 import { hasErrors } from '../content/diagnostics.js';
-import type { AssetProblem, NamedAsset, PageAssets } from '../content/page-assets.js';
+import type { AssetProblem, AssetUseKind, NamedAsset, PageAssets } from '../content/page-assets.js';
 import type { PageResult } from '../content/page.js';
 import type { SnapshotAsset } from './snapshot-manifest.js';
 import { type Selection, type SourceSite, readManifest } from './snapshots.js';
@@ -67,12 +67,19 @@ export async function namedItems(pages: readonly PageResult[], { meaning }: Sync
   return { assets: mapOf(items), problems };
 }
 
-/** The items a page shows, each where the page names it first. */
-function shownItems(page: PageResult): { at: NamedAsset; item: string }[] {
+/** An item a page shows or links: how, and where the page names it first. A name of an error-free page has one use. */
+interface ShownItem {
+  at: NamedAsset;
+  use: AssetUseKind;
+  item: string;
+}
+
+function shownItems(page: PageResult): ShownItem[] {
   const start = { line: 1, column: 1 };
   return Object.entries(page.assets?.items ?? {}).map(([reference, item]) => {
     const at = page.assetNames?.find((name) => name.reference === reference) ?? { ...start, reference };
-    return { at, item };
+    const use = page.assets!.uses.find(({ as }) => as === reference)!.use;
+    return { at, use, item };
   });
 }
 
@@ -87,8 +94,8 @@ export async function noLongerShown(
   const shown = pages.flatMap((page) => shownItems(page).map((each) => ({ page, ...each })));
   if (options === undefined || shown.length === 0) return [];
   const problemOf = await checkAgain(options);
-  return shown.flatMap(({ page, at, item }) => {
-    const problem = problemOf(at.reference, item);
+  return shown.flatMap(({ page, at, use, item }) => {
+    const problem = problemOf({ reference: at.reference, use }, item);
     return problem === null ? [] : [{ page, at, problem }];
   });
 }

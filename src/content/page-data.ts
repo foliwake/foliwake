@@ -4,15 +4,15 @@
 // On every site, a link to a data file of a kind the site does not take is marked as such (data-not-allowed.ts).
 import path from 'node:path';
 
-import type { Definition, Link, LinkReference, Root } from 'mdast';
-import { visitParents } from 'unist-util-visit-parents';
+import type { Link, Root } from 'mdast';
 
 import type { DataSettings, FileKindId } from '../files/kinds.js';
 import type { DataProvider, DescribedData } from '../files/provider.js';
 import { type DataLinkMark, markDataLink } from './data-link-html.js';
 import { markIfNotAllowed } from './data-not-allowed.js';
 import { checkDataReference, isDataLink, kindNotAllowed } from './data-reference.js';
-import { type Report, retype, startOf } from './page-walk.js';
+import { linksOf } from './page-links.js';
+import { type Report, startOf } from './page-walk.js';
 import { chapterAt, narrationProblem } from './narration.js';
 import type { SectionLayout } from './sections.js';
 import type { PageResult } from './page.js';
@@ -60,9 +60,10 @@ export function dataStep(
   };
 }
 
-/** The render option of a page that links data: its sanitizer allows the data link attributes. */
-export function dataLinksOption(result: PageResult): { dataLinks?: true } {
-  return result.data === undefined ? {} : { dataLinks: true };
+/** The render option of a page that links data or files of the catalog: its sanitizer allows their attributes. */
+export function dataLinksOption({ data, assets }: PageResult): { dataLinks?: true } {
+  const linksFiles = assets?.uses.some(({ use }) => use === 'file') ?? false;
+  return data === undefined && !linksFiles ? {} : { dataLinks: true };
 }
 
 /** Checks and marks every data link of the tree, in document order; reports each problem at its link. */
@@ -80,28 +81,6 @@ export async function prepareDataLinks(tree: Root, layout: SectionLayout | null,
 // The name comes from the path the link resolved to: for a file behind a pointer that is the file, not its `.ptr`.
 function markOf(file: DescribedData): DataLinkMark {
   return { type: file.contentType, kind: file.kind, name: path.posix.basename(file.source) };
-}
-
-// The links of the tree whose address is wanted, reference links resolved in place (as page-walk.ts resolves them).
-function linksOf(tree: Root, isWanted: (url: string) => boolean): Link[] {
-  const definitions = new Map<string, Definition>();
-  visitParents(tree, 'definition', (node) => {
-    if (!definitions.has(node.identifier)) definitions.set(node.identifier, node);
-  });
-  const links: Link[] = [];
-  visitParents(tree, (node) => {
-    if (node.type === 'linkReference') {
-      const definition = definitions.get(node.identifier);
-      if (definition && isWanted(definition.url)) links.push(resolvedLink(node, definition));
-    } else if (node.type === 'link' && isWanted(node.url)) {
-      links.push(node);
-    }
-  });
-  return links;
-}
-
-function resolvedLink(node: LinkReference, definition: Definition): Link {
-  return retype(node, { type: 'link', url: definition.url, title: definition.title ?? null }) as unknown as Link;
 }
 
 // The narration staleness warning of an MP3 link (narration.ts); before the link gets its media address.

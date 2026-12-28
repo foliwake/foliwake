@@ -11,6 +11,7 @@ import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './bloc
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
 import { type AssetStep, readAssetNames } from './page-assets.js';
+import { type CatalogLinks, resolveCatalogLinks } from './catalog-links.js';
 import { headingAnchors } from './page-heading-anchors.js';
 import { type PageReferences, type ResolvedReferences, resolveReferences } from './reference-resolve.js';
 import type { SiteBlockImage } from './site-blocks.js';
@@ -80,6 +81,8 @@ export interface PageBlocks {
   siteImages: SiteBlockImage[];
   sectionLayout: SectionLayout | null;
   referenceKinds: string[];
+  /** The page's links to files of the media catalog, to be recorded from its HTML; null: they were not read. */
+  catalogLinks: CatalogLinks | null;
 }
 
 /** What the page used from reference tables and took from collections; nothing on a page without references. */
@@ -107,7 +110,12 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   let sectionLayout: SectionLayout | null = null;
   // Inline references: after sections leave the tree (metadata is literal) and before any block reads its fields.
   let referenceKinds: string[] = [];
-  if (dialect !== 'blocks-v3') readAssetNames(assetStep, tree, result);
+  // Links to files of the media catalog: before the references, so that their scheme is no kind of one.
+  const readCatalogLinks = async (): Promise<CatalogLinks> => {
+    readAssetNames(assetStep, tree, result);
+    return resolveCatalogLinks(tree, { ...assetStep, report, result });
+  };
+  let catalogLinks: CatalogLinks | null = dialect === 'blocks-v3' ? null : await readCatalogLinks();
   const resolve = (): void => {
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
@@ -122,7 +130,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     // Sections (blocks-v3): separators and metadata leave the tree before blocks are read.
     if (dialect === 'blocks-v3') {
       sectionLayout = readSections(tree, text, anchors, report);
-      readAssetNames(assetStep, tree, result);
+      catalogLinks = await readCatalogLinks();
     }
     resolve();
     await prepareData(sectionLayout);
@@ -163,7 +171,8 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
     resolve();
     await prepareData(null);
   }
-  return { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds };
+  catalogLinks?.reportProblems(tree);
+  return { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds, catalogLinks };
 }
 
 interface WalkFacts {

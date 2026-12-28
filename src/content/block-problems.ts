@@ -44,6 +44,9 @@ export function problemBox(name: string, issues: readonly SiteBlockIssue[]): Ele
   };
 }
 
+/** Whether prepared HTML is such a box. */
+export const isProblemBox = (hast: Element | undefined): boolean => hast?.properties.dataFoliwakeProblem !== undefined;
+
 /** The problem codes a preview entry records (absent when none, so other entries keep their digests). */
 export function problemsRecord(diagnostics: readonly Diagnostic[]): { problems?: string[] } {
   const codes = [...new Set(diagnostics.filter((d) => d.severity === 'warning' && isCodeIssue(d.code)).map((d) => d.code))].sort();

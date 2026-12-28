@@ -25,7 +25,8 @@ import {
 import type { PinSnapshotOptions, PreparedEntry, Upload } from './snapshot.js';
 import { readPageDataInputs } from '../content/page-data-inputs.js';
 import type { PublishDataProvider } from '../files/publish-provider.js';
-import { entryDataOf } from './entry-data.js';
+import { catalogFilesOf } from './catalog-files.js';
+import { type EntryData, entryDataOf } from './entry-data.js';
 
 // Which code a page depends on goes into its entry, so a review on other code is detectable.
 // A page with neither site blocks, a template nor inline references gets nothing, and so keeps its digest.
@@ -155,6 +156,15 @@ function withDataKeys(mediaKeys: string[], dataKeys: readonly string[]): string[
   return dataKeys.length === 0 ? mediaKeys : [...new Set([...mediaKeys, ...dataKeys])].sort();
 }
 
+// The data files of the page's own source, and the files of the media catalog that it links.
+function filesOfPage(context: SnapshotContext, page: PageResult): EntryData {
+  const own = entryDataOf(page, context.data);
+  const catalog = catalogFilesOf(page.assets);
+  if (catalog.keys.length === 0) return own;
+  const files = { ...own.metadata.files, ...catalog.files };
+  return { metadata: { files }, keys: [...own.keys, ...catalog.keys], uploads: own.uploads };
+}
+
 /** The bindings of a page in every domain: its metadata, the uploads of its uses records, and its evidence. */
 interface PageBindings {
   metadata: Pick<ContentEntry['metadata'], 'entities' | 'assets'>;
@@ -200,7 +210,7 @@ export async function prepareEntry(context: SnapshotContext, page: PageResult): 
   const bodyBytes = Buffer.from(pageBody, 'utf8');
   const body = digestBytes(bodyBytes);
   const images = await mediaUploadsOf(context, page);
-  const data = entryDataOf(page, context.data);
+  const data = filesOfPage(context, page);
   const bound = await bindingsOfPage(context, page, id);
   const uploads: Upload[] = [{ key: `${keyPrefix}${blobKey(body)}`, bytes: bodyBytes, contentType: HTML_TYPE }];
   uploads.push(...images.uploads, ...data.uploads.filter((item) => !images.mediaKeys.includes(item.key)));

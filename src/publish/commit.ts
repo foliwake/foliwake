@@ -170,7 +170,7 @@ export type CommitSteps = Omit<CasLoopSteps, 'commit' | 'lostCas' | 'resolveUnkn
   Omit<LostCasSteps, 'rebase'> &
   Omit<ContentRebaseSteps, 'commitLoop'> &
   CacheDecision &
-  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf'>;
+  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf' | 'recheckLinkedFiles'>;
 
 /**
  * The commit point, wired: commitLoop, commit (recovery commits a landed CAS with it) and
