@@ -95,7 +95,7 @@ describe('filesystem store: schema of streamed objects', () => {
   });
 });
 
-test('how much of an object a stream holds at once: the whole of one in its row, one chunk of a larger one', async () => {
+test('how much of an object a stream holds: the whole of one in its row, one chunk of a larger one', async () => {
   const { store } = freshStore();
   await put(store, 'media/small.mp3', randomBytes(3 * MiB));
   await store.putCreateOnly('media/row.mp3', randomBytes(6 * MiB), 'audio/mpeg');
