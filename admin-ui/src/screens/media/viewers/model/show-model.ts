@@ -45,6 +45,7 @@ async function opened(file: Uint8Array): Promise<OpenedFile> {
 /** Throws a `ModelProblem` that says why a file is not shown. */
 export async function showModel({ file, signal, onBroken, host, view }: ShowOptions): Promise<ShownModel> {
   const loaded = await opened(file);
+  if (signal.aborted) releaseModel(loaded.scene);
   signal.throwIfAborted();
   const held = new Held();
   held.add(() => releaseModel(loaded.scene));

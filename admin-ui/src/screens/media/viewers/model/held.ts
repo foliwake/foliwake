@@ -1,5 +1,5 @@
-// What an open model has taken and must give back. Everything is put here the moment it is taken, so one release is right
-// for every way out: a model that was closed, one that stopped half-way while it was opened, and one that broke later.
+// What an open model has taken and must give back. Everything is put here the moment it is taken, so one release is
+// right for every way out: a model that was closed, one that stopped half-way while it was opened, and one that broke later.
 import { logProblem } from './problem';
 
 export class Held {

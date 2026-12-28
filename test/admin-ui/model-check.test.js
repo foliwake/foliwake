@@ -110,12 +110,46 @@ describe('models, before they are drawn', () => {
     // Measuring a model with bones goes through all its points at every place it stands, however few it draws.
     refuses(
       changedBox((box) => {
-        box.accessors[0] = { componentType: 5120, count: 1_000_000, type: 'VEC3' };
+        const million = { componentType: 5120, count: 1_000_000, type: 'VEC3' };
+        box.accessors.splice(0, 2, million, million);
         box.skins = [{ joints: [0] }];
         box.nodes = Array.from({ length: 31 }, () => ({ mesh: 0, skin: 0 }));
         box.scenes = [{ nodes: [...box.nodes.keys()] }];
       }),
       /more parts or triangles/,
+    );
+  });
+
+  test('ways the library reads at a part of the file, whatever the file declares', () => {
+    const asking = (part, name) => changedBox((box) => (part(box).extensions = { [name]: {} }));
+    refuses(
+      asking((box) => box.nodes[0], 'EXT_mesh_gpu_instancing'),
+      /repeats a shape/,
+    );
+    refuses(
+      asking((box) => box.meshes[0].primitives[0], 'KHR_draco_mesh_compression'),
+      /packed with Draco/,
+    );
+    const unknown = asking((box) => box.nodes[0], 'EXT_something_new');
+    assert.equal(shownOf(unknown).nodes[0].extensions, undefined);
+  });
+
+  test('numbers written as changes to others, and lists of one shape that differ in length', () => {
+    const changes = { count: 1, indices: { bufferView: 0, componentType: 5123 }, values: { bufferView: 0 } };
+    refuses(
+      changedBox((box) => (box.accessors[0].sparse = changes)),
+      /as changes to others/,
+    );
+    refuses(
+      changedBox((box) => (box.accessors[1].count += 1)),
+      /damaged/,
+    );
+    refuses(
+      changedBox((box) => {
+        box.accessors.push({ componentType: 5126, count: 5000, type: 'VEC4' });
+        box.meshes[0].primitives[0].attributes.WEIGHTS_0 = box.accessors.length - 1;
+      }),
+      /damaged/,
     );
   });
 

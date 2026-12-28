@@ -59,12 +59,20 @@ function refuseStrips(primitives: readonly Fields[]): void {
   }
 }
 
+/** How many points a part has: every list of what they are like (place, direction, bones) is as long, by the format. */
+function pointsOf({ attributes }: Fields, accessors: readonly Fields[]): number {
+  const lists = fieldsOf(attributes);
+  const points = countAt(accessors, lists.POSITION);
+  if (Object.values(lists).some((list) => countAt(accessors, list) !== points)) throw damaged();
+  return points;
+}
+
 const sumOf = (numbers: readonly number[]): number => numbers.reduce((sum, each) => sum + each, 0);
 
 function drawnOf(mesh: Fields, accessors: readonly Fields[]): Drawn {
   const primitives = rowsOf(mesh.primitives);
   refuseStrips(primitives);
-  const points = primitives.map(({ attributes }) => countAt(accessors, fieldsOf(attributes).POSITION));
+  const points = primitives.map((primitive) => pointsOf(primitive, accessors));
   const corners = primitives.map(({ indices }, i) =>
     indices === undefined ? points[i]! : countAt(accessors, indices),
   );

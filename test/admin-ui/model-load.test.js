@@ -1,12 +1,13 @@
-// What three.js makes of a checked file (admin-ui/src/screens/media/viewers/model/load-scene.ts): no more than the check
-// counted, and the points of a shape are gone through once, wherever and however often it stands.
+// What three.js makes of a checked file (admin-ui/src/screens/media/viewers/model/load-scene.ts): no more than the
+// check counted, and the points of a shape are gone through once, wherever and however often it stands.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { BufferGeometry } from 'three';
+import sharp from 'sharp';
+import { BufferGeometry, ImageLoader } from 'three';
 
-import { boxParts, glb } from '../helpers/model.js';
+import { boxParts, glb, picturedBox } from '../helpers/model.js';
 import { importSource } from './ts-source.js';
 
 const FOLDER = 'screens/media/viewers/model';
@@ -39,4 +40,21 @@ test('its size is that of its points, whatever the file says', async () => {
   Object.assign(description.accessors[0], { min: [-1e6, 0, 0], max: [1e6, 0, 0] });
   const { box } = await load(description, binary);
   assert.deepEqual(box.max.toArray(), [1, 0.5, 2]);
+});
+
+test('a picture whose reading fails at once is said, and its address is given back', async (t) => {
+  const picture = await sharp({ create: { width: 2, height: 2, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer();
+  const made = t.mock.method(URL, 'createObjectURL');
+  const freed = t.mock.method(URL, 'revokeObjectURL');
+  t.mock.method(ImageLoader.prototype, 'load', () => {
+    throw new Error('no pictures here');
+  });
+  t.mock.method(console, 'error', () => {});
+  globalThis.self ??= globalThis;
+  await assert.rejects(loadScene(checkedModel(picturedBox(picture)).glb), /A picture in it is damaged/);
+  const addresses = made.mock.calls.map(({ result }) => result);
+  assert.equal(addresses.length, 1);
+  assert.deepEqual(new Set(freed.mock.calls.map(({ arguments: [address] }) => address)), new Set(addresses));
 });

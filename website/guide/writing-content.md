@@ -191,8 +191,8 @@ The name has no extension. The published link has the address of the file and sa
 - To look at a 3D model (`.glb`), open it on the Media page and choose **Look at the model**, for the current file or an
   earlier version. Drag it or use the arrow keys to turn it; the wheel, a pinch, `+` and `-` zoom, `0` shows all of it
   again. Below it stand its size (in metres, or in centimetres or millimetres for a small one) and how many triangles,
-  materials and animations it has. One model is open at a time, and another version of about the same size opens from
-  the same side, so you see what changed. On a page a model is a file to download.
+  materials and animations it has. One model is open at a time, and another version of about the same size and at
+  the same place opens from the same side, so you see what changed. On a page a model is a file to download.
 - **A published file is public.** Anyone with its address can download it, also when the page that links it is
   restricted. The result of a preview names such pages.
 

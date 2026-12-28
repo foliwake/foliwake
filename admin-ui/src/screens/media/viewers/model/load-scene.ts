@@ -39,11 +39,19 @@ class OwnPictures extends TextureLoader {
   hasFailed = false;
 
   override load(...[url, onLoad, onProgress, onError]: Parameters<TextureLoader['load']>) {
-    return super.load(url, onLoad, onProgress, (error) => {
+    const fail = () => {
       this.hasFailed = true;
       URL.revokeObjectURL(url);
-      onError?.(error);
-    });
+    };
+    try {
+      return super.load(url, onLoad, onProgress, (error) => {
+        fail();
+        onError?.(error);
+      });
+    } catch (error) {
+      fail();
+      throw error;
+    }
   }
 }
 

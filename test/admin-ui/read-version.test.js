@@ -1,5 +1,5 @@
-// How the page asks for the bytes of a version (`readVersion` in admin-ui/src/api/media-files.ts), against a server that
-// only listens: with the session's CSRF header, for no more than is wanted, until it is stopped, and with the reason of
+// How the page asks for the bytes of a version (`readVersion` in admin-ui/src/api/media-files.ts), against a server
+// that only listens: with the session's CSRF header, for no more than is wanted, until it is stopped, and with the reason of
 // a refusal, however long the answer is.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';

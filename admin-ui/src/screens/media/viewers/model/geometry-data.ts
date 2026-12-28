@@ -57,11 +57,18 @@ function viewOf(view: Fields, available: number): Counted {
   return { row, bytes: wholeOf(view.byteLength) };
 }
 
+/** three.js writes the whole view of a sparse list out anew, more than the list says it has. */
+function refuseSparse(accessor: Fields): void {
+  if (accessor.sparse === undefined) return;
+  throw new ModelProblem('Some of its numbers are written as changes to others, which this page does not read.');
+}
+
 function listOf(accessor: Fields): Counted {
+  refuseSparse(accessor);
   const component = COMPONENT_BYTES.get(accessor.componentType);
   const components = COMPONENTS.get(accessor.type);
   if (component === undefined || components === undefined) throw damaged();
-  const names = ['bufferView', 'byteOffset', 'componentType', 'normalized', 'count', 'type', 'min', 'max', 'sparse'];
+  const names = ['bufferView', 'byteOffset', 'componentType', 'normalized', 'count', 'type', 'min', 'max'];
   return { row: only(accessor, names), bytes: wholeOf(accessor.count) * component * components };
 }
 

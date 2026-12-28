@@ -1,5 +1,5 @@
 // What a model may ask of its reader beyond the plain format.
-import { type Fields, extensionOf, rowsOf, textsOf } from './fields';
+import { type Fields, extensionOf, fieldsOf, rowsOf, textsOf } from './fields';
 import { ModelProblem } from './problem';
 
 export const MESHOPT = 'EXT_meshopt_compression';
@@ -31,11 +31,21 @@ const REFUSED: ReadonlyMap<string, string> = new Map([
   ['EXT_mesh_gpu_instancing', 'It repeats a shape by “EXT_mesh_gpu_instancing”, which this page does not read.'],
 ]);
 
+/** The names a part of the file asks for itself. The library reads some of them there, whatever the file declares. */
+const askedBy = (row: Fields): string[] => Object.keys(fieldsOf(row.extensions ?? {}));
+
+function askedByParts(description: Fields): string[] {
+  const primitives = rowsOf(description.meshes).flatMap((mesh) => rowsOf(mesh.primitives));
+  return [...rowsOf(description.nodes), ...primitives, ...rowsOf(description.textures)].flatMap(askedBy);
+}
+
 /** The extensions of the file that are read here; a file that cannot be shown right without another one is refused. */
 export function extensionsOf(description: Fields): string[] {
   const used = textsOf(description.extensionsUsed);
   const required = textsOf(description.extensionsRequired);
-  const reason = [...used, ...required].map((name) => REFUSED.get(name)).find((each) => each !== undefined);
+  const reason = [...used, ...required, ...askedByParts(description)]
+    .map((name) => REFUSED.get(name))
+    .find((each) => each !== undefined);
   if (reason !== undefined) throw new ModelProblem(reason);
   const unknown = required.find((name) => !READ.includes(name) && !HARMLESS.includes(name));
   if (unknown !== undefined) {
