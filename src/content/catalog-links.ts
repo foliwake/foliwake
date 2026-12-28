@@ -1,11 +1,11 @@
 // Links to files of the media catalog (docs/contracts/media-catalog.md §6): `[Listen](asset:voice/intro)`. Each is
-// resolved like a picture, by the build's `PageAssets`, and becomes the link a data file of the page has (page-data.ts):
-// the address of its stored bytes and the same attributes. This needs no `files` setting of the site: who may put a file
-// into the catalog was asked when it was uploaded.
+// resolved like a picture, by the build's `PageAssets`, and becomes the link a data file of the page has
+// (page-data.ts): the address of its stored bytes and the same attributes. This needs no `files` setting of the site:
+// who may put a file into the catalog was asked when it was uploaded.
 //
-// They are resolved before inline references, whose kinds look like the scheme, and before blocks read their fields. What
-// a link in a block showed is known only after that: `settle` then records the uses and problems of the links the page
-// has, and leaves out those in a block that the code cannot build, as nothing is recorded of the pictures in one.
+// They are resolved before inline references, whose kinds look like the scheme, and before blocks read their fields.
+// What a link in a block showed is known only after that: `settle` then records the uses and problems of the links the
+// page has, and leaves out those in a block that the code cannot build, as nothing is recorded of the pictures in one.
 import type { Element } from 'hast';
 import type { Link, Root } from 'mdast';
 

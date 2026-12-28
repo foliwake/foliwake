@@ -74,7 +74,8 @@ export interface CheckedAssets extends PageAssets {
 
 /**
  * Names resolved now and checked, for a sync and for `page check`: the item exists, can be used where it is named
- * (usable.ts), and is the one the reference meant before. No bytes are read: they passed their check when they were stored.
+ * (usable.ts), and is the one the reference meant before. No bytes are read: they passed their check when they were
+ * stored.
  */
 export function checkedAssets(options: CheckedAssetsOptions): CheckedAssets {
   const { catalog, maxBytes, suggest } = options;

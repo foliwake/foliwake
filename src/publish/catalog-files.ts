@@ -1,7 +1,7 @@
 // The files of the media catalog that a page links, in its entry (docs/contracts/media-catalog.md §7.2): each bound
 // version of the class `media` is a row of `metadata.files` under `asset:~<id>@<n>`, and its key is in `media`. Nothing
-// is uploaded: the bytes are where the upload into the catalog put them. A row is told from the page's own data files by
-// the bound version it matches, never by its hash: a data file of the page may hold the same bytes and stays one.
+// is uploaded: the bytes are where the upload into the catalog put them. A row is told from the page's own data files
+// by the bound version it matches, never by its hash: a data file of the page may hold the same bytes and stays one.
 import { DATA_FILE_TYPES } from '@foliwake/release-formats/data-files';
 
 import { ASSET_SCHEME, type AssetVersion, type PageAssetUse } from '../content/page-assets.js';

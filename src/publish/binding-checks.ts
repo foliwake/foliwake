@@ -90,8 +90,8 @@ export async function refuseUnavailableBindings(
   if (problems.length === 0) return;
   throw new PublishError(
     'PUBLISH_BINDING_UNAVAILABLE',
-    `These pages show entities or pictures, or link files, that can no longer be read: ${named(problems)}. Preview them again, ` +
-      'review them, then publish. Nothing was published.',
+    `These pages show entities or pictures, or link files, that can no longer be read: ${named(problems)}. ` +
+      'Preview them again, review them, then publish. Nothing was published.',
   );
 }
 

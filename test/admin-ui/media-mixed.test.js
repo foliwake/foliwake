@@ -70,7 +70,8 @@ describe('Media, files beside pictures', { timeout: 200_000 }, () => {
 
   test('the details of a file offer what a file has, and its download', async () => {
     await row('files/engine').getByRole('link').click();
-    await drawer().getByText('Pages cannot link this file yet.').waitFor();
+    await drawer().getByText('Link it in a page: [text](asset:…).').waitFor();
+    assert.equal(await drawer().getByTestId('media-path').innerText(), 'asset:files/engine');
     await drawer().getByTestId('media-item-form').waitFor();
     await shot('mixed-details');
     const text = await drawer().innerText();

@@ -1,8 +1,8 @@
 // The HTML of a data link (page-data.ts):
 // `<a href="…" type="application/geo+json" data-file="geojson" data-file-name="troops.geojson">`, and the site
 // sanitizer's allowances for it, only on pages that link data. A link to a file of the media catalog (catalog-links.ts)
-// is one too; a file of the catalog that is only downloaded has `download` beside. A data link is marked on its mdast node; the mark
-// travels with the node into block fields (site-block-inline.ts), which render their links themselves.
+// is one too; a file of the catalog that is only downloaded has `download` beside. A data link is marked on its mdast
+// node; the mark travels with the node into block fields (site-block-inline.ts), which render their links themselves.
 import type { Properties } from 'hast';
 import type { Link, Node } from 'mdast';
 import type { Options as SanitizeSchema } from 'rehype-sanitize';

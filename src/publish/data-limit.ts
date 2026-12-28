@@ -3,8 +3,9 @@
 // companion file the composed release lists (`metadata.files`) that travelled inside the snapshot (no `pointer:
 // true`, file-layer §3), each sha256 counted once, within `files.maxReleaseBytes`. Nothing is read from the store.
 // Checked before the first upload of a publish, a preview and a migration, and again on the composition of every
-// attempt (a rebase), with the delivery ceiling (delivery-ceiling.ts): a refusal after an earlier attempt's uploads writes nothing further and commits nothing; the
-// immutable objects that attempt wrote stay in the store, in no release.
+// attempt (a rebase), with the delivery ceiling (delivery-ceiling.ts): a refusal after an earlier attempt's uploads
+// writes nothing further and commits nothing; the immutable objects that attempt wrote stay in the store, in no
+// release.
 import { DATA_KINDS, type DataSettings, type FileKind, fileKindById } from '../files/kinds.js';
 import {
   DEFAULT_FILE_CEILINGS,

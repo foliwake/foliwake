@@ -1,8 +1,9 @@
 // Items of the media catalog on a page (docs/contracts/media-catalog.md §6, §7): `asset:<path>` or `asset:~<id>`
-// wherever an image path stands, or the address of a link (catalog-links.ts). The content generator knows only the scheme and where each reference is; which item
-// and version a reference means is told by the `PageAssets` the caller brings (src/catalog/page-assets.ts), because
-// that differs: a sync resolves names, a preview binds versions, a working folder asks a server. A page then lists
-// its uses, the versions they bind and the items its names mean (`PageAssetUse`).
+// wherever an image path stands, or the address of a link (catalog-links.ts). The content generator knows only the
+// scheme and where each reference is; which item and version a reference means is told by the `PageAssets` the caller
+// brings (src/catalog/page-assets.ts), because that differs: a sync resolves names, a preview binds versions, a working
+// folder asks a server. A page then lists its uses, the versions they bind and the items its names mean
+// (`PageAssetUse`).
 import type { Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 

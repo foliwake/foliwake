@@ -54,8 +54,8 @@ const unchecked = (note: AssetNote): UncheckedAsset => ({ kind: 'unchecked', not
 /** `foliwake dev` sends no file of the catalog that is linked: its address answers 404 there. */
 const FILES_NOT_SENT: AssetNote = {
   message:
-    'This page links files of the media catalog. Their links are checked, but `foliwake dev` does not send such files ' +
-    'yet: a link to one answers 404 here.',
+    'This page links files of the media catalog. Their links are checked, but `foliwake dev` does not send such ' +
+    'files yet: a link to one answers 404 here.',
   fix: 'To open or play them, preview the page on its site.',
 };
 
@@ -186,7 +186,8 @@ export class LocalAssets implements PageAssets {
     if (answer?.kind === 'untold') return unchecked(answer.note);
     const known = answer?.names.get(textOf(name));
     if (!answer || known === undefined) throw new Error(`${reference} was not asked for before its page was made`);
-    if (known.item === null) return unknownAsset(reference, use === 'file' ? [] : known.near); // told: names of pictures
+    const near = use === 'file' ? [] : known.near; // a server tells the names of pictures only
+    if (known.item === null) return unknownAsset(reference, near);
     const found = usableAsset(known.item, { reference, use, maxBytes: answer.maxBytes });
     if (found.kind !== 'bound') return found;
     if (use === 'file') return this.#linked(found);

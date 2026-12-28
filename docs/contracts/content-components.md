@@ -784,6 +784,10 @@ companion record `<file>.companions.json`, when present, names prepared files ne
   engine has no such attribute until its pages are published again. The digest covers sources, not the engine, so
   `page changes` reports such a page as `unchanged` and `page changes --changed` omits it. A name never holds a
   control character: the path rules (§5.2, rule 2) refuse the link with `CONTENT_DATA_PATH`.
+- **Files of the media catalog (amendment 2026-12-28).** A link `[text](asset:<path>)` names an item of the site's media
+  catalog that is no picture ([media-catalog.md](media-catalog.md) §6). It gets the same attributes and the address of
+  publication mode, with or without the `files` setting. An item of the kind `file` has `data-file="file"` and
+  `download`. Nothing else of this section applies to it.
 - A page depends on each data file it links, its record and its companions: an edit of any of them is a change of
   the page (its source digest, `page changes`, a sync's item digest, the page cache). The page cache also depends
   on the absence of a record and on an MP3's narration sidecar (`<file>.mp3.source.json`), and keeps the setting in
@@ -931,11 +935,11 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_LINK_NESTED` | error | 5.1: a link inside the text of another link (2026-10-21) |
 | `CONTENT_IMAGE_PATH` / `_OUTSIDE_ROOT` / `_NOT_FOUND` / `_TYPE` | error | 5.2 |
 | `CONTENT_IMAGE_ALT_MISSING` | warning | 5.2 |
-| `CONTENT_ASSET_INVALID` / `_UNKNOWN` / `_KIND` / `_TOO_LARGE` | error | 5.2 rule 13: no valid reference to the media catalog, no such item, an item that is no picture, a picture over the site's image limit |
+| `CONTENT_ASSET_INVALID` / `_UNKNOWN` / `_KIND` / `_TOO_LARGE` | error | 5.2 rule 13: no valid reference to the media catalog, no such item, an item of a kind the place does not take (no picture where one is shown, a picture in a link), a picture over the site's image limit |
 | `CONTENT_ASSET_REBOUND` | error | At sync: a reference would mean another item than in the selected snapshot (media-catalog.md §6.1) |
 | `CONTENT_ASSET_UNAVAILABLE` | error | 5.2 rule 13: a build without a catalog |
 | `CONTENT_ASSET_DRAFT` | error | Only in `foliwake dev`: a file of the drafts folder claims the name and cannot be shown for it (media-catalog.md §6.3) |
-| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up (media-catalog.md §6.2) |
+| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up, or `foliwake dev` does not send the linked files of the page (media-catalog.md §6.2) |
 | `CONTENT_LINK_UNNAMED` | warning | 5.2: a link without text whose pictures are all decorative |
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |

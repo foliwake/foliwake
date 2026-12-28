@@ -1,5 +1,5 @@
-// The links of a page by their address, for the steps that give some of them another meaning before blocks are read: data
-// files (page-data.ts) and files of the media catalog (catalog-links.ts).
+// The links of a page by their address, for the steps that give some of them another meaning before blocks are read:
+// data files (page-data.ts) and files of the media catalog (catalog-links.ts).
 import type { Definition, Link, LinkReference, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 

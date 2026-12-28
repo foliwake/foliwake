@@ -110,8 +110,8 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   checked ([media-catalog.md](media-catalog.md) §8.1). The rules above decide who is sent it; its headers are those of
   that section on every responder, never those of a data file. The read broker of a Worker answers it only once the
   committed live history lists it, not by the shape of its key. In the Worker's cache these files have keys of their own
-  (`download-v1`); those of all other assets stay `v10`. The uploads for the media catalog write such objects; no
-  release lists one yet.
+  (`download-v1`); those of all other assets stay `v10`. The uploads for the media catalog write such objects, and the
+  release of a page that links one lists it.
 - `/code/<cd-id>/<path>` likewise requires a code release referenced by that chain, and `<path>` must be listed in its `files`. This also keeps prepared code releases private.
 - The origin may cache **proven positive** eligibility because committed history and assets are retained. On an eligibility cache miss, it reads the current live reference and walks the committed chain (immutable records may be cached). It MUST NOT reuse an old negative result across requests. No live reference or a complete chain without a match → `404` with `Cache-Control: no-store` and no CDN cacheability. An unavailable store or an incomplete/unreadable chain → `503 no-store`, never a guessed approval.
 - A commit makes its assets eligible immediately through the reference; no subsequent promotion write, SQLite update or publisher acknowledgement is required. A failed publish or lost CAS does not expose newly uploaded assets. Identical bytes already referenced by a previous commit remain public.
@@ -177,6 +177,12 @@ Stored as `content-releases/cr_example_01.json`.
   only the files without it (each sha256 once, companions always); a pointer-backed file is held to its kind's limit.
   A pointer-backed file is not uploaded by the preview or publish that lists it: the engine found it in the store.
   Delivery, rollback and pull treat both alike. Entries without pointer-backed files are unchanged.
+- **Files of the media catalog (amendment 2026-12-28).** A page that links an item of the site's media catalog
+  ([media-catalog.md](media-catalog.md) §6) has a row in `metadata.files` for each version it is bound to, under
+  `asset:~<item id>@<n>`, and its key in `media`; `kind` may then also be `file`. A row that matches a version of the
+  entry's `metadata.assets` is such a file: it is not uploaded, counts against neither `files.maxReleaseBytes` nor its
+  kind's limit, and must be one that what delivers the site can send (media-catalog.md §7.2; the same
+  `PUBLISH_DATA_LIMIT`, checked at the same moments). Entries without such links are unchanged.
 - `metadata.fields` holds the page fields of a page (open front matter keys, content-components.md §2.2): name → text or list of texts. Only on entries of pages that have some, so others keep their digests.
 - `source_digest` is the digest of the pinned Markdown snapshot the body was generated from. It supports conflict detection and audit; it does not appear in HTTP output.
 - No timestamps or operation data are stored here, so identical content yields an identical record.

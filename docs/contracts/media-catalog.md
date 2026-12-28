@@ -540,7 +540,7 @@ those of `/1`; the table is part of the journal's format and is not made from th
 
 `fwdl` ("opaque download") is a format of storage, not of the file: bytes that nobody checked and that are only ever
 downloaded (§8.1). It belongs to `file` alone and never to another kind. When an extension gets a kind of its own later,
-items made before stay of the kind `file`. Pages cannot link an item of another kind than `image` yet (§6).
+items made before stay of the kind `file`. Pages show items of the kind `image` and link those of every other (§6).
 
 A version whose extension belongs to no kind, whose class is not the class of the kind its extension belongs to,
 or, in `item.create`, whose extension is not of the item's kind, is malformed: no correct writer makes it, and a
@@ -736,8 +736,22 @@ Content names an item with a reference in the place of a path:
   page field `image`, a block field that takes an image or a file
   ([content-components.md](content-components.md) §5).
 
-- Today only images may name an item, and only one that is a picture. A link that names one is
-  `CONTENT_URL_SCHEME` with a text that says so; an item that is no picture is `CONTENT_ASSET_KIND`.
+- The place decides what it takes, and anything else is `CONTENT_ASSET_KIND` with a text that says what it takes:
+  - an image (Markdown, the page field `image`, an image field of a block or component) takes an item of the kind
+    `image`;
+  - a Markdown link, in running text or in a text or list field of a block, takes an item of every other kind. A block has
+    no field of its own for a file.
+- A link in the Markdown text of a component (lesson text), or with the scheme in other letters than `asset:`, is
+  `CONTENT_URL_SCHEME`.
+- `asset` cannot be the name of a reference kind of the site code (`references/asset.json` refuses the code release), nor
+  of a collection.
+- **The HTML of a link** is that of a link to a data file of the page
+  ([content-components.md](content-components.md) §5.3): the address `/media/<sha256>.<ext>`, then `type`, `data-file`
+  (the kind) and `data-file-name`. The name is `took.name` (§7.1). A link to an item of the kind `file` has
+  `type="application/octet-stream"`, `data-file="file"` and also `download="<name>"`. None of this needs the site's
+  `files` setting, and `files.allow` does not matter: who may put a file into the catalog is asked at its upload.
+- A linked file is no file of the page's folder: it has no companions and no narration sidecar, and `page.data` of a page
+  result does not list it.
 - The author's alt text wins. Where it is missing (`![](asset:…)`), the page takes the item's own, in the page's
   language, then its primary subtag, then the site's default language; `CONTENT_IMAGE_ALT_MISSING` is given only when
   the item has none either. A decorative picture (`![ ](asset:…)`, `alt: ""` in component YAML) takes nothing.
@@ -751,23 +765,23 @@ A reference by path is resolved to an **id** when its source is synced, and the 
   resolved to, the reference as the author wrote it, and, **reserved**, where a source first showed the item.
 - The map is part of the snapshot's identity. It is **absent** when a snapshot has no item reference, so the
   schema stays `source-snapshot/1` and every snapshot made before the catalog keeps its identity.
-- At sync, the item must be `active`, of a kind the place takes, and of a kind and size the site's `files` setting
-  takes.
+- At sync, the item must be `active` and of a kind the place takes, and a picture within the site's limit of an image.
 - A path that is later given to another item does not change what a snapshot that was already selected names.
   A sync at which a reference whose text did not change would resolve to another item than in the selected snapshot
   (a path was freed and taken by another item) is refused (`CONTENT_ASSET_REBOUND`, naming both items): the author
   confirms by editing the reference.
-- The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields and
-  the page image, also in a block the live code does not know, which other code may read later. Such a name keeps the
+- The map holds every reference its pages name, by the Markdown parser's reading: images, component image fields, the
+  page image and links, also in a block the live code does not know, which other code may read later. Such a name keeps the
   item it was last known to mean, whatever is wrong with that item now (its kind, its size, that it is in the trash or
   gone); it may not
   come to mean another one (`CONTENT_ASSET_REBOUND`) and must be of a valid form (`CONTENT_ASSET_INVALID`). A name that
   never meant an item is left out, and a preview that reads it says so (`CONTENT_ASSET_UNKNOWN`: sync the source again).
-- One check says whether an item may be shown, at a sync, a preview, a publication without one, `page check` and in
-  `foliwake dev`: it is not in the trash, it is a picture, and within the site's limit of an image.
+- One check says whether an item may be used, at a sync, a preview, a publication without one, `page check` and in
+  `foliwake dev`: it is not in the trash, it is of a kind the place takes, and a picture is within the site's limit of
+  an image. The size of a linked file is asked where a release is made (§7.2).
 - **An item in the trash** is told apart from one that does not exist: its path, its former paths and its id are
   `CONTENT_ASSET_TRASHED`, with the command that restores it, also on a page whose snapshot was selected before the
-  trash. It is never among the nearest names.
+  trash. It is never among the nearest names, which are of items that the place could take.
   - A sync asks twice: when it renders its pages, and once more inside the lease of its selection, by one read of the
     catalog, for the items its pages show. One put in the trash meanwhile rejects the sync with the same problem;
     nothing is selected.
@@ -828,6 +842,10 @@ one before every request is answered, or the question takes 30 seconds, there is
   page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
   another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
+- **Linked files.** A link is checked as at a sync by both. `foliwake dev` does not send the files yet: a page that links
+  some has their HTML as it will be published and one warning (`CONTENT_ASSET_UNCHECKED`), and the addresses answer
+  `404`. Without an answer a link is `<a href="#">`. The nearest names are not told for a link. `dev --remote` does not
+  pass them through either.
 - **Where the working files name an item.** `media.uses` (§11) cannot know pages on a computer. The engine tells the open
   CLI of them through its local runtime (`namedPictures`): each name in the pages of the site's working folders, as it is
   written (a path, a former path or `~<id>`), with its file, its line and the ID and path of its page. A name in a
@@ -958,11 +976,14 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 - `uses` of the record has one row for each place the page names an item, in document order. Its bytes are its
   canonical JSON; they are what is stored, compared and digested. A stored object of other bytes is an integrity
   failure of the store.
+- A version of the kind `file` has also `original` (§4.1), in `versions` as in the journal; no other has it.
 - `occ` is the occurrence, in the grammar shared by every binding domain (2 to 4 segments of `a-z 0-9 _ -`, at most
   128 characters): `body:image:<n>` and `body:file:<n>` for references in running text (the Markdown of a block
   included), `n` counted from 1 in source order among the references of that use; `front:image` for the page field
   `image`; `block:<ordinal of the block>:<field>` for a block field. It is the key by which a later build finds
   the values of an earlier one.
+- A link is `body:file:<n>` wherever it stands, and links and pictures are counted apart, so a link changes no id of a
+  picture. A link in a block that the code cannot build is counted, and has no row.
 - A picture written in Markdown is `body:image:<n>` wherever it stands, in the running text or in a block of any kind,
   so the ids do not depend on which blocks the code declares. An image field of a component fence is
   `block:<n>:<field>`: `n` counts the fences of the page from 1, and each run of other characters in the field becomes
@@ -970,8 +991,9 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 - `as` is the reference as the author wrote it. `use` is `image` or `file`. `to` is the key of the bound version.
 - `took` holds every value the page's HTML took from the item for this occurrence, as it was written into the HTML:
   `alt`, the item's text in the page's language, when the author wrote none; and for a link to a file `name`, the
-  file name shown: the last segment of the authored reference and the version's extension, so a move that leaves
-  the authored text in place (it resolves through the alias) leaves the name as it was. A value the page did not
+  file name shown: the last segment of the authored reference (of `~<id>` the id without `~`) and the version's
+  extension, or `original` for the kind `file`, so a move that leaves the authored text in place (it resolves through
+  the alias) leaves the name as it was. A value the page did not
   take is absent. Two uses of one version may differ.
 - **Open:** `focus`. A focus point taken from the item belongs in `took`, but canonical JSON takes safe integers
   only, so its encoding (for example two integers per mille of width and height) is not fixed yet. No record holds
@@ -981,8 +1003,19 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 
 - A version of class `media` is delivered: its key `media/<sha256>.<ext>` is in the entry's `media`. A data file
   that came from an item is also in `metadata.files`, under the name `asset:~<id>@<n>`, with the record of
-  [releases-delivery.md](releases-delivery.md) §3.1 (`{sha256, ext, kind, type, bytes}`), so file limits and
-  release views count it as they count any data file.
+  [releases-delivery.md](releases-delivery.md) §3.1 (`{sha256, ext, kind, type, bytes}`), so release views list it as
+  they list any data file. Nothing is uploaded or copied: the object is there since its upload into the catalog.
+- **Apart from the limits of data files.** Such a row is told by the bound version it matches: its name is that of a
+  version in `metadata.assets`, with the same hash and format. It counts neither against `files.maxReleaseBytes` nor
+  against the site's limit of its kind. A data file of the page's own folder with the same bytes is a row of its own and
+  counts as ever.
+- **The largest file that can be delivered.** The catalog takes files of up to 5,000,000,000 bytes; a Worker sends files
+  of up to its `MAX_ASSET_BYTES` (releases-delivery.md §8.6.6). A site whose cache is `cloudflare` is delivered by a
+  Worker, and states its number as `maxAssetBytes` beside `provider` in its `cache` setting; without one the Worker's
+  default counts (100 MiB). Any other site has no such limit. A release that lists a larger file of the catalog is refused
+  (`PUBLISH_DATA_LIMIT`, with the file, its size and the limit). Asked of the whole composed release with the limits of
+  data files, before anything is uploaded: at a preview, a publication with or without one, each rebase, a migration
+  preview and its commit. A full rollback and an unpublish are not asked.
 - A version of class `private` is never in `media` and never in `metadata.files`. For an image the entry lists the
   variants made from it, as today; the original is named only in `metadata.assets`.
 
@@ -1039,6 +1072,11 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
   kept in the site's state folder saves the transfer, not the question: that the store still has the object, at its
   size, is asked every time. A catalog or an original that cannot be read refuses the operation
   (`PUBLISH_BINDING_UNAVAILABLE`). No answer holds a private key or what a store said.
+- **A linked file is never read.** A preparation asks the store whether it has the object of each linked version at its
+  size, once for each file, and refuses the operation when not (`PUBLISH_BINDING_UNAVAILABLE`, with the reference as
+  written). A store that cannot tell is a refusal too, never a reason to read the file whole. Its bytes were checked by
+  their SHA-256 at the upload. Where an operation compares stored bytes for another reason (a migration commit, a preview
+  kept from another server's), a file is hashed as it streams.
 - **How availability is asked.** Before a live write, each page's uses record is read, and the store is asked whether it
   has the original of each bound version at its size; the bytes themselves are checked by their SHA-256 when a build
   reads them from the store. A storage that does not answer this question is a failure of the store, not a refusal:
@@ -1113,8 +1151,8 @@ took.
 ### 8.1 Files that are only downloaded (`fwdl`)
 
 The policy for versions of the kind `file` (§4.1). Every responder below follows it. The uploads for the catalog store
-such files ([files-api.md](files-api.md), "Files of the media catalog"), and the procedures of §11 name them. No page
-can link one and no release lists one yet, so a public address sends none today.
+such files ([files-api.md](files-api.md), "Files of the media catalog"), the procedures of §11 name them, and pages link
+them (§6).
 
 - **Key.** `media/<sha256>.fwdl`, written once, at the upload. There is no private copy and no second one for
   publication. `original` is no part of the key: two items may share the bytes under two names.
@@ -1133,7 +1171,9 @@ can link one and no release lists one yet, so a public address sends none today.
   - The engine's API: to a member who may read the files of the site (`files.read`), by hash
     ([files-api.md](files-api.md) "Download"). An upload that was never published is guarded as a recording behind a
     pointer is, not as an original of an image.
-- A file that was published is public under its address from then on, also when the page that links it is restricted.
+- A file that was published is public under its address from then on, also when the page that links it is restricted. This
+  holds for a linked file of every kind. The result of a preview names the pages it built that link such a file and that
+  the `access.yaml` of their code closes. A site that closes its pages by having no `access.yaml` is not told.
 - **Headers.** One policy for every responder and every answer about the file, whatever `original` says: `GET`, `HEAD`,
   `206`, `304`, the `416` of a range beyond its end, and an answer from a cache:
 
@@ -1173,8 +1213,8 @@ can link one and no release lists one yet, so a public address sends none today.
 
 - An address with another spelling of the extension (`.FWDL`) or with the author's own (`.html`) names no such file.
 - `fwdl` is no kind of data file: the engine's kinds registry refuses to start with it, `files.allow` cannot name it,
-  and a page, a pointer, a push or an upload for a source that names one gets what any unknown extension gets. Only the
-  uploads for the catalog take it.
+  and a relative link of a page, a pointer, a push or an upload for a source that names one gets what any unknown
+  extension gets. Only the uploads for the catalog take it, and a page names it as an item.
 - **Receipt.** An upload writes one for the format `fwdl`, which says that the bytes have the SHA-256 of the key;
   nothing else is known of them. A version needs it (§11): it is what says that the whole file arrived. A download asks
   for none, by hash or by version: the key is written only after the comparison, a version only with the receipt, and

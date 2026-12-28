@@ -120,7 +120,8 @@ export const picturesNote = (pages: readonly string[]): string[] =>
   pages.length === 0
     ? []
     : [
-        `Link other files or show other pictures of the media catalog than live does, review them: ${listPages(pages).named}.`,
+        'Link other files or show other pictures of the media catalog than live does, review them: ' +
+          `${listPages(pages).named}.`,
       ];
 
 /** Why the old versions of one refreshed collection could not be reused, each reason once. */

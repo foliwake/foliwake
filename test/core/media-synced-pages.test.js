@@ -243,6 +243,10 @@ test('a linked recording: named in the snapshot, listed by the preview, and one 
     uses.pages.map(({ id }) => id),
     ['talk'],
   );
+  const graph = await core.sites.storageGraph({ site: 'a', pages: [{ id: 'talk' }], channel: 'preview' });
+  assert.deepEqual([graph.coverage.graph.state, graph.coverage.graph.problems], ['complete', 0]);
+  const [object] = graph.nodes.filter((node) => JSON.stringify(node).includes(`${talk.file.sha256}.mp3`));
+  assert.equal(object.presence, 'present');
   assert.deepEqual(await updated(), []);
   await assert.rejects(core.media.trash(change({ id: talk.id, rev: 1 })), 'a page of the preview links it');
 });

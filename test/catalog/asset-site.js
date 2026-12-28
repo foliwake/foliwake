@@ -1,5 +1,6 @@
-// A Git workspace whose pages name pictures and files of a media catalog, with a real publisher and a real journal over one memory
-// store, for the tests of `asset:` references (media-catalog.md §6, §7). Not a test file: the tests import it.
+// A Git workspace whose pages name pictures and files of a media catalog, with a real publisher and a real journal over
+// one memory store, for the tests of `asset:` references (media-catalog.md §6, §7). Not a test file: the tests import
+// it.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
@@ -61,8 +62,8 @@ export function catalogEditor(store, scope = SCOPE) {
       return item;
     },
     /**
-     * A new item that is no picture: `format` is `{kind, ext, original?}`. With `size` the version says so and nothing is
-     * stored, for a file too large to make.
+     * A new item that is no picture: `format` is `{kind, ext, original?}`. With `size` the version says so and nothing
+     * is stored, for a file too large to make.
      */
     async createFile(at, bytes, { kind, ...format }) {
       const item = newItemId(scope);

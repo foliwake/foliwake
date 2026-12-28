@@ -1,5 +1,5 @@
-// What is said at a reference that names nothing its place can use (docs/contracts/media-catalog.md §6). One text per case, for a
-// sync, a preview, `page check` and `foliwake dev` alike.
+// What is said at a reference that names nothing its place can use (docs/contracts/media-catalog.md §6). One text per
+// case, for a sync, a preview, `page check` and `foliwake dev` alike.
 import { ASSET_SCHEME, type AssetProblem, type AssetUseKind } from '../content/page-assets.js';
 import type { NameProblem } from './references.js';
 

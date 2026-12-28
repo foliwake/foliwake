@@ -1,7 +1,7 @@
 // The largest file that what delivers a site can send (docs/contracts/media-catalog.md §7.2). The media catalog takes
 // files of up to 5 GB, a Worker sends up to its `MAX_ASSET_BYTES`: a page with a larger one would lead its readers to a
-// `503`. So no release is made that links one, in any way to a release: the check runs on the composed release, with the
-// one of the data files (data-limit.ts), and where a page is prepared, to name the file as its author did.
+// `503`. So no release is made that links one, in any way to a release: the check runs on the composed release, with
+// the one of the data files (data-limit.ts), and where a page is prepared, to name the file as its author did.
 import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import { sizeText } from '../files/size-limits.js';
 import { splitFiles } from './catalog-files.js';

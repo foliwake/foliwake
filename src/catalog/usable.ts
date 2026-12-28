@@ -1,6 +1,6 @@
-// The one check of an item before a page may use it (docs/contracts/media-catalog.md §6.1): it is not in the trash and of
-// a kind that the place takes, and a picture is within the site's limit of an image. A sync, a preview, a publication
-// without one, `page check` and `foliwake dev` ask it alike.
+// The one check of an item before a page may use it (docs/contracts/media-catalog.md §6.1): it is not in the trash and
+// of a kind that the place takes, and a picture is within the site's limit of an image. A sync, a preview, a
+// publication without one, `page check` and `foliwake dev` ask it alike.
 import type { AssetProblem, AssetUseKind, BoundAsset } from '../content/page-assets.js';
 import { type AssetFacts, boundTo } from './asset-facts.js';
 import { isAPicture, notAPicture, overLimit, trashedAsset } from './asset-problems.js';
