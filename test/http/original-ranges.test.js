@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
-import { after, before, describe, test } from 'node:test';
+import { after, afterEach, before, describe, test } from 'node:test';
 
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
@@ -25,7 +25,7 @@ let server;
 let playedAs = null;
 /** What the store answers instead of the bytes it has; null: those. */
 let instead = null;
-/** What the server says of answers that were cut off. */
+/** What the server says of answers that failed; a test that makes one fail takes its line out. */
 const log = [];
 
 before(async () => {
@@ -50,11 +50,8 @@ before(async () => {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 });
+afterEach(() => assert.deepEqual(log.splice(0), []));
 after(() => {
-  assert.deepEqual(
-    log.filter((line) => !line.includes('cut off')),
-    [],
-  );
   server.closeAllConnections();
   return new Promise((resolve) => server.close(resolve));
 });
@@ -141,7 +138,6 @@ describe('a store that gives something else than it was asked for', () => {
     return { status: 'ok', stream: new ReadableStream({ pull }), size, contentRange: 'bytes 4-6/10' };
   };
   const ask = async (answer) => {
-    log.length = 0;
     instead = answer;
     const got = await get({ range: 'bytes=4-6' });
     instead = null;
@@ -152,7 +148,9 @@ describe('a store that gives something else than it was asked for', () => {
     test(`${name}, after the answer began: the client is left with an incomplete one`, async () => {
       const { status, headers, isComplete, body } = await ask(answered(pieces));
       assert.deepEqual([status, headers['content-length'], isComplete, body], [206, '3', false, '4']);
-      assert.match(log.join(), /an answer was cut off/);
+      const said = log.splice(0);
+      assert.equal(said.length, 1);
+      assert.match(said[0], /an answer was cut off/);
     });
   }
 

@@ -85,6 +85,14 @@ test('another size is refused before a byte is read, and the store is let go', a
   assert.equal(store.cancelled, true);
 });
 
+test('an empty file is held to its SHA-256 too', async () => {
+  const reading = { signal: new AbortController().signal, moved() {} };
+  const empty = { ...version, bytes: 0, sha256: createHash('sha256').digest('hex') };
+  assert.deepEqual(await read(await openOriginal(storeOf([]), empty, reading)), { got: '', failure: null });
+  const { failure } = await read(await openOriginal(storeOf([]), { ...version, bytes: 0 }, reading));
+  assert.ok(why('other')(failure));
+});
+
 test('empty pieces change nothing of a good file', async () => {
   const pieces = ['', 'one ', '', 'two ', 'three', ''].map((text) => Buffer.from(text));
   assert.deepEqual(await read(await open(storeOf(pieces))), { got: BYTES.toString(), failure: null });

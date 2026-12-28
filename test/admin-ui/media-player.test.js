@@ -224,11 +224,21 @@ describe('Media, recordings', { timeout: 200_000 }, () => {
       code: 'PLAYERS_BUSY',
       message: 'The server sends as many recordings to players as it can at once.',
     };
-    await page.route(isPlayed, (route) => route.fulfill({ status: 503, json: { error } }));
+    /** What the element asked, and the dashboard after it: the range, and whether it asks as a player. */
+    const questions = [];
+    await page.route(isPlayed, (route) => {
+      const { range, 'x-foliwake-player': asPlayer = null } = route.request().headers();
+      questions.push({ type: route.request().resourceType(), range, asPlayer });
+      return route.fulfill({ status: 503, json: { error } });
+    });
     const audio = player(versions(), 1);
     await audio.evaluate((el) => el.play().catch(() => {}));
     const alert = versions().getByRole('alert').filter({ hasText: error.message });
     await alert.waitFor();
+    assert.deepEqual(questions, [
+      { type: 'media', range: 'bytes=0-', asPlayer: null },
+      { type: 'fetch', range: 'bytes=0-0', asPlayer: '1' },
+    ]);
     await page.unroute(isPlayed);
     await alert.getByRole('button', { name: 'Try again' }).click();
     await isPlaying(audio);

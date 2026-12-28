@@ -74,14 +74,19 @@ async function* checkedPieces(
   reading: Reading,
 ) {
   const hash = createHash('sha256');
+  const requireSame = () => {
+    if (hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
+  };
   let count = 0;
   for await (const piece of exactPieces(stream, bytes, reading, 'other')) {
     count += piece.byteLength;
     hash.update(piece);
     const isLast = count === bytes;
-    if (isLast && hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
+    if (isLast) requireSame();
     yield piece;
   }
+  // An empty file has no last piece.
+  if (bytes === 0) requireSame();
 }
 
 /** The object of a version opened, whole or the one range of it. Refused unasked when the store cannot send pieces. */

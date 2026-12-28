@@ -1190,7 +1190,8 @@ took.
     the range asked for: of a file in one row it reads all of it for any range, and the range counts with the bytes of
     the whole file. A file stored in chunks is read by those chunks alone that the range touches.
   - Of the 16 places, players of the dashboard (§12) have at most 8 at once; one more is `503 PLAYERS_BUSY`, with
-    `Retry-After`. A browser decides itself how long it keeps the answer of a player open, and this leaves places to
+    `Retry-After`. When all 16 are taken, by whomever, that comes first: a player gets `503 DOWNLOADS_BUSY` as any other
+    request does. A browser decides itself how long it keeps the answer of a player open, and this leaves places to
     downloads. The 128 MiB are shared by both.
   - Whether the file has a validation receipt is not asked: a version names a file only once it has one (§11).
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
