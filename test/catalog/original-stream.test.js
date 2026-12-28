@@ -37,7 +37,8 @@ function failingStore(before, error) {
   };
 }
 
-const open = (store, signal = new AbortController().signal) => openOriginal(store, version, signal);
+const open = (store, signal = new AbortController().signal, moved = () => {}) =>
+  openOriginal(store, version, { signal, moved });
 const why = (expected) => (error) => error instanceof OriginalUnavailable && error.why === expected;
 
 /** What a reader got before the end or the failure. */
@@ -87,6 +88,17 @@ test('another size is refused before a byte is read, and the store is let go', a
 test('empty pieces change nothing of a good file', async () => {
   const pieces = ['', 'one ', '', 'two ', 'three', ''].map((text) => Buffer.from(text));
   assert.deepEqual(await read(await open(storeOf(pieces))), { got: BYTES.toString(), failure: null });
+});
+
+test('each read that brought something is told, though its piece waits; an empty one is not', async () => {
+  const pieces = ['one ', '', 'two ', 'three', ''].map((text) => Buffer.from(text));
+  let moves = 0;
+  const reader = await open(storeOf(pieces), undefined, () => (moves += 1));
+  assert.equal(moves, 1, 'the store opened it');
+  await reader.next();
+  assert.equal(moves, 3, 'the first piece is passed on once the second is there');
+  await read(reader);
+  assert.equal(moves, 4);
 });
 
 const FAILURES = {

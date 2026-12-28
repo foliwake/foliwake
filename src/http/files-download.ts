@@ -12,7 +12,7 @@ import type { ServerResponse } from 'node:http';
 
 import { DOWNLOAD_ONLY_EXTENSION, downloadOnlyHeaders, isDownloadOnly } from '@foliwake/release-formats/download-only';
 
-import { OriginalUnavailable, storedPieces } from '../catalog/index.js';
+import { OriginalUnavailable, type Reading, storedPieces } from '../catalog/index.js';
 import { storedKeyOf } from '../files/key-class.js';
 import { formatOf, kindFor, originalKindFor } from '../files/kinds.js';
 import { type UploadContext, isLarge } from '../files/upload/context.js';
@@ -66,14 +66,14 @@ async function* oneBody(bytes: Uint8Array): AsyncGenerator<Uint8Array> {
 }
 
 // The object opened: the store's own stream, or its bytes read whole on a store without streaming reads.
-async function openStored(store: Store, key: string, signal: AbortSignal): Promise<Opened | null> {
+async function openStored(store: Store, key: string, reading: Reading): Promise<Opened | null> {
   if (store.getStream) {
-    const found = await store.getStream(key, { signal });
+    const found = await store.getStream(key, { signal: reading.signal });
     if (found.status !== 'ok') return null;
     const { stream, size } = found;
-    return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => storedPieces(stream, signal) };
+    return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => storedPieces(stream, reading) };
   }
-  const found = await store.get(key, { signal });
+  const found = await store.get(key, { signal: reading.signal });
   if (found.status !== 'ok') return null;
   return { size: found.body.byteLength, cancel: () => {}, body: () => oneBody(found.body) };
 }
@@ -117,8 +117,9 @@ function askedDataFile(context: UploadContext, request: FileRequest): Asked {
   };
 }
 
-async function openChecked(store: Store, asked: Asked, signal: AbortSignal): Promise<OpenedFile> {
-  const found = await openStored(store, asked.key, signal);
+async function openChecked(store: Store, asked: Asked, reading: Reading): Promise<OpenedFile> {
+  const found = await openStored(store, asked.key, reading);
+  reading.moved();
   if (found === null) throw NOT_STORED();
   try {
     await asked.check(found.size);
@@ -143,9 +144,12 @@ export async function sendDownload(
   const asked = isDownloadOnly(request.ext)
     ? askedDownloadOnly(context, request.sha256)
     : askedDataFile(context, request);
-  const send = () => sendInPieces(res, (signal) => openChecked(store, asked, signal), { gone, idleMs });
+  const open = (reading: Reading) => openChecked(store, asked, reading);
   try {
-    await others.run(() => heldOf(store, asked.key), send);
+    await others.run((hold) => {
+      const admit = async () => hold(await heldOf(store, asked.key));
+      return sendInPieces(res, { admit, open }, { gone, idleMs });
+    });
   } catch (error) {
     if (res.headersSent || !(error instanceof OriginalUnavailable)) throw error;
     throw error.why === 'unread' ? UNREAD() : NOT_STORED();

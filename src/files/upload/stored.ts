@@ -13,7 +13,7 @@
 // downloaded as well: it has no check, but only a hash of the whole object can say what a lost receipt said.
 import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
-import { unlessAborted } from '../../shared/unless-aborted.js';
+import { unlessAborted } from '../../shared/idle-watch.js';
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';

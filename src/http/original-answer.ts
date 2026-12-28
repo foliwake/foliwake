@@ -8,6 +8,7 @@ import type { ServerResponse } from 'node:http';
 
 import { downloadOnlyHeaders } from '@foliwake/release-formats/download-only';
 
+import type { Reading } from '../catalog/index.js';
 import type { OriginalFile } from '../core/media/original.js';
 import { goneSignal } from '../shared/gone-signal.js';
 import { type InTurn, turns } from '../shared/turns.js';
@@ -36,7 +37,9 @@ export async function sendOriginal(
   const gone = goneSignal(res);
   const file = await find();
   const headers = downloadOnlyHeaders({ ...SECURITY_HEADERS, 'content-length': String(file.bytes) }, file.name);
-  const open = async (signal: AbortSignal) => ({ headers, pieces: await file.open(signal) });
-  const work = () => sendInPieces(res, open, { gone, idleMs });
-  return file.isPicture ? pictures(gone, work) : others.run(file.held, work);
+  const open = async (reading: Reading) => ({ headers, pieces: await file.open(reading) });
+  const send = (admit?: () => Promise<void>) =>
+    sendInPieces(res, { open, ...(admit ? { admit } : {}) }, { gone, idleMs });
+  if (file.isPicture) return pictures(gone, () => send());
+  return others.run((hold) => send(async () => hold(await file.held())));
 }

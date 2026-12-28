@@ -109,3 +109,25 @@ test('a client that leaves is not logged', T, async () => {
     assert.deepEqual(log, []);
   });
 });
+
+test(
+  'a store that never tells how much it holds: 503 after the idle time, and the place is free again',
+  T,
+  async () => {
+    let isSilent = true;
+    const store = {
+      ...createMemoryStore(),
+      heldByStream: () => (isSilent ? new Promise(() => {}) : Promise.resolve(0)),
+    };
+    await store.putCreateOnly(`media/${hash}.fwdl`, bytes);
+    await serving(
+      store,
+      async ({ url }) => {
+        assert.equal(await codeOf(await fetch(url)), 'FILE_UNREAD');
+        isSilent = false;
+        assert.ok(Buffer.from(await (await fetch(url)).arrayBuffer()).equals(bytes));
+      },
+      new DownloadBound(1),
+    );
+  },
+);

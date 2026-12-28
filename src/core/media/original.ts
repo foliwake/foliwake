@@ -3,6 +3,7 @@
 import {
   type ItemVersion,
   OriginalUnavailable,
+  type Reading,
   isPictureVersion,
   heldByOriginal,
   openOriginal,
@@ -29,8 +30,8 @@ export interface OriginalFile {
   isPicture: boolean;
   /** How many of its bytes are in memory at once while it is sent, when the store says that this may be many. */
   held(): Promise<number>;
-  /** Its bytes in pieces; `signal`: aborted when nobody waits for them any more. */
-  open(signal: AbortSignal): Promise<AsyncGenerator<Uint8Array>>;
+  /** Its bytes in pieces, for as long as somebody reads them. */
+  open(reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
 }
 
 export async function findOriginal(ctx: CoreContext, request: OriginalRequest): Promise<OriginalFile> {
@@ -43,7 +44,7 @@ export async function findOriginal(ctx: CoreContext, request: OriginalRequest): 
     bytes: version.bytes,
     isPicture: isPictureVersion(version),
     held: () => refusing(() => heldByOriginal(media.store, version), undefined),
-    open: (signal) => refusing(() => openOriginal(media.store, version, signal), signal),
+    open: (reading) => refusing(() => openOriginal(media.store, version, reading), reading.signal),
   };
 }
 
