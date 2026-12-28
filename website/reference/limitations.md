@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.25.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.26.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -341,7 +341,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     more. A proxy in front of the server may give up earlier. The timeout and the size of a part have no setting.
   - When the storage asks for fewer requests (`429`), the server repeats its own small requests, but a part is sent
     again by the client (`503 STORE_BUSY`), since its bytes are kept nowhere. The `foliwake asset` commands of
-    `@foliwake/cli` up to 0.25.0 do not know this answer: they take it for a failed server, ask twice more and stop; the
+    `@foliwake/cli` up to 0.26.0 do not know this answer: they take it for a failed server, ask twice more and stop; the
     same command again goes on from the last part.
   - Uploads that nobody finished are ended by a later upload on the same site, once their 7 days are over. On a site
     where nobody uploads any more, and for an upload whose server stopped in the moment it began, only a lifecycle rule
@@ -497,7 +497,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         before it is complete.
       - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
         storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
-        take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.25.0 does not ask again by itself: run it
+        take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
         again.
       - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
         downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
@@ -544,7 +544,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         `migration prepare`, and `code deploy`, which rebuilds every live page. `code release` and `code rollback` keep
         the live pages as they are and are not refused.
       - The names of a picture in the trash cannot be given to another one, and one former name cannot be released.
-      - `foliwake asset trash` and `restore` need a release of `@foliwake/cli` after 0.25.0. A `foliwake dev` older
+      - `foliwake asset trash` and `restore` need `@foliwake/cli` 0.26.0 or newer. A `foliwake dev` older
         than the server shows a picture in the trash like any other, and a server older than the CLI is named as one.
       - A change of the catalog that nobody answered for stays unknown in the dashboard, also after the day in which it
         can be sent again. `foliwake asset import` takes it as not made after 25 hours; if it was saved after all, its

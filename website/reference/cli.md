@@ -313,7 +313,7 @@ foliwake asset import ../pictures-2026-12-27 --site new-site
 
 The pictures in the site's media catalog
 
-Look here before you add a picture that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case.
+Look here before you add a picture that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case. Pictures in the trash are listed only by --trash.
 
 ```text
 foliwake asset ls [flags]
@@ -328,11 +328,13 @@ foliwake asset ls [flags]
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 | `--tag <value>` | only items with this tag (several: with all of them) |
+| `--trash` | the pictures in the trash instead, the last one put there first |
 | `--type <value>` | only items of this kind |
 
 ```bash
 foliwake asset ls --folder signs
 foliwake asset ls --query "left turn" --json
+foliwake asset ls --trash
 ```
 
 ### `foliwake asset mv`
@@ -402,6 +404,55 @@ foliwake asset request [ID] [flags]
 foliwake asset request rq_20260105T100000Z_2c3d4e5f6a7b
 ```
 
+### `foliwake asset restore`
+
+Take a picture out of the trash of the media catalog, with its names and versions
+
+```text
+foliwake asset restore [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset restore signs/left-arm
+```
+
+### `foliwake asset send`
+
+Send the draft pictures that you approved together: first a list of them, then exactly that list
+
+`--save` writes a list of the drafts named, or of all that are new or different, shows what each would do and sends nothing. Take out of the list what you do not approve, and fill in title, alt text and tags of new pictures. `--list` compares the list with the drafts, the catalog and the pages: when anything is not as listed, nothing at all is sent. A terminal asks; without one, --approved takes the SHA-256 that --dry-run prints. Drafts stay where they are, and no page is published. After a stop the same command sends the rest. Exits 1 unless the catalog shows every picture of the list under its name.
+
+```text
+foliwake asset send [NAMES] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--all-pages` | with --list: also replace pictures of which not all pages are known |
+| `--approved <value>` | with --list: do not ask, the list with this SHA-256 is approved (scripts) |
+| `--config <value>` | project configuration whose drafts are meant (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--dry-run` | with --list: only check it and print its SHA-256 |
+| `--json` | Format output as json. |
+| `--list <value>` | send the pictures of this list |
+| `--save <value>` | write the list to this new file; nothing is sent |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset send --save batch.json
+foliwake asset send signs/left-arm signs/stop --save batch.json
+foliwake asset send --list batch.json --dry-run
+foliwake asset send --list batch.json
+```
+
 ### `foliwake asset show`
 
 One item of the media catalog: its texts, former names and versions
@@ -459,6 +510,28 @@ foliwake asset tag [NAME] [flags]
 ```bash
 foliwake asset tag signs/left-arm maneuvers signals
 foliwake asset tag signs/left-arm --remove draft
+```
+
+### `foliwake asset trash`
+
+Put a picture of the media catalog in the trash; asset restore takes it out again
+
+A picture in the trash is in no list and no page can newly show it. Nothing of it is removed: it keeps its names and versions, and no other picture can have them. The server refuses while a page of the live site or the preview shows it, and names pages. Afterwards the working files here that still name it are listed, when the Foliwake engine is on this computer. `asset ls --trash` lists the trash.
+
+```text
+foliwake asset trash [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset trash signs/left-arm
+foliwake asset ls --trash
 ```
 
 ### `foliwake asset usage`
