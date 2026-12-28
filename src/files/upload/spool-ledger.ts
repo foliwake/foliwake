@@ -111,3 +111,25 @@ export function track(dir: string): Tracked {
 export function stopAttempts(dir: string): void {
   for (const attempt of attempts.get(dir) ?? []) attempt.abort();
 }
+
+/** What a session was promised of the disk (scratch-space.ts), and when it last sent a part. */
+interface Promised {
+  bytes: number;
+  at: number;
+}
+
+const promises = new Map<string, Promised>();
+
+export const promisedTo = (dir: string): Promised | undefined => promises.get(dir);
+export const promise = (dir: string, bytes: number, at: number): void => void promises.set(dir, { bytes, at });
+export const forgetPromise = (dir: string): void => void promises.delete(dir);
+
+/** The bytes promised since `since` and not charged yet, those of `except` left out; older promises lapse. */
+export function promisedBytes(since: number, except: string | null): number {
+  let sum = 0;
+  for (const [dir, { bytes, at }] of promises) {
+    if (at <= since) promises.delete(dir);
+    else if (dir !== except) sum += Math.max(0, bytes - chargedIn(dir));
+  }
+  return sum;
+}

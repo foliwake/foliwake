@@ -232,6 +232,7 @@ describe('upload races and recoveries', { timeout: 120_000 }, () => {
     site,
     settings: { partBytes: MiB, verifyExisting: false, now: Date.now },
     principal,
+    purpose: 'sources',
   });
 
   test('two attempts at one spooled part: the one the record keeps is the one completion reads', async () => {

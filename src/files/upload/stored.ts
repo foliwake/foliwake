@@ -9,16 +9,19 @@
 // A large `stream` object (check-format.ts isLargeStream) is never checked here: its check takes minutes. Without its
 // receipt it is `unverified`, and nobody may report it as stored and checked, send it out or bring it into a release.
 // Its check runs apart from requests (large-checks.ts), through checkLarge.
-// Its receipt is trusted with FOLIWAKE_VERIFY_EXISTING=1 too.
+// Its receipt is trusted with FOLIWAKE_VERIFY_EXISTING=1 too. All of this holds for a large file that is only
+// downloaded as well: it has no check, but only a hash of the whole object can say what a lost receipt said.
 import { checkStoredStream, piecesOf } from '@foliwake/versioned-repository/store';
 
 import { StoreError } from '../../store/errors.js';
 import type { Store } from '../../store/types.js';
 import { type ByteReader, bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, memorySource, streamedSource } from '../byte-source.js';
-import { type CheckRun, checkFormat, checkWhole, isLargeStream, uncheckableProblem } from '../check-format.js';
+import { type CheckRun, checkFormat, checkWhole, uncheckableProblem } from '../check-format.js';
 import type { FileFacts } from '../facts.js';
 import type { FileCheck } from '../kinds.js';
+import { withWayOut } from './catalog-files.js';
+import { isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
 
@@ -163,7 +166,8 @@ type StoredCheck = { problem: StoredProblem } | { problem: null; facts: FileFact
 async function checkNow(store: Store, file: DeclaredFile, run: CheckRun = {}): Promise<StoredCheck> {
   const uncheckable = uncheckableProblem(file.format, 'The stored file', file.bytes);
   if (uncheckable) return { problem: uncheckable }; // before the object is read
-  return outcomeOf(checkObject(store, file, run));
+  const checked = await outcomeOf(checkObject(store, file, run));
+  return checked.problem ? { problem: { ...checked.problem, ...withWayOut(file, checked.problem) } } : checked;
 }
 
 /** The same: null when the bytes and the format's check pass. */
@@ -196,9 +200,9 @@ export async function storedState(
   const size = await storedSize(store, file.key);
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
-  const isLarge = isLargeStream(file.format, file.bytes, run?.largeOver);
-  if ((isLarge || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
-  if (isLarge) return { status: 'unverified' };
+  const isApart = isReadApart(file, run);
+  if ((isApart || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
+  if (isApart) return { status: 'unverified' };
   const checked = await checkNow(store, file, run);
   if (checked.problem) {
     const { code, message, fix } = checked.problem;

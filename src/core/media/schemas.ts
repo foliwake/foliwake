@@ -40,12 +40,19 @@ const language = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/);
 const alt = z.union([text, z.record(language, text)]);
 const rev = z.number().int().min(1);
 
+const extension = z.string().regex(/^[a-z0-9]{1,16}$/);
+
 /** A file the site's store already holds: uploaded through the files API. */
 const storedFile = z.strictObject({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   bytes: z.number().int().min(1),
-  /** Its extension without the dot: `png`. */
-  ext: z.string().regex(/^[a-z0-9]{1,16}$/),
+  /**
+   * How it is stored, without the dot: the extension of a format the catalog knows and checks (`png`, `mp3`), or `fwdl`
+   * for a file of any content that is only downloaded.
+   */
+  ext: extension,
+  /** With `fwdl`, and only then: the extension the file had, such as `pdf`, or `bin` for none. */
+  original: extension.optional(),
 });
 
 export const createInput = z.strictObject({

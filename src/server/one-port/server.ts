@@ -15,6 +15,7 @@ import type { HistoryListenerOptions } from '../../admin/history-start.js';
 import { type AdminServer, startAdminServer } from '../../admin/server.js';
 import { type ServerAuth, openServerAuth } from '../../auth/server-auth.js';
 import { stopAccepting } from '../../shared/http-stop.js';
+import { limitRequestTimes } from '../../shared/request-times.js';
 import type { CoreRuntime } from '../../core/index.js';
 import { newFilesLimits } from '../../http/files-limits.js';
 import { startApiServer } from '../../http/server.js';
@@ -142,8 +143,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
         res.end('Unexpected server error.\n');
       });
     });
-    server.headersTimeout = 20_000;
-    server.requestTimeout = 120_000;
+    limitRequestTimes(server);
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(settings.port, settings.listenHost, () => {

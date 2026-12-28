@@ -11,6 +11,7 @@ import { memorySource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
 import type { FileFacts } from '../facts.js';
 import type { UploadContext } from './context.js';
+import { withWayOut } from './catalog-files.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { writeReceipt } from './receipts.js';
 import { checkStored } from './stored.js';
@@ -33,7 +34,7 @@ export async function checkBody(file: DeclaredFile, body: Uint8Array, run?: Chec
   const reader = bytesReader(loaded, file.bytes);
   const named = { format: file.format, label: 'The uploaded file' };
   const checked = await checkFormat(named, reader, memorySource(body), run);
-  if (!checked.ok) return { refusal: { code: checked.code, message: checked.message } };
+  if (!checked.ok) return { refusal: withWayOut(file, { code: checked.code, message: checked.message }) };
   return { refusal: null, facts: checked.facts };
 }
 

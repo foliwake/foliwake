@@ -3,6 +3,8 @@
 // does not hold together is never used. Checked: the id, the key the hash and extension give, the size of every
 // part by its place, the travel mode's own fields (store parts rising, tokens; or none of them on the spool path),
 // and the running hash covering exactly the parts received (or the digest once all came).
+import { storedKeyOf } from '../key-class.js';
+import { originalKindFor } from '../kinds.js';
 import { isUploadId, partCountOf, partSizeOf, type ReceivedPart, type UploadSessionRecord } from './sessions.js';
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -13,11 +15,19 @@ const STATES: readonly unknown[] = ['open', 'complete', 'refused', 'aborted'];
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 const isHex = (value: unknown): boolean => typeof value === 'string' && SHA256_HEX.test(value);
 
+// The key of the file: of the private class only for a picture, which only the catalog uploads in parts.
+function isKeyRight({ key, sha256, ext, purpose }: UploadSessionRecord): boolean {
+  const isPicture = originalKindFor(ext) !== null;
+  if (purpose !== undefined && purpose !== 'catalog') return false;
+  if (isPicture && purpose !== 'catalog') return false;
+  return key === storedKeyOf(isPicture ? 'private' : 'media', sha256, ext);
+}
+
 // The declared file: hash, size, part size, and the key they give.
 function isDeclared(value: UploadSessionRecord): boolean {
   const sized = isCount(value.bytes) && isCount(value.partBytes) && value.partBytes % 64 === 0;
   const named = isHex(value.sha256) && typeof value.ext === 'string' && EXTENSION.test(value.ext);
-  return sized && named && value.key === `media/${value.sha256}${value.ext}`;
+  return sized && named && isKeyRight(value);
 }
 
 // Parts numbered in order from 1, each of the size its place gives it, never more than the file has.

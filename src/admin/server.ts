@@ -55,6 +55,7 @@ import { isSessionMediaPath, sessionMediaRoutes } from '../http/session-media.js
 import type { Grant } from '../core/index.js';
 import { noMail } from '../auth/mail.js';
 import { openPeople } from '../accounts/people.js';
+import { limitRequestTimes } from '../shared/request-times.js';
 // ---- end Worker B
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
@@ -348,8 +349,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       sendError(res, new ApiError(500, 'INTERNAL', 'Unexpected server error; see the admin process output.'));
     });
   });
-  server.headersTimeout = 20_000;
-  server.requestTimeout = 60_000;
+  limitRequestTimes(server);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

@@ -6,6 +6,8 @@ type Text = Pick<CoreError, 'category' | 'retryable' | 'message'>;
 
 const RESTART = 'the operator inspects the server log and restarts the server.';
 
+const DIFFERENT_KIND = 'The file is of another kind than the item. Make a new item of it.';
+
 const CATALOG_ERRORS: Record<CatalogErrorCode, Text> = {
   CATALOG_OPTIONS_INVALID: { category: 'internal', retryable: false, message: 'The catalog was opened wrongly.' },
   CATALOG_SCOPE_INVALID: { category: 'internal', retryable: false, message: 'The catalog was opened wrongly.' },
@@ -46,7 +48,7 @@ const CATALOG_ERRORS: Record<CatalogErrorCode, Text> = {
     message: 'The path is a former path of another item, which it still names.',
   },
   CATALOG_SAME_PATH: { category: 'conflict', retryable: false, message: 'The item is at this path already.' },
-  CATALOG_KIND_DIFFERS: { category: 'conflict', retryable: false, message: 'The file is of another kind.' },
+  CATALOG_KIND_DIFFERS: { category: 'conflict', retryable: false, message: DIFFERENT_KIND },
   CATALOG_SAME_STATE: {
     category: 'conflict',
     retryable: false,

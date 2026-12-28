@@ -41,7 +41,8 @@ const noRoute = () => new UploadProblem(404, 'NOT_FOUND', 'There is no such rout
 /** The original a request sends; null for any other request of the files API. */
 function originalSent(method: string, pathname: string): FilesRequest | null {
   const request = filesRequestOf(method, pathname);
-  return request?.kind === 'single' && originalKindFor(request.ext) !== null ? request : null;
+  if (request?.kind !== 'single' || request.purpose !== 'sources') return null;
+  return originalKindFor(request.ext) !== null ? request : null;
 }
 
 function decoded(segment: string): string | null {

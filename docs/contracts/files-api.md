@@ -5,17 +5,30 @@ file-layer §6.1, §6.2. Clients: the `asset` commands of `@foliwake/cli` (`add`
 this repository, `src/files/upload/client.ts` with `src/files/local/server-files.ts`, which the tests of these routes
 use.
 
+The routes below `/files/` are for the data files of sources, and for originals sent whole. Files that become items of
+the media catalog have the same routes below `/media/files/`, judged by other rules ([Files of the media
+catalog](#files-of-the-media-catalog)).
+
 Every request needs a sign-in key as `Authorization: Bearer …` whose grant has `files.write` on the site, a download
 `files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
 `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
 listener; without one it reaches the dashboard, where a signed-in browser may use one of these routes: the whole-file
 PUT of an [original](#originals), with the session's cookie, its CSRF header and the dashboard's own origin, and with
-the rights of its account. Every other route answers a session `404`. The site's store must be bound to the site
-and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`, `SITE_BINDING_CONFLICT`,
-`STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message", …}}` with its HTTP
-status. Rate limits per account (all keys and dashboard sessions of one person together) and server process: 120 batch
-checks and whole files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
+the rights of its account. Every other route answers a session `404`, those of the catalog among them. The site's store
+must be bound to the site and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`,
+`SITE_BINDING_CONFLICT`, `STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message",
+…}}` with its HTTP status. Rate limits per account (all keys and dashboard sessions of one person together) and server
+process: 120 batch checks and whole files a minute, 600 session requests a minute (`429 RATE_LIMITED`).
+
+A listener waits 5 minutes for a request, its body included: a part of 16 MiB needs about 0.45 Mbit/s, and takes 134
+seconds at 1 Mbit/s. A proxy in front may allow less.
+
+**Busy.** `503` with `retryAfter` in the answer and a `Retry-After` header means that nothing of the request counts and
+that the same one may be sent again after so many seconds: `STORE_BUSY` (the storage asked for fewer requests, its
+`429`), `FILE_UPLOADS_BUSY` ([originals](#originals)) and `FILE_CHECK_BUSY` ([below](#a-whole-check-without-a-verdict)).
+The server sends its own small requests to the storage again by itself, and a file it spooled; the body of a part is
+read once and kept nowhere, so its client sends the part again.
 
 ## Batch check
 
@@ -56,7 +69,8 @@ Content-Type: application/json
   never answers for one, stored or not), `FILES_NOT_ENABLED` (no `files` setting), `FILE_KIND_NOT_ALLOWED`,
   `CONTENT_DATA_TOO_LARGE` (over the kind's limit on the site), `FILE_DECLARATION_INVALID`, `FILE_TOO_MANY_PARTS`
   (more than 5000 parts: S3 numbers 10,000, retries take numbers too), `FILE_STORE_FALLBACK_LIMIT` (over 100 MiB on
-  a store whose multipart completion is not create-only, which therefore spools); and for a stored object
+  a store whose multipart completion is not create-only, which therefore spools), `FILE_SCRATCH_FULL` (the server's
+  disk has no room for it beside the other uploads now, [below](#how-a-session-travels)); and for a stored object
   that fails: `FILE_STORED_DIFFERENT`, `CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` (it unpacks too far). The type
   comes from the registry, never the client.
 - `operation: "check"` (slice 4d, `foliwake asset status` and a push from a folder): the same objects, answered
@@ -82,8 +96,10 @@ own address sends it in parts only (releases-delivery.md §8.6.8).
 
 A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent whatever the site's `files` setting says,
 with the headers of [media-catalog.md](media-catalog.md) §8.1, and only as a stream: `503 FILE_NOT_STREAMED`, before the
-store is asked, when the site's store cannot stream. Nothing stores such a file yet, and every upload of one is refused
-like any extension the site does not take.
+store is asked, when the site's store cannot stream. The uploads of this section refuse such a file like any extension
+the site does not take; those of the catalog take it. **Its receipt is not asked for.** Nobody checks what it holds, so
+a receipt says only that its bytes have the SHA-256 of its key. That was compared before the key was written, and the
+caller compares it again. A version of the catalog names the file only with its receipt all the same.
 
 The scope of a download is every stored file of an allowed kind and every file that is only downloaded, published or not
 (an author may read what was uploaded for a preview); publicly a file is served only once a live release lists it.
@@ -137,10 +153,53 @@ never at `media/`. No origin, read broker or public address reads that key.
   are as the image is shown (its EXIF orientation applied); `frames` is always 1. Nothing of its metadata is kept.
   An upload that checked the image writes its facts again when the receipt holds others or none; if the receipt keeps
   changing under it, the upload fails retryably (`503 STORE_UNAVAILABLE`) rather than answer `present`.
-- The batch check and upload sessions never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); a download by hash
-  never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). A catalog item names it
+- The batch check and upload sessions of this section never answer for an original (`FILE_ORIGINAL_WHOLE_ONLY`); those
+  of the catalog do. A download by hash never sends one (`FILE_ORIGINAL_NOT_BY_HASH`). A catalog item names it
   ([media-catalog.md](media-catalog.md) §11), and one is read back by its item and version (§8 there); the dashboard
   reads small copies (§12 there).
+
+## Files of the media catalog
+
+```http
+POST   /api/sites/<site>/media/files/batch                       the batch check
+PUT    /api/sites/<site>/media/files/<sha256>.<ext>              a file of at most partBytes, whole
+GET    /api/sites/<site>/media/files/uploads/<id>                an upload session, and so on as below
+```
+
+The uploads of files that `media.create` or `media.addVersion` will name ([media-catalog.md](media-catalog.md) §11).
+Requests and answers are those of the sections around this one; the `href` of an answer is below `/media/files/` too.
+They need `media.write`. There is no download here: a file of the catalog is read by its item and version. An older
+server answers `404 NOT_FOUND`.
+
+**The extension says what the caller wants**, and the server never tries another one:
+
+- **A known format** (`jpg`, `png`, `webp`, `gif`, `avif`; `mp3`; `csv`, `json`, `txt`; `geojson`; `fwix`): the file has
+  to pass the check of the format and is held to its limits. The site's `files.allow` is not asked, since it is about
+  the pages, and a site without the `files` setting takes these files too. The limit is the site's
+  `files.limits.<kind>`, else the default of the kind, and never above the ceiling of the installation, which holds on
+  every site.
+- **`fwdl`**: a file of any content that is only ever downloaded. Nobody looks at its bytes. It has 1 to 5,000,000,000
+  bytes; no setting changes that. It is stored at `media/<sha256>.fwdl` with a receipt of its own, `{"format": "fwdl"}`,
+  which says that the bytes have this SHA-256.
+- Any other extension is refused: `FILE_FORMAT_UNKNOWN`.
+
+**The way out.** A refusal of a file as one of a known format never turns it into a download. Its message ends with what
+the caller can do: upload the file as `fwdl`, and name it with `original`. This is so for `FILE_FORMAT_UNKNOWN`,
+`CONTENT_DATA_INVALID`, `CONTENT_DATA_TOO_LARGE` and `FILE_ORIGINAL_ANIMATED`, in every answer of these routes and of
+`media.*`, and for no other code. A client offers it by the code, and lets a person decide.
+
+What else is different here:
+
+- **Pictures** travel as every other file: whole up to `partBytes`, in a session above, within the limits of an
+  [original](#originals). They are of the `private` class and get the facts of an original. `present` tells whoever may
+  change the catalog that the store has the picture, never a byte of it. The completion decodes the picture, and holds
+  it in memory within the 128 MiB of originals' bodies.
+- **Sessions and claims of their own.** A session begun here is unknown below `/files/`, and the other way round. The
+  two do not wait for each other: the later one finds the object stored. A session is judged by the rules it began under
+  at every part and at its completion, with the settings of that moment.
+- **A stored `fwdl` file over 64 MiB without its receipt** (a server stopped between the two) is hashed whole, which
+  takes longer than a request should. It is answered as an [indexed file over 64 MiB](#indexed-files-over-64-mib):
+  `verifying` or `unverified` until its receipt is there. A completed upload has its receipt at once.
 
 ## A whole check without a verdict
 
@@ -243,11 +302,25 @@ DELETE <href>                       → the session's state (aborted)
 | `whole`, `stream` | spooled | spooled |
 | `stream` over 64 MiB | parts → the store's multipart upload, then the whole check | refused |
 
+A `fwdl` file is of the first row (`none`), a picture of the catalog of the second (`whole`).
+
 - **Multipart**: each part streams to the store held to its size and SHA-256 (no part with other bytes is ever
   complete there) and feeds a running SHA-256 whose state is saved in the session record after each part, with the
   head bytes the format's check reads. Any server process can take the next part. Every attempt at a part gets its
   own store part number, reserved in the record first, so the completion joins exactly the attempt the record kept.
   Completion: `CompleteMultipartUpload` with `If-None-Match: *`; a refused or lost upload is aborted.
+- **Uploads nobody finishes.** A store keeps the parts of an open multipart upload. So the server writes the upload down
+  in `uploads/open.json` before it begins it, and strikes it out once the store has joined or dropped the parts. An
+  upload whose session is over its 7 days, or whose parts could not be dropped when it ended, is ended by the next batch
+  with `operation: "upload"` on the site, in either section, at most every ten minutes and 20 at a time. A bucket
+  lifecycle rule for unfinished uploads is still needed for a site where nobody uploads any more, and for an upload
+  whose server stopped between beginning it and writing its id into the session.
+- **Room on the disk.** A spooled file needs room for itself and two parts, and on a local folder for the stored file
+  too. It is asked for before the first part: the batch check refuses a file that has no room now (`FILE_SCRATCH_FULL`),
+  and the first part promises the whole need, so two uploads at once never count on the same room (`507
+  FILE_SCRATCH_FULL` for the one that comes second; its session stays open). 256 MiB of the disk always stay free. A
+  promise lapses when its upload is idle for 10 minutes, and is asked for again with the next part. Promises are of one
+  server process: another one on the same disk is not known.
 - **Spool**: parts go to the server process's own scratch folder
   (`<site state folder>/uploads/process-<random>/<session>/<n>.<sha256>.part`, made when the process starts and
   shared with no other process; kept only when the part has its declared size and SHA-256, so an attempt the record
@@ -284,7 +357,8 @@ completion as stored only when the answer says `present` (`UPLOAD_UNEXPECTED_ANS
 | Key | What |
 |---|---|
 | `uploads/<id>.json` | a session: file, mode, parts (size, SHA-256, store part and token), running hash, head, state |
-| `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits) |
+| `uploads/claims/<sha256><ext>.json` | which session uploads that file now (a second uploader waits); `uploads/claims/catalog-<sha256><ext>.json` for the media catalog |
+| `uploads/open.json` | the multipart uploads open at the store, by session, with the time each session ends |
 | `file-facts/v1/<sha256>.json` | validation receipt: the formats the bytes passed, with the engine's check version and the facts a check found ([originals](#originals)) |
 | `private/<sha256>.<ext>` | an original, written create-only; read by no origin and no public route |
 

@@ -14,7 +14,9 @@ import { bytesToCheck, isCheckedWhole } from '../byte-reader.js';
 import type { UploadContext } from './context.js';
 import type { DeclaredFile } from './declared.js';
 import { endGoneUpload, retireSession } from './claims.js';
+import { noteOpen } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
+import { promiseScratch } from './scratch-space.js';
 import { fileOfSession, openSessionOf } from './session-state.js';
 import {
   type ReceivedPart,
@@ -86,13 +88,19 @@ async function reserveStorePart(
     await retireSession(context, current, TOO_MANY_ATTEMPTS); // ended: the next batch check begins a new one
     throw new UploadProblem(410, TOO_MANY_ATTEMPTS.code, TOO_MANY_ATTEMPTS.message);
   }
-  const contentType = fileOfSession(context, current.value).format.contentType;
-  const uploadId = storeUploadId ?? (await store.createMultipart(key, { contentType })).uploadId;
+  const uploadId = storeUploadId ?? (await beginStoreUpload(context, store, current.value));
   const change = { storeUploadId: uploadId, storePartsUsed: storePart };
   const reserved = await updateSession(store, current, change, context.settings.now());
   if (reserved) return { reserved, uploadId, storePart };
   if (storeUploadId === undefined) await store.abortMultipart(key, uploadId).catch(() => {});
   throw sessionConflict(); // another request changed the session first
+}
+
+/** The store's multipart upload of a session, written down before it is begun (open-uploads.ts). */
+async function beginStoreUpload(context: UploadContext, store: Store & MultipartStore, session: UploadSessionRecord) {
+  const { contentType } = fileOfSession(context, session).format;
+  await noteOpen(store, session);
+  return (await store.createMultipart(session.key, { contentType })).uploadId;
 }
 
 /** What passes through a part: counted and hashed on its own, fed to the running hash, its first bytes kept. */
@@ -197,6 +205,7 @@ async function receiveSpooled(
   body: Readable,
 ) {
   const budget = spoolBudgetOf(current.value, isCheckedWhole(file.format));
+  await promiseScratch(context, current.value, file);
   try {
     const spooled = await spoolPart(context.site, current.value, part, body, budget);
     return { current, change: { parts: [...current.value.parts, { ...part }] }, release: spooled.release };

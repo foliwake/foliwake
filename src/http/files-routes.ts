@@ -11,6 +11,9 @@
 //   PUT    …/files/uploads/<id>/parts/<n>      one part, in order, with X-Part-Sha256
 //   POST   …/files/uploads/<id>/complete       the object made visible, once the whole file passed its check
 //   DELETE …/files/uploads/<id>                aborts a session
+//
+// `/api/sites/<site>/media/files/*` has the same routes but the download, for the files of the media catalog, with
+// `media.write` (docs/contracts/files-api.md "Files of the media catalog").
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
@@ -35,8 +38,14 @@ export const FILES_PROCEDURE = 'files.write';
 /** The same for a download (slice 4d): an extension key may not read stored files either. */
 export const FILES_READ_PROCEDURE = 'files.read';
 
+/** The same for the files of the media catalog, which whoever may change the catalog sends. */
+export const CATALOG_FILES_PROCEDURE = 'media.write';
+
 /** What a request needs of the caller's grant: reading for a download, writing for everything else. */
-const actionOf = (request: FilesRequest) => (request.kind === 'download' ? FILES_READ_PROCEDURE : FILES_PROCEDURE);
+function actionOf({ kind, purpose }: FilesRequest) {
+  if (purpose === 'catalog') return CATALOG_FILES_PROCEDURE;
+  return kind === 'download' ? FILES_READ_PROCEDURE : FILES_PROCEDURE;
+}
 
 /** The work of the routes, whoever says who asks: a bearer key here, a dashboard session (session-media.ts). */
 export interface FilesHandlerOptions {
@@ -79,7 +88,8 @@ async function contextFor(
     ...(options.largeOver === undefined ? {} : { largeOver: options.largeOver }),
   };
   const { largeChecks } = options;
-  return { site: fileSite, settings, principal: grant.principal, run, largeChecks } satisfies UploadContext;
+  const who = { principal: grant.principal, purpose: request.purpose };
+  return { site: fileSite, settings, ...who, run, largeChecks, bodies: limits.originalBodies } satisfies UploadContext;
 }
 
 const STORAGE_MOVED = new UploadProblem(
@@ -132,7 +142,7 @@ export function filesHandler(options: FilesHandlerOptions) {
     try {
       const context = await contextFor(request, options, { grant: grantOf(actionOf(request)), limits, signal });
       if (request.kind === 'download') return await sendDownload(res, context, request);
-      const answered = await handleFiles(req, request, context, { origin, bodies: limits.originalBodies });
+      const answered = await handleFiles(req, request, context, origin);
       await requireSameSite(context, answered);
       sendJson(res, 200, answered);
     } catch (error) {

@@ -203,10 +203,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - An original is named by an item of the [media catalog](#media-catalog) and read back by its item and version; a
     download by hash is refused (`FILE_ORIGINAL_NOT_BY_HASH`). No byte ranges of an original. The dashboard shows small
     copies of it, which are made anew for each request.
-  - An original goes in one request, at most the site's image limit (20 MB by default) and never more than 64 MB, also
-    where an installation's image ceiling is higher: no resumable upload session and no batch check for originals.
-    The files API's per-minute limit counts each one, and a server holds at most 128 MB of their bodies at once
-    (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not configurable yet.
+  - An original has at most the site's image limit (20 MB by default) and never more than 64 MB, also where an
+    installation's image ceiling is higher. Sent this way it goes in one request, without a batch check; the uploads for
+    the media catalog (`/media/files/`) take one over 16 MiB in parts that resume, which neither the dashboard nor
+    `foliwake asset` uses yet. The files API's per-minute limit counts each one, and a server holds at most 128 MB of
+    their bodies at once (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not configurable yet.
   - A site without the `files` setting still takes originals from members who may upload files; no storage quota
     bounds them yet.
   - Animated originals come later: an animated GIF, WebP or AVIF and an APNG are refused
@@ -336,8 +337,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     Each session takes at most its file and two parts of one process's scratch.
   - On the multipart path the server hashes each file with a SHA-256 written in JavaScript (its state is saved in
     the session record, so any process can take the next part): about 140 MB/s, a few seconds for a 300 MB file.
-  - Each part must arrive within the listener's request timeout (60 s; 120 s through `foliwake server`'s one port):
-    a 16 MiB part needs about 2.3 Mbit/s or more.
+  - Each part must arrive within the listener's request timeout of 5 minutes: a 16 MiB part needs about 0.45 Mbit/s or
+    more. A proxy in front of the server may give up earlier. The timeout and the size of a part have no setting.
+  - When the storage asks for fewer requests (`429`), the server repeats its own small requests, but a part is sent
+    again by the client (`503 STORE_BUSY`), since its bytes are kept nowhere. The `foliwake asset` commands of
+    `@foliwake/cli` up to 0.25.0 do not know this answer: they take it for a failed server, ask twice more and stop; the
+    same command again goes on from the last part.
+  - Uploads that nobody finished are ended by a later upload on the same site, once their 7 days are over. On a site
+    where nobody uploads any more, and for an upload whose server stopped in the moment it began, only a lifecycle rule
+    of the bucket removes the parts: set one that aborts unfinished uploads after 8 days or more.
+  - A file that is spooled needs room on the server's disk for itself and two parts, and on a local folder storage twice
+    its size: it is refused before the first part when the room is not there (`FILE_SCRATCH_FULL`). Two servers on one
+    disk do not know of each other's uploads, and the storage folder is taken to be on the same disk as the state
+    folder.
   - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
     SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
     bytes, written twice); AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
@@ -413,8 +425,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     ranges, planned).
   - No asset metadata (credit, licence, alt by file), no takedown list and no cleanup of unused files.
   - <a id="media-catalog"></a>The media catalog
-    ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) names a site's pictures
-    through the core procedures `media.*`: create an item from an uploaded picture, add a version, change its title, alt
+    ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)) names a site's files
+    through the core procedures `media.*`: create an item from an uploaded file, add a version, change its title, alt
     text and tags, rename it, list and show. `foliwake asset` has the commands that use them (`@foliwake/cli` 0.21.0 and
     later). Not yet:
     - <a id="asset-references"></a>Pages can name pictures (`![…](asset:signs/left-arm)`, see
@@ -463,12 +475,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
       not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
       got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
-    - Still images only. Audio, tables and indexed files keep their pointers and are refused as items
-      (`MEDIA_KIND_UNSUPPORTED`).
-    - <a id="media-downloads"></a>Files of any other type (PDF, ZIP, video, HTML) cannot be added yet. Only their
-      delivery is there: an origin, the Worker, Varnish and the files API treat a stored `.fwdl` object as a download
-      that a browser never shows ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md)
-      §8.1). No upload, page or release takes one.
+    - <a id="media-downloads"></a>Files of every type can be added through the API only: recordings, tables, indexed
+      files, and any other file (PDF, ZIP, video, HTML; at most 5,000,000,000 bytes) as one that is only downloaded
+      ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). `foliwake
+      asset` and the Media page add pictures only.
+      - **Pages cannot link such an item yet**, so no release lists one and no visitor can download it. Recordings and
+        data files of pages keep their pointers. The answers of the API do not warn of it.
+      - Nobody looks into a file that is only downloaded: it is not searched for viruses, and its type is what its
+        author called it.
+      - Whether the host that will deliver a file can send one of its size (a Worker sends up to 100 MiB unless told
+        otherwise) is not checked, neither at the upload nor at a preview.
+      - A storage without create-only multipart uploads takes files up to 100 MiB, except a local folder, which takes
+        every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
+      - An upload of 5 GB was never tried on a real storage service, only the steps of it on small files.
       - Website history, the review pages of an integration, `foliwake dev` and the media proxy of `@foliwake/server`
         refuse such a file instead of sending it.
       - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.

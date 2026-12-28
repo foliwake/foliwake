@@ -6,11 +6,14 @@
 // absent. `operation: "check"` (slice 4d, `foliwake asset status`) begins no upload session, ends none, claims nothing
 // and starts no check of a large file, so asking about a file never makes another uploader wait.
 import { mapBounded } from '../../shared/bounded.js';
-import { claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
+import { type ClaimAnswer, claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import { type UploadContext, isLarge, modeOf, overFallbackLimit } from './context.js';
-import { type DeclaredFile, type Refusal, declare } from './declared.js';
+import { declareFor } from './catalog-files.js';
+import type { DeclaredFile, Refusal } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
 import { type Unaccepted, startCheck, stateOf } from './large-state.js';
+import { sweepUploadsNow } from './open-uploads.js';
+import { scratchRefusal } from './scratch-space.js';
 import { sweepScratchNow } from './scratch-sweep.js';
 import { storedState } from './stored.js';
 
@@ -75,12 +78,10 @@ const STORE_CANNOT_STREAM: Refusal = {
   message: "This site's store cannot take a file larger than one part; use a built-in store.",
 };
 
+type ClaimedSession = Extract<ClaimAnswer, { use: UploadSessionRecord }>;
+
 // A new session for a file another upload stored between the first look and the claim: ended, and what the store has.
-async function storedMeanwhile(
-  context: UploadContext,
-  file: DeclaredFile,
-  claimed: { use: UploadSessionRecord; fresh: boolean },
-) {
+async function storedMeanwhile(context: UploadContext, file: DeclaredFile, claimed: ClaimedSession) {
   if (!claimed.fresh) return null;
   const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (stored.status !== 'present' && stored.status !== 'unverified') return null;
@@ -125,6 +126,14 @@ function storedAnswer(context: UploadContext, file: DeclaredFile, status: 'prese
   return status === 'present' ? { sha256, status } : { sha256, ...startCheck(context, file, 'unknown') };
 }
 
+// A session this call began, for a file the server's disk has no room for: ended again. One that goes on was promised
+// its room with its first part (scratch-space.ts).
+async function withoutRoom(context: UploadContext, file: DeclaredFile, claimed: ClaimedSession) {
+  const full = claimed.fresh ? await scratchRefusal(context, file) : null;
+  if (full !== null) await dropUnneeded(context, claimed.use);
+  return full;
+}
+
 // Where a missing file goes: one PUT up to a part's size; else a session (or wait for another caller's).
 async function missingAnswer(context: UploadContext, links: UploadLinks, file: DeclaredFile): Promise<ObjectAnswer> {
   const { sha256 } = file;
@@ -138,15 +147,21 @@ async function missingAnswer(context: UploadContext, links: UploadLinks, file: D
   if ('use' in claimed) {
     const status = await storedMeanwhile(context, file, claimed);
     if (status !== null) return storedAnswer(context, file, status);
+    const full = await withoutRoom(context, file, claimed);
+    if (full !== null) return refusedAnswer(sha256, full);
     return { sha256, status: 'missing', upload: sessionAction(links, claimed.use) };
   }
   const progress = { received: claimed.wait.parts.length, parts: partCountOf(claimed.wait) };
   return { sha256, status: 'uploading', retryAfter: RETRY_AFTER_S, progress };
 }
 
+/** One object of the request, judged by what the batch is for. */
+const declaredIn = ({ purpose, site }: UploadContext, { sha256, bytes, ext }: Record<string, unknown>) =>
+  declareFor(purpose, site, { sha256, bytes, ext });
+
 /** The answer of a `check` batch for one declared object: what the store has, nothing begun or ended. */
 async function checkAnswerFor(context: UploadContext, input: Record<string, unknown>): Promise<CheckAnswer> {
-  const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
+  const declared = declaredIn(context, input);
   if (!declared.ok) return { sha256: declaredSha(input.sha256), status: 'refused', ...declared.refusal };
   const { file } = declared;
   const state = await stateOf(context, file);
@@ -160,7 +175,7 @@ async function answerFor(
   links: UploadLinks,
   input: Record<string, unknown>,
 ): Promise<ObjectAnswer> {
-  const declared = declare(context.site.settings, { sha256: input.sha256, bytes: input.bytes, ext: input.ext });
+  const declared = declaredIn(context, input);
   if (!declared.ok) return refusedAnswer(input.sha256, declared.refusal);
   const { file } = declared;
   const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
@@ -203,6 +218,7 @@ export async function answerBatch(
     return { objects: answers };
   }
   await sweepScratchNow(context);
+  await sweepUploadsNow(context);
   const answers = await mapBounded(objects, LOOKUPS_AT_ONCE, (object) => answerFor(context, links, object));
   return { objects: answers };
 }

@@ -34,6 +34,8 @@ export const IMAGE_MAX_BYTES = 20 * MB;
  * a `stream` format, checked in pieces, is checked above it only after an upload, apart from every request.
  */
 export const WHOLE_VALIDATION_MAX = 64 * MB;
+/** The largest file that is only downloaded, on every site: 5 GB as storage services count them. */
+export const DOWNLOAD_MAX_BYTES = 5_000_000_000;
 /** The largest companion file (a file prepared next to a data file, src/files/prepared.ts). */
 export const COMPANION_MAX_BYTES = 5 * MB;
 /** The largest companion record (`<data file>.companions.json`). */

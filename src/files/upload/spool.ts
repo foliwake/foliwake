@@ -60,7 +60,10 @@ type DeclaredSpoolPart = { n: number; bytes: number; sha256: string };
  * The scratch a session may take: the file and two parts (attempts in progress besides the parts the record names);
  * for a file its format checks whole, never more than WHOLE_VALIDATION_MAX (file-layer §6.2).
  */
-export function spoolBudgetOf(session: UploadSessionRecord, checkedWhole: boolean): number {
+export function spoolBudgetOf(
+  session: Pick<UploadSessionRecord, 'bytes' | 'partBytes'>,
+  checkedWhole: boolean,
+): number {
   const budget = session.bytes + 2 * session.partBytes;
   return checkedWhole ? Math.min(budget, WHOLE_VALIDATION_MAX) : budget;
 }

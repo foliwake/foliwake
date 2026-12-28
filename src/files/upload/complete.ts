@@ -24,11 +24,15 @@ import {
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
+import type { FileFacts } from '../facts.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import { type UploadContext, isLarge } from './context.js';
+import { holdingBody } from './body-budget.js';
+import { withWayOut } from './catalog-files.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { type Unaccepted, startCheck, stateOf } from './large-state.js';
+import { noteEnded } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
@@ -48,17 +52,21 @@ const HASH_MISMATCH: Refusal = {
   message: 'The uploaded file does not have the declared SHA-256; nothing was stored.',
 };
 
+/** What the check of an uploaded file found: why it is refused, or the facts its bytes fix (none for most formats). */
+type Found = { problem: Refusal } | { problem: null; facts: FileFacts | undefined };
+
 // The format's check over what it reads of the file: its first bytes, or all of them. `source` is the whole file where
 // it is at hand: null on the multipart path, whose formats are checked by their head (context.ts modeOf).
-async function formatProblem(
+async function checkUploaded(
   file: DeclaredFile,
   loaded: Uint8Array,
   source: ByteSource | null,
   run?: CheckRun,
-): Promise<Refusal | null> {
+): Promise<Found> {
   const named = { format: file.format, label: 'The uploaded file' };
   const checked = await checkFormat(named, bytesReader(loaded, file.bytes), source, run);
-  return checked.ok ? null : { code: checked.code, message: checked.message };
+  if (checked.ok) return { problem: null, facts: checked.facts };
+  return { problem: withWayOut(file, { code: checked.code, message: checked.message }) };
 }
 
 const SETTLE_ATTEMPTS = 4;
@@ -187,7 +195,7 @@ async function multipartProblem(context: UploadContext, file: DeclaredFile, sess
   if (session.digest !== file.sha256) return HASH_MISMATCH;
   if (isLarge(file, context.run)) return null;
   const head = Buffer.from(session.head ?? '', 'base64');
-  return formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null);
+  return (await checkUploaded(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null)).problem;
 }
 
 // The object this completion wrote: its receipt follows, except for a large file, which nobody has checked yet.
@@ -206,7 +214,10 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
     token: token as string,
   }));
   const done = await completeAtStore(context, file, current, parts);
-  if (done.status === 'created') return markComplete(context, current, await acceptCreated(context, file));
+  if (done.status === 'created') {
+    await noteEnded(context.site.store, session.id);
+    return markComplete(context, current, await acceptCreated(context, file));
+  }
   // Another upload of the file came first: its object is checked like any existing one before it is relied on.
   await abortStoreUpload(context, session);
   const stored = await alreadyStored(context, file, current);
@@ -236,7 +247,7 @@ async function completeSpooled(context: UploadContext, file: DeclaredFile, curre
   let release = () => {};
   try {
     release = await holdSpooled(context.site, current.value);
-    return await spoolToStore(context, file, current, readers);
+    return await holdingBody(context.bodies, file, () => spoolToStore(context, file, current, readers));
   } catch (error) {
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
@@ -259,12 +270,14 @@ async function spoolToStore(
   const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
   const source = streamedSource(file.bytes, readers.range);
-  const problem = isDeclared ? await formatProblem(file, read.kept, source, context.run) : HASH_MISMATCH;
-  if (problem) throw await refuseSession(context, current, problem);
+  const found: Found = isDeclared
+    ? await checkUploaded(file, read.kept, source, context.run)
+    : { problem: HASH_MISMATCH };
+  if (found.problem) throw await refuseSession(context, current, found.problem);
   const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
   const written = await putImmutableStream(store, file.key, () => readers.stream(), options);
-  await writeReceipt(store, file);
+  await writeReceipt(store, file, found.facts);
   return markComplete(context, current, { status: 'present', created: written.created });
 }
 

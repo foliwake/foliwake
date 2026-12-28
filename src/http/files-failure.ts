@@ -5,8 +5,9 @@ import { OriginalUnavailable } from '../catalog/index.js';
 import { type CoreFailure, toCoreFailure } from '../core/errors.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { CheckUnfinished } from '../files/check-pool/unfinished.js';
-import { UploadProblem } from '../files/upload/problems.js';
+import { UploadProblem, storeBusy } from '../files/upload/problems.js';
 import { ClientGone } from '../shared/gone-signal.js';
+import { StoreError } from '../store/errors.js';
 import { HttpRefusal, sendJson } from './wire.js';
 
 const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> = {
@@ -30,14 +31,30 @@ function sendUnfinished(res: ServerResponse, { code, message }: CheckUnfinished)
   sendJson(res, 503, { error: { code, message, ...again } });
 }
 
+/**
+ * The storage asked for fewer requests (429). It did nothing of the last one, and the store adapter had sent every
+ * small request again by itself; the body of a part is read once, so only its client can send it again.
+ */
+const isThrottled = (error: unknown): boolean => error instanceof StoreError && error.status === 429;
+
+/**
+ * Reads the rest of a body to nowhere. Whoever read it before lets go first: a pipe whose end was closed would stop the
+ * body again, and the next request on the connection would never be read.
+ */
+function drain(req: IncomingMessage): void {
+  req.unpipe();
+  req.resume();
+}
+
 // Writes the refusal of a failed request; a body nobody read is drained, so the connection stays usable.
 export function sendFilesFailure(
   req: IncomingMessage,
   res: ServerResponse,
-  error: unknown,
+  cause: unknown,
   runtime: CoreRuntime,
 ): void {
-  if (!req.complete) req.resume();
+  const error = isThrottled(cause) ? storeBusy() : cause;
+  if (!req.complete) drain(req);
   if (error instanceof OriginalUnavailable) runtime.logDetail(`the file of a version was cut off: ${error.message}`);
   if (res.headersSent || error instanceof ClientGone) return void res.destroy();
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);

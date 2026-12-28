@@ -2,8 +2,8 @@
 // against the site's file settings before any byte is sent. Refusals here are the ones of §6.1 that exist in 4c:
 // the site takes no data files, the extension is no kind the site takes, or the file is over its kind's limit.
 // (`maxSiteBytes` arrives with slice 10a-1 and takedowns with 10b.) The type comes from the registry, never from
-// the client. `declare` takes data files only, of the `media` key class: an image original (originals.ts) is declared
-// apart and refused here, so the batch check and upload sessions only ever name `media/` keys.
+// the client. `declare` takes data files of sources only, of the `media` key class: an image original (originals.ts) is
+// declared apart and refused here, and so is every file for the media catalog (catalog-files.ts).
 import { type DataSettings, type FileFormat, type FileKind, formatOf, kindFor, originalKindFor } from '../kinds.js';
 import { storedKeyOf } from '../key-class.js';
 import { limitOf, sizeText } from '../size-limits.js';
@@ -12,10 +12,19 @@ import { limitOf, sizeText } from '../size-limits.js';
 export interface DeclaredFile {
   sha256: string;
   bytes: number;
-  kind: FileKind;
+  kind: Pick<FileKind, 'keyClass'> & { readonly id: string };
   format: FileFormat;
   /** The stored key: `media/<sha256>.<ext>`, or `private/…` for an original, with the format's own extension. */
   key: string;
+  /** Declared for the media catalog, whose uploads are apart from those of sources; absent: a file of a source. */
+  purpose?: 'catalog';
+}
+
+/** A file as a client declares it, before anybody looked at it. */
+export interface DeclaredInput {
+  sha256: unknown;
+  bytes: unknown;
+  ext: unknown;
 }
 
 /** Why a declared file is refused before any byte: a stable code and a plain message. */
@@ -69,7 +78,7 @@ function kindRefusal(settings: DataSettings | null, extension: string): Declarat
 }
 
 /** A declared file checked against the site's settings: the file to store, or why not. */
-export function declare(settings: DataSettings | null, input: { sha256: unknown; bytes: unknown; ext: unknown }) {
+export function declare(settings: DataSettings | null, input: DeclaredInput) {
   const extension = extensionOf(input.ext);
   const shape = shapeRefusal(input.sha256, input.bytes, extension);
   if (shape) return shape;

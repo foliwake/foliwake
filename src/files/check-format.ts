@@ -6,6 +6,8 @@
 // refused.
 import { type FileHandle, open } from 'node:fs/promises';
 
+import { isDownloadOnly } from '@foliwake/release-formats/download-only';
+
 import { type ByteReader, readerOfHandle } from './byte-reader.js';
 import { type ByteSource, handleSource, SourceCut } from './byte-source.js';
 import { type CheckPool, type PoolCheck, checkPool } from './check-pool/pool.js';
@@ -20,6 +22,10 @@ import { limitOf, sizeText, tooLargeProblem } from './size-limits.js';
  */
 export const isLargeStream = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
   format.validate === 'stream' && size > over;
+
+/** Whether a stored object is too large to be read whole within a request: such a stream, or a large download. */
+export const isLongRead = (format: FileFormat, size: number, over: number = WHOLE_VALIDATION_MAX): boolean =>
+  isLargeStream(format, size, over) || (isDownloadOnly(format.ext) && size > over);
 
 /**
  * Why a file of this size is not accepted as a plain file of the content; null when it is. A large `stream` file comes

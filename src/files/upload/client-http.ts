@@ -2,10 +2,14 @@
 // where the key may go, what an answer must look like, and how a refusal is told. Used by the upload client
 // (client.ts), the wait for a check (client-check.ts) and the CLI's reads (src/files/local/server-files.ts).
 
+import type { UploadPurpose } from './catalog-files.js';
+
 export interface UploadClientOptions {
   /** The server's public origin, `https://foliwake.example`. */
   origin: string;
   site: string;
+  /** What the files are for (catalog-files.ts); default: data files of sources. */
+  purpose?: UploadPurpose;
   /** A sign-in key (Bearer). */
   token: string;
   fetch?: typeof globalThis.fetch;
@@ -28,6 +32,10 @@ export interface UploadClientOptions {
  * check on the server, or is checked there.
  */
 export type UploadStage = 'hashing' | 'checking-here' | 'uploading' | 'waiting' | 'checking';
+
+/** Where the uploads of this purpose are. */
+export const filesUrl = ({ origin, site, purpose = 'sources' }: UploadClientOptions): string =>
+  `${origin}/api/sites/${encodeURIComponent(site)}/${purpose === 'catalog' ? 'media/files' : 'files'}`;
 
 /** A refusal of the server: its status, code and message, and the part to send next where it says one. */
 export class UploadClientError extends Error {
@@ -93,9 +101,12 @@ function answerOf(response: Response, text: string): Record<string, unknown> {
   return isObject ? (body as Record<string, unknown>) : {};
 }
 
-/** The server checks other files and took nothing of this request (FILE_CHECK_BUSY): how long to wait, in ms. */
+/** The answers of a server that took nothing of the request and will take it later. */
+const BUSY_CODES: ReadonlySet<string> = new Set(['FILE_CHECK_BUSY', 'FILE_UPLOADS_BUSY', 'STORE_BUSY']);
+
+/** How long to wait before the same request is sent again to a busy server, in ms; null: it is not busy. */
 function busyFor(options: UploadClientOptions, error: unknown): number | null {
-  if (!(error instanceof UploadClientError) || error.code !== 'FILE_CHECK_BUSY') return null;
+  if (!(error instanceof UploadClientError) || !BUSY_CODES.has(error.code)) return null;
   return options.pollMs ?? (error.retryAfter ?? 5) * 1000;
 }
 
