@@ -21,8 +21,7 @@ What cannot be known has a value of its own (`not-known`, `record-missing`, a `n
 - `preview` is the preview the caller saw; another one now is `conflict` / `PREVIEW_CHANGED`.
 - `select` ([pages-api.md](pages-api.md)) narrows the list to those pages. Which pages differ is then decided as for a
   publication of that selection: while new code waits, by path and by what a page is made from. How they differ is still
-  told from the stored entries. Pages whose role changes are listed whatever is selected: a field of another page
-  decides it.
+  told from the stored entries. A page whose role a result changes is listed too: a field of another page decides it.
 - `limit` is 1 to 100 pages an answer, 100 by default. `cursor` and `limit` need `detail`.
 
 The fields of the answer without `detail` (`preview`, `live`, `pages`, `onlyLive`, `selected`) are in every answer,
@@ -38,7 +37,8 @@ preview and not live.
 | `sameCode` | Both run the same code release. Null when nothing is live. |
 | `publication` | Below. Null when nothing is live: nothing is said then. |
 | `warnings` | `{ "code", "page" }`, below. |
-| `complete` | Every page of this answer was compared, and the header and footer pages are known. |
+| `complete` | Every page of this answer was compared, and the header and footer pages and the other public addresses are known. |
+| `addressesGone` | Public addresses that are no pages, that live answers and a result would not: `path`, `kind`, `when` (below). Null: not known. |
 | `partsKnown` | False: which pages are headers and footers could not be read, and `shared` is null everywhere. |
 | `names` | Whether Media told what its items are now: `read` or `unread`. Null: there was no item to ask about, or items are withheld. |
 | `marks` | With `select`: `editsKnown` and `dataKnown` ([pages-api.md](pages-api.md)). False: the mark is false everywhere because it is not known. `dataKnown` is always false here: telling it costs a read for every page of the preview; `pages.list` tells it. Null without `select`. |
@@ -68,14 +68,37 @@ migration made this preview, whatever its code. A publication of pages leaves th
 pass. An empty list is no promise: running operations, addresses that are taken, and blocks the code cannot build are
 not looked at. Null: they could not be told.
 
+### Public addresses that go
+
+A preview can go live in up to three ways, and what becomes of a public address is judged in the result of each, never
+against the preview alone:
+
+| `when` | The result |
+| --- | --- |
+| `pages` | Live's pages with those sent in their place (with `select`: the selected ones), on live's code. Not with `pages-and-code`. |
+| `new-code` | The same pages on `newCode`. |
+| `migration` | The preview as it is, on its code: the commit of a preview a migration made. |
+
+`PAGE_BECOMES_PART`, `PART_BECOMES_PAGE`, `PUBLIC_ADDRESS_GONE` and `ACCESS_RULES_DIFFER` carry `when`: the results they
+are about. `addressesGone` lists what the origin answers from a release beside its pages:
+
+- `index`: a query index, at its target in `query.yaml`;
+- `sitemap`: the sitemap, at its target. It goes too when the site has no `sitemap.origin` any more;
+- `icon`: `/favicon.ico`, the redirect to the icon that `site.yaml` names;
+- `plain`: `/index.plain.html`, which answers 409 once a release has both `/` and `/index`.
+
+There is no other: the origin serves no redirects of a site, no feeds and no `robots.txt`; `/.well-known/foliwake.json`
+does not come from a release; the plain HTML of a page goes with the page, and that of a header or footer stays; files
+of a code release and stored media stay public once they were live.
+
 ### A page
 
 | Field | Meaning |
 | --- | --- |
-| `change` | `new`; `changed`; `moved`: another address, and its content may differ too; `live-only`; `role`: its entry is the same, and it is a header or footer on one side only. Such a page is not in the top-level `pages`: a publication of the page that names it, or of code, changes its role. |
+| `change` | `new`; `changed`; `moved`: another address, and its content may differ too; `live-only`; `role`: its entry is the same, and it becomes a header or footer in a result, or stops being one. Such a page is not in the top-level `pages`: a publication of the page that names it, or of code, changes its role. |
 | `path`, `livePath` | Its address in the preview, and on live. A page that moved leaves `livePath`. |
 | `livePathTakenBy` | For `moved` and `live-only`: the page the preview has at that address, or null. |
-| `shared` | Its address names a header or footer: `slots`, and the number of `pages` that show it, per channel by that channel's own code and page fields. A change of it changes those pages and no others. Such a page has no public address. A page only on live is told by its live address on both channels, since it stays there. |
+| `shared` | Its address is named as a header or footer: `slots`, the number of `pages` that name it, and `present`, whether the release has a page there, per channel by that channel's own code and page fields. A change of it changes no page that does not name it. It is a number of names, not of pages that show it: without `present` none does, and the origin leaves out a part that its access rules or an emergency restriction close. A page only on live is told by its live address on both channels. |
 | `difference` | How it differs. Null for a page on one side only. |
 
 `difference`:
@@ -118,10 +141,13 @@ not looked at. Null: they could not be told.
 | --- | --- |
 | `PAGE_LOST_PICTURES` | The page shows a picture of Media at fewer places than on live, or not at all. |
 | `PAGE_LOST_FILES` | The same for another file of Media, or a data file of its source is gone from the page. |
-| `PAGE_FEWER_PICTURE_FILES` | `pictureFiles` is `fewer`: a picture of the source may be gone. |
+| `PAGE_FEWER_PICTURE_FILES` | Live lists more stored picture files than the preview: a picture may be gone. Also when `pictureFiles` is `differ` or `not-known`, since a changed picture of Media cannot excuse the fall, and beside `PAGE_LOST_PICTURES`, which may be the reason. |
 | `PAGE_NOT_COMPARED` | `items.state` or `files.state` is not `compared`. |
-| `PAGE_BECOMES_PART` | A page of live is a header or footer in the preview: its public address goes. |
-| `PART_BECOMES_PAGE` | A header or footer of live is a page of its own in the preview: it gets a public address. |
+| `PAGE_BECOMES_PART` | A page of live is a header or footer in a result: its public address goes. |
+| `PART_BECOMES_PAGE` | A header or footer of live is a page of its own in a result: it gets a public address. |
+| `PUBLIC_ADDRESS_GONE` | `addressesGone` lists one or more. |
+| `ADDRESSES_NOT_KNOWN` | The records of a code release could not be read: `addressesGone` is null, and no page is told to become a header or footer, or to stop being one. |
+| `ACCESS_RULES_DIFFER` | The code of a result has other access rules than live's: addresses may close or open. Which ones is not told. |
 | `PAGES_ONLY_ON_LIVE` | Live has pages the preview does not (with `select`: in its folders). |
 | `PARTS_NOT_KNOWN` | `partsKnown` is false. |
 | `PREVIEW_MOVED`, `LIVE_MOVED` | The channel has another release now than the one compared. |
@@ -162,6 +188,8 @@ A storage that does not answer for a uses record fails the request; it is never 
 
 - Texts, and which values from collections changed: `other` tells that there is a difference.
 - The changed files of the code, and what they change on pages: `sameCode` tells that the code is another one.
-- Query indexes and the sitemap, which follow from the pages and the code.
+- The rows of query indexes and of the sitemap, which follow from the pages and the code. That one goes is told.
+- Which addresses other access rules close, and a page that moves to an address the same rules close.
+- A picture lost beside a new one with as many stored files, or more: `pictureFiles` is `differ` or `not-known` then.
 - Edits of the sources that are in no preview, and pages an update of the preview left out for their errors.
 - Pages only on live outside the folders of a `select`.

@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "b5d6242c742d6888",
+  "digest": "6e9448d3636fbae0",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",

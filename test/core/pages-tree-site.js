@@ -19,6 +19,7 @@ import {
   refKey,
   siteReleaseKey,
 } from '../../dist/publish/records.js';
+import { digestBytes } from '../../dist/shared/canonical.js';
 import { ensureBucket, openStore, removeLocalBucket } from '../../dist/store/index.js';
 
 export const CODE = `cd_${'c'.repeat(64)}`;
@@ -57,9 +58,13 @@ function writerOf(store) {
       old.status === 'ok' ? await store.putIfMatch(key, bytes, old.token) : await store.putCreateOnly(key, bytes);
     assert.ok(['ok', 'created'].includes(result.status), `${key}: ${result.status}`);
   }
-  async function writeCode(chrome, code = CODE) {
-    await put(codeReleaseKey(code), { schema: 'code-release/1', html_contract: 2, shell: 'shell.json' });
-    await put(codeFileKey(code, 'shell.json'), { chrome });
+  /** `query`, `access`: the texts of query.yaml and access.yaml; `head`: the site's icons. */
+  async function writeCode(chrome, code = CODE, { head, query, access } = {}) {
+    const texts = Object.entries({ 'query.yaml': query, 'access.yaml': access }).filter(([, text]) => text);
+    const files = Object.fromEntries(texts.map(([name, text]) => [name, digestBytes(Buffer.from(text))]));
+    await put(codeReleaseKey(code), { schema: 'code-release/1', html_contract: 2, shell: 'shell.json', files });
+    await put(codeFileKey(code, 'shell.json'), { chrome, head });
+    for (const [name, text] of texts) await store.putCreateOnly(codeFileKey(code, name), Buffer.from(text));
   }
   /**
    * Writes a release of `pages` on `channel` and points the channel's ref at it; answers its ID. `record`: more fields
@@ -90,7 +95,7 @@ function fakeContent(requests) {
   };
 }
 
-function runtimeOf({ dir, sites, requests }) {
+function runtimeOf({ dir, sites, requests, settings }) {
   return {
     logDetail() {},
     async sites() {
@@ -114,6 +119,7 @@ function runtimeOf({ dir, sites, requests }) {
         liveUrl: 'https://www.example.com',
         previewBaseHost: 'preview.example.net',
         liveHosts: ['www.example.com'],
+        ...settings,
       };
     },
     runContent: fakeContent(requests),
@@ -125,13 +131,16 @@ export async function pagesTreeSite() {
   const sites = { acme: { org: 'acme' }, other: { org: 'other' } };
   for (const id of Object.keys(sites)) Object.assign(sites[id], await storageOf(dir, `bucket-${id}`));
   const requests = [];
-  const runtime = runtimeOf({ dir, sites, requests });
+  const settings = {};
+  const runtime = runtimeOf({ dir, sites, requests, settings });
   const acme = writerOf(sites.acme.store);
   const other = writerOf(sites.other.store);
   await acme.writeCode({ header: HEADER });
   return {
     runtime,
     requests,
+    /** More settings of every site, for a test to change. */
+    settings,
     acme,
     other,
     async close() {

@@ -9,14 +9,24 @@ import {
   readChannelRef,
   readChannelRelease,
 } from '../../operations/preview-changes.js';
+import {
+  type AddressGone,
+  type RoleChanges,
+  addressesGone,
+  otherAccessRules,
+  roleChanges,
+} from '../../operations/release-diff/addresses.js';
+import { type CodeFacts, readCodeFacts } from '../../operations/release-diff/code-facts.js';
+import { type CodesRead, type OutcomeName, outcomesOf } from '../../operations/release-diff/outcomes.js';
 import { partsShown } from '../../operations/release-diff/parts-shown.js';
+import { publicationCode } from '../../publish/publication-code.js';
 import type { Channel, SiteRefRecord } from '../../publish/records.js';
 import { digestRecord } from '../../shared/canonical.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import type { ItemsNow } from '../../inspect/items-now.js';
 import { refusal } from '../errors.js';
 import { itemsNow } from '../media/items-now.js';
-import { type Chrome, type SiteReads, chromeOf } from '../pages/channel-sides.js';
+import type { SiteReads } from '../pages/channel-sides.js';
 import { decodeCursor, encodeCursor, pageOf } from '../pages/cursor.js';
 import { sideOfRecords } from '../pages/release-sides.js';
 import { keptOr } from '../pages/view-cache.js';
@@ -55,8 +65,6 @@ const NAMES_WITHIN_MS = 10_000;
 export const previewChanged = () =>
   refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
 
-const siteReads = ({ runtime, site, store }: DetailReads): SiteReads => ({ runtime, site: site.id, store });
-
 const readRefs = ({ store }: DetailReads) =>
   Promise.all([readChannelRef(store, 'preview'), readChannelRef(store, 'live')]);
 
@@ -74,32 +82,61 @@ async function readPair(reads: DetailReads, expected: string): Promise<PinnedPai
   return { preview: await pinned(reads, 'preview', preview), live: live && (await pinned(reads, 'live', live)) };
 }
 
-type Chromes = { live: Chrome; preview: Chrome };
+/** What a code release decides about addresses, kept by its ID as the releases are. */
+function codeFacts({ runtime, site, store }: DetailReads, code: string): Promise<CodeFacts> {
+  return keptOr(runtime, site.id, JSON.stringify(['code-facts', code]), () => readCodeFacts(store, code));
+}
 
-/** The header and footer by the code each channel runs; null when a code's records cannot be read. */
-async function readChromes(reads: DetailReads, { preview, live }: PinnedPair): Promise<Chromes | null> {
-  const chromeOfCode = (release: PinnedRelease | null) =>
-    chromeOf(siteReads(reads), release && { code: release.sr.code_release });
+const NO_CODE: CodeFacts = { chrome: null, hasIcon: false, query: null, access: null };
+
+/** The facts of every code a result may run; null when the records of one cannot be read. */
+async function readCodes(reads: DetailReads, { preview, live }: PinnedPair): Promise<CodesRead | null> {
+  const newCode = live && publicationCode(preview.sr, live.sr.code_release).newCode;
   try {
-    return { preview: await chromeOfCode(preview), live: await chromeOfCode(live) };
+    return {
+      preview: await codeFacts(reads, preview.sr.code_release),
+      live: live === null ? NO_CODE : await codeFacts(reads, live.sr.code_release),
+      newCode: newCode === null ? null : await codeFacts(reads, newCode),
+    };
   } catch (error) {
-    reads.runtime.logDetail(`release detail: the header and footer were not read: ${String(error)}`);
+    reads.runtime.logDetail(`release detail: the records of a code release were not read: ${String(error)}`);
     return null;
   }
 }
 
-function partsOf(chromes: Chromes | null, { preview, live }: PinnedPair): PartsOfPair {
-  if (chromes === null) return null;
+function partsOf(codes: CodesRead | null, { preview, live }: PinnedPair): PartsOfPair {
+  if (codes === null) return null;
   return {
-    preview: partsShown(chromes.preview, preview.cr),
-    live: partsShown(chromes.live, live?.cr ?? { entries: {} }),
+    preview: partsShown(codes.preview.chrome, preview.cr),
+    live: partsShown(codes.live.chrome, live?.cr ?? { entries: {} }),
+  };
+}
+
+/** What becomes of public addresses in every result; `gone` and `access` null: not known. */
+interface AddressFacts {
+  roles: RoleChanges;
+  gone: AddressGone[] | null;
+  access: OutcomeName[];
+}
+
+function addressFacts({ config }: DetailReads, { pair, codes }: AnswerParts, sent: Told['pages']): AddressFacts {
+  const { preview, live } = pair;
+  if (codes === null) return { roles: new Map(), gone: null, access: [] };
+  if (live === null) return { roles: new Map(), gone: [], access: [] };
+  const publication = publicationCode(preview.sr, live.sr.code_release);
+  const outcomes = outcomesOf({ live, preview, sent, publication, codes });
+  const from = { live, code: codes.live, outcomes, sitemapOrigin: config.sitemapOrigin ?? null };
+  return {
+    roles: roleChanges(live, codes.live, outcomes),
+    gone: addressesGone(from),
+    access: otherAccessRules(codes.live, outcomes),
   };
 }
 
 /** What one answer is made of, each thing read once. */
 interface AnswerParts {
   pair: PinnedPair;
-  chromes: Chromes | null;
+  codes: CodesRead | null;
   local: LocalFacts;
 }
 
@@ -109,11 +146,11 @@ const sideOfRelease = (channel: Channel, { id, sr, cr }: PinnedRelease) =>
   sideOfRecords(channel, id, { site: { ...sr }, content: { ...cr } });
 
 /** The view a selection is resolved in: made of what was read, so no second read and no record of its own. */
-const viewFor = ({ config }: DetailReads, { pair, chromes, local }: AnswerParts): Promise<PagesView> =>
+const viewFor = ({ config }: DetailReads, { pair, codes, local }: AnswerParts): Promise<PagesView> =>
   viewOfReleases(config, {
     preview: sideOfRelease('preview', pair.preview),
     live: pair.live && sideOfRelease('live', pair.live),
-    chrome: chromes === null ? undefined : chromes.preview,
+    chrome: codes === null ? undefined : codes.preview.chrome,
     selections: local.selections,
     inputs: local.recorded.preview?.inputs ?? null,
   });
@@ -146,12 +183,23 @@ async function movedSince(reads: DetailReads, { preview, live }: PinnedPair): Pr
   return warnings;
 }
 
-const NOT_COMPARED: ReadonlySet<ChangeWarning['code']> = new Set(['PAGE_NOT_COMPARED', 'PARTS_NOT_KNOWN']);
+const NOT_COMPARED: ReadonlySet<ChangeWarning['code']> = new Set([
+  'PAGE_NOT_COMPARED',
+  'PARTS_NOT_KNOWN',
+  'ADDRESSES_NOT_KNOWN',
+]);
 
-function generalWarnings({ onlyLive }: Told, partsKnown: boolean): ChangeWarning[] {
+function generalWarnings({ onlyLive }: Told, partsKnown: boolean, addresses: AddressFacts): ChangeWarning[] {
+  const { gone, access } = addresses;
   const warnings: ChangeWarning[] = [];
   if (onlyLive.length > 0) warnings.push({ code: 'PAGES_ONLY_ON_LIVE', page: null });
+  if (gone !== null && gone.length > 0) {
+    const when = [...new Set(gone.flatMap((address) => address.when))];
+    warnings.push({ code: 'PUBLIC_ADDRESS_GONE', page: null, when });
+  }
+  if (access.length > 0) warnings.push({ code: 'ACCESS_RULES_DIFFER', page: null, when: access });
   if (!partsKnown) warnings.push({ code: 'PARTS_NOT_KNOWN', page: null });
+  if (gone === null) warnings.push({ code: 'ADDRESSES_NOT_KNOWN', page: null });
   return warnings;
 }
 
@@ -170,19 +218,21 @@ export async function detailedChanges(reads: DetailReads, input: Input): Promise
   const { privateValues } = reads.site;
   const [scrub, scrubName] = [scrubberFor(privateValues), fieldScrubberFor(privateValues)];
   const pair = await readPair(reads, input.preview);
-  const [chromes, local] = [await readChromes(reads, pair), await readLocalFacts(reads.config, pair)];
-  const { changes, marks } = await changesOf(reads, input, { pair, chromes, local });
-  const parts = partsOf(chromes, pair);
-  const rows = changeRows(pair, changes, parts);
+  const answerParts = { pair, codes: await readCodes(reads, pair), local: await readLocalFacts(reads.config, pair) };
+  const { changes, marks } = await changesOf(reads, input, answerParts);
+  const parts = partsOf(answerParts.codes, pair);
+  const addresses = addressFacts(reads, answerParts, changes.pages);
+  const rows = changeRows(pair, changes, addresses.roles);
   const { compared, cursor } = await comparedPages(reads, input, rows, pair);
   const rights = detailRights(reads.ctx, reads.site);
   const { names, items } = await readNames(reads, rights.items ? itemsIn(compared) : []);
-  const told = [...warningsIn(compared, parts), ...generalWarnings(changes, parts !== null)];
+  const told = [...warningsIn(compared, addresses.roles), ...generalWarnings(changes, parts !== null, addresses)];
   const detail: ChangeDetail = {
-    ...pairFacts(pair, local, scrub),
+    ...pairFacts(pair, answerParts.local, scrub),
     warnings: [...told, ...(await movedSince(reads, pair))],
     complete: !told.some(({ code }) => NOT_COMPARED.has(code)),
     partsKnown: parts !== null,
+    addressesGone: addresses.gone,
     names,
     marks,
     total: rows.length,

@@ -83,6 +83,10 @@ function pictureKeys(entry: ContentEntry): Set<string> {
   return new Set(asLiveEntry(entry).media.filter((key) => !data.has(key)));
 }
 
+/** Whether live lists more stored picture files than the preview, whatever the files are. */
+export const pictureFilesFell = ({ live, preview }: EntryPair): boolean =>
+  pictureKeys(preview).size < pictureKeys(live).size;
+
 export function comparePictureFiles({ live, preview }: EntryPair): PictureFiles {
   const [before, now] = [pictureKeys(live), pictureKeys(preview)];
   const isWithin = [...now].every((key) => before.has(key));

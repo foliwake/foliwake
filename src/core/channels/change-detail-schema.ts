@@ -96,26 +96,35 @@ const difference = z.object({
   other: z.enum(['none', 'differs', 'not-known']),
 });
 
-const partShown = z.object({ slots: z.array(z.enum(CHROME_SLOTS)), pages: z.number() }).nullable();
+/** `pages` name it; it is shown there only when the release has it (`present`) and no access rule closes it. */
+const partShown = z
+  .object({ slots: z.array(z.enum(CHROME_SLOTS)), pages: z.number(), present: z.boolean() })
+  .nullable();
 
 const changedPage = z.object({
   id: z.string(),
   /** Its address in the preview; of a page only on live, the one there. */
   path: z.string(),
   title: z.string().nullable(),
-  /** `role`: its entry is the same, and it is a header or footer page on one side only. */
+  /** `role`: its entry is the same, and it becomes a header or footer page in a result, or stops being one. */
   change: z.enum(['new', 'changed', 'moved', 'live-only', 'role']),
   livePath: z.string().nullable(),
   /** `moved` and `live-only`: the page that has its live address in the preview; null: none. */
   livePathTakenBy: z.string().nullable(),
   /**
-   * Its address names a header or footer: how many pages show it, on each channel. Null: it does on neither. A page
+   * Its address names a header or footer: how many pages name it, on each channel. Null: it does on neither. A page
    * only on live is told by its live address on both.
    */
   shared: z.object({ live: partShown, preview: partShown }).nullable(),
   /** Null for a page that is on one side only. */
   difference: difference.nullable(),
 });
+
+/**
+ * The ways this preview can go live: `pages`: they are published, live keeps its code; `new-code`: together with the
+ * code that is not live; `migration`: the preview a migration made is committed as it is.
+ */
+const when = z.array(z.enum(['pages', 'new-code', 'migration']));
 
 export const WARNING_CODES = [
   'PAGE_LOST_PICTURES',
@@ -125,6 +134,9 @@ export const WARNING_CODES = [
   'PAGE_BECOMES_PART',
   'PART_BECOMES_PAGE',
   'PAGES_ONLY_ON_LIVE',
+  'PUBLIC_ADDRESS_GONE',
+  'ADDRESSES_NOT_KNOWN',
+  'ACCESS_RULES_DIFFER',
   'PREVIEW_MOVED',
   'LIVE_MOVED',
   'PARTS_NOT_KNOWN',
@@ -137,11 +149,18 @@ export const changeDetailSchema = z.object({
   /** Null: nothing is live, so nothing is said. */
   publication: publication.nullable(),
   /** `page` is null for a warning about the whole preview, which every answer of a list repeats. */
-  warnings: z.array(z.object({ code: z.enum(WARNING_CODES), page: z.string().nullable() })),
+  warnings: z.array(
+    /** `when`: the results it is about, for a warning about what becomes of public addresses. */
+    z.object({ code: z.enum(WARNING_CODES), page: z.string().nullable(), when: when.optional() }),
+  ),
   /** Every page of this answer was compared, and the headers and footers are known. */
   complete: z.boolean(),
   /** False: the header and footer pages could not be told, and `shared` is null everywhere. */
   partsKnown: z.boolean(),
+  /** Public addresses that are no pages, that live answers and a result would not; null: not known. */
+  addressesGone: z
+    .array(z.object({ path: z.string(), kind: z.enum(['index', 'sitemap', 'icon', 'plain']), when }))
+    .nullable(),
   /** Whether Media said what its items are now; null: no item to ask about. */
   names: z.enum(['read', 'unread']).nullable(),
   /** With `select`: whether `edited` and `dataUpdated` of `selected` are known; else they are false everywhere. */

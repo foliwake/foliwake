@@ -296,7 +296,12 @@ describe('files of the source and stored pictures', () => {
     ['same', { media: [one] }, { media: [one], text: 'other' }, []],
     ['fewer', { media: [one, two] }, { media: [one] }, ['PAGE_FEWER_PICTURE_FILES p']],
     ['differ', { media: [one] }, { media: [two] }, []],
-    ['not-known', { media: [one, two], items: [`${A}@1`] }, { media: [one] }, ['PAGE_LOST_PICTURES p']],
+    [
+      'not-known',
+      { media: [one, two], items: [`${A}@1`] },
+      { media: [one] },
+      ['PAGE_LOST_PICTURES p', 'PAGE_FEWER_PICTURE_FILES p'],
+    ],
   ];
   for (const [state, live, preview, warnings] of cases) {
     test(`stored picture files: ${state}`, async () => {
@@ -306,6 +311,16 @@ describe('files of the source and stored pictures', () => {
       assert.deepEqual(codesOf(answer), warnings);
     });
   }
+
+  test('a picture of Media replaced beside a lost picture of the source: the fall is told all the same', async () => {
+    const three = `media/${sha('3')}.webp`;
+    const live = { media: [one, two], items: [`${A}@1`] };
+    const fell = await itemsOf(live, { media: [three], items: [`${A}@2`] });
+    assert.equal(fell.page.difference.pictureFiles, 'not-known');
+    assert.deepEqual(codesOf(fell.answer), ['PAGE_FEWER_PICTURE_FILES p']);
+    const same = await itemsOf(live, { media: [one, three], items: [`${A}@2`] });
+    assert.deepEqual(codesOf(same.answer), [], 'as many files as before');
+  });
 
   test('the stored copy of a data file is no picture', async () => {
     const files = { 'data/a.geojson': dataFile('a') };

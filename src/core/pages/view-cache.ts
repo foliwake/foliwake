@@ -6,7 +6,7 @@ import type { CoreRuntime } from '../runtime.js';
 
 /**
  * Values kept per site: of a view its two releases, the header and footer of its code, its facts and its rows; of
- * `channels.changes` with `detail` the records of the two releases, and the header and footer of live's code.
+ * `channels.changes` with `detail` the records of the two releases and the facts of their codes.
  */
 const VALUES_PER_SITE = 8;
 

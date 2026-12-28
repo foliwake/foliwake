@@ -4,7 +4,7 @@ import { samePageInputs } from '../../bindings/review.js';
 import { PICTURE_KIND } from '../../catalog/index.js';
 import { asLiveEntry } from '../../publish/preview-entries.js';
 import { type ContentEntry, entryDigest } from '../../publish/records.js';
-import { type FilesCompared, type PictureFiles, compareFiles, comparePictureFiles } from './files.js';
+import { type FilesCompared, type PictureFiles, compareFiles, comparePictureFiles, pictureFilesFell } from './files.js';
 import type { UsesRecords } from './item-binding.js';
 import { type EntryPair, type ItemChange, type ItemsCompared, compareItems } from './item-uses.js';
 
@@ -62,13 +62,14 @@ export function pageDifference(pair: EntryPair, records: UsesRecords): PageDiffe
   return { ...told, other: otherOf(pair, told) };
 }
 
-export function pageWarnings({ items, files, pictureFiles }: PageDifference): PageWarning[] {
+export function pageWarnings(pair: EntryPair, { items, files }: PageDifference): PageWarning[] {
   const lost = items.changes.filter(isLoss);
   const warnings: PageWarning[] = [];
   if (lost.some(isPicture)) warnings.push('PAGE_LOST_PICTURES');
   if (lost.some((item) => !isPicture(item)) || files.changes.some(({ change }) => change === 'removed'))
     warnings.push('PAGE_LOST_FILES');
-  if (pictureFiles === 'fewer') warnings.push('PAGE_FEWER_PICTURE_FILES');
+  // Also beside a changed picture of the catalog: its files have no names here, so they cannot excuse the fall.
+  if (pictureFilesFell(pair)) warnings.push('PAGE_FEWER_PICTURE_FILES');
   if (items.state !== 'compared' || files.state !== 'compared') warnings.push('PAGE_NOT_COMPARED');
   return warnings;
 }

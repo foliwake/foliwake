@@ -3,7 +3,13 @@
 import { type PlacedEntry, type PreviewChanges, changesBetween, pagesById } from '../../operations/preview-changes.js';
 import { type UsesRecords, readUsesRecords } from '../../operations/release-diff/item-binding.js';
 import { recordsNeeded } from '../../operations/release-diff/item-uses.js';
-import { type PageDifference, pageDifference, pageWarnings } from '../../operations/release-diff/page-difference.js';
+import type { RoleChanges } from '../../operations/release-diff/addresses.js';
+import {
+  type PageDifference,
+  type PageWarning,
+  pageDifference,
+  pageWarnings,
+} from '../../operations/release-diff/page-difference.js';
 import type { PartsShown } from '../../operations/release-diff/parts-shown.js';
 import type { ContentEntry } from '../../publish/records.js';
 import type { Store } from '../../store/types.js';
@@ -38,29 +44,16 @@ function changeOf(live: PlacedEntry | null, preview: PlacedEntry | null, isSameE
   return isSameEntry ? 'role' : 'changed';
 }
 
-type RoleChange = 'PAGE_BECOMES_PART' | 'PART_BECOMES_PAGE';
-
-/**
- * Whether a page of live has an address of its own on one side only: a header or footer page has none. A page the
- * preview lacks stays at its address, so the preview's own headers and footers decide about it too.
- */
-function roleChange({ live, preview }: Pick<ChangeRow, 'live' | 'preview'>, parts: PartsOfPair): RoleChange | null {
-  if (parts === null || live === null) return null;
-  const isPart = { live: parts.live.has(live.path), preview: parts.preview.has((preview ?? live).path) };
-  if (isPart.live === isPart.preview) return null;
-  return isPart.preview ? 'PAGE_BECOMES_PART' : 'PART_BECOMES_PAGE';
-}
-
 const byKey = (a: ChangeRow, b: ChangeRow): number => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 
 /**
- * The rows of the pages that `changes` names, and of every page whose role changes, sorted. The role is never left
- * out of a selection: a field of another page decides it, and the page itself may be equal on both sides.
+ * The rows of the pages that `changes` names, and of every page whose role changes in a result, sorted: a field of
+ * another page decides the role, so the page itself may be equal on both sides, or not be selected.
  */
 export function changeRows(
   pair: PinnedPair,
   changes: Pick<PreviewChanges, 'pages' | 'onlyLive'>,
-  parts: PartsOfPair,
+  roles: RoleChanges,
 ): ChangeRow[] {
   const [inPreview, onLive] = [pagesById(pair.preview), pagesById(pair.live)];
   const named = new Set([...changes.pages, ...changes.onlyLive].map(({ id }) => id));
@@ -68,7 +61,7 @@ export function changeRows(
   const rows: ChangeRow[] = [];
   for (const id of new Set([...inPreview.keys(), ...onLive.keys()])) {
     const [live, preview] = [onLive.get(id) ?? null, inPreview.get(id) ?? null];
-    if (!named.has(id) && roleChange({ live, preview }, parts) === null) continue;
+    if (!named.has(id) && !roles.has(id)) continue;
     rows.push({ ...placeOf(id, live, preview), change: changeOf(live, preview, !entriesDiffer.has(id)) });
   }
   return rows.sort(byKey);
@@ -82,6 +75,7 @@ function pairOf({ live, preview }: ChangeRow): { live: ContentEntry; preview: Co
 export interface ComparedRow {
   row: ChangeRow;
   difference: PageDifference | null;
+  warnings: PageWarning[];
 }
 
 /** How the pages of one answer differ; reads at most two records for each. */
@@ -93,7 +87,9 @@ export async function compareRows(store: Pick<Store, 'get'>, rows: readonly Chan
   );
   return rows.map((row, at) => {
     const pair = pairs[at]!;
-    return { row, difference: pair && pageDifference(pair, records) };
+    if (pair === null) return { row, difference: null, warnings: [] };
+    const difference = pageDifference(pair, records);
+    return { row, difference, warnings: pageWarnings(pair, difference) };
   });
 }
 
@@ -101,11 +97,10 @@ export const itemsIn = (compared: readonly ComparedRow[]): string[] => [
   ...new Set(compared.flatMap(({ difference }) => difference?.items.changes.map(({ item }) => item) ?? [])),
 ];
 
-export const warningsIn = (compared: readonly ComparedRow[], parts: PartsOfPair): ChangeWarning[] =>
-  compared.flatMap(({ row, difference }) => {
-    const role = roleChange(row, parts);
-    const codes = [...(difference === null ? [] : pageWarnings(difference)), ...(role === null ? [] : [role])];
-    return codes.map((code) => ({ code, page: row.id }));
+export const warningsIn = (compared: readonly ComparedRow[], roles: RoleChanges): ChangeWarning[] =>
+  compared.flatMap(({ row: { id }, warnings }) => {
+    const role = roles.get(id);
+    return [...warnings.map((code) => ({ code, page: id })), ...(role === undefined ? [] : [{ ...role, page: id }])];
   });
 
 /** What an answer adds to the rows. */

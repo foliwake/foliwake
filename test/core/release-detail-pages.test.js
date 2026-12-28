@@ -83,10 +83,13 @@ describe('headers and footers', () => {
     const live = [...(await parts('1')), await s.page('p'), await s.page('q')];
     const answer = await s.changes(live, [...(await parts('2')), await s.page('p'), await s.page('q'), special]);
     assert.deepEqual(pageIn(answer, 'header').shared, {
-      live: { slots: ['header'], pages: 3 },
-      preview: { slots: ['header'], pages: 2 },
+      live: { slots: ['header'], pages: 3, present: true },
+      preview: { slots: ['header'], pages: 2, present: true },
     });
-    assert.deepEqual(pageIn(answer, 'other').shared, { live: null, preview: { slots: ['header'], pages: 1 } });
+    assert.deepEqual(pageIn(answer, 'other').shared, {
+      live: null,
+      preview: { slots: ['header'], pages: 1, present: true },
+    });
     assert.equal(pageIn(answer, 'special').shared, null);
   });
 
@@ -103,7 +106,7 @@ describe('headers and footers', () => {
     const answer = await withOverride({ live: false, preview: true });
     const x = pageIn(answer, 'x');
     assert.deepEqual([x.change, x.difference.other], ['role', 'none']);
-    assert.deepEqual(x.shared, { live: null, preview: { slots: ['header'], pages: 1 } });
+    assert.deepEqual(x.shared, { live: null, preview: { slots: ['header'], pages: 1, present: true } });
     assert.deepEqual(codesOf(answer), ['PAGE_BECOMES_PART x']);
     assert.deepEqual(
       answer.pages.map(({ id }) => id),
@@ -137,6 +140,45 @@ describe('headers and footers', () => {
     );
   });
 
+  const whenOf = (answer, code) => answer.detail.warnings.find((warning) => warning.code === code)?.when;
+
+  test('a page that moves in the preview but is not selected is judged where it stays: it becomes the header', async () => {
+    const live = [await s.page('p'), await s.page('x')];
+    const preview = [await s.page('p', { fields: { header: '/x' } }), await s.page('x', { path: '/y' })];
+    const chosen = await s.changes(live, preview, { input: { select: { pages: ['p'] } } });
+    assert.deepEqual(codesOf(chosen), ['PAGE_BECOMES_PART x']);
+    assert.deepEqual(whenOf(chosen, 'PAGE_BECOMES_PART'), ['pages']);
+    assert.equal(pageIn(chosen, 'x').change, 'moved');
+    const all = await s.changes(live, preview);
+    assert.deepEqual(codesOf(all), [], 'with its move published it is no header');
+  });
+
+  test('a selection without the page that names it changes no role', async () => {
+    const live = [await s.page('p'), await s.page('q'), await s.page('x')];
+    const over = await s.page('p', { fields: { header: '/x' } });
+    const preview = [over, await s.page('q', { text: 'other' }), await s.page('x')];
+    const answer = await s.changes(live, preview, { input: { select: { pages: ['q'] } } });
+    assert.deepEqual(codesOf(answer), []);
+    assert.deepEqual(
+      answer.detail.pages.map(({ id }) => id),
+      ['q'],
+    );
+  });
+
+  test('waiting code that names another header: told with the results in which it counts', async () => {
+    const pages = [await s.page('p'), await s.page('new-header', { path: '/parts/new-header' })];
+    const answer = await s.changes(pages, pages, { previewOptions: { update: 'migration', code: NEW_CODE } });
+    assert.deepEqual(codesOf(answer), ['PAGE_BECOMES_PART new-header']);
+    assert.deepEqual(whenOf(answer, 'PAGE_BECOMES_PART'), ['new-code', 'migration']);
+    const named = await s.changes(pages, pages, { previewOptions: { record: { prepared_for_code: NEW_CODE } } });
+    assert.deepEqual(whenOf(named, 'PAGE_BECOMES_PART'), ['new-code']);
+  });
+
+  test('pages that name a header the release does not have are counted as names, and it is told to be absent', async () => {
+    const answer = await s.changes([await s.page('x')], [await s.page('p', { fields: { header: '/x' } })]);
+    assert.deepEqual(pageIn(answer, 'x').shared.preview, { slots: ['header'], pages: 1, present: false });
+  });
+
   test('another header field is another content of the page, whatever its pictures do', async () => {
     const live = [await s.page('p', { items: [`${newItem()}@1`] })];
     const answer = await s.changes(live, [await s.page('p', { fields: { header: '/nowhere' } })]);
@@ -150,7 +192,93 @@ describe('headers and footers', () => {
     });
     assert.deepEqual([answer.detail.partsKnown, answer.detail.complete], [false, false]);
     assert.equal(pageIn(answer, 'p').shared, null);
-    assert.deepEqual(codesOf(answer), ['PARTS_NOT_KNOWN']);
+    assert.deepEqual(codesOf(answer), ['PARTS_NOT_KNOWN', 'ADDRESSES_NOT_KNOWN']);
+    assert.equal(answer.detail.addressesGone, null);
+  });
+});
+
+describe('public addresses that are no pages', () => {
+  const query = (targets, sitemap) =>
+    [
+      'version: 1',
+      'indices:',
+      ...targets.flatMap((target, at) => [
+        `  i${at}:`,
+        "    include: ['/**']",
+        `    target: ${target}`,
+        '    properties: [title]',
+      ]),
+      ...(sitemap ? ['sitemap:', '  source: i0', `  target: ${sitemap}`] : []),
+      '',
+    ].join('\n');
+  const code = (letter) => `cd_${letter.repeat(64)}`;
+  const [WITH, WITHOUT, BROKEN] = [code('1'), code('2'), code('3')];
+  const digest = `sha256:${'0'.repeat(64)}`;
+  const onLive = {
+    code: WITH,
+    record: {
+      indexes: { '/a.json': { digest, rows: 0, columns: [] }, '/b.json': { digest, rows: 0, columns: [] } },
+      sitemap: { digest, origin: 'https://www.example.com', urls: 1, target: '/map.xml' },
+    },
+  };
+
+  before(async () => {
+    const head = { icon: 'icons/site.png' };
+    await s.acme.writeCode(null, WITH, { head, query: query(['/a.json', '/b.json'], '/map.xml'), access: 'one' });
+    await s.acme.writeCode(null, WITHOUT, { query: query(['/b.json', '/c.json']), access: 'two' });
+    await s.acme.writeCode(null, BROKEN, { query: 'version: nothing' });
+  });
+  after(() => Object.assign(s.settings, { sitemapOrigin: undefined }));
+
+  const goneIn = async (previewOptions, pages = {}) => {
+    const answer = await s.changes(pages.live ?? [await s.page('p')], pages.preview ?? [await s.page('p')], {
+      liveOptions: onLive,
+      previewOptions,
+    });
+    return { answer, gone: answer.detail.addressesGone };
+  };
+
+  test('an index, the sitemap and the icon that new code no longer has, with the results they go in', async () => {
+    s.settings.sitemapOrigin = 'https://www.example.com';
+    const { answer, gone } = await goneIn({ code: WITHOUT, update: 'migration' });
+    const when = ['new-code', 'migration'];
+    assert.deepEqual(gone, [
+      { path: '/a.json', kind: 'index', when },
+      { path: '/favicon.ico', kind: 'icon', when },
+      { path: '/map.xml', kind: 'sitemap', when },
+    ]);
+    const told = answer.detail.warnings.filter(({ page }) => page === null);
+    assert.deepEqual(told, [
+      { code: 'PUBLIC_ADDRESS_GONE', page: null, when },
+      { code: 'ACCESS_RULES_DIFFER', page: null, when },
+    ]);
+  });
+
+  test('live keeps its code: every address stays, but the sitemap of a site without its origin goes', async () => {
+    s.settings.sitemapOrigin = 'https://www.example.com';
+    const kept = await goneIn({ code: WITH });
+    assert.deepEqual([kept.gone, codesOf(kept.answer)], [[], []]);
+    s.settings.sitemapOrigin = null;
+    const { answer, gone } = await goneIn({ code: WITH });
+    assert.deepEqual(gone, [{ path: '/map.xml', kind: 'sitemap', when: ['pages'] }]);
+    assert.deepEqual(codesOf(answer), ['PUBLIC_ADDRESS_GONE']);
+  });
+
+  test('a page /index beside the root page: their one plain address answers neither', async () => {
+    s.settings.sitemapOrigin = 'https://www.example.com';
+    const root = await s.page('root', { path: '/' });
+    const both = { live: [root], preview: [root, await s.page('index', { path: '/index' })] };
+    const { gone } = await goneIn({ code: WITH }, both);
+    assert.deepEqual(gone, [{ path: '/index.plain.html', kind: 'plain', when: ['pages'] }]);
+    const moved = { live: [root], preview: [{ ...root, path: '/start' }] };
+    assert.deepEqual((await goneIn({ code: WITH }, moved)).gone, [], 'gone with its page, which is told');
+  });
+
+  test('a query.yaml that cannot be read: not known, never none', async () => {
+    const { answer, gone } = await goneIn({ record: { prepared_for_code: BROKEN }, code: WITH });
+    assert.equal(gone, null);
+    assert.ok(codesOf(answer).includes('ADDRESSES_NOT_KNOWN'));
+    assert.equal(answer.detail.complete, false);
   });
 });
 
