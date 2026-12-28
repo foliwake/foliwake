@@ -1,5 +1,6 @@
 // The bytes of pictures, outside core's JSON calls (src/http/session-media.ts): an original sent and read whole, and the
 // small picture of a version. All carry the session's CSRF header, so a thumbnail is fetched, never named in an <img>.
+// Only an <audio> names an address: the server takes it from a player of this page without the header.
 import type { ApiErrorBody } from './types';
 import { ApiError, CSRF_HEADER, type AdminApi } from './client';
 import type { StoredFile } from './media-types';
@@ -15,13 +16,12 @@ export interface PictureOf {
 const enc = encodeURIComponent;
 
 async function send(api: AdminApi, path: string, init: RequestInit): Promise<Response> {
-  const headers = api.csrfToken ? { [CSRF_HEADER]: api.csrfToken } : undefined;
-  const response = await fetch(path, { ...init, credentials: 'same-origin', ...(headers ? { headers } : {}) }).catch(
-    (error: unknown) => {
-      if (init.signal?.aborted) throw error;
-      throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached.' });
-    },
-  );
+  const headers = new Headers(init.headers);
+  if (api.csrfToken) headers.set(CSRF_HEADER, api.csrfToken);
+  const response = await fetch(path, { ...init, credentials: 'same-origin', headers }).catch((error: unknown) => {
+    if (init.signal?.aborted) throw error;
+    throw new ApiError(0, { code: 'NETWORK', message: 'The admin server could not be reached.' });
+  });
   if (response.ok) return response;
   if (response.status === 401) api.onUnauthorized?.();
   const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
@@ -41,6 +41,15 @@ export async function sendOriginal(
 
 const versionPath = ({ site, item, version }: PictureOf): string =>
   `/api/sites/${enc(site)}/media/items/${enc(item)}/versions/${version}`;
+
+/** Where a player reads a recording. */
+export const originalAddress = versionPath;
+
+/** Fails with the server's reason when a version cannot be read; its first byte is asked for, not the file. */
+export async function whyUnread(api: AdminApi, of: PictureOf): Promise<void> {
+  const first = { range: 'bytes=0-0' };
+  await (await send(api, versionPath(of), { method: 'GET', headers: first })).arrayBuffer();
+}
 
 /** The original of a version as it was uploaded, under the name the server gives the file. */
 export async function original(api: AdminApi, of: PictureOf): Promise<{ name: string; blob: Blob }> {

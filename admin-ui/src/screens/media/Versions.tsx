@@ -4,11 +4,13 @@ import type { ChannelUses, MediaItem, MediaUses, SizedVersion } from '../../api/
 import { formatBytes } from '../storage/summary-texts';
 import { DownloadButton, DownloadProblem, useDownload } from './DownloadOriginal';
 import { FileMark, Thumb } from './Thumb';
-import { formatName, isPicture, isTooLargeToDownload } from './file-kind';
+import { Player } from './Player';
+import { formatName, isPicture, isRecording, isTooLargeToDownload } from './file-kind';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { when } from '@/lib/time';
+import { cn } from '@/lib/utils';
 
 /** "PNG · 1200 × 800 · 1.8 MB"; without the size in pixels when the storage has no record of it. */
 export function factsOf(version: SizedVersion): string {
@@ -58,6 +60,20 @@ function LookButton({ site, item, n, onLook }: Pick<VersionsProps, 'site' | 'ite
   );
 }
 
+/** Before the words of a version: a small picture, or the type of a file. A recording has its player below them. */
+function Sight({
+  site,
+  item,
+  version,
+  onLook,
+}: Pick<VersionsProps, 'site' | 'item' | 'onLook'> & { version: SizedVersion }) {
+  if (isPicture(item)) return <LookButton site={site} item={item} n={version.n} onLook={onLook} />;
+  if (isRecording(item)) return null;
+  return <FileMark version={version} className="h-11 w-16 shrink-0 rounded-md" />;
+}
+
+const ROW = 'flex items-center gap-3 border-b py-2 last:border-0 max-sm:flex-wrap';
+
 export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps) {
   const current = currentOf(item);
   const download = useDownload(site);
@@ -69,12 +85,8 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
       </h3>
       <ul className="grid text-sm" data-testid="media-versions">
         {item.versions.toReversed().map((version) => (
-          <li key={version.n} className="flex items-center gap-3 border-b py-2 last:border-0 max-sm:flex-wrap">
-            {isPicture(item) ? (
-              <LookButton site={site} item={item} n={version.n} onLook={onLook} />
-            ) : (
-              <FileMark version={version} className="h-11 w-16 shrink-0 rounded-md" />
-            )}
+          <li key={version.n} className={cn(ROW, isRecording(item) && 'flex-wrap')}>
+            <Sight site={site} item={item} version={version} onLook={onLook} />
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
                 Version {version.n}
@@ -103,6 +115,9 @@ export function Versions({ site, item, uses, onLook, onRestore }: VersionsProps)
                 isTooLarge={isTooLargeToDownload(version)}
               />
             </span>
+            {isRecording(item) ? (
+              <Player of={{ site, item: item.id, version: version.n }} title={item.title} className="basis-full" />
+            ) : null}
           </li>
         ))}
       </ul>

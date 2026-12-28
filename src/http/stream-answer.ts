@@ -20,6 +20,8 @@ const SLICE_BYTES = 64 * 1024;
 type Pieces = AsyncGenerator<Uint8Array>;
 
 export interface OpenedFile {
+  /** 206 when the pieces are one range of the file. Default: 200. */
+  status?: 200 | 206;
   headers: Record<string, string>;
   pieces: Pieces;
 }
@@ -33,7 +35,7 @@ export interface FileSource {
 
 /** Who gets it. Each promise settles once the bytes left for the client; it may never settle. */
 export interface FileSink {
-  begin(headers: Record<string, string>): void;
+  begin(headers: Record<string, string>, status: 200 | 206): void;
   write(slice: Uint8Array): Promise<void>;
   end(): Promise<void>;
 }
@@ -68,11 +70,11 @@ async function openWatched(source: FileSource, watch: IdleWatch): Promise<Opened
 /** Sends the file of `source` to `sink`. Throws whatever ended it before its end, with the headers sent or not. */
 export async function transfer(source: FileSource, sink: FileSink, watch: IdleWatch): Promise<void> {
   if (source.admit) await watch.during(() => source.admit!(), silentStore);
-  const { headers, pieces } = await openWatched(source, watch);
+  const { status = 200, headers, pieces } = await openWatched(source, watch);
   const read = () => watch.during(() => pieces.next(), silentStore);
   try {
     let next = await read();
-    sink.begin(headers);
+    sink.begin(headers, status);
     while (!next.done) {
       for (const slice of slicesOf(next.value)) await watch.during(() => sink.write(slice), idleClient);
       next = await read();
@@ -90,7 +92,7 @@ function sinkOf(res: ServerResponse): FileSink {
       begin((error) => (error ? reject(new ClientGone()) : resolve()));
     });
   return {
-    begin: (headers) => void res.writeHead(200, headers),
+    begin: (headers, status) => void res.writeHead(status, headers),
     write: (slice) => settling((done) => res.write(slice, done)),
     end: () => settling((done) => res.end(done)),
   };

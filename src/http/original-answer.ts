@@ -1,28 +1,30 @@
-// The file of a version of an item as an HTTP answer, for a sign-in key and for a session alike: sent as it comes from
-// the storage, to be saved and never shown, by the one policy of files that are only downloaded
-// (docs/contracts/media-catalog.md §8.1). Pictures are on their way a few at a time in a server process, the others
-// wait: a page may ask for hundreds at once. A file of another kind may take an hour, so it has no part in those turns
-// and a bound of its own, over which it is refused (download-bound.ts).
-// A client that goes away, waiting or served, ends the work, the read from the storage included.
+// The file of a version of an item as an HTTP answer, for a sign-in key and for a session alike: whole or one range of
+// it (original-parts.ts), sent as it comes from the storage, to be saved and never shown. Of a range only that range
+// is read (docs/contracts/media-catalog.md §8). Pictures are on their way a few at a time in a server process, the
+// others wait: a page may ask for hundreds at once. A file of another kind may take an hour, so it has no part in
+// those turns and a bound of its own, over which it is refused (download-bound.ts). A client that goes away, waiting
+// or served, ends the work, the read from the storage included.
 import type { ServerResponse } from 'node:http';
-
-import { downloadOnlyHeaders } from '@foliwake/release-formats/download-only';
 
 import type { Reading } from '../catalog/index.js';
 import type { OriginalFile } from '../core/media/original.js';
 import { goneSignal } from '../shared/gone-signal.js';
 import { type InTurn, turns } from '../shared/turns.js';
 import { type DownloadBound, downloads } from './download-bound.js';
+import { type OriginalAsking, originalAnswerOf } from './original-parts.js';
 import { sendInPieces } from './stream-answer.js';
-import { SECURITY_HEADERS } from './wire.js';
 
 /** Pictures on their way at once. */
 export const ORIGINALS_AT_ONCE = 4;
 
 const inTurn = turns(ORIGINALS_AT_ONCE);
 
+const WHOLE: OriginalAsking = { method: 'GET', headers: {} };
+
 /** What the answers of a process share, and how long one waits for a silent store or client. */
 export interface OriginalSending {
+  /** The request, for its range and for who asks. Default: one for the whole file. */
+  asking?: OriginalAsking;
   pictures?: InTurn;
   others?: Pick<DownloadBound, 'run'>;
   idleMs?: number;
@@ -32,12 +34,13 @@ export interface OriginalSending {
 export async function sendOriginal(
   res: ServerResponse,
   find: () => Promise<OriginalFile>,
-  { pictures = inTurn, others = downloads, idleMs }: OriginalSending = {},
+  { asking = WHOLE, pictures = inTurn, others = downloads, idleMs }: OriginalSending = {},
 ): Promise<void> {
   const gone = goneSignal(res);
   const file = await find();
-  const headers = downloadOnlyHeaders({ ...SECURITY_HEADERS, 'content-length': String(file.bytes) }, file.name);
-  const open = async (reading: Reading) => ({ headers, pieces: await file.open(reading) });
+  const { status, headers, span } = originalAnswerOf(file, asking);
+  if (status === 416) return void res.writeHead(status, headers).end();
+  const open = async (reading: Reading) => ({ status, headers, pieces: await file.open(reading, span) });
   const send = (admit?: () => Promise<void>) =>
     sendInPieces(res, { open, ...(admit ? { admit } : {}) }, { gone, idleMs });
   if (file.isPicture) return pictures(gone, () => send());

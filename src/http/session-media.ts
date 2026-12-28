@@ -4,9 +4,10 @@
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>/thumb/<grid|detail>     a small picture of a version
 //   GET …/api/sites/<site>/media/items/<id>/versions/<n>                         the file of a version, to keep
 //
-// The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before; core
-// checks the role: `files.write` for the upload, `media.read` for a thumbnail and an original. Nothing else of the files
-// API answers a session.
+// The dashboard's listener (src/admin/server.ts) has checked the session, its CSRF header and the origin before. Only
+// the file of a version may be asked for without that header, by a player of the dashboard (player-request.ts). Core
+// checks the role: `files.write` for the upload, `media.read` for a thumbnail and an original. Nothing else of the
+// files API answers a session.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
@@ -26,12 +27,19 @@ import { type FilesRequest, filesRequestOf } from './files-handlers.js';
 import { filesHandler } from './files-routes.js';
 import { ORIGINALS_PER_MINUTE, originalAsked } from './media-routes.js';
 import { sendOriginal } from './original-answer.js';
+import { isAskedByPlayer } from './player-request.js';
 
 const MEDIA_PATH = /^\/api\/sites\/[^/]+\/(?:files|media)\//;
 const THUMBNAIL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})\/thumb\/([a-z]+)$/;
 
-/** Whether a path of the dashboard's listener is one of these routes: each needs the session's CSRF header. */
+/** Whether a path of the dashboard's listener is one of these routes. */
 export const isSessionMediaPath = (pathname: string): boolean => MEDIA_PATH.test(pathname);
+
+/** Whether a request to these routes needs the CSRF header: all but that of a player for the file of a version. */
+export function needsCsrf(req: IncomingMessage, pathname: string): boolean {
+  const isPlaying = isAskedByPlayer(req) && originalAsked(pathname) !== null;
+  return isSessionMediaPath(pathname) && !isPlaying;
+}
 
 /** An original is never checked as a large file. */
 const NO_LARGE_CHECKS: LargeChecking = { start: () => 'busy', known: () => null };
@@ -91,17 +99,17 @@ export function sessionMediaRoutes(options: SessionMediaOptions) {
     res.end(body);
   }
 
-  async function original(res: ServerResponse, asked: OriginalRequest, grant: Grant) {
+  async function original(req: IncomingMessage, res: ServerResponse, asked: OriginalRequest, grant: Grant) {
     if (!originals.hit(grant.principal)) {
       throw refusal('RATE_LIMITED', 'busy', 'Too many requests for files from this account; wait a minute.');
     }
-    await sendOriginal(res, () => findOriginal({ runtime, grant }, asked));
+    await sendOriginal(res, () => findOriginal({ runtime, grant }, asked), { asking: req });
   }
 
   async function picture(req: IncomingMessage, res: ServerResponse, pathname: string, grant: Grant) {
     const method = req.method ?? 'GET';
     const wanted = method === 'GET' ? originalAsked(pathname) : null;
-    if (wanted !== null) return original(res, wanted, grant);
+    if (wanted !== null) return original(req, res, wanted, grant);
     const asked = thumbnailAsked(method, pathname);
     if (asked === null) throw noRoute();
     return thumbnail(req, res, asked, grant);

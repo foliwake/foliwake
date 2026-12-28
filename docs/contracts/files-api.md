@@ -103,7 +103,8 @@ attachment`, `Cache-Control: no-store` (slice 4d, `foliwake asset fetch`). An im
 (`422 FILE_ORIGINAL_NOT_BY_HASH`, before the store is asked). Only a kind the site takes
 (`FILES_NOT_ENABLED`, `FILE_KIND_NOT_ALLOWED`, `422`); `404 FILE_NOT_STORED` when the store does not hold it; `409
 FILE_NOT_VERIFIED` for an indexed file over 64 MiB without its validation receipt. The caller checks the SHA-256 of
-what it received before it keeps it. No ranges yet. This is the one way to get a large indexed file whole: a site's
+what it received before it keeps it. No ranges yet: the file of a version of a catalog item has them
+([media-catalog.md](media-catalog.md) §8). This is the one way to get a large indexed file whole: a site's
 own address sends it in parts only (releases-delivery.md §8.6.8).
 
 A file of the media catalog that is only downloaded (`<sha256>.fwdl`) is sent whatever the site's `files` setting says,

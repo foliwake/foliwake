@@ -4,6 +4,9 @@ import type { MediaRow, MediaVersion } from '../../api/media-types';
 
 export const isPicture = ({ kind }: Pick<MediaRow, 'kind'>): boolean => kind === 'image';
 
+/** A file the server lets the dashboard play. */
+export const isRecording = ({ kind }: Pick<MediaRow, 'kind'>): boolean => kind === 'audio';
+
 /** The type a person knows the file by: of one that is only downloaded, that of its author's file. */
 export const formatName = ({ ext, original }: Pick<MediaVersion, 'ext' | 'original'>): string =>
   (original ?? ext).toUpperCase();

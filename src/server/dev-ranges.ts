@@ -7,7 +7,7 @@
 // The handle is closed before an answer without a body, and when the transfer of one with a body ends.
 import { createHash } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
-import type { IncomingHttpHeaders, OutgoingHttpHeaders, ServerResponse } from 'node:http';
+import type { OutgoingHttpHeaders, ServerResponse } from 'node:http';
 import { Transform, type TransformCallback, pipeline } from 'node:stream';
 
 import {
@@ -19,6 +19,7 @@ import {
 } from '@foliwake/origin/server';
 import { contentRangeOf, resolveByteRange } from '@foliwake/versioned-repository/store';
 
+import { type RangeRequest, askedRange } from '../shared/asked-range.js';
 import { BASE_HEADERS, NotFound } from './local-code.js';
 
 /** The open file and what its check found. The handle is closed by the answer. */
@@ -40,10 +41,7 @@ export interface DevRangedFile {
 
 type ByteSpan = { start: number; end: number };
 
-export interface DevRangeRequest {
-  method: string | undefined;
-  headers: IncomingHttpHeaders;
-}
+export type DevRangeRequest = RangeRequest;
 
 /** What to answer: the status and headers, and the bytes to send, if any. */
 interface DevAnswer {
@@ -55,12 +53,6 @@ interface DevAnswer {
 }
 
 const etagOf = (file: DevRangedFile): string => `"${file.sha256}"`;
-
-function askedRange({ method, headers }: DevRangeRequest, etag: string): string | undefined {
-  const ifRange = headers['if-range'];
-  const isOtherVersion = ifRange !== undefined && ifRange !== etag;
-  return method !== 'GET' || isOtherVersion ? undefined : headers.range;
-}
 
 function wholeAnswer(request: DevRangeRequest, headers: OutgoingHttpHeaders, size: number): DevAnswer {
   const hasBody = request.method !== 'HEAD' && size > 0;

@@ -1161,13 +1161,22 @@ took.
   `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
   `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer) or `FILE_NOT_STREAMED` (it cannot send a file in pieces),
   `429 RATE_LIMITED` over 1,200 requests a minute of one key (not of its account), `503 DOWNLOADS_BUSY` as below.
-  - It is sent whole, with the headers of §8.1 for every kind, `Cache-Control: no-store`, and a file name: the last
-    segment of the item's path as it is now, the version, and the extension of its format, or `original` for a file that
-    is only downloaded (`left-arm-v2.png`, `engine-v1.pdf`). No ranges.
-  - It is sent as it comes from the storage. The size is compared before the answer begins; the last piece that holds
-    a byte is sent only once the count of all bytes and their SHA-256 are right. So other bytes of the same size are a
-    `404` when the storage gives the file in one piece; else the connection ends before the answer is complete. The
-    caller checks the SHA-256 all the same.
+  - It is sent with the headers of §8.1 for every kind, `Cache-Control: no-store`, `Accept-Ranges: bytes`, its SHA-256
+    as a strong `ETag`, and a file name: the last segment of the item's path as it is now, the version, and the
+    extension of its format, or `original` for a file that is only downloaded (`left-arm-v2.png`, `engine-v1.pdf`).
+    Only a player of the dashboard gets another `Content-Type` (§12).
+  - `GET` only. One range (`bytes=a-b`, `a-`, `-n`) is `206` with `Content-Range`; one beyond the end is `416` with
+    `Content-Range: bytes */<size>`, before the storage is asked. Several ranges, and a value that is no range, get the
+    whole file (`200`), and so does an `If-Range` with anything but the ETag. `If-None-Match` is not looked at. This
+    holds for every kind and size: an indexed file is not held to parts here (releases-delivery.md §8.6.8).
+  - Of a range only that range is asked of the storage. It has to be of an object of the version's size and as long as
+    was asked, but it cannot be held to the SHA-256 of the file; a range that is the whole file is read and checked as
+    one. A storage that sends the whole object instead of a range is refused (`503 FILE_NOT_STREAMED`). The access
+    check, the limits and the bounds below are the same for a range and for the whole file.
+  - The whole file is sent as it comes from the storage. The size is compared before the answer begins; the last piece
+    that holds a byte is sent only once the count of all bytes and their SHA-256 are right. So other bytes of the same
+    size are a `404` when the storage gives the file in one piece; else the connection ends before the answer is
+    complete. The caller checks the SHA-256 all the same.
   - A storage that fails, or gives nothing for 30 seconds, is `503 MEDIA_ORIGINAL_UNREAD` before the first byte. After
     it the connection ends, and the server's log says why. The time begins again with each answer and each read that
     brought something. A client that takes less than 64 KiB in 30 seconds is cut off too.
@@ -1175,7 +1184,8 @@ took.
     shared with the downloads by hash ([files-api.md](files-api.md) "Download"): 16 at once, and 128 MiB of files that
     the storage holds whole in memory while it sends them. Over it the answer is `503 DOWNLOADS_BUSY` at once, with
     `Retry-After`. A local folder holds a file whole that it stored in one row (every file up to 4 MiB, and one that was
-    written in one request); such a file over 128 MiB is sent alone.
+    written in one request); such a file over 128 MiB is sent alone. It reads such a file whole for a range too, and the
+    range counts with the bytes of the whole file.
   - Whether the file has a validation receipt is not asked: a version names a file only once it has one (§11).
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.
@@ -1249,7 +1259,7 @@ them (§6).
 | An origin over a store that cannot stream | `503` |
 | Website history, the review route of an integration | `403`; the availability check of a version hashes it as it streams |
 | The files API, with a sign-in key | sends it whole, `GET` only; `Range` is ignored. A dashboard session gets `404` |
-| A version of an item (`GET …/media/items/<item id>/versions/<n>`), with a sign-in key or a dashboard session | sends it whole, with a file name (§8), `GET` only; `Range` is ignored |
+| A version of an item (`GET …/media/items/<item id>/versions/<n>`), with a sign-in key or a dashboard session | sends it, with a file name (§8): `GET` only, one range, `416` for a range beyond the end. A player gets `422 MEDIA_KIND_UNSUPPORTED` (§12) |
 | The thumbnail of a version | `422 MEDIA_KIND_UNSUPPORTED`, as for any item that is no picture, also with an `If-None-Match` |
 | `foliwake dev` | sends one that a page of the working folder links as an item (§6.2): `GET`, `HEAD`, one range, `304`, `416`; any other is `404`, before a file is read |
 | `foliwake dev --remote` | passes on what the deployed site answers, with these headers of its own making |
@@ -1488,7 +1498,8 @@ its uses record key and its bindings digest.
 A person signed in to the dashboard uses the catalog with the rights of the account. The session's cookie alone is never
 enough: every request, reads included, carries the session's CSRF header and comes from the dashboard's own origin (`403
 CSRF`, `403 ORIGIN_REJECTED`). So a page on another host, also a live or
-preview host of the same domain, cannot make the browser send anything here.
+preview host of the same domain, cannot make the browser send anything here. The one request without the header is that
+of a player, below; there the browser itself says that a page of the dashboard sends it.
 
 - **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
 - **An original** is sent to the site as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
@@ -1523,3 +1534,13 @@ preview host of the same domain, cannot make the browser send anything here.
   wait. A file of another kind may take long, so it waits for no turn and takes none. A client that goes away, or takes
   no byte for 30 seconds, ends its request, the read from the storage included. This is the engine's authenticated API:
   §8 holds, and no origin, broker or preview host reads a private key.
+- **A recording is played** from the same address by an `<audio>` element, which can send the cookie but no header. A
+  `GET` of a version without the CSRF header is taken when the browser says all of this of it: `Sec-Fetch-Site:
+  same-origin`, `Sec-Fetch-Dest: audio`, and no `Origin`. No page can set these headers, and another host of the same
+  domain is `same-site`. A browser that does not send them, which includes every browser on a plain `http` address
+  other than the computer's own, gets `403 CSRF`. No other route takes a request so, thumbnails and downloads by hash
+  included.
+  - The session, the access check of §9, the limits and the bounds are those of any read of an original.
+  - A recording (the kind `audio` of the engine's kinds registry) has the `Content-Type` of its format in this answer,
+    `audio/mpeg`; the other headers of §8.1 stay. A file of any other kind is refused, `422 MEDIA_KIND_UNSUPPORTED`,
+    also one that is only downloaded and whose `original` is `mp3`.

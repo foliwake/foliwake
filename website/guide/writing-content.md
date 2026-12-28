@@ -183,6 +183,8 @@ The name has no extension. The published link has the address of the file and sa
   when the item is renamed and your page is not.
 - A page keeps the version it was previewed with, as with pictures: preview and publish it again after the file was
   replaced.
+- To listen to a recording, open it on the Media page of the dashboard: its current file and each earlier version have a
+  player there.
 - **A published file is public.** Anyone with its address can download it, also when the page that links it is
   restricted. The result of a preview names such pages.
 

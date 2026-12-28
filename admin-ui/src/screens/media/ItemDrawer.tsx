@@ -1,25 +1,23 @@
 // One picture: how it looks, where it is, its words and its versions.
-import { Maximize2 } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
-import type { PictureOf } from '../../api/media-files';
-import type { MediaItem, MediaUses, SizedVersion } from '../../api/media-types';
+import type { MediaItem, MediaUses } from '../../api/media-types';
 import { useApp } from '../../app-context';
 import { siteHash } from '../../routes';
 import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
 import { ItemActions, type ItemDialog } from './ItemActions';
+import { Face } from './Face';
 import { type FormHolds, ItemForm } from './ItemForm';
 import { MediaFailed } from './MediaStates';
 import { MoveDialog } from './MoveDialog';
 import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
-import { FileMark, Thumb } from './Thumb';
 import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
-import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
-import { altState, spokenAlt } from './alt-rows';
+import { Versions, currentOf, nextNumber } from './Versions';
+import { altState } from './alt-rows';
 import { LINK_IT, isPicture } from './file-kind';
 import { type Failure, failureOf } from './use-answer';
 import { useUses } from './use-uses';
@@ -122,50 +120,6 @@ function Names({ item }: { item: MediaItem }) {
         </p>
       ) : null}
     </section>
-  );
-}
-
-interface LargePictureProps {
-  picture: PictureOf;
-  item: MediaItem;
-  onLook: () => void;
-}
-
-/** The current picture, which opens the viewer. */
-function LargePicture({ picture, item, onLook }: LargePictureProps) {
-  return (
-    <button
-      type="button"
-      className={cn(LOOK_BUTTON, 'relative rounded-lg')}
-      aria-label={`Look closely: ${spokenAlt(item.alt, item.title)}`}
-      data-testid="media-look"
-      onClick={onLook}
-    >
-      <Thumb of={picture} profile="detail" alt="" className="h-64 w-full rounded-lg" />
-      <span className="bg-card absolute right-2 bottom-2 flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs">
-        <Maximize2 className="size-3.5" aria-hidden="true" />
-        Look closely
-      </span>
-    </button>
-  );
-}
-
-/** How the item looks, and what its current file is. */
-function Face({ picture, item, onLook }: LargePictureProps) {
-  const current = currentOf(item);
-  const isShown = isPicture(item);
-  return (
-    <div className="grid gap-2">
-      {isShown ? (
-        <LargePicture picture={picture} item={item} onLook={onLook} />
-      ) : (
-        <FileMark version={current} className="h-24 w-full rounded-lg" />
-      )}
-      <p className="text-muted-foreground text-xs">
-        {factsOf(current)}
-        {isShown ? ' · private original' : null}
-      </p>
-    </div>
   );
 }
 

@@ -515,9 +515,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         storage service.
       - Website history, the review pages of an integration and the media proxy of `@foliwake/server` refuse such a file
         instead of sending it.
-      - A download by item and version is always the whole file: no byte ranges, so one that was cut off starts again.
-        A damaged file in the storage is found at its last piece, when the rest was already sent: the download then ends
-        before it is complete.
+      - A download by item and version answers byte ranges, but `foliwake asset fetch` and the Media page do not go on
+        with one that was cut off: it starts again. A damaged file in the storage is found at its last piece, when the
+        rest was already sent: the download then ends before it is complete. A range is not checked for damage. A
+        download by hash has no ranges.
+      - The Media page plays recordings (MP3) only: a video is a file that is only downloaded. Playing needs a browser
+        that says where a request comes from (`Sec-Fetch-Site`, `Sec-Fetch-Dest`; Safari since 16.4) and a dashboard on
+        https or localhost. A player that is paused for long takes one of the 16 places below until the server ends its
+        answer after 30 seconds; it asks again when it goes on.
       - A server process sends 16 files that are no pictures at once, and holds 128 MiB of files that a local folder
         storage stored in one row; one more gets `503 DOWNLOADS_BUSY`. Neither number has a setting, and one account may
         take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
