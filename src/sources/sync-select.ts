@@ -40,7 +40,7 @@ import { rejectionOf } from './job-errors.js';
 import { diag } from './sync-job.js';
 import type { Complete } from './acquire.js';
 import { internTree } from './objects.js';
-import { collectSnapshots } from './snapshot-gc.js';
+import { cleanAfterSelection } from './snapshot-gc.js';
 import type { SyncOptions } from './coordinator.js';
 
 /** What the selection step knows, all of it read before the lease. */
@@ -109,24 +109,13 @@ export async function selectAcquired(db: DatabaseSync, facts: SelectFacts): Prom
   });
   const status = outcome.selected && outcome.unchanged ? ('unchanged' as const) : ('selected' as const);
   finish(status, null, acquired.diagnostics, snapshot);
-  if (status === 'selected') await collectAfterSelect(db, facts);
+  if (status === 'selected') await cleanAfterSelection(db, site, source.id, now());
   return {
     status,
     code: null,
     message:
       status === 'unchanged' ? `snapshot ${snapshot} stays selected (no changes)` : `selected snapshot ${snapshot}`,
   };
-}
-
-// F5: the source's snapshots no root holds any more go, with the objects only they linked (snapshot-gc.ts).
-// Never fails the selection: it is already made; a problem is logged and the next run tries again.
-async function collectAfterSelect(db: DatabaseSync, facts: SelectFacts): Promise<void> {
-  try {
-    const report = await phase('snapshot.gc', () => collectSnapshots(facts.site, db, { dryRun: false, now: facts.now().getTime(), only: facts.source.id }));
-    count('snapshot.gc.removed', report.removed.length);
-  } catch (error) {
-    console.error(`[sync ${facts.source.id}] removing old snapshots failed (the selection stands): ${(error as Error).message}`);
-  }
 }
 
 // The attempt row, finished with this job's outcome.

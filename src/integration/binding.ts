@@ -33,6 +33,7 @@ import { unified } from 'unified';
 
 import { hexOf } from '../shared/canonical.js';
 import type { SourceSite } from '../sources/snapshots.js';
+import { snapshotReadError } from '../sources/snapshot-records.js';
 import { type SnapshotId, type SnapshotManifest, readManifest, snapshotFilesDir } from '../sources/snapshots.js';
 import { imageReferences } from '../sources/plugin-helpers.js';
 import type { FreshnessProof, ListProof } from './store.js';
@@ -94,7 +95,9 @@ async function documentOf(view: SnapshotView, document: string): Promise<{ bytes
   let bytes: Buffer;
   try {
     bytes = await readFile(path.join(view.filesDir, ...document.split('/')));
-  } catch {
+  } catch (cause) {
+    const error = await snapshotReadError(path.dirname(view.filesDir), view.manifest.source, cause);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     throw new BindingUnmappable(`the stored document ${document} of snapshot ${view.snapshot} cannot be read`);
   }
   return { bytes, tree: parser.parse(bytes.toString('utf8')) };

@@ -151,8 +151,8 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
           if (source.enabled) throw notSynced(source);
           continue;
         }
-        await linkTree(snapshotFilesDir(site, source.id, selection.snapshot), target);
         const manifest = await readManifest(site, source.id, selection.snapshot);
+        await linkTree(snapshotFilesDir(site, source.id, selection.snapshot), target);
         mapped.push({ prefix: `${source.id}/`, source: source.id, rules: manifest.mappings ?? [], pageIds: documentPageIds(manifest) });
         notReread.push(...(await notRereadItems(source.id, snapshotDir(site, source.id, selection.snapshot), manifest, selection)));
         included.push(source);

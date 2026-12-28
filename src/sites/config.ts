@@ -21,6 +21,7 @@ import { siteCredentialProblems } from './credential-env.js';
 import { normalizeEndpoint, storageProblems, storageTarget } from './storage-config.js';
 import { SiteHasNoStorageError, storageOptional, withLocalProjectDefaults } from './local-project.js';
 import { CLOUDFLARE_PLAN_NAMES, cacheProblems } from './cache-providers.js';
+import { snapshotSettingProblems } from '../sources/snapshot-retention.js';
 import { draftPicturesDirProblems, draftPlaceProblems } from './draft-pictures-dir.js';
 import { realPlace } from './real-place.js';
 
@@ -111,6 +112,7 @@ const SITE_KEYS = [
   'data',
   'collections',
   'draftPicturesDir',
+  'snapshots',
 ];
 
 // A key the site entry may not have (the retired `contentRoot` gets its own fix elsewhere).
@@ -126,7 +128,8 @@ function settingProblems(site: JsonObject, installation: JsonObject): string[] {
   const files = fileSettingProblems(site, fileCeilingsOf(installation.files));
   const drafts = draftPicturesDirProblems(site.draftPicturesDir);
   const code = codeReleaseProblems(site.codeRelease);
-  return [...media, ...code, ...files, ...collectionsProblems(site.collections), ...drafts];
+  const plain = [...media, ...code, ...files, ...collectionsProblems(site.collections), ...drafts];
+  return [...plain, ...snapshotSettingProblems(site.snapshots)];
 }
 
 
