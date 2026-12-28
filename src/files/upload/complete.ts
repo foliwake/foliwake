@@ -289,9 +289,13 @@ async function spoolToStore(
     ? await checkUploaded(file, read.kept, source, context.run)
     : { problem: HASH_MISMATCH };
   if (found.problem) throw await refuseSession(context, current, found.problem);
-  const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
+  const declared = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
-  const written = await putImmutableStream(store, file.key, () => hold.copying(readers.stream()), options);
+  const open = () => {
+    hold.copyBegins();
+    return readers.stream();
+  };
+  const written = await putImmutableStream(store, file.key, open, { ...declared, onWritten: hold.copyWrote });
   await writeReceipt(store, file, found.facts);
   return markComplete(context, current, { status: 'present', created: written.created });
 }

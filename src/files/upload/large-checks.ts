@@ -13,7 +13,7 @@ import { CheckUnfinished } from '../check-pool/unfinished.js';
 import type { FileSite } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { hasReceipt, writeReceipt } from './receipts.js';
-import { type KnownBytes, checkLarge } from './stored.js';
+import { type KnownBytes, checkLarge, inCheckTime } from './stored.js';
 
 /** How many ended checks are remembered, and for how long. */
 const RESULTS_KEPT = 100;
@@ -57,11 +57,20 @@ function unfinished(error: unknown): KnownCheck {
   return { status: 'unverified', code: CHECK_UNFINISHED, message };
 }
 
-/** The object checked and its receipt written and read back; the problem that refuses the file, or null. */
-async function verify({ store }: CheckedSite, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
+/**
+ * The object checked and its receipt written and read back; the problem that refuses the file, or null. All of it has
+ * one time. What was given up may still end later: it begins nothing more, and a receipt that arrives then is a true
+ * one, since it is written after a check that passed.
+ */
+const verify = (site: CheckedSite, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) =>
+  inCheckTime(file, run, (signal) => verifyUntil(site, file, { ...run, signal }, bytes));
+
+async function verifyUntil({ store }: CheckedSite, file: DeclaredFile, run: CheckRun, bytes: KnownBytes) {
   const problem = await checkLarge(store, file, run, bytes);
+  run.signal?.throwIfAborted();
   if (problem) return problem;
   await writeReceipt(store, file);
+  run.signal?.throwIfAborted();
   if (!(await hasReceipt(store, file))) throw new Error(`no receipt of ${file.key} after it was written`);
   return null;
 }

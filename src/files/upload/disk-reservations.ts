@@ -1,17 +1,20 @@
 // What this server process has given away of its disk and not written yet, in memory, by session folder: the one place
-// that counts it. The room for another upload is
+// that counts it. An upload is admitted when
 //
-//   what is free on the disk − what the reservations of the others still have to write
+//   its need ≤ what was free on the disk − what this process wrote while it was asked − what is reserved, not written
 //
-// so every byte counts once: before it is written as reserved, and then as missing from the free space, never as both
-// and never as neither. What of a reservation is written is asked of the files themselves (spool-ledger.ts onDiskIn):
-// a part that is announced and has not arrived is still to be written.
-//
-// The disk is asked while other uploads write. So what is outstanding is taken before and after the question, and the
-// larger number of each upload counts: a byte written in between may be missing from the answer or not.
+// Every byte counts once, as reserved until it is written and as missing from the free space after. Where that cannot
+// be told it counts twice, never not at all:
+// - Written is what the disk has taken (the write was done), not what is on its way or in a buffer. A part says so of
+//   its file (spool-ledger.ts onDiskIn), the stored copy by what its store tells (`onWritten` of a streamed write).
+// - The disk is asked while other uploads write, and its answer may hold those bytes or not: they are taken off it.
+// - A file is no longer written from the moment its removal begins.
+// - One upload is judged at a time, its reservation included, so no two are given the same room.
 //
 // A reservation is one for a session, however many of its requests use it. It is live while one of them holds it, and
 // for a while after the last; then it lapses. An ended session gives its reservation back once nobody holds it.
+import { unlessAborted } from '../../shared/idle-watch.js';
+import { type InTurn, turns } from '../../shared/turns.js';
 import * as ledger from './spool-ledger.js';
 
 /** What an upload takes of the disk at most: its spooled parts, and the stored file where that is on the disk too. */
@@ -34,51 +37,82 @@ const reservations = new Map<string, Reservation>();
 
 const isLapsed = ({ holders, at }: Reservation, since: number): boolean => holders === 0 && at <= since;
 
-const outstandingOf = (dir: string, { need, copied }: Reservation): number =>
-  Math.max(0, need.spool - ledger.onDiskIn(dir)) + Math.max(0, need.copy - copied);
+/** What of a need is still to be written. */
+const restOf = (need: DiskNeed, onDisk: number, copied: number): number =>
+  Math.max(0, need.spool - onDisk) + Math.max(0, need.copy - copied);
 
-/** By session folder: the bytes reserved and not written; reservations nobody used since `since` lapse. */
-function outstanding(since: number): Map<string, number> {
-  const bytes = new Map<string, number>();
+/** The bytes reserved and not written, those of `except` left out; reservations nobody used since `since` lapse. */
+function outstanding(since: number, except: string | null): number {
+  let sum = 0;
   for (const [dir, reservation] of reservations) {
     if (isLapsed(reservation, since)) reservations.delete(dir);
-    else bytes.set(dir, outstandingOf(dir, reservation));
-  }
-  return bytes;
-}
-
-/** The disk as it was asked for one upload: the free bytes, and what was reserved and written right before. */
-export interface Measured {
-  free: number;
-  before: ReadonlyMap<string, number>;
-  /** What the upload itself had on the disk. */
-  own: number;
-}
-
-/** Asks the disk for the upload with this folder; null: one that has none yet. */
-export async function measure(dir: string | null, since: number, freeBytes: () => Promise<number>): Promise<Measured> {
-  const before = outstanding(since);
-  const own = dir === null ? 0 : ledger.onDiskIn(dir);
-  return { free: await freeBytes(), before, own };
-}
-
-/** What the others still have to write: of each the larger number, before the disk was asked or now. */
-function outstandingBeside(dir: string | null, before: ReadonlyMap<string, number>, now: ReadonlyMap<string, number>) {
-  let sum = 0;
-  for (const other of new Set([...before.keys(), ...now.keys()])) {
-    if (other !== dir) sum += Math.max(before.get(other) ?? 0, now.get(other) ?? 0);
+    else if (dir !== except) sum += restOf(reservation.need, ledger.onDiskIn(dir), reservation.copied);
   }
   return sum;
 }
 
-/** Whether the upload has room for what it still has to write, with `keptFree` bytes left over. */
-export function hasRoom(
-  { free, before, own }: Measured,
-  { dir, need, since, keptFree }: { dir: string | null; need: DiskNeed; since: number; keptFree: number },
-): boolean {
-  const written = dir === null ? 0 : Math.min(own, ledger.onDiskIn(dir));
-  const rest = Math.max(0, need.spool - written) + need.copy;
-  return rest <= free - outstandingBeside(dir, before, outstanding(since)) - keptFree;
+/** An upload that asks for room. */
+export interface DiskRequest {
+  /** The folder of its session; null: it has none yet. */
+  dir: string | null;
+  need: DiskNeed;
+  /** Reservations last used before this time are over. */
+  since: number;
+  /** What stays free on the disk whatever is uploaded. */
+  keptFree: number;
+  freeBytes: () => Promise<number>;
+}
+
+/** A disk that does not say for so long how much is free has no room to give. */
+const DISK_ANSWERS_MS = 10_000;
+
+async function freeNow(freeBytes: () => Promise<number>): Promise<number> {
+  const signal = AbortSignal.timeout(DISK_ANSWERS_MS);
+  try {
+    return await unlessAborted(freeBytes(), signal);
+  } catch (error) {
+    if (signal.aborted) return 0;
+    throw error;
+  }
+}
+
+/** Whether there is room. Nothing may be waited for between this answer and the reservation that relies on it. */
+async function hasRoom({ dir, need, since, keptFree, freeBytes }: DiskRequest): Promise<boolean> {
+  const before = ledger.writtenSoFar();
+  const free = await freeNow(freeBytes);
+  const meanwhile = ledger.writtenSoFar() - before;
+  const rest = restOf(need, dir === null ? 0 : ledger.onDiskIn(dir), 0);
+  return rest <= free - meanwhile - outstanding(since, dir) - keptFree;
+}
+
+const oneByOne: InTurn = turns(1);
+const NEVER = new AbortController().signal;
+
+/** Whether an upload would be admitted now; reserves nothing. */
+export const fitsNow = (request: DiskRequest): Promise<boolean> => oneByOne(NEVER, () => hasRoom(request));
+
+/** The live reservation of a session, held once more; null when it has none. */
+function joined(dir: string, since: number): DiskHold | null {
+  const reservation = reservations.get(dir);
+  if (reservation === undefined || isLapsed(reservation, since)) return null;
+  return new DiskHold(dir, reservation);
+}
+
+/**
+ * The reservation of a session, held: the live one it has, or a new one for its whole need. Null when there is no room.
+ */
+export async function holdDisk(request: DiskRequest & { dir: string }): Promise<DiskHold | null> {
+  const { dir, need, since } = request;
+  return (
+    joined(dir, since) ??
+    oneByOne(NEVER, async () => {
+      const meanwhile = joined(dir, since); // another request of the session was judged first
+      if (meanwhile !== null || !(await hasRoom(request))) return meanwhile;
+      const reservation: Reservation = { need, copied: 0, holders: 0, at: 0, isEnded: false };
+      reservations.set(dir, reservation);
+      return new DiskHold(dir, reservation);
+    })
+  );
 }
 
 /** One request's part in the reservation of its session, which is live until every one is released. */
@@ -94,31 +128,17 @@ export class DiskHold {
     reservation.holders += 1;
   }
 
-  /**
-   * The stored file on its way to the disk: a piece counts as written once the next one is asked for. A copy tried
-   * again begins anew.
-   */
-  copying(file: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
-    const reservation = this.#reservation;
+  /** The store begins to write the file, perhaps once more: nothing of it is written yet. */
+  copyBegins(): void {
     this.#hasCopied = true;
-    reservation.copied = 0;
-    let onItsWay = 0;
-    const count = new TransformStream<Uint8Array, Uint8Array>(
-      {
-        transform(piece, controller) {
-          reservation.copied += onItsWay;
-          onItsWay = piece.byteLength;
-          controller.enqueue(piece);
-        },
-        flush() {
-          reservation.copied += onItsWay;
-        },
-      },
-      { highWaterMark: 1 },
-      { highWaterMark: 0 },
-    );
-    return file.pipeThrough(count);
+    this.#reservation.copied = 0;
   }
+
+  /** The store wrote so many more bytes of the file to the disk. */
+  readonly copyWrote = (bytes: number): void => {
+    this.#reservation.copied += bytes;
+    ledger.countWritten(bytes);
+  };
 
   /** Lets the reservation go. A copy that did not end the session is no part of it any more. */
   release(now: number): void {
@@ -134,20 +154,6 @@ export class DiskHold {
 
 function forget(dir: string, reservation: Reservation): void {
   if (reservations.get(dir) === reservation) reservations.delete(dir);
-}
-
-/** The live reservation of a session, held once more; null when it has none. */
-export function joinReservation(dir: string, since: number): DiskHold | null {
-  const reservation = reservations.get(dir);
-  if (reservation === undefined || isLapsed(reservation, since)) return null;
-  return new DiskHold(dir, reservation);
-}
-
-/** Reserves the whole need of a session, right after `hasRoom` said yes: nothing may be waited for in between. */
-export function reserveDisk(dir: string, need: DiskNeed): DiskHold {
-  const reservation: Reservation = { need, copied: 0, holders: 0, at: 0, isEnded: false };
-  reservations.set(dir, reservation);
-  return new DiskHold(dir, reservation);
 }
 
 /**

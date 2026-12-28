@@ -1,23 +1,35 @@
 // The sum of what is reserved on the server's disk (src/files/upload/disk-reservations.ts): a byte counts as reserved
-// until it is written and as missing from the free space after, never as both and never as neither. The disk of these
-// tests is a number, from which every written byte is taken.
+// until the disk has taken it and as missing from the free space after, and where that cannot be told it counts twice,
+// never not at all. The disk of these tests is a number; its answers and its writes can be held at any point.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
-import {
-  endReservation,
-  hasRoom,
-  joinReservation,
-  measure,
-  reserveDisk,
-} from '../../dist/files/upload/disk-reservations.js';
+import { endReservation, fitsNow, holdDisk } from '../../dist/files/upload/disk-reservations.js';
 import * as ledger from '../../dist/files/upload/spool-ledger.js';
 
 const dirs = new Set();
 const holds = [];
-let free;
+let disk;
 let clock = 0;
+
+/** What a disk has free. `asking`: held at one of the two sides of reading that number. */
+class Disk {
+  asked = 0;
+  before = async () => {};
+  after = async () => {};
+  constructor(free) {
+    this.free = free;
+  }
+  freeBytes = async () => {
+    this.asked += 1;
+    await this.before();
+    const { free } = this;
+    await this.after();
+    return free;
+  };
+}
+
 beforeEach(() => {
   clock += 1000;
 });
@@ -35,136 +47,203 @@ function dirOf(name) {
   dirs.add(dir);
   return dir;
 }
-const disk = (capacity) => {
-  free = capacity;
-  return async () => free;
-};
-/** Reserves the need of a new upload when there is room for it; null when not. */
-async function reserve(dir, need, freeBytes, since = clock - 100) {
-  const measured = await measure(dir, since, freeBytes);
-  if (!hasRoom(measured, { dir, need, since, keptFree: 0 })) return null;
-  const hold = reserveDisk(dir, need);
-  holds.push(hold);
+
+const requestOf = (dir, spool, copy = 0, since = clock - 100) => ({
+  ...{ dir, need: { spool, copy }, since },
+  ...{ keptFree: 0, freeBytes: disk.freeBytes },
+});
+async function reserve(name, ...need) {
+  const hold = await holdDisk(requestOf(dirOf(name), ...need));
+  if (hold !== null) holds.push(hold);
   return hold;
 }
-/** A part that arrives: charged whole at once, written as `write` says. */
-function arriving(dir, name, bytes) {
-  let written = 0;
-  ledger.charge(dir, name, bytes, () => written);
-  return (more) => {
-    written += more;
-    free -= more;
+const fits = (bytes) => fitsNow(requestOf(null, bytes));
+
+/** A part of `name` that is announced; `write`: the disk takes so many bytes of it, `remove`: it is unlinked. */
+function partOf(name, bytes, file = 'a.tmp') {
+  const dir = dirOf(name);
+  ledger.charge(dir, file, bytes);
+  return {
+    write(more) {
+      disk.free -= more;
+      ledger.wrote(dir, file, more);
+    },
+    remove() {
+      const taken = ledger.onDiskIn(dir);
+      ledger.leaveDisk(dir, file);
+      disk.free += taken;
+      ledger.discharge(dir, file);
+    },
   };
 }
-const copyOf = (sizes) =>
-  new ReadableStream({
-    start(controller) {
-      for (const size of sizes) controller.enqueue(new Uint8Array(size));
-      controller.close();
-    },
-  });
+const gate = () => {
+  const made = {};
+  made.opened = new Promise((resolve) => (made.open = resolve));
+  return made;
+};
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('room on the disk', () => {
   test('a part that is announced and has not arrived is still reserved', async () => {
-    const ask = disk(100);
-    const first = dirOf('first');
-    assert.ok(await reserve(first, { spool: 60, copy: 0 }, ask));
-    const write = arriving(first, 'a.tmp', 50);
-    assert.equal(await reserve(dirOf('second'), { spool: 41, copy: 0 }, ask), null);
-    write(50);
-    assert.equal(await reserve(dirOf('third'), { spool: 41, copy: 0 }, ask), null, 'written: not free any more');
-    assert.ok(await reserve(dirOf('fourth'), { spool: 40, copy: 0 }, ask), 'and not counted twice');
+    disk = new Disk(100);
+    assert.ok(await reserve('first', 60));
+    const part = partOf('first', 50);
+    assert.equal(await fits(41), false);
+    part.write(50);
+    assert.equal(await fits(41), false, 'written: not free any more');
+    assert.equal(await fits(40), true, 'and not counted twice');
   });
 
-  test('of two that ask at once the second sees the first', async () => {
-    const ask = disk(100);
-    const need = { spool: 30, copy: 30 };
-    const answers = await Promise.all([reserve(dirOf('a'), need, ask), reserve(dirOf('b'), need, ask)]);
-    assert.equal(answers.filter((hold) => hold !== null).length, 1);
+  test('uploads that ask at once are judged one after the other, each with those before it', async () => {
+    disk = new Disk(100);
+    const held = gate();
+    disk.after = () => held.opened;
+    const answers = ['a', 'b', 'c', 'd'].map((name) => reserve(name, 20, 20));
+    await settle();
+    assert.equal(disk.asked, 1, 'the disk is asked for one at a time');
+    held.open();
+    assert.equal((await Promise.all(answers)).filter((hold) => hold !== null).length, 2);
   });
 
-  test('bytes written while the disk is asked are not taken for free ones', async () => {
-    disk(100);
-    const first = dirOf('first');
-    await reserve(first, { spool: 60, copy: 0 }, async () => free);
-    const write = arriving(first, 'a.tmp', 60);
-    const answersLate = async () => {
-      const seen = free;
-      write(60);
-      return seen;
+  test('two requests of one session at once have one reservation', async () => {
+    disk = new Disk(100);
+    const both = await Promise.all([reserve('a', 60), reserve('a', 60)]);
+    assert.ok(both.every((hold) => hold !== null));
+    assert.equal(disk.asked, 1);
+    assert.equal(await fits(40), true);
+  });
+
+  test('a disk that fails or does not answer admits nobody, and the next one is judged', async () => {
+    disk = new Disk(100);
+    disk.before = () => Promise.reject(new Error('no such disk'));
+    await assert.rejects(reserve('a', 1), /no such disk/);
+    mock.method(AbortSignal, 'timeout', () => AbortSignal.abort(new Error('10 s')));
+    try {
+      disk.before = () => new Promise(() => {});
+      assert.equal(await reserve('b', 1), null);
+    } finally {
+      mock.restoreAll();
+    }
+    disk.before = async () => {};
+    assert.ok(await reserve('c', 100));
+  });
+});
+
+/** What another upload, which has 60 reserved, may do while the disk is asked, and what is then really free. */
+const MEANWHILE = {
+  'writes its part': (part) => part.write(60),
+  'writes half of it': (part) => part.write(30),
+  'removes what it wrote': (part) => part.remove(),
+  'removes it and writes it again': (part) => {
+    part.remove();
+    partOf('first', 60, 'b.tmp').write(60);
+  },
+  'removes it, writes it again and removes that too': (part) => {
+    part.remove();
+    const next = partOf('first', 60, 'b.tmp');
+    next.write(60);
+    next.remove();
+  },
+  ends: (part) => {
+    part.remove();
+    endReservation(dirOf('first'));
+  },
+};
+
+describe('while the disk is asked, another upload', () => {
+  for (const [name, does] of Object.entries(MEANWHILE)) {
+    for (const side of ['before', 'after']) {
+      const isWriting = name.startsWith('writes');
+      for (const already of isWriting ? [0] : [0, 60]) {
+        const when = `${side} the number is read, with ${already} written by then`;
+        test(`${name}, ${when}: never more room than there is`, async () => {
+          disk = new Disk(100);
+          assert.ok(await reserve('first', 60));
+          const part = partOf('first', 60);
+          part.write(already);
+          disk[side] = async () => {
+            disk[side] = async () => {};
+            does(part);
+          };
+          for (let bytes = 100; bytes > 0; bytes -= 1) {
+            if (!(await fits(bytes))) continue;
+            const promised = Math.max(0, name === 'ends' ? 0 : 60 - ledger.onDiskIn(dirOf('first')));
+            assert.ok(bytes <= disk.free - promised, `${bytes} given of ${disk.free} with ${promised} promised`);
+            break;
+          }
+        });
+      }
+    }
+  }
+
+  test('writes its stored copy: those bytes are not taken for free ones', async () => {
+    disk = new Disk(100);
+    const hold = await reserve('first', 0, 60);
+    hold.copyBegins();
+    disk.after = async () => {
+      disk.after = async () => {};
+      disk.free -= 60;
+      hold.copyWrote(60);
     };
-    assert.equal(await reserve(dirOf('second'), { spool: 41, copy: 0 }, answersLate), null);
+    assert.equal(await fits(41), false);
+    assert.equal(await fits(40), true);
+  });
+});
+
+describe('the stored copy', () => {
+  test('is reserved until the store says that its bytes are written', async () => {
+    disk = new Disk(100);
+    const hold = await reserve('first', 0, 50);
+    hold.copyBegins();
+    assert.equal(await fits(51), false);
+    disk.free -= 20;
+    assert.equal(await fits(31), false, 'taken by the disk, not told yet: counted twice');
+    hold.copyWrote(20);
+    assert.equal(await fits(50), true);
+    assert.equal(await fits(51), false);
   });
 
-  test('a file that is unlinked while the disk is asked is not room that nobody needs', async () => {
-    disk(100);
-    const first = dirOf('first');
-    await reserve(first, { spool: 60, copy: 0 }, async () => free);
-    arriving(first, 'a.tmp', 60)(60);
-    const unlinks = async () => {
-      ledger.leaveDisk(first, 'a.tmp');
-      free += 60;
-      return free;
-    };
-    assert.equal(await reserve(dirOf('second'), { spool: 41, copy: 0 }, unlinks), null);
-  });
-
-  test('the stored copy is reserved until it is written, piece by piece', async () => {
-    const ask = disk(200);
-    const first = dirOf('first');
-    const hold = await reserve(first, { spool: 50, copy: 50 }, ask);
-    arriving(first, 'a.part', 50)(50);
-    assert.equal(await reserve(dirOf('b'), { spool: 101, copy: 0 }, ask), null);
-    for await (const piece of hold.copying(copyOf([20, 30]))) free -= piece.byteLength;
-    assert.equal(free, 100);
-    assert.ok(await reserve(dirOf('c'), { spool: 100, copy: 0 }, ask));
-  });
-
-  test('a copy that is tried again is reserved again', async () => {
-    const ask = disk(100);
-    const hold = await reserve(dirOf('a'), { spool: 0, copy: 60 }, ask);
-    for await (const _piece of hold.copying(copyOf([60])));
-    hold.copying(copyOf([60]));
-    assert.equal(await reserve(dirOf('b'), { spool: 41, copy: 0 }, ask), null);
+  test('is reserved whole again when it is tried again', async () => {
+    disk = new Disk(100);
+    const hold = await reserve('a', 0, 60);
+    hold.copyBegins();
+    hold.copyWrote(60);
+    assert.equal(await fits(41), true);
+    hold.copyBegins();
+    assert.equal(await fits(41), false);
   });
 });
 
 describe('the life of a reservation', () => {
-  const NEED = { spool: 60, copy: 0 };
-
   test('one that is held never lapses; one that is idle does', async () => {
-    const ask = disk(100);
-    const dir = dirOf('a');
-    const hold = await reserve(dir, NEED, ask);
+    disk = new Disk(100);
+    const hold = await reserve('a', 60);
     const later = clock + 1_000_000;
-    assert.equal(await reserve(dirOf('b'), NEED, ask, later), null);
+    assert.equal(await reserve('b', 60, 0, later), null);
     hold.release(later);
-    assert.equal(await reserve(dirOf('b'), NEED, ask, later - 1), null, 'its time begins when it is let go');
-    assert.ok(await reserve(dirOf('b'), NEED, ask, later));
-    assert.equal(joinReservation(dir, later), null);
+    assert.equal(await reserve('b', 60, 0, later - 1), null, 'its time begins when it is let go');
+    assert.ok(await reserve('b', 60, 0, later));
+    assert.equal(await reserve('a', 60, 0, later), null, 'it has none any more');
   });
 
   test('requests of one session share one, which lives until the last lets go', async () => {
-    const ask = disk(100);
-    const dir = dirOf('a');
-    const first = await reserve(dir, NEED, ask);
-    const second = joinReservation(dir, clock);
+    disk = new Disk(100);
+    const first = await reserve('a', 60);
+    const second = await reserve('a', 60);
     first.release(clock);
     first.release(clock);
-    assert.equal(await reserve(dirOf('b'), NEED, ask, clock + 1), null);
+    assert.equal(await reserve('b', 60, 0, clock + 1), null);
     second.release(clock);
-    assert.ok(await reserve(dirOf('b'), NEED, ask, clock + 1));
+    assert.ok(await reserve('b', 60, 0, clock + 1));
   });
 
   test('an ended session gives its parts back at once and its copy when that is done', async () => {
-    const ask = disk(100);
-    const dir = dirOf('a');
-    const hold = await reserve(dir, { spool: 40, copy: 40 }, ask);
-    endReservation(dir);
-    assert.equal(await reserve(dirOf('b'), { spool: 61, copy: 0 }, ask), null, 'its copy is still on its way');
-    const beside = await reserve(dirOf('c'), { spool: 60, copy: 0 }, ask);
-    beside.release(0);
+    disk = new Disk(100);
+    const hold = await reserve('a', 40, 40);
+    endReservation(dirOf('a'));
+    assert.equal(await fits(61), false, 'its copy is still on its way');
+    assert.equal(await fits(60), true);
     hold.release(clock);
-    assert.ok(await reserve(dirOf('d'), { spool: 100, copy: 0 }, ask));
+    assert.equal(await fits(100), true);
   });
 });

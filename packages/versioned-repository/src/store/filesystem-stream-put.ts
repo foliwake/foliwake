@@ -75,13 +75,25 @@ class ChunkStaging {
   }
 }
 
+/** The key of a write, and who is told of the bytes the database has taken (types.ts StreamPutOptions). */
+interface Written {
+  key: string;
+  onWritten: StreamPutOptions['onWritten'];
+}
+
 /** Writes the guarded body as chunks of CHUNK_BYTES under `blob`; the last one may be shorter. */
-async function writeChunks(context: StreamPutContext, blob: string, guarded: GuardedBody, key: string): Promise<void> {
+async function writeChunks(
+  context: StreamPutContext,
+  blob: string,
+  guarded: GuardedBody,
+  { key, onWritten }: Written,
+): Promise<void> {
   let n = 0;
   const staging = new ChunkStaging((bytes) => {
     const index = n++;
     const what = `putStreamCreateOnly ${key} chunk ${index}`;
     shortWrite(context.db, what, () => context.chunks.insertChunk(blob, index, bytes));
+    onWritten?.(bytes.byteLength);
   });
   for await (const piece of guarded.stream) staging.add(piece);
   staging.end();
@@ -106,12 +118,15 @@ function sweepAbandoned({ db, chunks }: StreamPutContext): void {
 }
 
 /** A body of one chunk or less: read whole and stored in its row. */
-async function putInRow(context: StreamPutContext, key: string, guarded: GuardedBody, contentType: string) {
+async function putInRow(context: StreamPutContext, guarded: GuardedBody, { key, onWritten }: Written) {
+  const { contentType = 'application/octet-stream' } = guarded.declared;
   const bytes = await readGuarded(guarded);
-  return context.createOnly(key, () => {
+  const result = context.createOnly(key, () => {
     if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
     return { result: { status: 'created', token: context.writeRow(key, bytes, contentType) }, wrote: true };
   });
+  if (result.status === 'created') onWritten?.(bytes.byteLength);
+  return result;
 }
 
 // Chunks of this write were swept while it ran (it paused longer than ABANDONED_CHUNKS_MS, or the clock jumped).
@@ -128,7 +143,8 @@ function madeVisible({ chunks }: StreamPutContext, key: string, blob: string): b
 }
 
 /** A larger body: chunks first, then the rows that make it visible. */
-async function putChunked(context: StreamPutContext, key: string, guarded: GuardedBody) {
+async function putChunked(context: StreamPutContext, guarded: GuardedBody, written: Written) {
+  const { key } = written;
   const { bytes, sha256 } = guarded.declared;
   addChunkTables(context);
   sweepAbandoned(context);
@@ -136,7 +152,7 @@ async function putChunked(context: StreamPutContext, key: string, guarded: Guard
   const contentType = guarded.declared.contentType ?? 'application/octet-stream';
   let visible = false;
   try {
-    await writeChunks(context, blob, guarded, key);
+    await writeChunks(context, blob, guarded, written);
     const result = context.createOnly(key, () => {
       if (context.exists(key)) return { result: { status: 'exists' }, wrote: false };
       if (!context.chunks.isWhole(blob, bytes)) throw chunksGone(key);
@@ -167,9 +183,9 @@ export async function streamPut(
       await guarded.abandon();
       return { status: 'exists' };
     }
-    const { bytes, contentType = 'application/octet-stream' } = guarded.declared;
-    if (bytes <= CHUNK_BYTES) return await putInRow(context, key, guarded, contentType);
-    return await putChunked(context, key, guarded);
+    const written: Written = { key, onWritten: options.onWritten };
+    const put = guarded.declared.bytes <= CHUNK_BYTES ? putInRow : putChunked;
+    return await put(context, guarded, written);
   } catch (error) {
     await guarded.abandon(error);
     throw error;

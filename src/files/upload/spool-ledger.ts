@@ -23,10 +23,10 @@ export async function inTurn<T>(dir: string, step: () => Promise<T>): Promise<T>
   }
 }
 
-/** A file the folder charges: its bytes in full, a reservation's or a part's, and how many are on the disk by now. */
+/** A file the folder charges: its bytes in full, a reservation's or a part's, and how many the disk has taken. */
 interface Charge {
   bytes: number;
-  onDisk: () => number;
+  onDisk: number;
 }
 
 /** By folder: every file name the folder charges. */
@@ -35,27 +35,36 @@ const ledgers = new Map<string, Map<string, Charge>>();
 const ledgerOf = (dir: string): Map<string, Charge> => ledgers.get(dir) ?? new Map<string, Charge>();
 const chargesOf = (dir: string): Charge[] => [...ledgerOf(dir).values()];
 
-const NOTHING = () => 0;
+let written = 0;
+
+/** Every byte this process wrote for uploads since it began: how much came in between is the difference of two. */
+export const writtenSoFar = (): number => written;
+
+/** The disk took so many more bytes. */
+export const countWritten = (bytes: number): void => void (written += bytes);
 
 /**
  * Charges a file to the folder; only in the folder's turn (a charge is added only after its count). `onDisk`: what of
- * it is written; nothing by default, as of a reservation.
+ * it the disk has already; nothing of a reservation.
  */
-export function charge(dir: string, name: string, bytes: number, onDisk = NOTHING): void {
+export function charge(dir: string, name: string, bytes: number, onDisk = 0): void {
   ledgers.set(dir, ledgerOf(dir).set(name, { bytes, onDisk }));
 }
 
-/** Says how much of a charged file is on the disk from now on. */
-export function setOnDisk(dir: string, name: string, onDisk: () => number): void {
+/** The disk took so many more bytes of a charged file. */
+export function wrote(dir: string, name: string, bytes: number): void {
+  countWritten(bytes);
   const charged = ledgerOf(dir).get(name);
-  if (charged !== undefined) charged.onDisk = onDisk;
+  if (charged !== undefined) charged.onDisk += bytes;
 }
 
 /** Takes a file that is about to be unlinked off the disk; answers how to put it back if it stays. */
 export function leaveDisk(dir: string, name: string): () => void {
-  const before = ledgerOf(dir).get(name)?.onDisk ?? NOTHING;
-  setOnDisk(dir, name, NOTHING);
-  return () => setOnDisk(dir, name, before);
+  const charged = ledgerOf(dir).get(name);
+  if (charged === undefined) return () => {};
+  const { onDisk } = charged;
+  charged.onDisk = 0;
+  return () => void (charged.onDisk = onDisk);
 }
 
 /** Lets a file's charge go: only once the file is gone and nothing holds it open. */
@@ -73,7 +82,7 @@ export const chargedNames = (dir: string): string[] => [...ledgerOf(dir).keys()]
 export const chargedIn = (dir: string): number => chargesOf(dir).reduce((sum, { bytes }) => sum + bytes, 0);
 
 /** The bytes of the folder that are on the disk now, and so missing from its free space (disk-reservations.ts). */
-export const onDiskIn = (dir: string): number => chargesOf(dir).reduce((sum, { onDisk }) => sum + onDisk(), 0);
+export const onDiskIn = (dir: string): number => chargesOf(dir).reduce((sum, { onDisk }) => sum + onDisk, 0);
 
 /** Part files in use, by path, with how many users. */
 const pins = new Map<string, number>();

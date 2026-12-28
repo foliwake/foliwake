@@ -108,6 +108,45 @@ test('how much of an object a stream holds: the whole of one in its row, one chu
   assert.equal(await createPrefixedStore(store, 'media/').heldByStream('row.mp3'), 6 * MiB);
 });
 
+describe('filesystem store: what is told of the bytes written', () => {
+  /** Writes a body whose pieces are given one by one; `told` after each of them. */
+  async function written(store, key, sizes) {
+    const bytes = randomBytes(sizes.reduce((sum, size) => sum + size, 0));
+    const told = [];
+    let total = 0;
+    let at = 0;
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          told.push(total);
+          if (sizes.length === 0) return controller.close();
+          const size = sizes.shift();
+          controller.enqueue(bytes.subarray(at, (at += size)));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const onWritten = (more) => (total += more);
+    const { status } = await store.putStreamCreateOnly(key, body, { ...options(bytes), onWritten });
+    return { status, told, total };
+  }
+
+  test('only chunks whose transaction is done count, never the bytes that are gathered for one', async () => {
+    const { store } = freshStore();
+    const { told, total } = await written(store, 'media/a.mp3', [3 * MiB, 3 * MiB, 3 * MiB, MiB]);
+    assert.ok(told.every((count, index) => count <= Math.floor((index * 3) / 4) * 4 * MiB, String(told)));
+    assert.equal(told[2] % (4 * MiB), 0);
+    assert.equal(total, 10 * MiB);
+  });
+
+  test('a small body counts once its row is written, and nothing does when the key was taken', async () => {
+    const { store } = freshStore();
+    const small = await written(store, 'media/b.mp3', [MiB, MiB]);
+    assert.deepEqual([small.status, small.told.at(-1), small.total], ['created', 0, 2 * MiB]);
+    assert.equal((await written(store, 'media/b.mp3', [MiB])).total, 0);
+  });
+});
+
 describe('filesystem store: checked chunks', () => {
   test('a damaged chunk fails get and a stream over it, while a range of intact chunks is still answered', async () => {
     const { root, store } = freshStore();

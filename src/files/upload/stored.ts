@@ -144,20 +144,15 @@ async function readStored(
   return bytesReader(loaded, file.bytes);
 }
 
-/**
- * The check of a format that needs no thread, all its reads included: it hashes the object and looks at what it holds
- * in memory. It has a time as a check on the pool has one, by the size of the object, and ends then also when the store
- * never settles a read.
- */
-async function checkInTime(
-  store: Store,
+/** Runs `work` for at most the time a file of this size has, or until `run` ends it, whether it ever settles or not. */
+export async function inCheckTime<T>(
   file: DeclaredFile,
   { signal, deadlineMs = largeCheckDeadlineMs(file.bytes) }: CheckRun,
-  check: (reader: ByteReader) => Promise<FileCheck>,
-): Promise<FileCheck> {
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   const limit = new CheckLimit(deadlineMs, signal);
   try {
-    return await check(await unlessAborted(readStored(store, file, { signal: limit.signal }), limit.signal));
+    return await unlessAborted(work(limit.signal), limit.signal);
   } finally {
     limit.release();
   }
@@ -172,7 +167,8 @@ async function checkObject(
 ): Promise<FileCheck> {
   const named = { format: file.format, label: 'The stored file' };
   if (file.format.validate !== 'stream') {
-    return checkInTime(store, file, run, (reader) => checkFormat(named, reader, null, run));
+    const reader = await inCheckTime(file, run, (signal) => readStored(store, file, { signal }));
+    return checkFormat(named, reader, null, run);
   }
   const before = async (signal: AbortSignal): Promise<FileCheck | null> => {
     const head = file.format.check(await readStored(store, file, { signal, bytes }), named.label);
@@ -230,6 +226,6 @@ export async function storedState(
     const { code, message, fix } = checked.problem;
     return { status: 'refused', refusal: { code, message }, fix };
   }
-  await writeReceipt(store, file, checked.facts);
+  await inCheckTime(file, run ?? {}, () => writeReceipt(store, file, checked.facts));
   return { status: 'present' };
 }

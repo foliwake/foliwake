@@ -16,7 +16,7 @@ import { isCheckedWhole } from '../byte-reader.js';
 import { sizeText } from '../size-limits.js';
 import { type FileSite, type UploadContext, modeOf } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
-import { type DiskHold, type DiskNeed, hasRoom, joinReservation, measure, reserveDisk } from './disk-reservations.js';
+import { type DiskHold, type DiskNeed, type DiskRequest, fitsNow, holdDisk } from './disk-reservations.js';
 import { UploadProblem } from './problems.js';
 import { CLAIM_IDLE_MS, type UploadSessionRecord } from './sessions.js';
 import { spoolBudgetOf } from './spool.js';
@@ -52,35 +52,29 @@ const FULL: Refusal = {
   message: "The server's disk has no room for this upload beside the others now; try again later, or free some space.",
 };
 
-/** Reservations last used before this time are over. */
-const lapseTime = ({ now }: UploadContext['settings']): number => now() - CLAIM_IDLE_MS;
+const requestOf = ({ site, settings }: UploadContext, dir: string | null, need: DiskNeed): DiskRequest => ({
+  dir,
+  need,
+  since: settings.now() - CLAIM_IDLE_MS,
+  keptFree: KEPT_FREE_BYTES,
+  freeBytes: () => freeOf(site),
+});
 
 /** Why a file cannot begin its upload now for want of disk; null when it can, or when it does not use the disk. */
 export async function scratchRefusal(context: UploadContext, file: DeclaredFile): Promise<Refusal | null> {
   const { site, settings } = context;
   if ((await modeOf(site.store, file, context.run)) !== 'spool') return null;
   const need = needOf(site, { bytes: file.bytes, partBytes: settings.partBytes }, file);
-  const since = lapseTime(settings);
-  const measured = await measure(null, since, () => freeOf(site));
-  if (hasRoom(measured, { dir: null, need, since, keptFree: KEPT_FREE_BYTES })) return null;
+  if (await fitsNow(requestOf(context, null, need))) return null;
   return { ...FULL, message: `${FULL.message} It needs ${sizeText(need.spool + need.copy)}.` };
 }
 
-/** The reservation of a session, live and held: the one it has, or one made now; refused when the room is not there. */
-async function reserved({ site, settings }: UploadContext, session: UploadSessionRecord, file: DeclaredFile) {
-  const dir = sessionDir(site, session.id);
-  const since = lapseTime(settings);
-  const live = joinReservation(dir, since);
-  if (live !== null) return live;
-  const measured = await measure(dir, since, () => freeOf(site));
-  // From here to the reservation nothing waits, so of two uploads that ask at once the second sees the first.
-  const meanwhile = joinReservation(dir, since);
-  if (meanwhile !== null) return meanwhile;
-  const need = needOf(site, session, file);
-  if (!hasRoom(measured, { dir, need, since, keptFree: KEPT_FREE_BYTES })) {
-    throw new UploadProblem(507, FULL.code, FULL.message);
-  }
-  return reserveDisk(dir, need);
+/** The reservation of a session, live and held; refused when the room is not there. */
+async function reserved(context: UploadContext, session: UploadSessionRecord, file: DeclaredFile) {
+  const dir = sessionDir(context.site, session.id);
+  const hold = await holdDisk({ ...requestOf(context, dir, needOf(context.site, session, file)), dir });
+  if (hold === null) throw new UploadProblem(507, FULL.code, FULL.message);
+  return hold;
 }
 
 /**

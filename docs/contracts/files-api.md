@@ -261,6 +261,9 @@ into a release. The kind's limit on the site still holds before any byte.
   ranges. It may take 3 minutes and 1 minute more for each 100 MiB (23 minutes for 2000 MiB), and unpack 1 GiB of
   records or 8 times the file, whichever is more. An object that went away or was cut short while it was read is no
   refusal: the check ends without a verdict.
+- That time covers the whole verification, with writing the receipt and reading it back. When it is over the next file
+  can be checked, also when the storage never answers what was asked. A receipt that is written later all the same is
+  a true one: it follows a check that passed.
 - **Its only lasting result is the receipt**, read back before any answer says `present`. No progress and no refusal is
   stored. The process that ran the check remembers the last 100 that ended without a receipt, for 10 minutes: it answers
   `refused` with the code and message, or `CHECK_UNFINISHED`. Another process, or the same one after a restart, answers
@@ -338,8 +341,11 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
   too. The batch check refuses a file that has no room now (`FILE_SCRATCH_FULL`), and the first part reserves the whole
   need, so two uploads at once never count on the same room (`507 FILE_SCRATCH_FULL` for the one that comes second; its
   session stays open). 256 MiB of the disk always stay free.
-  - A byte counts once: as reserved until it is written, and then as missing from the free disk. A part that was
-    announced and has not arrived is still reserved.
+  - A byte counts once: as reserved until the disk has taken it, and then as missing from the free disk. A part that was
+    announced and has not arrived, and bytes that wait in memory for their write, are still reserved. One upload is
+    judged at a time, and what others write while the disk is asked is taken off its answer. Where it cannot be told
+    whether a byte is written it counts twice, so an upload may be refused although it would just fit. A disk that does
+    not answer within 10 seconds has no room.
   - A part and a completion hold the reservation while they work, however long. It lapses when the upload is idle for 10
     minutes. The next request that writes, a completion too, asks for the room again, and may answer `507`; the parts
     that are there stay, and the same request may be sent again later.

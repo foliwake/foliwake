@@ -30,7 +30,6 @@
 // spool-readers.ts reads them for a completion, spool-removal.ts removes a folder, and spool-ledger.ts keeps the
 // in-memory state. Each holds to the invariant above.
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { type Readable, Writable } from 'node:stream';
@@ -39,6 +38,7 @@ import { pipeline } from 'node:stream/promises';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { closeFully } from './close-fully.js';
 import type { FileSite } from './context.js';
+import { countedWriteStream } from './counted-file.js';
 import { type ReceivedPart, type UploadSessionRecord, readSession } from './sessions.js';
 import * as ledger from './spool-ledger.js';
 import { isHeld, isPartName, partName, sessionDir, settle, unlinkCharged, unlinkWhenFree } from './spool-files.js';
@@ -177,8 +177,8 @@ async function checkWithoutWriting(part: DeclaredSpoolPart, body: Readable, sign
 // also when the body failed. Kept only with the declared size and SHA-256.
 async function writeReserved(temporary: string, part: DeclaredSpoolPart, body: Readable, signal: AbortSignal) {
   const seen = { bytes: 0, hash: createHash('sha256') };
-  const reserved = createWriteStream(temporary, { flags: 'r+', mode: 0o600 });
-  ledger.setOnDisk(path.dirname(temporary), path.basename(temporary), () => reserved.bytesWritten);
+  const [dir, name] = [path.dirname(temporary), path.basename(temporary)];
+  const reserved = countedWriteStream(temporary, (bytes) => ledger.wrote(dir, name, bytes));
   try {
     await pipeline(body, hashing(seen), reserved, { signal });
   } finally {
@@ -196,7 +196,7 @@ async function putInPlace(dir: string, temporary: string, part: DeclaredSpoolPar
   if (await isHeld(dir, part)) return;
   await rename(temporary, file);
   ledger.discharge(dir, path.basename(temporary));
-  ledger.charge(dir, partName(part), part.bytes, () => part.bytes);
+  ledger.charge(dir, partName(part), part.bytes, part.bytes);
 }
 
 // The body written into the reservation and put in place; the reservation is given back in any case.
