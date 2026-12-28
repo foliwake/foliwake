@@ -19,6 +19,8 @@ export interface FileSource {
    * `most` with the size of the version. Fails with a reason in words; `signal` ends it.
    */
   read(most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
+  /** Downloads the file, to be kept under its name. Fails with a reason in words. */
+  save(): Promise<void>;
   /** Why the server does not let the browser play the file, in words; null when it does. */
   whyUnplayed(signal: AbortSignal): Promise<string | null>;
 }

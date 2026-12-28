@@ -38,7 +38,6 @@ const LARGE_FILES = {
   'packages/versioned-repository/src/foliwake-records/records.ts': 404,
   'packages/versioned-repository/src/store/s3.ts': 325,
   'src/admin/operations.ts': 480,
-  'src/admin/server.ts': 406,
   'src/admin/sources.ts': 428,
   'src/admin/writes.ts': 444,
   'src/content/blocks.ts': 463,

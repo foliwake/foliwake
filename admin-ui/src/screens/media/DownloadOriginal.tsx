@@ -4,20 +4,10 @@ import { useState } from 'react';
 
 import { original } from '../../api/media-files';
 import { useApp } from '../../app-context';
+import { saveFile } from './save-file';
 import { failureOf } from './use-answer';
 
 import { Button } from '@/components/ui/button';
-
-/** Gives a file to the browser, which saves it as it saves any download. */
-function save({ name, blob }: { name: string; blob: Blob }): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  // The browser reads the address after the click.
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 interface Problem {
   item: string;
@@ -39,7 +29,7 @@ export function useDownload(site: string): Downloading {
     setState({ busy: version, problem: null });
     original(api, { site, item, version }).then(
       (file) => {
-        save(file);
+        saveFile(file);
         setState({ busy: null, problem: null });
       },
       (error: unknown) => {
