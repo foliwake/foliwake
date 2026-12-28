@@ -190,9 +190,9 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 ### `foliwake asset add`
 
-Put pictures into the media catalog; upload data files and put a pointer (&lt;file&gt;.ptr) beside each
+Put pictures, and any file you name, into the media catalog; upload data files and write a pointer beside each
 
-A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. The same picture again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file, a pointer stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. Any other file becomes an item when --as names it: a recording (mp3), a data file (geojson, csv, json, txt, fwix), which the server checks, or a file of any other type, which is only downloaded and which nobody checks. --as-file keeps a file of a known type as such a download too. Pages can show pictures only so far. The same file again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version, when it is of the same kind. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file without --as, a pointer (&lt;file&gt;.ptr) stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -201,9 +201,10 @@ foliwake asset add [flags]
 | Flag | Description |
 | --- | --- |
 | `--all-pages` | with --update: also when several pages show the picture; all of them get the new one |
-| `--allow-duplicate` | a second item over a picture that is in the catalog already |
+| `--allow-duplicate` | a second item over a file that is in the catalog already |
 | `--alt <value>` | what the picture shows, for people who do not see it |
-| `--as <value>` | the name of the picture in the catalog, for example signs/left-arm |
+| `--as <value>` | the name of the file in the catalog, for example signs/left-arm |
+| `--as-file` | with --as: keep the file as it is, unchecked and only to be downloaded, whatever its type |
 | `--config <value>` | project configuration whose drafts folder may have the picture (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
@@ -211,10 +212,11 @@ foliwake asset add [flags]
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 | `--tag <value>` | a tag (may be given several times) |
 | `--title <value>` | its title (default: the last part of its name) |
-| `--update` | where the name shows another picture: add this one as its new version |
+| `--update` | where the name shows another file: add this one as its new version |
 
 ```bash
 foliwake asset add left-arm.png --as signs/left-arm --alt "A driver signals a left turn"
+foliwake asset add manual.pdf --as manuals/engine --title "Engine manual"
 foliwake asset add content/maps/basemap.mp3
 ```
 
@@ -243,9 +245,9 @@ foliwake asset drafts --json
 
 ### `foliwake asset export`
 
-Copy the pictures of the media catalog into a new folder, with a list of their names and texts
+Copy the files of the media catalog into a new folder, with a list of their names and texts
 
-The folder gets the original of the current version of each item as `<name>.<ext>`, and `_media.json` with name, title, alt texts, tags, former names and SHA-256 of each. It must not exist yet: the work is done in `<folder>.unfinished`, which gets the name when every picture is there and checked, or, with --accept-missing, all but those the server lost. After a stop the same command goes on in it. Exits 1 when the export is not finished.
+The folder gets the file of the current version of each item as `<name>.<ext>`, and `_media.json` with name, kind, title, alt texts, tags, former names and SHA-256 of each. It must not exist yet: the work is done in `<folder>.unfinished`, which gets the name when every file is there and checked, or, with --accept-missing, all but those the server lost. After a stop the same command goes on in it. Exits 1 when the export is not finished.
 
 ```text
 foliwake asset export [FOLDER] [flags]
@@ -253,19 +255,19 @@ foliwake asset export [FOLDER] [flags]
 
 | Flag | Description |
 | --- | --- |
-| `--accept-missing` | finish without the pictures the server does not have any more; the list marks them |
+| `--accept-missing` | finish without the files the server does not have any more; the list marks them |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--json` | Format output as json. |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 
 ```bash
-foliwake asset export ../pictures-2026-12-27
+foliwake asset export ../media-2026-12-27
 ```
 
 ### `foliwake asset fetch`
 
-Download the files a folder's pointers stand for into the local cache
+Download the files a folder's pointers stand for into the local cache, or the file of a media catalog item
 
 ```text
 foliwake asset fetch [FOLDER] [flags]
@@ -276,20 +278,23 @@ foliwake asset fetch [FOLDER] [flags]
 | `--beside` | also write each file beside its pointer (never over an existing file) |
 | `--debug` | print the underlying error, paths included, on stderr |
 | `--file <value>` | only the pointer of this file (the path without .ptr) |
+| `--item <value>` | instead: the current file of this item of the media catalog, written into the folder you are in |
 | `--json` | Format output as json. |
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--to <value>` | with --item: the new file, inside this folder (default: the last part of its name, with its extension) |
 
 ```bash
 foliwake asset fetch
 foliwake asset fetch --file content/a.mp3 --beside
+foliwake asset fetch --item manuals/engine
 ```
 
 ### `foliwake asset import`
 
-Add the pictures of an export to the media catalog of a site, under the same names
+Add the files of an export to the media catalog of a site, under the same names
 
-Reads a folder of `foliwake asset export`, checks it and shows a plan before anything is sent. It only adds: an item of the site that has one of the names is left as it is. New items get title, alt texts, tags and former names. After a stop the same command on this computer goes on with what nobody changed since. Exits 1 when a picture of the list is not in the site under its name.
+Reads a folder of `foliwake asset export`, checks it and shows a plan before anything is sent. It only adds: an item of the site that has one of the names is left as it is. New items get title, alt texts, tags and former names. After a stop the same command on this computer goes on with what nobody changed since. Exits 1 when a file of the list is not in the site under its name.
 
 ```text
 foliwake asset import [FOLDER] [flags]
@@ -305,15 +310,15 @@ foliwake asset import [FOLDER] [flags]
 | `--yes` | do not ask (scripts) |
 
 ```bash
-foliwake asset import ../pictures-2026-12-27 --site new-site --dry-run
-foliwake asset import ../pictures-2026-12-27 --site new-site
+foliwake asset import ../media-2026-12-27 --site new-site --dry-run
+foliwake asset import ../media-2026-12-27 --site new-site
 ```
 
 ### `foliwake asset ls`
 
-The pictures in the site's media catalog
+The items of the site's media catalog: pictures, recordings, data files and downloads
 
-Look here before you add a picture that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case. Pictures in the trash are listed only by --trash.
+Look here before you add a file that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case. Items in the trash are listed only by --trash.
 
 ```text
 foliwake asset ls [flags]
@@ -328,12 +333,13 @@ foliwake asset ls [flags]
 | `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
 | `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
 | `--tag <value>` | only items with this tag (several: with all of them) |
-| `--trash` | the pictures in the trash instead, the last one put there first |
-| `--type <value>` | only items of this kind |
+| `--trash` | the items in the trash instead, the last one put there first |
+| `--type <value>` | only items of this kind; file: one that is only downloaded |
 
 ```bash
 foliwake asset ls --folder signs
 foliwake asset ls --query "left turn" --json
+foliwake asset ls --type file
 foliwake asset ls --trash
 ```
 
@@ -406,7 +412,7 @@ foliwake asset request rq_20260105T100000Z_2c3d4e5f6a7b
 
 ### `foliwake asset restore`
 
-Take a picture out of the trash of the media catalog, with its names and versions
+Take an item out of the trash of the media catalog, with its names and versions
 
 ```text
 foliwake asset restore [NAME] [flags]
@@ -514,9 +520,9 @@ foliwake asset tag signs/left-arm --remove draft
 
 ### `foliwake asset trash`
 
-Put a picture of the media catalog in the trash; asset restore takes it out again
+Put an item of the media catalog in the trash; asset restore takes it out again
 
-A picture in the trash is in no list and no page can newly show it. Nothing of it is removed: it keeps its names and versions, and no other picture can have them. The server refuses while a page of the live site or the preview shows it, and names pages. Afterwards the working files here that still name it are listed, when the Foliwake engine is on this computer. `asset ls --trash` lists the trash.
+An item in the trash is in no list and no page can newly show it. Nothing of it is removed: it keeps its names and versions, and no other item can have them. The server refuses while a page of the live site or the preview shows it, and names pages. Afterwards the working files here that still name it are listed, when the Foliwake engine is on this computer. `asset ls --trash` lists the trash.
 
 ```text
 foliwake asset trash [NAME] [flags]
@@ -2122,6 +2128,30 @@ foliwake publish [PAGES] [flags]
 foliwake publish help
 foliwake publish home questions --wait
 foliwake publish help --expect sr_0123456789abcdef0123456789abcdef
+```
+
+### `foliwake release diff`
+
+How the current preview differs from live, before you publish it: first what pages would lose, then the pages that are new, changed, moved or only on live, with their pictures and files, and how to publish. Changes nothing. Exit 1 when it could not be compared, or only in part (core channels.changes)
+
+```text
+foliwake release diff [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error on stderr |
+| `--exit-code` | exit 2 when everything was compared and there are warnings (default: exit 0 then) |
+| `--json` | Format output as json. |
+| `--page <address|id>` | only this page: its address in the preview or on live (/lessons/signs), or its id |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake release diff
+foliwake release diff --page /lessons/signs   # that page alone, nothing cut
+foliwake release diff --json --exit-code   # scripts: exit 2 when there are warnings
 ```
 
 ### `foliwake release rollback`

@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.26.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.27.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -451,8 +451,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - A publication started in the dashboard or by CI cannot see that a draft was not sent. It shows the picture the
         catalog has, or refuses a name the catalog does not have. `foliwake asset drafts` tells on your computer.
       - `page check` ignores drafts, and so does `foliwake dev --remote`.
-      - No command sends all drafts at once: `asset add` takes them one by one. `asset push --images` on the folder also
-        uploads its other large files and writes pointers for them.
+      - `asset send` is for pictures only. Nothing shows the drafts it would send beside the pictures they replace: look at
+        them in `foliwake dev`.
       - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
         does no harm.
       - There is one folder: `.foliwake/drafts` of the site code, or the one that `draftPicturesDir` names
@@ -475,10 +475,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
       not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
       got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
-    - <a id="media-downloads"></a>Files of every type can be added through the API only: recordings, tables, indexed
-      files, and any other file (PDF, ZIP, video, HTML; at most 5,000,000,000 bytes) as one that is only downloaded
-      ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). `foliwake
-      asset` and the Media page add pictures only.
+    - <a id="media-downloads"></a>Files of every type can be added: recordings, tables, indexed files, and any other
+      file (PDF, ZIP, video, HTML; at most 5,000,000,000 bytes) as one that is only downloaded
+      ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). That takes
+      `foliwake asset add <file> --as <name>` of `@foliwake/cli` 0.27.0 or newer, or the API: the Media page adds pictures
+      only.
       - Pages link them with `[text](asset:<name>)` ([writing content](/guide/writing-content#media-files)). Not yet:
         - `foliwake dev` checks such links and does not send the files: their addresses answer `404` there, and each page
           that has some says so. `foliwake dev --remote` does not pass them through. A preview delivers them.
@@ -547,7 +548,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       picture: that is not noticed.
     - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
       colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
-      differs. `foliwake asset` has no command that downloads an original yet.
+      differs. `foliwake asset fetch --item <name>` downloads the current version only.
     - <a id="media-trash"></a>A picture can be put in the [trash](/guide/writing-content#media-trash) and taken out;
       nothing removes it for good. The trash is never emptied, and its files stay in the storage.
       - A trash is refused only for pages of the live site and the preview. A page that was never previewed, or a working
@@ -924,8 +925,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   and **Undo** lists every page that changes but does not single out a header or footer page among them
   ([#44](https://github.com/foliwake/foliwake/issues/44)).
 - `channels.changes` with `detail` tells how the preview differs from live, page by page: pictures and files a page
-  would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` needs a release of
-  `@foliwake/cli` after 0.26.0; no screen shows it yet.
+  would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` (`@foliwake/cli` 0.27.0
+  or newer) shows it; no screen does yet.
   It does not compare texts (the dashboard's page drawer does), nor list the changed files of the code. Pictures of a
   source have no names in a release, so for these it tells only whether the lists of stored files differ: a picture
   shown twice and now once is not noticed there, while a picture of Media is counted by its places. It compares the
