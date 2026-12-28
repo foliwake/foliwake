@@ -8,8 +8,10 @@ import type { FileViewer, ViewerProps } from './viewer';
 
 import { cn } from '@/lib/utils';
 
-const FRAME =
-  'focus-visible:ring-ring/50 aspect-video w-full rounded-lg bg-black object-contain outline-none focus-visible:ring-[3px]';
+const FRAME = cn(
+  'aspect-video w-full rounded-lg bg-black object-contain',
+  'focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px]',
+);
 
 interface PlayerProps extends ViewerProps {
   className?: string;

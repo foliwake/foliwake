@@ -68,8 +68,8 @@ export const grantOf = (role, { sites = null, org = 'default', live = false } = 
 });
 
 /**
- * `sources`: the sources of every site, instead of a folder of Markdown files; `files`: the setting `files` of a site, by
- * its id.
+ * `sources`: the sources of every site, instead of a folder of Markdown files; `files`: the setting `files` of a site,
+ * by its id.
  */
 async function onLocalFolders(project, sources, files) {
   const raw = JSON.parse(await readFile(project.file, 'utf8'));

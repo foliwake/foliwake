@@ -1,7 +1,7 @@
 // A published video at everything that answers a request for a stored file (the table of
-// test/helpers/download-responders.js): an origin sends it as `video/mp4`, inline and by ranges, from the store at every
-// range; whoever would hold it whole in memory refuses it and reads nothing. A file with the same author's extension that
-// is only downloaded keeps its own policy (download-only-responders.test.js).
+// test/helpers/download-responders.js): an origin sends it as `video/mp4`, inline and by ranges, from the store at
+// every range; whoever would hold it whole in memory refuses it and reads nothing. A file with the same author's
+// extension that is only downloaded keeps its own policy (download-only-responders.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';

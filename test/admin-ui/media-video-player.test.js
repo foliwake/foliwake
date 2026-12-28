@@ -1,7 +1,7 @@
-// Videos of Media in Chrome against a real `foliwake admin`: the details and every version have the browser's own player
-// in a frame that is there from the start, nothing is fetched before a person starts one, a place far in the file is
-// reached, one plays at a time beside recordings too, and one that cannot be read says why. What players share is held in
-// media-player.test.js. FOLIWAKE_SHOTS=<folder> keeps screenshots.
+// Videos of Media in Chrome against a real `foliwake admin`: the details and every version have the browser's own
+// player in a frame that is there from the start, nothing is fetched before a person starts one, a place far in the
+// file is reached, one plays at a time, and one that cannot be read says why. What players share
+// is held in media-player.test.js. FOLIWAKE_SHOTS=<folder> keeps screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -119,6 +119,8 @@ describe('Media, videos', { timeout: 200_000 }, () => {
     const [newer, older] = [player(drawer(), 2).first(), player(versions(), 1)];
     await older.evaluate((el) => el.play());
     await isPlaying(older);
+    await older.scrollIntoViewIfNeeded();
+    await shot('versions');
     const { paused, currentTime } = await stateOf(newer);
     assert.equal(paused, true);
     assert.ok(currentTime > 20);

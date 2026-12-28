@@ -1,7 +1,8 @@
 // Files that are only ever downloaded (docs/contracts/media-catalog.md §8.1): stored at `media/<sha256>.fwdl`, bytes
 // that nobody checked and that a browser must never show or run in the site's origin. One policy for every responder
 // and every kind of answer: whoever sends such a file makes its headers here. `.fwdl` is no data file format
-// (data-files.ts) and never becomes one. Whoever holds a file whole in memory asks `isNeverHeldWhole` first and refuses.
+// (data-files.ts) and never becomes one. Whoever holds a file whole in memory asks `isNeverHeldWhole` first and
+// refuses.
 import { isStreamedOnly } from './data-files.js';
 
 /** The stored extension of a file that is only downloaded, whatever extension the author's file had. */

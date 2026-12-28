@@ -3,8 +3,8 @@
 // any request record or expectation, so an entry this reader cannot read is never mistaken for a void one.
 //
 // Entries have three schemas. The rules of each, its kinds included, are what they were when its first entry was
-// written: whatever stops a reader there today stops it for ever. `catalog-entry/2` has the changes of `/1` with the same
-// rules and adds to them, and so does `catalog-entry/3` with those of `/2`.
+// written: whatever stops a reader there today stops it for ever. `catalog-entry/2` has the changes of `/1` with the
+// same rules and adds to them, and so does `catalog-entry/3` with those of `/2`.
 import type { CatalogChange, CatalogEntry, CatalogScope, EntrySchema } from '../journal/types.js';
 import { type CatalogKinds, KINDS_1, KINDS_2, KINDS_3, kindOfExt } from './kinds.js';
 import {
@@ -203,7 +203,7 @@ const SCHEMAS: readonly (readonly [EntrySchema, Grammar])[] = [
 ];
 const GRAMMARS: ReadonlyMap<unknown, Grammar> = new Map(SCHEMAS);
 
-/** Whether a grammar has this change; `change` passed the checks of the latest, which say the same of whatever both have. */
+/** Whether a grammar has this change, which passed the checks of the latest: they agree on whatever both have. */
 function hasChange({ changes, kinds }: Grammar, change: CatalogChange): boolean {
   if (!changes.has(change.op)) return false;
   return !('version' in change) || kindOfExt(change.version.ext, kinds) !== undefined;
@@ -211,8 +211,8 @@ function hasChange({ changes, kinds }: Grammar, change: CatalogChange): boolean 
 
 /**
  * The schema of an entry with these changes: the first that can say them all (contract §3), by the changes alone and
- * never by what the items are. So one request has the same bytes whichever engine writes it, and a journal is read by an
- * older one until it holds what only a later schema can say.
+ * never by what the items are. So one request has the same bytes whichever engine writes it, and a journal is read by
+ * an older one until it holds what only a later schema can say.
  */
 export function schemaOf(changes: readonly CatalogChange[]): EntrySchema {
   const first = SCHEMAS.find(([, grammar]) => changes.every((change) => hasChange(grammar, change)));

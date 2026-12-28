@@ -1,5 +1,5 @@
-// A video beside the page (`[Watch](./clips/turn.mp4)`) on a site that names the kind in `files.allow`: a data link like
-// that of a recording, checked whole, and sent by `foliwake dev` in ranges.
+// A video beside the page (`[Watch](./clips/turn.mp4)`) on a site that names the kind in `files.allow`: a data link
+// like that of a recording, checked whole, and sent by `foliwake dev` in ranges.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';

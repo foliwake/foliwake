@@ -1,7 +1,7 @@
-// Files that are only downloaded, and videos, behind a real Varnish, with each VCL the engine writes (config/varnish/*.vcl.template;
-// docs/contracts/media-catalog.md §8.1): every request for one is passed, on any address of it, so no copy is kept,
-// the range reaches the origin as it was sent, and the headers of the policy arrive. Needs Docker; without it these
-// tests fail.
+// Files that are only downloaded, and videos, behind a real Varnish, with each VCL the engine writes
+// (config/varnish/*.vcl.template; docs/contracts/media-catalog.md §8.1): every request for one is passed, on any
+// address of it, so no copy is kept, the range reaches the origin as it was sent, and the headers of the policy arrive.
+// Needs Docker; without it these tests fail.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

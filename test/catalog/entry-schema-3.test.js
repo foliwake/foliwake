@@ -1,7 +1,7 @@
 // The third schema of journal entries (docs/contracts/media-catalog.md §3): `/3` is `/2` and the kind `video`. An entry
 // has it only for a version of a video that it creates or adds: by its changes, never by what an item is, so a catalog
-// without videos is written byte for byte as before. Held to the vectors of `video.json` with both readers, then to what
-// the engine's writer makes.
+// without videos is written byte for byte as before. Held to the vectors of `video.json` with both readers, then to
+// what the engine's writer makes.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';

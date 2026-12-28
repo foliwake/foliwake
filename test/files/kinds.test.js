@@ -31,7 +31,7 @@ import { DEFAULT_LIMITS } from '../../dist/media/index.js';
 const NONE = { allow: [], maxReleaseBytes: 1 };
 const NEVER = ['.html', '.htm', '.xhtml', '.svg', '.js', '.mjs', '.wasm', '.exe', '.sh'];
 
-test('the registry: geojson, audio, text, indexed, video and the image policy entry; each extension in one format', () => {
+test('the registry: the data kinds and the image policy entry; each extension in one format', () => {
   assert.deepEqual(
     FILE_KINDS.map((kind) => kind.id),
     ['geojson', 'audio', 'text', 'indexed', 'video', 'image'],

@@ -1,7 +1,7 @@
 // What a request for the file of a version is answered with, before the store is asked for a byte: the whole file, one
 // range of it, or that there is no such range (docs/contracts/media-catalog.md §8). The headers are those of files
-// that are only downloaded, for every kind. A player gets the type of a recording or a video in their place, and nothing
-// else; an element gets the files it is made for.
+// that are only downloaded, for every kind. A player gets the type of a recording or a video in their place, and
+// nothing else; an element gets the files it is made for.
 import type { IncomingMessage } from 'node:http';
 
 import { downloadOnlyHeaders } from '@foliwake/release-formats/download-only';

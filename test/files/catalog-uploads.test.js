@@ -266,7 +266,7 @@ describe('videos', { timeout: 120_000 }, () => {
     await assert.rejects(uploadFile(stopped, file), { code: 'FILE_KIND_NOT_ALLOWED' });
   });
 
-  test('the limit is that of the site: 100 MB, more where it says so, and never over that of the installation', async () => {
+  test('the limit is 100 MB, more where the site says so, and never over that of the installation', async () => {
     const asked = async (bytes) => {
       const url = `${t.api.base}/api/sites/acme/media/files/batch`;
       const object = { sha256: sha256Of(smallVideo()), bytes, ext: 'mp4' };

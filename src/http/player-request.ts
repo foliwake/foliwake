@@ -1,7 +1,7 @@
-// A recording or a video played on the dashboard (docs/contracts/media-catalog.md §12). An `<audio>` or `<video>` element
-// sends the session's cookie and no header of ours, so it cannot carry the CSRF header. In its place stands what the
-// browser itself says of the request and no page can change or add: it comes from a page of this very origin, and for
-// which element.
+// A recording or a video played on the dashboard (docs/contracts/media-catalog.md §12). An `<audio>` or `<video>`
+// element sends the session's cookie and no header of ours, so it cannot carry the CSRF header. In its place stands
+// what the browser itself says of the request and no page can change or add: it comes from a page of this very origin,
+// and for which element.
 import type { IncomingMessage } from 'node:http';
 
 /** Sent by the dashboard itself, with the CSRF header: what would a player get, and why not. */
