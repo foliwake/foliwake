@@ -57,24 +57,29 @@ function writerOf(store) {
       old.status === 'ok' ? await store.putIfMatch(key, bytes, old.token) : await store.putCreateOnly(key, bytes);
     assert.ok(['ok', 'created'].includes(result.status), `${key}: ${result.status}`);
   }
-  async function writeCode(chrome) {
-    await put(codeReleaseKey(CODE), { schema: 'code-release/1', html_contract: 2, shell: 'shell.json' });
-    await put(codeFileKey(CODE, 'shell.json'), { chrome });
+  async function writeCode(chrome, code = CODE) {
+    await put(codeReleaseKey(code), { schema: 'code-release/1', html_contract: 2, shell: 'shell.json' });
+    await put(codeFileKey(code, 'shell.json'), { chrome });
   }
-  /** Writes a release of `pages` on `channel` and points the channel's ref at it; answers its ID. */
-  async function release(channel, pages, { update = null, code = CODE } = {}) {
+  /**
+   * Writes a release of `pages` on `channel` and points the channel's ref at it; answers its ID. `record`: more fields
+   * of the site release.
+   */
+  async function release(channel, pages, { update = null, code = CODE, contract = 2, record = {} } = {}) {
     const prefix = channel === 'preview' ? 'preview/' : '';
     const id = newSiteReleaseId();
     const cr = `cr_${hex(32)}`;
     const entries = Object.fromEntries(pages.map((page) => [page.path, entryOf(page, prefix)]));
-    await put(contentReleaseKey(cr, prefix), { schema: 'content-release/1', html_contract: 2, entries });
-    const site = { schema: 'site-release/1', content_release: cr, code_release: code };
+    await put(contentReleaseKey(cr, prefix), { schema: 'content-release/1', html_contract: contract, entries });
+    const operation = { id: `op_${hex(16)}`, kind: channel === 'preview' ? 'preview' : 'content_publish', pages: [] };
+    const site = { schema: 'site-release/1', content_release: cr, code_release: code, operation, ...record };
     if (update) site.preview_update = update;
     await put(siteReleaseKey(id, prefix), site);
-    await put(refKey(channel), { schema: 'site-ref/1', channel, generation: 1, site_release: id });
+    const committed = { operation: operation.id, committed_at: '2026-01-05T09:00:00Z' };
+    await put(refKey(channel), { schema: 'site-ref/1', channel, generation: 1, site_release: id, ...committed });
     return id;
   }
-  return { put, writeCode, release };
+  return { store, put, writeCode, release };
 }
 
 /** The fake publisher: answers `noop` and records each request. */

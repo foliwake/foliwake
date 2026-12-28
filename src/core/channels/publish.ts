@@ -3,6 +3,7 @@
 // The publisher enforces `expect` (the preview, and its code against live) as for the CLI
 // and the admin; the API always requires it, a client may only fill it in.
 import { previewChanges } from '../../operations/preview-changes.js';
+import { openStore } from '../../store/index.js';
 import { refusal } from '../errors.js';
 import type { Grant } from '../grants.js';
 import { requireGrant, requireSiteAccess } from '../grants.js';
@@ -14,6 +15,7 @@ import { credentialsOfRuntime } from '../credentials/uses.js';
 import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
+import { detailedChanges, previewChanged } from './change-detail.js';
 import { outcomeOf } from './publisher-work.js';
 import type { changesInput, publishAnswerSchema, publishInput } from './schemas.js';
 import { changesSchema, publishWork } from './schemas.js';
@@ -27,10 +29,14 @@ export async function readChanges(
   input: z.output<typeof changesInput>,
 ): Promise<z.output<typeof changesSchema>> {
   const site = await requireSiteAccess(ctx, input.site, 'read');
+  if (input.detail) {
+    const config = await credentialedSite(ctx.runtime, site.id);
+    const reads = { ctx, runtime: ctx.runtime, site, config, store: openStore(config.store) };
+    return changesSchema.parse(await detailedChanges(reads, input));
+  }
   if (input.select) return selectedChanges(ctx.runtime, site, { preview: input.preview, select: input.select });
   const changes = await previewChanges(await credentialedSite(ctx.runtime, site.id));
-  if (changes.preview !== input.preview)
-    throw refusal('PREVIEW_CHANGED', 'conflict', 'The preview changed since you read it; preview again.');
+  if (changes.preview !== input.preview) throw previewChanged();
   return changesSchema.parse(changes);
 }
 

@@ -148,6 +148,7 @@
     "SITES_CREATE_UNAVAILABLE": "refused",
     "SITES_IN_FILE": "refused",
     "SITES_READ_ONLY": "refused",
+    "SITE_CHANGING": "busy",
     "SITE_CONFIG_CONFLICT": "busy",
     "SITE_CONFIG_INVALID": "invalid",
     "SITE_CONFIG_REFUSED": "invalid",

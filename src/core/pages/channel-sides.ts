@@ -33,7 +33,7 @@ export async function sidesOf(reads: SiteReads, refs: Refs): Promise<ChannelSide
 }
 
 /** The header and footer of the code of a side; null when it has none. Rejects when they cannot be read. */
-export function chromeOf({ runtime, site, store }: SiteReads, side: Side | null): Promise<Chrome> {
+export function chromeOf({ runtime, site, store }: SiteReads, side: Pick<Side, 'code'> | null): Promise<Chrome> {
   if (side === null || side.code === null) return Promise.resolve(null);
   const { code } = side;
   return keptOr(runtime, site, JSON.stringify(['chrome', code]), () => requireChrome(store, code));
