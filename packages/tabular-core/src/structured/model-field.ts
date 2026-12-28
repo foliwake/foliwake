@@ -24,7 +24,7 @@ export const FIELD_TYPES = [...COLUMN_TYPES, 'ref', 'file', 'url'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** File kinds a `file` field may name (the engine's kinds of files). */
-export const FILE_KINDS = ['image', 'audio', 'geojson', 'text', 'indexed'] as const;
+export const FILE_KINDS = ['image', 'audio', 'geojson', 'text', 'indexed', 'video'] as const;
 
 export interface FieldChecks {
   pattern: string | null;

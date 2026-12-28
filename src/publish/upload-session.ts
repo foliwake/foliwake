@@ -24,7 +24,6 @@
 //   most its object concurrency at a time (src/shared/bounded.ts).
 import {
   checkStoredBytes,
-  checkStoredStream,
   knownContentEtag,
   rememberContentEtag,
 } from '@foliwake/versioned-repository/store';
@@ -35,6 +34,7 @@ import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { checkStoredFile } from '../store/whole-reads.js';
 import { putEntryObjectVerified } from './object-copy.js';
 import { type FileUpload, fileDigestOf, putFileVerified } from './upload-files.js';
 import type { Upload as PreparedUpload, UploadFile } from './snapshot.js';
@@ -89,7 +89,7 @@ async function storedWithSize(store: Store, key: string, size: number): Promise<
 }
 
 /** How an upload's stored copy is checked: by a plain read, or hashed as it streams (a data file). */
-const checkStoredOf = (upload: Upload) => (upload.file ? checkStoredStream : checkStoredBytes);
+const checkStoredOf = (upload: Upload) => (upload.file ? checkStoredFile : checkStoredBytes);
 
 // verifyExisting: a shared media key already holding the upload's bytes, read back and its SHA-256 compared (no
 // ETag shortcut: the point is to read them); nothing is sent. Other bytes there are an integrity failure at once:
@@ -124,7 +124,7 @@ async function readFirst(
   { key, digest, bytes, file }: { key: string; digest: string; bytes?: Uint8Array; file?: UploadFile },
 ): Promise<boolean> {
   if (!expected.has(key)) return false;
-  const check = file ? checkStoredStream : checkStoredBytes;
+  const check = file ? checkStoredFile : checkStoredBytes;
   const found = await check(store, key, digest, readFirstEtag(verifyExisting, digest, bytes));
   if (found.status !== 'same') return false;
   // An existing immutable object reused after checking its bytes (the #36 reuse counters), found by a read first.

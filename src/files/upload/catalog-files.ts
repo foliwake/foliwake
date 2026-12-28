@@ -1,6 +1,7 @@
 // What a client declares of a file for the media catalog (docs/contracts/media-catalog.md §8.1, files-api.md "Files of
 // the media catalog"), apart from the data files of sources (declared.ts): `files.allow` is about pages and is not
-// asked, so a site without the `files` setting takes them too. The ceilings of the installation hold on every site.
+// asked, so a site without the `files` setting takes them too, but for a kind that says so of itself (a video: its
+// first item cannot be read by an older engine). The ceilings of the installation hold on every site.
 //
 // The declared extension says what the caller wants, and nothing else is ever tried: `fwdl` is a file that is only
 // downloaded, of any content; every other extension is of a format the engine knows, and the file has to pass its
@@ -8,7 +9,15 @@
 import { DOWNLOAD_ONLY_EXTENSION, isDownloadOnly } from '@foliwake/release-formats/download-only';
 
 import { DOWNLOAD_MAX_BYTES } from '../limits.js';
-import { type DataSettings, type FileFormat, type FileKind, formatOf, kindForAny, originalKindFor } from '../kinds.js';
+import {
+  type DataSettings,
+  type FileFormat,
+  type FileKind,
+  formatOf,
+  kindFor,
+  kindForAny,
+  originalKindFor,
+} from '../kinds.js';
 import { type FileCeilings, DEFAULT_FILE_CEILINGS, kindLimitOf, limitOf, sizeText } from '../size-limits.js';
 import { type Declaration, type DeclaredFile, type Refusal, declare, mediaKeyOf, refused } from './declared.js';
 import { type DeclaredInput, extensionOf, shapeRefusal } from './declared.js';
@@ -38,6 +47,7 @@ const DOWNLOAD_KIND: DeclaredFile['kind'] = Object.freeze({ id: 'file', keyClass
 /** The codes that say something against a file as one of its format, and nothing against it as a download. */
 const ABOUT_FORMAT: ReadonlySet<string> = new Set([
   'FILE_FORMAT_UNKNOWN',
+  'FILE_KIND_NOT_ALLOWED',
   'CONTENT_DATA_INVALID',
   'CONTENT_DATA_TOO_LARGE',
   'FILE_ORIGINAL_ANIMATED',
@@ -73,6 +83,15 @@ function declareDownload(sha256: string, bytes: number): Declaration {
 const maxBytesOf = (kind: FileKind, { settings, ceilings = DEFAULT_FILE_CEILINGS }: FileRules): number =>
   (settings === null ? kindLimitOf(kind, undefined, ceilings) : limitOf(kind, settings)).maxBytes;
 
+const notAllowed = ({ id, noun }: FileKind): Refusal => ({
+  code: 'FILE_KIND_NOT_ALLOWED',
+  message: `The media catalog of this site does not take ${noun}: "files.allow" of the site does not name "${id}".`,
+});
+
+/** Whether the catalog of a site takes the kind; most kinds it takes on every site. */
+const isTaken = (kind: FileKind, extension: string, { settings }: FileRules): boolean =>
+  kind.isAskedOfCatalog === undefined || kindFor(extension, settings) !== null;
+
 /** A file of a format of the registry that is no picture. */
 function declareData(rules: FileRules, sha256: string, bytes: number, extension: string): Declaration {
   const kind = kindForAny(extension);
@@ -82,6 +101,7 @@ function declareData(rules: FileRules, sha256: string, bytes: number, extension:
     return refused('FILE_FORMAT_UNKNOWN', unknown);
   }
   const file: DeclaredFile = { sha256, bytes, kind, format, key: mediaKeyOf(sha256, format), purpose: 'catalog' };
+  if (!isTaken(kind, extension, rules)) return { ok: false, refusal: withWayOut(file, notAllowed(kind)) };
   const maxBytes = maxBytesOf(kind, rules);
   if (bytes <= maxBytes) return { ok: true, file };
   return { ok: false, refusal: withWayOut(file, tooLarge(`${kind.noun} of this site`, bytes, maxBytes)) };

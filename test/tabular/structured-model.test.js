@@ -143,7 +143,7 @@ test('ref and file fields', T, () => {
   refused(() => field(3, { collection: undefined }), INVALID, '$.fields[3]', /needs "collection"/);
   refused(() => field(3, { collection: 'Places' }), INVALID, '$.fields[3].collection', /1 to 32 of a-z/);
   refused(() => field(4, { kinds: ['photo'] }), INVALID, '$.fields[4].kinds[0]', /one of image, audio/);
-  refused(() => field(4, { kinds: [] }), INVALID, '$.fields[4].kinds', /list of 1 to 5/);
+  refused(() => field(4, { kinds: [] }), INVALID, '$.fields[4].kinds', /list of 1 to 6/);
   refused(() => field(4, { from: 'site' }), INVALID, '$.fields[4].from', /must be "code"/);
   assert.deepEqual(field(4, { from: 'code' }).fields[4].file, { kinds: ['image'], fromCode: true });
 });

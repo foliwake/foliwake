@@ -24,12 +24,14 @@ const NEXT_EPOCH = 'ep_5n8d2f6h9k3m7q1t4v0x';
 const IMAGE = 'as_7k2m9x4q1c8v5b3n6d0f';
 const AUDIO = 'as_3q9v6c2x8m4k1b7n5d0h';
 const MANUAL = 'as_1d5h9m3r7w0b4f8k2p6t';
+const FILM = 'as_4t8w2c6j0n5r9x3g7k1m';
 const UNKNOWN = 'as_9z9z9z9z9z9z9z9z9z9z';
 const AUTHOR = 'acct_0123456789abcdef';
 
 const picture = (sha256, bytes) => ({ sha256, ext: 'png', bytes, class: 'private' });
 const download = (sha256, bytes, original) => ({ sha256, ext: 'fwdl', bytes, class: 'media', original });
 const sound = (sha256, bytes) => ({ sha256, ext: 'mp3', bytes, class: 'media' });
+const film = (sha256, bytes) => ({ sha256, ext: 'mp4', bytes, class: 'media' });
 const ALT = 'A driver signals a left turn by arm.';
 
 const opening = (previous, lastSeq, lastEntry) => ({
@@ -378,36 +380,102 @@ const STOPS = [
   ],
   ['a trash without the revision seen', 'catalog-entry/2', { op: 'item.trash', item: IMAGE }],
   ['a purge, which is reserved', 'catalog-entry/2', onItem('item.purge', IMAGE, 4)],
-  ['a schema of later', 'catalog-entry/3', onItem('item.trash', IMAGE, 4)],
+  ['a schema of later', 'catalog-entry/4', onItem('item.trash', IMAGE, 4)],
 ];
+
+const filmAt = (at, version = film('6'.repeat(64), 104_857_600)) => ({
+  op: 'item.create',
+  item: FILM,
+  kind: 'video',
+  path: at,
+  title: 'The turn',
+  version,
+});
+
+/** Requests after the mixed chain, about a video; only those that bring a version of one need the third schema. */
+const VIDEO = [
+  ['a video at the name of a file', filmAt('manuals/engine')],
+  ['a video', filmAt('maneuvers/turn')],
+  ['an edit of it', onItem('item.edit', FILM, 1, { set: { tags: ['maneuvers'] } })],
+  ['a move of it', onItem('item.move', FILM, 2, { to: 'maneuvers/left-turn' })],
+  ['another version of it', onItem('version.add', FILM, 3, { version: film('7'.repeat(64), 9_300) })],
+  ['a trash of it', onItem('item.trash', FILM, 4)],
+  ['a version for it in the trash', onItem('version.add', FILM, 5, { version: film('8'.repeat(64), 1) })],
+  ['a restore of it', onItem('item.restore', FILM, 5)],
+  ['a file that was an mp4', onItem('version.add', MANUAL, 2, { version: download('7'.repeat(64), 9_300, 'mp4') })],
+  ['a video for that file', onItem('version.add', MANUAL, 3, { version: film('7'.repeat(64), 9_300) })],
+  ['a file for the video', onItem('version.add', FILM, 6, { version: download('7'.repeat(64), 9_300, 'mp4') })],
+  [
+    'a picture, a trash and a video in one entry',
+    onItem('version.add', IMAGE, 6, { version: picture('9'.repeat(64), 7) }),
+    onItem('item.trash', MANUAL, 3),
+    onItem('version.add', FILM, 6, { version: film('9'.repeat(64), 7) }),
+  ],
+];
+
+/** Changes no reader takes in an entry of this schema, after the mixed chain. */
+const VIDEO_STOPS = [
+  ['a video in /1', 'catalog-entry/1', filmAt('maneuvers/turn')],
+  ['a video in /2', 'catalog-entry/2', filmAt('maneuvers/turn')],
+  [
+    'a version of a video in /2',
+    'catalog-entry/2',
+    onItem('version.add', IMAGE, 6, { version: film('7'.repeat(64), 7) }),
+  ],
+  ['a private video', 'catalog-entry/3', filmAt('maneuvers/turn', { ...film('7'.repeat(64), 7), class: 'private' })],
+  [
+    'a video with an original extension',
+    'catalog-entry/3',
+    filmAt('maneuvers/turn', { ...film('7'.repeat(64), 7), original: 'mp4' }),
+  ],
+  ['a video that is a recording', 'catalog-entry/3', filmAt('maneuvers/turn', sound('7'.repeat(64), 7))],
+  ['a file stored as a video', 'catalog-entry/3', { ...filmAt('maneuvers/turn'), kind: 'file' }],
+];
+
+const keyed = (entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry);
+
+/** The entry of a change under another schema than a writer would give it. */
+function stopAfter(last, [name, schema, change]) {
+  const [entry] = entriesOf([afterwards(1, change)], { after: last });
+  return { case: name, ...keyed({ ...entry, schema }) };
+}
+
+/** The entries that make the requests of `cases` after `before`, each with the result replay gives it. */
+function chainVector(before, cases, firstMinute) {
+  const added = entriesOf(
+    cases.map(([, ...changes], n) => afterwards(firstMinute + n, ...changes)),
+    { after: before.at(-1) },
+  );
+  const state = replay(SCOPE, [...before, ...added]);
+  const entries = added.map((entry, n) => {
+    const { result, reason = null } = state.requests[entry.request.id];
+    return { case: cases[n][0], result, reason, ...keyed(entry) };
+  });
+  return { added, entries, state: { after_seq: state.seq, digest: digestRecord(state), items: state.items } };
+}
+
+/** Entries of all three schemas after the mixed chain. */
+function videoVector(journal) {
+  const before = [...journal, ...chainVector(journal, MIXED, 1).added];
+  const { entries, state } = chainVector(before, VIDEO, MIXED.length + 1);
+  return { entries, state, stops: VIDEO_STOPS.map((stop) => stopAfter(before.at(-1), stop)) };
+}
 
 /**
  * The golden journal with entries of both schemas after it; and beside it a candidate of `/1` that a writer left after
  * a tip of `/2`, with the state once the next writer adopted it.
  */
 function mixedVector(journal) {
-  const added = entriesOf(
-    MIXED.map(([, change], n) => afterwards(n + 1, change)),
-    { after: journal.at(-1) },
-  );
-  const state = replay(SCOPE, [...journal, ...added]);
+  const { added, entries, state } = chainVector(journal, MIXED, 1);
   const [pending] = entriesOf([afterwards(30, onItem('item.edit', IMAGE, 6, { set: { title: 'Adopted' } }))], {
     after: added.at(-1),
   });
   const adopted = replay(SCOPE, [...journal, ...added, pending]);
-  const keyed = (entry) => vectorOf(entryKey(entry.epoch, entry.seq), entry);
-  const stopping = ([name, schema, change]) => {
-    const [entry] = entriesOf([afterwards(1, change)], { after: journal.at(-1) });
-    return { case: name, ...keyed({ ...entry, schema }) };
-  };
   return {
-    entries: added.map((entry, n) => {
-      const { result, reason = null } = state.requests[entry.request.id];
-      return { case: MIXED[n][0], result, reason, ...keyed(entry) };
-    }),
-    state: { after_seq: state.seq, digest: digestRecord(state), items: state.items },
+    entries,
+    state,
     pending: { ...keyed(pending), state: { after_seq: adopted.seq, digest: digestRecord(adopted) } },
-    stops: STOPS.map(stopping),
+    stops: STOPS.map((stop) => stopAfter(journal.at(-1), stop)),
   };
 }
 
@@ -419,6 +487,7 @@ function vectors() {
     'state.json': { after_seq: state.seq, digest: digestRecord(state), record: state },
     'epochs.json': epochsVector(journal),
     'mixed.json': mixedVector(journal),
+    'video.json': videoVector(journal),
     'binding.json': { pages: [picturePage(state), recordingPage(state)] },
   };
 }

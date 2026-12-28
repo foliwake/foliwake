@@ -1,4 +1,4 @@
-// A recording for the player of the dashboard, on a real `foliwake admin`: an `<audio>` element sends the session's
+// Recordings and videos for the players of the dashboard, on a real `foliwake admin`: an element sends the session's
 // cookie and no CSRF header, so the browser's own word that a page of this origin plays it stands in its place. Nothing
 // else comes without the header, and rights are asked as ever.
 import '../isolate-ledger.js';
@@ -8,6 +8,7 @@ import { after, before, describe, test } from 'node:test';
 
 import { fileOf, mediaSites, newRequest, placed, png } from '../core/media-site.js';
 import { recording } from '../helpers/recording.js';
+import { MOVING_SQUARE } from '../helpers/video.js';
 import { PLAYERS_AT_ONCE } from '../../dist/http/download-bound.js';
 import { request, signIn, startAdmin, waitFor } from './helpers.js';
 
@@ -31,6 +32,7 @@ before(async () => {
   items.long = (await placed(t, 'voice/long', recording(500), { ext: 'mp3' })).id;
   items.page = (await placed(t, 'files/page', Buffer.from('<script>1</script>'), { original: 'html' })).id;
   items.renamed = (await placed(t, 'files/renamed', recording(1), { original: 'mp3' })).id;
+  items.video = (await placed(t, 'films/turn', MOVING_SQUARE, { ext: 'mp4' })).id;
   items.film = (await placed(t, 'files/film', Buffer.from('a film'), { original: 'mp4' })).id;
   const file = await t.upload('a', await png(8, 8, '#336699'));
   const made = await t.author.media.create({ site: 'a', request: newRequest(), path: 'files/picture', file });
@@ -55,9 +57,27 @@ test('it plays: the part a player asks for, as a recording', async () => {
 
 test('nothing but a recording is played, whatever its author called it', async () => {
   for (const name of ['page', 'renamed', 'film', 'picture']) {
-    const got = await play(versionOf(items[name]));
-    assert.deepEqual([got.status, got.json.error.code], [422, 'MEDIA_KIND_UNSUPPORTED'], name);
+    for (const element of ['audio', 'video']) {
+      const got = await play(versionOf(items[name]), { 'Sec-Fetch-Dest': element });
+      assert.deepEqual([got.status, got.json.error.code], [422, 'MEDIA_KIND_UNSUPPORTED'], `${name} ${element}`);
+    }
   }
+});
+
+test('a video element gets a video and an audio element a recording, neither the other', async () => {
+  const asked = async (element, name) => {
+    const got = await play(versionOf(items[name]), { 'Sec-Fetch-Dest': element, Range: 'bytes=0-1' });
+    return [got.status, got.status === 206 ? got.headers['content-type'] : got.json.error.code];
+  };
+  assert.deepEqual(await asked('video', 'video'), [206, 'video/mp4']);
+  assert.deepEqual(await asked('audio', 'recording'), [206, 'audio/mpeg']);
+  assert.deepEqual(await asked('audio', 'video'), [422, 'MEDIA_KIND_UNSUPPORTED']);
+  assert.deepEqual(await asked('video', 'recording'), [422, 'MEDIA_KIND_UNSUPPORTED']);
+  assert.deepEqual(await asked('track', 'video'), [403, 'CSRF'], 'no other element is a player');
+  const { headers, status } = await owner.get(versionOf(items.video), { 'X-Foliwake-Player': '1', Range: 'bytes=0-0' });
+  assert.deepEqual([status, headers['content-type']], [206, 'video/mp4'], 'the dashboard asks in its place');
+  const saved = await owner.get(versionOf(items.video));
+  assert.equal(saved.headers['content-type'], 'application/octet-stream', 'any other request gets a file to save');
 });
 
 describe('without the CSRF header', () => {

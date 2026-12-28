@@ -9,6 +9,7 @@ import { CheckUnfinished } from '../files/check-pool/unfinished.js';
 import { UploadProblem, storeBusy } from '../files/upload/problems.js';
 import { ClientGone } from '../shared/gone-signal.js';
 import { StoreError } from '../store/errors.js';
+import { NotStreamed } from '../store/whole-reads.js';
 import { HttpRefusal, sendJson } from './wire.js';
 
 const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> = {
@@ -21,6 +22,12 @@ const STATUS_BY_CATEGORY: Record<CoreFailure['coreError']['category'], number> =
   busy: 429,
   unavailable: 503,
   internal: 500,
+};
+
+/** A file that is never held whole, on a store that cannot send it in pieces. The key is told to nobody. */
+const NOT_STREAMED: Refused = {
+  code: 'FILE_NOT_STREAMED',
+  message: "The site's store cannot stream, and this file is not read whole.",
 };
 
 /** How long a client waits before it sends a request again that found every check thread busy, in seconds. */
@@ -83,6 +90,7 @@ export function sendFilesFailure(
   if (error instanceof UploadProblem) {
     return refuse(res, error.status, { ...error.detail, code: error.code, message: error.message });
   }
+  if (error instanceof NotStreamed) return refuse(res, 503, NOT_STREAMED);
   if (error instanceof HttpRefusal) return refuse(res, error.status, { code: error.code, message: error.message });
   const failure = toCoreFailure(error instanceof OriginalUnavailable ? originalRefusal(error) : error);
   const { code, message, category } = failure.coreError;

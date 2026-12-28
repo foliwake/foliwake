@@ -50,6 +50,7 @@ test('a store that cannot tell a size: an indexed file is not shown, others cost
   assert.equal(await isSentInPartsOnly({}, small.key), true);
   assert.equal(await isSentInPartsOnly({}, audio.key), false);
   assert.match(await viewRefusal({}, download.key), /is a download/, 'a download is refused by its name alone');
+  assert.match(await viewRefusal({}, `media/${'a'.repeat(64)}.mp4`), /is a video/, 'and so is a video');
   assert.equal(await viewRefusal({}, audio.key), null);
 });
 

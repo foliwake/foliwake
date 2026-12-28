@@ -32,7 +32,7 @@ export interface OriginalFile {
   /** Names these bytes: their SHA-256. */
   etag: string;
   isPicture: boolean;
-  /** The media type of a recording, which a player may have; null for any other file. */
+  /** The media type of a recording or a video, which a player may have; null for any other file. */
   playedAs: string | null;
   /** How many of its bytes are in memory at once while it is sent, when the store says that this may be many. */
   held(): Promise<number>;

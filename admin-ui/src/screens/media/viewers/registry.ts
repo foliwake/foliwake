@@ -9,12 +9,14 @@ import { fileMark } from './file-mark';
 import { model } from './model';
 import { picture } from './picture';
 import { recording } from './recording';
+import { video } from './video';
 import type { FileViewer } from './viewer';
 
 /** By the kinds of the catalog; a Map, so no inherited name such as `toString` is a kind. */
 const VIEWERS: ReadonlyMap<string, FileViewer> = new Map([
   ['image', picture],
   ['audio', recording],
+  ['video', video],
 ]);
 
 /** The kind of every file that is only downloaded, whatever is in it. */

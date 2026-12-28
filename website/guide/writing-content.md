@@ -177,8 +177,11 @@ The name has no extension. The published link has the address of the file and sa
 - **Recordings (`.mp3`), tables (`.csv`, `.json`, `.txt`), GeoJSON and indexed files** get the link that a
   [data file](#data-files) beside the page gets, so code of the site that plays or reads such links works with both. The
   site needs no `files` setting for them.
-- **Any other file** (a PDF, a ZIP, a video) is only downloaded: the browser saves it under its name and never opens it
-  on the site.
+- **A video (`.mp4`)** gets such a link too, with `type="video/mp4" data-file="video"`: `[Watch](asset:video/turn)`. Code
+  of your site can turn it into a player; without it the link opens the video in the browser. The site has to
+  [allow videos](/guide/configuration-storage#videos) before one can be added.
+- **Any other file** (a PDF, a ZIP, another kind of video) is only downloaded: the browser saves it under its name and
+  never opens it on the site.
 - The name of the saved file is the last part of the name you wrote, with the extension of the file. It stays the same
   when the item is renamed and your page is not.
 - A page keeps the version it was previewed with, as with pictures: preview and publish it again after the file was
@@ -236,6 +239,7 @@ checks the file, stores it as it is under the hash of its bytes and links it wit
 | `audio` | `.mp3` | 20 MB / 200 MB | its first bytes: an MP3 file | yes |
 | `text` | `.csv`, `.json`, `.txt` | 5 MB / 50 MB | the whole file: UTF-8 text; only when the site allows it: `"files": {"allow": ["text"]}` | no |
 | `indexed` | `.fwix` | 100 MB / 2 GB; over 64 MiB only through a pointer | the whole file: every index page, block and record; only when the site allows it: `"files": {"allow": ["indexed"]}` | yes; over 8 MiB [only in parts](#large-indexed-files) |
+| `video` | `.mp4` | 100 MB / 2 GB; over 64 MiB only through a pointer | the structure of the whole file: MP4 parts that fill it to the end, and an index that names a video track; not the pictures and not the codec; only when the site allows it: `"files": {"allow": ["video"]}` | yes |
 
 A site can change a kind's limit up to the installation's ceiling: `"files": {"limits": {"audio": {"maxBytes": 104857600}}}`, or `foliwake site set files.limits.audio.maxBytes 104857600` on a server ([configuration and storage](/guide/configuration-storage#data-files)). A file over the limit is refused with the site's limit and the ceiling; while the site's limit is below the ceiling, `page check` and preview also name the command that raises it. A sync also holds every file to the 20 MiB of a source job, whatever the site's limit. Each file keeps its own extension and type: a `.json` file is never stored or served as `.csv`.
 
@@ -280,6 +284,8 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/project" -w /project -e DEM
 
 The last line of the output says how many values were compared (`secret check: 1 credential value(s)`). A variable
 that you did not pass is not counted and gives no warning.
+
+**Videos.** `[Watch the turn](./clips/turn.mp4)` becomes a link with `type="video/mp4" data-file="video"`, from which code of your site can make a player. Foliwake plays what you uploaded: it converts nothing and makes no small picture of it. Export for browsers: H.264 pictures and AAC sound play everywhere, and an index at the start (often called "fast start" or "web optimized") lets the video begin sooner. A file with another codec is accepted, and some browsers will not play it. Before you allow the kind, read [what has to be updated first](/guide/configuration-storage#videos).
 
 A link to a kind of file that the site does not allow gives the warning `CONTENT_DATA_NOT_ALLOWED`, or an error in a
 block. It names the file, its kind and the setting to write.

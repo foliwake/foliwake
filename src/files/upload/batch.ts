@@ -105,7 +105,7 @@ const TOO_MANY_PARTS: Refusal = {
 const NEEDS_MULTIPART: Refusal = {
   code: 'FILE_STORE_NO_MULTIPART',
   message:
-    "This site's store cannot take an indexed file of this size: it needs multipart uploads that never replace a " +
+    "This site's store cannot take a file of this kind and size: it needs multipart uploads that never replace a " +
     'file. Use an S3-compatible store that has them, or split the data into smaller files.',
 };
 

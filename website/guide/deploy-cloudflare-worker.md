@@ -223,7 +223,7 @@ Set `MYSITE_CF_ZONE_ID` (the zone ID) and `MYSITE_CF_PURGE_TOKEN` (the purge tok
 | `provider` | `"cloudflare"`. Without it, the site's cache is Varnish. |
 | `zoneIdEnv`, `purgeTokenEnv` | Names of the variables holding the zone ID and the purge token. Both required. |
 | `plan` | The zone's plan: `free` (the default), `pro`, `business` or `enterprise`. It paces purges to Cloudflare's rate limit. `free` is safe on any plan, only slower. |
-| `maxAssetBytes` | <a id="largest-file"></a>The `MAX_ASSET_BYTES` of your delivery Worker, in bytes, if you set one: the engine cannot read it. Without it, the Worker's default counts (104857600, 100 MiB). A preview or publication with a [file of the media catalog](/guide/writing-content#media-files) larger than this is refused, because the Worker would answer `503` for it. Data files beside a page are not checked against it. |
+| `maxAssetBytes` | <a id="largest-file"></a>The `MAX_ASSET_BYTES` of your delivery Worker, in bytes, if you set one: the engine cannot read it. Without it, the Worker's default counts (104857600, 100 MiB). A preview or publication with a [file of the media catalog](/guide/writing-content#media-files) larger than this is refused, because the Worker would answer `503` for it. Of the data files beside a page only videos are checked against it. |
 
 If a variable is missing, the cache still counts as configured: every purge fails with that reason and stays pending. It never means "no cache".
 

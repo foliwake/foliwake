@@ -2,10 +2,9 @@
 // only the parts that are played.
 import { useRef } from 'react';
 
+import { Unplayed } from './Unplayed';
 import { playAlone, usePlayer } from './use-playing';
 import type { FileViewer, ViewerProps } from './viewer';
-
-import { Button } from '@/components/ui/button';
 
 function Player({ title, version, source }: ViewerProps) {
   const ref = useRef<HTMLAudioElement>(null);
@@ -23,18 +22,7 @@ function Player({ title, version, source }: ViewerProps) {
         onPlay={(event) => playAlone(event.currentTarget)}
         onError={ask}
       />
-      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm empty:hidden">
-        {reason === null ? null : (
-          <>
-            <span className="text-destructive">
-              Version {version.n} does not play. {reason}
-            </span>
-            <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={again}>
-              Try again
-            </Button>
-          </>
-        )}
-      </div>
+      <Unplayed n={version.n} reason={reason} again={again} />
     </div>
   );
 }
