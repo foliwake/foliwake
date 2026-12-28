@@ -32,6 +32,7 @@ const WHY = {
   download: 'it is a file to download, which is never held whole',
   unasked: 'the storage of this site cannot tell whether it holds the file',
   unstreamed: 'the storage of this site cannot send a file in pieces',
+  busy: 'the server sends as many files as it can already',
 } as const;
 
 /** The original of a version cannot be had, and in one word why. */

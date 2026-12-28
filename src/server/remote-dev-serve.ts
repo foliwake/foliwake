@@ -1,5 +1,6 @@
 // What one remote dev server serves from the remote site (remote-dev.ts createRemoteDevServer): a
-// page in the local shell, a content-addressed media file, and the local diagnostics page.
+// page in the local shell, a content-addressed image, and the local diagnostics page. Its other files
+// are remote-dev-files.ts.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -218,6 +219,24 @@ export function pageErrorStep(
   return { answerPageError };
 }
 
+/** What the browser gets when the remote site answers a request for media with a refusal or an error. */
+export function mediaRefusalStep(core: RemoteCore, { sendText }: Pick<ResponseSteps, 'sendText'>) {
+  const { channel, origin, say, authHint } = core;
+
+  function refuseMedia(res: ServerResponse, response: Response, rawPath: string, method: Method): void {
+    const { status } = response;
+    void response.body?.cancel().catch(() => {});
+    if (status === 401 || status === 403) {
+      say(`authentication failed for ${channel} at ${origin} (HTTP ${status}) for ${rawPath}: ${authHint}`);
+      return sendText(res, status, `authentication failed for ${channel} at ${origin}: ${authHint}.\n`, method);
+    }
+    if (status === 404) return sendText(res, 404, `Not found on ${channel} at ${origin}.\n`, method);
+    say(`${channel} at ${origin}: HTTP ${status} for ${rawPath}`);
+    return sendText(res, 502, `${channel} at ${origin} answered HTTP ${status}.\n`, method);
+  }
+  return { refuseMedia };
+}
+
 export function mediaStep(
   core: RemoteCore,
   {
@@ -225,14 +244,16 @@ export function mediaStep(
     dropCancelled,
     sendText,
     redirect,
+    refuseMedia,
     answerMedia,
   }: Pick<UpstreamSteps, 'fetchRemote' | 'dropCancelled'> &
     Pick<ResponseSteps, 'sendText'> & {
       redirect: Redirect;
+      refuseMedia: ReturnType<typeof mediaRefusalStep>['refuseMedia'];
       answerMedia: ReturnType<typeof mediaAnswerStep>['answerMedia'];
     },
 ) {
-  const { channel, origin, say, authHint } = core;
+  const { channel, origin, say } = core;
 
   async function serveMedia(
     req: IncomingMessage,
@@ -254,16 +275,7 @@ export function mediaStep(
     }
     const status = response.status;
     if (REDIRECT_STATUSES.has(status)) return redirect(res, response, url, method, 'media');
-    if (status !== 200) {
-      void response.body?.cancel().catch(() => {});
-      if (status === 401 || status === 403) {
-        say(`authentication failed for ${channel} at ${origin} (HTTP ${status}) for ${rawPath}: ${authHint}`);
-        return sendText(res, status, `authentication failed for ${channel} at ${origin}: ${authHint}.\n`, method);
-      }
-      if (status === 404) return sendText(res, 404, `Not found on ${channel} at ${origin}.\n`, method);
-      say(`${channel} at ${origin}: HTTP ${status} for ${rawPath}`);
-      return sendText(res, 502, `${channel} at ${origin} answered HTTP ${status}.\n`, method);
-    }
+    if (status !== 200) return refuseMedia(res, response, rawPath, method);
     return answerMedia(res, response, rawPath, method, cancelled);
   }
   return { serveMedia };

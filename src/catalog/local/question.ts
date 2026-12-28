@@ -33,7 +33,7 @@ const ASK_LATER = 'Load the page again when the server can be reached and lets y
 
 export const untold = (why: string, fix = ASK_LATER): Untold => ({
   kind: 'untold',
-  note: { message: `Pictures of the media catalog are not shown: ${why}`, fix },
+  note: { message: `Pictures and files of the media catalog are missing here: ${why}`, fix },
 });
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

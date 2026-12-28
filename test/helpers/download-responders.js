@@ -6,7 +6,6 @@ import http from 'node:http';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { assetKeyOf } from '@foliwake/origin/asset-urls';
 import { WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { startOrigin, startSitesOrigin } from '@foliwake/origin/server';
 import { mediaHandler } from '@foliwake/server/handlers';
@@ -194,7 +193,7 @@ async function dashboardResponder() {
   return { answer: 'refuses', status: 404, reads: [], ask: onFilesApi, close: closing(server) };
 }
 
-/** `foliwake dev` over a folder that holds the same bytes under the names they are asked by. */
+/** `foliwake dev` over a folder that holds the same bytes under the names they are asked by; no page links one. */
 async function devResponder() {
   const workspace = await makeWorkspace();
   const contentRoot = path.join(workspace, 'content');
@@ -208,24 +207,29 @@ async function devResponder() {
   return { answer: 'refuses', status: 404, reads: [], ask, close: closing(server) };
 }
 
-/**
- * `foliwake dev --remote` over a deployed site that sends each of these files at every address an origin takes for it;
- * `reads`: the files it was asked for.
- */
+/** The live listener of a site with this store, at an address that a program on this computer can ask. */
+export const deployedSite = (store) =>
+  startSitesOrigin({
+    channel: 'live',
+    port: 0,
+    sites: forChannel([servedSite({ id: 'files', liveHosts: ['127.0.0.1'] }, store)], 'live'),
+    log: quiet,
+  });
+
+/** `foliwake dev --remote` over the live listener of the site; `reads`: those of that listener. */
 async function remoteDevResponder() {
-  const reads = [];
-  const files = new Map(Object.values(PUBLISHED).map(({ key, bytes }) => [key, bytes]));
-  async function deployedSite(url) {
-    const bytes = files.get(assetKeyOf(url.pathname));
-    if (bytes === undefined) return new Response('Not found', { status: 404 });
-    reads.push(`fetch ${url.pathname}`);
-    return new Response(bytes);
-  }
-  const target = { channel: 'live', origin: 'https://files.example.com', auth: null, from: 'test' };
+  const { reads, store } = watchedDownloads(await downloadStore());
+  const site = await deployedSite(store);
+  const target = { channel: 'live', origin: `http://127.0.0.1:${site.address().port}`, auth: null, from: 'test' };
   const cwd = await makeWorkspace();
-  const server = createRemoteDevServer({ cwd, target, authorization: null, log: quiet, fetch: deployedSite });
+  const server = createRemoteDevServer({ cwd, target, authorization: null, log: quiet });
   const ask = asking(await listening(server));
-  return { answer: 'refuses', status: 404, reads, ask, close: closing(server) };
+  const close = async () => {
+    await closing(server)();
+    site.closeAllConnections();
+    await closing(site)();
+  };
+  return { answer: 'sends', reads, ask, close };
 }
 
 /** The media proxy of an application (`@foliwake/server`, as installed): it takes images only. */

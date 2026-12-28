@@ -18,7 +18,6 @@ import { type FileHandle, open, stat } from 'node:fs/promises';
 import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { refusalAnswer, refusalByForm } from '@foliwake/origin/server';
 import { dataFileHeaders, isRangesOnly } from '@foliwake/release-formats/data-files';
 
 import { findExactFile } from '../content/local-path.js';
@@ -27,8 +26,9 @@ import { type DataSettings, type FileKind, fileContentType, formatOf, kindFor, s
 import { type Pointer, pointerPathOf, readPointerFor } from '../files/pointer.js';
 import { limitOf } from '../files/size-limits.js';
 import { ClientGone, goneSignal } from '../shared/gone-signal.js';
-import { answerDevFile } from './dev-ranges.js';
-import { BASE_HEADERS, NotFound } from './local-code.js';
+import { answerDevFile, refusedByForm } from './dev-ranges.js';
+import { identityOf } from './file-identity.js';
+import { NotFound } from './local-code.js';
 
 /** Whether `/media/<rest>` names a data file this site takes (decided by the extension alone). */
 export function isDevDataRequest(data: DataSettings | null, rest: readonly string[]): data is DataSettings {
@@ -100,12 +100,7 @@ async function refusedUnread(
   const { size } = stats;
   if (!isWithinLimit(stats, kind, request.data) || !isRangesOnly(extension, size)) return false;
   if (needsPointer(found, size) && !isPointed) return false;
-  const refusal = refusalByForm({ method: request.method, headers: request.headers ?? {} }, size);
-  if (refusal === null) return false;
-  const { status, headers, text } = refusalAnswer(refusal, size);
-  res.writeHead(status, { ...BASE_HEADERS, ...headers });
-  res.end(text);
-  return true;
+  return refusedByForm(res, { method: request.method, headers: request.headers ?? {} }, size);
 }
 
 function isWithinLimit(stats: Stats, kind: FileKind, data: DataSettings): boolean {
@@ -158,11 +153,6 @@ async function sha256Of(handle: FileHandle, size: number): Promise<string> {
   }
   if (read !== size) throw new NotFound();
   return hasher.digest('hex');
-}
-
-// What changes when the file's contents do: another file at the path, or the same one written to.
-function identityOf(stats: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): string {
-  return [stats.dev, stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':');
 }
 
 function remember(checkedAs: string, checked: CheckedFile): void {

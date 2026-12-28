@@ -198,9 +198,20 @@ What you may read when a link does not work:
 | `PUBLISH_BINDING_UNAVAILABLE`: … cannot be linked | The storage of the site has lost the file. Upload it again as a new version, then preview the pages that the message names. |
 | `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
 
-`foliwake page check` finds the first five. `foliwake dev` checks the links too, but does not send the files yet: to
-listen or download, open the [preview](/guide/preview-publish) of the page. How a file gets into the catalog, and what
-else is missing, is in the [limitations](/reference/limitations#media-downloads).
+`foliwake page check` finds the first five. How a file gets into the catalog, and what else is missing, is in the
+[limitations](/reference/limitations#media-downloads).
+
+**While you write.** `foliwake dev` plays and downloads these files too. The first time a browser asks for one, it is
+fetched from the server your folder is linked to, with your sign-in, and kept on this computer; it starts once all of it
+is here. When a file does not come, the terminal says why, and so does its address in the browser:
+
+| It says | What to do |
+| --- | --- |
+| … is not on this computer, and files over 200 MB are not downloaded by themselves | Run the command it names, `foliwake asset fetch --item <name>`, and ask for the file again. |
+| … cannot be sent: the storage of this site no longer holds its file | Upload the file again as a new version. |
+| … cannot be sent: the server sends as many files as it can already | Try again in a moment. |
+| … cannot be sent, with another reason | Check the connection to the server, then load the page again. |
+| `CONTENT_ASSET_UNCHECKED` | Nobody could be asked about the names: the message says whether to link the folder or to sign in. The links lead nowhere until then. |
 
 ### Data files {#data-files}
 

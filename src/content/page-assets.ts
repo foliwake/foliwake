@@ -79,8 +79,6 @@ export interface BoundAsset {
   alt(language: string): string | null;
   /** The file name a reviewed page gave a link; absent: it is made from the reference (file-names.ts). */
   name?: string;
-  /** Local work only: what does not work here yet with this item. */
-  note?: AssetNote;
 }
 
 /** Local work only: a reference nobody could check. The page shows a placeholder and says why. */

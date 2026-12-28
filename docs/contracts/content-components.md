@@ -940,7 +940,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_ASSET_REBOUND` | error | At sync: a reference would mean another item than in the selected snapshot (media-catalog.md §6.1) |
 | `CONTENT_ASSET_UNAVAILABLE` | error | 5.2 rule 13: a build without a catalog |
 | `CONTENT_ASSET_DRAFT` | error | Only in `foliwake dev`: a file of the drafts folder claims the name and cannot be shown for it (media-catalog.md §6.3) |
-| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up, or `foliwake dev` does not send the linked files of the page (media-catalog.md §6.2) |
+| `CONTENT_ASSET_UNCHECKED` | warning | In a working folder: an item could not be looked up (media-catalog.md §6.2) |
 | `CONTENT_LINK_UNNAMED` | warning | 5.2: a link without text whose pictures are all decorative |
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
@@ -1104,7 +1104,8 @@ Checked by the `page check` command.
 | `/components/components.json` | The local descriptor, below (`no-store`) |
 | `/components/**`, `/scripts/**`, `/styles/**`, `/references/**`, `/editor/**` | Local working-directory file, as above (`no-store`) |
 | `/templates/<name>/…/<code file>` | A local template asset, below (`no-store`); never forwarded |
-| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300`; any other `/media` path is 404 locally |
+| `/media/<64 lowercase hex>.(jpg\|jpeg\|png\|gif\|webp\|avif)` | Fetched from the remote origin; `Cache-Control: private, max-age=300` |
+| `/media/<64 lowercase hex>.(geojson\|mp3\|csv\|json\|txt\|fwix\|zip\|fwdl)`, also under an asset prefix | The file of the remote origin as it comes, below; any other `/media` path is 404 locally |
 | `/code/**` | 404: deployed code is never loaded in local development |
 | `/_dev/diagnostics`, `/_dev/events`, `/_dev/reload.js`, `/_dev/reload-worker.js` | Local (target, descriptor diagnostics; `--watch` endpoints as above) |
 | Anything else (path and query preserved) | The remote page in the local shell, below (`no-store`) |
@@ -1119,6 +1120,17 @@ otherwise the descriptor the engine generates from the block folders and `site.y
 `templates/<name>/…/<file>` with a code-file extension (`.css`, `.js`, `.json`, fonts, images) is the working-directory
 file of a template the local site code declares, as in local mode; without such a template it is a local 404. Other
 `/templates/…` paths are page paths. Paths are compared decoded.
+
+A file that is no image (2026-12-28) is passed on in a stream, whatever its size, `GET` as `GET` and `HEAD` as `HEAD`.
+One range (`bytes=<n>-<m>`, `bytes=<n>-`, `bytes=-<n>`), an `If-Range` and an `If-None-Match` that are a SHA-256 ETag go
+to the remote origin, with `Accept-Encoding: identity`; a range of another form, or with another `If-Range`, is left out.
+`200`, `206`, `304` and `416` come back with the `Content-Length`, `Content-Range`, `Accept-Ranges` and `ETag` of the
+remote answer, each only in its own form, and `Cache-Control: private, max-age=300` (`no-store` for a `416`, and where
+the remote answer has it). The content type, `Content-Disposition` and the policy of a file that is only downloaded
+(media-catalog.md §8.1) are those of the engine that runs `dev`; another type of the remote answer is a `502`. The `403`
+for a large indexed file that is sent in parts only (releases-delivery.md §8.6.8) comes back as it is; every other
+status as for an image. No wait for the remote origin may take longer than 15 seconds, the whole file may. One that
+breaks off ends the local answer before its length, and the terminal says so.
 
 Remote requests use `redirect: manual`, a fixed header set (`Accept`, a validated `Accept-Language`, `User-Agent:
 foliwake-dev`, `Cache-Control: no-cache` for pages, the configured `Authorization`) and no browser headers or cookies.

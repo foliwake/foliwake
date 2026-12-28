@@ -1,6 +1,8 @@
 // The files that pages of `foliwake dev` show, each kind by its own provider: data files and image variants of the
-// content folder, the code pictures of collections, and pictures of the media catalog.
-import type { IncomingHttpHeaders, ServerResponse } from 'node:http';
+// content folder, the code pictures of collections, and pictures and linked files of the media catalog.
+import type { IncomingHttpHeaders, Server, ServerResponse } from 'node:http';
+
+import { BRAND } from '@foliwake/release-formats/brand';
 
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
@@ -9,6 +11,7 @@ import { type DevPictures, type PictureOf, devPictures } from './dev-assets.js';
 import { isPictureRequest, serveCollectionPicture } from './dev-collections.js';
 import { isDevDataRequest, serveDevData } from './dev-data.js';
 import { isDownloadAddress } from './dev-downloads.js';
+import { type DevLinkedFiles, type LinkedFileOf, devLinkedFiles } from './dev-linked.js';
 import { devMediaProvider, serveMediaVariant } from './dev-media.js';
 import { NotFound } from './local-code.js';
 
@@ -17,11 +20,13 @@ export interface DevFilesOptions {
   contentRoot: string;
   data: DataSettings | null;
   collections: DevCollections | null;
+  log: (text: string) => void;
 }
 
 export interface DevFiles extends DevFilesOptions {
   media: LocalMediaProvider;
   pictures: DevPictures;
+  linked: DevLinkedFiles;
 }
 
 /** One long-lived provider of each kind: decode validation is memoised, variants are cached on disk. */
@@ -29,7 +34,18 @@ export const devFiles = (options: DevFilesOptions): DevFiles => ({
   ...options,
   media: devMediaProvider(options.cwd, options.contentRoot, options.data),
   pictures: devPictures(options.cwd),
+  linked: devLinkedFiles((text) => options.log(`[${BRAND.command}] ${text}`)),
 });
+
+/** Ends what is being fetched as soon as `server` is told to close: its open answers may wait for that. */
+export function closesWith<T extends Server>(server: T, { linked }: DevFiles): T {
+  const close = server.close.bind(server);
+  server.close = ((callback) => {
+    linked.stop();
+    return close(callback);
+  }) as typeof server.close;
+  return server;
+}
 
 export interface FileRequest {
   /** The path as asked, and its decoded segments. */
@@ -40,10 +56,17 @@ export interface FileRequest {
   headers: IncomingHttpHeaders;
 }
 
-/** Answers a request for one of these files; false for any other path. `pictureOf`: the catalog pictures shown now. */
-export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest, pictureOf: PictureOf) {
-  const { cwd, contentRoot, data, collections, media, pictures } = files;
+/** What the pages of the present site have of the media catalog. */
+export interface CatalogFilesNow {
+  pictureOf: PictureOf;
+  fileOf: LinkedFileOf;
+}
+
+/** Answers a request for one of these files; false for any other path. */
+export async function serveDevFile(res: ServerResponse, files: DevFiles, request: FileRequest, now: CatalogFilesNow) {
+  const { cwd, contentRoot, data, collections, media, pictures, linked } = files;
   const { path, segments, query, method, headers } = request;
+  if (await linked.serve(res, { path, method, headers }, now.fileOf)) return true;
   if (isDownloadAddress(path)) throw new NotFound();
   const [first, ...rest] = segments;
   if (first === 'media' && isDevDataRequest(data, rest)) {
@@ -58,5 +81,5 @@ export async function serveDevFile(res: ServerResponse, files: DevFiles, request
     await serveCollectionPicture(res, cwd, segments, method);
     return true;
   }
-  return pictures.serve(res, { path, query, method }, pictureOf);
+  return pictures.serve(res, { path, query, method }, now.pictureOf);
 }

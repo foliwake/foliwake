@@ -9,6 +9,7 @@ import {
   type AssetSource,
   type DraftsFolder,
   LocalAssets,
+  type LocalFile,
   type LocalPicture,
   type LocalPictures,
   draftsFolderOf,
@@ -24,6 +25,7 @@ import { CODE_ROOTS, CODE_ROOT_FILES } from '../publish/git.js';
 import type { DevServerOptions } from './dev-options.js';
 import type { PictureName, PictureOf } from './dev-assets.js';
 import { createDraftReporter } from './dev-drafts.js';
+import type { LinkedFileOf, LinkedName } from './dev-linked.js';
 import { devSiteIssues } from './dev-site-issues.js';
 import { type ObservedInputs, createKeptBuild } from './kept-build.js';
 import { type ObservedTree, SETTLED_AFTER_MS, observeFiles } from './observed-files.js';
@@ -47,6 +49,8 @@ export interface DevSite {
   lastCode(): SiteCode | null;
   /** The media catalog picture of this original, when a page of the present site shows it; else null. */
   pictureOf: PictureOf;
+  /** The same for a file of the media catalog that a page links. */
+  fileOf: LinkedFileOf;
 }
 
 export interface DevSiteOptions extends Pick<DevServerOptions, 'mapper' | 'sourceRoots' | 'data' | 'collections'> {
@@ -119,13 +123,28 @@ function createTypesWriter(cwd: string, log: (text: string) => void): (code: Sit
 }
 
 const keyOf = ({ draft, sha256, ext }: PictureName): string => `${draft ?? ''} ${sha256}.${ext}`;
+const keyOfFile = ({ sha256, ext }: LinkedName): string => `${sha256}.${ext}`;
+
+/** What the pages of one build have of the media catalog, by what an address says. */
+interface CatalogFiles {
+  assets: LocalAssets;
+  pictures: ReadonlyMap<string, LocalPicture>;
+  linked: ReadonlyMap<string, LocalFile>;
+}
+
+function catalogFilesOf({ assets, site: { pages } }: BuiltSite): CatalogFiles | null {
+  if (assets === null) return null;
+  const pictures = assets.shownBy(pages).map((each) => [keyOf({ ...each, ...each.version }), each] as const);
+  const linked = assets.linkedBy(pages).map((each) => [keyOfFile(each.version), each] as const);
+  return { assets, pictures: new Map(pictures), linked: new Map(linked) };
+}
 
 /**
- * The build, with the pictures of the media catalog that may be shown: those of the site built last, exchanged with it.
- * A build that failed shows none. `current`: the site as a page load has it.
+ * The build, with the files of the media catalog that may be sent: those of the site built last, exchanged with it.
+ * A build that failed has none. `current`: the site as a page load has it.
  */
-function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, current: () => Promise<BuiltSite>) {
-  let shown: { assets: LocalAssets; pictures: ReadonlyMap<string, LocalPicture> } | null = null;
+function withCatalogFiles(compile: (assets?: LocalAssets) => Promise<BuiltSite>, current: () => Promise<BuiltSite>) {
+  let shown: CatalogFiles | null = null;
   let begun = 0;
   let ended = 0;
   let renewal: Promise<unknown> | null = null;
@@ -134,12 +153,7 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
   function show(turn: number, built: BuiltSite | null): void {
     if (turn < ended) return;
     ended = turn;
-    const assets = built?.assets ?? null;
-    const pictures = assets?.shownBy(built!.site.pages) ?? [];
-    shown = assets && {
-      assets,
-      pictures: new Map(pictures.map((picture) => [keyOf({ ...picture, ...picture.version }), picture])),
-    };
+    shown = built && catalogFilesOf(built);
   }
 
   async function build(assets?: LocalAssets): Promise<BuiltSite> {
@@ -160,7 +174,7 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
     return assets === null || assets === site.assets ? site : build(assets);
   }
 
-  /** A picture of an old answer is asked for: the site is renewed once, as for a page. */
+  /** A file of an old answer is asked for: the site is renewed once, as for a page. */
   function renew(): Promise<unknown> {
     renewal ??= current()
       .catch(() => undefined)
@@ -168,27 +182,33 @@ function withPictures(compile: (assets?: LocalAssets) => Promise<BuiltSite>, cur
     return renewal;
   }
 
-  /** The picture as the site shown now has it, and what its answer is worth; null: no page of it shows one. */
-  async function shownAs(key: string) {
+  /** The file as the site shown now has it, and what its answer is worth; null: no page of it has one. */
+  async function shownAs<T>(pick: (site: CatalogFiles) => T | undefined) {
     for (;;) {
       const now = shown;
-      const picture = now?.pictures.get(key);
-      if (!now || !picture) return null;
+      const file = now === null ? undefined : pick(now);
+      if (now === null || file === undefined) return null;
       const standing = await now.assets.standing();
-      if (now === shown) return { picture, standing }; // else another site came meanwhile
+      if (now === shown) return { file, standing }; // else another site came meanwhile
     }
+  }
+
+  /** The file when the server, the site and the sign-in still stand for it now; asked before every use of a cache. */
+  async function allowed<T>(pick: (site: CatalogFiles) => T | undefined): Promise<T | null> {
+    if ((await shownAs(pick))?.standing === 'old') await renew();
+    const found = await shownAs(pick);
+    return found?.standing === 'present' ? found.file : null;
   }
 
   async function pictureOf(name: PictureName): Promise<LocalPicture | null> {
     const key = keyOf(name);
     // No server is asked whether the author may see their own file.
     if (name.draft !== null) return shown?.pictures.get(key) ?? null;
-    if ((await shownAs(key))?.standing === 'old') await renew();
-    const found = await shownAs(key);
-    return found?.standing === 'present' ? found.picture : null;
+    return allowed(({ pictures }) => pictures.get(key));
   }
 
-  return { build, again, pictureOf };
+  const fileOf = (name: LinkedName) => allowed(({ linked }) => linked.get(keyOfFile(name)));
+  return { build, again, pictureOf, fileOf };
 }
 
 export function createDevSite(options: DevSiteOptions): DevSite {
@@ -234,7 +254,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     return { site, code, assets };
   }
 
-  const { build, again, pictureOf } = withPictures(compile, () => current());
+  const { build, again, pictureOf, fileOf } = withCatalogFiles(compile, () => current());
   const inputs = inputsOf(options, draftsFolder);
   const settleMs = SETTLED_AFTER_MS + 1; // a change is settled once it is older
   // A site whose answer about the media catalog is old, missing or of another server asks again without a changed file.
@@ -245,5 +265,6 @@ export function createDevSite(options: DevSiteOptions): DevSite {
     currentCode: keep ? createKeptBuild({ observe: inputs.code, build: readCode, settleMs }) : readCode,
     lastCode: () => lastCode,
     pictureOf,
+    fileOf,
   };
 }

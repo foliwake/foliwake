@@ -153,17 +153,20 @@ const recording = {
 };
 const LINKS = '[a](asset:signs/arm)\n\n[b](asset:signs/arm)';
 
-test('a linked file is checked by `page check`; `foliwake dev` says once a page that it does not send it', async () => {
+test('a linked file is checked by `page check` and `foliwake dev` alike; dev knows which files pages link', async () => {
   const checked = await built(LINKS, linked({ item: recording }));
   assert.deepEqual(checked.codes, []);
   const pictures = { describe: async () => assert.fail('no picture'), placeholder: () => ({ ok: true }) };
   const assets = linked({ item: recording }, { pictures });
   const shown = await built(LINKS, assets);
-  assert.deepEqual(shown.codes, ['CONTENT_ASSET_UNCHECKED']);
-  assert.match(shown.diagnostics[0].message, /`foliwake dev` does not send such files yet/);
+  assert.deepEqual(shown.codes, []);
   assert.equal(shown.body, checked.body);
   assert.match(shown.body, /data-file-name="arm\.mp3"/);
-  assert.deepEqual(assets.shownBy([{ body: '', source: 'a.md', assets: shown.assets }]), [], 'no picture to send');
+  const pageOf = (body) => ({ body, source: 'a.md', assets: shown.assets });
+  assert.deepEqual(assets.shownBy([pageOf('')]), [], 'no picture to send');
+  const linkedNow = assets.linkedBy([pageOf('')]).map(({ name, version }) => [name, version.sha256]);
+  assert.deepEqual(linkedNow, [['signs/arm', '1'.repeat(64)]]);
+  assert.deepEqual(assets.linkedBy([pageOf(null)]), [], 'a page in error links nothing');
 });
 
 test('a link to a picture is an error, and one nobody could be asked about leads nowhere', async () => {

@@ -100,7 +100,7 @@ function rewrite({ link, place, asset }: ReadLink): void {
 function reportOne(facts: CatalogLinkFacts, { at, asset }: ReadLink): void {
   if (asset.kind === 'problem') return void facts.report(asset.code, at, asset.message, asset.fix);
   if (asset.kind === 'draft') throw new Error('Generator bug: a link was given a draft of a picture');
-  if (asset.note) noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
 }
 
 /** A link of the page that is not in its HTML. */

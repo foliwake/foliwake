@@ -70,6 +70,7 @@ export type {
 } from './options.js';
 export { PLAIN_VERSION } from './plain-pages.js';
 export {
+  RANGES_ONLY_REFUSAL,
   type RangesOnlyAnswer,
   type RangesOnlyDecision,
   type RangesOnlyRefusal,

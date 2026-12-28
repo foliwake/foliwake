@@ -3,6 +3,7 @@
 // one interface.
 import { type AssetFacts, type VersionFile, factsOf, historyOf } from '../asset-facts.js';
 import type { CatalogItem } from '../journal/types.js';
+import type { Reading } from '../original-stream.js';
 import type { AssetCatalog } from '../page-assets.js';
 import { AssetIndex, nameIn } from '../references.js';
 
@@ -44,6 +45,11 @@ export interface AssetServer {
   resolve(names: readonly string[], ask: { versions: boolean }): Promise<NamesAnswer>;
   /** The original of a version; OriginalUnavailable when only its file cannot be had. The caller checks its SHA-256. */
   original(version: ItemVersionRef): Promise<Buffer>;
+  /**
+   * The file of a version in pieces, whatever its size, for as long as somebody reads them. Fails as `original` does;
+   * one that ends early fails with OriginalUnavailable. The caller checks its size and its SHA-256.
+   */
+  pieces(version: ItemVersionRef, reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
 }
 
 /** One version of one item. */
@@ -58,6 +64,7 @@ export type AssetSource = () => Promise<AssetLink>;
 export interface OwnAssetsOptions {
   catalog: AssetCatalog;
   original(version: AssetFacts['version']): Promise<Buffer>;
+  pieces(version: AssetFacts['version'], reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
   maxBytes: number;
   /** Whether the names of other items may be told. */
   suggest: boolean;
@@ -69,7 +76,7 @@ function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
 }
 
 /** The site's own catalog and storage as such a server. */
-export function ownAssets({ catalog, original, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
+export function ownAssets({ catalog, original, pieces, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
     signIn: '',
@@ -85,5 +92,6 @@ export function ownAssets({ catalog, original, maxBytes, suggest }: OwnAssetsOpt
       return { names: answers, maxBytes };
     },
     original: ({ version }) => original(version),
+    pieces: ({ version }, reading) => pieces(version, reading),
   };
 }

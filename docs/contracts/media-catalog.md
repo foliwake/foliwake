@@ -810,8 +810,8 @@ A reference by path is resolved to an **id** when its source is synced, and the 
 `foliwake dev` and `page check` resolve the references of a working folder through one resolver (`src/catalog/local/`).
 They ask the site's own catalog where its storage is at hand, else the server the folder is linked to
 (`.foliwake/connection.json` in the code root) with the sign-in this computer keeps for it: `media.resolve` for names
-(§11), and the original by item and version (§8) for `foliwake dev` when a browser asks for a picture. The link and the
-sign-in are read again before each of these questions.
+(§11), and the file by item and version (§8) for `foliwake dev` when a browser asks for a picture or a linked file. The
+link and the sign-in are read again before each of these questions.
 
 Each build of the folder asks one question: for the names of exactly its pages, as the Markdown parser reads them, in as
 few requests as the length of an address allows, at most six of them on their way at once. Text in code, hidden files
@@ -834,23 +834,40 @@ one before every request is answered, or the question takes 30 seconds, there is
   item, or that access is gone, at the first page load at least 30 seconds after the last question. A page load asks at
   most once. Nobody is asked while nothing is loaded, and an open page does not reload by itself for a change of the
   catalog.
-- **An answer is of one server, site and sign-in.** Before a kept site is shown, and before each picture of the catalog is
-  answered, the link and the sign-in as they are now are compared with those of the answer. When they are others, the
+- **An answer is of one server, site and sign-in.** Before a kept site is shown, and before each picture or linked file of
+  the catalog is answered, the link and the sign-in as they are now are compared with those of the answer. When they are others, the
   question is asked again first, whatever its age.
 - Originals are kept in `<user cache>/originals/` once their SHA-256 was checked. That folder is shared by every
   project of the person and is **no permission**: the dev server answers exactly the pictures that the pages of the
   present site show, and `404` for any other. The next site replaces them with itself; a build that failed, or has no
   pages, shows none. A request for a picture whose answer is 30 seconds old
   renews the site first, as a page load does. Each original is fetched once, however many ask.
-- A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`, or other
-  bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
+- A failed read of an original that is about its file alone (`MEDIA_ORIGINAL_MISSING`, `MEDIA_ORIGINAL_UNREAD`,
+  `FILE_NOT_STREAMED`, `DOWNLOADS_BUSY`, or other bytes than its SHA-256) shows a placeholder. After any other failure no picture of the site is shown until the next
   page load, or until a question that ends later has an answer: the newest word of the server counts. Without `--watch`,
   another build that waited for the same original goes by its own answer, which ends within the 30 seconds.
 - `page check` reads no original.
-- **Linked files.** A link is checked as at a sync by both. `foliwake dev` does not send the files yet: a page that links
-  some has their HTML as it will be published and one warning (`CONTENT_ASSET_UNCHECKED`), and the addresses answer
-  `404`. Without an answer a link is `<a href="#">`. The nearest names are not told for a link. `dev --remote` does not
-  pass them through either.
+- **Linked files.** A link is checked as at a sync by both, and has the HTML it will be published with. Without an answer
+  it is `<a href="#">`. The nearest names are not told for a link. `foliwake dev` sends the files at their addresses,
+  `/media/<sha256>.<ext>`:
+  - Only a file that a page of the present site links is sent, by the rule of the pictures above: the answer that names
+    this item and version still counts, for the same server, site and sign-in. This is asked before every request, also
+    for a file that is on this computer. Any other address is `404`, unless a data file of the content folder has it.
+  - The file is fetched when a browser first asks for it, by item and version (§8), once however many requests wait. It
+    is written to a temporary file as it comes, and gets its name in `<user cache>/files/sha256/<xx>/<sha256>`, the cache
+    that `foliwake asset fetch` fills too, once its size and SHA-256 are right. The requests are answered after that. A
+    browser that leaves ends no fetch; a server that sends nothing for 30 seconds does, and so does the end of `dev`.
+  - A file found in the cache is read whole and compared once in a run of `dev`, and again when it was written to. A
+    damaged one is removed and fetched again.
+  - **Over 200 MB** (200,000,000 bytes) a file that is not in the cache is not fetched: `503`, with a text that names
+    `foliwake asset fetch --item <name>`.
+  - It is sent from the disk with `Cache-Control: no-store`, the SHA-256 as its ETag, and the type, ranges and headers of
+    its kind (releases-delivery.md §8.6): `206` for a range, `304`, `416`, and a large indexed file in parts only. A file
+    that is only downloaded has the policy of §8.1 with every one of these answers, and its name in the link.
+  - A file that cannot be had is `502` with the reason, and the terminal says it once, until the file is sent. After a
+    failure that is about the file alone the next request tries again. After any other no linked file and no picture is
+    sent until the next page load, as above.
+  - `dev --remote` passes the files of the deployed site through ([content-components.md](content-components.md) §9).
 - **Where the working files name an item.** `media.uses` (§11) cannot know pages on a computer. The engine tells the open
   CLI of them through its local runtime (`namedPictures`): each name in the pages of the site's working folders, of a
   picture or in a link, as it is written (a path, a former path or `~<id>`), with its file, its line and the ID and path
@@ -1211,8 +1228,8 @@ them (§6).
   are the responder's ordinary refusal pages, with its own headers, and hold no byte of the file.
 - A responder that cannot stream refuses such a file before it reads it.
 - An address under an asset prefix (`/news/_fw/media/<sha256>.fwdl`) is the same address everywhere: every responder that
-  takes prefixes decides by its default form. The dev servers refuse exactly the addresses an origin takes for such a
-  file; a local file whose folders only look like one (`scripts/demo.fwdl/app.js`) is served as any other.
+  takes prefixes decides by its default form. The dev servers take for such a file exactly the addresses an origin does; a
+  local file whose folders only look like one (`scripts/demo.fwdl/app.js`) is served as any other.
 
 | Responder | Answer |
 | --- | --- |
@@ -1223,7 +1240,8 @@ them (§6).
 | The files API, with a sign-in key | sends it whole, `GET` only; `Range` is ignored. A dashboard session gets `404` |
 | A version of an item (`GET …/media/items/<item id>/versions/<n>`), with a sign-in key or a dashboard session | sends it whole, with a file name (§8), `GET` only; `Range` is ignored |
 | The thumbnail of a version | `422 MEDIA_KIND_UNSUPPORTED`, as for any item that is no picture, also with an `If-None-Match` |
-| `foliwake dev`, `foliwake dev --remote` | `404`, before a file is read or the deployed site is asked |
+| `foliwake dev` | sends one that a page of the working folder links as an item (§6.2): `GET`, `HEAD`, one range, `304`, `416`; any other is `404`, before a file is read |
+| `foliwake dev --remote` | passes on what the deployed site answers, with these headers of its own making |
 | The media proxy of an application (`@foliwake/server`) | `404`, without asking the site: it takes images only |
 | Varnish, both templates | passes every such address, keeps no copy |
 

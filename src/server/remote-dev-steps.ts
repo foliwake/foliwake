@@ -9,11 +9,12 @@ import type { Diagnostic } from '../content/diagnostics.js';
 import { checkDescriptor } from '../content/descriptor-check.js';
 import { type SiteCode, readSiteCode } from '../content/site-code.js';
 import { shellStylesheets } from '@foliwake/release-formats/descriptor';
+import { IdleWatch } from '../shared/idle-watch.js';
 import { type DevProblem, type ReloadHub, formatProblem, injectDevClient } from './dev-reload.js';
 import { renderPageShell } from './html.js';
 import { BASE_HEADERS } from './local-code.js';
 import type { RemoteTarget } from './remote-config.js';
-import { classifyRemoteRoute, remoteRequestHeaders } from './remote-dev-helpers.js';
+import { type RemoteKind, classifyRemoteRoute, remoteRequestHeaders } from './remote-dev-helpers.js';
 import { type LocalDescriptor, localDescriptorOf, remoteTemplate } from './remote-dev-code.js';
 import {
   type RemotePage,
@@ -116,14 +117,11 @@ export function upstreamSteps({
   /**
    * Runs one remote request with a signal that aborts when the browser goes
    * away before the response is complete (the ServerResponse closes without
-   * having finished; a completed request's normal close is not cancellation),
-   * when the server stops, or after timeoutMs. The signal stays active while
-   * the remote body is read; the listener is removed when `work` settles.
+   * having finished; a completed request's normal close is not cancellation)
+   * or when the server stops. The signal stays active while the remote body
+   * is read; the listener is removed when `work` settles.
    */
-  async function withUpstreamSignal(
-    res: ServerResponse,
-    work: (signal: AbortSignal, cancelled: () => boolean) => Promise<void>,
-  ): Promise<void> {
+  async function withGoneSignal(res: ServerResponse, work: (gone: AbortSignal) => Promise<void>): Promise<void> {
     const controller = new AbortController();
     const onClose = (): void => {
       if (!res.writableFinished) controller.abort(new Error('the browser closed the request'));
@@ -132,12 +130,25 @@ export function upstreamSteps({
     else res.once('close', onClose);
     active.add(controller);
     try {
-      await work(AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]), () => controller.signal.aborted);
+      await work(controller.signal);
     } finally {
       res.off('close', onClose);
       active.delete(controller);
     }
   }
+
+  /** The same for an answer that is read whole: the signal also aborts after timeoutMs. */
+  const withUpstreamSignal = (
+    res: ServerResponse,
+    work: (signal: AbortSignal, cancelled: () => boolean) => Promise<void>,
+  ): Promise<void> =>
+    withGoneSignal(res, (gone) => work(AbortSignal.any([gone, AbortSignal.timeout(timeoutMs)]), () => gone.aborted));
+
+  /** The same for a file that is passed on as it comes: it may take any time, but no wait of it over timeoutMs. */
+  const withUpstreamWatch = (
+    res: ServerResponse,
+    work: (watch: IdleWatch, cancelled: () => boolean) => Promise<void>,
+  ): Promise<void> => withGoneSignal(res, (gone) => work(new IdleWatch(gone, timeoutMs), () => gone.aborted));
 
   /** Aborts every upstream request in progress (server stop). */
   function abortActive(): void {
@@ -152,18 +163,16 @@ export function upstreamSteps({
 
   async function fetchRemote(
     url: URL,
-    kind: 'page' | 'media',
+    kind: RemoteKind,
     req: IncomingMessage,
     signal: AbortSignal,
+    more: { method?: 'GET' | 'HEAD'; headers?: Record<string, string> } = {},
   ): Promise<Response> {
-    return fetchImpl(url, {
-      method: 'GET',
-      redirect: 'manual',
-      headers: remoteRequestHeaders({ kind, acceptLanguage: req.headers['accept-language'], authorization }),
-      signal,
-    });
+    const fixed = remoteRequestHeaders({ kind, acceptLanguage: req.headers['accept-language'], authorization });
+    const { method = 'GET', headers = {} } = more;
+    return fetchImpl(url, { method, redirect: 'manual', headers: { ...fixed, ...headers }, signal });
   }
-  return { withUpstreamSignal, abortActive, dropCancelled, fetchRemote };
+  return { withUpstreamSignal, withUpstreamWatch, abortActive, dropCancelled, fetchRemote };
 }
 
 export type UpstreamSteps = ReturnType<typeof upstreamSteps>;
@@ -184,7 +193,7 @@ export function redirectStep(
    */
   function localRedirectTarget(next: URL): string | null {
     const route = classifyRemoteRoute(next.pathname);
-    if (route.kind !== 'page' && route.kind !== 'media') return null;
+    if (route.kind !== 'page' && route.kind !== 'media' && route.kind !== 'file') return null;
     if (!next.pathname.startsWith('/') || next.pathname.startsWith('//') || /\\/.test(next.pathname)) return null;
     const local = `${next.pathname}${next.search}`;
     const base = 'http://127.0.0.1';
