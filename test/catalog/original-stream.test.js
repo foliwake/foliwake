@@ -28,6 +28,15 @@ function storeOf(pieces, size = Buffer.concat(pieces).length) {
   return store;
 }
 
+/** A store whose stream gives `before` and then fails. */
+function failingStore(before, error) {
+  const left = [...before];
+  const pull = (controller) => (left.length > 0 ? controller.enqueue(left.shift()) : controller.error(error));
+  return {
+    getStream: async () => ({ status: 'ok', stream: new ReadableStream({ pull }), size: BYTES.length }),
+  };
+}
+
 const open = (store, signal = new AbortController().signal) => openOriginal(store, version, signal);
 const why = (expected) => (error) => error instanceof OriginalUnavailable && error.why === expected;
 
@@ -52,6 +61,10 @@ const DAMAGED = {
   'other bytes in its last piece': [['one ', 'two ', 'THREE'], 'one two '],
   'other bytes in one piece': [['one two THREE'], ''],
   'a stream that ends early': [['one ', 'two '], 'one '],
+  'other bytes, then an empty piece': [['one ', 'two ', 'THREE', ''], 'one two '],
+  'other bytes in one piece, then empty pieces': [['one two THREE', '', ''], ''],
+  'a piece too many': [['one ', 'two ', 'three', '!'], 'one two '],
+  'a last piece that is too long': [['one ', 'two ', 'threefold'], 'one '],
 };
 for (const [name, [pieces, passedOn]] of Object.entries(DAMAGED)) {
   test(`${name}: the last piece is never passed on`, async () => {
@@ -70,6 +83,27 @@ test('another size is refused before a byte is read, and the store is let go', a
   await assert.rejects(open(store), why('other'));
   assert.equal(store.cancelled, true);
 });
+
+test('empty pieces change nothing of a good file', async () => {
+  const pieces = ['', 'one ', '', 'two ', 'three', ''].map((text) => Buffer.from(text));
+  assert.deepEqual(await read(await open(storeOf(pieces))), { got: BYTES.toString(), failure: null });
+});
+
+const FAILURES = {
+  unread: [new StoreError('unavailable', 'media/secret-key'), new TypeError('terminated')],
+  other: [new StoreError('integrity', 'media/secret-key')],
+};
+for (const [expected, errors] of Object.entries(FAILURES)) {
+  test(`a store that fails while it is read, at the first piece or later: ${expected}`, async () => {
+    for (const error of errors) {
+      for (const before of [[], [PIECES[0], PIECES[1]]]) {
+        const { failure } = await read(await open(failingStore(before, error)));
+        assert.ok(why(expected)(failure), `${error} after ${before.length}: ${failure}`);
+        assert.doesNotMatch(failure.message, /secret/);
+      }
+    }
+  });
+}
 
 test('a missing file, a store that does not answer, and one that cannot stream', async () => {
   await assert.rejects(open({ getStream: async () => ({ status: 'missing' }) }), why('missing'));

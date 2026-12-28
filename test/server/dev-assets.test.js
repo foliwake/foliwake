@@ -219,6 +219,7 @@ for (const [index, [name, [answer, codes, shows, status]]] of Object.entries(ANS
 const READS = {
   'the file of a picture is lost': [new OriginalUnavailable('missing'), 200],
   'the storage did not answer for it': [new OriginalUnavailable('unread'), 200],
+  'its answer was cut off': [new OriginalUnavailable('cut'), 200],
   'the site is unknown': [new Error('it answered 404 for a picture'), 404],
   'no answer': [new Error('timed out'), 404],
 };

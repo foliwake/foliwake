@@ -85,6 +85,12 @@ with the headers of [media-catalog.md](media-catalog.md) §8.1, and only as a st
 store is asked, when the site's store cannot stream. Nothing stores such a file yet, and every upload of one is refused
 like any extension the site does not take.
 
+A server process sends at most 16 files at once, these and the files of catalog items that are no pictures together,
+and holds at most 128 MiB of files that the storage gives only whole. Over that the answer is `503 DOWNLOADS_BUSY` with
+`retryAfter` and a `Retry-After` header; the same request may be sent again. A storage that fails while the file is
+read, or gives nothing for 30 seconds, is `503 FILE_UNREAD` before the first byte. After it the connection ends before
+the answer is complete. A client that takes nothing for 30 seconds is cut off.
+
 The scope of a download is every stored file of an allowed kind and every file that is only downloaded, published or not
 (an author may read what was uploaded for a preview); publicly a file is served only once a live release lists it.
 

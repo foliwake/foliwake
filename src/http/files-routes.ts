@@ -131,7 +131,7 @@ export function filesHandler(options: FilesHandlerOptions) {
     const signal = goneSignal(res);
     try {
       const context = await contextFor(request, options, { grant: grantOf(actionOf(request)), limits, signal });
-      if (request.kind === 'download') return await sendDownload(res, context, request);
+      if (request.kind === 'download') return await sendDownload(res, context, request, { gone: signal });
       const answered = await handleFiles(req, request, context, { origin, bodies: limits.originalBodies });
       await requireSameSite(context, answered);
       sendJson(res, 200, answered);

@@ -6,23 +6,48 @@ import { piecesOf } from '@foliwake/versioned-repository/store';
 
 import type { AssetVersion } from '../content/page-assets.js';
 import type { Store } from '../store/types.js';
-import { OriginalUnavailable, asked, objectKeyOf } from './asset-objects.js';
+import { OriginalUnavailable, asked, objectKeyOf, storeFailure } from './asset-objects.js';
 
 type StreamedVersion = Pick<AssetVersion, 'sha256' | 'ext' | 'class' | 'bytes'>;
 
 /**
- * The pieces of `stream`, the last of them only when all together hash to the version. So nobody is given a whole file
- * of other bytes, and a file of one piece is checked before anything of it is passed on.
+ * The pieces of a stream of the store. A store that fails after its stream began is told as one that fails before it;
+ * a reader that went away gets the reason of `signal`.
  */
-async function* checkedPieces(stream: ReadableStream<Uint8Array>, sha256: string, signal: AbortSignal) {
+export async function* storedPieces(
+  stream: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): AsyncGenerator<Uint8Array> {
+  try {
+    yield* piecesOf(stream, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw storeFailure(error);
+  }
+}
+
+/**
+ * The pieces of `stream`, the last byte among them only when all together are the file: its count of bytes and its
+ * SHA-256. The last piece that holds a byte waits here for that. A piece is passed on only once another byte came after
+ * it within the size of the file, so an empty piece at the end or bytes too many never bring the last one out.
+ */
+async function* checkedPieces(
+  stream: ReadableStream<Uint8Array>,
+  { sha256, bytes }: Pick<StreamedVersion, 'sha256' | 'bytes'>,
+  signal: AbortSignal,
+) {
   const hash = createHash('sha256');
+  let count = 0;
   let held: Uint8Array | null = null;
-  for await (const piece of piecesOf(stream, signal)) {
+  for await (const piece of storedPieces(stream, signal)) {
+    if (piece.byteLength === 0) continue;
+    count += piece.byteLength;
+    if (count > bytes) throw new OriginalUnavailable('other');
     if (held !== null) yield held;
     hash.update(piece);
     held = piece;
   }
-  if (hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
+  if (count !== bytes || hash.digest('hex') !== sha256) throw new OriginalUnavailable('other');
   if (held !== null) yield held;
 }
 
@@ -38,7 +63,12 @@ export async function openOriginal(
   if (store.getStream === undefined) throw new OriginalUnavailable('unstreamed');
   const found = await asked(store.getStream(objectKeyOf(version), { signal }));
   if (found.status !== 'ok') throw new OriginalUnavailable('missing');
-  if (found.size === version.bytes) return checkedPieces(found.stream, version.sha256, signal);
+  if (found.size === version.bytes) return checkedPieces(found.stream, version, signal);
   await found.stream.cancel().catch(() => {});
   throw new OriginalUnavailable('other');
+}
+
+/** How many bytes of the file the store holds in memory while it is sent; 0: a few pieces, whatever its size. */
+export async function heldByOriginal(store: Pick<Store, 'heldByStream'>, version: StreamedVersion): Promise<number> {
+  return store.heldByStream === undefined ? 0 : asked(store.heldByStream(objectKeyOf(version)));
 }

@@ -209,6 +209,23 @@ test('one answer tells at most 50 versions of an item, says so, and has a repeat
 
 const asked = (source, names = NAMES) => askFor(source, { names, versions: true }, Date.now);
 
+test('an answer that ends inside a picture is about this picture alone', async () => {
+  const cut = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': '10' });
+    res.write('half', () => res.destroy());
+  });
+  await new Promise((resolve) => cut.listen(0, '127.0.0.1', resolve));
+  try {
+    await linkedTo(`http://127.0.0.1:${cut.address().port}`, async (server) => {
+      const lost = (error) => error instanceof OriginalUnavailable && error.why === 'cut';
+      await assert.rejects(server.original({ id: item.id, n: 1 }), lost);
+    });
+  } finally {
+    cut.closeAllConnections();
+    cut.close();
+  }
+});
+
 test('an older server refuses the question for versions and is asked once more without it', async () => {
   await withOlderServer((origin, requests) =>
     linkedTo(origin, async (server) => {

@@ -78,6 +78,7 @@ export interface FilesystemStoreOptions {
 export interface FilesystemStore extends Store {
   head(key: string): Promise<HeadResult>;
   getStream(key: string, options?: { range?: string }): Promise<StreamResult>;
+  heldByStream(key: string): Promise<number>;
   putStreamCreateOnly(
     key: string,
     body: ReadableStream<Uint8Array>,

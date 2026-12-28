@@ -1082,13 +1082,21 @@ took.
   `GET /api/sites/<site>/media/items/<item id>/versions/<n>`, with a sign-in key (not that of an author extension);
   `404 MEDIA_ITEM_UNKNOWN`, `MEDIA_VERSION_UNKNOWN` or `MEDIA_ORIGINAL_MISSING` (gone, or other bytes in its place),
   `503 MEDIA_ORIGINAL_UNREAD` (the storage did not answer) or `FILE_NOT_STREAMED` (it cannot send a file in pieces),
-  `429 RATE_LIMITED` over 1,200 requests a minute of one key (not of its account).
+  `429 RATE_LIMITED` over 1,200 requests a minute of one key (not of its account), `503 DOWNLOADS_BUSY` as below.
   - It is sent whole, with the headers of §8.1 for every kind, `Cache-Control: no-store`, and a file name: the last
     segment of the item's path as it is now, the version, and the extension of its format, or `original` for a file that
     is only downloaded (`left-arm-v2.png`, `engine-v1.pdf`). No ranges.
-  - It is sent as it comes from the storage and never held whole. The size is compared before the answer begins, the
-    SHA-256 before the last piece is sent. So other bytes of the same size are a `404` when the storage gives the file
-    in one piece; else the connection ends before the answer is complete. The caller checks the SHA-256 all the same.
+  - It is sent as it comes from the storage. The size is compared before the answer begins; the last piece that holds
+    a byte is sent only once the count of all bytes and their SHA-256 are right. So other bytes of the same size are a
+    `404` when the storage gives the file in one piece; else the connection ends before the answer is complete. The
+    caller checks the SHA-256 all the same.
+  - A storage that fails, or gives nothing for 30 seconds, is `503 MEDIA_ORIGINAL_UNREAD` before the first byte. After
+    it the connection ends, and the server's log says why. A client that takes nothing for 30 seconds is cut off too.
+  - Four pictures are on their way at once in a server process, the others wait. Other files have a bound of their own,
+    shared with the downloads by hash ([files-api.md](files-api.md) "Download"): 16 at once, and 128 MiB of files that
+    the storage holds whole in memory while it sends them. Over it the answer is `503 DOWNLOADS_BUSY` at once, with
+    `Retry-After`. A local folder holds a file whole that it stored in one row (every file up to 4 MiB, and one that was
+    written in one request); such a file over 128 MiB is sent alone.
   - Whether the file has a validation receipt is not asked: a version names a file only once it has one (§11).
 - No origin, no read broker, no preview or branch host and no public address reads a `private/` key, in any way of
   reading: whole, by range, for its headers or as a stream. This holds whatever the read mode of the site.

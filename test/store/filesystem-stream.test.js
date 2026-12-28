@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { putImmutableStream } from '@foliwake/versioned-repository/store';
+import { createPrefixedStore, putImmutableStream } from '@foliwake/versioned-repository/store';
 import { DATABASE_FILE, createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
 
 import { streamOf } from './stream-put-conformance.js';
@@ -93,6 +93,19 @@ describe('filesystem store: schema of streamed objects', () => {
       contentType: 'audio/mpeg',
     });
   });
+});
+
+test('how much of an object a stream holds at once: the whole of one in its row, one chunk of a larger one', async () => {
+  const { store } = freshStore();
+  await put(store, 'media/small.mp3', randomBytes(3 * MiB));
+  await store.putCreateOnly('media/row.mp3', randomBytes(6 * MiB), 'audio/mpeg');
+  await put(store, 'media/large.mp3', randomBytes(10 * MiB));
+  const held = (key) => store.heldByStream(key);
+  assert.equal(await held('media/small.mp3'), 3 * MiB);
+  assert.equal(await held('media/row.mp3'), 6 * MiB);
+  assert.equal(await held('media/large.mp3'), 4 * MiB);
+  assert.equal(await held('media/none.mp3'), 0);
+  assert.equal(await createPrefixedStore(store, 'media/').heldByStream('row.mp3'), 6 * MiB);
 });
 
 describe('filesystem store: checked chunks', () => {

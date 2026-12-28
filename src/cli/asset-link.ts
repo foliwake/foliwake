@@ -119,6 +119,18 @@ async function pictureFailure(response: Response): Promise<Error> {
   return why === undefined ? new Error(`it answered ${response.status} for a picture`) : new OriginalUnavailable(why);
 }
 
+/**
+ * The body of an answer that began well. One that ends early is about this picture alone: a server that finds a file
+ * damaged at its end cuts its answer off, since the answer has begun then. That a server is gone shows at the next one.
+ */
+async function wholeBody(response: Response): Promise<Buffer> {
+  try {
+    return Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new OriginalUnavailable('cut');
+  }
+}
+
 async function linkedServer({ origin, site }: Connection, token: string): Promise<AssetServer> {
   const { createRemoteCaller } = await import('@foliwake/cli');
   // The procedure is newer than the contract the package was made with.
@@ -140,7 +152,7 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
         redirect: 'error',
       });
       if (!response.ok) throw await pictureFailure(response);
-      return Buffer.from(await response.arrayBuffer());
+      return wholeBody(response);
     },
   };
 }
