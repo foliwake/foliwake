@@ -128,7 +128,7 @@ const NO_CATALOG: AssetProblem = {
   kind: 'problem',
   code: 'CONTENT_ASSET_UNAVAILABLE',
   message: 'This page names an item of the media catalog, and there is no catalog here to look it up in.',
-  fix: 'Use an image file beside the page, or preview the page on its site.',
+  fix: 'Use a file beside the page, or preview the page on its site.',
 };
 
 const WITHOUT_CATALOG: PageAssets = {
