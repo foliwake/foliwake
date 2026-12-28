@@ -211,7 +211,7 @@ async function receiveSpooled(
   const budget = spoolBudgetOf(current.value, isCheckedWhole(file.format));
   const session = current.value;
   try {
-    const spool = () => spoolPart(context.site, session, part, body, budget);
+    const spool = () => spoolPart(context.site, session, part, body, budget, context.run?.signal);
     const spooled = await holdingScratch(context, { session, file }, spool);
     return { current, change: { parts: [...current.value.parts, { ...part }] }, release: spooled.release };
   } catch (error) {

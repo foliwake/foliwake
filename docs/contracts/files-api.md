@@ -35,8 +35,9 @@ sent again after so many seconds.
   the session names one. The server sends its own small requests to the storage again by itself, and a file it spooled;
   the body of a part is read once and kept nowhere, so its client sends the part again.
 - `FILE_UPLOADS_BUSY`: refused before the body was read, because the memory for [originals](#originals) is taken or
-  because 64 uploads wait to be judged for [room on the disk](#how-a-session-travels). In a batch, sessions of other
-  files may have begun; the same request goes on with them.
+  because too many requests wait: 64 uploads to be judged for [room on the disk](#how-a-session-travels), or 32
+  requests for their turn at one spooled session. In a batch, sessions of other files may have begun; the same request
+  goes on with them.
 - `DOWNLOADS_BUSY` ([download](#download)): refused before a byte was sent.
 - `FILE_CHECK_BUSY` ([below](#a-whole-check-without-a-verdict)): nothing is decided about the file that was to be
   checked; what the request did for other files stays.
@@ -348,7 +349,7 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
     judged at a time, and what others write while the disk is asked is taken off its answer. Where it cannot be told
     whether a byte is written it counts twice, so an upload may be refused although it would just fit. A disk that does
     not answer within 10 seconds has no room; it is asked once, and all who wait for it have that outcome. A request
-    whose client leaves while it waits reserves nothing.
+    whose client leaves while it waits reserves nothing, and gives back what it holds.
   - A part and a completion hold the reservation while they work, however long. It lapses when the upload is idle for 10
     minutes. The next request that writes, a completion too, asks for the room again, and may answer `507`; the parts
     that are there stay, and the same request may be sent again later.

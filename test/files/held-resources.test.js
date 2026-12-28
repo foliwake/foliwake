@@ -15,12 +15,13 @@ import { BodyBudget, holdingBody } from '../../dist/files/upload/body-budget.js'
 import { claimUpload } from '../../dist/files/upload/claims.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declareForCatalog } from '../../dist/files/upload/catalog-files.js';
+import { fitsNow } from '../../dist/files/upload/disk-reservations.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
 import { hasReceipt } from '../../dist/files/upload/receipts.js';
 import { sessionKey } from '../../dist/files/upload/sessions.js';
 import { storeSingle } from '../../dist/files/upload/single.js';
 import * as ledger from '../../dist/files/upload/spool-ledger.js';
-import { pruneSpool } from '../../dist/files/upload/spool.js';
+import { pruneSpool, removeSpool } from '../../dist/files/upload/spool.js';
 import { RECORD_ANSWERS_MS } from '../../dist/files/upload/store-json.js';
 import { noisy } from './originals-helpers.js';
 import { sha256Of } from './upload-helpers.js';
@@ -121,12 +122,54 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
       assert.equal(bodies.heldBytes, 0);
       const dir = path.join(scratch, id);
       assert.equal(ledger.pinnedIn(dir).size, 0);
-      await ledger.inTurn(dir, async () => {}); // the last one to let go of a part has queued its removal
+      await ledger.folderTurns.following(dir, async () => {}); // after the removal of its parts, queued by then
       assert.equal(ledger.chargedIn(dir), 0, 'its parts are gone');
       assert.equal(await hasReceipt(store, fileOf(bytes)), true);
       assert.equal((await send(contextOf(store), other)).status, 'present');
     });
   }
+
+  test('requests that wait for the folder of a session are bounded, and one that leaves holds nothing', async () => {
+    const { use } = await claimUpload(contextOf(store), fileOf(bytes));
+    const piece = bytes.subarray(0, PART);
+    const part = { n: 1, bytes: PART, sha256: sha256Of(piece) };
+    let open;
+    const opened = new Promise((resolve) => (open = resolve));
+    const reads = { count: 0 };
+    // The first look at the session is that of the request; the second is made in the turn of the folder.
+    const holding = () => {
+      let looks = 0;
+      const get = async (key) => {
+        if (key === sessionKey(use.id) && (looks += 1) > 1) {
+          reads.count += 1;
+          await opened;
+        }
+        return store.get(key);
+      };
+      return { ...store, get };
+    };
+    const gone = new AbortController();
+    const sendPart = (signal) => receivePart(contextOf(holding(), { signal }), use.id, part, Readable.from([piece]));
+    const first = sendPart().catch((error) => error);
+    while (reads.count === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    const waiting = Array.from({ length: ledger.FOLDER_REQUESTS_AT_ONCE - 1 }, () => sendPart(gone.signal));
+    const left = Promise.allSettled(waiting);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await assert.rejects(sendPart(), (error) => {
+      assert.deepEqual([error.status, error.code], [503, 'FILE_UPLOADS_BUSY']);
+      return error.detail.retryAfter > 0;
+    });
+    gone.abort(new Error('left'));
+    const reasons = (await left).map(({ reason }) => reason?.message);
+    assert.deepEqual(new Set(reasons), new Set(['left']), 'at once, while the first still has its turn');
+    assert.equal(reads.count, 1, 'none of them had its turn');
+    open();
+    assert.deepEqual(await first, { nextPart: 2 });
+    const request = { dir: null, need: { spool: 100, copy: 0 }, since: Infinity, keptFree: 0, disk: 'any' };
+    const isFree = await fitsNow({ ...request, freeBytes: async () => 100, signal: undefined });
+    assert.equal(isFree, true, 'nobody holds the reservation of the session');
+    await removeSpool({ scratchDir: scratch }, use.id);
+  });
 
   test('a client that leaves while the file is written does not stop it: the next request finds it', async () => {
     const id = await sessionOf(bytes);

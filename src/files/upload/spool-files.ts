@@ -63,7 +63,8 @@ export async function settleNow(dir: string): Promise<void> {
   ledger.unmarkRemoved(dir);
 }
 
-export const settle = (dir: string): Promise<void> => ledger.inTurn(dir, () => settleNow(dir)).catch(() => {});
+export const settle = (dir: string): Promise<void> =>
+  ledger.folderTurns.following(dir, () => settleNow(dir)).catch(() => {});
 
 // A doomed part nothing pins any more: unlinked in its folder's turn, then its folder settled.
 export function unlinkWhenFree(file: string): void {
@@ -74,5 +75,5 @@ export function unlinkWhenFree(file: string): void {
     await unlinkCharged(dir, path.basename(file));
     await settleNow(dir);
   };
-  void ledger.inTurn(dir, unlink).catch(() => {});
+  void ledger.folderTurns.following(dir, unlink).catch(() => {});
 }

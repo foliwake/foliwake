@@ -5,13 +5,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
-import {
-  ADMISSIONS_AT_ONCE,
-  DISK_ANSWERS_MS,
-  endReservation,
-  fitsNow,
-  holdDisk,
-} from '../../dist/files/upload/disk-reservations.js';
+import { ADMISSIONS_AT_ONCE, endReservation, fitsNow, holdDisk } from '../../dist/files/upload/disk-reservations.js';
+import { DISK_ANSWERS_MS } from '../../dist/files/upload/disk-question.js';
 import * as ledger from '../../dist/files/upload/spool-ledger.js';
 
 const dirs = new Set();
@@ -210,6 +205,37 @@ describe('those who wait to be judged', () => {
       await settle();
       assert.equal(await fits(100), true, 'it is asked again once it answered');
       assert.equal(disk.asked, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test('one who comes later has no more time than the question has left, however many left before', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      disk = new Disk(100);
+      const free = new Promise(() => {});
+      let handlers = 0;
+      const { then } = free;
+      free.then = (...args) => ((handlers += 1), then.apply(free, args));
+      const request = { ...requestOf(null, 1), freeBytes: () => free };
+      for (let second = 0; second < 9; second += 1) {
+        const gone = new AbortController();
+        const left = fitsNow({ ...request, signal: gone.signal }).catch((error) => error.message);
+        await settle();
+        mock.timers.tick(1000);
+        gone.abort(new Error('left'));
+        assert.equal(await left, 'left');
+      }
+      assert.equal(handlers, 1, 'nobody who left has a handler there');
+      const last = outcomeOf(fitsNow(request));
+      await settle();
+      mock.timers.tick(DISK_ANSWERS_MS - 9000 - 1);
+      await settle();
+      assert.equal(last.value, null);
+      mock.timers.tick(1);
+      await settle();
+      assert.equal(last.value, false);
     } finally {
       mock.timers.reset();
     }

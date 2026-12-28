@@ -31,7 +31,7 @@ import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import { type UploadContext, isLarge } from './context.js';
 import { holdingBody } from './body-budget.js';
 import { withWayOut } from './catalog-files.js';
-import { inCompletionTurn } from './completion-turns.js';
+import { completionTurns } from './completion-turns.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import type { DiskHold } from './disk-reservations.js';
 import { type Unaccepted, startCheck, stateOf } from './large-state.js';
@@ -247,10 +247,10 @@ async function readSpooled(file: DeclaredFile, session: UploadSessionRecord, rea
   return { sha256: hash.digest('hex'), bytes: at, kept };
 }
 
-// One completion of the session at a time (completion-turns.ts): one that waited finds the parts gone and the file
-// stored. All that one holds (the turn, its pins, the budget, the disk) it gives back when its time is over.
+// One completion of the session at a time: one that waited finds the parts gone and the file stored. All that one holds
+// (the turn, its pins, the budget, the disk) it gives back when its time is over.
 const completeSpooled = (context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) =>
-  inCompletionTurn(sessionDir(context.site, current.value.id), context.run?.signal, () =>
+  completionTurns.request(sessionDir(context.site, current.value.id), context.run?.signal, () =>
     inStepTime(context, file, (timed, ends) => completeFromSpool(timed, { file, current }, ends)),
   );
 
@@ -270,7 +270,7 @@ async function completeFromSpool(context: UploadContext, upload: SpooledUpload, 
   ends.addEventListener('abort', () => void readers.closeAll(), { once: true });
   const copy = (hold: DiskHold) => unlessAborted(spoolToStore(context, upload, { readers, hold, ends }), ends);
   try {
-    release = await holdSpooled(context.site, current.value);
+    release = await holdSpooled(context.site, current.value, context.run?.signal);
     ends.throwIfAborted();
     return await holdingBody(context.bodies, file, () =>
       holdingScratch(context, { session: current.value, file }, copy),

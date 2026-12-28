@@ -4,24 +4,16 @@
 // folder is private to the process (scratch-folder.ts), so nothing else changes what this ledger describes.
 import path from 'node:path';
 
-/** Steps on one session folder that must not interleave, by folder: each waits for the one before it. */
-const turns = new Map<string, Promise<void>>();
+import { uploadsBusy } from './problems.js';
+import { TurnQueue } from './turn-queue.js';
 
-/** Runs `step` once every step queued on the folder before it has ended. */
-export async function inTurn<T>(dir: string, step: () => Promise<T>): Promise<T> {
-  const before = turns.get(dir) ?? Promise.resolve();
-  const mine = before.then(step);
-  const done = mine.then(
-    () => {},
-    () => {},
-  );
-  turns.set(dir, done);
-  try {
-    return await mine;
-  } finally {
-    if (turns.get(dir) === done) turns.delete(dir);
-  }
-}
+/** How many requests may have or await their turn at one folder. A client sends its parts one after the other. */
+export const FOLDER_REQUESTS_AT_ONCE = 32;
+
+/** Steps on one session folder that must not interleave, by folder: each waits for the one before it. */
+export const folderTurns = new TurnQueue(FOLDER_REQUESTS_AT_ONCE, () =>
+  uploadsBusy('Many requests are changing this upload; ask again shortly.'),
+);
 
 /** A file the folder charges: its bytes in full, a reservation's or a part's, and how many the disk has taken. */
 interface Charge {

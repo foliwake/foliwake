@@ -25,7 +25,7 @@ async function removeNow(dir: string): Promise<void> {
 /** Removes a session's spooled parts (as the budget invariant allows) and stops its attempts; never throws. */
 export async function removeSpool(site: FileSite, id: string): Promise<void> {
   const dir = sessionDir(site, id);
-  await ledger.inTurn(dir, () => removeNow(dir)).catch(() => {});
+  await ledger.folderTurns.following(dir, () => removeNow(dir)).catch(() => {});
   endReservation(dir);
 }
 
