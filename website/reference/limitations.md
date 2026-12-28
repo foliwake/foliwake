@@ -347,8 +347,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     where nobody uploads any more, and for an upload whose server stopped in the moment it began, only a lifecycle rule
     of the bucket removes the parts: set one that aborts unfinished uploads after 8 days or more.
   - A file that is spooled needs room on the server's disk for itself and two parts, and on a local folder storage twice
-    its size: it is refused before the first part when the room is not there (`FILE_SCRATCH_FULL`). Two servers on one
-    disk do not know of each other's uploads, and the storage folder is taken to be on the same disk as the state
+    its size: it is refused before the first part when the room is not there (`FILE_SCRATCH_FULL`). One that was idle
+    for 10 minutes can be refused later too, also when it completes: its parts stay, and it goes on when there is room.
+    Two servers on one disk do not know of each other's uploads, and the storage folder is taken to be on the same disk as the state
     folder.
   - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
     SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
