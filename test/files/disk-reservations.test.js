@@ -5,7 +5,13 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 
-import { endReservation, fitsNow, holdDisk } from '../../dist/files/upload/disk-reservations.js';
+import {
+  ADMISSIONS_AT_ONCE,
+  DISK_ANSWERS_MS,
+  endReservation,
+  fitsNow,
+  holdDisk,
+} from '../../dist/files/upload/disk-reservations.js';
 import * as ledger from '../../dist/files/upload/spool-ledger.js';
 
 const dirs = new Set();
@@ -18,8 +24,9 @@ class Disk {
   asked = 0;
   before = async () => {};
   after = async () => {};
-  constructor(free) {
+  constructor(free, name = `disk-${clock}`) {
     this.free = free;
+    this.name = name;
   }
   freeBytes = async () => {
     this.asked += 1;
@@ -50,7 +57,7 @@ function dirOf(name) {
 
 const requestOf = (dir, spool, copy = 0, since = clock - 100) => ({
   ...{ dir, need: { spool, copy }, since },
-  ...{ keptFree: 0, freeBytes: disk.freeBytes },
+  ...{ keptFree: 0, disk: disk.name, freeBytes: disk.freeBytes, signal: undefined },
 });
 async function reserve(name, ...need) {
   const hold = await holdDisk(requestOf(dirOf(name), ...need));
@@ -113,19 +120,132 @@ describe('room on the disk', () => {
     assert.equal(await fits(40), true);
   });
 
-  test('a disk that fails or does not answer admits nobody, and the next one is judged', async () => {
+  test('a disk that fails admits nobody, and the next one is judged', async () => {
     disk = new Disk(100);
     disk.before = () => Promise.reject(new Error('no such disk'));
     await assert.rejects(reserve('a', 1), /no such disk/);
-    mock.method(AbortSignal, 'timeout', () => AbortSignal.abort(new Error('10 s')));
-    try {
-      disk.before = () => new Promise(() => {});
-      assert.equal(await reserve('b', 1), null);
-    } finally {
-      mock.restoreAll();
-    }
     disk.before = async () => {};
-    assert.ok(await reserve('c', 100));
+    assert.ok(await reserve('b', 100));
+  });
+});
+
+describe('those who wait to be judged', () => {
+  /** A disk whose answers are held; `open()` gives them. */
+  function heldDisk() {
+    disk = new Disk(100);
+    const held = gate();
+    disk.after = () => held.opened;
+    return held;
+  }
+  const outcomeOf = (work) => {
+    const seen = { value: null };
+    work.then(
+      (value) => (seen.value = value ?? 'none'),
+      (error) => (seen.value = error.code ?? error.message),
+    );
+    return seen;
+  };
+
+  test('are bounded: one more is told to ask again, and there is a place later', async () => {
+    const held = heldDisk();
+    const waiting = Array.from({ length: ADMISSIONS_AT_ONCE }, () => fits(1));
+    for (const refused of [fits(1), reserve('a', 1)]) {
+      await assert.rejects(refused, (error) => {
+        assert.deepEqual([error.status, error.code], [503, 'FILE_UPLOADS_BUSY']);
+        return error.detail.retryAfter > 0;
+      });
+    }
+    held.open();
+    assert.deepEqual(new Set(await Promise.all(waiting)), new Set([true]));
+    assert.equal(await fits(1), true);
+  });
+
+  test('leave at once when their client does, in the queue or judged, and reserve nothing', async () => {
+    const held = heldDisk();
+    const leave = [new AbortController(), new AbortController()];
+    const [judged, queued] = leave.map(({ signal }, index) =>
+      outcomeOf(holdDisk({ ...requestOf(dirOf(`gone-${index}`), 60), signal })),
+    );
+    const last = reserve('stays', 60);
+    await settle();
+    leave[1].abort(new Error('left'));
+    await settle();
+    assert.deepEqual([judged.value, queued.value], [null, 'left']);
+    leave[0].abort(new Error('left'));
+    await settle();
+    assert.equal(judged.value, 'left');
+    held.open();
+    assert.ok(await last, 'the room of those who left was never taken');
+    assert.equal(disk.asked, 1, 'the question of the one who left serves the next');
+  });
+
+  test('take no place in the queue any more once they left', async () => {
+    const held = heldDisk();
+    const gone = new AbortController();
+    const requests = Array.from({ length: ADMISSIONS_AT_ONCE }, () =>
+      fitsNow({ ...requestOf(null, 1), signal: gone.signal }).catch(() => 'left'),
+    );
+    gone.abort(new Error('left'));
+    assert.deepEqual(new Set(await Promise.all(requests)), new Set(['left']));
+    const next = fits(1);
+    held.open();
+    assert.equal(await next, true);
+  });
+
+  test('share the outcome of a disk that does not answer: one question, one wait', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const held = heldDisk();
+      const all = Array.from({ length: 20 }, () => outcomeOf(fits(1)));
+      await settle();
+      mock.timers.tick(DISK_ANSWERS_MS - 1);
+      await settle();
+      assert.ok(all.every(({ value }) => value === null));
+      mock.timers.tick(1);
+      await settle();
+      assert.ok(all.every(({ value }) => value === false));
+      assert.equal(await fits(1), false, 'nor is it waited for again');
+      assert.equal(disk.asked, 1);
+      held.open();
+      await settle();
+      assert.equal(await fits(100), true, 'it is asked again once it answered');
+      assert.equal(disk.asked, 2);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  test('a silent disk does not keep those of another one', async () => {
+    const silent = heldDisk();
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const first = fits(1);
+      await settle();
+      mock.timers.tick(DISK_ANSWERS_MS);
+      assert.equal(await first, false);
+      disk = new Disk(100, 'another');
+      assert.equal(await fits(100), true);
+    } finally {
+      mock.timers.reset();
+      silent.open();
+    }
+  });
+
+  test('a late answer that is used for the next one has the bytes written since taken off', async () => {
+    disk = new Disk(100);
+    assert.ok(await reserve('first', 60));
+    const part = partOf('first', 60);
+    const again = gate();
+    disk.after = () => again.opened;
+    const gone = new AbortController();
+    const left = fitsNow({ ...requestOf(null, 1), signal: gone.signal }).catch(() => 'left');
+    await settle();
+    part.write(60);
+    gone.abort(new Error('left'));
+    assert.equal(await left, 'left');
+    const next = fits(41);
+    again.open();
+    assert.equal(await next, false);
   });
 });
 

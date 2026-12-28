@@ -215,7 +215,7 @@ export async function storedState(
   verifyExisting: boolean,
   run?: CheckRun,
 ): Promise<StoredState> {
-  const size = await storedSize(store, file.key);
+  const size = await inCheckTime(file, run ?? {}, () => storedSize(store, file.key));
   if (size === null) return { status: 'missing' };
   if (size !== file.bytes) return { status: 'refused', refusal: DIFFERENT };
   const isApart = isReadApart(file, run);

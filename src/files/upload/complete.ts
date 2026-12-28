@@ -21,6 +21,7 @@ import {
   putImmutableStream,
 } from '@foliwake/versioned-repository/store';
 
+import { unlessAborted } from '../../shared/idle-watch.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
@@ -42,6 +43,7 @@ import { holdingScratch } from './scratch-space.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf, readSession, updateSession } from './sessions.js';
 import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders } from './spool.js';
 import { sessionDir } from './spool-files.js';
+import { inStepTime } from './step-time.js';
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
@@ -246,24 +248,35 @@ async function readSpooled(file: DeclaredFile, session: UploadSessionRecord, rea
 }
 
 // One completion of the session at a time (completion-turns.ts): one that waited finds the parts gone and the file
-// stored.
+// stored. All that one holds (the turn, its pins, the budget, the disk) it gives back when its time is over.
 const completeSpooled = (context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) =>
   inCompletionTurn(sessionDir(context.site, current.value.id), context.run?.signal, () =>
-    completeFromSpool(context, file, current),
+    inStepTime(context, file, (timed, ends) => completeFromSpool(timed, { file, current }, ends)),
   );
+
+/** What a spooled completion works on. */
+interface SpooledUpload {
+  file: DeclaredFile;
+  current: Stored<UploadSessionRecord>;
+}
 
 // The spooled parts are pinned while they are read, until every file read is closed, so nothing in this process
 // unlinks them meanwhile (spool.ts).
-async function completeFromSpool(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+async function completeFromSpool(context: UploadContext, upload: SpooledUpload, ends: AbortSignal): Promise<Completed> {
+  const { file, current } = upload;
   const readers = spoolReaders(context.site, current.value);
   let release = () => {};
-  const upload = { session: current.value, file };
+  // A copy that is given up gets no more bytes, so the store never has it whole and the disk is not filled further.
+  ends.addEventListener('abort', () => void readers.closeAll(), { once: true });
+  const copy = (hold: DiskHold) => unlessAborted(spoolToStore(context, upload, { readers, hold, ends }), ends);
   try {
     release = await holdSpooled(context.site, current.value);
+    ends.throwIfAborted();
     return await holdingBody(context.bodies, file, () =>
-      holdingScratch(context, upload, (hold) => spoolToStore(context, upload.file, current, { readers, hold })),
+      holdingScratch(context, { session: current.value, file }, copy),
     );
   } catch (error) {
+    ends.throwIfAborted();
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
     const stored = await alreadyStored(context, file, current);
@@ -278,9 +291,8 @@ async function completeFromSpool(context: UploadContext, file: DeclaredFile, cur
 // The spooled file checked whole, then streamed to the store create-only; its receipt after it.
 async function spoolToStore(
   context: UploadContext,
-  file: DeclaredFile,
-  current: Stored<UploadSessionRecord>,
-  { readers, hold }: { readers: SpoolReaders; hold: DiskHold },
+  { file, current }: SpooledUpload,
+  { readers, hold, ends }: { readers: SpoolReaders; hold: DiskHold; ends: AbortSignal },
 ) {
   const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
@@ -288,6 +300,7 @@ async function spoolToStore(
   const found: Found = isDeclared
     ? await checkUploaded(file, read.kept, source, context.run)
     : { problem: HASH_MISMATCH };
+  ends.throwIfAborted();
   if (found.problem) throw await refuseSession(context, current, found.problem);
   const declared = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
@@ -296,7 +309,9 @@ async function spoolToStore(
     return readers.stream();
   };
   const written = await putImmutableStream(store, file.key, open, { ...declared, onWritten: hold.copyWrote });
+  ends.throwIfAborted();
   await writeReceipt(store, file, found.facts);
+  ends.throwIfAborted();
   return markComplete(context, current, { status: 'present', created: written.created });
 }
 

@@ -52,12 +52,14 @@ const FULL: Refusal = {
   message: "The server's disk has no room for this upload beside the others now; try again later, or free some space.",
 };
 
-const requestOf = ({ site, settings }: UploadContext, dir: string | null, need: DiskNeed): DiskRequest => ({
+const requestOf = ({ site, settings, run }: UploadContext, dir: string | null, need: DiskNeed): DiskRequest => ({
   dir,
   need,
   since: settings.now() - CLAIM_IDLE_MS,
   keptFree: KEPT_FREE_BYTES,
+  disk: site.scratchDir,
   freeBytes: () => freeOf(site),
+  signal: run?.signal,
 });
 
 /** Why a file cannot begin its upload now for want of disk; null when it can, or when it does not use the disk. */

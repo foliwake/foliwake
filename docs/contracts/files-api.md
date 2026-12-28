@@ -34,7 +34,9 @@ sent again after so many seconds.
   written over the version that was read; and a part has a number of its own at the storage for each attempt, of which
   the session names one. The server sends its own small requests to the storage again by itself, and a file it spooled;
   the body of a part is read once and kept nowhere, so its client sends the part again.
-- `FILE_UPLOADS_BUSY` ([originals](#originals)): refused before the body was read; nothing is done.
+- `FILE_UPLOADS_BUSY`: refused before the body was read, because the memory for [originals](#originals) is taken or
+  because 64 uploads wait to be judged for [room on the disk](#how-a-session-travels). In a batch, sessions of other
+  files may have begun; the same request goes on with them.
 - `DOWNLOADS_BUSY` ([download](#download)): refused before a byte was sent.
 - `FILE_CHECK_BUSY` ([below](#a-whole-check-without-a-verdict)): nothing is decided about the file that was to be
   checked; what the request did for other files stays.
@@ -233,7 +235,7 @@ read and checked again; the receipt of an indexed file over 64 MiB is trusted).
 | Code | Why |
 |---|---|
 | `FILE_CHECK_BUSY` | eight uploads wait for a thread already; ask again after `retryAfter` seconds (the client does) |
-| `FILE_CHECK_TIMEOUT` | the check, its reads of the storage included, did not end within 180 seconds (1 minute more for each 100 MiB of a file that needs no thread) |
+| `FILE_CHECK_TIMEOUT` | the check, its reads of the storage included, did not end within its time: 180 seconds, and 1 minute more for each 100 MiB of a file that needs no thread. A whole-file PUT and the completion of a spooled session have that time in all, with the write of the file and its receipt; the file may be stored by then |
 | `FILE_CHECK_FAILED` | its thread ended before the check did |
 
 A client that closes its connection ends the check it waits for. A proxy that gives up on a request does the same.
@@ -345,7 +347,8 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
     announced and has not arrived, and bytes that wait in memory for their write, are still reserved. One upload is
     judged at a time, and what others write while the disk is asked is taken off its answer. Where it cannot be told
     whether a byte is written it counts twice, so an upload may be refused although it would just fit. A disk that does
-    not answer within 10 seconds has no room.
+    not answer within 10 seconds has no room; it is asked once, and all who wait for it have that outcome. A request
+    whose client leaves while it waits reserves nothing.
   - A part and a completion hold the reservation while they work, however long. It lapses when the upload is idle for 10
     minutes. The next request that writes, a completion too, asks for the room again, and may answer `507`; the parts
     that are there stay, and the same request may be sent again later.

@@ -6,13 +6,10 @@
 // completion of a picture that came in parts reserves it in the same way, while it holds and checks the whole.
 import type { DeclaredFile } from './declared.js';
 import { isOriginal } from './originals.js';
-import { UploadProblem } from './problems.js';
+import { uploadsBusy } from './problems.js';
 
 /** The default: two originals of the largest size, or many ordinary photographs, at once. */
 export const ORIGINAL_BODIES_MAX_BYTES = 128 * 1024 * 1024;
-
-/** How long a client waits before it asks again when the budget is full, in seconds. */
-const RETRY_AFTER_S = 5;
 
 export class BodyBudget {
   #held = 0;
@@ -40,12 +37,12 @@ export class BodyBudget {
   }
 }
 
-const BUSY = () =>
-  new UploadProblem(503, 'FILE_UPLOADS_BUSY', 'Other originals are being received and checked; ask again shortly.', {
-    retryAfter: RETRY_AFTER_S,
-  });
+const BUSY = () => uploadsBusy('Other originals are being received and checked; ask again shortly.');
 
-/** Runs `work` with the whole of `file` in the budget: a picture; every other file is bounded by the size of a part. */
+/**
+ * Runs `work` with the whole of `file` in the budget: a picture; every other file is bounded by the size of a part.
+ * `work` has to end in its time (step-time.ts): until then no other picture has these bytes.
+ */
 export async function holdingBody<T>(bodies: BodyBudget, file: DeclaredFile, work: () => Promise<T>): Promise<T> {
   const release = isOriginal(file) ? bodies.reserve(file.bytes) : () => {};
   if (release === null) throw BUSY();
