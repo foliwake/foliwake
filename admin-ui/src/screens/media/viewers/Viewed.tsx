@@ -49,13 +49,20 @@ interface ViewedProps {
 export function Viewed({ site, item, version, as, onLook }: ViewedProps) {
   const { api } = useApp();
   const { id, title, alt, kind } = item;
-  const { n } = version;
+  const { n, bytes } = version;
   // One source as long as it is of one version: a picture is not fetched again with every change of the words.
-  const source = useMemo(() => fileSource(api, { site, item: id, version: n }), [api, site, id, n]);
-  const View = viewerOf(kind)[as];
+  const source = useMemo(() => fileSource(api, { site, item: id, version: n, bytes }), [api, site, id, n, bytes]);
+  const View = viewerOf(kind, version)[as];
   return (
     <Unbroken key={`${id} ${n}`} n={n}>
-      <View title={title} spoken={spokenAlt(alt, title)} version={version} source={source} onLook={() => onLook(n)} />
+      <View
+        item={id}
+        title={title}
+        spoken={spokenAlt(alt, title)}
+        version={version}
+        source={source}
+        onLook={() => onLook(n)}
+      />
     </Unbroken>
   );
 }

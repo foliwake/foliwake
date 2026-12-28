@@ -560,6 +560,21 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
         downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
         and no new versions of them.
+      - <a id="media-models"></a>The Media page shows 3D models as `.glb` files of glTF 2.0 up to 50 MB, and no others:
+        not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
+        - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
+          newer `KHR_meshopt_compression`, shapes repeated by `EXT_mesh_gpu_instancing`, triangles written as strips or
+          fans, numbers of its shape at rest written as changes to others (sparse accessors), pictures that are damaged
+          or other than PNG, JPEG and WebP, and parts in other files are refused, with the reason.
+        - It is refused as too large when it unpacks to more than 512 MB, draws more than 10 million triangles or 20,000
+          parts, or has a picture over 8192 pixels wide or high, or pictures of more than 134 million pixels together. A
+          model below these may still be slow on a weak computer.
+        - It is shown at rest: animations are counted and not played, and other shapes a mesh can take (morph targets)
+          are left out. Its own lights and cameras are not used, so it can look different on a site.
+        - Two models are not shown side by side: one takes the place of the other, seen from the same side when they
+          are of about the same size and at the same place. Nothing marks what differs.
+        - It needs WebGL 2. The list shows no small picture of a model. No block for a model comes with Foliwake: a page
+          links it as a download.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of

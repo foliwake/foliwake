@@ -1600,3 +1600,8 @@ of a player, below; there the browser itself says that a page of the dashboard s
   - An element is not told why it got nothing. So the dashboard asks for the first byte itself, with the CSRF header and
     `X-Foliwake-Player: 1`: a request of a session with that header is answered as that of a player, its refusals
     included. The header stands for no check, and alone it opens nothing.
+- **A model is looked at** from the same address too, read by the page as a download is, with the CSRF header. Such an
+  item is a file that is only downloaded (`file`) whose version has `original: glb`; the server knows no kind for it and
+  answers as for any other. The page reads up to 50,000,000 bytes, when a person asks, checks the file and draws it
+  itself. Nothing a model names outside its own bytes is requested, and the Content-Security-Policy of the dashboard is
+  what it was: no `connect-src` for `blob:`, no WebAssembly.

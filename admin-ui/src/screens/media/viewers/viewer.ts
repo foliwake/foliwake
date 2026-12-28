@@ -14,11 +14,18 @@ export interface FileSource {
   address: string;
   /** A small picture of it; only of a picture. */
   thumbnail(profile: ThumbnailProfile, signal: AbortSignal): Promise<Blob>;
+  /**
+   * Its bytes: all of a file of at most `most`, else the first `most` of it, so whoever needs the whole file compares
+   * `most` with the size of the version. Fails with a reason in words; `signal` ends it.
+   */
+  read(most: number, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer>>;
   /** Why the server does not let the browser play the file, in words; null when it does. */
   whyUnplayed(signal: AbortSignal): Promise<string | null>;
 }
 
 export interface ViewerProps {
+  /** The id of the item: the same for all its versions. */
+  item: string;
   title: string;
   /** What a picture shows, in words; the title of an item that has none. */
   spoken: string;

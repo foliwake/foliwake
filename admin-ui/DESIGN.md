@@ -271,6 +271,13 @@ Tab goes through every card in reading order and moves a card outside the canvas
 where text keeps the 12 px floor, or as near it as the canvas allows; the drawing library (`@xyflow/react`) is loaded
 with this screen only.
 
+### A model in the details
+
+A 3D model stands on a middle grey that is the same in both themes, so a white and a black model are both seen; a faint
+grid lies under it, which says which way is up and whether it floats. The light is neutral and comes from over the
+shoulder of whoever looks. It never turns by itself. The drawing library (three.js) is loaded with the first model that
+somebody opens.
+
 ### The picture viewer
 
 A picture of Media over the whole window, on the muted neutral of an empty picture frame: no scrim and no black room, the
