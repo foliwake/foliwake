@@ -10,9 +10,10 @@
 
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { ALLOWED_LINK_SCHEMES, PAGE_FIELD_NAME_PATTERN } from '@foliwake/release-formats/constants';
+import { PAGE_FIELD_NAME_PATTERN } from '@foliwake/release-formats/constants';
 import { canonicalJson } from './pack.js';
 import { REFERENCE_IMAGE_EXTENSIONS as IMAGE_EXTENSIONS } from './reference-images.js';
+import { kindNameProblem } from './reference-kinds.js';
 import { type ProblemText, TABLE_PROBLEMS } from './reference-messages.js';
 import { checkLinkUrl } from './urls.js';
 
@@ -31,8 +32,6 @@ export const REFERENCE_LIMITS = Object.freeze({
   imageSide: 10000,
 });
 
-/** A kind name (the file name `references/<kind>.json`); also the `kind:` of an inline reference. */
-export const REFERENCE_KIND_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 const SET_NAME_PATTERN = /^[a-z0-9_-]{1,32}$/;
 /** The one set of a table without `by`. */
 export const DEFAULT_SET = '*';
@@ -181,15 +180,9 @@ async function readTable(
 }
 
 function isUsableKind(kind: string, issue: Issue): boolean {
-  if (!REFERENCE_KIND_PATTERN.test(kind)) {
-    issue('', TABLE_PROBLEMS.kindInvalid(kind));
-    return false;
-  }
-  if (ALLOWED_LINK_SCHEMES.includes(kind)) {
-    issue('', TABLE_PROBLEMS.kindIsLinkScheme(kind));
-    return false;
-  }
-  return true;
+  const problem = kindNameProblem(kind);
+  if (problem !== null) issue('', problem);
+  return problem === null;
 }
 
 /** The table's JSON object without `$schema`; null when the file is too large, not JSON or not an object. */

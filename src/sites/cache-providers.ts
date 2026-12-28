@@ -12,7 +12,7 @@ const isObject = (v: unknown): v is JsonObject => v !== null && typeof v === 'ob
 /** One entry of `cache.providers`. */
 export type RawCacheProvider =
   | { provider: 'varnish'; purgeTokenEnv?: string }
-  | { provider: 'cloudflare'; zoneIdEnv: string; purgeTokenEnv: string; plan?: CloudflarePlan }
+  | { provider: 'cloudflare'; zoneIdEnv: string; purgeTokenEnv: string; plan?: CloudflarePlan; maxAssetBytes?: number }
   | { provider: 'app'; id?: string; url: string; secretEnv: string };
 
 export const providerNamed = <N extends RawCacheProvider['provider']>(list: RawCacheProvider[] | undefined, name: N) =>
@@ -59,6 +59,7 @@ export function cacheProvidersProblems(cache: Record<string, unknown>, where: st
     const unknown = isObject(entry) ? Object.keys(entry).filter((key) => !keys.includes(key)) : [];
     for (const key of unknown) problems.push(`${where}: unknown key "cache.providers[].${key}"`);
     const twice = provider !== 'app' && seen.has(provider);
+    problems.push(...(isObject(entry) ? maxAssetBytesProblems(entry, where) : []));
     if (twice) problems.push(`${where}: "cache.providers" lists ${String(provider)} twice`);
     seen.add(provider);
     if (provider === 'cloudflare') problems.push(...cloudflareProviderProblems(entry as Record<string, unknown>, where));
@@ -72,13 +73,22 @@ export function cacheProvidersProblems(cache: Record<string, unknown>, where: st
 export const CLOUDFLARE_PLAN_NAMES: readonly string[] = ['free', 'pro', 'business', 'enterprise'] satisfies CloudflarePlan[];
 
 
-const CACHE_KEYS = ['provider', 'purgeTokenEnv', 'zoneIdEnv', 'plan', 'providers'];
+const CACHE_KEYS = ['provider', 'purgeTokenEnv', 'zoneIdEnv', 'plan', 'maxAssetBytes', 'providers'];
 const UNKNOWN_PROVIDER = 'each entry of "cache.providers" must name "provider": "varnish", "cloudflare" or "app"';
-const PROVIDER_KEYS = ['provider', 'purgeTokenEnv', 'zoneIdEnv', 'plan'];
+const PROVIDER_KEYS = ['provider', 'purgeTokenEnv', 'zoneIdEnv', 'plan', 'maxAssetBytes'];
 const APP_KEYS = ['provider', 'id', 'url', 'secretEnv'];
+
+/** `maxAssetBytes` says what a Worker sends (delivery-ceiling.ts), so only a `cloudflare` provider has it. */
+function maxAssetBytesProblems({ provider, maxAssetBytes: bytes }: JsonObject, where: string): string[] {
+  if (bytes === undefined) return [];
+  if (provider !== 'cloudflare') return [`${where}: "maxAssetBytes" belongs to a "cloudflare" provider`];
+  if (Number.isSafeInteger(bytes) && (bytes as number) > 0) return [];
+  return [`${where}: "maxAssetBytes" must be a whole number of bytes over 0, the MAX_ASSET_BYTES of the Worker`];
+}
 
 /** Unknown keys of a site's `cache` (nothing unknown is kept, a secret least of all), and its `providers`. */
 export function cacheProblems(cache: JsonObject, where: string): string[] {
   const problems = Object.keys(cache).filter((key) => !CACHE_KEYS.includes(key)).map((key) => `${where}: unknown key "cache.${key}"`);
-  return cache.providers === undefined ? problems : [...problems, ...cacheProvidersProblems(cache, where)];
+  if (cache.providers === undefined) return [...problems, ...maxAssetBytesProblems(cache, where)];
+  return [...problems, ...cacheProvidersProblems(cache, where)];
 }

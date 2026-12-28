@@ -10,6 +10,7 @@ import type { PageMapper } from '../content/page-mapping.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { FileCeilings } from '../files/size-limits.js';
 import type { ImageLoading, ImageResize } from '../media/resize.js';
+import type { DeliveryCeiling } from '../sites/delivery-ceiling.js';
 import type { Store } from '../store/types.js';
 import type { BlockDefinitionWarning } from './code.js';
 import type {
@@ -111,6 +112,8 @@ export interface PublisherOptions {
    * `files` still has release entries with data files held to them. Absent: the registry's default ceilings.
    */
   fileCeilings?: FileCeilings;
+  /** The largest file that what delivers the site can send (src/sites/delivery-ceiling.ts); absent or null: any. */
+  deliveryCeiling?: DeliveryCeiling | null;
   /**
    * Object requests of one upload or check phase in flight at most (1–64); absent: FOLIWAKE_STORE_CONCURRENCY, else 16.
    */

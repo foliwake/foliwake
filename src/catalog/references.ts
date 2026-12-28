@@ -1,6 +1,6 @@
 // What the text of a reference names (docs/contracts/media-catalog.md §6), and the item it means in a state: by id, by
 // path, or by a former path (an alias). Pure.
-import { ASSET_SCHEME } from '../content/page-assets.js';
+import { ASSET_SCHEME, type AssetUseKind } from '../content/page-assets.js';
 import { nearestNames } from '../content/near-names.js';
 import type { CatalogItem, CatalogState } from './journal/types.js';
 import { PICTURE_KIND } from './rules/kinds.js';
@@ -27,22 +27,22 @@ export function nameIn(name: string): AssetName | NameProblem {
 /** A name as it stands after `asset:`. */
 export const textOf = (name: AssetName): string => (name.by === 'id' ? `~${name.id}` : name.path);
 
-/** Whether a page could show the item. */
-const isOffered = ({ kind, state }: CatalogItem): boolean => kind === PICTURE_KIND && state !== 'trashed';
+/** Where a page could name the item. */
+const useOf = ({ kind }: CatalogItem): AssetUseKind => (kind === PICTURE_KIND ? 'image' : 'file');
 
 /** The items of one state, as references look them up. */
 export class AssetIndex {
   readonly #byId: ReadonlyMap<string, CatalogItem>;
   readonly #byPath = new Map<string, CatalogItem>();
-  /** The names a page may be given: those of pictures, and of none in the trash. */
-  readonly #offered: string[] = [];
+  /** The names a place of a page may be given, those of no item in the trash. */
+  readonly #offered: Record<AssetUseKind, string[]> = { image: [], file: [] };
 
   constructor(state: Pick<CatalogState, 'items'>) {
     this.#byId = new Map(Object.entries(state.items));
     for (const item of this.#byId.values()) {
       const names = [item.path, ...item.aliases];
       for (const name of names) this.#byPath.set(name, item);
-      if (isOffered(item)) this.#offered.push(...names);
+      if (item.state !== 'trashed') this.#offered[useOf(item)].push(...names);
     }
   }
 
@@ -52,8 +52,8 @@ export class AssetIndex {
     return found ?? null;
   }
 
-  /** Up to three names of active pictures nearest to an unknown path; an alias counts. */
-  near(path: string): string[] {
-    return nearestNames(path, this.#offered, 3);
+  /** Up to three names of active items for `use`, pictures by default, nearest to an unknown path; an alias counts. */
+  near(path: string, use: AssetUseKind = 'image'): string[] {
+    return nearestNames(path, this.#offered[use], 3);
   }
 }

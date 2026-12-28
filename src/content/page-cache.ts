@@ -167,12 +167,12 @@ async function hasSameAssets(cache: PageCache, entry: Entry): Promise<boolean> {
 
 /**
  * What each use of a rendered page resolves to now: the item, its version and the alt text it offers, also where the
- * page wrote its own; null without a catalog to ask, or when a reference means no picture any more.
+ * page wrote its own; null without a catalog to ask, or when a reference means nothing for its place any more.
  */
 async function assetStates(cache: PageCache, { result }: ProcessedPage): Promise<string[] | null> {
   const states: string[] = [];
-  for (const { as, occ } of result.assets?.uses ?? []) {
-    const place = { reference: as, occ, source: result.source, pageId: result.id };
+  for (const { as, occ, use } of result.assets?.uses ?? []) {
+    const place = { reference: as, occ, use, source: result.source, pageId: result.id };
     const now = await cache.assets?.resolve(place);
     if (now?.kind !== 'bound') return null;
     states.push(JSON.stringify([now.item, now.n, now.version.sha256, now.alt(result.lang ?? SHELL_LANG)]));

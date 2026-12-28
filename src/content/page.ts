@@ -18,13 +18,13 @@ import { emptyFileFix, readFrontMatter } from './page-front-matter.js';
 import type { MappedValues, PageMapping } from './page-mapping.js';
 import { listImageReferences, rawImageReferences, rawLinkUrls } from './page-image-references.js';
 import { READ_FIXES, type SourceRead, readSource } from './page-source.js';
-import { renderBody, type RenderOptions } from './render.js';
+import { mdastToHast, renderHast, type RenderOptions } from './render.js';
 import type { ComponentName } from './schemas.js';
 import { remarkTables } from './tables.js';
 import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import type { MediaProvider } from '../media/index.js';
-import { type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
+import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
   pageMedia,
@@ -33,7 +33,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import { type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
+import { type AssetStep, type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
 import { type PageDataFile, type PageDataOptions, dataLinksOption, dataStep } from './page-data.js';
@@ -261,7 +261,7 @@ export async function processPage({
   const blockStep = { tree, text, dialect, siteBlocks, templates, frontMatter, references, result, file, report };
   const blocks = await readPageBlocks({ ...blockStep, diagnostics, prepareData, assetStep });
   if (blocks === null) return finish();
-  const { blockNames, mappedBlocks, siteBlockNames, siteImages, sectionLayout, referenceKinds } = blocks;
+  const { blockNames, mappedBlocks, siteImages } = blocks;
 
   const { headings, tasks } = walkPage(tree, { text, mappedBlocks, index, report });
 
@@ -288,13 +288,34 @@ export async function processPage({
 
   if (!hasErrors(diagnostics)) {
     renderTasks(tasks);
-    if (sectionLayout) wrapInSections(tree, sectionLayout);
-    const sectionAttributes = sectionLayout?.attributeNames ?? [];
-    const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
-    const renderOptions = { dialect, sectionAttributes, imageLoading, referenceKinds, ...dataLinksOption(result) };
-    result.body = renderBody(tree, siteBlockNames, sitePage, renderOptions);
+    await renderPage({ tree, blocks, result, diagnostics, dialect, imageLoading, assetStep });
   }
   return finish();
+}
+
+interface RenderStep {
+  tree: Root;
+  blocks: PageBlocks;
+  result: PageResult;
+  diagnostics: readonly Diagnostic[];
+  dialect: string | null;
+  imageLoading: RenderOptions['imageLoading'];
+  assetStep: AssetStep;
+}
+
+// The body of a page without errors, and the files of the media catalog that it links. No body when a link to one got
+// lost on the way: that is told from the HTML alone.
+async function renderPage(step: RenderStep): Promise<void> {
+  const { tree, blocks, result, diagnostics, dialect, imageLoading, assetStep } = step;
+  const { siteBlockNames, sectionLayout, referenceKinds, catalogLinks } = blocks;
+  if (sectionLayout) wrapInSections(tree, sectionLayout);
+  const html = mdastToHast(tree);
+  if (await catalogLinks?.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
+  if (hasErrors(diagnostics)) return;
+  const sectionAttributes = sectionLayout?.attributeNames ?? [];
+  const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
+  const options = { dialect, sectionAttributes, imageLoading, referenceKinds, ...dataLinksOption(result) };
+  result.body = renderHast(html, siteBlockNames, sitePage, options);
 }
 
 // The prepared HTML of every component in the place of its node.

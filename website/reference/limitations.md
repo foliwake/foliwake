@@ -438,9 +438,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       change pictures too. The preview names the pages, and an automatic release waits for a person.
     - `foliwake publish` cannot be told which live release you saw (`--expect-live`): when other pages went live
       meanwhile, yours are published on top of them, and only a change of the same page refuses it.
-    - No reference names a version (`asset:…@2`), the library of an organisation or a file in a link, and no focus
-      point is taken from an item. A pushed page (`foliwake preview` in a project folder) cannot say that a relative
-      path of it means an item.
+    - No reference names a version (`asset:…@2`) or the library of an organisation, and no focus point is taken from an
+      item. A pushed page (`foliwake preview` in a project folder) cannot say that a relative path of it means an item.
     - `foliwake dev` and `page check` ask the server a folder is linked to. There is no option to name another server
       (`--assets-server`), none that turns their warnings about unreachable pictures into errors (`--strict`), and
       `foliwake dev` in Docker, without the engine on the computer, does not know the sign-in of the computer: it shows
@@ -480,12 +479,27 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       files, and any other file (PDF, ZIP, video, HTML; at most 5,000,000,000 bytes) as one that is only downloaded
       ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). `foliwake
       asset` and the Media page add pictures only.
-      - **Pages cannot link such an item yet**, so no release lists one and no visitor can download it. Recordings and
-        data files of pages keep their pointers. The answers of the API do not warn of it.
+      - Pages link them with `[text](asset:<name>)` ([writing content](/guide/writing-content#media-files)). Not yet:
+        - `foliwake dev` checks such links and does not send the files: their addresses answer `404` there, and each page
+          that has some says so. `foliwake dev --remote` does not pass them through. A preview delivers them.
+        - A block has no field of its own for a file: a link stands in a text or list field. The Markdown text of a
+          lesson component takes none.
+        - Collections, indexed file readers and other inputs that name a file by its path take no name of the catalog.
+        - For an unknown name in a link, `page check` and `foliwake dev` suggest no nearest names; a sync does.
+        - A recording of the catalog has no `.source.json` beside it, so nothing warns that its text changed.
+        - Files behind pointers stay there: nothing moves them into the catalog.
+        - The note that the files of a restricted page are public goes by the `access.yaml` of the site code. Without that
+          file a Worker closes every page; the engine knows of the Worker only by the `cache` setting of the site
+          (`cloudflare`).
+        - An earlier version of the Worker or the server does not deliver a file that is only downloaded as described:
+          update them before you publish a page that links one.
       - Nobody looks into a file that is only downloaded: it is not searched for viruses, and its type is what its
         author called it.
-      - Whether the host that will deliver a file can send one of its size (a Worker sends up to 100 MiB unless told
-        otherwise) is not checked, neither at the upload nor at a preview.
+      - Whether the host that will deliver a file can send one of its size is not checked at the upload. A preview and a
+        publication check it for a site whose `cache` names Cloudflare, by the number the site states
+        ([`maxAssetBytes`](/guide/deploy-cloudflare-worker#largest-file), else 100 MiB): the engine does not read the
+        Worker's own setting. A Worker without that `cache` setting, or another proxy with a limit, is not known. The
+        data files of a page's own folder are not held to it.
       - A storage without create-only multipart uploads takes files up to 100 MiB, except a local folder, which takes
         every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
       - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real
@@ -501,7 +515,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         again.
       - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
         downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
-        and no new versions of them, and pages cannot link them yet.
+        and no new versions of them.
       - On a Worker, a file that only an older release lists answers `503` until requests have walked the live history
         down to it, 100 releases each. The origin and the read broker walk one after the other, so a file between
         release 101 and 200 takes two such answers, where an image takes one. It starts again after each start of

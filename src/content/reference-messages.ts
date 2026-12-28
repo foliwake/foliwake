@@ -29,6 +29,11 @@ export const TABLE_PROBLEMS = {
     ),
   kindIsLinkScheme: (kind: string) =>
     problem(`"${kind}" is a link scheme; it cannot be a reference kind.`, 'Choose another kind name.'),
+  kindIsCatalog: (kind: string) =>
+    problem(
+      `"${kind}" cannot be a reference kind: \`${kind}:…\` names an item of the media catalog.`,
+      'Choose another kind name, and write it in the pages that use this one.',
+    ),
   fileTooLarge: (bytes: number) =>
     problem(
       `The file has ${bytes} bytes; a reference table may have at most ${REFERENCE_LIMITS.fileBytes} (1 MiB).`,

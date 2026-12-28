@@ -12,6 +12,7 @@ import { digestBytes } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { checkCatalogStream } from './catalog-file-checks.js';
 import { PublishError } from './errors.js';
 import { PREVIEW_PREFIX } from './records.js';
 
@@ -30,14 +31,17 @@ export function objectConcurrencyOf(option: number | undefined, env: NodeJS.Proc
  * nothing is copied. It is checked as a live object of the release always was: it must hold the bytes
  * its address names (without them where the store's ETag proves it: stored-bytes.ts). With
  * `verifyExisting` (FOLIWAKE_VERIFY_EXISTING=1) it is read and its SHA-256 compared: no ETag shortcut.
+ * A file of the media catalog (`isOfCatalog`) is always hashed as it streams, never held whole.
  */
 export async function requireSharedObject(
   store: Store,
-  { key, digest }: { key: string; digest: string },
+  { key, digest, isOfCatalog = false }: { key: string; digest: string; isOfCatalog?: boolean },
   { verifyExisting = false }: { verifyExisting?: boolean } = {},
 ): Promise<void> {
   const etag = verifyExisting ? null : knownContentEtag(digest);
-  const found = await checkStoredStream(store, key, digest, etag); // a data file is hashed as it streams
+  const found = isOfCatalog
+    ? await checkCatalogStream(store, key, digest)
+    : await checkStoredStream(store, key, digest, etag); // a data file is hashed as it streams
   if (found.status === 'same') {
     count('upload.shared-kept');
     return;

@@ -53,7 +53,8 @@ async function built(body, assets) {
   await writeFile(path.join(contentRoot(), 'a.md'), page('a', body));
   const site = await buildSite({ cwd: folder, contentRoot: contentRoot(), assets });
   const [result] = site.pages;
-  return { diagnostics: result.diagnostics, codes: result.diagnostics.map(({ code }) => code), body: result.body };
+  const { diagnostics, body: html, assets: took } = result;
+  return { diagnostics, codes: diagnostics.map(({ code }) => code), body: html, assets: took };
 }
 
 test('names are checked, and the item gives its alt text', async () => {
@@ -144,4 +145,31 @@ test('the names of all pages are asked for together, and only those of pages', a
   const literal = '`asset:in/code` and\n\n```\n![x](asset:in/fence)\n```';
   await built(`![x](asset:signs/arm) ![y](asset&#58;signs/leg)\n\n${literal}`, linked(state));
   assert.deepEqual(state.asked, [[...others.map((id) => `of/${id}`), 'signs/arm', 'signs/leg'].sort()]);
+});
+
+const recording = {
+  ...{ id: ID, path: 'signs/arm', n: 1, alt: null, size: null },
+  version: { sha256: '1'.repeat(64), ext: 'mp3', kind: 'audio', bytes: 5000, class: 'media' },
+};
+const LINKS = '[a](asset:signs/arm)\n\n[b](asset:signs/arm)';
+
+test('a linked file is checked by `page check`; `foliwake dev` says once a page that it does not send it', async () => {
+  const checked = await built(LINKS, linked({ item: recording }));
+  assert.deepEqual(checked.codes, []);
+  const pictures = { describe: async () => assert.fail('no picture'), placeholder: () => ({ ok: true }) };
+  const assets = linked({ item: recording }, { pictures });
+  const shown = await built(LINKS, assets);
+  assert.deepEqual(shown.codes, ['CONTENT_ASSET_UNCHECKED']);
+  assert.match(shown.diagnostics[0].message, /`foliwake dev` does not send such files yet/);
+  assert.equal(shown.body, checked.body);
+  assert.match(shown.body, /data-file-name="arm\.mp3"/);
+  assert.deepEqual(assets.shownBy([{ body: '', source: 'a.md', assets: shown.assets }]), [], 'no picture to send');
+});
+
+test('a link to a picture is an error, and one nobody could be asked about leads nowhere', async () => {
+  assert.deepEqual((await built(LINKS, linked({ item: facts() }))).codes, Array(2).fill('CONTENT_ASSET_KIND'));
+  const offline = await built(LINKS, linked({ unasked: true }));
+  assert.deepEqual(offline.codes, ['CONTENT_ASSET_UNCHECKED']);
+  assert.match(offline.body, /<a href="#">a<\/a>/);
+  assert.doesNotMatch((await built('[a](asset:signs/arn)', linked({ item: recording }))).diagnostics[0].fix, /asset:/);
 });

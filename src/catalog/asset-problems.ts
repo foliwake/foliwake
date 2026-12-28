@@ -1,6 +1,6 @@
-// What is said at a reference that names no picture (docs/contracts/media-catalog.md §6). One text per case, for a
-// sync, a preview, `page check` and `foliwake dev` alike.
-import { ASSET_SCHEME, type AssetProblem } from '../content/page-assets.js';
+// What is said at a reference that names nothing its place can use (docs/contracts/media-catalog.md §6). One text per
+// case, for a sync, a preview, `page check` and `foliwake dev` alike.
+import { ASSET_SCHEME, type AssetProblem, type AssetUseKind } from '../content/page-assets.js';
 import type { NameProblem } from './references.js';
 
 const problem = (code: string, message: string, fix: string): AssetProblem => ({ kind: 'problem', code, message, fix });
@@ -30,12 +30,12 @@ export const restoreCommand = (name: string): string =>
   `foliwake asset restore ${name.startsWith('~') ? `'${name}'` : name}`;
 
 /** The item is there and keeps its name; the command takes the name as the author wrote it. */
-export function trashedAsset(reference: string): AssetProblem {
+export function trashedAsset(reference: string, use: AssetUseKind): AssetProblem {
   const command = restoreCommand(reference.trim().slice(ASSET_SCHEME.length));
   return problem(
     'CONTENT_ASSET_TRASHED',
     `${JSON.stringify(reference)} is in the trash of the media catalog.`,
-    `Restore it: \`${command}\`. Or name another picture.`,
+    `Restore it: \`${command}\`. Or name another ${use === 'file' ? 'file' : 'picture'}.`,
   );
 }
 
@@ -43,7 +43,16 @@ export const notAPicture = (reference: string, kind: string): AssetProblem =>
   problem(
     'CONTENT_ASSET_KIND',
     `${JSON.stringify(reference)} is of the kind "${kind}", and an image is needed here.`,
-    'Name an item that is a picture.',
+    `Name an item that is a picture. To link this file, write \`[text](${reference.trim()})\` without the \`!\`.`,
+  );
+
+/** The place is a link. */
+export const isAPicture = (reference: string): AssetProblem =>
+  problem(
+    'CONTENT_ASSET_KIND',
+    `${JSON.stringify(reference)} is a picture, and a link takes a file of any other kind: a recording, a table, ` +
+      'GeoJSON, an indexed file, a document.',
+    `Show the picture: \`![what it shows](${reference.trim()})\`. Or name an item that is a file.`,
   );
 
 export const megabytes = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

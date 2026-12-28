@@ -13,7 +13,7 @@ import { syncSource } from '../../dist/sources/coordinator.js';
 import { loadRegistry } from '../../dist/sources/registry.js';
 import { openStore } from '../../dist/store/index.js';
 import { entriesAt, page, usesOf } from '../catalog/asset-site.js';
-import { mediaSites, newRequest, png } from './media-site.js';
+import { mediaSites, newRequest, placed, png } from './media-site.js';
 
 const T = { timeout: 180_000 };
 const SOURCE = {
@@ -228,6 +228,27 @@ test('a reviewed page goes live as reviewed, though its picture was replaced sin
   ok(await preview());
   const { signs: next } = await entriesAt(store, 'preview');
   assert.notDeepEqual(next.metadata.assets, signs.metadata.assets);
+});
+
+test('a linked recording: named in the snapshot, listed by the preview, and one of its uses', T, async () => {
+  const talk = await placed(t, 'voice/talk', Buffer.from('ID3-talk'), { ext: 'mp3' });
+  ok(await push({ home: 'Hello.', signs: '![An arm](asset:signals/left)', talk: '[Listen](asset:voice/talk)' }));
+  assert.deepEqual((await manifest()).assets['asset:voice/talk'], { item: talk.id, ref: 'asset:voice/talk' });
+  ok(await preview());
+  const entry = (await entriesAt(store, 'preview')).talk;
+  assert.deepEqual(entry.media, [`media/${talk.file.sha256}.mp3`]);
+  assert.equal(entry.source_digest, (await manifest()).items.find((item) => item.page_id === 'talk').digest);
+  const uses = await core.media.uses({ site: 'a', item: 'voice/talk' });
+  assert.deepEqual(
+    uses.pages.map(({ id }) => id),
+    ['talk'],
+  );
+  const graph = await core.sites.storageGraph({ site: 'a', pages: [{ id: 'talk' }], channel: 'preview' });
+  assert.deepEqual([graph.coverage.graph.state, graph.coverage.graph.problems], ['complete', 0]);
+  const [object] = graph.nodes.filter((node) => JSON.stringify(node).includes(`${talk.file.sha256}.mp3`));
+  assert.equal(object.presence, 'present');
+  assert.deepEqual(await updated(), []);
+  await assert.rejects(core.media.trash(change({ id: talk.id, rev: 1 })), 'a page of the preview links it');
 });
 
 test('after a restart the next preview binds the same version', T, async () => {

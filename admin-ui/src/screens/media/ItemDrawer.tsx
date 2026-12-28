@@ -20,7 +20,7 @@ import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
 import { LOOK_BUTTON, Versions, currentOf, factsOf, nextNumber } from './Versions';
 import { altState, spokenAlt } from './alt-rows';
-import { NOT_ON_PAGES, isPicture } from './file-kind';
+import { LINK_IT, isPicture } from './file-kind';
 import { type Failure, failureOf } from './use-answer';
 import { useUses } from './use-uses';
 import { Viewer } from './viewer/Viewer';
@@ -100,17 +100,17 @@ function Words({ item }: { item: MediaItem }) {
 }
 
 function Names({ item }: { item: MediaItem }) {
-  // As a page names a picture: ![…](asset:…)
-  const reference = isPicture(item) ? `asset:${item.path}` : null;
+  // As a page names it: ![…](asset:…) for a picture, […](asset:…) for any other file.
+  const reference = `asset:${item.path}`;
   return (
     <section className="grid gap-1.5 text-sm" aria-label="Reference">
       <div className="flex flex-wrap items-center gap-3">
         <code className={cn(codeClass, 'px-2 py-1')} data-testid="media-path">
-          {reference ?? item.path}
+          {reference}
         </code>
-        {reference === null ? null : <CopyButton text={reference} label="reference" />}
+        <CopyButton text={reference} label="reference" />
       </div>
-      {reference === null ? <p className="text-muted-foreground text-xs">{NOT_ON_PAGES}</p> : null}
+      {isPicture(item) ? null : <p className="text-muted-foreground text-xs">{LINK_IT}</p>}
       {item.aliases.length > 0 ? (
         <p className="text-muted-foreground text-xs">
           Former paths, which still name it:{' '}

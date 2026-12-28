@@ -13,12 +13,12 @@ const EDGE_C0_AND_SPACE = /^[\u0000- ]+|(?<![\u0000- ])[\u0000- ]+$/g;
 /** Result of checkLinkUrl. `pathname` is set for path-absolute links. */
 export type LinkCheck = { ok: true; href: string; pathname: string | null } | { ok: false; message: string; fix: string };
 
-/** The media catalog holds pictures only, and a link cannot show one (media-catalog.md §6). */
+/** A name of the media catalog where none is read: lesson text, or a scheme in other letters (media-catalog.md §6). */
 function assetLink(url: string): LinkCheck {
   return {
     ok: false,
-    message: `The link ${JSON.stringify(url)} names an item of the media catalog, and only images can name one yet.`,
-    fix: `Show it as an image: \`![what it shows](${url.trim()})\`.`,
+    message: `The link ${JSON.stringify(url)} names an item of the media catalog, and a link cannot do that here.`,
+    fix: 'Write `[text](asset:<path>)`, in lower case, in the text of the page or in a text or list field of a block.',
   };
 }
 

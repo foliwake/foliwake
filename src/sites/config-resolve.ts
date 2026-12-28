@@ -9,6 +9,7 @@ import type { ResolvedSiteAddresses } from './addresses.js';
 import { normalizeSitemapOrigin } from '../publish/indexes.js';
 import { DEFAULT_CODE_RELEASE } from './code-release.js';
 import { dataSettingOf, sourceDataOf } from './file-settings.js';
+import { deliveryCeilingSetting } from './delivery-ceiling.js';
 import { collectionsSettingOf } from './collections-setting.js';
 import { resolveImageLoading, resolveImageResize } from '../media/resize.js';
 import { storageTarget } from './storage-config.js';
@@ -123,6 +124,7 @@ export function siteRuntime({
     codeRelease: site.codeRelease ?? DEFAULT_CODE_RELEASE,
     ...dataSettingOf(site, top.fileCeilings),
     ...collectionsSettingOf(site),
+    ...deliveryCeilingSetting(site.cache),
     ...(site.draftPicturesDir === undefined ? {} : { draftPicturesDir: resolveFrom(dir, site.draftPicturesDir) }),
     rescanIntervalMs: Number(get('RESCAN_INTERVAL_MS', 30000)),
     cache: {

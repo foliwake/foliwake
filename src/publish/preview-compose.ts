@@ -3,6 +3,8 @@
 // and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
 import { checkStoredBytes, checkStoredStream, knownContentEtag } from '@foliwake/versioned-repository/store';
 
+import { checkCatalogStream } from './catalog-file-checks.js';
+import { catalogKeysOf } from './catalog-files.js';
 import type { PublishIntent, RetainedEntry } from './db.js';
 import { entryDialectChanged } from './dialects.js';
 import { PublishError } from './errors.js';
@@ -80,6 +82,20 @@ export function refuseKeptDialects(
   );
 }
 
+/** A shared media key and its content address; `isOfCatalog`: a file of the media catalog, never read whole. */
+interface SharedMedia {
+  key: string;
+  digest: string;
+  isOfCatalog: boolean;
+}
+
+/** Compares a shared object with its address. A data file is hashed as it streams. */
+function checkSharedMedia(store: Store, { key, digest, isOfCatalog }: SharedMedia, etag: Etag) {
+  return isOfCatalog ? checkCatalogStream(store, key, digest) : checkStoredStream(store, key, digest, etag);
+}
+
+type Etag = ReturnType<typeof knownContentEtag>;
+
 /** Live objects copied under preview/, and the objects the base preview references. */
 export function previewCopies(
   { store, readRecord }: PublisherCore,
@@ -105,22 +121,25 @@ export function previewCopies(
   // A shared media key a copy of live lists is not copied (contract §2), but it must be in the store, as
   // the copy of it had to be: a key a trusted base names is not asked for (trustedBaseObjects), any other is
   // asked with `head` where the store has it, else read. verifyExisting: read and its SHA-256 compared.
+  // A file of the catalog was asked for with the whole composition (requireCatalogFiles).
   async function requireLiveMedia(
-    { key, digest }: { key: string; digest: string | null },
+    { key, digest, isOfCatalog = false }: { key: string; digest: string | null; isOfCatalog?: boolean },
     session: UploadSession,
     trusted: ReadonlySet<string> = new Set(),
   ): Promise<void> {
+    if (isOfCatalog && !verifyExisting) return;
     if (digest !== null && trustObject(key, digest, session, trusted)) return;
     if (digest !== null && session.verified(key, digest)) return;
     timings.count('preview.live-media.checked');
-    if (verifyExisting && digest !== null) return readLiveMedia(key, digest, session);
+    if (verifyExisting && digest !== null) return readLiveMedia({ key, digest, isOfCatalog }, session);
     const found = store.head ? await store.head(key) : await store.get(key);
     if (found.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
   }
 
   // verifyExisting: a live media object a copy of live lists, read and its SHA-256 compared (no ETag).
-  async function readLiveMedia(key: string, digest: string, session: UploadSession): Promise<void> {
-    const found = await checkStoredStream(store, key, digest, null); // a data file is hashed as it streams
+  async function readLiveMedia(object: SharedMedia, session: UploadSession): Promise<void> {
+    const { key, digest } = object;
+    const found = await checkSharedMedia(store, object, null);
     if (found.status === 'missing') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
     if (found.status === 'different') {
       throw new StoreError('integrity', `Live object ${key} is not the bytes its address names`);
@@ -162,9 +181,13 @@ export function trustObject(
 
 /** Every object of the kept entries, once per key, with the entry that lists it. */
 function keptObjects(kept: PreviewComposition['kept']) {
+  const ofCatalog = catalogKeysOf(kept.map(({ entry }) => entry));
   return uniqueByKey(
     kept.flatMap(({ path: entryPath, entry }) =>
-      entryObjectKeys(entry, PREVIEW_PREFIX).map((object) => ({ ...object, entryPath, entry })),
+      entryObjectKeys(entry, PREVIEW_PREFIX).map((object) => {
+        const isOfCatalog = ofCatalog.has(object.key);
+        return { ...object, isOfCatalog, entryPath, entry };
+      }),
     ),
   );
 }
@@ -176,13 +199,13 @@ function keptObjects(kept: PreviewComposition['kept']) {
  */
 async function keptObjectStatus(
   store: Store,
-  { key, digest }: { key: string; digest: string | null },
+  { key, digest, isOfCatalog }: { key: string; digest: string | null; isOfCatalog: boolean },
   verifyExisting: boolean,
 ): Promise<'same' | 'different' | 'missing'> {
   if (digest === null) return (await store.get(key)).status === 'ok' ? 'same' : 'missing';
   const etag = verifyExisting ? null : knownContentEtag(digest);
-  const check = isSharedMediaKey(key) ? checkStoredStream : checkStoredBytes; // a data file is hashed as it streams
-  return (await check(store, key, digest, etag)).status;
+  if (!isSharedMediaKey(key)) return (await checkStoredBytes(store, key, digest, etag)).status;
+  return (await checkSharedMedia(store, { key, digest, isOfCatalog }, etag)).status;
 }
 
 /**
@@ -234,10 +257,10 @@ export function previewChecks(
       return;
     }
     const objects = keptObjects(kept).filter(({ key }) => !trustedBase || isSharedMediaKey(key));
-    await forEachBounded(objects, async ({ key, digest, entryPath, entry }) => {
+    await forEachBounded(objects, async ({ key, digest, isOfCatalog, entryPath, entry }) => {
       // this operation read and checked these bytes already
       if (digest !== null && session.verified(key, digest)) return;
-      const found = await keptObjectStatus(store, { key, digest }, verifyExisting);
+      const found = await keptObjectStatus(store, { key, digest, isOfCatalog }, verifyExisting);
       timings.count('preview.kept.verified');
       if (found !== 'same') {
         throw new PublishError(

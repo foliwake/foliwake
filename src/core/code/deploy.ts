@@ -82,8 +82,8 @@ export function deployGates(input: { rev: string; codeRelease: string; previewRe
 }
 
 /**
- * Pages whose data the rebuild read again under the new code (structured-content.md §6.8), and pages whose pictures of
- * the media catalog changed since they went live (media-catalog.md §7.4): a person reviews them.
+ * Pages whose data the rebuild read again under the new code (structured-content.md §6.8), and pages whose pictures
+ * or linked files of the media catalog changed since they went live (media-catalog.md §7.4): a person reviews them.
  */
 function dataGate(review: MigrationReview): Gate {
   const held = [refreshedDetail(review), picturesDetail(review)].filter((detail) => detail !== null);
@@ -94,8 +94,8 @@ function dataGate(review: MigrationReview): Gate {
 function picturesDetail({ picturesChanged: pages }: MigrationReview): string | null {
   if (pages.length === 0) return null;
   return (
-    'These pages show other pictures of the media catalog than live does; review them in the preview and release by ' +
-    `hand: ${list(pages)}.`
+    'These pages link other files or show other pictures of the media catalog than live does; review them in the ' +
+    `preview and release by hand: ${list(pages)}.`
   );
 }
 

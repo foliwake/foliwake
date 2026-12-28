@@ -154,6 +154,54 @@ when it starts, and `foliwake asset drafts` prints commands that work from the f
 - Drafts you saved in `.foliwake/drafts` before are not shown any more. `foliwake dev` and `foliwake asset drafts` say so;
   move them to the new folder yourself.
 
+### Link a file from the media catalog {#media-files}
+
+A recording, a table, a map layer or a document can be in the media catalog of the site too. Link it by its name, in the
+text of a page or in a text or list field of a block:
+
+```markdown
+[Listen](asset:voice/intro-after)
+
+[The manual (PDF)](asset:manuals/engine)
+```
+
+The name has no extension. The published link has the address of the file and says what it is:
+
+```html
+<a href="/media/<hash>.mp3" type="audio/mpeg" data-file="audio" data-file-name="intro-after.mp3">Listen</a>
+
+<a href="/media/<hash>.fwdl" type="application/octet-stream" data-file="file" data-file-name="engine.pdf"
+   download="engine.pdf">The manual (PDF)</a>
+```
+
+- **Recordings (`.mp3`), tables (`.csv`, `.json`, `.txt`), GeoJSON and indexed files** get the link that a
+  [data file](#data-files) beside the page gets, so code of the site that plays or reads such links works with both. The
+  site needs no `files` setting for them.
+- **Any other file** (a PDF, a ZIP, a video) is only downloaded: the browser saves it under its name and never opens it
+  on the site.
+- The name of the saved file is the last part of the name you wrote, with the extension of the file. It stays the same
+  when the item is renamed and your page is not.
+- A page keeps the version it was previewed with, as with pictures: preview and publish it again after the file was
+  replaced.
+- **A published file is public.** Anyone with its address can download it, also when the page that links it is
+  restricted. The result of a preview names such pages.
+
+What you may read when a link does not work:
+
+| Message | What to do |
+| --- | --- |
+| `CONTENT_ASSET_KIND`: … is a picture, and a link takes a file | Show the picture: `![…](asset:…)`. |
+| `CONTENT_ASSET_KIND`: … an image is needed here | Remove the `!` to link the file. |
+| `CONTENT_ASSET_NOT_LINKED` | The link stands where the page does not show it, for example in a table cell beyond the last column. Move it. |
+| `CONTENT_ASSET_UNKNOWN` | The catalog has no such name. After a sync the message suggests the nearest ones. |
+| `CONTENT_ASSET_TRASHED` | The file is in the trash. The message has the command that restores it. |
+| `PUBLISH_BINDING_UNAVAILABLE`: … cannot be linked | The storage of the site has lost the file. Upload it again as a new version, then preview the pages that the message names. |
+| `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
+
+`foliwake page check` finds the first five. `foliwake dev` checks the links too, but does not send the files yet: to
+listen or download, open the [preview](/guide/preview-publish) of the page. How a file gets into the catalog, and what
+else is missing, is in the [limitations](/reference/limitations#media-downloads).
+
 ### Data files {#data-files}
 
 On a site with data files (`"files": {}` in the site entry, see
