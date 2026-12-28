@@ -157,9 +157,19 @@ export const changeDetailSchema = z.object({
   complete: z.boolean(),
   /** False: the header and footer pages could not be told, and `shared` is null everywhere. */
   partsKnown: z.boolean(),
-  /** Public addresses that are no pages, that live answers and a result would not; null: not known. */
+  /**
+   * Public addresses that are no pages, that anyone gets from live and not from a result; null: not known. `how`:
+   * a result does not have it, or asks for a token.
+   */
   addressesGone: z
-    .array(z.object({ path: z.string(), kind: z.enum(['index', 'sitemap', 'icon', 'plain']), when }))
+    .array(
+      z.object({
+        path: z.string(),
+        kind: z.enum(['index', 'sitemap', 'icon', 'plain']),
+        how: z.enum(['removed', 'closed']),
+        when,
+      }),
+    )
     .nullable(),
   /** Whether Media said what its items are now; null: no item to ask about. */
   names: z.enum(['read', 'unread']).nullable(),

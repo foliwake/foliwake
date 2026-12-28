@@ -13,16 +13,16 @@ class ChromeUnreadable extends Error {}
 
 const unreadable = (what: string) => new ChromeUnreadable(`the ${what} of the code release cannot be read`);
 
-/** The files of a code release by its record, and its shell. Rejects when one of the two cannot be read. */
+/** The record of a code release and its shell, as they are stored. Rejects when one of the two cannot be read. */
 export async function requireShell(store: Pick<Store, 'get'>, code: string) {
   const reader = createRawReader(store);
   const release = await reader.readCodeReleaseRecord(code as CodeReleaseId);
   if (release.status !== 'ok' || !isObject(release.value)) throw unreadable('record');
-  const { shell: file, files } = release.value;
+  const { shell: file } = release.value;
   if (typeof file !== 'string') throw unreadable('record');
   const shell = await reader.readRecord(codeFileKey(code as CodeReleaseId, file));
   if (shell.status !== 'ok' || !isObject(shell.value)) throw unreadable('shell file');
-  return { files: isObject(files) ? files : {}, shell: shell.value };
+  return { record: release.value, shell: { value: shell.value, body: shell.body } };
 }
 
 /** The `chrome` a shell names; null: none. */
@@ -34,7 +34,7 @@ export function chromeIn(shell: Record<string, unknown>): SiteChrome | null {
 
 /** The `chrome` of a code release's shell; null when it has none. Rejects when its records cannot be read. */
 export async function requireChrome(store: Pick<Store, 'get'>, code: string | null): Promise<SiteChrome | null> {
-  return code === null ? null : chromeIn((await requireShell(store, code)).shell);
+  return code === null ? null : chromeIn((await requireShell(store, code)).shell.value);
 }
 
 /** The same for a caller that goes on without: null also when a record is missing or malformed. */

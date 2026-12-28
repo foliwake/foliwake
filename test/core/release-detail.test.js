@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
 import { usesKey } from '../../dist/bindings/store.js';
-import { codesOf, dataFile, newItem, pageIn, releaseDetailSite, sha } from './release-detail-site.js';
+import { codesOf, dataFile, linkedFiles, newItem, pageIn, releaseDetailSite, sha } from './release-detail-site.js';
 import { coreErrorOf } from './helpers.js';
 
 let s;
@@ -181,6 +181,13 @@ describe('a binding that is not whole', () => {
     delete page.bindings.assets.uses;
     return page;
   };
+  const soundPage = () => s.page('p', { items: [`${newItem()}@1`], kind: 'audio' });
+  const withRow = async (facts) => {
+    const page = await soundPage();
+    const [[name, row]] = Object.entries(page.bindings.files);
+    page.bindings.files = { [name]: { ...row, ...facts } };
+    return page;
+  };
   const halves = {
     'versions without a uses digest': versionsAlone,
     'a uses digest of no form': async () => {
@@ -195,6 +202,18 @@ describe('a binding that is not whole', () => {
     },
     'no binding at all where a file of Media is listed': async () =>
       s.page('p', { files: { [`asset:~${newItem()}@1`]: dataFile('c') } }),
+    'a linked file without its row': async () => {
+      const page = await soundPage();
+      page.bindings.files = {};
+      return page;
+    },
+    'a row with another hash': async () => withRow({ sha256: sha('another') }),
+    'a row with another size': async () => withRow({ bytes: 11 }),
+    'a linked file whose stored copy is not listed': async () => ({ ...(await soundPage()), media: [] }),
+    'a row bound to a picture': async () => {
+      const picture = `${newItem()}@1`;
+      return s.page('p', { items: [picture], files: linkedFiles([picture], 'image') });
+    },
     'null in its place': async () => {
       const page = await versionsAlone();
       page.bindings.assets = null;
@@ -231,6 +250,19 @@ describe('a binding that is not whole', () => {
     assert.equal(pageIn(answer, 'p').difference.items.state, 'binding-unreadable');
   });
 
+  test('a use that does not fit the kind of its item: the record is unreadable', async () => {
+    for (const [kind, use] of [
+      ['image', 'file'],
+      ['audio', 'image'],
+      ['audio', undefined],
+    ]) {
+      const live = await s.page('p', { items: [`${newItem()}@1`], kind, use });
+      const answer = await s.changes([live], [await s.page('p')]);
+      assert.equal(pageIn(answer, 'p').difference.items.state, 'record-unreadable', `${kind} ${use}`);
+      assert.ok(codesOf(answer).includes('PAGE_NOT_COMPARED p'));
+    }
+  });
+
   test('a record that names one place twice, or no place, is unreadable', async () => {
     for (const occ of ['body:image:1', 'nowhere']) {
       const live = await s.page('p', { items: [`${A}@1`, `${A}@1`], occ });
@@ -241,6 +273,22 @@ describe('a binding that is not whole', () => {
 });
 
 describe('files of the source and stored pictures', () => {
+  test('a list of files that is no list, or has no file in it: not known', async () => {
+    for (const files of [
+      'none',
+      [],
+      { 'data/a.geojson': null },
+      { 'data/a.geojson': dataFile('a', { companions: 1 }) },
+    ]) {
+      const live = await s.page('p');
+      live.bindings.files = files;
+      const answer = await s.changes([live], [await s.page('p', { text: 'other' })]);
+      const { files: told, pictureFiles } = pageIn(answer, 'p').difference;
+      assert.deepEqual([told.state, pictureFiles], ['unreadable', 'not-known']);
+      assert.deepEqual(codesOf(answer), ['PAGE_NOT_COMPARED p']);
+    }
+  });
+
   test('a damaged record of a file: not known, and no loss is made of it', async () => {
     const damaged = { 'data/a.geojson': { ...dataFile('a'), sha256: undefined } };
     const { answer, page } = await itemsOf({ files: damaged }, {});
@@ -267,15 +315,13 @@ describe('files of the source and stored pictures', () => {
     const live = {
       'data/a.geojson': dataFile('a', { companions: [zip] }),
       'data/b.geojson': dataFile('b'),
-      [`asset:~${A}@1`]: dataFile('c'),
     };
     const preview = {
       'data/b.geojson': dataFile('b2'),
       'data/new.geojson': dataFile('n'),
-      [`asset:~${A}@1`]: dataFile('c2'),
     };
-    const items = [`${A}@1`];
-    const { answer, page } = await itemsOf({ files: live, items }, { files: preview, items });
+    const sound = { items: [`${A}@1`], kind: 'audio' };
+    const { answer, page } = await itemsOf({ files: live, ...sound }, { files: preview, ...sound });
     assert.deepEqual(
       page.difference.files.changes.map(({ name, companionOf, change }) => [name, companionOf, change]),
       [

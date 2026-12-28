@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { closeCore } from '../../dist/core/index.js';
 import {
   codeFileKey,
+  codeReleaseId,
   codeReleaseKey,
   contentReleaseKey,
   newSiteReleaseId,
@@ -22,8 +23,22 @@ import {
 import { digestBytes } from '../../dist/shared/canonical.js';
 import { ensureBucket, openStore, removeLocalBucket } from '../../dist/store/index.js';
 
-export const CODE = `cd_${'c'.repeat(64)}`;
 export const HEADER = '/parts/header';
+
+/**
+ * A code release with these header and footer pages. `query`, `access`: the texts of query.yaml and access.yaml;
+ * `head`: the site's icons.
+ */
+export function codeOf(chrome, { head, query, access } = {}) {
+  const shell = JSON.stringify({ chrome, head });
+  const all = { 'shell.json': shell, 'query.yaml': query, 'access.yaml': access };
+  const texts = Object.entries(all).filter(([, text]) => text !== undefined);
+  const files = Object.fromEntries(texts.map(([name, text]) => [name, digestBytes(Buffer.from(text))]));
+  const record = { schema: 'code-release/1', html_contract: 2, shell: 'shell.json', files };
+  return { id: codeReleaseId(record), record, texts };
+}
+
+export const CODE = codeOf({ header: HEADER }).id;
 export const SECRET_WORD = 'acme-private-bucket-word';
 
 const hex = (bytes) => randomBytes(bytes).toString('hex');
@@ -58,13 +73,10 @@ function writerOf(store) {
       old.status === 'ok' ? await store.putIfMatch(key, bytes, old.token) : await store.putCreateOnly(key, bytes);
     assert.ok(['ok', 'created'].includes(result.status), `${key}: ${result.status}`);
   }
-  /** `query`, `access`: the texts of query.yaml and access.yaml; `head`: the site's icons. */
-  async function writeCode(chrome, code = CODE, { head, query, access } = {}) {
-    const texts = Object.entries({ 'query.yaml': query, 'access.yaml': access }).filter(([, text]) => text);
-    const files = Object.fromEntries(texts.map(([name, text]) => [name, digestBytes(Buffer.from(text))]));
-    await put(codeReleaseKey(code), { schema: 'code-release/1', html_contract: 2, shell: 'shell.json', files });
-    await put(codeFileKey(code, 'shell.json'), { chrome, head });
-    for (const [name, text] of texts) await store.putCreateOnly(codeFileKey(code, name), Buffer.from(text));
+  /** Stores a code release (codeOf). */
+  async function writeCode({ id, record, texts }) {
+    await put(codeReleaseKey(id), record);
+    for (const [name, text] of texts) await store.putCreateOnly(codeFileKey(id, name), Buffer.from(text));
   }
   /**
    * Writes a release of `pages` on `channel` and points the channel's ref at it; answers its ID. `record`: more fields
@@ -135,7 +147,7 @@ export async function pagesTreeSite() {
   const runtime = runtimeOf({ dir, sites, requests, settings });
   const acme = writerOf(sites.acme.store);
   const other = writerOf(sites.other.store);
-  await acme.writeCode({ header: HEADER });
+  await acme.writeCode(codeOf({ header: HEADER }));
   return {
     runtime,
     requests,

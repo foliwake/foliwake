@@ -35,6 +35,15 @@ export function assetsOf(names, kind = 'image', more = {}) {
   return { assets: { versions, uses: digestBytes(record) }, record };
 }
 
+/** The rows of the linked files of Media in `metadata.files`. */
+export const linkedFiles = (names, kind) =>
+  Object.fromEntries(
+    names.map((name) => {
+      const { class: _class, ...file } = versionOf(name, kind);
+      return [`asset:~${name}`, { ...file, type: 'audio/mpeg' }];
+    }),
+  );
+
 /** A data file of the source as an entry records it. */
 export const dataFile = (text, more = {}) => ({
   sha256: sha(text),
@@ -45,6 +54,12 @@ export const dataFile = (text, more = {}) => ({
   ...more,
 });
 
+/** What a test puts into every row of a uses record; undefined: the row lacks it. */
+function usesFacts(options) {
+  const facts = ['occ', 'use'].filter((name) => Object.hasOwn(options, name));
+  return Object.fromEntries(facts.map((name) => [name, options[name] ?? null]));
+}
+
 export async function releaseDetailSite() {
   const site = await pagesTreeSite();
   const { store } = site.acme;
@@ -52,15 +67,19 @@ export async function releaseDetailSite() {
   /** A page that shows `items`; `isKept: false` leaves its uses record out of the store. */
   async function page(id, options = {}) {
     const { items = [], kind = 'image', files, isKept = true, path = `/${id}`, ...more } = options;
-    const bindings = files === undefined ? {} : { files };
+    const linked = kind === 'image' ? {} : linkedFiles(items, kind);
+    const all = { ...files, ...linked };
+    const bindings = files === undefined && kind === 'image' ? {} : { files: all };
+    const copies = Object.values(linked).map(({ sha256, ext }) => `media/${sha256}.${ext}`);
     if (items.length > 0) {
-      const { assets, record } = assetsOf(items, kind, Object.hasOwn(options, 'occ') ? { occ: options.occ } : {});
+      const { assets, record } = assetsOf(items, kind, usesFacts(options));
       if (isKept) await store.putCreateOnly(usesKey('assets', assets.uses), Buffer.from(record), 'application/json');
       bindings.assets = assets;
     }
     // Another set of items is another text of the page, and other HTML.
     const body = sha(JSON.stringify([items, files ?? null, more.text ?? null]));
-    return { id, path, title: id, body, source: sha(more.text ?? 'text'), bindings, ...more };
+    const media = [...new Set([...(more.media ?? []), ...copies])];
+    return { id, path, title: id, body, source: sha(more.text ?? 'text'), bindings, ...more, media };
   }
 
   const as = (role = 'author') => createCaller(site.runtime, { grant: asRole('acme', role) });

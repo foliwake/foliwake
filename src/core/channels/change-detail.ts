@@ -119,7 +119,11 @@ interface AddressFacts {
   access: OutcomeName[];
 }
 
-function addressFacts({ config }: DetailReads, { pair, codes }: AnswerParts, sent: Told['pages']): AddressFacts {
+async function addressFacts(
+  { config }: DetailReads,
+  { pair, codes }: AnswerParts,
+  sent: Told['pages'],
+): Promise<AddressFacts> {
   const { preview, live } = pair;
   if (codes === null) return { roles: new Map(), gone: null, access: [] };
   if (live === null) return { roles: new Map(), gone: [], access: [] };
@@ -128,7 +132,7 @@ function addressFacts({ config }: DetailReads, { pair, codes }: AnswerParts, sen
   const from = { live, code: codes.live, outcomes, sitemapOrigin: config.sitemapOrigin ?? null };
   return {
     roles: roleChanges(live, codes.live, outcomes),
-    gone: addressesGone(from),
+    gone: await addressesGone(from),
     access: otherAccessRules(codes.live, outcomes),
   };
 }
@@ -221,7 +225,7 @@ export async function detailedChanges(reads: DetailReads, input: Input): Promise
   const answerParts = { pair, codes: await readCodes(reads, pair), local: await readLocalFacts(reads.config, pair) };
   const { changes, marks } = await changesOf(reads, input, answerParts);
   const parts = partsOf(answerParts.codes, pair);
-  const addresses = addressFacts(reads, answerParts, changes.pages);
+  const addresses = await addressFacts(reads, answerParts, changes.pages);
   const rows = changeRows(pair, changes, addresses.roles);
   const { compared, cursor } = await comparedPages(reads, input, rows, pair);
   const rights = detailRights(reads.ctx, reads.site);

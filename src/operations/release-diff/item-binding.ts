@@ -3,9 +3,12 @@
 // nothing, and a page with half a binding is "not known", never a page without items.
 import { isOccurrence } from '../../bindings/occurrences.js';
 import { usesKey } from '../../bindings/store.js';
-import { ASSET_SCHEME, isAssetReference } from '../../content/page-assets.js';
+import { PICTURE_KIND } from '../../catalog/index.js';
+import { type AssetUseKind, type PageAssetUse, isAssetReference } from '../../content/page-assets.js';
 import { type Reference, bindsTheSame, boundVersion, referencesIn } from '../../inspect/bound-versions.js';
-import type { Channel, ContentEntry } from '../../publish/records.js';
+import { catalogFilesOf } from '../../publish/catalog-files.js';
+import { asLiveEntry } from '../../publish/preview-entries.js';
+import type { Channel, ContentEntry, EntryDataFile } from '../../publish/records.js';
 import { mapBounded } from '../../shared/bounded.js';
 import { type Digest, digestRecord } from '../../shared/canonical.js';
 import type { Store } from '../../store/types.js';
@@ -47,10 +50,22 @@ function itemsIn(versions: Record<string, unknown>, channel: Channel): PageBindi
   return items;
 }
 
-/** The files of the catalog that the page links are listed among its files too: each must be a bound version. */
-function filesAreBound({ metadata }: ContentEntry, versions: Record<string, unknown>): boolean {
-  const names = Object.keys(isObject(metadata.files) ? metadata.files : {}).filter(isAssetReference);
-  return names.every((name) => Object.keys(versions).some((bound) => name === `${ASSET_SCHEME}~${bound}`));
+const isRowOf = (row: unknown, file: EntryDataFile): boolean =>
+  isObject(row) && (['sha256', 'ext', 'kind', 'bytes'] as const).every((fact) => row[fact] === file[fact]);
+
+/**
+ * Whether the files of the catalog among an entry's files are those its versions give it, and no others
+ * (src/publish/catalog-files.ts): each linked file has its row, with the same facts, and its stored copy is listed.
+ */
+function filesAreBound(entry: ContentEntry, versions: PageAssetUse['versions']): boolean {
+  const files: Record<string, unknown> = isObject(entry.metadata.files) ? entry.metadata.files : {};
+  const expected = catalogFilesOf({ versions });
+  const media = new Set(asLiveEntry(entry).media);
+  return (
+    Object.keys(files).every((name) => !isAssetReference(name) || Object.hasOwn(expected.files, name)) &&
+    Object.entries(expected.files).every(([name, file]) => Object.hasOwn(files, name) && isRowOf(files[name], file)) &&
+    expected.keys.every((key) => media.has(key))
+  );
 }
 
 /** What an entry binds; null when its binding is not whole: no list of versions, no digest, or one that is no such. */
@@ -59,14 +74,17 @@ export function bindingOf(entry: ContentEntry, channel: Channel): PageBinding | 
   if (assets === undefined) return filesAreBound(entry, {}) ? NO_BINDING : null;
   if (!isObject(assets) || !isObject(assets.versions)) return null;
   const { versions, uses } = assets;
-  if (typeof uses !== 'string' || !DIGEST.test(uses) || !filesAreBound(entry, versions)) return null;
+  if (typeof uses !== 'string' || !DIGEST.test(uses)) return null;
   const items = itemsIn(versions, channel);
-  return items && { uses, items, versionsDigest: digestRecord(versions) };
+  // Every version was read as one, so the facts its row must have are there.
+  if (items === null || !filesAreBound(entry, versions as PageAssetUse['versions'])) return null;
+  return { uses, items, versionsDigest: digestRecord(versions) };
 }
 
 /** One place of a page that uses an item: `body:image:2`, `front:image`. */
 export interface PlacedReference extends Reference {
   occ: string;
+  use: AssetUseKind;
 }
 
 export type UsesRead =
@@ -112,12 +130,17 @@ export type PlacesOfItems = ReadonlyMap<string, ReadonlyMap<string, number>>;
 export type PlacesRead =
   { state: 'compared'; places: PlacesOfItems } | { state: 'record-missing' | 'record-unreadable' };
 
+/** A picture is shown, a file of any other kind is linked. */
+const fitsKind = ({ to, use }: PlacedReference, items: PageBinding['items']): boolean =>
+  use === (items.get(to.split('@')[0]!)?.kind === PICTURE_KIND ? 'image' : 'file');
+
 /** Where a page uses each item it binds, by its uses record. */
-export function placesOf(entry: ContentEntry, { uses }: PageBinding, records: UsesRecords): PlacesRead {
+export function placesOf(entry: ContentEntry, { uses, items }: PageBinding, records: UsesRecords): PlacesRead {
   if (uses === null) return { state: 'compared', places: new Map() };
   const record = records.get(uses);
   if (record === undefined || record.state === 'missing') return { state: 'record-missing' };
   if (record.state === 'unreadable' || !bindsTheSame(entry, record.references)) return { state: 'record-unreadable' };
+  if (!record.references.every((reference) => fitsKind(reference, items))) return { state: 'record-unreadable' };
   const places = new Map<string, Map<string, number>>();
   for (const { occ, to } of record.references) {
     const [item, version] = to.split('@') as [string, string];

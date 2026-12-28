@@ -14,7 +14,7 @@ export interface PageDifference {
   items: ItemsCompared;
   files: FilesCompared;
   /** The stored files of its pictures; `not-known`: the lists differ, and a picture of the catalog may be why. */
-  pictureFiles: PictureFiles | 'not-known';
+  pictureFiles: PictureFiles;
   /**
    * A difference besides those: `none`: the stored entries are equal; `differs`: there is one, such as its text;
    * `not-known`: the entries differ, and what is told above may be all of it or not.
@@ -31,7 +31,7 @@ const isLoss = ({ change }: ItemChange): boolean => change === 'removed' || chan
 
 function pictureFilesOf(pair: EntryPair, items: ItemsCompared): PageDifference['pictureFiles'] {
   const files = comparePictureFiles(pair);
-  if (files === 'same') return files;
+  if (files === 'same' || files === 'not-known') return files;
   return items.state === 'compared' && !items.changes.some(isPicture) ? files : 'not-known';
 }
 
@@ -68,8 +68,9 @@ export function pageWarnings(pair: EntryPair, { items, files }: PageDifference):
   if (lost.some(isPicture)) warnings.push('PAGE_LOST_PICTURES');
   if (lost.some((item) => !isPicture(item)) || files.changes.some(({ change }) => change === 'removed'))
     warnings.push('PAGE_LOST_FILES');
-  // Also beside a changed picture of the catalog: its files have no names here, so they cannot excuse the fall.
-  if (pictureFilesFell(pair)) warnings.push('PAGE_FEWER_PICTURE_FILES');
+  // Also beside a changed picture of the catalog: its files have no names here, so they cannot excuse the fall. With
+  // a binding that is not whole, a stored copy of a linked file cannot be told from a picture.
+  if (items.state !== 'binding-unreadable' && pictureFilesFell(pair)) warnings.push('PAGE_FEWER_PICTURE_FILES');
   if (items.state !== 'compared' || files.state !== 'compared') warnings.push('PAGE_NOT_COMPARED');
   return warnings;
 }

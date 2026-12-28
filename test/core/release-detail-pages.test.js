@@ -7,15 +7,16 @@ import { after, before, describe, test } from 'node:test';
 import { detailedChanges } from '../../dist/core/channels/change-detail.js';
 import { createCaller } from '../../dist/core/index.js';
 import { asRole, coreErrorOf } from './helpers.js';
-import { CODE, HEADER } from './pages-tree-site.js';
+import { CODE, HEADER, codeOf } from './pages-tree-site.js';
 import { codesOf, newItem, pageIn, releaseDetailSite } from './release-detail-site.js';
 
-const NEW_CODE = `cd_${'d'.repeat(64)}`;
+const NEWER = codeOf({ header: '/parts/new-header' });
+const NEW_CODE = NEWER.id;
 
 let s;
 before(async () => {
   s = await releaseDetailSite();
-  await s.acme.writeCode({ header: '/parts/new-header' }, NEW_CODE);
+  await s.acme.writeCode(NEWER);
 });
 after(() => s?.close());
 
@@ -211,8 +212,19 @@ describe('public addresses that are no pages', () => {
       ...(sitemap ? ['sitemap:', '  source: i0', `  target: ${sitemap}`] : []),
       '',
     ].join('\n');
-  const code = (letter) => `cd_${letter.repeat(64)}`;
-  const [WITH, WITHOUT, BROKEN] = [code('1'), code('2'), code('3')];
+  /** Rules that open everything but the sitemap, which is never open, and `/closed`. */
+  const rules = (more = '') => `version: 1\nallow: ["/**"]\ndeny: ["/closed/**"${more}]\n`;
+  const head = { icon: 'icons/site.png' };
+  const full = { head, query: query(['/a.json', '/b.json'], '/map.xml') };
+  const codes = {
+    WITH: codeOf(null, { ...full, access: rules() }),
+    WITHOUT: codeOf(null, { query: query(['/b.json', '/c.json']), access: rules(', "/more/**"') }),
+    STRICT: codeOf(null, { ...full, access: rules(', "/a.json", "/favicon.ico"') }),
+    BROKEN: codeOf(null, { query: 'version: nothing' }),
+    BROKEN_RULES: codeOf(null, { access: 'version: nothing' }),
+  };
+  const WITH = codes.WITH.id;
+  const WITHOUT = codes.WITHOUT.id;
   const digest = `sha256:${'0'.repeat(64)}`;
   const onLive = {
     code: WITH,
@@ -223,10 +235,7 @@ describe('public addresses that are no pages', () => {
   };
 
   before(async () => {
-    const head = { icon: 'icons/site.png' };
-    await s.acme.writeCode(null, WITH, { head, query: query(['/a.json', '/b.json'], '/map.xml'), access: 'one' });
-    await s.acme.writeCode(null, WITHOUT, { query: query(['/b.json', '/c.json']), access: 'two' });
-    await s.acme.writeCode(null, BROKEN, { query: 'version: nothing' });
+    for (const code of Object.values(codes)) await s.acme.writeCode(code);
   });
   after(() => Object.assign(s.settings, { sitemapOrigin: undefined }));
 
@@ -243,9 +252,9 @@ describe('public addresses that are no pages', () => {
     const { answer, gone } = await goneIn({ code: WITHOUT, update: 'migration' });
     const when = ['new-code', 'migration'];
     assert.deepEqual(gone, [
-      { path: '/a.json', kind: 'index', when },
-      { path: '/favicon.ico', kind: 'icon', when },
-      { path: '/map.xml', kind: 'sitemap', when },
+      { path: '/a.json', kind: 'index', how: 'removed', when },
+      { path: '/favicon.ico', kind: 'icon', how: 'removed', when },
+      { path: '/map.xml', kind: 'sitemap', how: 'removed', when },
     ]);
     const told = answer.detail.warnings.filter(({ page }) => page === null);
     assert.deepEqual(told, [
@@ -260,7 +269,7 @@ describe('public addresses that are no pages', () => {
     assert.deepEqual([kept.gone, codesOf(kept.answer)], [[], []]);
     s.settings.sitemapOrigin = null;
     const { answer, gone } = await goneIn({ code: WITH });
-    assert.deepEqual(gone, [{ path: '/map.xml', kind: 'sitemap', when: ['pages'] }]);
+    assert.deepEqual(gone, [{ path: '/map.xml', kind: 'sitemap', how: 'removed', when: ['pages'] }]);
     assert.deepEqual(codesOf(answer), ['PUBLIC_ADDRESS_GONE']);
   });
 
@@ -269,16 +278,81 @@ describe('public addresses that are no pages', () => {
     const root = await s.page('root', { path: '/' });
     const both = { live: [root], preview: [root, await s.page('index', { path: '/index' })] };
     const { gone } = await goneIn({ code: WITH }, both);
-    assert.deepEqual(gone, [{ path: '/index.plain.html', kind: 'plain', when: ['pages'] }]);
+    assert.deepEqual(gone, [{ path: '/index.plain.html', kind: 'plain', how: 'removed', when: ['pages'] }]);
     const moved = { live: [root], preview: [{ ...root, path: '/start' }] };
     assert.deepEqual((await goneIn({ code: WITH }, moved)).gone, [], 'gone with its page, which is told');
   });
 
-  test('a query.yaml that cannot be read: not known, never none', async () => {
-    const { answer, gone } = await goneIn({ record: { prepared_for_code: BROKEN }, code: WITH });
-    assert.equal(gone, null);
-    assert.ok(codesOf(answer).includes('ADDRESSES_NOT_KNOWN'));
-    assert.equal(answer.detail.complete, false);
+  test('a restricted page that joins a public index closes it, under the same rules', async () => {
+    s.settings.sitemapOrigin = 'https://www.example.com';
+    const [p, closed] = [await s.page('p'), await s.page('secret', { path: '/closed/secret' })];
+    const joins = await goneIn({ code: WITH }, { live: [p], preview: [p, closed] });
+    const when = ['pages'];
+    assert.deepEqual(joins.gone, [
+      { path: '/a.json', kind: 'index', how: 'closed', when },
+      { path: '/b.json', kind: 'index', how: 'closed', when },
+    ]);
+    assert.deepEqual(joins.answer.detail.warnings, [{ code: 'PUBLIC_ADDRESS_GONE', page: null, when }]);
+    const stays = await goneIn({ code: WITH }, { live: [p, closed], preview: [{ ...p, body: 'other' }, closed] });
+    assert.deepEqual(stays.gone, [], 'closed before, closed after');
+  });
+
+  test('other rules close the index and the icon they name', async () => {
+    s.settings.sitemapOrigin = 'https://www.example.com';
+    const { gone } = await goneIn({ record: { prepared_for_code: codes.STRICT.id }, code: WITH });
+    const when = ['new-code'];
+    assert.deepEqual(gone, [
+      { path: '/a.json', kind: 'index', how: 'closed', when },
+      { path: '/favicon.ico', kind: 'icon', how: 'closed', when },
+    ]);
+  });
+
+  test('the pages of an index are those the publisher lists', async () => {
+    const { buildIndexes, parseIndexObject } = await import('../../dist/publish/indexes.js');
+    const { pagesInIndex } = await import('../../dist/operations/release-diff/addresses.js');
+    const { parseQueryConfig } = await import('../../dist/publish/query.js');
+    const text =
+      "version: 1\nindices:\n  a:\n    include: ['/x/**']\n    exclude: ['/x/no']\n    target: /a.json\n    properties: [title]\n";
+    const { config } = parseQueryConfig(Buffer.from(text));
+    const entry = (fields) => ({ page_id: 'p', metadata: { title: null, fields } });
+    const entries = { '/x/a': entry(), '/x/no': entry(), '/y': entry({ header: '/x/part' }), '/x/part': entry() };
+    const chrome = { footer: '/x/foot' };
+    const [built] = buildIndexes({ ...entries, '/x/foot': entry() }, { config, shellLang: '', chrome }).indexes;
+    const listed = pagesInIndex(
+      { entries: { ...entries, '/x/foot': entry() }, code: { query: config, chrome } },
+      '/a.json',
+    );
+    assert.deepEqual(listed, ['/x/a']);
+    assert.deepEqual(
+      parseIndexObject(built.bytes).rows.map(([path]) => path),
+      listed,
+    );
+  });
+
+  test('a query.yaml or an access.yaml that cannot be read: not known, never none', async () => {
+    for (const { id } of [codes.BROKEN, codes.BROKEN_RULES]) {
+      const { answer, gone } = await goneIn({ record: { prepared_for_code: id }, code: WITH });
+      assert.equal(gone, null);
+      assert.ok(codesOf(answer).includes('ADDRESSES_NOT_KNOWN'));
+      assert.equal(answer.detail.complete, false);
+    }
+  });
+
+  test('a damaged record of the code is no code without files: not known, and not complete', async () => {
+    const damages = {
+      'no list of files': (record) => ({ ...record, files: undefined }),
+      'a list that is none': (record) => ({ ...record, files: [] }),
+      'a list that lost a file': ({ files: { 'query.yaml': _query, ...files }, ...record }) => ({ ...record, files }),
+    };
+    for (const [name, damage] of Object.entries(damages)) {
+      const code = codeOf(null, { ...full, access: rules(`, "/${name.replaceAll(' ', '-')}"`) });
+      await s.acme.writeCode({ ...code, record: damage(code.record) });
+      const { answer, gone } = await goneIn({ record: { prepared_for_code: code.id }, code: WITH });
+      assert.equal(gone, null, name);
+      assert.ok(codesOf(answer).includes('ADDRESSES_NOT_KNOWN'), name);
+      assert.ok(!codesOf(answer).includes('PUBLIC_ADDRESS_GONE'), name);
+      assert.equal(answer.detail.complete, false, name);
+    }
   });
 });
 

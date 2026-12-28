@@ -38,7 +38,7 @@ preview and not live.
 | `publication` | Below. Null when nothing is live: nothing is said then. |
 | `warnings` | `{ "code", "page" }`, below. |
 | `complete` | Every page of this answer was compared, and the header and footer pages and the other public addresses are known. |
-| `addressesGone` | Public addresses that are no pages, that live answers and a result would not: `path`, `kind`, `when` (below). Null: not known. |
+| `addressesGone` | Public addresses that are no pages, that anyone gets from live and not from a result: `path`, `kind`, `how`, `when` (below). Null: not known. |
 | `partsKnown` | False: which pages are headers and footers could not be read, and `shared` is null everywhere. |
 | `names` | Whether Media told what its items are now: `read` or `unread`. Null: there was no item to ask about, or items are withheld. |
 | `marks` | With `select`: `editsKnown` and `dataKnown` ([pages-api.md](pages-api.md)). False: the mark is false everywhere because it is not known. `dataKnown` is always false here: telling it costs a read for every page of the preview; `pages.list` tells it. Null without `select`. |
@@ -80,7 +80,12 @@ against the preview alone:
 | `migration` | The preview as it is, on its code: the commit of a preview a migration made. |
 
 `PAGE_BECOMES_PART`, `PART_BECOMES_PAGE`, `PUBLIC_ADDRESS_GONE` and `ACCESS_RULES_DIFFER` carry `when`: the results they
-are about. `addressesGone` lists what the origin answers from a release beside its pages:
+are about. `addressesGone` lists what the origin answers from a release beside its pages. `how` is `removed`: a result
+does not have it; or `closed`: anyone may read it on live, and it would ask for a token. The second is decided by the
+origin's own function from the access rules of the code (`access.yaml`) and from what the address holds: a restricted
+page that joins a public index closes the index, with the same rules. It counts where the origin applies such rules,
+which the engine cannot see; nor does it see an emergency restriction. One address may be there twice, gone in another
+way in another result. The kinds:
 
 - `index`: a query index, at its target in `query.yaml`;
 - `sitemap`: the sitemap, at its target. It goes too when the site has no `sitemap.origin` any more;
@@ -118,19 +123,21 @@ of a code release and stored media stay public once they were live.
   before is told by its numbers alone, with `replaced: null`. That an item only moved on the page, or that two versions
   of it did, is not told as an item change; `other` is not `none` then.
 - `items.state` other than `compared`: the record that holds the places is gone (`record-missing`) or damaged
-  (`record-unreadable`), or the entry's binding itself is not whole (`binding-unreadable`): a list of versions without a
-  record, a record without versions, a value no engine writes. With a whole list of versions it still tells what is
+  (`record-unreadable`), also by a use that does not fit the kind of its item, or the entry's binding itself is not
+  whole (`binding-unreadable`): a list of versions without a record, a record without versions, a value no engine
+  writes, or linked files that are not exactly the rows and stored copies the versions give
+  ([media-catalog.md](media-catalog.md) §7.2). With a whole list of versions it still tells what is
   `removed` or `added` as a whole, and `other-versions`; every number is null. No change listed then does not mean that
   there is none.
 - `files`: the data files of the page's source, by name, `added`, `removed` or `changed` (other bytes), with the files
-  prepared beside them (`companionOf`). `state: "unreadable"`: the record of one is damaged, and none is told. How often
-  a page links a file is not told.
+  prepared beside them (`companionOf`). `state: "unreadable"`: the list or the record of one is damaged, and none is
+  told. How often a page links a file is not told.
 - `items.details` and `files.details` are `withheld` for a caller who may not read them (below): `changes` is empty
   then, and `count` and the warnings are told all the same.
 - `pictureFiles`: the stored files the pictures of the page are made of have no names, so only the lists are compared:
   `same`; `fewer`: live lists files the preview does not, and the preview adds none; `differ`; `not-known`: the lists
-  differ, and a changed picture of the catalog may be why. `same` does not say how often a picture of the source is
-  shown.
+  differ, and a changed picture of the catalog may be why, or which files are data files cannot be told. `same` does not
+  say how often a picture of the source is shown.
 - `other`: a difference besides those, such as the text or values from collections. `none`: the stored entries are
   equal, and only the address, the role or the HTML contract is another one. `not-known`: what is told above may be the
   whole difference, or not.
@@ -146,8 +153,8 @@ of a code release and stored media stay public once they were live.
 | `PAGE_BECOMES_PART` | A page of live is a header or footer in a result: its public address goes. |
 | `PART_BECOMES_PAGE` | A header or footer of live is a page of its own in a result: it gets a public address. |
 | `PUBLIC_ADDRESS_GONE` | `addressesGone` lists one or more. |
-| `ADDRESSES_NOT_KNOWN` | The records of a code release could not be read: `addressesGone` is null, and no page is told to become a header or footer, or to stop being one. |
-| `ACCESS_RULES_DIFFER` | The code of a result has other access rules than live's: addresses may close or open. Which ones is not told. |
+| `ADDRESSES_NOT_KNOWN` | The records of a code release could not be read, or are damaged: `addressesGone` is null, and no page is told to become a header or footer, or to stop being one. |
+| `ACCESS_RULES_DIFFER` | The code of a result has other access rules than live's: addresses may close or open. Those that are no pages and close are in `addressesGone`; which pages do is not told. |
 | `PAGES_ONLY_ON_LIVE` | Live has pages the preview does not (with `select`: in its folders). |
 | `PARTS_NOT_KNOWN` | `partsKnown` is false. |
 | `PREVIEW_MOVED`, `LIVE_MOVED` | The channel has another release now than the one compared. |
@@ -189,7 +196,7 @@ A storage that does not answer for a uses record fails the request; it is never 
 - Texts, and which values from collections changed: `other` tells that there is a difference.
 - The changed files of the code, and what they change on pages: `sameCode` tells that the code is another one.
 - The rows of query indexes and of the sitemap, which follow from the pages and the code. That one goes is told.
-- Which addresses other access rules close, and a page that moves to an address the same rules close.
+- Which pages other access rules close, and a page that moves to an address the same rules close.
 - A picture lost beside a new one with as many stored files, or more: `pictureFiles` is `differ` or `not-known` then.
 - Edits of the sources that are in no preview, and pages an update of the preview left out for their errors.
 - Pages only on live outside the folders of a `select`.
