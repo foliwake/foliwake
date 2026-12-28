@@ -163,15 +163,14 @@ export function selectedUses(
   const selections = rows.filter(isSelection);
   if (current === null ? selections.length > 0 : !selections.some(isCurrent)) return null;
   const uses = new Map<string, SelectedUse>();
-  for (const row of rows) {
+  // From the newest row to the oldest, so the selection after a row is the last one met.
+  let until = NO_END;
+  for (const row of rows.reverse()) {
     const snapshot = String(row.snapshot);
-    const next = selections.find(({ sequence }) => Number(sequence) > Number(row.sequence));
-    const until = next === undefined ? NO_END : timeOf(next.at);
-    const earlier = uses.get(snapshot) ?? { sequence: 0, until: 0 };
-    uses.set(snapshot, {
-      sequence: isSelection(row) ? Number(row.sequence) : earlier.sequence,
-      until: Math.max(until, earlier.until),
-    });
+    const later = uses.get(snapshot) ?? { sequence: 0, until: 0 };
+    const sequence = isSelection(row) ? Number(row.sequence) : 0;
+    uses.set(snapshot, { sequence: Math.max(sequence, later.sequence), until: Math.max(until, later.until) });
+    if (isSelection(row)) until = timeOf(row.at);
   }
   return uses;
 }
