@@ -242,7 +242,7 @@ describe('The list of pictures', { timeout: 280_000 }, () => {
     await page.unroute(url);
     await page
       .getByTestId('media-folders')
-      .getByRole('button', { name: /All pictures/ })
+      .getByRole('button', { name: /All files/ })
       .click();
     await page.getByRole('button', { name: 'No alt text' }).click();
     await page.getByLabel('Order').selectOption('newest');

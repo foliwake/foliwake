@@ -107,9 +107,9 @@ The current `refs/live.json` and the site-release `parent` chain rooted there ar
   origin deployed before a row was added serves that format without its type: deploy the origins (a Worker, the Docker
   server) before a site allows a new kind.
 - **Videos (amendment 2026-12-28).** `.mp4` has a row: `video/mp4`, inline, with ranges, and `streamedOnly`: a file that
-  is never held whole in memory, whatever its size. An origin over a store that cannot stream answers `503` for one
-  before it is read (`isNeverHeldWhole`, `@foliwake/release-formats/download-only`), as for a file that is only
-  downloaded. Rows without the field are as before. A file of a code release has no such rule.
+  no request holds whole in memory (what may, within a bound: media-catalog.md §8.2). An origin over a store that cannot
+  stream answers `503` for one before it is read (`isNeverHeldWhole`, `@foliwake/release-formats/download-only`), as for
+  a file that is only downloaded. Rows without the field are as before. A file of a code release has no such rule.
 - **Files that are only downloaded (amendment 2026-12-28).** `media/<sha256>.fwdl` holds a file of any type that nobody
   checked ([media-catalog.md](media-catalog.md) §8.1). The rules above decide who is sent it; its headers are those of
   that section on every responder, never those of a data file. The read broker of a Worker answers it only once the

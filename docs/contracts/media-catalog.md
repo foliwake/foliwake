@@ -1055,7 +1055,8 @@ The uses record `asset-uses/1`, stored create-only at `bindings/v1/assets/uses/<
 - **The largest file that can be delivered.** The catalog takes files of up to 5,000,000,000 bytes; a Worker sends files
   of up to its `MAX_ASSET_BYTES` (releases-delivery.md §8.6.6). A site whose cache is `cloudflare` is delivered by a
   Worker, and states its number as `maxAssetBytes` beside `provider` in its `cache` setting; without one the Worker's
-  default counts (100 MiB). Any other site has no such limit. A release that lists a larger file of the catalog is refused
+  default counts (100 MiB). Any other site has no such limit. A release that lists a larger file of the catalog, or a
+  larger video of a page's own folder, also one behind a pointer, is refused
   (`PUBLISH_DATA_LIMIT`, with the file, its size and the limit). Asked of the whole composed release with the limits of
   data files, before anything is uploaded: at a preview, a publication with or without one, each rebase, a migration
   preview and its commit. An operation that recovery sends again, or that only gets a new parent, is asked again, by the
@@ -1305,8 +1306,13 @@ and by ranges ([releases-delivery.md](releases-delivery.md) §2.1), with these r
   the site's `files.allow` does not name `video`. Its first entry shuts out every engine that knows no `/3` (§3), so
   the setting is turned on after all of them are updated. A request that the journal has already is answered whatever
   the setting became. Turning it off again takes nothing away: what is there is listed, played, linked and published.
-- **Never held whole.** A video is read and sent in pieces, whatever its size. An origin over a store that cannot stream
-  answers `503`, website history and the review route of an integration `403`, each before it is read.
+- **Not held whole.** A video of any size is read, checked and sent in pieces. An origin over a store
+  that cannot stream answers `503`, the files API and the uploads `503 FILE_NOT_STREAMED`, website history and the
+  review route of an integration `403`, each before a byte of it is read. What may hold one is bounded: the Worker holds
+  a complete video of at most 16 MiB while it makes the copy for its edge cache; an upload in one request has at most
+  16 MiB, and a local folder storage reads such a file from its one row; a publication that finds the file stored
+  already may compare one of at most 8 MiB by its ETag, whose answer can be the file; and a storage move, which a site
+  with a catalog cannot make, copies each file whole within its byte budget.
 - **Its check** (§11, content-components.md §5.3) says that the boxes of the file fill it to its last byte, that it has
   one index and that a track of it holds pictures. It says nothing of the codec, nor that a browser can play it.
 - **An MP4 file of the kind `file` stays one**: `application/octet-stream`, an attachment, the address `.fwdl`. There is

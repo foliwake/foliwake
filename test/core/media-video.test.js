@@ -16,7 +16,7 @@ const WAY_OUT = /upload it with the extension "fwdl" and name it with ext "fwdl"
 let t;
 let media;
 before(async () => {
-  t = await mediaSites({ files: { a: { allow: ['video'] }, b: {} } });
+  t = await mediaSites({ ids: ['a', 'b', 'c'], files: { a: { allow: ['video'] }, b: {}, c: { allow: ['video'] } } });
   ({ media } = t.author);
 }, T);
 after(() => t?.close());
@@ -108,6 +108,29 @@ describe('a site that names videos', T, () => {
       assert.match(error.message, WAY_OUT);
     }
   });
+});
+
+test('the same bytes as a video and as a file are copied to another site as what each is', T, async () => {
+  const bytes = smallVideo('of both kinds');
+  const video = await send('a', bytes, 'mp4');
+  await create('a', 'both/played', video);
+  await create('a', 'both/saved', { ...(await send('a', bytes, 'fwdl')), original: 'mp4' }, { allowDuplicate: true });
+  // What an export writes down and an import sends: the facts and the bytes of each current version.
+  const listed = (await media.list({ site: 'a', folder: 'both' })).items;
+  for (const { id, path, current } of listed) {
+    const copy = Buffer.from(await (await read('a', id)).arrayBuffer());
+    assert.ok(copy.equals(bytes));
+    const file = await send('c', copy, current.ext);
+    const original = current.original === null ? {} : { original: current.original };
+    await create('c', path, { ...file, ...original }, { allowDuplicate: true });
+  }
+  const factsOf = ({ path, kind, current: { sha256, ext, original } }) => [path, kind, ext, original, sha256];
+  const { items } = await media.list({ site: 'c' });
+  assert.deepEqual(items.map(factsOf), listed.map(factsOf));
+  assert.deepEqual(
+    items.map(({ kind }) => kind),
+    ['video', 'file'],
+  );
 });
 
 describe('an mp4 that is there already as a file to download', T, () => {

@@ -184,7 +184,7 @@ describe('Media', { timeout: 280_000 }, () => {
     assert.equal(await count(), 3);
     await page.getByLabel('Tag', { exact: true }).selectOption('sky');
     await counted('1 picture');
-    await folders.getByRole('button', { name: /All pictures/ }).click();
+    await folders.getByRole('button', { name: /All files/ }).click();
     await page.getByLabel('Tag', { exact: true }).selectOption('');
     await page.getByLabel('Search pictures').fill('მთვარე');
     await counted('1 picture');

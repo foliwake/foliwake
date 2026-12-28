@@ -57,7 +57,7 @@ function Name({
       {count === null ? null : (
         <span className="text-muted-foreground text-xs font-normal tabular-nums">
           {count}
-          <span className="sr-only"> pictures</span>
+          <span className="sr-only"> files</span>
         </span>
       )}
     </button>
@@ -133,7 +133,7 @@ export function FolderTree({ inTrash, onTrash, ...tree }: TreeProps & TrashProps
     <nav aria-label="Folders" className="grid content-start gap-0.5 text-sm" data-testid="media-folders">
       <div className={cn(ROW, 'pl-2')}>
         {total === null ? null : (
-          <Name label="All pictures" count={total} isCurrent={tree.current === ''} onPick={() => tree.onPick('')} />
+          <Name label="All files" count={total} isCurrent={tree.current === ''} onPick={() => tree.onPick('')} />
         )}
       </div>
       <Level at="" {...tree} />

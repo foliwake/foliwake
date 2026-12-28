@@ -1,7 +1,7 @@
 // Composing a preview (releases contract §3.4, preview-preserve amendment), moved from index.ts: the
 // shape of a composition, the live bodies copied under preview/ (media keys are shared, never copied),
 // and the checks of what a preview keeps without compiling it. composePreview is in preview-composition.ts.
-import { checkStoredBytes, checkStoredStream, knownContentEtag } from '@foliwake/versioned-repository/store';
+import { checkStoredBytes, knownContentEtag } from '@foliwake/versioned-repository/store';
 
 import { checkCatalogStream } from './catalog-file-checks.js';
 import { catalogKeysOf } from './catalog-files.js';
@@ -27,6 +27,7 @@ import { type UploadSession, referencedObjects, uniqueByKey } from './upload-ses
 import * as timings from '../observability/timings.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
+import { checkStoredFile, getWhole } from '../store/whole-reads.js';
 
 export interface PreviewComposition {
   entries: Record<string, ContentEntry>;
@@ -91,7 +92,7 @@ interface SharedMedia {
 
 /** Compares a shared object with its address. A data file is hashed as it streams. */
 function checkSharedMedia(store: Store, { key, digest, isOfCatalog }: SharedMedia, etag: Etag) {
-  return isOfCatalog ? checkCatalogStream(store, key, digest) : checkStoredStream(store, key, digest, etag);
+  return isOfCatalog ? checkCatalogStream(store, key, digest) : checkStoredFile(store, key, digest, etag);
 }
 
 type Etag = ReturnType<typeof knownContentEtag>;
@@ -132,7 +133,7 @@ export function previewCopies(
     if (digest !== null && session.verified(key, digest)) return;
     timings.count('preview.live-media.checked');
     if (verifyExisting && digest !== null) return readLiveMedia({ key, digest, isOfCatalog }, session);
-    const found = store.head ? await store.head(key) : await store.get(key);
+    const found = store.head ? await store.head(key) : await getWhole(store, key);
     if (found.status !== 'ok') throw new StoreError('integrity', `Live object ${key} is missing from the store`);
   }
 

@@ -272,9 +272,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       videos, which 0.28.0 does not. The API takes one now. The Media page adds pictures only.
     - Foliwake sends what was uploaded. It converts nothing, and makes no poster picture, subtitles, smaller versions or
       stream of changing quality. Only MP4 files are videos; WebM, MOV and others are files to download.
-    - The check says that the file is a complete MP4 file with a video track. It does not say which codec it has or that
-      a browser can play it, and nothing warns when the index is at the end, so that the video begins later. What a
-      check cannot see plays badly or not at all: look at it in Media first.
+    - The check reads the structure of the file and nothing in it: that it begins as an MP4 file, that its parts fill it
+      to the last byte, and that its one index names a video track. A file without any pictures behind that index passes
+      too. Which codec it has and whether a browser can play it is not known, and nothing warns when the index is at the
+      end, so that the video begins later. What a check cannot see plays badly or not at all: look at it in Media first.
     - A file over 64 MiB is linked from a page's own folder only through a pointer. Its check begins after the upload.
     - A ceiling above 2 GiB may be set at your own risk: nothing larger was tried, and neither was a video of 2 GiB.
     - Website history and the review pages of an integration do not show a video, and an origin over a storage that
@@ -531,7 +532,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         publication check it for a site whose `cache` names Cloudflare, by the number the site states
         ([`maxAssetBytes`](/guide/deploy-cloudflare-worker#largest-file), else 100 MiB): the engine does not read the
         Worker's own setting. A Worker without that `cache` setting, or another proxy with a limit, is not known. The
-        data files of a page's own folder are not held to it.
+        data files of a page's own folder are not held to it, except videos.
       - A storage without create-only multipart uploads takes files up to 100 MiB, except a local folder, which takes
         every size and reads a file twice from its disk when the upload completes. No storage quota bounds a site.
       - An upload of 5 GB was tried once on one computer, into a store that keeps nothing; never on a real

@@ -8,7 +8,7 @@ import { describe, test } from 'node:test';
 
 import { canonicalBytes, digestRecord } from '@foliwake/versioned-repository/canonical';
 
-import { newItemId } from '../../dist/catalog/index.js';
+import { entryKey, newItemId } from '../../dist/catalog/index.js';
 import { buildCandidate } from '../../dist/catalog/journal/candidate.js';
 import { Replay } from '../../dist/catalog/journal/replay.js';
 import { schemaOf } from '../../dist/catalog/rules/entry-shape.js';
@@ -16,7 +16,7 @@ import { KINDS_1, KINDS_2, KINDS_3 } from '../../dist/catalog/rules/kinds.js';
 import { createMemoryStore } from '../../dist/store/index.js';
 import { ENTRIES, SCOPE, T, assertVector, vector } from './helpers.js';
 import { IMPLEMENTATIONS } from './implementations.js';
-import { catalogOf, createPicture, freshScope, request, tipOf } from './journal-helpers.js';
+import { catalogOf, createPicture, freshScope, recordAt, request, tipOf, writeCandidate } from './journal-helpers.js';
 import { schemaOf as referenceSchemaOf } from './reference-entry.js';
 
 const recordsOf = ({ entries }) => entries.map(({ record }) => record);
@@ -133,6 +133,35 @@ test('the writer chooses by the changes of a request, never by the item it chang
   const { items } = (await catalogOf(store, scope).read()).state;
   assert.deepEqual([items[film].kind, items[film].versions.length], ['video', 3]);
   assert.deepEqual([items[kept].kind, items[kept].state], ['file', 'trashed']);
+});
+
+test('a video that a stopped writer left uncommitted is adopted as it is by the next writer', T_ENGINE, async () => {
+  const store = createMemoryStore();
+  const scope = freshScope();
+  await catalogOf(store, scope).commit(request([createPicture(scope, 'films/still')]));
+  const film = newItemId(scope);
+  const left = await writeCandidate(store, scope, [create(film, 'video', 'films/turn', versionOf('mp4'))]);
+  assert.equal(left.schema, 'catalog-entry/3');
+  await catalogOf(store, scope).commit(request([createPicture(scope, 'films/other', 2)]));
+  const { root, entry } = await tipOf(store);
+  assert.equal(entry.schema, 'catalog-entry/1');
+  const adopted = await recordAt(store, entryKey(root.epoch, left.seq));
+  assert.ok(canonicalBytes(adopted).equals(canonicalBytes(left)));
+  assert.equal(entry.prev, digestRecord(left));
+});
+
+test('a writer that does not know the schema of an uncommitted entry stops, and moves nothing', T_ENGINE, async () => {
+  const store = createMemoryStore();
+  const scope = freshScope();
+  await catalogOf(store, scope).commit(request([createPicture(scope, 'films/still')]));
+  const before = await tipOf(store);
+  // What an engine before `/3` meets in a video, this engine meets in a schema of later.
+  const later = (entry) => ({ ...entry, schema: 'catalog-entry/4' });
+  const left = await writeCandidate(store, scope, [createPicture(scope, 'films/new', 2)], { edit: later });
+  const refused = catalogOf(store, scope).commit(request([createPicture(scope, 'films/other', 3)]));
+  await assert.rejects(refused, { code: 'CATALOG_INTEGRITY' });
+  assert.deepEqual((await tipOf(store)).root, before.root);
+  assert.deepEqual(await recordAt(store, entryKey(before.root.epoch, left.seq)), left, 'it is not written over');
 });
 
 test('a video and a file with its bytes stay apart: neither takes a version of the other', T_ENGINE, async () => {

@@ -819,8 +819,9 @@ boxes (`src/files/mp4-boxes.ts`), so nothing is decoded and little of the file i
   handler is `vide`. A size may be told in 64 bits, and the last box of the file may leave its size open (0).
 - Refused with `CONTENT_DATA_INVALID`: anything else, such as a file that was cut off, one with sound alone, a box longer
   than the one around it, a box without a size inside another one, and a file of more than 100,000 boxes.
-- Not said: which codec the pictures have, whether the index is at the start, whether a browser can play the file.
-- A video is never held whole in memory (`streamedOnly` of its delivery, releases-delivery.md §2.1).
+- Not said: whether the file holds any pictures or all of them, which codec the pictures have, whether the index is at
+  the start, whether a browser can play the file.
+- No request holds a video whole in memory (`streamedOnly` of its delivery, media-catalog.md §8.2).
 
 A relative link to an `.mp4` file on a site that does not name the kind keeps the HTML it had before there was the kind,
 and gets the warning of the paragraph above.

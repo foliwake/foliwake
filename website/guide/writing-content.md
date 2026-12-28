@@ -234,7 +234,7 @@ checks the file, stores it as it is under the hash of its bytes and links it wit
 | `audio` | `.mp3` | 20 MB / 200 MB | its first bytes: an MP3 file | yes |
 | `text` | `.csv`, `.json`, `.txt` | 5 MB / 50 MB | the whole file: UTF-8 text; only when the site allows it: `"files": {"allow": ["text"]}` | no |
 | `indexed` | `.fwix` | 100 MB / 2 GB; over 64 MiB only through a pointer | the whole file: every index page, block and record; only when the site allows it: `"files": {"allow": ["indexed"]}` | yes; over 8 MiB [only in parts](#large-indexed-files) |
-| `video` | `.mp4` | 100 MB / 2 GB; over 64 MiB only through a pointer | the structure of the whole file: a complete MP4 file with a video track, whatever its codec; only when the site allows it: `"files": {"allow": ["video"]}` | yes |
+| `video` | `.mp4` | 100 MB / 2 GB; over 64 MiB only through a pointer | the structure of the whole file: MP4 parts that fill it to the end, and an index that names a video track; not the pictures and not the codec; only when the site allows it: `"files": {"allow": ["video"]}` | yes |
 
 A site can change a kind's limit up to the installation's ceiling: `"files": {"limits": {"audio": {"maxBytes": 104857600}}}`, or `foliwake site set files.limits.audio.maxBytes 104857600` on a server ([configuration and storage](/guide/configuration-storage#data-files)). A file over the limit is refused with the site's limit and the ceiling; while the site's limit is below the ceiling, `page check` and preview also name the command that raises it. A sync also holds every file to the 20 MiB of a source job, whatever the site's limit. Each file keeps its own extension and type: a `.json` file is never stored or served as `.csv`.
 

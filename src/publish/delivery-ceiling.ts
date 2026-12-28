@@ -22,7 +22,7 @@ export function undeliverable(what: string, bytes: number, ceiling: DeliveryCeil
   return new PublishError('PUBLISH_DATA_LIMIT', `${size} ${sizeText(ceiling.maxBytes)}. ${fixOf(ceiling)}`);
 }
 
-/** Refuses a release that links a file of the media catalog that cannot be delivered. */
+/** Refuses a release that links a file, of the media catalog or a video, that cannot be delivered. */
 export function refuseUndeliverable(files: Iterable<LinkedFile>, ceiling: DeliveryCeiling | null): void {
   for (const { name, bytes, pages } of files) {
     const refused = undeliverable(`The file ${JSON.stringify(name)} of the page "${pages[0]}"`, bytes, ceiling);

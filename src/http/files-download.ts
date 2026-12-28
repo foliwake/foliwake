@@ -20,6 +20,7 @@ import { type DeclaredFile, extensionOf, mediaKeyOf } from '../files/upload/decl
 import { UploadProblem } from '../files/upload/problems.js';
 import { hasReceipt } from '../files/upload/receipts.js';
 import type { Store } from '../store/types.js';
+import { getWhole, requireStreamFor } from '../store/whole-reads.js';
 import { DOWNLOADS_HELD_BYTES, type DownloadBound, downloads } from './download-bound.js';
 import { type OpenedFile, sendInPieces } from './stream-answer.js';
 import { SECURITY_HEADERS } from './wire.js';
@@ -32,9 +33,6 @@ const ORIGINAL_BY_HASH = () =>
 
 const NOT_VERIFIED = () =>
   new UploadProblem(409, 'FILE_NOT_VERIFIED', 'The store holds this file, but no check of the whole file has passed.');
-
-const NOT_STREAMED = () =>
-  new UploadProblem(503, 'FILE_NOT_STREAMED', "The site's store cannot stream, and this file is not read whole.");
 
 type FileRequest = { sha256: string; ext: string };
 
@@ -73,7 +71,7 @@ async function openStored(store: Store, key: string, reading: Reading): Promise<
     const { stream, size } = found;
     return { size, cancel: () => void stream.cancel().catch(() => {}), body: () => storedPieces(stream, reading) };
   }
-  const found = await store.get(key, { signal: reading.signal });
+  const found = await getWhole(store, key, { signal: reading.signal });
   if (found.status !== 'ok') return null;
   return { size: found.body.byteLength, cancel: () => {}, body: () => oneBody(found.body) };
 }
@@ -101,8 +99,7 @@ interface Asked {
 }
 
 // A file that is only downloaded: no kind and no receipt; the caller checks its SHA-256 as of any file.
-function askedDownloadOnly(context: UploadContext, sha256: string): Asked {
-  if (!context.site.store.getStream) throw NOT_STREAMED();
+function askedDownloadOnly(sha256: string): Asked {
   const key = storedKeyOf('media', sha256, DOWNLOAD_ONLY_EXTENSION);
   return { key, check: async () => {}, headers: downloadOnlyHeaders };
 }
@@ -142,8 +139,9 @@ export async function sendDownload(
 ): Promise<void> {
   const { store } = context.site;
   const asked = isDownloadOnly(request.ext)
-    ? askedDownloadOnly(context, request.sha256)
+    ? askedDownloadOnly(request.sha256)
     : askedDataFile(context, request);
+  requireStreamFor(store, asked.key);
   const open = (reading: Reading) => openChecked(store, asked, reading);
   try {
     await others.run((hold) => {

@@ -46,8 +46,7 @@ function UploadButton({ onClick, wide = false }: { onClick: () => void; wide?: b
   );
 }
 
-const DESCRIPTION =
-  'Pictures by name, with every version. A page shows one by its reference; the originals are private.';
+const DESCRIPTION = 'The pictures, recordings, videos and other files of this site, by name and with every version.';
 
 function Actions({ site, onUpload }: { site: string; onUpload: (() => void) | null }) {
   return (
