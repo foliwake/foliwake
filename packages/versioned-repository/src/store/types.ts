@@ -44,6 +44,11 @@ export interface StreamPutOptions {
   bytes: number;
   sha256: string;
   contentType?: string;
+  /**
+   * Told by a store that writes to a disk of this computer: so many more bytes of the body are written there, each once
+   * its write is done. A write tried again tells its bytes again. Any other store tells nothing.
+   */
+  onWritten?: (bytes: number) => void;
 }
 
 /** One stored part of a multipart upload: its number (from 1) and the token (ETag) the store answered for it. */

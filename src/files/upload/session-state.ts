@@ -2,7 +2,8 @@
 // the spool path, only the parts this server still holds (spool.ts). Shared by the status, part and complete steps.
 import { retireSession } from './claims.js';
 import type { UploadContext } from './context.js';
-import { type DeclaredFile, declare } from './declared.js';
+import { declareFor } from './catalog-files.js';
+import type { DeclaredFile } from './declared.js';
 import { UploadProblem, sessionConflict, unknownSession } from './problems.js';
 import {
   type UploadSessionRecord,
@@ -19,14 +20,18 @@ import type { Stored } from './store-json.js';
 
 const EXPIRED = { code: 'UPLOAD_EXPIRED', message: 'The upload session expired; start the upload again.' };
 
+const isTheirs = (context: UploadContext, session: UploadSessionRecord): boolean =>
+  session.principal === context.principal && (session.purpose ?? 'sources') === context.purpose;
+
 /**
- * The session with this id as it is, or a 404: also for a session of another principal (only its own uploader uses
- * a session directly; another caller waits through the batch check, and takes over only through the claim).
+ * The session with this id as it is, or a 404: also for one of the other purpose, and of another principal (only its
+ * own uploader uses a session directly; another caller waits through the batch check, and takes over only through the
+ * claim).
  */
 export async function sessionOf(context: UploadContext, id: string): Promise<Stored<UploadSessionRecord>> {
   if (!isUploadId(id)) throw unknownSession();
   const found = await readSession(context.site.store, id);
-  if (found === null || found.value.principal !== context.principal) throw unknownSession();
+  if (found === null || !isTheirs(context, found.value)) throw unknownSession();
   return found;
 }
 
@@ -47,7 +52,7 @@ async function heldBack(context: UploadContext, current: Stored<UploadSessionRec
   await completedIfStored(context, current);
   const shortened = await updateSession(context.site.store, current, { parts: held }, context.settings.now());
   if (!shortened) throw sessionConflict();
-  await pruneSpool(context.site, shortened.value.id);
+  await pruneSpool(context.site, shortened.value.id, context.run?.signal);
   return shortened;
 }
 
@@ -80,7 +85,8 @@ export async function openSessionOf(context: UploadContext, id: string): Promise
 
 /** The session's file under the site's settings now (they may have changed since it began), or the problem. */
 export function fileOfSession(context: UploadContext, session: UploadSessionRecord): DeclaredFile {
-  const declared = declare(context.site.settings, { sha256: session.sha256, bytes: session.bytes, ext: session.ext });
+  const { sha256, bytes, ext } = session;
+  const declared = declareFor(context.purpose, context.site, { sha256, bytes, ext });
   if (!declared.ok) throw new UploadProblem(422, declared.refusal.code, declared.refusal.message);
   return declared.file;
 }

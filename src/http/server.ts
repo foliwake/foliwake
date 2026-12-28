@@ -23,6 +23,7 @@ import { versionRoute } from './version.js';
 import { openPeople } from '../accounts/people.js';
 import { CiKeyStore } from './ci-keys.js';
 import { noMail } from '../auth/mail.js';
+import { limitRequestTimes } from '../shared/request-times.js';
 import { HttpRefusal, SECURITY_HEADERS, clientKeyFor, sendJson } from './wire.js';
 
 export const DEFAULT_API_PORT = 8098;
@@ -173,8 +174,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     route(req, res).catch((error: unknown) => sendFailure(options.runtime, req, res, error));
   });
-  server.headersTimeout = 20_000;
-  server.requestTimeout = 60_000;
+  limitRequestTimes(server);
 
   try {
     port = await listen(server, options.port ?? DEFAULT_API_PORT);

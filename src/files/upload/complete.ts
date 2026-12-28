@@ -21,19 +21,29 @@ import {
   putImmutableStream,
 } from '@foliwake/versioned-repository/store';
 
+import { unlessAborted } from '../../shared/idle-watch.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { type ByteSource, streamedSource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
+import type { FileFacts } from '../facts.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import { type UploadContext, isLarge } from './context.js';
+import { holdingBody } from './body-budget.js';
+import { withWayOut } from './catalog-files.js';
+import { completionTurns } from './completion-turns.js';
 import type { DeclaredFile, Refusal } from './declared.js';
+import type { DiskHold } from './disk-reservations.js';
 import { type Unaccepted, startCheck, stateOf } from './large-state.js';
+import { noteEnded } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
 import { endedProblem, fileOfSession, openSessionOf, sessionOf } from './session-state.js';
+import { holdingScratch } from './scratch-space.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf, readSession, updateSession } from './sessions.js';
 import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders } from './spool.js';
+import { sessionDir } from './spool-files.js';
+import { inStepTime } from './step-time.js';
 import type { Stored } from './store-json.js';
 import { storedState } from './stored.js';
 
@@ -48,17 +58,21 @@ const HASH_MISMATCH: Refusal = {
   message: 'The uploaded file does not have the declared SHA-256; nothing was stored.',
 };
 
+/** What the check of an uploaded file found: why it is refused, or the facts its bytes fix (none for most formats). */
+type Found = { problem: Refusal } | { problem: null; facts: FileFacts | undefined };
+
 // The format's check over what it reads of the file: its first bytes, or all of them. `source` is the whole file where
 // it is at hand: null on the multipart path, whose formats are checked by their head (context.ts modeOf).
-async function formatProblem(
+async function checkUploaded(
   file: DeclaredFile,
   loaded: Uint8Array,
   source: ByteSource | null,
   run?: CheckRun,
-): Promise<Refusal | null> {
+): Promise<Found> {
   const named = { format: file.format, label: 'The uploaded file' };
   const checked = await checkFormat(named, bytesReader(loaded, file.bytes), source, run);
-  return checked.ok ? null : { code: checked.code, message: checked.message };
+  if (checked.ok) return { problem: null, facts: checked.facts };
+  return { problem: withWayOut(file, { code: checked.code, message: checked.message }) };
 }
 
 const SETTLE_ATTEMPTS = 4;
@@ -187,7 +201,7 @@ async function multipartProblem(context: UploadContext, file: DeclaredFile, sess
   if (session.digest !== file.sha256) return HASH_MISMATCH;
   if (isLarge(file, context.run)) return null;
   const head = Buffer.from(session.head ?? '', 'base64');
-  return formatProblem(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null);
+  return (await checkUploaded(file, head.subarray(0, bytesToCheck(file.format, file.bytes)), null)).problem;
 }
 
 // The object this completion wrote: its receipt follows, except for a large file, which nobody has checked yet.
@@ -206,7 +220,11 @@ async function completeMultipart(context: UploadContext, file: DeclaredFile, cur
     token: token as string,
   }));
   const done = await completeAtStore(context, file, current, parts);
-  if (done.status === 'created') return markComplete(context, current, await acceptCreated(context, file));
+  if (done.status === 'created') {
+    const completed = await markComplete(context, current, await acceptCreated(context, file));
+    await noteEnded(context.site.store, session.id);
+    return completed;
+  }
   // Another upload of the file came first: its object is checked like any existing one before it is relied on.
   await abortStoreUpload(context, session);
   const stored = await alreadyStored(context, file, current);
@@ -229,15 +247,36 @@ async function readSpooled(file: DeclaredFile, session: UploadSessionRecord, rea
   return { sha256: hash.digest('hex'), bytes: at, kept };
 }
 
+// One completion of the session at a time: one that waited finds the parts gone and the file stored. All that one holds
+// (the turn, its pins, the budget, the disk) it gives back when its time is over.
+const completeSpooled = (context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) =>
+  completionTurns.request(sessionDir(context.site, current.value.id), context.run?.signal, () =>
+    inStepTime(context, file, (timed, ends) => completeFromSpool(timed, { file, current }, ends)),
+  );
+
+/** What a spooled completion works on. */
+interface SpooledUpload {
+  file: DeclaredFile;
+  current: Stored<UploadSessionRecord>;
+}
+
 // The spooled parts are pinned while they are read, until every file read is closed, so nothing in this process
 // unlinks them meanwhile (spool.ts).
-async function completeSpooled(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
+async function completeFromSpool(context: UploadContext, upload: SpooledUpload, ends: AbortSignal): Promise<Completed> {
+  const { file, current } = upload;
   const readers = spoolReaders(context.site, current.value);
   let release = () => {};
+  // A copy that is given up gets no more bytes, so the store never has it whole and the disk is not filled further.
+  ends.addEventListener('abort', () => void readers.closeAll(), { once: true });
+  const copy = (hold: DiskHold) => unlessAborted(spoolToStore(context, upload, { readers, hold, ends }), ends);
   try {
-    release = await holdSpooled(context.site, current.value);
-    return await spoolToStore(context, file, current, readers);
+    release = await holdSpooled(context.site, current.value, context.run?.signal);
+    ends.throwIfAborted();
+    return await holdingBody(context.bodies, file, () =>
+      holdingScratch(context, { session: current.value, file }, copy),
+    );
   } catch (error) {
+    ends.throwIfAborted();
     // A concurrent completion of this session stored the file and removed the spooled parts first.
     if (error instanceof UploadProblem) throw error;
     const stored = await alreadyStored(context, file, current);
@@ -252,19 +291,27 @@ async function completeSpooled(context: UploadContext, file: DeclaredFile, curre
 // The spooled file checked whole, then streamed to the store create-only; its receipt after it.
 async function spoolToStore(
   context: UploadContext,
-  file: DeclaredFile,
-  current: Stored<UploadSessionRecord>,
-  readers: SpoolReaders,
+  { file, current }: SpooledUpload,
+  { readers, hold, ends }: { readers: SpoolReaders; hold: DiskHold; ends: AbortSignal },
 ) {
   const read = await readSpooled(file, current.value, readers);
   const isDeclared = read.bytes === file.bytes && read.sha256 === file.sha256;
   const source = streamedSource(file.bytes, readers.range);
-  const problem = isDeclared ? await formatProblem(file, read.kept, source, context.run) : HASH_MISMATCH;
-  if (problem) throw await refuseSession(context, current, problem);
-  const options = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
+  const found: Found = isDeclared
+    ? await checkUploaded(file, read.kept, source, context.run)
+    : { problem: HASH_MISMATCH };
+  ends.throwIfAborted();
+  if (found.problem) throw await refuseSession(context, current, found.problem);
+  const declared = { bytes: file.bytes, sha256: file.sha256, contentType: file.format.contentType };
   const store = context.site.store;
-  const written = await putImmutableStream(store, file.key, () => readers.stream(), options);
-  await writeReceipt(store, file);
+  const open = () => {
+    hold.copyBegins();
+    return readers.stream();
+  };
+  const written = await putImmutableStream(store, file.key, open, { ...declared, onWritten: hold.copyWrote });
+  ends.throwIfAborted();
+  await writeReceipt(store, file, found.facts);
+  ends.throwIfAborted();
   return markComplete(context, current, { status: 'present', created: written.created });
 }
 

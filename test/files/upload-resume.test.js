@@ -68,6 +68,7 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: MiB, verifyExisting: false, now: () => clock },
       principal: record.principal,
+      purpose: 'sources',
     };
     for (let n = 4; n <= 5; n++) {
       const piece = bytes.subarray((n - 1) * MiB, n * MiB);
@@ -113,6 +114,7 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
     const file = await localFile(t.scratch, 'race.mp3', bytes);
     const declared = declare(SETTINGS, file).file;
     const context = (principal) => ({
+      purpose: 'sources',
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: MiB, verifyExisting: false, now: () => clock },
       principal,

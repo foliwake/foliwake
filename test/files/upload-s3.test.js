@@ -103,6 +103,7 @@ describe('upload routes over SeaweedFS', { skip: env.skip, timeout: 240_000 }, (
     const file = await localFile(t.scratch, 'race.mp3', bytes);
     const declared = declare(SETTINGS, file).file;
     const context = (principal) => ({
+      purpose: 'sources',
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: 5 * MiB, verifyExisting: false, now: Date.now },
       principal,

@@ -3,8 +3,8 @@
 Status: **draft.** Of this document the engine implements the key classes of §8 for image originals (stored at
 `private/` by the files API, [files-api.md](files-api.md), "Originals"), and the journal of contract A in
 `src/catalog` (§2–§5: the root, genesis, commit, adoption, request status and replay, for both schemas of entries),
-with the core procedures `media.*` of §11 over it and the browser sessions of §12. Those that read know items of every
-kind; those that write take still images only yet. Of contract B it implements references to pictures
+with the core procedures `media.*` of §11 over it, for files of every kind, and the browser sessions of §12, which send
+still images only yet. Of contract B it implements references to pictures
 (§6) and their release bindings (§7), from a preview to publication, migration and rollback. It is written first so
 that the parts that follow are built against one text and one set of golden vectors (§10). A part marked **reserved**
 is named here so that later work does not collide with it; its rules are not fixed yet. A part marked
@@ -540,8 +540,7 @@ those of `/1`; the table is part of the journal's format and is not made from th
 
 `fwdl` ("opaque download") is a format of storage, not of the file: bytes that nobody checked and that are only ever
 downloaded (§8.1). It belongs to `file` alone and never to another kind. When an extension gets a kind of its own later,
-items made before stay of the kind `file`. **Nothing makes an item of the kind `file` yet**: the journal reads and
-replays one, the procedures of §11 take none.
+items made before stay of the kind `file`. Pages cannot link an item of another kind than `image` yet (§6).
 
 A version whose extension belongs to no kind, whose class is not the class of the kind its extension belongs to,
 or, in `item.create`, whose extension is not of the item's kind, is malformed: no correct writer makes it, and a
@@ -737,7 +736,7 @@ Content names an item with a reference in the place of a path:
   page field `image`, a block field that takes an image or a file
   ([content-components.md](content-components.md) §5).
 
-- Today only images may name an item, and the catalog holds still images only. A link that names one is
+- Today only images may name an item, and only one that is a picture. A link that names one is
   `CONTENT_URL_SCHEME` with a text that says so; an item that is no picture is `CONTENT_ASSET_KIND`.
 - The author's alt text wins. Where it is missing (`![](asset:…)`), the page takes the item's own, in the page's
   language, then its primary subtag, then the site's default language; `CONTENT_IMAGE_ALT_MISSING` is given only when
@@ -1105,16 +1104,17 @@ took.
   whether each is there and for its size, never for its bytes. It needs `storage.inspect`, as for the other private keys
   it names. What the catalog says of an item now, its title, path and current version, it adds only after the check of
   §9, apart from what the release bound (`item.now`), and reads it within its own time through a handle that only reads.
-- A release never lists a `private/` key in `media`, and nothing that names bytes by hash alone (a batch check, a
-  link to a file) can name one.
+- A release never lists a `private/` key in `media`, and nothing that names bytes by hash alone can read one. The batch
+  check for the catalog tells who may change the catalog whether the store has a picture, and none of its bytes
+  ([files-api.md](files-api.md), "Files of the media catalog").
 - The same bytes may exist in both classes. They are then two objects, on purpose.
 - Derived private files have keys below `private/derived/` (**reserved**).
 
 ### 8.1 Files that are only downloaded (`fwdl`)
 
-The policy for versions of the kind `file` (§4.1). Every responder below follows it. Nothing writes a key
-`media/<sha256>.fwdl` yet: no upload takes one, no procedure of the catalog makes such a version and no release lists
-one, so today the rules decide only about objects that somebody put into the storage by other means.
+The policy for versions of the kind `file` (§4.1). Every responder below follows it. The uploads for the catalog store
+such files ([files-api.md](files-api.md), "Files of the media catalog"), and the procedures of §11 name them. No page
+can link one and no release lists one yet, so a public address sends none today.
 
 - **Key.** `media/<sha256>.fwdl`, written once, at the upload. There is no private copy and no second one for
   publication. `original` is no part of the key: two items may share the bytes under two names.
@@ -1173,7 +1173,12 @@ one, so today the rules decide only about objects that somebody put into the sto
 
 - An address with another spelling of the extension (`.FWDL`) or with the author's own (`.html`) names no such file.
 - `fwdl` is no kind of data file: the engine's kinds registry refuses to start with it, `files.allow` cannot name it,
-  and a page, a pointer, a push or an upload that names one gets what any unknown extension gets.
+  and a page, a pointer, a push or an upload for a source that names one gets what any unknown extension gets. Only the
+  uploads for the catalog take it.
+- **Receipt.** An upload writes one for the format `fwdl`, which says that the bytes have the SHA-256 of the key;
+  nothing else is known of them. A version needs it (§11): it is what says that the whole file arrived. A download asks
+  for none, by hash or by version: the key is written only after the comparison, a version only with the receipt, and
+  the bytes are compared again on their way.
 - The promise is that opening the address never shows or runs the file. It is not that scripts of the site cannot fetch
   its bytes: they are the site's own code.
 
@@ -1249,9 +1254,7 @@ its uses record key and its bindings digest.
 ## 11. Core procedures
 
 `media.*` of core, over `/api/rpc` for a client with a sign-in key. They serve the files of one site; its scope is
-`{org, site}` of that site. Those that read answer for items of every kind (§4.1). Those that write take still images
-only (kind `image`) as files yet; a file of another kind is refused (`MEDIA_KIND_UNSUPPORTED`). An item of another kind
-is edited, moved, trashed and restored as a picture is.
+`{org, site}` of that site. They take files of every kind (§4.1).
 
 | Procedure | Needs | Does |
 | --- | --- | --- |
@@ -1307,12 +1310,25 @@ is edited, moved, trashed and restored as a picture is.
   - It cannot tell a page that was never previewed, a draft on a computer, a branch preview, or a release that is neither
     live nor the preview; nor at which places of a page the item stands. That a uses record is missing is not told here:
     the versions a page shows are known from its entry.
-- **Bytes** never travel here. A file is uploaded through the files API first and named as `{sha256, bytes, ext}`.
-  Before a version names it, in this order: the site's limit for an original, as at the upload; the site's store holds
+- **A file is named as it is meant.** The caller says whether a file is of a format the catalog knows and checks, or
+  only downloaded, and nothing falls back from one to the other:
+  - `{sha256, bytes, ext}` with `ext` of a known format (§4.1): an item of the kind of that format;
+  - `{sha256, bytes, ext: "fwdl", original}` for any other file, or for one that did not pass the check of its format:
+    an item of the kind `file`. `original` is required: the extension the file had, `[a-z0-9]{1,16}`, or `bin` for none.
+  - Another `ext` is `MEDIA_KIND_UNSUPPORTED`, a missing or needless `original` `MEDIA_FILE_INVALID`. The first, and
+    every refusal of a file as one of its format, names the way out ([files-api.md](files-api.md), "Files of the media
+    catalog").
+  - A new version is of the kind of its item (`CATALOG_KIND_DIFFERS`): a PDF cannot replace a recording. A version of
+    the kind `file` may have another `original` than the one before.
+- **Bytes** never travel here. A file is uploaded for the catalog first ([files-api.md](files-api.md)); an original of a
+  picture that was sent whole to `/files/` counts too.
+  Before a version names it, in this order: the limits of its format, as at the upload; the site's store holds
   the object (possession; the refusal `MEDIA_FILE_NOT_STORED` is the same for a file only another site has), it has that
   size, and a receipt covers its format's current check. An object without its receipt is checked then, and every object
-  with `FOLIWAKE_VERIFY_EXISTING=1`. All of it runs inside the write (§2.4), under the lease that a reset and the switch
-  of a move hold too, so the bytes are there when the version is committed.
+  with `FOLIWAKE_VERIFY_EXISTING=1`; but an indexed or a `fwdl` file over 64 MiB is `MEDIA_FILE_NOT_VERIFIED` until its
+  receipt is there, since reading it takes minutes: the client asks the batch check until it says `present`. All of it
+  runs inside the write (§2.4), under the lease that a reset and the switch of a move hold too, so the bytes are there
+  when the version is committed.
 - **Requests.** Each change carries a request id of §3, made by the client, and is one entry. The changes of an entry
   follow from the input alone: the id of a new item is `as_` and the first 20 bytes, 5 bits of each, of the SHA-256 of
   `["catalog-item/1", <site>, <request id>]` as JSON. So a retry has the same payload and gets the first answer: the
@@ -1327,7 +1343,8 @@ is edited, moved, trashed and restored as a picture is.
 - **Revisions.** A change of an item names the `rev` its client saw; `CATALOG_ITEM_CHANGED` when it is another one now.
 - **Exact duplicates** (the SHA-256 and format of the *current* version). `media.create` at the path of an item that
   shows the same file, and `media.addVersion` with the file the item shows, change nothing and write nothing
-  (`unchanged`).
+  (`unchanged`). The same bytes with another `original` are another file there, so a wrong one is corrected by a new
+  version; to other items they are a duplicate.
   `media.create` at a free path while another item shows the same file is refused naming an item the caller may read
   (`MEDIA_DUPLICATE`), unless `allowDuplicate` is set. A version may have bytes another item also has, or an older
   version of its own.
@@ -1390,6 +1407,7 @@ preview host of the same domain, cannot make the browser send anything here.
 
 - **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
 - **An original** is sent to the site as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
+  The uploads for the catalog do not answer a session yet, so no other file can be sent from a browser.
 - **A thumbnail** is read by item and version, never by hash:
 
   ```http

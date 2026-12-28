@@ -90,9 +90,10 @@ export async function mediaSites({ ids = ['a', 'b'], faulty = false, sources } =
   for (const site of ids) ok(await finished(operator, await operator.code.prepare({ site })), 'prepare');
   const api = await startTestApi({ runtime });
   const key = await keyFor(api, OWNER);
-  const upload = async (site, bytes, ext = 'png') => {
+  /** `files`: where it is sent, `files` as for a source or `media/files` for the catalog. */
+  const upload = async (site, bytes, ext = 'png', files = 'files') => {
     const file = fileOf(bytes, ext);
-    const response = await fetch(`${api.base}/api/sites/${site}/files/${file.sha256}.${ext}`, {
+    const response = await fetch(`${api.base}/api/sites/${site}/${files}/${file.sha256}.${ext}`, {
       method: 'PUT',
       headers: { authorization: `Bearer ${key}` },
       body: bytes,

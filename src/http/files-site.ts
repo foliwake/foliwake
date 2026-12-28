@@ -12,6 +12,7 @@ import type { FileSite } from '../files/upload/context.js';
 import { processScratchDir } from '../files/upload/scratch-folder.js';
 import { checkBinding } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
+import { fileRulesOf } from '../sites/file-settings.js';
 import type { Store } from '../store/types.js';
 
 // What changed at the site since `config` was read: its settings name another storage, or the storage is not bound to
@@ -24,7 +25,7 @@ async function changedSince(runtime: CoreRuntime, store: Store, config: Credenti
     () => false,
   );
   if (!isBound) return 'storage';
-  return isDeepStrictEqual(now.data ?? null, config.data ?? null) ? null : 'files';
+  return isDeepStrictEqual(fileRulesOf(now), fileRulesOf(config)) ? null : 'files';
 }
 
 export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<FileSite> {
@@ -34,7 +35,7 @@ export async function fileSiteOf(runtime: CoreRuntime, site: CoreSite): Promise<
     id: site.id,
     store,
     storage: config.storageTarget,
-    settings: config.data ?? null,
+    ...fileRulesOf(config),
     scratchDir,
     changed: () => changedSince(runtime, store, config),
   };

@@ -5,6 +5,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import type { FileSite } from './context.js';
+import { endReservation } from './disk-reservations.js';
 import * as ledger from './spool-ledger.js';
 import { UPLOAD_ID, isPartName, sessionDir, settleNow, unlinkCharged } from './spool-files.js';
 
@@ -24,7 +25,8 @@ async function removeNow(dir: string): Promise<void> {
 /** Removes a session's spooled parts (as the budget invariant allows) and stops its attempts; never throws. */
 export async function removeSpool(site: FileSite, id: string): Promise<void> {
   const dir = sessionDir(site, id);
-  await ledger.inTurn(dir, () => removeNow(dir)).catch(() => {});
+  await ledger.folderTurns.following(dir, () => removeNow(dir)).catch(() => {});
+  endReservation(dir);
 }
 
 /** How long a session's folder rests before a sweep asks whether its session still needs it. */

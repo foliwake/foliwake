@@ -48,8 +48,8 @@ export async function startUploadApi({ partBytes = MiB, now, checkPool, largeOve
     ownerKey,
     authorKey,
     /** Sets the site's store (and settings) for the next requests. */
-    use(store, settings = SETTINGS, scratchDir = scratch) {
-      state.site = { id: 'acme', store, storage: 'test-storage', settings, scratchDir };
+    use(store, settings = SETTINGS, scratchDir = scratch, more = {}) {
+      state.site = { id: 'acme', store, storage: 'test-storage', settings, scratchDir, ...more };
     },
     client: (token = ownerKey, extra = {}) => ({ origin: api.base, site: 'acme', token, ...extra }),
     async close() {

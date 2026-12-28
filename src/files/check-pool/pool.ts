@@ -8,7 +8,7 @@
 // Everything a check reads from a store is read while it runs, under one signal for its time and its caller (limit.ts).
 // A check without a verdict is an error (CheckUnfinished, the signal's reason, or the failed read), never a pass; its
 // thread is replaced, and the next check waits until the old one is gone and its read is cancelled, so reads that stall
-// never pile up.
+// do not pile up. A store that never ends a cancelled read is waited for DRAIN_MS: then one read is left behind.
 //
 // A large file of the store has a pool of its own with one thread (upload/large-checks.ts): its check takes minutes and
 // must hold up neither the small uploads nor a sync here.
@@ -24,6 +24,8 @@ export const CHECK_THREADS = 2;
 export const QUEUED_UPLOADS = 8;
 /** Three times the slowest 64 MiB file measured, for a server slower or busier than a laptop. */
 export const CHECK_DEADLINE_MS = 180_000;
+/** A store that does not end a cancelled read for so long is not waited for any more. */
+export const DRAIN_MS = 30_000;
 /** An idle thread is ended after this long. */
 const IDLE_MS = 30_000;
 
@@ -40,6 +42,8 @@ export interface PoolOptions {
   threads?: number;
   queuedUploads?: number;
   deadlineMs?: number;
+  /** How long an ended check may take to let go of its reads; then its thread serves the next one all the same. */
+  drainMs?: number;
   /** The thread's script (tests put one that hangs or crashes here). */
   script?: URL;
 }
@@ -67,10 +71,23 @@ function stopped({ signal }: CheckLimit): Promise<never> {
   });
 }
 
+/** Settles with `work`, however it ends, or after `ms`. */
+async function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const over = new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)));
+  const ended = work.then(
+    () => {},
+    () => {},
+  );
+  await Promise.race([ended, over]);
+  clearTimeout(timer);
+}
+
 export class CheckPool {
   readonly #threads: number;
   readonly #queuedUploads: number;
   readonly #deadlineMs: number;
+  readonly #drainMs: number;
   readonly #all: readonly CheckThread[];
   readonly #free: CheckThread[];
   readonly #running = new Map<Job, CheckLimit>();
@@ -81,6 +98,7 @@ export class CheckPool {
     this.#threads = options.threads ?? CHECK_THREADS;
     this.#queuedUploads = options.queuedUploads ?? QUEUED_UPLOADS;
     this.#deadlineMs = options.deadlineMs ?? CHECK_DEADLINE_MS;
+    this.#drainMs = options.drainMs ?? DRAIN_MS;
     const script = options.script ?? new URL('./worker.js', import.meta.url);
     this.#all = Array.from({ length: this.#threads }, () => new CheckThread(script));
     this.#free = [...this.#all];
@@ -137,7 +155,7 @@ export class CheckPool {
     this.#running.set(job, limit);
     const work = thread.run(job.check, limit);
     await Promise.race([work, stopped(limit)]).then(job.resolve, job.reject);
-    await work.catch(() => {});
+    await settledWithin(work, this.#drainMs);
     limit.release();
     this.#running.delete(job);
     this.#free.push(thread);

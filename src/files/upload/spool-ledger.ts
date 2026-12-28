@@ -4,33 +4,59 @@
 // folder is private to the process (scratch-folder.ts), so nothing else changes what this ledger describes.
 import path from 'node:path';
 
-/** Steps on one session folder that must not interleave, by folder: each waits for the one before it. */
-const turns = new Map<string, Promise<void>>();
+import { uploadsBusy } from './problems.js';
+import { TurnQueue } from './turn-queue.js';
 
-/** Runs `step` once every step queued on the folder before it has ended. */
-export async function inTurn<T>(dir: string, step: () => Promise<T>): Promise<T> {
-  const before = turns.get(dir) ?? Promise.resolve();
-  const mine = before.then(step);
-  const done = mine.then(
-    () => {},
-    () => {},
-  );
-  turns.set(dir, done);
-  try {
-    return await mine;
-  } finally {
-    if (turns.get(dir) === done) turns.delete(dir);
-  }
+/** How many requests may have or await their turn at one folder. A client sends its parts one after the other. */
+export const FOLDER_REQUESTS_AT_ONCE = 32;
+
+/** Steps on one session folder that must not interleave, by folder: each waits for the one before it. */
+export const folderTurns = new TurnQueue(FOLDER_REQUESTS_AT_ONCE, () =>
+  uploadsBusy('Many requests are changing this upload; ask again shortly.'),
+);
+
+/** A file the folder charges: its bytes in full, a reservation's or a part's, and how many the disk has taken. */
+interface Charge {
+  bytes: number;
+  onDisk: number;
 }
 
-/** By folder: every file name the folder charges, with its bytes (a reservation's, or a part's). */
-const ledgers = new Map<string, Map<string, number>>();
+/** By folder: every file name the folder charges. */
+const ledgers = new Map<string, Map<string, Charge>>();
 
-const ledgerOf = (dir: string): Map<string, number> => ledgers.get(dir) ?? new Map<string, number>();
+const ledgerOf = (dir: string): Map<string, Charge> => ledgers.get(dir) ?? new Map<string, Charge>();
+const chargesOf = (dir: string): Charge[] => [...ledgerOf(dir).values()];
 
-/** Charges a file to the folder; only in the folder's turn (a charge is added only after its count). */
-export function charge(dir: string, name: string, bytes: number): void {
-  ledgers.set(dir, ledgerOf(dir).set(name, bytes));
+let written = 0;
+
+/** Every byte this process wrote for uploads since it began: how much came in between is the difference of two. */
+export const writtenSoFar = (): number => written;
+
+/** The disk took so many more bytes. */
+export const countWritten = (bytes: number): void => void (written += bytes);
+
+/**
+ * Charges a file to the folder; only in the folder's turn (a charge is added only after its count). `onDisk`: what of
+ * it the disk has already; nothing of a reservation.
+ */
+export function charge(dir: string, name: string, bytes: number, onDisk = 0): void {
+  ledgers.set(dir, ledgerOf(dir).set(name, { bytes, onDisk }));
+}
+
+/** The disk took so many more bytes of a charged file. */
+export function wrote(dir: string, name: string, bytes: number): void {
+  countWritten(bytes);
+  const charged = ledgerOf(dir).get(name);
+  if (charged !== undefined) charged.onDisk += bytes;
+}
+
+/** Takes a file that is about to be unlinked off the disk; answers how to put it back if it stays. */
+export function leaveDisk(dir: string, name: string): () => void {
+  const charged = ledgerOf(dir).get(name);
+  if (charged === undefined) return () => {};
+  const { onDisk } = charged;
+  charged.onDisk = 0;
+  return () => void (charged.onDisk = onDisk);
 }
 
 /** Lets a file's charge go: only once the file is gone and nothing holds it open. */
@@ -40,12 +66,15 @@ export function discharge(dir: string, name: string): void {
   if (ledger.size === 0) ledgers.delete(dir);
 }
 
-export const chargeOf = (dir: string, name: string): number | undefined => ledgerOf(dir).get(name);
+export const chargeOf = (dir: string, name: string): number | undefined => ledgerOf(dir).get(name)?.bytes;
 
 export const chargedNames = (dir: string): string[] => [...ledgerOf(dir).keys()];
 
-/** The bytes the folder charges now. */
-export const chargedIn = (dir: string): number => [...ledgerOf(dir).values()].reduce((sum, bytes) => sum + bytes, 0);
+/** The bytes the folder charges now, written or not: what its session's budget is held to. */
+export const chargedIn = (dir: string): number => chargesOf(dir).reduce((sum, { bytes }) => sum + bytes, 0);
+
+/** The bytes of the folder that are on the disk now, and so missing from its free space (disk-reservations.ts). */
+export const onDiskIn = (dir: string): number => chargesOf(dir).reduce((sum, { onDisk }) => sum + onDisk, 0);
 
 /** Part files in use, by path, with how many users. */
 const pins = new Map<string, number>();
