@@ -148,7 +148,8 @@ export async function snapshotReadError(folder: string, sourceId: string, error:
   if (!(await isThere(folder))) {
     const message =
       `${name} is not on this server any more: old snapshots are removed after a time. ` +
-      'Sync the source again, then update the preview.';
+      'Sync the source again, then update the preview. ' +
+      'If it is the selected one, restore the state folder from a backup.';
     return new SourceError('SOURCE_SNAPSHOT_GONE', message, message);
   }
   if (await isThere(path.join(folder, 'manifest.json'))) return error;

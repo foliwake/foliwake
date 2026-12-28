@@ -23,7 +23,7 @@ interface Operation {
   at: number;
   snapshots: string[];
   target: string | null;
-  generation: number;
+  generation: unknown;
   /** The other releases it names: the one it starts from, goes back to, or was reviewed in. */
   releases: string[];
 }
@@ -77,7 +77,7 @@ function toOperation(row: Record<string, unknown>): Operation {
     at: timeOf(row.updated_at),
     snapshots: snapshotsIn(inputs, id),
     target: typeof target === 'string' ? target : null,
-    generation: typeof generation === 'number' ? generation : 0,
+    generation,
     releases: named.filter((release): release is string => typeof release === 'string'),
   };
 }
@@ -110,6 +110,14 @@ function neededBy(operation: Operation, makers: ReadonlyMap<string, Operation>):
   return [...operation.snapshots, ...named];
 }
 
+/** By the generation of the preview, never by the clock. */
+function newestPreview(operations: readonly Operation[]): Operation | undefined {
+  const previews = operations.filter(({ kind, state }) => kind === 'preview' && COMMITTED.has(state));
+  const unreadable = previews.find(({ generation }) => !Number.isSafeInteger(generation));
+  if (unreadable) throw new Error(`The generation of preview ${unreadable.id} cannot be read. ${NOTHING_REMOVED}`);
+  return previews.sort((a, b) => Number(b.generation) - Number(a.generation))[0];
+}
+
 /** Throws when a record cannot be read, or an unfinished operation names what is not known: nothing may be removed. */
 export function operationUses(db: DatabaseSync): OperationUses {
   const operations = readOperations(db);
@@ -119,27 +127,25 @@ export function operationUses(db: DatabaseSync): OperationUses {
     for (const snapshot of snapshots) usedAt.set(snapshot, Math.max(at, usedAt.get(snapshot) ?? 0));
   }
   const unfinished = operations.filter(({ state }) => !FINISHED.has(state));
-  const previews = operations.filter(({ kind, state }) => kind === 'preview' && COMMITTED.has(state));
-  // By the generation of the preview, never by the clock.
-  const [preview] = previews.sort((a, b) => b.generation - a.generation);
   return {
     unfinished: new Set(unfinished.flatMap((operation) => neededBy(operation, makers))),
-    preview: new Set(preview?.snapshots),
+    preview: new Set(newestPreview(operations)?.snapshots),
     usedAt,
   };
 }
 
 /** A snapshot as the selected one of its source. */
 export interface SelectedUse {
-  /** The sequence of its last selection. */
+  /** The sequence of its last selection; 0: only selections that may never have finished. */
   sequence: number;
   /** When the next one was selected; the current one has no end. */
   until: number;
 }
 
 /**
- * Snapshot → its last use as the selected one. A row still `selecting` under a newer selection never was one
- * (selection-evidence.ts). Null when this database does not know the current selection (it was restored from an
+ * Snapshot → its last use as the selected one. A row still `selecting` under a newer selection stopped halfway, or it
+ * finished after the backup this database was restored from. So it counts for the time until the next selection, but
+ * not for the order. Null when this database does not know the current selection (it was restored from an
  * older backup, or selected.json is lost): then it does not know the ones just before either.
  */
 export function selectedUses(
@@ -153,15 +159,19 @@ export function selectedUses(
   const rows = hasTable(db, 'source_selections') ? db.prepare(query).all(site, source) : [];
   const isCurrent = (row: Record<string, unknown>): boolean =>
     row.sequence === current?.sequence && row.snapshot === current?.snapshot;
-  const selections = rows.filter((row) => row.state === 'selected' || isCurrent(row));
+  const isSelection = (row: Record<string, unknown>): boolean => row.state === 'selected' || isCurrent(row);
+  const selections = rows.filter(isSelection);
   if (current === null ? selections.length > 0 : !selections.some(isCurrent)) return null;
   const uses = new Map<string, SelectedUse>();
-  selections.forEach((row, index) => {
-    const next = selections[index + 1];
-    uses.set(String(row.snapshot), {
-      sequence: Number(row.sequence),
-      until: next === undefined ? NO_END : timeOf(next.at),
+  for (const row of rows) {
+    const snapshot = String(row.snapshot);
+    const next = selections.find(({ sequence }) => Number(sequence) > Number(row.sequence));
+    const until = next === undefined ? NO_END : timeOf(next.at);
+    const earlier = uses.get(snapshot) ?? { sequence: 0, until: 0 };
+    uses.set(snapshot, {
+      sequence: isSelection(row) ? Number(row.sequence) : earlier.sequence,
+      until: Math.max(until, earlier.until),
     });
-  });
+  }
   return uses;
 }

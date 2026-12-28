@@ -300,12 +300,13 @@ time. The two numbers are the site setting `snapshots: { keepDays, keepLast }`; 
 
 *Order.* The newest preview is the one of the highest generation, the last used snapshots go by the sequence of their
 selection, never by the clock. When the state database does not know the current selection of a source (it was restored
-from an older backup), nothing of that source is removed and the report names it.
+from an older backup), nothing of that source is removed and the report names it. A selection recorded as not finished may have finished after such a
+backup: its snapshot counts as used until the next selection, but not among the last `keepLast`.
 
 *Running readers.* `keepDays` is at least 7. A reader opens the snapshot that is selected when it starts; that one stays
 for a week or more after it is replaced, however many selections follow. So readers register nothing. A process that
 reads one snapshot for longer than `keepDays` after it was replaced (a `foliwake dev` left open) has to be restarted,
-and an editor integration command that stopped halfway and is resumed later than that ends with `SOURCE_SNAPSHOT_GONE`.
+and an editor integration command that stopped halfway and is resumed later than that may end with `SOURCE_SNAPSHOT_GONE`.
 
 *Cleanup.* It runs after every sync that selected another snapshot (not after one that found no changes), and for every
 source as `foliwake source gc --apply`, by the setting as the configuration has it at that moment. A snapshot leaves its folder in one step, so it is whole or gone. When the
@@ -313,7 +314,7 @@ setting, the selection or an operation's record cannot be read, or an unfinished
 not know, nothing is removed.
 
 *Missing snapshots.* Asking for a snapshot that is not there is `SOURCE_SNAPSHOT_GONE`; for one without its manifest,
-`SOURCE_SNAPSHOT_DAMAGED`. The cleanup never removes the selected one. Other errors of the file system stay what
+`SOURCE_SNAPSHOT_DAMAGED`. The cleanup never removes the selected one; a lost one is restored from a backup. Other errors of the file system stay what
 they are.
 
 Sync never changes refs (neither refs/preview.json nor refs/live.json). A successful preview changes refs/preview.json by contract, never refs/live.json; publication changes refs/live.json. Preview and publication name selected retained snapshots, preserve unrelated pages, and reuse existing code-compatibility/rebase checks. Rollback and visitor delivery work when every source is offline. Disabling/uninstalling a plugin leaves published pages, ownership reservations and the selected snapshot intact; further sync fails with an actionable unavailable-plugin status that says the source is disabled or the plugin uninstalled, which snapshot stays selected, that published pages are kept and that ownership stays reserved. *Disabled sources:* a disabled source whose plugin is not installed is accepted in the configuration; its last complete valid snapshot may be explicitly published without the plugin; code-compatibility and path-conflict checks remain mandatory.

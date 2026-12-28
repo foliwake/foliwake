@@ -1051,7 +1051,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   live. Live pages, history and rollback come from the object store and do not need them. There is no command to get
   the source files of an old version back: keep them in Git or in the document itself, or set `keepDays` to
   `"forever"`. A command that asks for a removed snapshot answers `SOURCE_SNAPSHOT_GONE`: sync the source, then update
-  the preview. So does an update in the Drupal editor that stopped halfway and goes on later than `keepDays`.
+  the preview. An update in the Drupal editor that stopped
+  halfway and goes on later than `keepDays` may end with it too.
 - The cleanup never removes the selected snapshot. When it is lost or damaged (`SOURCE_SNAPSHOT_DAMAGED`: its manifest
   is missing), restore the state folder from a backup; a sync does not always repair it.
 - After the state database was restored from an older backup, it may not know which snapshot is selected. Nothing of such

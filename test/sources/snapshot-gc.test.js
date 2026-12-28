@@ -81,7 +81,8 @@ describe('snapshot retention and GC (F5)', () => {
     db.exec('CREATE TABLE IF NOT EXISTS operations (operation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, intent TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, message TEXT)');
     const insert = "INSERT INTO operations VALUES ('op_1', 'preview', 'committed', ?, ?, ?, NULL)";
     const at = '2026-11-01T10:00:00.000Z';
-    db.prepare(insert).run(JSON.stringify({ inputs: { lessons: { snapshot: named } } }), at, at);
+    const intent = { target: { generation: 1 }, inputs: { lessons: { snapshot: named } } };
+    db.prepare(insert).run(JSON.stringify(intent), at, at);
     db.close();
     const namedManifest = await readManifest(site, 'lessons', named);
     for (let n = 5; n <= 7; n += 1) {

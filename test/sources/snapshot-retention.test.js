@@ -284,6 +284,9 @@ test('nothing is removed when an operation or a selection cannot be read', async
   context.sql("UPDATE operations SET intent = '{\"inputs\":' WHERE state = 'prepared'");
   await refused(/The operations in the state database cannot be read \(malformed JSON\)\. No snapshot was removed/);
   context.sql("DELETE FROM operations WHERE state = 'prepared'");
+  context.record('preview', 'done', { target: { generation: '9' }, inputs: {} });
+  await refused(/The generation of preview op_preview_done cannot be read\. No snapshot was removed/);
+  context.sql("DELETE FROM operations WHERE kind = 'preview'");
 
   const file = path.join(sourceDir(context.site, 'docs'), 'selected.json');
   const text = await readFile(file, 'utf8');
@@ -432,6 +435,30 @@ test('a restored state database that does not know the current selection removes
   await rm(path.join(sourceDir(context.site, 'docs'), 'selected.json'));
   assert.deepEqual((await context.gc(false)).skipped, ['docs'], 'the file is lost, the database had one');
 });
+
+for (const { name, setting, before } of [
+  { name: 'keepDays 7, keepLast 1', setting: { keepDays: 7, keepLast: 1 }, before: 0 },
+  { name: 'the defaults and a longer history', setting: undefined, before: 5 },
+]) {
+  test(`restored from a backup made during a sync, the next sync keeps what was replaced: ${name}`, async (t) => {
+    const context = await siteWithDocs(t);
+    context.site.snapshots = { keepDays: 'forever' };
+    for (let n = 0; n < before; n += 1) await context.sync();
+    const replaced = await context.sync();
+    const { sequence } = await readSelection(context.site, 'docs');
+    await context.sync(40);
+    // The backup: made before the last sync selected, so the row of the one before was not confirmed yet.
+    context.sql(`DELETE FROM source_selections WHERE sequence > ${sequence}`);
+    context.sql(`UPDATE source_selections SET state = 'selecting' WHERE sequence = ${sequence}`);
+    context.site.snapshots = setting;
+    assert.deepEqual((await context.gc(false)).skipped, ['docs']);
+
+    await context.sync(0.01);
+    assert.ok((await context.snapshots()).includes(replaced), 'made 40 days ago, replaced minutes ago');
+    await context.sync(31);
+    assert.ok(!(await context.snapshots()).includes(replaced), 'replaced longer ago than keepDays');
+  });
+}
 
 test('a sync cleans by the setting of now, not of its start; one it cannot read removes nothing', async (t) => {
   const context = await siteWithDocs(t);
