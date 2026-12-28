@@ -349,8 +349,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A file that is spooled needs room on the server's disk for itself and two parts, and on a local folder storage twice
     its size: it is refused before the first part when the room is not there (`FILE_SCRATCH_FULL`). One that was idle
     for 10 minutes can be refused later too, also when it completes: its parts stay, and it goes on when there is room.
-    Two servers on one disk do not know of each other's uploads, and the storage folder is taken to be on the same disk as the state
-    folder.
+    Two servers on one disk do not know of each other's uploads, and the storage folder is taken to be on the same
+    disk as the state folder.
   - A conditional completion (`If-None-Match: *` on `CompleteMultipartUpload`) and the part tests are verified on
     SeaweedFS 4.48 only, where two completions of one file at the same moment may both write it (the same checked
     bytes, written twice); AWS S3 documents it; R2 and MinIO are not verified. The completion request has the store's
