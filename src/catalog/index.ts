@@ -10,7 +10,7 @@ export type { Budgets } from './journal/clock.js';
 export { crockford, newItemId, newRequestId, requestTime } from './journal/ids.js';
 export { CATALOG_PREFIX, EPOCH_KEY, GENESIS_KEY, MAX_GENERATION, MAX_SEQ, entryKey } from './journal/keys.js';
 export { voidCodeOf } from './journal/refusals.js';
-export { CATALOG_KINDS, kindOfExt } from './rules/kinds.js';
+export { CATALOG_KINDS, PICTURE_KIND, classOfKind, isPictureVersion, kindOfExt } from './rules/kinds.js';
 export { isItemIdOf, isPath, timeOfRequestId } from './rules/values.js';
 export type { RequestStatus, RootSummary } from './journal/status.js';
 export type * from './journal/types.js';
@@ -34,6 +34,7 @@ export {
   requireOriginal,
   storedOriginals,
 } from './asset-objects.js';
+export { openOriginal } from './original-stream.js';
 export { badReference, unknownAsset } from './asset-problems.js';
 export { type AssetAvailability, assetAvailability } from './asset-availability.js';
 export { type ReviewedAssetsOptions, type ReviewedUses, readReviewedUses, reviewedAssets } from './reviewed-assets.js';

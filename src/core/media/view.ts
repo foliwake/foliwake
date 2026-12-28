@@ -1,7 +1,7 @@
 // Items as core answers them: the only way an item leaves core, so the access check is asked here for the very item that
 // is shown, be it one of the state, one a commit just left or one replayed from the journal's history. The facts of a version (width and height) come from the validation receipt beside its
 // bytes; nothing else the file holds, such as its EXIF, is ever read out.
-import { type CatalogItem, type ItemVersion, historyOf } from '../../catalog/index.js';
+import { type CatalogItem, type ItemVersion, historyOf, isPictureVersion } from '../../catalog/index.js';
 import type { ImageFacts } from '../../files/facts.js';
 import { imageFactsOf } from '../../files/upload/receipts.js';
 import type { Media } from './access.js';
@@ -11,7 +11,14 @@ import type { ItemRow, ItemView } from './schemas.js';
 
 type ReadFacts = (version: ItemVersion) => Promise<ImageFacts | null>;
 
-const versionOf = ({ n, sha256, ext, bytes, at, by }: ItemVersion) => ({ n, sha256, ext, bytes, at, by });
+const versionOf = ({ n, sha256, ext, bytes, original, at, by }: ItemVersion) => ({
+  ...{ n, sha256, ext, bytes, at, by },
+  original: original ?? null,
+});
+
+/** The width and height of a picture, by the receipt of its check; no store is asked about a file of another kind. */
+export const pictureFactsOf = async ({ store }: Media, version: ItemVersion): Promise<ImageFacts | null> =>
+  isPictureVersion(version) ? imageFactsOf(store, version) : null;
 
 const fieldsOf = ({ id, path, kind, title, fields, tags, rev, state, trashed }: CatalogItem) => ({
   id,
@@ -48,7 +55,7 @@ async function viewWith(media: Media, item: CatalogItem, factsOf: ReadFacts): Pr
 }
 
 export const viewOf = (media: Media, item: CatalogItem): Promise<ItemView> =>
-  viewWith(media, item, (version) => imageFactsOf(media.store, version));
+  viewWith(media, item, (version) => pictureFactsOf(media, version));
 
 /**
  * The view of an item whose change is saved: a receipt that cannot be read leaves its width and height null and is no
@@ -65,7 +72,7 @@ export async function savedViewOf(media: Media, item: CatalogItem): Promise<Item
   return viewWith(media, item, async (version) => {
     if (!isAnswering) return null;
     try {
-      return await imageFactsOf(media.store, version);
+      return await pictureFactsOf(media, version);
     } catch {
       isAnswering = false;
       return null;

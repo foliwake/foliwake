@@ -1,7 +1,7 @@
 // A small picture of one version of an item, for the dashboard: asked for by item and version, never by hash, and only
 // after the access check. Made at the request and kept nowhere: the tag of the answer follows from the original's hash,
 // so a browser that still has the picture is answered without a read of the original.
-import { type ItemVersion, kindOfExt } from '../../catalog/index.js';
+import { type ItemVersion, isPictureVersion } from '../../catalog/index.js';
 import { type ThumbnailProfile, THUMBNAIL_VERSION, encodeThumbnail } from '../../media/thumbnail.js';
 import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
@@ -27,8 +27,8 @@ export interface Thumbnail {
 const NOT_A_PICTURE = 'This item is not a picture, so there is no small picture of it.';
 
 /** Before the tag is made: a browser that sends a matching one would be told that it has the picture. */
-function requirePicture({ ext }: ItemVersion): void {
-  if (kindOfExt(ext) !== 'image') throw refusal('MEDIA_KIND_UNSUPPORTED', 'refused', NOT_A_PICTURE);
+function requirePicture(version: ItemVersion): void {
+  if (!isPictureVersion(version)) throw refusal('MEDIA_KIND_UNSUPPORTED', 'refused', NOT_A_PICTURE);
 }
 
 /** The picture of a version for a caller who may read its item; refused as `media.get` refuses the item. */

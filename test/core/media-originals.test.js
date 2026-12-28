@@ -50,7 +50,7 @@ test('each version answers its own bytes', async () => {
     const response = await read(`${item.id}/versions/${n + 1}`);
     assert.equal(response.status, 200);
     assert.equal(fileOf(Buffer.from(await response.arrayBuffer())).sha256, fileOf(expected).sha256);
-    assert.equal(response.headers.get('content-disposition'), 'attachment');
+    assert.equal(response.headers.get('content-disposition'), `attachment; filename="old-town-v${n + 1}.png"`);
   }
 });
 

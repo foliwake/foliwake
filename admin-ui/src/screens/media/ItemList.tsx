@@ -1,10 +1,11 @@
-// The pictures as a table or a grid. Each one is a link to its details (#/sites/<site>/media/<id>), so it opens by
-// mouse, by keyboard and from a shared address.
+// The pictures and files as a table or a grid. Each one is a link to its details (#/sites/<site>/media/<id>), so it
+// opens by mouse, by keyboard and from a shared address.
 import type { MediaRow } from '../../api/media-types';
 import { siteHash } from '../../routes';
 import { formatBytes } from '../storage/summary-texts';
-import { Thumb } from './Thumb';
+import { FileMark, Thumb } from './Thumb';
 import { altState, isAltMissing } from './alt-rows';
+import { formatName, isPicture, nounOf } from './file-kind';
 import { folderOf, nameOf } from './path-name';
 
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +18,13 @@ interface ListProps {
 }
 
 const pictureOf = (site: string, { id, current }: MediaRow) => ({ site, item: id, version: current.n });
+
+const lacksAlt = (item: MediaRow): boolean => isPicture(item) && isAltMissing(item.alt);
+
+function Face({ site, item, className }: { site: string; item: MediaRow; className: string }) {
+  if (!isPicture(item)) return <FileMark version={item.current} className={className} />;
+  return <Thumb of={pictureOf(site, item)} alt="" className={className} />;
+}
 
 const LINK = 'outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]';
 const HEAD = 'text-muted-foreground h-10 px-3 text-left text-xs font-medium';
@@ -33,16 +41,14 @@ function NameCell({ site, item }: { site: string; item: MediaRow }) {
   const folder = folderOf(item.path);
   return (
     <a href={siteHash(site, 'media', item.id)} className={cn(LINK, 'group flex min-w-0 items-center gap-3 rounded-md')}>
-      <Thumb of={pictureOf(site, item)} alt="" className="h-11 w-16 shrink-0 rounded-md max-md:h-14 max-md:w-20" />
+      <Face site={site} item={item} className="h-11 w-16 shrink-0 rounded-md max-md:h-14 max-md:w-20" />
       <span className="grid min-w-0">
         <span className="font-medium wrap-anywhere group-hover:underline">{nameOf(item.path)}</span>
         <span className="text-muted-foreground text-xs wrap-anywhere">
           {folder === '' ? '' : `${folder}/ · `}
-          {item.current.ext.toUpperCase()}
+          {formatName(item.current)}
         </span>
-        <span className="mt-1 md:hidden">
-          {isAltMissing(item.alt) ? <Badge variant="warning">No alt text</Badge> : null}
-        </span>
+        <span className="mt-1 md:hidden">{lacksAlt(item) ? <Badge variant="warning">No alt text</Badge> : null}</span>
       </span>
     </a>
   );
@@ -57,7 +63,7 @@ function Table({ site, items }: ListProps) {
       <table className="w-full text-sm">
         <thead className="border-b max-md:sr-only">
           <tr>
-            <th className={HEAD}>Picture</th>
+            <th className={HEAD}>{nounOf(items) === 'picture' ? 'Picture' : 'File'}</th>
             <th className={cn(HEAD, WIDE_ONLY)}>Alt text</th>
             <th className={cn(HEAD, WIDE_ONLY, 'text-right')}>Version</th>
             <th className={cn(HEAD, WIDE_ONLY, 'text-right')}>Size</th>
@@ -70,9 +76,7 @@ function Table({ site, items }: ListProps) {
               <td className={CELL}>
                 <NameCell site={site} item={item} />
               </td>
-              <td className={cn(CELL, WIDE_ONLY)}>
-                <AltBadge item={item} />
-              </td>
+              <td className={cn(CELL, WIDE_ONLY)}>{isPicture(item) ? <AltBadge item={item} /> : null}</td>
               <td className={cn(CELL, WIDE_ONLY, 'text-right tabular-nums')}>{item.current.n}</td>
               <td className={cn(CELL, WIDE_ONLY, 'text-right whitespace-nowrap tabular-nums')}>
                 {formatBytes(item.current.bytes)}
@@ -97,13 +101,13 @@ function Grid({ site, items }: ListProps) {
             href={siteHash(site, 'media', item.id)}
             className={cn(LINK, 'bg-card hover:border-primary block h-full overflow-hidden rounded-xl border')}
           >
-            <Thumb of={pictureOf(site, item)} alt="" className="aspect-4/3 w-full" />
+            <Face site={site} item={item} className="aspect-4/3 w-full" />
             <span className="grid gap-0.5 px-3 py-2">
               <span className="truncate text-sm font-medium" title={item.path}>
                 {nameOf(item.path)}
               </span>
               <span className="text-muted-foreground truncate text-xs">{folderOf(item.path) || 'No folder'}</span>
-              {isAltMissing(item.alt) ? (
+              {lacksAlt(item) ? (
                 <span className="mt-1">
                   <Badge variant="warning">No alt text</Badge>
                 </span>

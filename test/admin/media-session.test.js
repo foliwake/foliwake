@@ -10,11 +10,10 @@ import { after, before, test } from 'node:test';
 
 import sharp from 'sharp';
 
-import { newItemId, openSiteCatalog } from '../../dist/catalog/index.js';
 import { sessionMediaRoutes } from '../../dist/http/session-media.js';
 import { THUMBNAIL_VERSION } from '../../dist/media/thumbnail.js';
-import { openStore } from '../../dist/store/index.js';
-import { fileOf, grantOf, mediaSites, newRequest, png } from '../core/media-site.js';
+import { fileOf, grantOf, mediaSites, newRequest, placed, png } from '../core/media-site.js';
+import { assertPolicy } from '../helpers/download-site.js';
 import { signIn, startAdmin } from './helpers.js';
 
 let t;
@@ -166,20 +165,11 @@ test('a damaged original is said to be one, as a file and as a picture, without 
   }
 });
 
-/** An item that is a file to download, put into the catalog by its journal: no upload or procedure makes one yet. */
-async function downloadItem() {
-  const { store: config, storageTarget, stateDir, dbPath } = await t.runtime.siteSettings('a');
-  const site = { org: 'default', id: 'a', store: openStore(config), storageTarget, stateDir, dbPath };
-  const id = newItemId({ org: 'default', site: 'a' });
-  const { sha256, bytes: size } = fileOf(Buffer.from('%PDF-1.7'), 'fwdl');
-  const version = { sha256, ext: 'fwdl', bytes: size, class: 'media', original: 'pdf' };
-  const change = { op: 'item.create', item: id, kind: 'file', path: 'manuals/engine', title: 'Engine', version };
-  await openSiteCatalog(site).write((writer) => writer.commit({ id: newRequest(), by: 'test', changes: [change] }));
-  return { id, sha256 };
-}
+const PDF = Buffer.from('%PDF-1.7 a manual');
 
 test('a file to download has no small picture, also for a browser that says it has one', async () => {
-  const download = await downloadItem();
+  const { id, file: stored } = await placed(t, 'manuals/engine', PDF, { original: 'pdf' });
+  const download = { id, sha256: stored.sha256 };
   for (const profile of ['grid', 'detail']) {
     const etag = `"${THUMBNAIL_VERSION}-${profile}-${download.sha256}"`;
     for (const more of [{}, { 'if-none-match': etag }, { 'if-none-match': '*' }]) {
@@ -189,7 +179,12 @@ test('a file to download has no small picture, also for a browser that says it h
     }
   }
   const original = await send('GET', originalPath(download), { headers: from(author, { 'if-none-match': '*' }) });
-  assert.deepEqual([original.status, original.json.error.code], [422, 'MEDIA_KIND_UNSUPPORTED']);
+  assert.deepEqual([original.status, original.body], [200, PDF]);
+  assertPolicy(
+    { headers: { ...Object.fromEntries(original.headers), 'content-disposition': 'attachment' } },
+    'by item and version',
+  );
+  assert.equal(original.headers.get('content-disposition'), 'attachment; filename="engine-v1.pdf"');
 });
 
 test('the limit of originals counts an account', async () => {

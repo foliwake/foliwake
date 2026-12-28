@@ -1,6 +1,12 @@
-// The original of one version of an item (docs/contracts/media-catalog.md §8, §9): asked for by item and version, never
-// by hash, and read only after the access check of `media.get`.
-import { type ItemVersion, OriginalUnavailable, readOriginal as bytesOf } from '../../catalog/index.js';
+// The file of one version of an item, of any kind (docs/contracts/media-catalog.md §8, §9): asked for by item and
+// version, never by hash, and read only after the access check of `media.get`.
+import {
+  type ItemVersion,
+  OriginalUnavailable,
+  isPictureVersion,
+  openOriginal,
+  readOriginal,
+} from '../../catalog/index.js';
 import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
@@ -14,44 +20,54 @@ export interface OriginalRequest {
   version: number;
 }
 
+/** A file the caller may read, before the store is asked for it. */
 export interface OriginalFile {
   /** A name to save it under. */
   name: string;
-  bytes: Buffer;
+  bytes: number;
+  isPicture: boolean;
+  /** Its bytes in pieces; `signal`: aborted when nobody waits for them any more. */
+  open(signal: AbortSignal): Promise<AsyncGenerator<Uint8Array>>;
 }
 
-/** `signal`: aborted when nobody waits for the file any more. */
-export async function readOriginal(
-  ctx: CoreContext,
-  request: OriginalRequest,
-  signal?: AbortSignal,
-): Promise<OriginalFile> {
+export async function findOriginal(ctx: CoreContext, request: OriginalRequest): Promise<OriginalFile> {
   const media = await openMedia(ctx, request.site, 'read');
   const { state } = await media.catalog.read();
   const item = requireItem(media, state, `~${request.item}`, 'read');
   const version = requireVersion(item, request.version);
-  return { name: fileNameOf(item.path, version), bytes: await originalBytes(media.store, version, signal) };
+  return {
+    name: fileNameOf(item.path, version),
+    bytes: version.bytes,
+    isPicture: isPictureVersion(version),
+    open: (signal) => refusing(() => openOriginal(media.store, version, signal), signal),
+  };
 }
 
-/** `signs/left-arm`, version 2 → `left-arm-v2.png`. A path holds `a-z 0-9 _ - /` only, so the name is safe anywhere. */
-const fileNameOf = (path: string, { n, ext }: ItemVersion): string => `${path.split('/').at(-1)}-v${n}.${ext}`;
+/**
+ * `signs/left-arm`, version 2 → `left-arm-v2.png`; a file that is only downloaded has the extension its author's file
+ * had. A path holds `a-z 0-9 _ - /` only, so the name is safe anywhere.
+ */
+const fileNameOf = (path: string, { n, ext, original = ext }: ItemVersion): string =>
+  `${path.split('/').at(-1)}-v${n}.${original}`;
 
-/** The original of a version the caller may read; refused when the store lost it or holds other bytes. */
-export async function originalBytes(store: Store, version: ItemVersion, signal?: AbortSignal): Promise<Buffer> {
+/** The original of a picture the caller may read, whole; refused when the store lost it or holds other bytes. */
+export const originalBytes = (store: Store, version: ItemVersion, signal?: AbortSignal): Promise<Buffer> =>
+  refusing(() => readOriginal(store, version, signal), signal);
+
+async function refusing<T>(read: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   try {
-    return await bytesOf(store, version, signal);
+    return await read();
   } catch (error) {
     signal?.throwIfAborted();
-    throw error instanceof OriginalUnavailable ? unavailable(error) : error;
+    throw error instanceof OriginalUnavailable ? originalRefusal(error) : error;
   }
 }
 
-const NO_DOWNLOADS_YET = 'This item is a file to download, not a picture; it cannot be read by its item yet.';
-
-/** Missing or damaged is a "no" for this picture; a storage that did not answer may answer later. */
-function unavailable({ why, message }: OriginalUnavailable) {
-  const text = `The picture cannot be read: ${message}.`;
-  if (why === 'download') return refusal('MEDIA_KIND_UNSUPPORTED', 'refused', NO_DOWNLOADS_YET);
+/** Missing or damaged is a "no" for this file; a storage that did not answer may answer later. */
+export function originalRefusal({ why, message }: OriginalUnavailable) {
+  const text = `The file cannot be read: ${message}.`;
+  if (why === 'download') return refusal('MEDIA_KIND_UNSUPPORTED', 'refused', text);
+  if (why === 'unstreamed') return refusal('FILE_NOT_STREAMED', 'unavailable', text);
   if (why === 'unread') return refusal('MEDIA_ORIGINAL_UNREAD', 'unavailable', text);
   return refusal('MEDIA_ORIGINAL_MISSING', 'not_found', text);
 }

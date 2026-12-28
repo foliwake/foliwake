@@ -1,16 +1,15 @@
-// `GET /api/sites/<site>/media/items/<id>/versions/<n>`: the original of one version of a catalog item, whole, with a
+// `GET /api/sites/<site>/media/items/<id>/versions/<n>`: the file of one version of a catalog item, of any kind, with a
 // sign-in key of somebody with `media.read` on the site (docs/contracts/media-catalog.md §8, §9). It is what `foliwake
 // dev` shows the pictures of a linked folder from. The caller checks the SHA-256 it expects of the bytes.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { refusal } from '../core/errors.js';
-import { type OriginalRequest, readOriginal } from '../core/media/original.js';
+import { type OriginalRequest, findOriginal } from '../core/media/original.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { RateLimit } from '../shared/rate-limit.js';
 import { type BearerGrants, bearerGrant, keyMarkOf } from './bearer-grant.js';
 import { sendFilesFailure } from './files-failure.js';
 import { sendOriginal } from './original-answer.js';
-import { SECURITY_HEADERS } from './wire.js';
 
 const ORIGINAL = /^\/api\/sites\/([^/]+)\/media\/items\/([a-z0-9_]{1,40})\/versions\/([1-9]\d{0,8})$/;
 
@@ -32,12 +31,6 @@ export function originalAsked(pathname: string): OriginalRequest | null {
 /** Requests of one key a minute: the first look at a page with some hundred pictures asks for each once. */
 export const ORIGINALS_PER_MINUTE = 1200;
 
-const FILE_HEADERS = {
-  ...SECURITY_HEADERS,
-  'content-type': 'application/octet-stream',
-  'content-disposition': 'attachment',
-};
-
 export interface MediaRoutesOptions extends BearerGrants {
   runtime: CoreRuntime;
   perMinute?: number;
@@ -53,12 +46,9 @@ export function mediaRoutes({ runtime, perMinute = ORIGINALS_PER_MINUTE, ...keys
     }
     const grant = bearerGrant(req, keys, MEDIA_READ);
     if (!limit.hit(keyMarkOf(req))) {
-      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for pictures from this key; wait a minute.');
+      throw refusal('RATE_LIMITED', 'busy', 'Too many requests for files from this key; wait a minute.');
     }
-    await sendOriginal(res, {
-      read: (signal) => readOriginal({ runtime, grant }, request, signal),
-      headersOf: () => FILE_HEADERS,
-    });
+    await sendOriginal(res, () => findOriginal({ runtime, grant }, request));
   }
 
   return async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {

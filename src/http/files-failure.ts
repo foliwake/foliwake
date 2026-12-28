@@ -1,6 +1,7 @@
 // How the routes of files and pictures refuse a request: one JSON shape, with the status of the refusal.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { OriginalUnavailable } from '../catalog/index.js';
 import { type CoreFailure, toCoreFailure } from '../core/errors.js';
 import type { CoreRuntime } from '../core/runtime.js';
 import { CheckUnfinished } from '../files/check-pool/unfinished.js';
@@ -37,6 +38,7 @@ export function sendFilesFailure(
   runtime: CoreRuntime,
 ): void {
   if (!req.complete) req.resume();
+  if (error instanceof OriginalUnavailable) runtime.logDetail(`the file of a version was cut off: ${error.message}`);
   if (res.headersSent || error instanceof ClientGone) return void res.destroy();
   if (error instanceof CheckUnfinished) return sendUnfinished(res, error);
   if (error instanceof UploadProblem) {

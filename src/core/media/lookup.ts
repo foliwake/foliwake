@@ -114,7 +114,7 @@ export function occupantOf(media: Media, state: CatalogState, path: string): Cat
 
 /** The refusal of a path that an item in the trash keeps; `item`: one the caller may read (occupantOf). */
 export function reservedRefusal({ path }: CatalogItem) {
-  const text = `The name belongs to the picture "${path}", which is in the trash. Restore it, or choose another name.`;
+  const text = `The name belongs to "${path}", which is in the trash. Restore it, or choose another name.`;
   return refusal('MEDIA_NAME_TRASHED', 'conflict', text);
 }
 

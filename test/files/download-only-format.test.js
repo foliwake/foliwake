@@ -49,6 +49,29 @@ test('the policy: five headers, whatever a responder says of its own', () => {
   assert.deepEqual(downloadOnlyHeaders(own), { 'Cache-Control': 'no-store', ...policy });
 });
 
+test('a file name only of the alphabet the engine makes names of', () => {
+  const { 'Content-Disposition': named, ...rest } = downloadOnlyHeaders(
+    { 'content-disposition': 'inline' },
+    'a_b-v2.pdf',
+  );
+  assert.equal(named, 'attachment; filename="a_b-v2.pdf"');
+  assert.deepEqual({ 'Content-Disposition': 'attachment', ...rest }, downloadOnlyHeaders());
+  for (const name of [
+    '',
+    'a',
+    'a"b.pdf',
+    'a/b.pdf',
+    '../b.pdf',
+    '.pdf',
+    'A.pdf',
+    'a.pdf\r\nX: y',
+    'a.b.pdf',
+    'é.pdf',
+  ]) {
+    assert.throws(() => downloadOnlyHeaders({}, name), TypeError, name);
+  }
+});
+
 test('which names are such a file: by the extension, in any spelling', () => {
   for (const name of ['.fwdl', key, `preview/${key}`, `media/${hash}.FWDL`]) assert.ok(isDownloadOnly(name), name);
   for (const name of ['.mp3', '.fwix', 'fwdl', `${key}.mp3`, `${key}.ptr`]) assert.ok(!isDownloadOnly(name), name);

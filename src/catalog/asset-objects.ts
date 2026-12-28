@@ -29,6 +29,7 @@ const WHY = {
   other: 'the storage of this site holds other bytes in its place',
   unread: 'the storage of this site did not answer',
   download: 'it is a file to download, which is never held whole',
+  unstreamed: 'the storage of this site cannot send a file in pieces',
 } as const;
 
 /** The original of a version cannot be had, and in one word why. */
@@ -39,7 +40,7 @@ export class OriginalUnavailable extends Error {
 }
 
 /** A question to the store. Of its own failure is told only whether it found damage or did not answer. */
-async function asked<T>(question: Promise<T>): Promise<T> {
+export async function asked<T>(question: Promise<T>): Promise<T> {
   try {
     return await question;
   } catch (error) {

@@ -10,6 +10,7 @@ import { ChangeProblem } from './ChangeProblem';
 import { TagField } from './TagField';
 import { WordConflicts } from './WordConflicts';
 import { altProblem } from './alt-rows';
+import { isPicture } from './file-kind';
 import { useChange } from './use-change';
 import { failureOf } from './use-answer';
 import { useWords } from './use-words';
@@ -104,12 +105,14 @@ export function ItemForm({ core, site, item: shown, onSaved, onHolds, onDiscard 
         error={isEmptyTitle ? 'Enter a title.' : undefined}
         onChange={(title) => type({ title })}
       />
-      <AltFields
-        rows={draft.rows}
-        setRows={(rows) => type({ rows })}
-        isDecoration={draft.isDecoration}
-        setIsDecoration={(isDecoration) => type({ isDecoration })}
-      />
+      {isPicture(item) ? (
+        <AltFields
+          rows={draft.rows}
+          setRows={(rows) => type({ rows })}
+          isDecoration={draft.isDecoration}
+          setIsDecoration={(isDecoration) => type({ isDecoration })}
+        />
+      ) : null}
       {altWrong ? <FieldError>{altWrong}</FieldError> : null}
       <TagField tags={draft.tags} setTags={(tags) => type({ tags })} />
       <WordConflicts conflicts={conflicts} onDecide={decide} />

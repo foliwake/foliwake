@@ -1,9 +1,11 @@
-// Originals as HTTP answers (src/http/original-answer.ts): a few in memory at once, and none for a client that is gone.
+// Files of catalog items as HTTP answers (src/http/original-answer.ts): sent as they come from the store and never held
+// whole, pictures a few at once, and nothing for a client that is gone.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test } from 'node:test';
 
+import { OriginalUnavailable } from '../../dist/catalog/index.js';
 import { ORIGINALS_AT_ONCE, sendOriginal } from '../../dist/http/original-answer.js';
 import { ClientGone } from '../../dist/shared/gone-signal.js';
 import { turns } from '../../dist/shared/turns.js';
@@ -15,12 +17,18 @@ const later = () => {
   return made;
 };
 
-/** A server that answers with originals of `read`, and what became of each answer. */
-async function serving(read, among, work) {
+async function* piecesOf(...pieces) {
+  yield* pieces.map((piece) => Buffer.from(piece));
+}
+
+/** A server that answers with a file that `open` gives, and what became of each answer. */
+async function serving(open, among, work, file = {}) {
   const ends = [];
   const server = http.createServer((req, res) => {
-    const answer = sendOriginal(res, { read, headersOf: ({ name }) => ({ 'x-name': name }) }, among);
-    ends.push(answer.then(() => 'sent').catch((error) => error));
+    const find = async () => ({ name: 'a-v1.png', bytes: 5, isPicture: true, open, ...file });
+    const answer = sendOriginal(res, find, among);
+    const ended = answer.then(() => 'sent').catch((error) => (res.headersSent ? res.destroy() : res.end(), error));
+    ends.push(ended);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
@@ -40,7 +48,7 @@ test('no more than the limit is read at once, and all are answered', T, async ()
     most = Math.max(most, running);
     await gate.done;
     running -= 1;
-    return { name: 'a.png', bytes: Buffer.from('bytes') };
+    return piecesOf('bytes');
   };
   await serving(read, undefined, async ({ url }) => {
     const answers = Array.from({ length: ORIGINALS_AT_ONCE * 3 }, () => fetch(url).then((res) => res.text()));
@@ -86,4 +94,67 @@ test('a failed read gives its turn to the next one', T, async () => {
     /damaged/,
   );
   assert.equal(await among(signal, async () => 'next'), 'next');
+});
+
+test('a file that is no picture waits for no turn', T, async () => {
+  const never = () => assert.fail('it has no part in the turns');
+  await serving(
+    async () => piecesOf('by', 'tes'),
+    never,
+    async ({ url }) => {
+      assert.equal(await (await fetch(url)).text(), 'bytes');
+    },
+    { isPicture: false },
+  );
+});
+
+test('a large file is read no faster than its client takes it, and no further once it is gone', T, async () => {
+  const PIECE = Buffer.alloc(1024 * 1024);
+  let given = 0;
+  let isLetGo = false;
+  async function* endless() {
+    try {
+      for (;;) {
+        given += PIECE.length;
+        yield PIECE;
+      }
+    } finally {
+      isLetGo = true;
+    }
+  }
+  const large = { isPicture: false, bytes: 5_000_000_000 };
+  await serving(
+    async () => endless(),
+    undefined,
+    async ({ url, ends }) => {
+      const socket = await new Promise((resolve, reject) => {
+        http.get(url, (response) => (response.pause(), resolve(response))).on('error', reject);
+      });
+      assert.equal(socket.headers['content-length'], '5000000000');
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const ahead = given;
+      assert.ok(ahead < 64 * PIECE.length, `${ahead} bytes were read for a client that takes nothing`);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(given, ahead, 'it waits');
+      socket.destroy();
+      await ends[0];
+      assert.ok(isLetGo, 'the store is let go');
+    },
+    large,
+  );
+});
+
+test('a file found damaged at its end is cut off, never ended as whole', T, async () => {
+  async function* damaged() {
+    yield Buffer.from('byt');
+    throw new OriginalUnavailable('other');
+  }
+  await serving(
+    async () => damaged(),
+    undefined,
+    async ({ url, ends }) => {
+      await assert.rejects(fetch(url).then((response) => response.text()));
+      assert.ok((await ends[0]) instanceof OriginalUnavailable);
+    },
+  );
 });
