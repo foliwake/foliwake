@@ -9,8 +9,9 @@ import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
 import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
+import { withSiteCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
-import { normalizeRepository } from '../../sites/repository.js';
+import { normalizeRepository, refuseSecretPart } from '../../sites/repository.js';
 import { ProvisioningError } from '../../sites/provisioning.js';
 import { CoreFailure, refusal, toCoreFailure } from '../errors.js';
 import { type Grant, requireGrant, requireOrgAccess } from '../grants.js';
@@ -32,6 +33,7 @@ export async function createSite({ runtime, grant }: { runtime: CoreRuntime; gra
   const registry = runtime.siteRegistry;
   if (!registry || !(await registry.enabled())) throw new ProvisioningError('SITES_CREATE_UNAVAILABLE', 'no siteRegistry or no provisioning template');
   const repository = input.repository ?? null;
+  refuseSecretPart(repository);
   if (repository !== null && normalizeRepository(repository) === null) throw refusal('REPOSITORY_INVALID', 'invalid', 'The repository is not a Git URL such as https://github.com/owner/name.');
   const bundle = input.code ? Buffer.from(input.code.bundle, 'base64') : null;
   const entry = await registry.entryFor({ site: input.site, org, repository });
@@ -93,10 +95,14 @@ function stepsOf(done: number, current: 'running' | 'failed' | null, skipped: Re
   return CREATE_STEPS.map((name, i) => ({ name, state: skipped.has(name) ? 'skipped' : i < done ? 'succeeded' : i === done && current ? current : 'pending' }));
 }
 
-/** The work of `sites.create`, once the site is registered. */
+/** The work of `sites.create`, once the site is registered; alone with the checkout it makes. */
 export const createHandler: Handler = async (work) => {
-  const input = siteCreateWork.parse(work.input);
   const site = await credentialedSite(work.runtime, work.site.id);
+  return withSiteCheckout(work.runtime, site, () => createAlone(work, site));
+};
+
+async function createAlone(work: WorkContext, site: CredentialedSite): Promise<Work> {
+  const input = siteCreateWork.parse(work.input);
   const registry = work.runtime.siteRegistry;
   const entry = registry ? await registry.registered(site.id) : null;
   const scrub = scrubberFor(work.site.privateValues);
@@ -107,7 +113,7 @@ export const createHandler: Handler = async (work) => {
   } finally {
     await clearBundles(site.stateDir).catch(() => {}); // the bundle is no use once this attempt ended
   }
-};
+}
 
 async function createWork(work: WorkContext, input: SiteCreateWork, site: CredentialedSite, entry: string, skipped: ReadonlySet<string>, scrub: Scrub): Promise<Work> {
   const registry = work.runtime.siteRegistry;
@@ -144,6 +150,7 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
     work.steps(stepsOf(step, 'running', skipped));
     const publisher = await work.runtime.openPublisher(site.id, {
       initialize: true,
+      checkout: site,
       linkIntent: (db, intent) => {
         work.linkIntent(db, intent.operation_id);
         linked = true;

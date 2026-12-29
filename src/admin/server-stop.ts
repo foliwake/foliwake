@@ -34,11 +34,21 @@ export class RequestTracker {
   }
 }
 
-/** Stops the dashboard's work in order: no new requests, the requests in flight, the jobs and their traces. */
-export async function stopWork(server: Server, requests: RequestTracker, operations: Operations): Promise<void> {
+/**
+ * Stops the dashboard's work in order: no new requests, the requests in flight, the jobs and their traces.
+ * `stopFirst` ends, before anything is waited for, what those may be waiting for themselves (a cleaning).
+ */
+export async function stopWork(
+  server: Server,
+  requests: RequestTracker,
+  operations: Operations,
+  stopFirst: () => Promise<void> = async () => {},
+): Promise<void> {
+  const ended = stopFirst();
   const listener = stopAccepting(server);
   await requests.settled();
   await listener.end();
   await operations.drain();
   await drainJobs();
+  await ended;
 }

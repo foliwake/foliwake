@@ -6,6 +6,7 @@ import { committedFact } from '../../operations/delivery.js';
 import type { Publisher, PublishResult } from '../../publish/index.js';
 import { type OperationResult, operationResult } from '../operation-result.js';
 import type { Work, WorkContext } from '../operations/executor.js';
+import type { KeptCheckout } from '../runtime.js';
 import { engineError } from '../operations/engine-errors.js';
 import type { Delivery } from '../operations/schemas.js';
 import type { Outcome } from '../operations/table.js';
@@ -53,16 +54,29 @@ async function deliverOf(publisher: Publisher, result: PublishResult, timeoutMs:
   return { state: 'pending', reason: messageScrub(scrub)(refresh.reason ?? 'not finished') };
 }
 
-/**
- * `extra`: what the caller knows beside the engine's result (a rollback: the live release it replaced). `live`: as in
- * outcomeOf. `initialize`: the publisher of a site's first release (its bindings are written, not checked).
- */
-export async function publisherWork(work: WorkContext, run: (publisher: Publisher) => Promise<PublishResult>, { extra = {}, live = true, initialize = false }: { extra?: Partial<OperationResult>; live?: boolean; initialize?: boolean } = {}): Promise<Work> {
+export interface PublisherWorkOptions {
+  /** What the caller knows beside the engine's result (a rollback: the live release it replaced). */
+  extra?: Partial<OperationResult>;
+  /** As in outcomeOf. */
+  live?: boolean;
+  /** The publisher of a site's first release (its bindings are written, not checked). */
+  initialize?: boolean;
+  /** The checkout this work has the lock of. */
+  checkout?: KeptCheckout;
+}
+
+export async function publisherWork(
+  work: WorkContext,
+  run: (publisher: Publisher) => Promise<PublishResult>,
+  options: PublisherWorkOptions = {},
+): Promise<Work> {
+  const { extra = {}, live = true, initialize = false, checkout } = options;
   const scrub = scrubberFor(work.site.privateValues);
   const publisher = await work.runtime.openPublisher(work.site.id, {
     linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
     onProgress: ({ stage }) => STAGES.has(stage) && work.stage(stage),
     ...(initialize ? { initialize } : {}),
+    ...(checkout ? { checkout } : {}),
   });
   let kept = false;
   try {

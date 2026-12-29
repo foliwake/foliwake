@@ -4,23 +4,31 @@
 // until a new commit was pushed with `foliwake preview`. The update itself never fails because of it.
 import type { JsonObject } from '../../sites/store/types.js';
 import { alignCheckoutOrigin } from '../../sites/repository.js';
+import { withCheckout } from '../code/checkout.js';
 import type { CoreRuntime } from '../runtime.js';
 
-function repositoryOf(entry: JsonObject): string | null {
+export function repositoryOf(entry: JsonObject): string | null {
   const code = entry.code;
   if (!code || typeof code !== 'object') return null;
   const repository = (code as JsonObject).repository;
   return typeof repository === 'string' ? repository : null;
 }
 
-/** Aligns the checkout's `origin` when the entry's repository changed to a new one. */
+/**
+ * Aligns the checkout's `origin` when the entry's repository changed to a new one; alone with the checkout, and with
+ * the settings as they are then: of two changes at once, the last one stays whoever comes first.
+ */
 export async function followRepository(runtime: CoreRuntime, siteId: string, before: JsonObject, after: JsonObject) {
   const repository = repositoryOf(after);
   const previous = repositoryOf(before);
   if (repository === null || repository === previous) return;
   try {
-    const { codeRoot } = await runtime.siteSettings(siteId);
-    await alignCheckoutOrigin({ codeRoot, repository, previous });
+    const site = await runtime.siteSettings(siteId);
+    await withCheckout(site, async () => {
+      const now = await runtime.freshSiteSettings(siteId);
+      if (now === null || now.repository === null || now.codeRoot !== site.codeRoot) return;
+      await alignCheckoutOrigin({ codeRoot: now.codeRoot, repository: now.repository, previous });
+    });
   } catch (error) {
     runtime.logDetail(`the checkout's origin was not changed: ${String(error instanceof Error ? error.stack : error)}`);
   }

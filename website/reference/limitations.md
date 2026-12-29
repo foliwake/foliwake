@@ -1063,9 +1063,36 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     recorded of why it was refused. Preview again.
   - Until release 1 no reference kind is known: a link such as `[text](go:home)` is a warning in the first push, and
     the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
-- A preview that brings code and `code prepare` take turns with the server's checkout of a site. `code deploy` and
-  branch previews (`branch update`) do not yet: one that runs while a preview replaces the checkout can fail. Run
-  it again; it names its commit, so it never takes the code of the preview instead.
+- Everything that uses the server's checkout of a site takes turns: a preview that brings code, `code prepare`,
+  `code deploy`, branch previews (`branch update`) and the server's own cleaning. A deploy waits up to 10 minutes for
+  its turn, the others 2 minutes, and are then refused (`CHECKOUT_BUSY`): run them again. The lock is a small hidden
+  file beside the checkout's folder (`.<folder>.checkout.lock`); beside a folder whose parent cannot be written it is in
+  the site's state folder. Two users of one folder do not wait for each other when they take different locks: two sites
+  that share such a folder, or, also for one site, a host and a container of which only one may write the parent. A
+  lock that another system user made may be closed to you; the request then fails.
+  - A request whose site got another code folder, repository, `code.deployBranch` or `code.buildPrefix` in its settings
+    while it waited is refused (`CODE_SETTINGS_CHANGED`): start it again. A new repository address
+    reaches the checkout's `origin` after the same wait of at most 2 minutes; when the checkout is busy for longer, the
+    server's log says so and `origin` stays: set the repository back and again.
+- An address of a code repository with a password, a query, a fragment, a backslash or a space inside is refused
+  (`CODE_REPOSITORY_INVALID`, for a fetch `CODE_FETCH_UNAVAILABLE`), in every form. Git's own variables (`GIT_*`) around
+  the server or a command do not reach the Git commands that work on a site's checkout.
+- The checkout remembers the last 20 branch tips it fetched, so a fetch brings only what is new, and
+  `foliwake server` cleans it (`git gc`) when it has more than five packs: it looks 5 minutes after its start and then
+  every hour, and the log says what a cleaning gave (`[code] site …: its Git checkout was cleaned, …`).
+  - What nothing refers to any more goes with a cleaning once it is older than Git's `gc.pruneExpire` (two weeks), by
+    the age of the file it was stored in, not from the day it lost its last reference. There is no date by which it is
+    gone: a checkout with few packs is not cleaned.
+  - A cleaning has at most a minute. One that was stopped loses no code, but may leave temporary files or part of its
+    work. The next one goes on after a day, when there are still more than five packs, and removes temporary files
+    older than an hour; with fewer packs they stay. None of these numbers has a setting; `git config gc.auto 0` in the checkout turns its cleaning off.
+  - Only checkouts in the data folder of `foliwake server` are cleaned, and only of sites with a repository. One at any
+    other place may be a person's own: the Git commands its owner runs clean it. `foliwake admin` cleans none.
+  - A preview that brings code replaces the checkout, so the next fetch after it brings the whole branch once more.
+- A checkout that is missing is made again from the site's repository by the next `code deploy`, `code prepare --rev` or
+  `branch update`. One that is damaged is not repaired: delete its folder (`sites/<site>/frontend` in the data folder)
+  and deploy again. `code prepare` without `--rev` needs a commit in the checkout and is refused on a new one. A site
+  without a repository has its code history only where its author keeps it.
 - In a folder linked to a site, `foliwake page check` checks the site's pages on the server; with `--content <dir>` it
   checks local files. A local check shows page paths in its messages; a check over HTTP still shows `<path>`.
   `foliwake dev` serves `<path>.plain.html` like preview and live (no headers of a release: it has none).
@@ -1269,7 +1296,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   dev server's proxy still names its sites by hand.
 - `foliwake docker backup` copies the data volume only, not an S3 or R2 bucket. Its databases are each consistent,
   not consistent with one another; there are no scheduled backups or retention (old archives stay until you delete
-  them), and a restore on another computer needs an installed instance there first.
+  them), and a restore on another computer needs an installed instance there first. It holds each site's code checkout
+  with its Git history, also when the site has a repository. When the server cleans a checkout during the backup,
+  the backup starts once more by itself; when that happens twice, it fails and is run again.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site
   whose descriptor the engine generates from its block folders, in `site.yaml` (`blocks: {entry, contract,

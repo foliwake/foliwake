@@ -49,6 +49,8 @@ export interface AdminOptions {
   filesLimits?: FilesLimits;
   /** The installation's storage on its own disk (`file:` endpoint; the one-port server's data folder), if any. */
   localStorageRoot?: string | null;
+  /** The data folder of `foliwake server`: the code checkouts in it are its own, and it cleans them. */
+  dataDir?: string;
 }
 
 export interface AdminServer {
@@ -61,6 +63,8 @@ export interface AdminServer {
   origin: string;
   /** Where a browser signs in. */
   signInUrl: string;
+  /** Stops the cleaning of code checkouts at once; settles when its process has ended. `close` does it too. */
+  stopCleaning(): Promise<void>;
   close(): Promise<void>;
 }
 

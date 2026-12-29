@@ -175,7 +175,9 @@ const PROVISIONING_ERRORS: Record<ProvisioningErrorCode, Pick<CoreError, 'catego
 const REPOSITORY_ERROR_TEXTS: Record<RepositoryErrorCode, string> = {
   CODE_ROOT_NOT_GIT: "The site's code folder is not a Git checkout.",
   CODE_ROOT_NOT_REPOSITORY_ROOT: "The site's code folder is not the root of its Git checkout.",
-  CODE_REPOSITORY_INVALID: "The site's code repository setting is not a repository address.",
+  CODE_REPOSITORY_INVALID:
+    "The site's code repository setting is not a repository address, or it has a password, a query or a fragment: " +
+    "name it without; a read token is stored as the site's credential.",
   CODE_REPOSITORY_MISMATCH:
     "The site's code checkout does not point at the repository the site is bound to; nothing was uploaded.",
 };

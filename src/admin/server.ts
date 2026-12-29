@@ -39,11 +39,8 @@ import { WriteLock, createSite, readProjectSnapshot, updateShared, updateSite, v
 import { previewAddresses, updateAddresses } from './addresses.js';
 import type { AdminHistory } from '../history/admin.js';
 import { type HistoryListenerOptions, startHistoryListener } from './history-start.js';
-import { cachePurger, needsRefreshRunner } from '../cdn/purger.js';
-import { assertCredentials, type Site } from '../sites/config.js';
-import { createSiteContext } from '../sites/context.js';
-import { pendingRefreshes } from './release-delivery.js';
-import { type RefreshRetry, type RefreshRetrySite, startRefreshRetry } from './refresh-retry.js';
+import type { Site } from '../sites/config.js';
+import { startBackgroundWork } from './background-work.js';
 // ---- Worker B: setup drafts, site-ID rules, storage preparation
 import { setting } from '@foliwake/release-formats/brand';
 import { siteIdRules } from '../sites/site-id.js';
@@ -70,18 +67,17 @@ export type { AdminOptions, AdminServer };
 const usableSites = (state: Awaited<ReturnType<typeof readProject>>): Site[] =>
   state.entries.flatMap((entry) => (entry.site && !entry.problem ? [entry.site] : []));
 
-function refreshRetrySiteOf(configFile: string, site: Site): RefreshRetrySite {
-  async function runQueue(timeoutMs: number) {
-    assertCredentials({ file: configFile }, site);
-    const ctx = await createSiteContext(site, { purger: await cachePurger(site), ensure: false });
-    try {
-      const publisher = await ctx.openPublisher({ requireBinding: true });
-      return await publisher.runInvalidations({ wait: true, timeoutMs });
-    } finally {
-      ctx.close();
-    }
-  }
-  return { id: site.id, pending: () => pendingRefreshes(site.dbPath), runQueue };
+/** Listens on this computer only; answers the port (`port` 0: a free one). */
+async function listenOnLoopback(server: Server, port: number): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  return typeof address === 'object' && address ? address.port : 0;
 }
 
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
@@ -344,15 +340,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   limitRequestTimes(server);
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port ?? DEFAULT_ADMIN_PORT, '127.0.0.1', () => {
-      server.off('error', reject);
-      resolve();
-    });
-  });
-  const address = server.address();
-  port = typeof address === 'object' && address ? address.port : 0;
+  port = await listenOnLoopback(server, options.port ?? DEFAULT_ADMIN_PORT);
   const origin = `http://127.0.0.1:${port}`;
   publicOrigin = options.publicOrigin ?? origin;
   serverAuth = await options.openAuth(publicOrigin).catch((error: unknown) => {
@@ -361,13 +349,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = openPeople({ accounts: serverAuth.accounts, accountsFile: serverAuth.accountsFile, mail: serverAuth.mail === noMail ? null : serverAuth.mail, signIn: `${publicOrigin}${serverAuth.adapter.signInUrl('/')}` });
   coreRuntime.people = people;
-  const refreshRetry: RefreshRetry = startRefreshRetry({
-    sites: async () => {
-      const usable = (await project()).entries.filter((entry) => entry.site && !entry.problem);
-      const queued = usable.map((entry) => entry.site as Site).filter(needsRefreshRunner);
-      return queued.map((site) => refreshRetrySiteOf(configFile, site));
-    },
-  });
+  const background = startBackgroundWork(configFile, options.dataDir ?? null, async () => usableSites(await project()));
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});
   if (historyOptions) {
@@ -375,7 +357,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     try {
       history = await startHistoryListener({ options: historyOptions, project, adminAlive, adminOrigin: publicOrigin });
     } catch (error) {
-      void refreshRetry.stop();
+      void background.stop();
       server.close();
       server.closeAllConnections();
       throw error;
@@ -389,9 +371,10 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     origin,
     signInUrl: `${publicOrigin}${accounts.signInUrl('/')}`,
     // Its work first (./server-stop.ts), then what that work uses.
+    stopCleaning: background.stopCleaning,
     close: async () => {
-      await stopWork(server, requests, operations);
-      await Promise.all([history?.close(), refreshRetry.stop()]);
+      await stopWork(server, requests, operations, background.stopCleaning);
+      await Promise.all([history?.close(), background.stop()]);
       people.close();
       await serverAuth?.close();
     },

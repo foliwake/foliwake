@@ -143,10 +143,23 @@ export interface BackupSummary {
   databases: number;
 }
 
-/** Writes the backup of `dataDir` to `outFile` (.tar.gz, 0600). */
+/** Whether a listed file of a code checkout's Git objects is gone: the server cleaned that checkout meanwhile. */
+const isCheckoutCleaned = (dataDir: string, files: readonly string[]): boolean =>
+  files.some((rel) => rel.includes('/.git/objects/') && !existsSync(path.join(dataDir, rel)));
+
+/** Writes the backup of `dataDir` to `outFile` (.tar.gz, 0600); once more when a checkout was cleaned meanwhile. */
 export async function backupDataDir(dataDir: string, outFile: string): Promise<BackupSummary> {
   if (!existsSync(dataDir)) throw new DataBackupError(`${dataDir} does not exist.`);
   const files = filesOf(dataDir);
+  try {
+    return await archive(dataDir, outFile, files);
+  } catch (error) {
+    if (!isCheckoutCleaned(dataDir, files)) throw error;
+    return archive(dataDir, outFile, filesOf(dataDir));
+  }
+}
+
+async function archive(dataDir: string, outFile: string, files: readonly string[]): Promise<BackupSummary> {
   const staging = path.join(dataDir, SNAPSHOTS);
   rmSync(staging, { recursive: true, force: true });
   try {
