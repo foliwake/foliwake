@@ -67,6 +67,18 @@ export const FIXTURE_MEDIA_PROCEDURES = {
     const sources = { has: 0, gone: 0, unknown: 0 };
     return { item: id, current, rev: 1, live: none, preview: none, sources, total: 0, pages: [] };
   },
+  // As `media.uses` above says of each of them, no page shows any.
+  'media.unused': ({ folder }) => {
+    const { items } = FIXTURE_MEDIA_PROCEDURES['media.list']({ folder });
+    const release = { state: 'read', release: 'sr_fixture', pages: 12 };
+    const rows = items.map(({ id, path, kind, title, current }) => {
+      const { n, bytes, at, original } = current;
+      return { id, path, kind, title, original, current: { n, bytes, at } };
+    });
+    const bytes = rows.reduce((sum, { current }) => sum + current.bytes, 0);
+    const answer = { complete: true, total: rows.length, bytes, items: rows };
+    return { live: release, preview: release, catalog: { revision: 4 }, ...answer };
+  },
   'media.tree': ({ folder }) =>
     folder === undefined
       ? { folder: null, items: 1, folders: [folderOf('manuals'), folderOf('signs')] }

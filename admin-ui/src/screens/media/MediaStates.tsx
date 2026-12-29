@@ -43,8 +43,8 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
 }
 
 /** Why the list is empty. That nothing lacks an alt text is good news, and said as such. */
-export function emptyText({ withoutAlt, isTrash, folder, tag, text }: MediaFilter): string {
-  const isNarrowed = [folder, tag, text].some((value) => value !== '');
+export function emptyText({ withoutAlt, isTrash, folder, kind, tag, text }: MediaFilter): string {
+  const isNarrowed = [folder, kind, tag, text].some((value) => value !== '');
   if (isTrash) return isNarrowed || withoutAlt ? 'No picture in the trash fits.' : 'The trash is empty.';
   if (!withoutAlt) return isNarrowed ? 'No picture fits.' : 'No picture here now. Pictures put in the trash are there.';
   if (isNarrowed) return 'None of the pictures that fit is without an alt text.';
@@ -66,10 +66,10 @@ export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear:
 
 const ROWS = [0, 1, 2, 3, 4, 5];
 
-export function LoadingPictures() {
+export function LoadingPictures({ text = 'Loading pictures…' }: { text?: string }) {
   return (
     <div className="bg-card rounded-xl border" role="status" data-testid="media-loading">
-      <span className="sr-only">Loading pictures…</span>
+      <span className="sr-only">{text}</span>
       {ROWS.map((row) => (
         <div key={row} className="flex items-center gap-3 border-b px-3 py-2 last:border-0" aria-hidden="true">
           <span className="bg-muted h-11 w-16 rounded-md motion-safe:animate-pulse" />
