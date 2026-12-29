@@ -60,12 +60,14 @@ function liveReasons({ source, live }: RemovalFacts): Reason[] {
   return [{ code: 'SOURCE_REMOVE_PAGES_LIVE', category: 'refused', message, of: live }];
 }
 
-function workReasons({ unfinished, codeWaits, verified }: RemovalFacts): Reason[] {
+function historyReasons({ verified }: RemovalFacts): Reason[] {
+  if (verified) return [];
+  const message = 'The published releases of this site cannot be read completely from its storage. Try again.';
+  return [{ code: 'SOURCE_IDENTITY_UNVERIFIED', category: 'unavailable', message }];
+}
+
+function workReasons({ unfinished, codeWaits }: RemovalFacts): Reason[] {
   const reasons: Reason[] = [];
-  if (!verified) {
-    const message = 'The published releases of this site cannot be read completely from its storage. Try again.';
-    reasons.push({ code: 'SOURCE_IDENTITY_UNVERIFIED', category: 'unavailable', message });
-  }
   if (unfinished.length > 0) {
     const message =
       `Work of this site has not finished (${unfinished.join(', ')}). Wait for it; if it stopped halfway, settle it ` +
@@ -98,21 +100,22 @@ function tableReasons({ source, collections }: RemovalFacts): Reason[] {
 }
 
 /** Whether the site knows the source at all: by its settings, its ledger, or a retirement. */
-const isKnown = ({ entry, retired, plugin, isRepair }: RemovalFacts): boolean =>
-  entry !== null || retired !== null || plugin !== '' || isRepair;
+const isKnown = ({ entry, retired, plugin, lost, source }: RemovalFacts): boolean =>
+  entry !== null || retired !== null || plugin !== '' || lost?.sources.includes(source) === true;
 
-/**
- * Every reason against the removal. Once the source is retired, only the settings it leaves behind count, and so they
- * do when a lost mark is written back: what is live then may be a rollback, and nothing can be taken off live, or
- * released, before the mark is there again.
- */
+function reasonsOf(facts: RemovalFacts): Reason[] {
+  // Marks that were lost are written back whatever is live, waits or is unfinished: live may be a rollback, and the
+  // site can do little about any of it before the marks are there again.
+  if (facts.lost) return [historyReasons, layoutReasons].flatMap((ask) => ask(facts));
+  // Once the source is retired, only the settings it leaves behind count.
+  if (facts.retired) return facts.entry ? layoutReasons(facts) : [];
+  const asked = [entryReasons, layoutReasons, liveReasons, historyReasons, workReasons, tableReasons, commandReasons];
+  return asked.flatMap((ask) => ask(facts));
+}
+
+/** Every reason against the removal, or against its next step. */
 export function removalRefusals(facts: RemovalFacts): RemovalRefusal[] {
-  if (!isKnown(facts)) {
-    const message = 'This site has no such content source, and never had one with pages.';
-    return [refusalOf({ code: 'SOURCE_UNKNOWN', category: 'not_found', message })];
-  }
-  if (facts.retired || facts.isRepair) return facts.entry ? layoutReasons(facts).map(refusalOf) : [];
-  const asked = [entryReasons, layoutReasons, liveReasons, workReasons, tableReasons, commandReasons];
-  const reasons = asked.flatMap((ask) => ask(facts));
-  return reasons.map(refusalOf);
+  if (isKnown(facts)) return reasonsOf(facts).map(refusalOf);
+  const message = 'This site has no such content source, and never had one with pages.';
+  return [refusalOf({ code: 'SOURCE_UNKNOWN', category: 'not_found', message })];
 }

@@ -6,14 +6,21 @@
 //   files     the ordinary cleanup removes them, a week after the mark (src/sources/retired-cleanup.ts)
 //
 // Every step can be made again: a stopped removal is started again and goes on from what it finds.
+import type { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
+import { inTransaction } from '../../shared/sqlite-transaction.js';
 import { readPublishedPages, sourceDir, withStateLease } from '../../sources/snapshots.js';
 import { readersGoneAt } from '../../sources/retired-cleanup.js';
 import { verifyIdentity } from '../../sources/identity.js';
 import { readingState } from '../../sources/state-db.js';
-import { lostRetirementText, notePreviewChecked, retireSource } from '../../sources/retirement.js';
+import {
+  type LostRetirements,
+  lostRetirementText,
+  notePreviewChecked,
+  retireSource,
+} from '../../sources/retirement.js';
 import { entriesOf, folderBytes } from '../../sources/snapshot-sizes.js';
 import { type ComparisonJob, type PreviewComparison, comparePreview } from './compare-preview.js';
 import { type RemovalFacts, type RemovalJob, removalFacts } from './facts.js';
@@ -77,17 +84,23 @@ const NO_UNDO =
   'A removal cannot be undone. The ids of its pages are never used again, and the source cannot be added again under ' +
   'its id. What it read stays with its provider; make a backup of this server first if anything exists only here.';
 
-const REPAIR =
-  'This source was removed before; this state database does not know it. The removal only writes that back, whatever ' +
-  'is live now. Its files go under the same conditions as after any removal.';
+/** Of marks that are written back: before it, and after. */
+export function repairText({ sources }: LostRetirements, isDone: boolean): string {
+  const names = sources.map((source) => `"${source}"`).join(', ');
+  const what = isDone ? 'These removals were written back' : 'The removal only writes back the removals that were lost';
+  return `${what}: ${names}, whatever is live now. Then go on with the removal of each, for its preview and its files.`;
+}
 
 function warningsOf({ site }: RemovalJob, facts: RemovalFacts): RemovalWarning[] {
-  const { retired, live, lost, plugin, isRepair } = facts;
+  const { retired, live, lost, plugin } = facts;
   const warnings: RemovalWarning[] = [];
-  if (!retired && !isRepair) warnings.push({ code: 'SOURCE_REMOVE_FINAL', message: NO_UNDO });
-  if (isRepair) warnings.push({ code: 'SOURCE_REMOVE_REPAIR', message: REPAIR });
-  if (lost) warnings.push({ code: 'SOURCE_RETIREMENT_LOST', message: lostRetirementText(lost) });
-  if ((retired || isRepair) && live.length > 0) {
+  if (lost) {
+    warnings.push({ code: 'SOURCE_RETIREMENT_LOST', message: lostRetirementText(lost) });
+    warnings.push({ code: 'SOURCE_REMOVE_REPAIR', message: repairText(lost, false) });
+    return warnings;
+  }
+  if (!retired) warnings.push({ code: 'SOURCE_REMOVE_FINAL', message: NO_UNDO });
+  if (retired && live.length > 0) {
     const message =
       `${live.length} page(s) of the removed source are live, from a release before the removal. They can be read ` +
       'and taken off live, not edited.';
@@ -107,13 +120,13 @@ function warningsOf({ site }: RemovalJob, facts: RemovalFacts): RemovalWarning[]
 }
 
 function nextOf(
-  { retired, entry }: RemovalFacts,
+  { retired, entry, lost }: RemovalFacts,
   refusals: readonly RemovalRefusal[],
   comparison: PreviewComparison | null,
   hasFiles: boolean,
 ): RemovalNext {
   if (refusals.length > 0) return 'blocked';
-  if (!retired || entry) return 'remove';
+  if (lost || !retired || entry) return 'remove';
   if (retired.checked_preview === null) return comparison?.problem ? 'preview' : 'remove';
   return hasFiles ? 'wait' : 'done';
 }
@@ -136,10 +149,17 @@ function refuseMark(facts: RemovalFacts, expect: RemovalExpect): void {
   if (facts.preview !== expect.preview) throw new RemovalOutdated('preview');
 }
 
+/** All of them or none: a part of them would let the next verification pass the releases that name the rest. */
+function writeBack(db: DatabaseSync, { site, plugins }: RemovalFacts, by: string, now: () => Date): void {
+  inTransaction(db, () => {
+    for (const [source, plugin] of Object.entries(plugins)) retireSource(db, site, { source, plugin, by }, now);
+  });
+}
+
 /**
- * The mark, when it is not there yet. What refuses it is asked first without the lease, so a refusal writes nothing,
- * and again under the lease that also holds every publication: two removals at once see each other, and no page of the
- * source goes live in between.
+ * The mark, when it is not there yet, or every mark that was lost. What refuses it is asked first without the lease, so
+ * a refusal writes nothing, and again under the lease that also holds every publication: two removals at once see each
+ * other, and no page of the source goes live in between.
  */
 export async function markRetired(job: RemovalJob, expect: RemovalExpect, by: string): Promise<RemovalFacts> {
   const { site, source, now } = job;
@@ -148,9 +168,11 @@ export async function markRetired(job: RemovalJob, expect: RemovalExpect, by: st
   return withStateLease(site, `remove source ${source}`, now, async (db) => {
     const facts = await removalFacts(job, db, read);
     refuseMark(facts, expect);
-    if (facts.retired) return facts;
-    verifyIdentity(db, site.id, read, now, [], { marking: true });
-    retireSource(db, site.id, { source, plugin: facts.plugin, by }, now);
+    if (facts.lost) writeBack(db, facts, by, now);
+    else if (!facts.retired) {
+      verifyIdentity(db, site.id, read, now, []);
+      retireSource(db, site.id, { source, plugin: facts.plugin, by }, now);
+    }
     return facts;
   });
 }

@@ -232,7 +232,8 @@ nothing of it. To go back, restore the settings and the state folder from before
 
 **After restoring a backup.** An older copy of the settings does not bring the source back; the removal, run again,
 takes its entry out. When the state folder is the older one, previews and publications are refused with
-`SOURCE_RETIREMENT_LOST` or `SOURCE_BOUND_ID_REMOVED` until you run the removal again.
+`SOURCE_RETIREMENT_LOST` or `SOURCE_BOUND_ID_REMOVED` until you run the removal again. It writes back every removal the
+state folder lost and says which; then go on with the removal of each.
 
 ## Credentials
 

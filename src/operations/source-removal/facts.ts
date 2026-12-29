@@ -24,7 +24,7 @@ import {
 } from '../../sources/identity.js';
 import { hasTable } from '../../sources/identity-read.js';
 import { provenanceIdentity } from '../../sources/provenance.js';
-import { lostRetirement, retiredBefore } from '../../sources/retirement.js';
+import { type LostRetirements, lostRetirements } from '../../sources/retirement.js';
 import { FINISHED } from '../../sources/snapshot-uses.js';
 import { readingState } from '../../sources/state-db.js';
 import { sourceBusy } from '../../sources/sync-wait.js';
@@ -67,13 +67,13 @@ export interface RemovalFacts {
   entry: ListedSource | null;
   settings: SettingsNow;
   retired: RetiredSource | null;
-  /** What a release says was removed before, and this state database does not know; null: nothing. */
-  lost: ReturnType<typeof lostRetirement>;
   /**
-   * A release of this site, checked against this database, was made after the source had been taken out: the removal
-   * only writes back a mark that was lost.
+   * Removals that checked releases of the site name and this database lost; null: none. Then the removal only writes
+   * all of them back, whichever source it was asked for.
    */
-  isRepair: boolean;
+  lost: LostRetirements | null;
+  /** Their plugins. */
+  plugins: Record<string, string>;
   /** The sources that stay, without those taken out before. */
   remaining: ListedSource[];
   /** The published releases were read completely. */
@@ -147,34 +147,51 @@ async function channelFacts(job: RemovalJob, state: IdentityState) {
   };
 }
 
-/** `read`: the published releases, read before the lease. Throws what checkIdentity() refuses. */
+/**
+ * The identity state and what it lost, by the whole history when anything was: only by releases whose record passed
+ * every check, which a database without an identity of its own cannot make.
+ */
+async function identityFacts({ site, publishedPages }: RemovalJob, db: DatabaseSync, read: PublishedPages | null) {
+  // The list of the job may still have the source, also a retired one: what is checked here is the history.
+  const { state, verified } = checkIdentity(db, site.id, read, []);
+  const isOwn = provenanceIdentity(db, site.id) !== null;
+  const lost = isOwn ? lostRetirements(read?.releases ?? [], state.retired) : null;
+  if (lost === null) return { state, verified, lost };
+  const whole = await publishedPages({ live: null, preview: null }).catch(() => null);
+  const isWhole = checkIdentity(db, site.id, whole, []).verified;
+  return { state, verified: isWhole, lost: lostRetirements(whole?.releases ?? [], state.retired) ?? lost };
+}
+
+/** `read`: the published releases since the last verification. Throws what checkIdentity() refuses. */
 export async function removalFacts(
   job: RemovalJob,
   db: DatabaseSync,
   read: PublishedPages | null,
 ): Promise<RemovalFacts> {
   const settings = await job.settings();
-  // The list of the job may still have the source, also a retired one: what is checked here is the history.
-  const { state, verified } = checkIdentity(db, job.site.id, read, [], { marking: true });
+  const { state, verified, lost } = await identityFacts(job, db, read);
   const retired = state.retired.find((row) => row.source === job.source) ?? null;
   const entry = settings.sources.find((one) => one.id === job.source) ?? null;
-  // Without an identity of its own this database cannot tell whose releases they are.
-  const checked = verified && provenanceIdentity(db, job.site.id) !== null ? (read?.releases ?? []) : [];
-  const bound = state.sourceIds.find((row) => row.source === job.source);
-  const gone = new Set([job.source, ...state.retired.map((row) => row.source)]);
+  const gone = new Set([...state.retired.map((row) => row.source), ...(lost?.sources ?? [job.source])]);
   return {
     site: job.site.id,
     source: job.source,
-    plugin: retired?.plugin ?? entry?.plugin ?? bound?.plugin ?? '',
+    plugin: retired?.plugin ?? pluginOf(job.source, settings, state),
     entry,
     settings,
     retired,
-    lost: lostRetirement(read?.releases ?? [], state.retired),
-    isRepair: !retired && checked.some(({ provenance }) => retiredBefore(provenance).includes(job.source)),
+    lost,
+    plugins: Object.fromEntries((lost?.sources ?? []).map((id) => [id, pluginOf(id, settings, state)])),
     remaining: settings.sources.filter((one) => !gone.has(one.id)),
     verified,
     ...(await channelFacts(job, state)),
     unfinished: unfinishedWork(db, job.site, job.source),
     commands: await unfinishedCommands(job.site),
   };
+}
+
+/** The plugin of a source: of its entry, else the one it was bound with. */
+function pluginOf(id: string, { sources }: SettingsNow, { sourceIds }: IdentityState): string {
+  const entry = sources.find((one) => one.id === id);
+  return entry?.plugin ?? sourceIds.find((row) => row.source === id)?.plugin ?? '';
 }

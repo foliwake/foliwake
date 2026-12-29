@@ -19,9 +19,8 @@
 //   explicit acceptance that a source takes over pages published before
 //   (by a single working folder) whose owner was never
 //   established (`foliwake source adopt-pages <id>`).
-// - retired_sources: the sources taken out of the site for good
-//   (retirement.ts). All their rows above stay; every reader treats them as
-//   absent.
+// - retired_sources: the sources taken out of the site for good, absent for
+//   every reader (retirement.ts). All their rows above stay.
 //
 // bindPageIds() is a pure function of (configuration, bindings, ledger,
 // acceptances, requested native IDs):
@@ -45,12 +44,13 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { isValidId } from '../content/paths.js';
 import { type Ownership, ownsPath } from './config.js';
-import { type IdentityCheck, type SourcesInUse, checkIdentity } from './identity-check.js';
+import { type SourcesInUse, checkIdentity } from './identity-check.js';
 import { currentPaths, readIdentityState } from './identity-read.js';
 import type { BindingBasis, BindingRow, IdentityState, LedgerRow, PublishedPages } from './identity-schema.js';
 import { applyPublishedPages, ensureIdentityTables } from './identity-write.js';
 import { NAMESPACE_HASH_LENGTH, namespacedPageId } from './namespaced-id.js';
 import { ensureDbInstance } from './provenance.js';
+import { refuseLostRetirement } from './retirement.js';
 
 export type {
   Acceptance,
@@ -266,8 +266,8 @@ export function readStopAt(state: IdentityState): { live: string | null; preview
 }
 
 /**
- * Verify under the lease: checkIdentity(), then the store read is recorded in
- * the ledger (the first one backfills every rollback-reachable release).
+ * Verify under the lease: checkIdentity(), no retirement lost, then the read is
+ * recorded in the ledger (the first one backfills every reachable release).
  */
 export function verifyIdentity(
   db: DatabaseSync,
@@ -275,13 +275,13 @@ export function verifyIdentity(
   read: PublishedPages | null,
   now: () => Date,
   sources: SourcesInUse,
-  check: IdentityCheck = {},
 ): { state: IdentityState; verified: boolean } {
   ensureIdentityTables(db, site);
   // Only layouts that need the ledger get a database identity (and thereby write provenance); a single folder never does.
   ensureDbInstance(db, site);
-  const { state, verified } = checkIdentity(db, site, read, sources, check);
+  const { state, verified } = checkIdentity(db, site, read, sources);
   if (!verified || read === null) return { state, verified: false };
+  refuseLostRetirement(read.releases ?? [], state.retired);
   applyPublishedPages(db, site, read, now, { backfill: state.backfilledAt === null });
   return { state: readIdentityState(db, site), verified: true };
 }

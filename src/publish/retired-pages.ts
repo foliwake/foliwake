@@ -5,12 +5,8 @@
 //
 // A page that is live as it is stays: a release may hold it after a rollback, and publishing other pages beside it,
 // or taking it off, goes on. A rollback itself puts back what was live before.
-//
-// The same place refuses any release, a rollback too, that would stand on one made after a retirement this state
-// database does not know (it was restored from an older copy), or on one that lost its provenance record: the set of
-// retired sources never shrinks on a chain.
 import type { IntentTarget, PublishIntent } from './db.js';
-import { PublishError, type PublishErrorCode } from './errors.js';
+import { PublishError } from './errors.js';
 import { asLiveEntry } from './preview-entries.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -22,9 +18,7 @@ import {
   findEntry,
   siteReleaseKey,
 } from './records.js';
-import { readRetiredSources } from '../sources/identity-read.js';
-import { readProvenance } from '../sources/identity-check.js';
-import { lostRetirement, lostRetirementText, retiredPages } from '../sources/retirement.js';
+import { retiredPages } from '../sources/retirement.js';
 
 const SHOWN_PAGES = 20;
 
@@ -57,20 +51,7 @@ function refused(pages: readonly string[], owners: ReadonlyMap<string, string>):
   );
 }
 
-export function retiredPagesCheck({ store, db, site, readRecord }: PublisherCore) {
-  /**
-   * The release this one stands on, in its channel, names no retirement that this database does not know, and has the
-   * record that would.
-   */
-  async function refuseLost({ channel, base }: PublishIntent): Promise<void> {
-    if (!channel || !base?.site_release) return;
-    const standsOn = { channel, site_release: base.site_release, generation: base.generation };
-    const { provenance, refusal } = await readProvenance(store, db.raw, site, standsOn);
-    if (refusal) throw new PublishError(refusal.code as PublishErrorCode, refusal.message);
-    const lost = lostRetirement([{ ...standsOn, provenance }], readRetiredSources(db.raw, site));
-    if (lost) throw new PublishError('SOURCE_RETIREMENT_LOST', `${lostRetirementText(lost)} Nothing was changed.`);
-  }
-
+export function retiredPagesCheck({ db, site, readRecord }: PublisherCore) {
   async function liveContent(intent: PublishIntent): Promise<ContentReleaseRecord | null> {
     const base = intent.channel === 'preview' ? intent.live_base : intent.base;
     const id = base?.site_release as SiteReleaseId | null | undefined;
@@ -80,7 +61,6 @@ export function retiredPagesCheck({ store, db, site, readRecord }: PublisherCore
   }
 
   return async function refuseRetiredPages(intent: PublishIntent, target: IntentTarget): Promise<void> {
-    await refuseLost(intent);
     if (goesBack(intent.kind)) return;
     const owners = retiredPages(db.raw, site);
     if (owners.size === 0) return;

@@ -9,6 +9,7 @@ import {
   finishRemoval,
   markRetired,
   planRemoval,
+  repairText,
 } from '../../operations/source-removal/removal.js';
 import { type CredentialedSite, assertCredentials } from '../../sites/config.js';
 import { DEFAULT_ORG } from '../../sites/org.js';
@@ -193,6 +194,12 @@ export async function removeSource(
   const facts = await markRetired(before, expect, grant.principal).catch((error: unknown) => {
     throw refusedAs(error);
   });
+  if (facts.lost) {
+    // Nothing else in this step: which source goes on, and how, is asked for each of them.
+    for (const one of facts.lost.sources) audit(runtime, site, grant, one);
+    const message = repairText(facts.lost, true);
+    return planNow(runtime, site, source, [{ code: 'SOURCE_REMOVE_REPAIRED', message }]);
+  }
   if (!facts.retired) audit(runtime, site, grant, source);
   const left = await settingsStep(runtime, site, grant, source);
   // Read again: the settings load without the source from the mark on.

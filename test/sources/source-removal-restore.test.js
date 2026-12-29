@@ -7,7 +7,41 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
-import { movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
+import { checkProvenance } from '../../dist/sources/provenance.js';
+import { failureOf, movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
+
+/** A query on the folder that is the storage of the site. */
+function storage(site, query, ...values) {
+  const db = new DatabaseSync(path.join(site.root, 'storage', 'site-a', 'foliwake-store.sqlite'));
+  try {
+    return db.prepare(query).all(...values);
+  } finally {
+    db.close();
+  }
+}
+
+async function rollBack(site, to) {
+  const expect = { live: await site.liveNow() };
+  await site.done((c) => c.channels.rollback({ site: 'a', to, expect }), 'rollback');
+}
+
+test('a record from before the first release with records is checked whole before it names a removal', () => {
+  const digests = { site_release_digest: 's', content_release: 'cr', content_release_digest: 'c' };
+  const release = { channel: 'live', site_release: 'sr', generation: 1, ...digests };
+  const sound = { schema: 'release-provenance/1', site: 'a', ...release, db_instance: 'own', ledger_seq: 0, pages: {} };
+  const problemsWith = (provenance) =>
+    checkProvenance({
+      site: 'a',
+      releases: [{ ...release, content_release_valid: true, provenance }],
+      transitions: { live: 2, preview: null },
+      local: { instance: 'own', seq: 0, transitions: { live: 2, preview: null } },
+      ledgerOwner: () => undefined,
+    }).map((problem) => problem.code);
+  const named = { retired_sources: ['drive'] };
+  assert.deepEqual(problemsWith(null), []);
+  assert.deepEqual(problemsWith({ ...sound, ...named }), []);
+  assert.deepEqual(problemsWith({ ...sound, ...named, site: 'other' }), ['SOURCE_PROVENANCE_INVALID']);
+});
 
 describe('an older copy put back', () => {
   useFixturePlugins();
@@ -62,23 +96,37 @@ describe('an older copy put back', () => {
     }
   });
 
-  for (const order of [
-    ['drive', 'docs'],
-    ['docs', 'drive'],
-  ]) {
-    test(`of both from before two removals: both are repaired, ${order.join(' first, then ')}`, async (t) => {
-      const site = await movedSite(t);
-      const olderSettings = await readFile(site.file, 'utf8');
-      await copyState(site, 'older.sqlite');
-      for (const source of ['drive', 'docs']) await removeWhole(site, source);
-      await restoreState(site, 'older.sqlite');
-      await writeFile(site.file, olderSettings);
-      for (const source of order) {
-        assert.equal((await site.startPreview()).error.code, 'SOURCE_RETIREMENT_LOST');
-        await site.remove(source, (await site.plan(source)).expect);
-      }
+  /** Both old sources taken out, with their previews; then the settings and the state from before that. */
+  async function bothLost(t, retireBoth) {
+    const site = await movedSite(t);
+    const olderSettings = await readFile(site.file, 'utf8');
+    await copyState(site, 'older.sqlite');
+    await retireBoth(site);
+    await restoreState(site, 'older.sqlite');
+    await writeFile(site.file, olderSettings);
+    return site;
+  }
+  const removeBoth = async (site) => {
+    for (const source of ['drive', 'docs']) await removeWhole(site, source);
+  };
+  const retired = (site) => site.sql('SELECT source FROM retired_sources ORDER BY source').map((row) => row.source);
+
+  for (const named of ['drive', 'docs', 'git']) {
+    test(`of both from before two removals: all are written back at once, asked for ${named}`, async (t) => {
+      const site = await bothLost(t, removeBoth);
+      assert.equal((await site.startPreview()).error.code, 'SOURCE_RETIREMENT_LOST');
+      const plan = await site.plan(named);
+      assert.deepEqual([plan.next, plan.refusals], ['remove', []]);
+      const repaired = await site.remove(named, plan.expect);
+      const said = repaired.warnings.find((warning) => warning.code === 'SOURCE_REMOVE_REPAIRED');
+      assert.match(said.message, /written back: "docs", "drive"/);
+      assert.deepEqual(retired(site), ['docs', 'drive']);
+      const { sources } = (await site.readSettings()).sites[0];
+      assert.equal(sources.length, 3, 'and nothing else in this step');
+
+      for (const source of ['drive', 'docs']) await site.remove(source, (await site.plan(source)).expect);
       await succeeded(site.startPreview(), 'preview');
-      for (const source of order) {
+      for (const source of ['drive', 'docs']) {
         const answer = await site.remove(source, (await site.plan(source)).expect);
         assert.deepEqual([answer.next, answer.preview.checked], ['wait', true]);
       }
@@ -86,49 +134,87 @@ describe('an older copy put back', () => {
     });
   }
 
-  test('of the state, after a rollback put its pages live again: the mark is written back first', async (t) => {
+  test('a repair reads the whole history, also releases that were verified before', async (t) => {
+    const site = await movedSite(t);
+    await removeBoth(site);
+    await site.upstream('git', 2);
+    await site.sync('git');
+    await succeeded(site.startPreview(), 'a preview with changed pages');
+    // A damaged database: it forgets `docs`, makes a release that names `drive` alone, and counts it as verified.
+    site.sql("DELETE FROM retired_sources WHERE source = 'docs'");
+    const expect = { preview: await site.previewNow() };
+    await site.done((c) => c.channels.unpreview({ site: 'a', path: '/git/one', expect }), 'unpreview');
+    const passed = "UPDATE ledger_heads SET site_release = ?, generation = generation + 1 WHERE channel = 'preview'";
+    site.sql(passed, await site.previewNow());
+    site.sql('DELETE FROM retired_sources');
+    const plan = await site.plan('drive');
+    assert.match(plan.warnings[1].message, /"docs", "drive"/);
+    await site.remove('drive', plan.expect);
+    assert.deepEqual(retired(site), ['docs', 'drive']);
+  });
+
+  test('of both, and a release made before the repair: it hides nothing', async (t) => {
+    const site = await bothLost(t, async (one) => {
+      await removeBoth(one);
+      await one.upstream('git', 2);
+      await one.sync('git');
+      await succeeded(one.startPreview(), 'a preview with changed pages');
+    });
+    const expect = { preview: await site.previewNow() };
+    await site.done((c) => c.channels.unpreview({ site: 'a', path: '/git/one', expect }), 'unpreview');
+    await site.remove('drive', (await site.plan('drive')).expect);
+    assert.deepEqual(retired(site), ['docs', 'drive']);
+  });
+
+  test('of the state, after a rollback put its pages live: the mark is written back all the same', async (t) => {
     const site = await movedSite(t);
     await copyState(site, 'older.sqlite');
     await removeWhole(site, 'drive');
-    const before = { live: await site.liveNow() };
-    await site.done((c) => c.channels.rollback({ site: 'a', to: site.wholeRelease, expect: before }), 'rollback');
+    await rollBack(site, site.wholeRelease);
     await restoreState(site, 'older.sqlite');
-    const pages = site.idsOf('drive');
-    const expect = { live: await site.liveNow() };
-    const unpublish = () => site.run((c) => c.channels.unpublish({ site: 'a', pages, expect }));
-    assert.equal((await unpublish()).error.code, 'SOURCE_RETIREMENT_LOST');
-
     const plan = await site.plan('drive');
     assert.deepEqual([plan.next, plan.refusals, plan.pages.live], ['remove', [], 3]);
-    const codes = plan.warnings.map((warning) => warning.code);
-    assert.ok(codes.includes('SOURCE_REMOVE_REPAIR') && codes.includes('SOURCE_RETIRED_PAGES_LIVE'));
-    const repaired = await site.remove('drive', plan.expect);
-    assert.deepEqual([repaired.next, repaired.preview.checked], ['preview', false], 'the files wait as ever');
-    assert.equal((await unpublish()).state, 'succeeded');
+    assert.ok(plan.warnings.some((warning) => warning.code === 'SOURCE_REMOVE_REPAIR'));
+    await site.remove('drive', plan.expect);
+    const expect = { live: await site.liveNow() };
+    await site.done((c) => c.channels.unpublish({ site: 'a', pages: site.idsOf('drive'), expect }), 'unpublish');
     await succeeded(site.startPreview(), 'preview');
     assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).next, 'wait');
   });
 
-  test('a release between two repairs is refused, so it cannot hide the one that is left', async (t) => {
-    const site = await movedSite(t);
-    const olderSettings = await readFile(site.file, 'utf8');
-    await copyState(site, 'older.sqlite');
-    for (const source of ['drive', 'docs']) await removeWhole(site, source);
-    await site.upstream('git', 2);
-    await site.sync('git');
-    await succeeded(site.startPreview(), 'a preview with changed pages');
-    await restoreState(site, 'older.sqlite');
-    await writeFile(site.file, olderSettings);
-    await site.remove('drive', (await site.plan('drive')).expect);
+  test('of both, and a lost record under a rollback: nothing goes on without it, and then all is found', async (t) => {
+    let before;
+    const site = await bothLost(t, async (one) => {
+      before = await one.liveNow();
+      for (const source of ['drive', 'docs']) await one.remove(source, (await one.plan(source)).expect);
+      await rollBack(one, one.wholeRelease); // only this release names the two
+    });
+    const record = `provenance/${await site.liveNow()}.json`;
+    storage(site, 'UPDATE objects SET key = ? WHERE key = ?', 'aside', record);
+    await rollBack(site, before);
+    const { error } = await site.startPreview();
+    assert.equal(error.code, 'SOURCE_PROVENANCE_MISSING');
+    assert.match(error.message, /restore it from a backup of the bucket.*media catalog refuses that/, 'for a client');
+    const refused = await failureOf(site.plan('drive'));
+    assert.deepEqual([refused.code, refused.message], [error.code, error.message]);
 
-    const preview = await site.previewNow();
-    const unpreview = await site.run((c) => c.channels.unpreview({ site: 'a', path: '/git/one', expect: { preview } }));
-    assert.equal(unpreview.error.code, 'SOURCE_RETIREMENT_LOST');
-    assert.match(unpreview.error.message, /Remove "docs" again/);
-    assert.equal(await site.previewNow(), preview);
-    assert.equal((await site.startPreview()).error.code, 'SOURCE_RETIREMENT_LOST', 'and docs is still asked for');
-    await site.remove('docs', (await site.plan('docs')).expect);
-    await succeeded(site.startPreview(), 'preview');
+    storage(site, 'UPDATE objects SET key = ? WHERE key = ?', record, 'aside');
+    await site.remove('drive', (await site.plan('drive')).expect);
+    assert.deepEqual(retired(site), ['docs', 'drive']);
+  });
+
+  test('of both, and the record of another release in the place of one: the repair refuses and names it', async (t) => {
+    const site = await bothLost(t, removeBoth);
+    const release = await site.previewNow();
+    const record = `preview/provenance/${release}.json`;
+    const older = "SELECT key FROM objects WHERE key LIKE 'preview/provenance/sr_%' AND key <> ? LIMIT 1";
+    const [{ key }] = storage(site, older, record);
+    const swap = 'UPDATE objects SET (bytes, sha256, token) = (SELECT bytes, sha256, token FROM objects WHERE key = ?)';
+    storage(site, `${swap} WHERE key = ?`, key, record);
+    const refused = await failureOf(site.plan('drive'));
+    assert.equal(refused.code, 'SOURCE_PROVENANCE_INVALID');
+    assert.ok(refused.message.includes(release));
+    assert.deepEqual(retired(site), []);
   });
 
   test('of the state from between the mark and the preview: the preview is made and compared again', async (t) => {

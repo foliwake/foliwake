@@ -8,9 +8,9 @@
 //
 // The settings, the state database and the bucket are backed up apart. So that an older copy of one of them brings
 // nothing back in silence, every release names all sources retired before it in its provenance record
-// (`retired_sources`). That set only grows along a chain: no release is made on one that names a source this database
-// does not know as retired, whoever makes it (src/publish/retired-pages.ts). So the newest release of a chain tells
-// all of them, and a preview was made after a retirement exactly when it names the source.
+// (`retired_sources`). No verification passes a release that names one this database does not know (identity.ts), and a
+// removal then writes back all of them at once, by the whole history. So a database knows what the releases it has
+// passed say, and a preview was made after a retirement exactly when it names the source.
 import type { DatabaseSync } from 'node:sqlite';
 
 import { inTransaction } from '../shared/sqlite-transaction.js';
@@ -97,35 +97,37 @@ export function retiredBefore(provenance: unknown): string[] {
   return Array.isArray(named) ? named.filter((source) => typeof source === 'string') : [];
 }
 
-/** What a release tells of retirements. */
-export type Evidence = Pick<ReleaseObservation, 'channel' | 'site_release' | 'provenance'>;
-
-/** The first release made after a retirement this database does not know, and the sources; null: there is none. */
-export function lostRetirement(
-  releases: readonly Evidence[],
-  retired: readonly RetiredSource[],
-): { release: Evidence; sources: string[] } | null {
-  const known = new Set(retired.map((row) => row.source));
-  for (const release of releases) {
-    const sources = retiredBefore(release.provenance).filter((source) => !known.has(source));
-    if (sources.length > 0) return { release, sources };
-  }
-  return null;
+/** Retirements that releases of the site name and this database does not know. */
+export interface LostRetirements {
+  sources: string[];
+  /** The first release that names one. */
+  release: Pick<ReleaseObservation, 'channel' | 'site_release'>;
 }
 
-/** What to say of it: which release, which sources, and the way out. */
-export function lostRetirementText({ release, sources }: NonNullable<ReturnType<typeof lostRetirement>>): string {
+export function lostRetirements(
+  releases: readonly ReleaseObservation[],
+  retired: readonly RetiredSource[],
+): LostRetirements | null {
+  const known = new Set(retired.map((row) => row.source));
+  const lostIn = ({ provenance }: ReleaseObservation) => retiredBefore(provenance).filter((one) => !known.has(one));
+  const release = releases.find((one) => lostIn(one).length > 0);
+  return release ? { release, sources: [...new Set(releases.flatMap(lostIn))].sort() } : null;
+}
+
+/** What to say of them: which sources, a release that names one, and the way out. */
+export function lostRetirementText({ release, sources }: LostRetirements): string {
   const names = sources.map((source) => `"${source}"`).join(', ');
   return (
-    `${release.channel} release ${release.site_release} was made after source ${names} had been removed for good, ` +
-    'and this state database does not know that: it was restored from an older copy. The source does not come back ' +
-    `by itself. Remove ${names} again (${REMOVAL}), or restore the newest backup of this state database.`
+    `Releases of this site (${release.channel} release ${release.site_release}) were made after source ${names} had ` +
+    'been removed for good, and this state database does not know that: it was restored from an older copy. The ' +
+    `source does not come back by itself. Remove ${names} again (${REMOVAL}): that writes back every removal the releases ` +
+    'name. Or restore the newest backup of this state database.'
   );
 }
 
 /** Throws when this database lost a retirement: going on would bring the source back. */
 export function refuseLostRetirement(releases: readonly ReleaseObservation[], retired: readonly RetiredSource[]): void {
-  const lost = lostRetirement(releases, retired);
+  const lost = lostRetirements(releases, retired);
   if (lost === null) return;
   const blocked =
     'All preview and publish operations of this site are blocked until then; delivery keeps working; nothing was ' +

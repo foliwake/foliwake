@@ -3,19 +3,15 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { type SourceConfig, SourceError } from './config.js';
-import { hasTable, identityIn, integer, isRecord, publisherHasHistory } from './identity-read.js';
+import { identityIn, publisherHasHistory } from './identity-read.js';
 import type { IdentityState, PublishedPages } from './identity-schema.js';
 import {
   type ProvenanceProblem,
   type ProvenanceProblemCode,
-  type ReleaseObservation,
   checkProvenance,
   provenanceIdentity,
-  provenanceKey,
-  transitionKey,
 } from './provenance.js';
-import { refuseLostRetirement, refuseRetired } from './retirement.js';
-import type { Store } from '../store/types.js';
+import { refuseRetired } from './retirement.js';
 
 /** True when `read` is older than what the ledger already verified (a stale replica or cache). */
 export function readIsStale(state: IdentityState, read: PublishedPages): boolean {
@@ -32,7 +28,8 @@ const LOST_RECORD =
   'If the provenance object, the transition marker or the manifest was lost or changed, restore it from a backup of ' +
   'the bucket. If a release never got a record (it was made by an older engine or another database after the ' +
   'transition), there is no automatic recovery yet. Do not write with older engine versions after the transition. ' +
-  'Without a backup of the bucket, the storage has to be made anew: foliwake site reset-storage.';
+  'Without a backup of the bucket, only new storage helps (foliwake site reset-storage). A site with a media catalog ' +
+  'refuses that: it has no way out but a backup of the bucket.';
 
 const REMEDIES: Readonly<Partial<Record<ProvenanceProblemCode, string>>> = {
   SOURCE_STATE_STALE: 'Restore the newest backup of this state database.',
@@ -49,51 +46,9 @@ function provenanceError(problems: readonly ProvenanceProblem[]): SourceError {
   const blocked =
     'All preview and publish operations of this site are blocked until then; delivery keeps working; nothing was ' +
     'changed.';
-  return new SourceError(code, `${told.join('; ')}${more}. ${REMEDIES[code] ?? LOST_RECORD} ${blocked}`);
-}
-
-type NamedRelease = Pick<ReleaseObservation, 'channel' | 'site_release' | 'generation'>;
-
-/** Whether a verification has passed the release: the next ones start after it and never read it again. */
-function isPassed(db: DatabaseSync, site: string, { channel, generation }: NamedRelease): boolean {
-  if (!hasTable(db, 'ledger_heads')) return false;
-  const query = 'SELECT 1 FROM ledger_heads WHERE site = ? AND channel = ? AND generation >= ?';
-  return db.prepare(query).get(site, channel, generation) !== undefined;
-}
-
-/**
- * The provenance record of the release the next one stands on, or the refusal when it must have one (by the rule of
- * checkProvenance()) and has lost it since a verification passed it: nothing would read that release again, and what
- * its record said would be forgotten. One not passed yet refuses the next verification, so a rollback over it goes on.
- * So does what a database without an identity makes: it writes no records (a site with one local folder needs none, and
- * reads nothing more here), and a site that has them refuses a release without one.
- */
-export async function readProvenance(
-  store: Pick<Store, 'get'>,
-  db: DatabaseSync,
-  site: string,
-  release: NamedRelease,
-): Promise<{ provenance: unknown; refusal: SourceError | null }> {
-  const read = async (key: string): Promise<unknown> => {
-    const object = await store.get(key);
-    return object.status === 'ok' ? JSON.parse(object.body.toString('utf8')) : null;
-  };
-  const { channel, site_release } = release;
-  const local = provenanceIdentity(db, site);
-  if (local === null) return { provenance: null, refusal: null };
-  const provenance = await read(provenanceKey(channel, site_release));
-  if (provenance !== null || !isPassed(db, site, release)) return { provenance, refusal: null };
-  const marker = await read(transitionKey(channel));
-  const from = isRecord(marker) ? integer(marker.from_generation) : null;
-  const without = { site_release_digest: '', content_release: '', content_release_digest: '' };
-  const problems = checkProvenance({
-    site,
-    releases: [{ ...release, ...without, content_release_valid: true, provenance }],
-    transitions: { ...local.transitions, [channel]: from },
-    local,
-    ledgerOwner: () => undefined,
-  });
-  return { provenance, refusal: problems.length === 0 ? null : provenanceError(problems) };
+  // It names releases, pages and sources only, so a client of the server reads it whole.
+  const message = `${told.join('; ')}${more}. ${REMEDIES[code] ?? LOST_RECORD} ${blocked}`;
+  return new SourceError(code, message, message);
 }
 
 const NO_STATE =
@@ -107,11 +62,6 @@ const PARTIAL_READ =
 
 export type SourcesInUse = readonly Pick<SourceConfig, 'id' | 'plugin'>[];
 
-/** `marking`: a removal looks, which may write a retirement again that this database lost. */
-export interface IdentityCheck {
-  marking?: boolean;
-}
-
 /**
  * The identity state against a fresh store read, nothing written. Refuses with
  * SOURCE_STATE_MISSING when the store has published releases but this
@@ -121,16 +71,13 @@ export interface IdentityCheck {
  * available: then no new binding may be committed.
  *
  * `sources` are those the caller works with: it read them before the lease, so
- * one of them may have been taken out for good since (SOURCE_RETIRED). A
- * release made after a retirement this database does not know refuses too,
- * except for a removal (`marking`).
+ * one of them may have been taken out for good since (SOURCE_RETIRED).
  */
 export function checkIdentity(
   db: DatabaseSync,
   site: string,
   read: PublishedPages | null,
   sources: SourcesInUse,
-  { marking = false }: IdentityCheck = {},
 ): { state: IdentityState; verified: boolean } {
   const state = identityIn(db, site);
   refuseRetired(state.retired, sources);
@@ -151,7 +98,6 @@ export function checkIdentity(
       ledgerOwner: (pageId) => state.ledger.find((r) => r.page_id === pageId)?.owner,
     });
     if (problems.length > 0) throw provenanceError(problems);
-    if (!marking) refuseLostRetirement(read.releases, state.retired);
   }
   return { state, verified: true };
 }
