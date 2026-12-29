@@ -14,6 +14,8 @@ export type Answer =
       maxBytes: number;
       /** Whose answer it is: the server, the site and the sign-in (AssetServer `signIn`). It counts for no other. */
       signIn: string;
+      /** How messages name who answered. */
+      title: string;
     }
   | Untold;
 
@@ -109,7 +111,7 @@ async function askAll(source: AssetSource, question: Question, isLate: () => boo
     left = left.slice(some.length);
   }
   if (names.some((name) => !told.has(name))) return untold(`${title} did not answer for every name.`);
-  return { kind: 'told', names: told, maxBytes, signIn };
+  return { kind: 'told', names: told, maxBytes, signIn, title };
 }
 
 /** Asks the question; `now`: the clock. */

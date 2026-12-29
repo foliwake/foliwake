@@ -9,6 +9,7 @@ import { type PageAssetNames, pageAssetNames } from '../content/page-asset-names
 import type { PageMapper } from '../content/page-mapping.js';
 import { readSource } from '../content/page-source.js';
 import { readSiteCode } from '../content/site-code.js';
+import type { Site } from '../sites/config.js';
 import { type SourceConfig, SourceError } from '../sources/config.js';
 import { markdownFiles } from '../sources/content-root.js';
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
@@ -47,12 +48,13 @@ export interface NamedPictures {
 }
 
 /** A folder of pages. */
-interface PageFolder {
+export interface PageFolder {
   root: string;
   mapper: PageMapper | null;
 }
 
-const fromHere = (file: string): string => path.relative(process.cwd(), file).split(path.sep).join('/') || '.';
+/** A file as answers name it: from the folder the command runs in, `/`-separated. */
+export const fromHere = (file: string): string => path.relative(process.cwd(), file).split(path.sep).join('/') || '.';
 
 function whyUnread(error: unknown): string {
   if (error instanceof SourceError) return error.message;
@@ -74,7 +76,12 @@ function addPage(found: NamedPictures, file: string, { id, path: at, named, unre
   found.unread.push(...unread.map((part) => ({ file, ...part })));
 }
 
-async function readFolder(found: NamedPictures, { root, mapper }: PageFolder, authoringDefault: string | null) {
+/** Adds the names of the pages in one folder. */
+export async function readNames(
+  found: NamedPictures,
+  { root, mapper }: PageFolder,
+  authoringDefault: string | null,
+): Promise<void> {
   for (const document of await markdownFiles(root)) {
     const mapping = mapper?.(document) ?? null;
     if (mapping?.kind === 'ignore') continue; // not a page
@@ -90,15 +97,21 @@ async function readFolder(found: NamedPictures, { root, mapper }: PageFolder, au
   }
 }
 
-/** Every `asset:` name in the working files of a site, in the order of its sources and their files. */
-export async function namedPictures({ config, site: id, content }: NamedPicturesOptions): Promise<NamedPictures> {
-  const site = siteOnServer(await loadProject(config), id);
-  const { authoringDefault } = await readSiteCode(site.codeRoot);
-  const found: NamedPictures = { pages: 0, named: [], unread: [], elsewhere: [] };
+export const nothingFound = (): NamedPictures => ({ pages: 0, named: [], unread: [], elsewhere: [] });
 
+/**
+ * Reads the folders of a site's working files, in the order of its sources; `content`: this folder in their place. One
+ * that cannot be read, and a source whose pages are not here, are told in `found`.
+ */
+export async function eachFolder(
+  { sources }: Site,
+  content: string | undefined,
+  found: NamedPictures,
+  read: (folder: PageFolder) => Promise<void>,
+): Promise<void> {
   async function attempt(name: string, open: () => Promise<PageFolder>): Promise<void> {
     try {
-      await readFolder(found, await open(), authoringDefault);
+      await read(await open());
     } catch (error) {
       found.unread.push({ file: name, line: null, why: whyUnread(error) });
     }
@@ -106,12 +119,19 @@ export async function namedPictures({ config, site: id, content }: NamedPictures
 
   if (content !== undefined) {
     const root = path.resolve(content);
-    await attempt(fromHere(root), async () => ({ root, mapper: null }));
-    return found;
+    return attempt(fromHere(root), async () => ({ root, mapper: null }));
   }
-  for (const source of site.sources.filter(({ enabled }) => enabled)) {
+  for (const source of sources.filter(({ enabled }) => enabled)) {
     if (source.plugin !== LOCAL_MARKDOWN_ID) found.elsewhere.push({ source: source.id, plugin: source.plugin });
     else await attempt(fromHere(String(source.settings.root)), () => folderOf(source));
   }
+}
+
+/** Every `asset:` name in the working files of a site, in the order of its sources and their files. */
+export async function namedPictures({ config, site: id, content }: NamedPicturesOptions): Promise<NamedPictures> {
+  const site = siteOnServer(await loadProject(config), id);
+  const { authoringDefault } = await readSiteCode(site.codeRoot);
+  const found = nothingFound();
+  await eachFolder(site, content, found, (folder) => readNames(found, folder, authoringDefault));
   return found;
 }

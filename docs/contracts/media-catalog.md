@@ -899,6 +899,23 @@ one before every request is answered, or the question takes 30 seconds, there is
     files on this computer.
   - `--content` stands in for the sources, as in `page check`. The only site of a project is taken whatever its id is; one
     of several is chosen by the id of the site on the server.
+- **Whether the working files name it rightly.** The local runtime also tells the open CLI whether each of these names
+  leads to something its place can use (`assetReferences`). It builds the pages of each working folder as `page check`
+  does, with the same site code and through the resolver above, so what it says of a reference is the diagnostic of
+  `page check` for it, with the name it is about. It does so in a linked folder too, where `page check` checks the copy
+  on the server.
+  - `problems` has the diagnostics about references: the `CONTENT_ASSET_*` codes, and a missing alt text, a link in a
+    link and a link without a text where the reference is one to an item. Any other problem of a page is left to
+    `page check`.
+  - A name that only a draft (§6.3) has is a problem, as for a preview. `foliwake dev` alone shows drafts.
+  - `former` has each place that uses a former name, with the present path. It works, and is no problem.
+  - `catalog` says who answered, or why nobody did. A folder is asked about as one build, so each has its own question.
+  - `unread` has what `namedPictures` could not read, and each reference that the build did not come to: in a block that
+    the site code cannot build, or in a part that the page leaves out. `complete` is false when there is one, or when
+    nobody answered: then no list of problems is a whole one. Sources whose pages are not on this computer are in
+    `elsewhere`, and do not make it false.
+  - A link that the page leaves out (`CONTENT_ASSET_NOT_LINKED`) is seen in the finished HTML, which a page with another
+    error does not have. It is told once the other errors are gone, by `page check` too.
 
 ### 6.3 Drafts of pictures
 
@@ -1407,6 +1424,7 @@ its uses record key and its bindings digest.
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. With `versions: true` each item also has `versions` and `versionsComplete`. A query is sent in the address: a client splits long lists |
 | `media.uses` | `media.read` and `read` | the pages of the live site and of the preview that show an item, and which versions |
+| `media.unused` | `media.read` and `read` | the items that no page of the live site or the preview shows, narrowed by folder, kind and tags |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
@@ -1455,6 +1473,26 @@ its uses record key and its bindings digest.
   - It cannot tell a page that was never previewed, a draft on a computer, a branch preview, or a release that is neither
     live nor the preview; nor at which places of a page the item stands. That a uses record is missing is not told here:
     the versions a page shows are known from its entry.
+- **Items that no page shows.** `media.unused` tells the active items whose id is in no key of
+  `metadata.assets.versions` (§7.1) of any entry of the live release and of the preview, in any version: a page that
+  still shows an earlier version shows the item, and headers, footers and other shared parts are entries like any page.
+  Nothing else is read, so a missing uses record hides nothing, and nothing is written, no cache either.
+  - `live` and `preview` say of each release whether it was read (`state`: `read`, with its id and its number of pages),
+    does not exist (`none`), or cannot be read (`unread`, with its id). `catalog.revision` is the number of the last
+    entry of the catalog that was read. All of it is of one moment, by the rule of `media.uses`.
+  - **Unknown is not unused.** A release that cannot be read may show any item. Then `complete` is false, `total` and
+    `bytes` are `null` and `items` is empty. A ref that names no release is an error, for every answer about pages.
+  - `items` has at most 5,000 of them, that with the oldest current version first, then by path. `total` counts all, and
+    `bytes` adds up their current versions. With more than 5,000 `complete` is false: narrow the question. There is no
+    cursor, since two answers would be of two moments.
+  - A row has the id, path, kind and title (`null` when it is longer than 200 characters), `original`, and the number,
+    size and time of the current version.
+  - Items in the trash, and those the caller may not read, are neither told nor counted.
+  - It does not know what `media.uses` does not know, nor an item that is named anywhere but on a page: in a table or
+    model of a collection, a data field, a narration file, the site code. So it says that no reference was found, never
+    that an item may be removed. `bytes` is no space that would be freed: earlier versions count for nothing in it, and
+    another item may have the same file.
+  - An older server does not know the procedure (`NOT_FOUND` of the call itself).
 - **A file is named as it is meant.** The caller says whether a file is of a format the catalog knows and checks, or
   only downloaded, and nothing falls back from one to the other:
   - `{sha256, bytes, ext}` with `ext` of a known format (§4.1): an item of the kind of that format;

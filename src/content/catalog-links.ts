@@ -150,7 +150,7 @@ export async function resolveCatalogLinks(tree: Root, facts: CatalogLinkFacts): 
     const at = startOf(link);
     const occ = facts.occurrences.files.get(placeKey(at));
     if (occ === undefined) throw new Error(`Generator bug: the link at ${placeKey(at)} has no occurrence`);
-    const place: AssetPlace = { reference: link.url.trim(), occ, use: 'file', source, pageId };
+    const place: AssetPlace = { reference: link.url.trim(), occ, use: 'file', source, pageId, at };
     return { link, at, place, asset: await facts.assets.resolve(place) };
   };
   const links = await mapBounded(linksOf(tree, isAssetReference), AT_ONCE, read);

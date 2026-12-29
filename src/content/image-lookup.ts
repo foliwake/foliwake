@@ -111,7 +111,7 @@ async function assetImage(
   const occurrence = occ ?? facts.occurrences.images.get(placeKey(at));
   if (occurrence === undefined) throw new Error(`Generator bug: the image at ${placeKey(at)} has no occurrence`);
   const { source, id, lang } = facts.result;
-  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id };
+  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id, at };
   const asset = await facts.assets.resolve(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);

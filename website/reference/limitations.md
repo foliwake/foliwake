@@ -618,6 +618,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       the last sync; a page in a working folder is not told. That a page has its source does not mean that it still
       names the picture: only a new preview shows that. At most 200 pages are named; all are counted. The list of
       pictures has no such count, and no filter for pictures no page shows.
+    - <a id="media-unused"></a>The server tells which items of Media no page shows (`media.unused` of the API). It means
+      that no reference was found on the pages of the live site and the preview, not that an item can be removed. It
+      does not look at:
+      - pages that were never previewed, working files and drafts on a computer, and branch previews;
+      - earlier versions of the site: a rollback can bring a use back;
+      - tables, models and data fields of collections, narration files, and the code of the site;
+      - addresses of files that somebody wrote by hand, here or on another site.
+
+      Items in the trash are not told. One answer has at most 5,000 items and says when there are more; narrow it by
+      folder, kind or tag. The sizes are those of the current versions, not the space that would be freed. When the live
+      site or the preview cannot be read, no item is told.
+    - The engine checks the `asset:` references of the working files of a project for the open CLI (`assetReferences` of
+      its local runtime), by the rules of `foliwake page check`. It reads the pages of sources that are folders on the
+      computer, and names other sources as not read. It does not check examples of blocks, collections, narration files
+      or code. The site code is the one in the folder, while a sync uses the code that is live. A link that the page
+      leaves out is told only when the page has no other error.
     - The engine reads where the working files of a project name a picture (`namedPictures` of its local runtime), for
       `foliwake asset usage` and the question before `asset add --update` of the open CLI. Both need a release of
       `@foliwake/cli` after 0.23.0. Only sources that are folders on the computer (`local-markdown`) or the folder of

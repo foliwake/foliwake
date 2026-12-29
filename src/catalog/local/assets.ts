@@ -168,6 +168,11 @@ export class LocalAssets implements PageAssets {
     );
   }
 
+  /** What the build was told of the names on its pages, or why nothing; null: they name nothing to ask about. */
+  answer(): Answer | null {
+    return this.#told?.answer ?? null;
+  }
+
   /**
    * Asks once more for the same names. This again when its pages would be the same: it counts anew. Else the one for
    * the next build, which has the answer already and asks nothing.
