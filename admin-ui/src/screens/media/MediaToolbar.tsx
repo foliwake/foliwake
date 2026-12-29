@@ -1,7 +1,8 @@
-// The head of the picture list: search, tag, folder (on a phone) and Table | Grid.
+// The head of the picture list: search, tag, kind, folder (on a phone), what is missing, the order and Table | Grid.
 import { Folder, LayoutGrid, Rows3, Search } from 'lucide-react';
 
 import type { MediaOrder, MediaTags } from '../../api/media-types';
+import { KINDS } from './file-kind';
 import type { MediaFilter } from './use-media';
 
 import { Button } from '@/components/ui/button';
@@ -30,9 +31,13 @@ interface ToolbarProps {
   view: MediaView;
   setView: (view: MediaView) => void;
   onFolders: () => void;
+  /** Whether the account may see which items stand on no page. */
+  offersNoPage: boolean;
 }
 
-function TagFilter({ filter, setFilter, tags }: Pick<ToolbarProps, 'filter' | 'setFilter' | 'tags'>) {
+type FilterProps = Pick<ToolbarProps, 'filter' | 'setFilter'>;
+
+function TagFilter({ filter, setFilter, tags }: FilterProps & Pick<ToolbarProps, 'tags'>) {
   // The chosen tag stays in the list when no picture has it any more.
   const names = tags.map(({ tag }) => tag);
   const options = filter.tag === '' || names.includes(filter.tag) ? names : [filter.tag, ...names];
@@ -56,6 +61,15 @@ function TagFilter({ filter, setFilter, tags }: Pick<ToolbarProps, 'filter' | 's
 
 const ORDERS: Record<MediaOrder, string> = { path: 'By name', newest: 'Newest first' };
 
+/** The items on no page have an order of their own. */
+function LargestFirst() {
+  return (
+    <NativeSelect aria-label="Order" className="pointer-coarse:h-11" disabled>
+      <NativeSelectOption>Largest first</NativeSelectOption>
+    </NativeSelect>
+  );
+}
+
 function OrderSelect({ order, setOrder }: Pick<ToolbarProps, 'order' | 'setOrder'>) {
   return (
     <NativeSelect
@@ -73,21 +87,72 @@ function OrderSelect({ order, setOrder }: Pick<ToolbarProps, 'order' | 'setOrder
   );
 }
 
-function WithoutAlt({ filter, setFilter }: Pick<ToolbarProps, 'filter' | 'setFilter'>) {
+function KindFilter({ filter, setFilter }: FilterProps) {
+  return (
+    <NativeSelect
+      aria-label="Kind"
+      className="pointer-coarse:h-11"
+      value={filter.kind}
+      onChange={(event) => setFilter({ kind: event.target.value })}
+    >
+      <NativeSelectOption value="">Every kind</NativeSelectOption>
+      {Object.entries(KINDS).map(([kind, [, many]]) => (
+        <NativeSelectOption key={kind} value={kind}>
+          {many}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
+const NOT_COMBINED_ID = 'media-not-combined';
+
+interface ToggleProps {
+  label: string;
+  isOn: boolean;
+  onToggle: () => void;
+  isOff?: boolean;
+}
+
+/** `isOff`: it cannot be used now; the line below the filters says why. */
+function Toggle({ label, isOn, onToggle, isOff = false }: ToggleProps) {
   return (
     <Button
       type="button"
-      variant={filter.withoutAlt ? 'secondary' : 'outline'}
+      variant={isOn ? 'secondary' : 'outline'}
       className="pointer-coarse:h-11"
-      aria-pressed={filter.withoutAlt}
-      onClick={() => setFilter({ withoutAlt: !filter.withoutAlt })}
+      aria-pressed={isOn}
+      disabled={isOff}
+      aria-describedby={isOff ? NOT_COMBINED_ID : undefined}
+      onClick={onToggle}
     >
-      No alt text
+      {label}
     </Button>
   );
 }
 
-export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, setView, onFolders }: ToolbarProps) {
+function WithoutAlt({ filter, setFilter }: FilterProps) {
+  const toggle = () => setFilter({ withoutAlt: !filter.withoutAlt });
+  return <Toggle label="No alt text" isOn={filter.withoutAlt} isOff={filter.onNoPage} onToggle={toggle} />;
+}
+
+/** The server combines it with folder, kind and tag only: what else is chosen is taken back, never silently kept. */
+function OnNoPage({ filter, setFilter }: FilterProps) {
+  const alone = { onNoPage: true, text: '', withoutAlt: false, isTrash: false };
+  const toggle = () => setFilter(filter.onNoPage ? { onNoPage: false } : alone);
+  return <Toggle label="On no page" isOn={filter.onNoPage} onToggle={toggle} />;
+}
+
+function NotCombined() {
+  return (
+    <p id={NOT_COMBINED_ID} className="text-muted-foreground basis-full text-xs">
+      “On no page” goes together with a folder, a kind and a tag, not with the search, “No alt text” or the trash.
+    </p>
+  );
+}
+
+export function MediaToolbar(props: ToolbarProps) {
+  const { filter, setFilter, order, setOrder, tags, view, setView, onFolders, offersNoPage } = props;
   return (
     <div className="flex flex-wrap items-center gap-3" role="group" aria-label="Filter pictures">
       <label className="relative min-w-48 flex-1 max-md:basis-full">
@@ -102,6 +167,8 @@ export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, s
           placeholder="Path, title, alt text or tag"
           maxLength={200}
           value={filter.text}
+          disabled={filter.onNoPage}
+          aria-describedby={filter.onNoPage ? NOT_COMBINED_ID : undefined}
           onChange={(event) => setFilter({ text: event.target.value })}
         />
       </label>
@@ -110,8 +177,10 @@ export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, s
         <span className="max-w-32 truncate">{filter.isTrash ? 'Trash' : filter.folder || 'Folders'}</span>
       </Button>
       <TagFilter filter={filter} setFilter={setFilter} tags={tags} />
+      <KindFilter filter={filter} setFilter={setFilter} />
       <WithoutAlt filter={filter} setFilter={setFilter} />
-      <OrderSelect order={order} setOrder={setOrder} />
+      {offersNoPage ? <OnNoPage filter={filter} setFilter={setFilter} /> : null}
+      {filter.onNoPage ? <LargestFirst /> : <OrderSelect order={order} setOrder={setOrder} />}
       <div role="group" aria-label="View" className="bg-card ml-auto inline-flex rounded-md border">
         {VIEWS.map(({ value, label, Icon }) => (
           <button
@@ -126,6 +195,7 @@ export function MediaToolbar({ filter, setFilter, order, setOrder, tags, view, s
           </button>
         ))}
       </div>
+      {filter.onNoPage ? <NotCombined /> : null}
     </div>
   );
 }

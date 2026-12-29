@@ -4,37 +4,29 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 
 import { CoreClient } from '../../api/core';
-import type { MediaList, MediaOrder } from '../../api/media-types';
+import type { MediaOrder } from '../../api/media-types';
 import { useApp } from '../../app-context';
-import { siteHash } from '../../routes';
+import type { NoPageRoute } from '../../no-page-route';
+import { mediaHash, siteHash } from '../../routes';
 import { PhoneActionBar } from '../../shell/ActionBar';
-import { plural } from '../shared';
 import { FolderTree } from './FolderTree';
 import { ItemDrawer } from './ItemDrawer';
-import { ItemList } from './ItemList';
-import { LoadingPictures, MediaFailed, NoPictures, NothingFits, emptyText } from './MediaStates';
+import { LoadingPictures, MediaFailed, NoPictures } from './MediaStates';
 import { type MediaView, MediaToolbar } from './MediaToolbar';
+import { NoPageResults, noPageSaid } from './NoPageResults';
+import { Results, StaleNote, saidOf } from './Results';
 import { UploadDialog } from './UploadDialog';
-import { useFolders } from './use-folders';
 import { useIgnoredDrops } from './use-file-drag';
-import type { Failure } from './use-answer';
-import { nounOf } from './file-kind';
+import { useMediaData } from './use-media-data';
+import { filterOf, noPageListing, noPageOf, useNoPageAddress } from './use-no-page';
 import { listingOf } from './viewer/use-shown';
-import {
-  type MediaFilter,
-  NO_FILTER,
-  isWhole,
-  useMayWrite,
-  useMediaList,
-  useMediaTags,
-  useTrashCount,
-} from './use-media';
+import { type MediaFilter, NO_FILTER, isWhole } from './use-media';
 
 import { Drawer } from '@/components/drawer';
 import { ICON } from '@/components/icons';
 import { PageHeader } from '@/components/page-header';
 import { Button } from '@/components/ui/button';
-import { linkClass, textButtonClass } from '@/lib/classes';
+import { linkClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 function UploadButton({ onClick, wide = false }: { onClick: () => void; wide?: boolean }) {
@@ -59,58 +51,6 @@ function Actions({ site, onUpload }: { site: string; onUpload: (() => void) | nu
   );
 }
 
-interface ResultsProps {
-  site: string;
-  /** Null while there is none for the catalog, or the trash, that is asked for. */
-  list: MediaList | null;
-  /** The filter the list answers; null while another one is asked for, which the list says nothing of. */
-  answers: MediaFilter | null;
-  failure: Failure | null;
-  view: MediaView;
-  isLoading: boolean;
-  onMore: () => void;
-  onClear: () => void;
-  onRetry: () => void;
-}
-
-function countText({ items, total }: MediaList): string {
-  const all = plural(total, nounOf(items));
-  return items.length === total ? all : `${items.length} of ${all}`;
-}
-
-function Results({ site, list, answers, failure, view, isLoading, onMore, onClear, onRetry }: ResultsProps) {
-  if (list === null) return failure ? <MediaFailed failure={failure} onRetry={onRetry} /> : <LoadingPictures />;
-  if (list.total === 0) {
-    if (answers !== null) return <NothingFits filter={answers} onClear={onClear} />;
-    return isLoading ? <p className="text-muted-foreground text-sm">Looking for pictures…</p> : null;
-  }
-  return (
-    <div className="grid gap-3" aria-busy={isLoading} data-testid="media-results">
-      <ItemList view={view} site={site} items={list.items} />
-      <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 text-sm">
-        <span>{countText(list)}</span>
-        {list.cursor ? (
-          <Button type="button" variant="outline" disabled={isLoading} onClick={onMore}>
-            {isLoading ? 'Loading…' : 'Show more'}
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/** Pictures on the screen that may be out of date, because reading them again failed. */
-function StaleNote({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
-  return (
-    <p role="alert" className="text-warning text-sm" data-testid="media-stale">
-      The list could not be read again: {failure.message}{' '}
-      <button type="button" className={textButtonClass} onClick={onRetry}>
-        Try again
-      </button>
-    </p>
-  );
-}
-
 /** Files dropped anywhere on the screen open the upload with them. */
 function dropProps(onFiles: ((files: File[]) => void) | null) {
   if (onFiles === null) return {};
@@ -131,7 +71,7 @@ function dropProps(onFiles: ((files: File[]) => void) | null) {
  * Where the focus goes when the details close and the row they were opened from is not in the list any more, which can
  * also be told only by the next answer: to the results.
  */
-function useFocusBack(open: string | null, list: MediaList | null) {
+function useFocusBack(open: string | null, list: object | null) {
   const results = useRef<HTMLDivElement>(null);
   const isBack = useRef(false);
   useEffect(() => {
@@ -143,34 +83,31 @@ function useFocusBack(open: string | null, list: MediaList | null) {
   return results;
 }
 
-/** What a screen reader hears of the results. */
-function saidOf(list: MediaList | null, answered: MediaFilter | null): string {
-  if (list === null) return '';
-  return list.total === 0 && answered ? emptyText(answered) : countText(list);
+interface MediaScreenProps {
+  siteId: string;
+  /** The item whose details are open. */
+  open: string | null;
+  /** The files on no page, as the address asks for them. */
+  noPage: NoPageRoute | null;
 }
 
-export function MediaScreen({ siteId: site, open }: { siteId: string; open: string | null }) {
+export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
   const { api, navigate } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
-  const [filter, setFilter] = useState<MediaFilter>(NO_FILTER);
+  const [filter, setFilter] = useState<MediaFilter>(() => filterOf(noPage));
   const [order, setOrder] = useState<MediaOrder>('path');
   const [view, setView] = useState<MediaView>('table');
-  const [version, setVersion] = useState(0);
   const [upload, setUpload] = useState<File[] | null>(null);
   const [isPicking, setIsPicking] = useState(false);
-  const { list, answered, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
-  const tags = useMediaTags(core, site, version);
-  const folders = useFolders(core, site, version, filter.folder);
-  const inTrash = useTrashCount(core, site, version);
-  const mayWrite = useMayWrite(core, site) === true;
-  const results = useFocusBack(open, list);
+  const data = useMediaData(core, site, filter, order);
+  const { list, answered, failure, isLoading, refresh, more, inTrash, onNoPage, files, readAll } = data;
+  const { mayWrite, maySeePages } = data.rights;
+  useNoPageAddress({ site, open, asked: noPage }, maySeePages, filter, setFilter);
+  const isNoPage = filter.onNoPage;
+  const results = useFocusBack(open, isNoPage ? onNoPage.answer : list);
   useIgnoredDrops();
 
   const change = (next: Partial<MediaFilter>) => setFilter((now) => ({ ...now, ...next }));
-  const changed = () => {
-    setVersion((n) => n + 1);
-    void refresh();
-  };
   /** What failed with the list may have been the storage: a count of the trash that failed is asked for again too. */
   const retry = () => {
     void refresh();
@@ -183,7 +120,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
   };
   const tree = (
     <FolderTree
-      folders={folders}
+      folders={data.folders}
       current={filter.isTrash ? null : filter.folder}
       onPick={(folder) => show({ folder, isTrash: false })}
       inTrash={inTrash}
@@ -218,27 +155,40 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
               setFilter={change}
               order={order}
               setOrder={setOrder}
-              tags={tags}
+              tags={data.tags}
               view={view}
               setView={setView}
               onFolders={() => setIsPicking(true)}
+              offersNoPage={maySeePages === true || isNoPage}
             />
-            {failure && list !== null ? <StaleNote failure={failure} onRetry={retry} /> : null}
+            {failure && list !== null && !isNoPage ? <StaleNote failure={failure} onRetry={retry} /> : null}
             <p role="status" className="sr-only" data-testid="media-said">
-              {saidOf(list, answered)}
+              {isNoPage ? noPageSaid(onNoPage, files, filter) : saidOf(list, answered)}
             </p>
             <div ref={results} tabIndex={-1} role="region" aria-label="Pictures" className="outline-none">
-              <Results
-                site={site}
-                list={list}
-                answers={answered === filter ? answered : null}
-                view={view}
-                failure={failure}
-                isLoading={isLoading}
-                onMore={more}
-                onClear={() => setFilter(NO_FILTER)}
-                onRetry={retry}
-              />
+              {isNoPage ? (
+                <NoPageResults
+                  asked={onNoPage}
+                  site={site}
+                  filter={filter}
+                  files={files}
+                  view={view}
+                  onAgain={readAll}
+                  onClear={() => setFilter(NO_FILTER)}
+                />
+              ) : (
+                <Results
+                  site={site}
+                  list={list}
+                  answers={answered === filter ? answered : null}
+                  view={view}
+                  failure={failure}
+                  isLoading={isLoading}
+                  onMore={more}
+                  onClear={() => setFilter(NO_FILTER)}
+                  onRetry={retry}
+                />
+              )}
             </div>
           </div>
         </div>
@@ -261,7 +211,7 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           folder={filter.folder}
           isFirst={isNew}
           dropped={upload}
-          onSaved={changed}
+          onSaved={readAll}
           onClose={() => setUpload(null)}
         />
       ) : null}
@@ -272,9 +222,11 @@ export function MediaScreen({ siteId: site, open }: { siteId: string; open: stri
           site={site}
           id={open}
           mayWrite={mayWrite}
-          listing={listingOf(list, more)}
-          onChanged={changed}
-          onClose={() => navigate(siteHash(site, 'media'))}
+          listing={isNoPage ? noPageListing(onNoPage.answer) : listingOf(list, more)}
+          pages={data.pages}
+          onChanged={readAll}
+          onOpen={(id) => navigate(mediaHash(site, id, noPageOf(filter)))}
+          onClose={() => navigate(mediaHash(site, null, noPageOf(filter)))}
         />
       ) : null}
     </div>

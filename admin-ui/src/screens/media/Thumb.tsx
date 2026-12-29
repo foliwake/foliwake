@@ -96,13 +96,21 @@ export function Thumb({ of: { site, item, version }, ...looks }: ThumbProps) {
   return <SmallPicture load={load} {...looks} />;
 }
 
+interface FileMarkProps {
+  /** Null: its type is not known here, and only the icon is shown. */
+  version: Pick<MediaVersion, 'ext' | 'original'> | null;
+  className?: string;
+}
+
 /** In the place of a small picture, of a file that is none: nothing is asked of the server. */
-export function FileMark({ version, className }: { version: MediaVersion; className?: string }) {
+export function FileMark({ version, className }: FileMarkProps) {
   return (
     <span className={cn(FRAME, className)} data-thumb="none">
       <span className="grid place-items-center gap-0.5">
         <FileIcon className="size-5" aria-hidden="true" />
-        <span className="text-[0.625rem] leading-none font-medium">{formatName(version)}</span>
+        {version === null ? null : (
+          <span className="text-[0.625rem] leading-none font-medium">{formatName(version)}</span>
+        )}
       </span>
     </span>
   );

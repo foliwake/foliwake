@@ -4,7 +4,6 @@ import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { CoreClient } from '../../api/core';
 import type { MediaItem, MediaUses } from '../../api/media-types';
 import { useApp } from '../../app-context';
-import { siteHash } from '../../routes';
 import { LeaveGuardContext, useLeaveQuestion } from '../../shell/leave-guard';
 import { ItemActions, type ItemDialog } from './ItemActions';
 import { Face } from './Face';
@@ -37,6 +36,10 @@ interface ItemDrawerProps {
   mayWrite: boolean;
   /** The list it was opened from, which the viewer walks through. */
   listing: Listing;
+  /** Another number after each preview or publication, when the item may stand on other pages. */
+  pages: number;
+  /** Goes to the details of another item of the list. */
+  onOpen: (id: string) => void;
   onChanged: () => void;
   onClose: () => void;
 }
@@ -141,8 +144,9 @@ function Technical({ item }: { item: MediaItem }) {
   );
 }
 
-export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClose }: ItemDrawerProps) {
-  const { api, navigate } = useApp();
+export function ItemDrawer(props: ItemDrawerProps) {
+  const { core, site, id, mayWrite, listing, pages, onOpen, onChanged, onClose } = props;
+  const { api } = useApp();
   const { item, failure, read, show } = useItem(core, site, id);
   const [dialog, setDialog] = useState<ItemDialog | null>(null);
   /** The version the viewer was opened with. */
@@ -150,7 +154,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   const [holds, setHolds] = useState<FormHolds>(null);
   /** Another number is another form: one that starts from the saved words. */
   const [form, setForm] = useState(0);
-  const using = useUses(core, site, item);
+  const using = useUses(core, site, item, pages);
   const isBusy = dialog !== null || looking !== null;
   useNewer(item, using.uses, isBusy, () => {
     void read();
@@ -166,7 +170,7 @@ export function ItemDrawer({ core, site, id, mayWrite, listing, onChanged, onClo
   };
   const looked = (last: string) => {
     setLooking(null);
-    if (last !== id) navigate(siteHash(site, 'media', last));
+    if (last !== id) onOpen(last);
   };
   const close = () => guard.leave(onClose);
   const discard = () => setForm((n) => n + 1);

@@ -664,7 +664,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       of the site, and it does not say where on a page the picture is. Whether a page is still in its source is told from
       the last sync; a page in a working folder is not told. That a page has its source does not mean that it still
       names the picture: only a new preview shows that. At most 200 pages are named; all are counted. The list of
-      pictures has no such count, and no filter for pictures no page shows.
+      pictures has no such count; the filter **On no page** has those that no page shows.
     - <a id="media-unused"></a>The server tells which items of Media no page shows (`media.unused` of the API). It means
       that no reference was found on the pages of the live site and the preview, not that an item can be removed. It
       does not look at:
@@ -676,6 +676,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       Items in the trash are not told. One answer has at most 5,000 items and says when there are more; narrow it by
       folder, kind or tag. The sizes are those of the current versions, not the space that would be freed. When the live
       site or the preview cannot be read, no item is told.
+
+      The filter **On no page** of Media in the dashboard shows this answer. It does not combine with the search, with
+      **No alt text** or with another order. It is one reading: it is made again after a change in Media, a preview or a
+      publication in the same dashboard, while one from the command line or by another person needs **Read again**. For
+      a file that is neither a picture nor only downloaded it says the kind, not the extension, which the answer does
+      not have. Only this filter is kept in the address, with the folder, the kind and the tag beside it; the other
+      filters of Media are not.
     - The engine checks the `asset:` references of the working files of a project for the open CLI (`assetReferences` of
       its local runtime), by the rules of `foliwake page check`. It reads the pages of sources that are folders on the
       computer, and names other sources as not read. It does not check examples of blocks, collections, narration files

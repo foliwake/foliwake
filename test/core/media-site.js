@@ -46,8 +46,14 @@ export const fileOf = (bytes, ext = 'png') => ({
 /**
  * An item over `bytes` of a kind that is no picture, put into the storage and the catalog past every upload:
  * `original` makes it a file that is only downloaded. `stored`: the bytes the storage has in their place, or null.
+ * `request`: whose time is that of the version.
  */
-export async function placed(t, at, bytes, { ext = 'fwdl', original, stored = bytes, site = 'a' } = {}) {
+export async function placed(
+  t,
+  at,
+  bytes,
+  { ext = 'fwdl', original, stored = bytes, site = 'a', request = newRequest() } = {},
+) {
   const { store: config, storageTarget, stateDir, dbPath } = await t.runtime.siteSettings(site);
   const store = openStore(config);
   const kind = kindOfExt(ext);
@@ -56,7 +62,7 @@ export async function placed(t, at, bytes, { ext = 'fwdl', original, stored = by
   const id = newItemId({ org: 'default', site });
   const change = { op: 'item.create', item: id, kind, path: at, title: at.split('/').at(-1), version: file };
   const catalog = openSiteCatalog({ org: 'default', id: site, store, storageTarget, stateDir, dbPath });
-  await catalog.write((writer) => writer.commit({ id: newRequest(), by: 'test', changes: [change] }));
+  await catalog.write((writer) => writer.commit({ id: request, by: 'test', changes: [change] }));
   return { id, file };
 }
 

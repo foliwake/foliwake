@@ -89,6 +89,41 @@ export interface MediaUses {
   pages: UsingPage[];
 }
 
+/** A release as `media.unused` read it: `none` is not there yet, `unread` is there and cannot be read. */
+export interface ReadRelease {
+  state: 'read' | 'none' | 'unread';
+  release: string | null;
+  /** Headers and footers included; null when it was not read. */
+  pages: number | null;
+}
+
+/** An item that no page shows, with its current version. */
+export interface NoPageRow {
+  id: string;
+  path: string;
+  kind: string;
+  /** Null: too long to tell. */
+  title: string | null;
+  original: string | null;
+  current: { n: number; bytes: number; at: string };
+}
+
+/** The items that no page of the live site or of the preview shows (`media.unused`), at one moment. */
+export interface MediaOnNoPage {
+  live: ReadRelease;
+  preview: ReadRelease;
+  complete: boolean;
+  /** Null: a release was not read, so nobody knows. */
+  total: number | null;
+  /** The size of the current versions of all of them. */
+  bytes: number | null;
+  /** At most 5000, those with the oldest current version. */
+  items: NoPageRow[];
+}
+
+/** What narrows the items on no page; the server combines it with nothing else. */
+export type NoPageQuery = Pick<MediaQuery, 'folder' | 'kind' | 'tags'>;
+
 export interface MediaList {
   items: MediaRow[];
   total: number;
@@ -100,6 +135,7 @@ export type MediaOrder = 'path' | 'newest';
 
 export interface MediaQuery {
   folder?: string;
+  kind?: string;
   tags?: string[];
   query?: string;
   withoutAlt?: true;
