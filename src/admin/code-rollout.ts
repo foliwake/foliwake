@@ -3,6 +3,7 @@
 // through core with the admin's grant; Release and Roll back run one at a time per site in this
 // process and are polled, like the other admin jobs.
 import { type CoreCaller, type CoreRuntime, type Grant, type OperationResult, createCaller, finishedResult, toCoreFailure } from '../core/index.js';
+import { keptCheckoutOf } from '../core/runtime.js';
 import { coreSiteOf, openStatusReaderOf } from '../operations/core-sites.js';
 import { type CredentialedSite, type Site, assertCredentials } from '../sites/config.js';
 import { ApiError } from './errors.js';
@@ -72,8 +73,8 @@ export function adminRuntime(sites: () => Promise<Site[]>, options: AdminRuntime
     siteSettings: listed,
     openStatusReader: async (siteId) => openStatusReaderOf(await find(siteId)),
     // Same as the CLI runtime (src/cli/core-runtime.ts): the admin's sites, opened on demand.
-    async openPublisher(siteId, { linkIntent, onProgress }) {
-      const config = await find(siteId);
+    async openPublisher(siteId, { linkIntent, onProgress, checkout }) {
+      const config = { ...(await find(siteId)), ...keptCheckoutOf(checkout) };
       const { openSitePublisher } = await import('../operations/site-content.js');
       const { publisher } = await openSitePublisher({ contentRoot: config.contentRoot, sourceRoots: null, config, onProgress, intent: 'use', linkIntent: linkIntent ?? null });
       return publisher;

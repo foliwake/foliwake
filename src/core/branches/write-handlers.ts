@@ -15,7 +15,7 @@ import { type Outcome, unsettledDeletions } from '../operations/table.js';
 import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
-import { withCheckout } from '../code/checkout.js';
+import { withSiteCheckout } from '../code/checkout.js';
 import { ensureRevision } from '../code/fetch-revision.js';
 import { type BranchResultCore, branchBootstrapInput, branchRemoveInput, branchUpdateInput } from './write-schemas.js';
 
@@ -98,8 +98,11 @@ const gitRevisionOf = (revision: string): string => (revision.startsWith('git:')
 type Prepared = { engine: PublishResult; result: OperationResult };
 
 async function prepare(work: WorkContext, branch: string, rev: string): Promise<Prepared> {
-  const sha = await ensureRevision(work.runtime, work.site, rev, { branch }); // a commit of that branch
-  const publisher = await work.runtime.openPublisher(work.site.id, { linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id) });
+  const sha = await ensureRevision(work.runtime, work.site, rev, { branch }, work.settings); // a commit of that branch
+  const publisher = await work.runtime.openPublisher(work.site.id, {
+    linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
+    checkout: work.settings,
+  });
   try {
     const engine = await publisher.prepareCode({ rev: sha, requestedBy: work.principal });
     const result = operationResult({ ...engine, diagnostics: [...(engine.diagnostics ?? []), ...(engine.warnings ?? [])] }, { scrub: scrubberFor(work.site.privateValues), live: false });
@@ -116,7 +119,9 @@ export const branchUpdateHandler: Handler = async (work) => {
   let steps = (select: Step['state']): Step[] => [{ name: 'select', state: select }];
   if ('rev' in from) {
     work.steps([{ name: 'prepare', state: 'running' }, { name: 'select', state: 'pending' }]);
-    const { engine, result } = await withCheckout(work.settings, () => prepare(work, branch, from.rev));
+    const { engine, result } = await withSiteCheckout(work.runtime, work.settings, () =>
+      prepare(work, branch, from.rev),
+    );
     prepared = result;
     steps = (select) => [{ name: 'prepare', state: 'succeeded' }, { name: 'select', state: select }];
     if (engine.state !== 'done' || !engine.codeRelease || !engine.sourceRevision) {

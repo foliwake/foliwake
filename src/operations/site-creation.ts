@@ -12,7 +12,8 @@ import { promisify } from 'node:util';
 import { SITE_BINDING_KEY, readSiteBinding, stateBindingPath } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { ProvisioningError } from '../sites/provisioning.js';
-import { originAddress } from '../sites/repository.js';
+import { gitEnv } from '../shared/git-env.js';
+import { originAddress, refuseSecretPart } from '../sites/repository.js';
 import { bucketAdmin, bucketClient } from '../store/bucket-admin.js';
 import { ensureBucket, isLocalStore, openStore, removeLocalBucket } from '../store/index.js';
 
@@ -152,7 +153,9 @@ const GIT_SAFE = ['-c', `core.hooksPath=${os.devNull}`, '-c', 'core.fsmonitor=fa
  */
 const LIMITED = 'ulimit -v 1048576 2>/dev/null; ulimit -f 131072 2>/dev/null; exec git "$@"';
 async function git(home: string, args: string[], cwd?: string, input?: Buffer): Promise<string> {
-  const child = run('/bin/sh', ['-c', LIMITED, 'git', ...GIT_SAFE, ...args], { ...(cwd ? { cwd } : {}), env: isolatedGitEnv(home), timeout: 60_000, maxBuffer: 64 << 20 });
+  const env = { ...isolatedGitEnv(home), GIT_CEILING_DIRECTORIES: gitEnv(cwd ?? home).GIT_CEILING_DIRECTORIES };
+  const limits = { ...(cwd ? { cwd } : {}), env, timeout: 60_000, maxBuffer: 64 << 20 };
+  const child = run('/bin/sh', ['-c', LIMITED, 'git', ...GIT_SAFE, ...args], limits);
   if (input) child.child.stdin?.end(input);
   return (await child).stdout.trim();
 }
@@ -239,6 +242,7 @@ async function objectProblems(home: string, repo: string): Promise<string | null
  * at that commit is kept. Answers whether this call made it.
  */
 export async function checkoutFromBundle({ codeRoot, bundle, commit, repository }: { codeRoot: string; bundle: string; commit: string; repository: string | null }): Promise<boolean> {
+  refuseSecretPart(repository);
   const scratch = await mkdtemp(path.join(path.dirname(bundle), 'checkout-'));
   const home = path.join(scratch, 'home');
   const repo = path.join(scratch, 'objects.git');

@@ -9,9 +9,9 @@ import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
 import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
-import { withCheckout } from '../code/checkout.js';
+import { withSiteCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
-import { normalizeRepository } from '../../sites/repository.js';
+import { normalizeRepository, refuseSecretPart } from '../../sites/repository.js';
 import { ProvisioningError } from '../../sites/provisioning.js';
 import { CoreFailure, refusal, toCoreFailure } from '../errors.js';
 import { type Grant, requireGrant, requireOrgAccess } from '../grants.js';
@@ -33,6 +33,7 @@ export async function createSite({ runtime, grant }: { runtime: CoreRuntime; gra
   const registry = runtime.siteRegistry;
   if (!registry || !(await registry.enabled())) throw new ProvisioningError('SITES_CREATE_UNAVAILABLE', 'no siteRegistry or no provisioning template');
   const repository = input.repository ?? null;
+  refuseSecretPart(repository);
   if (repository !== null && normalizeRepository(repository) === null) throw refusal('REPOSITORY_INVALID', 'invalid', 'The repository is not a Git URL such as https://github.com/owner/name.');
   const bundle = input.code ? Buffer.from(input.code.bundle, 'base64') : null;
   const entry = await registry.entryFor({ site: input.site, org, repository });
@@ -97,7 +98,7 @@ function stepsOf(done: number, current: 'running' | 'failed' | null, skipped: Re
 /** The work of `sites.create`, once the site is registered; alone with the checkout it makes. */
 export const createHandler: Handler = async (work) => {
   const site = await credentialedSite(work.runtime, work.site.id);
-  return withCheckout(site, () => createAlone(work, site));
+  return withSiteCheckout(work.runtime, site, () => createAlone(work, site));
 };
 
 async function createAlone(work: WorkContext, site: CredentialedSite): Promise<Work> {
@@ -149,6 +150,7 @@ async function createWork(work: WorkContext, input: SiteCreateWork, site: Creden
     work.steps(stepsOf(step, 'running', skipped));
     const publisher = await work.runtime.openPublisher(site.id, {
       initialize: true,
+      checkout: site,
       linkIntent: (db, intent) => {
         work.linkIntent(db, intent.operation_id);
         linked = true;

@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { ConfigError } from '../../sites/config.js';
 import { DEFAULT_ORG } from '../../sites/org.js';
+import { refuseSecretPart } from '../../sites/repository.js';
 import { SiteWriteError } from '../../sites/site-writes.js';
 import { loadRegistry } from '../../sources/registry.js';
 import type { JsonObject } from '../../sites/store/types.js';
@@ -18,7 +19,7 @@ import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import type { SiteEntry, SiteHistory } from './entry-schema.js';
 import { refuseAddressClaims } from './address-rules.js';
-import { followRepository } from './repository-origin.js';
+import { followRepository, repositoryOf } from './repository-origin.js';
 import { refuseOrganisationOverreach } from './tenant-rules.js';
 
 /** Top-level keys only the installation sees and sets: paths on the server and the bucket. */
@@ -73,6 +74,7 @@ async function nextEntry(
 ): Promise<JsonObject> {
   if (grant.installation) {
     refuseOrganisationChange(current, requested);
+    if (repositoryOf(requested) !== repositoryOf(current)) refuseSecretPart(repositoryOf(requested));
     for (const keys of BOUND) {
       if (!isDeepStrictEqual(at(current, keys), at(requested, keys))) throw refusal('FIELD_BOUND', 'refused', `"${keys.join('.')}" cannot change for an existing site: its bucket and state are bound to it.`);
     }

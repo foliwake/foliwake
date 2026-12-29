@@ -9,6 +9,7 @@ import { realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
 
 import type { SourceRepository } from '../publish/records.js';
+import { gitEnv, openGitEnv } from '../shared/git-env.js';
 
 /** Stable codes of a refused repository binding. */
 export type RepositoryErrorCode = 'CODE_ROOT_NOT_GIT' | 'CODE_ROOT_NOT_REPOSITORY_ROOT' | 'CODE_REPOSITORY_INVALID' | 'CODE_REPOSITORY_MISMATCH';
@@ -46,7 +47,7 @@ export function normalizeRepository(url: unknown): string | null {
     repoPath = decodeURIComponent(parsed.pathname);
   } else if (scp) {
     host = scp[1];
-    repoPath = scp[2];
+    repoPath = scp[2].replace(/[?#].*$/, '');
   } else {
     return null;
   }
@@ -55,36 +56,58 @@ export function normalizeRepository(url: unknown): string | null {
   return `${host.toLowerCase()}/${repoPath}`;
 }
 
-// A printable form of a remote with any userinfo removed.
-export function redactRemote(url: unknown): string {
-  return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1').replace(/\s+/g, '');
+/**
+ * Whether an address, in any form, has a place where secrets are put: a password, a query or a fragment. The address
+ * of a site's repository has none: a read token is stored as the site's credential.
+ */
+export function hasSecretPart(repository: string): boolean {
+  const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/]*)@/i.exec(repository.trim());
+  return /[?#]/.test(repository) || user?.[1].includes(':') === true;
 }
 
-// What is written into a checkout's configuration as its `origin`: never a password, a user of an HTTP address or a
-// query. The address only says which repository it is; a fetch uses the site's setting and its stored token.
+/** Refuses such an address; the message does not repeat it. */
+export function refuseSecretPart(repository: string | null): void {
+  if (repository === null || !hasSecretPart(repository)) return;
+  const message = 'The code repository\'s address has a password, a query or a fragment; name it without.';
+  throw new RepositoryError('CODE_REPOSITORY_INVALID', message);
+}
+
+// A printable form of a remote with any userinfo, query and fragment removed.
+export function redactRemote(url: unknown): string {
+  const withoutUser = String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)?.*@/is, '$1');
+  return withoutUser.replace(/[?#].*$/s, '').replace(/\s+/g, '');
+}
+
+// What is written into a checkout's configuration as its `origin`: without the user of an HTTP address, which may be a
+// token. The address only says which repository it is; a fetch uses the site's setting and its stored token.
 export function originAddress(repository: string): string {
-  const text = repository.trim();
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text.replace(/^[^@/\s]*:[^@/\s]*@/, '');
-  const url = new URL(text);
-  if (/^https?:$/.test(url.protocol)) url.username = '';
-  url.password = '';
-  url.search = '';
-  url.hash = '';
-  return url.href;
+  refuseSecretPart(repository);
+  return repository.trim().replace(/^(https?:\/\/)[^/]*@/i, '$1');
 }
 
 // `signal` kills the git process when it fires (admin repository check).
-async function gitAbortable(cwd: string, signal: AbortSignal | undefined, args: string[]): Promise<string> {
-  return (await promisify(execFile)('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, ...(signal ? { signal } : {}) })).stdout.trim();
+async function gitAbortable(
+  cwd: string,
+  signal: AbortSignal | undefined,
+  args: string[],
+  base = gitEnv(cwd),
+): Promise<string> {
+  const env = { ...base, GIT_OPTIONAL_LOCKS: '0' };
+  return (await promisify(execFile)('git', args, { cwd, env, ...(signal ? { signal } : {}) })).stdout.trim();
 }
+
+/** The root of the repository `folder` belongs to, which may be one above it: the caller compares. */
+const topOf = (folder: string, signal?: AbortSignal): Promise<string> =>
+  gitAbortable(folder, signal, ['rev-parse', '--show-toplevel'], openGitEnv());
 
 // Verifies a site's code checkout against its configured repository.
 // Returns { mode: 'remote' | 'local', identity } for provenance and status.
 export async function verifyRepositoryBinding({ codeRoot, repository, signal }: { codeRoot: string; repository?: string | null; signal?: AbortSignal }): Promise<RepositoryIdentity> {
+  refuseSecretPart(repository ?? null);
   const git = (cwd: string, ...args: string[]): Promise<string> => gitAbortable(cwd, signal, args);
   let top: string;
   try {
-    top = await git(codeRoot, 'rev-parse', '--show-toplevel');
+    top = await topOf(codeRoot, signal);
   } catch {
     throw new RepositoryError('CODE_ROOT_NOT_GIT', `The configured code root ${codeRoot} is not a Git checkout.`);
   }
@@ -123,7 +146,7 @@ async function originOf(codeRoot: string): Promise<string | null> {
 
 async function isCheckoutRoot(codeRoot: string): Promise<boolean> {
   try {
-    const top = await gitAbortable(codeRoot, undefined, ['rev-parse', '--show-toplevel']);
+    const top = await topOf(codeRoot);
     return (await realpath(top)) === (await realpath(codeRoot));
   } catch {
     return false;
@@ -141,6 +164,7 @@ export async function alignCheckoutOrigin(input: {
   repository: string;
   previous?: string | null;
 }): Promise<OriginAlignment> {
+  refuseSecretPart(input.repository);
   const wanted = normalizeRepository(input.repository);
   if (wanted === null || !(await isCheckoutRoot(input.codeRoot))) return 'no-checkout';
   const origin = await originOf(input.codeRoot);

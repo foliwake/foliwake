@@ -8,7 +8,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 
 import { startCheckoutCleaning } from '../../dist/admin/checkout-cleaning.js';
-import { withCheckout } from '../../dist/core/code/checkout.js';
+import { withCheckout, withFreeCheckout } from '../../dist/core/code/checkout.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 let dir;
@@ -37,6 +37,7 @@ function cleaningOf(
     sites: async () => sites,
     log: (text) => seen.said.push(text),
     now: () => seen.time,
+    verify: async () => {},
     clean: (codeRoot, options) => {
       seen.cleaned.push(codeRoot);
       return clean(codeRoot, options);
@@ -133,4 +134,25 @@ test('a cleaning that is turned off or gave nothing is not in the log', async ()
     assert.equal(seen.cleaned.length, 1);
     assert.deepEqual(seen.said, []);
   }
+});
+
+test('the checkout is verified under its lock, before the cleaning; a refused one is not cleaned', async () => {
+  const site = siteWith('foreign', 6);
+  const said = [];
+  const cleaned = [];
+  const cleaning = startCheckoutCleaning({
+    dataDir: path.join(dir, 'data'),
+    sites: async () => [site],
+    log: (text) => said.push(text),
+    clean: async (codeRoot) => cleaned.push(codeRoot),
+    verify: async (verified) => {
+      assert.equal(verified, site);
+      await assert.rejects(withFreeCheckout(site, async () => {}));
+      throw new Error("another repository's checkout");
+    },
+  });
+  await cleaning.runOnce();
+  await cleaning.stop();
+  assert.deepEqual(cleaned, []);
+  assert.match(said[0], /could not be cleaned .* another repository's checkout/);
 });

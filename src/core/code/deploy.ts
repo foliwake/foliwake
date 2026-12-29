@@ -27,7 +27,7 @@ import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type Fence, asDeployOperation, deployLockOf } from './deploy-operation.js';
 import { writeDeployRecord } from './deploy-record.js';
-import { withCheckout } from './checkout.js';
+import { withSiteCheckout } from './checkout.js';
 import { ensureRevision } from './fetch-revision.js';
 import type { CodeDeploy, codeDeployInput } from './schemas.js';
 import type { z } from 'zod';
@@ -162,9 +162,16 @@ async function alreadyLive(config: CredentialedSite, input: z.output<typeof code
   return { result: 'released', siteRelease: live.id, previousSiteRelease: record.parent, code: 'ALREADY_LIVE', reason: 'This deploy is live already (an earlier run of it released this code from this commit with this sequence); nothing was rebuilt or committed again.' };
 }
 
-async function prepareCode(runtime: CoreRuntime, site: CoreSite, grant: Grant, rev: string, scrub: Scrub) {
-  const sha = await ensureRevision(runtime, site, rev, { deploy: true }); // a commit of the deploy branch
-  const publisher = await runtime.openPublisher(site.id, {});
+async function prepareCode(
+  runtime: CoreRuntime,
+  config: CredentialedSite,
+  site: CoreSite,
+  grant: Grant,
+  rev: string,
+  scrub: Scrub,
+) {
+  const sha = await ensureRevision(runtime, site, rev, { deploy: true }, config); // a commit of the deploy branch
+  const publisher = await runtime.openPublisher(site.id, { checkout: config });
   try {
     const prepared = await publisher.prepareCode({ rev: sha, requestedBy: grant.principal });
     return {
@@ -193,7 +200,7 @@ async function run(runtime: CoreRuntime, site: CoreSite, grant: Grant, input: z.
   if (await isFreshSite(config)) return { ...answer, code: 'DEPLOY_NO_LIVE', reason: 'The site has no live release yet: create it first (`code prepare` makes release 1). Nothing was changed.' };
 
   const prepareAlone = () =>
-    withCheckout(config, () => prepareCode(runtime, site, grant, input.rev, scrub), LOCK_WAIT_MS);
+    withSiteCheckout(runtime, config, () => prepareCode(runtime, config, site, grant, input.rev, scrub), LOCK_WAIT_MS);
   const notPrepared = async (error: unknown) => {
     const failure = await failureOf(error);
     return { state: 'failed', ...failure, codeRelease: null, sourceRevision: null };

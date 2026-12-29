@@ -7,9 +7,10 @@
 // whole before it deletes an old one, so a stopped cleaning loses nothing. The settings of the checkout and of
 // its user apply, as in any `git gc --auto`: `gc.auto=0` turns the cleaning off.
 import { spawn } from 'node:child_process';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { gitEnv } from '../shared/git-env.js';
 import { runGit } from './git-fetch.js';
 
 /** More packs than this are made one. A fetch adds one pack. */
@@ -41,8 +42,6 @@ export interface Cleaning {
   bytesBefore: number;
   bytesAfter: number;
 }
-
-const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
 
 export const packFolderOf = (codeRoot: string): string => path.join(codeRoot, '.git', 'objects', 'pack');
 
@@ -89,7 +88,7 @@ function collect(codeRoot: string, stop: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn('git', args, {
       cwd: codeRoot,
-      env: gitEnv(),
+      env: gitEnv(codeRoot),
       detached: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -120,12 +119,22 @@ function collect(codeRoot: string, stop: AbortSignal): Promise<void> {
 
 /** Whether `gc.auto` of the checkout, its user or the computer says that Git shall not clean by itself. */
 async function isTurnedOff(codeRoot: string): Promise<boolean> {
-  const set = await runGit(codeRoot, ['config', '--type=int', '--get', 'gc.auto'], gitEnv());
+  const set = await runGit(codeRoot, ['config', '--type=int', '--get', 'gc.auto'], { extra: {} });
   return set.code === 0 && Number(set.stdout) <= 0;
+}
+
+/** Refuses a folder whose repository is not its own `.git`: a damaged one, or one that leads somewhere else. */
+async function refuseOtherRepository(codeRoot: string): Promise<void> {
+  const args = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
+  const found = await runGit(codeRoot, args, { extra: {} });
+  const own = await realpath(path.join(codeRoot, '.git')).catch(() => null);
+  const used = found.code === 0 ? await realpath(found.stdout.trim()).catch(() => null) : null;
+  if (own === null || used !== own) throw new Error('the folder is not a whole Git checkout of its own');
 }
 
 /** Cleans the checkout; answers the size of its packs before and after, or null when its cleaning is turned off. */
 export async function cleanCheckout(codeRoot: string, options: CleanOptions = {}): Promise<Cleaning | null> {
+  await refuseOtherRepository(codeRoot);
   if (await isTurnedOff(codeRoot)) return null;
   const { signal, timeoutMs = CLEAN_TIMEOUT_MS } = options;
   const late = AbortSignal.timeout(timeoutMs);

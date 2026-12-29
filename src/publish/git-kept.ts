@@ -5,7 +5,7 @@
 // They say "fetched", never "allowed": what may be released is decided by the repository's branches at the
 // moment of the request (src/core/code/fetch-revision.ts), and no one reads these refs for that.
 import { PublishError } from './errors.js';
-import { quietEnv, runGit } from './git-fetch.js';
+import { runGit } from './git-fetch.js';
 
 const NAMESPACE = 'refs/foliwake/fetched/';
 /** How many commits stay known, the newest first. */
@@ -18,7 +18,7 @@ interface KeptRef {
 
 async function keptRefs(cwd: string): Promise<KeptRef[]> {
   const args = ['for-each-ref', '--sort=-refname', '--format=%(refname) %(objectname)', NAMESPACE];
-  const listed = await runGit(cwd, args, quietEnv());
+  const listed = await runGit(cwd, args);
   const lines = listed.stdout.split('\n').filter(Boolean);
   return lines.map((line) => {
     const [name, sha] = line.split(' ');
@@ -46,7 +46,7 @@ export async function keepCommits(cwd: string, shas: Iterable<string>, now = Dat
     ...added.map((ref) => `update ${ref.name} ${ref.sha}`),
     ...earlier.filter((ref) => !staying.has(ref)).map((ref) => `delete ${ref.name}`),
   ];
-  const written = await runGit(cwd, ['update-ref', '--stdin'], quietEnv(), `${commands.join('\n')}\n`);
+  const written = await runGit(cwd, ['update-ref', '--stdin'], { input: `${commands.join('\n')}\n` });
   if (written.code !== 0) {
     throw new PublishError('CODE_FETCH_FAILED', `The fetched commits could not be kept: ${written.stderr.trim()}`);
   }

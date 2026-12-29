@@ -129,16 +129,17 @@ async function readyCheckout(codeRoot: string, repository: string): Promise<void
 /**
  * Makes sure the site's checkout has the commit `rev` names and that it is on a branch `use` allows, fetched
  * from `code.repository` with that branch; answers its full SHA, the revision to prepare. A local-only site:
- * `rev` as it is (the capture reads its own checkout). Called alone with the checkout (./checkout.ts withCheckout),
- * which is made again from the repository when it is missing.
+ * `rev` as it is (the capture reads its own checkout). `kept`: the settings whose checkout is locked.
+ * Called alone with the checkout (./checkout.ts), which is made again from the repository when it is missing.
  */
 export async function ensureRevision(
   runtime: CoreRuntime,
   site: CoreSite,
   rev: string,
   use: RevisionUse,
+  kept?: Site,
 ): Promise<string> {
-  const settings = await credentialedSite(runtime, site.id);
+  const settings = kept ?? (await credentialedSite(runtime, site.id));
   if (settings.repository === null) return rev;
   await readyCheckout(settings.codeRoot, settings.repository).catch((error: unknown) => fetchRefusal(error, site));
   const branches = allowedBranches(settings, use);

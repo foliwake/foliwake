@@ -5,13 +5,17 @@ import { access, constants, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { PublishError } from '../../publish/errors.js';
-import { quietEnv, runGit } from '../../publish/git-fetch.js';
+import { runGit } from '../../publish/git-fetch.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { realPlace } from '../../sites/real-place.js';
+import type { Site } from '../../sites/config.js';
 import { refusal } from '../errors.js';
+import type { CoreRuntime } from '../runtime.js';
 
 const WAIT_MS = 120_000;
 const CHECKOUT_BUSY = 'Other code of this site is being prepared; try again.';
+const SETTINGS_CHANGED =
+  "The site's code folder or repository was changed in its settings meanwhile. Nothing was fetched; start it again.";
 
 /** What a lock needs to know of a site: its settings have both. */
 export interface CheckoutOf {
@@ -47,6 +51,25 @@ export async function withCheckout<T>(site: CheckoutOf, use: () => Promise<T>, w
   }
 }
 
+/**
+ * The same for work that goes on with `site` as it was read before the wait: its folder is the one that is locked. The
+ * work is refused when the settings name another folder or repository by then.
+ */
+export function withSiteCheckout<T>(
+  runtime: Pick<CoreRuntime, 'freshSiteSettings'>,
+  site: Site,
+  use: () => Promise<T>,
+  waitMs = WAIT_MS,
+): Promise<T> {
+  const unchanged = async (): Promise<T> => {
+    const now = await runtime.freshSiteSettings(site.id);
+    const isSame = now !== null && now.codeRoot === site.codeRoot && now.repository === site.repository;
+    if (!isSame) throw refusal('CODE_SETTINGS_CHANGED', 'conflict', SETTINGS_CHANGED);
+    return use();
+  };
+  return withCheckout(site, unchanged, waitMs);
+}
+
 /** The same without waiting: rejects with FileLockBusy when the checkout is in use. */
 export async function withFreeCheckout<T>(site: CheckoutOf, use: () => Promise<T>): Promise<T> {
   return withFileLock(await checkoutLockOf(site), use, { waitMs: 0 });
@@ -69,7 +92,7 @@ async function namesIn(folder: string): Promise<string[]> {
 export async function makeMissingCheckout(codeRoot: string): Promise<void> {
   if ((await namesIn(codeRoot)).length > 0) return;
   await mkdir(codeRoot, { recursive: true });
-  const made = await runGit(codeRoot, ['init', '--quiet', '--initial-branch=main'], quietEnv());
+  const made = await runGit(codeRoot, ['init', '--quiet', '--initial-branch=main']);
   if (made.code === 0) return;
   throw new PublishError('CODE_FETCH_FAILED', `The code checkout could not be made: ${made.stderr.trim()}`);
 }

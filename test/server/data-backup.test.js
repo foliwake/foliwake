@@ -4,7 +4,17 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -115,6 +125,47 @@ describe('data backup and restore', () => {
     await assert.rejects(restoreDataDir(target, archive), /not a Foliwake data backup/);
     assert.ok(existsSync(path.join(target, 'foliwake.env')), 'the archive was unpacked');
     assert.equal(statSync(target).mode & 0o777, 0o700);
+  });
+
+  /** Runs `work` with a `tar` that runs `script` first (`$count`: which call it is), then the real one. */
+  async function withTar(script, work) {
+    const bin = mkdtempSync(path.join(tmp, 'bin-'));
+    const tar = spawnSync('/bin/sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).stdout.trim();
+    const count = `count=$(( $(cat '${bin}/count' 2>/dev/null || echo 0) + 1 )); echo $count > '${bin}/count'`;
+    writeFileSync(path.join(bin, 'tar'), `#!/bin/sh\n${count}\n${script}\nexec '${tar}' "$@"\n`, { mode: 0o755 });
+    const { PATH } = process.env;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      return await work();
+    } finally {
+      process.env.PATH = PATH;
+    }
+  }
+
+  test('a checkout that is cleaned during the backup: the backup looks again, once', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const objects = path.join(data, 'sites/mytest/frontend/.git/objects/pack');
+    put(objects, 'pack-1.pack', 'old');
+    put(objects, 'pack-2.pack', 'old');
+    const out = path.join(tmp, 'cleaned.tar.gz');
+    const cleaning = `[ $count = 1 ] && rm '${objects}'/pack-1.pack && echo new > '${objects}'/pack-3.pack`;
+    await withTar(cleaning, () => backupDataDir(data, out));
+    const target = path.join(tmp, 'cleaned');
+    await restoreDataDir(target, out);
+    const names = readdirSync(path.join(target, 'sites/mytest/frontend/.git/objects/pack')).sort();
+    assert.deepEqual(names, ['pack-2.pack', 'pack-3.pack']);
+  });
+
+  test('a backup that fails for another reason, or that never stands still, fails', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const objects = path.join(data, 'sites/mytest/frontend/.git/objects/pack');
+    for (const name of ['1', '2', '3']) put(objects, name, 'old');
+    const out = path.join(tmp, 'never.tar.gz');
+    await assert.rejects(withTar(`rm '${objects}'/$count`, () => backupDataDir(data, out)), /tar failed/);
+    assert.equal(existsSync(path.join(objects, '3')), true, 'it was tried twice, not more');
+    await assert.rejects(withTar(`rm '${data}'/foliwake.env`, () => backupDataDir(data, out)), /tar failed/);
   });
 
   test('restore refuses a folder with data unless it replaces it; a damaged manifest is refused', async () => {

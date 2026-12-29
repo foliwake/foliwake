@@ -67,6 +67,19 @@ export type { AdminOptions, AdminServer };
 const usableSites = (state: Awaited<ReturnType<typeof readProject>>): Site[] =>
   state.entries.flatMap((entry) => (entry.site && !entry.problem ? [entry.site] : []));
 
+/** Listens on this computer only; answers the port (`port` 0: a free one). */
+async function listenOnLoopback(server: Server, port: number): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  return typeof address === 'object' && address ? address.port : 0;
+}
+
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
   const configFile = await resolveConfigPath(path.resolve(options.configFile));
   const env = options.env ?? process.env;
@@ -327,15 +340,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   limitRequestTimes(server);
 
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port ?? DEFAULT_ADMIN_PORT, '127.0.0.1', () => {
-      server.off('error', reject);
-      resolve();
-    });
-  });
-  const address = server.address();
-  port = typeof address === 'object' && address ? address.port : 0;
+  port = await listenOnLoopback(server, options.port ?? DEFAULT_ADMIN_PORT);
   const origin = `http://127.0.0.1:${port}`;
   publicOrigin = options.publicOrigin ?? origin;
   serverAuth = await options.openAuth(publicOrigin).catch((error: unknown) => {

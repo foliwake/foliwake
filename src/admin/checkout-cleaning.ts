@@ -10,6 +10,7 @@ import { FileLockBusy } from '../shared/file-lock.js';
 import { type CleanOptions, type Cleaning, cleanCheckout, needsCleaning, packFolderOf } from '../publish/git-clean.js';
 import { withFreeCheckout } from '../core/code/checkout.js';
 import { realPlace } from '../sites/real-place.js';
+import { verifyRepositoryBinding } from '../sites/repository.js';
 
 const FIRST_AFTER_MS = 5 * 60 * 1000;
 const EVERY_MS = 60 * 60 * 1000;
@@ -31,6 +32,8 @@ export interface CheckoutCleaningOptions {
   log?: (text: string) => void;
   now?: () => number;
   clean?: (codeRoot: string, options: CleanOptions) => Promise<Cleaning | null>;
+  /** Refuses a folder that is not the site's checkout. */
+  verify?: (site: CleanedSite) => Promise<unknown>;
 }
 
 export interface CheckoutCleaning {
@@ -49,7 +52,14 @@ const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1e6)} MB`;
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export function startCheckoutCleaning(options: CheckoutCleaningOptions): CheckoutCleaning {
-  const { dataDir, sites, log = console.error, now = Date.now, clean = cleanCheckout } = options;
+  const {
+    dataDir,
+    sites,
+    log = console.error,
+    now = Date.now,
+    clean = cleanCheckout,
+    verify = verifyRepositoryBinding,
+  } = options;
   const stopping = new AbortController();
   const failedAt = new Map<string, number>();
   let running: Promise<void> | null = null;
@@ -62,7 +72,10 @@ export function startCheckoutCleaning(options: CheckoutCleaningOptions): Checkou
   async function cleanSite(site: CleanedSite, folder: string): Promise<void> {
     const { id, codeRoot } = site;
     if (!(await isInside(folder, packFolderOf(codeRoot))) || !(await needsCleaning(codeRoot))) return;
-    const done = await withFreeCheckout(site, () => clean(codeRoot, { signal: stopping.signal }));
+    const done = await withFreeCheckout(site, async () => {
+      await verify(site);
+      return clean(codeRoot, { signal: stopping.signal });
+    });
     failedAt.delete(id);
     if (done === null || done.bytesAfter === done.bytesBefore) return;
     const [before, after] = [megabytes(done.bytesBefore), megabytes(done.bytesAfter)];

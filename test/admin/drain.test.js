@@ -96,7 +96,7 @@ test('stopWork(): a request still being answered when the server stops starts it
   assert.equal(job.state, 'succeeded');
 });
 
-test('stopWork(): what a request may be waiting for is stopped before the request is waited for', async () => {
+test('stopWork(): what a request may be waiting for is stopped first', { timeout: 10_000 }, async () => {
   const { operations } = gatedOperations();
   const requests = new RequestTracker();
   let entered = false;
