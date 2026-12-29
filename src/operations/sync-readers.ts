@@ -25,9 +25,10 @@ export function syncReaders(config: CredentialedSite, blocks: () => Promise<Live
   const codes = new Set<unknown>();
   const reader = publishedPagesReader(config, {
     offer(key, _bytes, head) {
-      if (!head?.redirects) return;
-      if (key.startsWith('preview/') && head.preview_update !== 'migration') return;
-      codes.add(head.code_release);
+      if (!head) return;
+      // Waiting code may name a table that no snapshot has yet: its release has no redirects then.
+      const isAsked = key.startsWith('preview/') ? head.preview_update === 'migration' : head.redirects;
+      if (isAsked) codes.add(head.code_release);
     },
   });
   const publishedPages: PublishedPagesReader = (stopAt) => {

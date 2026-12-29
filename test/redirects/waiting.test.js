@@ -64,6 +64,36 @@ for (const change of ['introduces', 'removes']) {
   });
 }
 
+test('waiting code whose table no snapshot has yet: the next sync asks for the table', async (t) => {
+  const root = await makeWorkspace({ git: false, content: false });
+  const store = createFilesystemStore({ root: path.join(root, 'objects') });
+  t.after(() => {
+    closeLocalStores();
+    store.close();
+  });
+  const config = {
+    id: 'local',
+    store: { endpoint: pathToFileURL(root).href, bucket: 'objects' },
+    missingCredentials: [],
+  };
+  const { publisher, prepareCode, publish } = await workspace(t, undefined, {
+    store,
+    files: { settings: 'version: 1\n' },
+  });
+  committed(await publish(committed(await publisher.preview()), ['new']));
+  const settings = 'version: 1\nredirects:\n  from:\n    - path: not-there-yet.csv\n';
+  const waiting = await publisher.prepareMigration(await prepareCode('', { settings }));
+  committed(waiting);
+  assert.equal(waiting.redirects.accepted, false);
+  const readers = syncReaders(config, () => readLiveSiteBlocks(store));
+  await readers.publishedPages({ live: null, preview: null });
+  const { redirects } = await readers.siteBlocks();
+  assert.deepEqual(
+    redirects?.map((from) => from.path),
+    ['not-there-yet.csv'],
+  );
+});
+
 test('sync keeps the old and new inputs when a different source waits in preview', async (t) => {
   const tables = { ...folderReading(''), tables: () => folderTables(cwd, ['content', 'editorial']) };
   const redirects = { delivery: async () => true, tables };
