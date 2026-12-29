@@ -69,4 +69,5 @@ docker pull ghcr.io/foliwake/foliwake:main
 
 ```sh
 FOLIWAKE_DOCKER_IT_IMAGE=foliwake:test node --test test/docker/docker-integration.test.js
+FOLIWAKE_DOCKER_IT_IMAGE=foliwake:test node --test test/docker/instance-backup-it.test.js   # a lost instance from one archive
 ```

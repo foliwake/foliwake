@@ -22,13 +22,15 @@ export default class Server extends Command {
     const { startOnePortServer } = await import('../../server/one-port/server.js');
     const { createCliRuntime } = await import('../core-runtime.js');
     let settings;
+    let prepared;
     try {
       settings = serverSettings(process.env, { ...(flags.data ? { dataDir: flags.data } : {}), ...(flags.port ? { port: flags.port } : {}) });
+      prepared = await prepareDataDir(settings);
     } catch (error) {
       if (error instanceof SettingsError) this.error(error.message, { exit: 2 });
       throw error;
     }
-    const { configFile, warnings } = await prepareDataDir(settings);
+    const { configFile, warnings } = prepared;
     for (const warning of warnings) this.warn(warning);
     // Commands run in this process (account link, core operations) find the same configuration and origin.
     process.env.FOLIWAKE_CONFIG = configFile;

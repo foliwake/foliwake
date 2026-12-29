@@ -49,7 +49,6 @@ const LARGE_FILES = {
   'src/sources/acquisition/acquire.ts': 527,
   'src/sources/acquisition/cache.ts': 383,
   'src/sources/acquisition/ledger.ts': 374,
-  'src/sources/acquisition/tar.ts': 442,
   'src/sources/approved-fetch.ts': 494,
   'src/sources/conformance.ts': 266,
   'src/sources/coordinator.ts': 452,
