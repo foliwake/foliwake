@@ -209,8 +209,10 @@ moved to another source and the old one is never needed again, take it out:
 4. Make a preview of every page, and run the removal again. It checks that the preview holds exactly the pages of live
    and of the other sources.
 
-There is no command for it in the CLI yet: clients of the server's API call core `sources.removePlan` (the plan) and
-`sources.remove` (steps 3 and 4). A removal that was interrupted is run again and goes on.
+`foliwake source remove <source-id>` does steps 2 to 4: it shows the plan (`--dry-run`: only that), asks for the source's
+ID, makes the preview and lets the server compare it. It never publishes. When something else changed the plan meanwhile,
+it asks again. A removal that was interrupted is run again and goes on. Clients of the server's API call core
+`sources.removePlan` and `sources.remove`, with `channels.preview` in between.
 
 **It cannot be undone.** The page IDs of the source are never used again, and neither is its own ID; a new source gets
 an ID of its own. Its page paths are free at once. Foliwake deletes nothing at Google, GitHub or wherever the source
