@@ -153,6 +153,7 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'ENGINE_REVISION',
   'ENVIRONMENT',
   'HISTORY_DOMAIN',
+  'IMAGE', // the image of this instance, for the record of a start (src/server/one-port/server-start.ts)
   'HISTORY_PORT',
   'HOST_LEDGER_DIR',
   'INTEGRATION_TIMINGS_DIR',

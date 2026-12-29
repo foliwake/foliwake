@@ -1175,7 +1175,7 @@ printf %s "$TOKEN" | foliwake credential set GIT_TOKEN_DOCS --from-stdin
 
 ### `foliwake data backup`
 
-Back up the data folder of `foliwake server` into one .tar.gz: consistent copies of its databases, its other files, no caches. It holds the server's secrets: keep it private (`foliwake docker backup` runs this)
+Back up the data folder of `foliwake server` into one .tar.gz: consistent copies of its databases, its other files, no caches. It holds the server's secrets: keep it private (`foliwake docker backup` runs this). With --instance also the instance's .env and compose.yaml, what --include names and a manifest: all that brings a lost server back. The server keeps running: a copy during which an operation ran or anything changed is made again, at most 5 times within an hour, then the command fails
 
 ```text
 foliwake data backup [flags]
@@ -1184,11 +1184,33 @@ foliwake data backup [flags]
 | Flag | Description |
 | --- | --- |
 | `--data <value>` | the data folder (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--image <value>` | the image the server runs, for the manifest |
+| `--image-digest <value>` | that image's digest, for the manifest |
+| `--include <value>` | a file to archive too, for example a proxy configuration or a dump of a CMS (repeatable) |
+| `--instance <value>` | the folder with the instance's .env and compose.yaml, to archive them too |
 | `--json` | Format output as json. |
-| `--out <value>` | the archive to write (.tar.gz) |
+| `--out <value>` | the archive to write (.tar.gz); with --instance a new file |
 
 ```bash
 foliwake data backup --data /data --out /backup/foliwake.tar.gz
+foliwake data backup --out /backup/foliwake.tar.gz --instance /instance --include /proxy/Caddyfile
+```
+
+### `foliwake data compare`
+
+Compare what the state of each site knows with its bucket: the live and the preview release. For a server that was restored from a backup, before it is started. It only reads. Exit code 1: something differs or cannot be read
+
+```text
+foliwake data compare [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--data <value>` | the data folder (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--json` | Format output as json. |
+
+```bash
+foliwake data compare --data /data
 ```
 
 ### `foliwake data refresh-caches`
@@ -1210,7 +1232,7 @@ foliwake data refresh-caches --data /data
 
 ### `foliwake data restore`
 
-Restore a `data backup` archive into an empty data folder (or replace its data), the server stopped (`foliwake docker restore` runs this)
+Restore a `data backup` archive into an empty data folder (or replace its data), the server stopped (`foliwake docker restore` runs this). The whole archive is checked before anything is changed. With --settings also the instance's .env, compose.yaml and included files, into a folder that has none. It never starts a server
 
 ```text
 foliwake data restore [flags]
@@ -1222,9 +1244,11 @@ foliwake data restore [flags]
 | `--from <value>` | the archive `data backup` wrote |
 | `--json` | Format output as json. |
 | `--replace` | delete what the data folder holds first (cannot be undone) |
+| `--settings <value>` | the folder for the instance's settings, private files (an archive made with --instance) |
 
 ```bash
 foliwake data restore --data /data --from /backup/foliwake.tar.gz
+foliwake data restore --from /backup/foliwake.tar.gz --settings /instance
 ```
 
 ### `foliwake docker backup`
