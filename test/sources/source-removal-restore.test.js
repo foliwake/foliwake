@@ -1,5 +1,6 @@
 // An older copy of the settings or of the state database put back after a source was taken out of a site for good: the
 // source does not come back by itself, and what is refused says the way out (src/sources/retirement.ts).
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';

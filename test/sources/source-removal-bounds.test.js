@@ -1,5 +1,6 @@
 // What a removal of a source may not leave open: a way around the page ledger, a page of the source fed again, files
 // that go before a real new preview, traces of a plan, and the editor integration (src/operations/source-removal/).
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
