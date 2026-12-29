@@ -31,7 +31,7 @@ export async function adoptPages(runtime: CoreRuntime, site: CoreSite, { source:
   const read = await readPublishedPages(config, publishedPagesReader(config));
   const now = () => new Date();
   const outcome = await withStateLease(config, `accept ownership for ${source.id}`, now, async (db) => {
-    const { verified } = verifyIdentity(db, config.id, read, now);
+    const { verified } = verifyIdentity(db, config.id, read, now, config.sources);
     if (!verified) throw new SourceError('SOURCE_IDENTITY_UNVERIFIED', `the published releases of site "${config.id}" could not be read completely from the store; ownership is only accepted against a verified history. Nothing was changed.`);
     return acceptOwnership(db, config.id, { toSource: source.id, ownership: source.ownership, otherSources: config.sources, acceptedBy: principal, now });
   });

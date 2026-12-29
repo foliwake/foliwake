@@ -1,5 +1,5 @@
 // The work of `sources.list` and `sources.plugins`.
-import { readIdentityFile } from '../../sources/identity.js';
+import { type RetiredSource, readIdentityFile } from '../../sources/identity.js';
 import { type PluginRegistry, type RegistryFault, type RegistryProblem, loadRegistry } from '../../sources/registry.js';
 import { withoutAbsolutePaths } from '../../shared/without-paths.js';
 import { summarizeSources } from '../../sources/snapshots.js';
@@ -24,6 +24,8 @@ function publicProblems(runtime: CoreRuntime, registry: PluginRegistry) {
   });
 }
 
+const retiredRow = ({ source, plugin, retired_at }: RetiredSource) => ({ id: source, plugin, at: retired_at });
+
 export async function listSources(runtime: CoreRuntime, site: CoreSite) {
   const config = await credentialedSite(runtime, site.id);
   const registry = await loadRegistry();
@@ -39,6 +41,7 @@ export async function listSources(runtime: CoreRuntime, site: CoreSite) {
       problem: failedPlugins.get(source.plugin) ?? (source.problem && messageScrub(scrub)(source.problem)),
       selected: source.selected && { ...source.selected, revision: source.selected.revision && scrub(source.selected.revision) },
     })),
+    ...(state.retired.length > 0 ? { retired: state.retired.map(retiredRow) } : {}),
     // The page ledger at a glance: reserved IDs by state and the verified store heads.
     identity: {
       ledger: {

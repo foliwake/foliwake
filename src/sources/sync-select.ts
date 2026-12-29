@@ -219,7 +219,7 @@ async function checkIdentities(
   let verifiedAtSelect = false;
   try {
     ({ state: latest, verified: verifiedAtSelect } = ledger
-      ? verifyIdentity(db, site.id, freshAtSelect, now)
+      ? verifyIdentity(db, site.id, freshAtSelect, now, site.sources)
       : { state: readIdentityState(db, site.id), verified: true });
   } catch (error) {
     if (!(error instanceof SourceError)) throw error;

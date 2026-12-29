@@ -193,7 +193,7 @@ test('a paused source is cleaned by the same rule, and keeps its selected snapsh
   context.site.sources.find((source) => source.id === 'docs').enabled = false;
   const report = await context.gc(false);
   assert.equal(report.removed.length, 2);
-  assert.deepEqual(report.kept, { selected: 1, operations: 0, preview: 0, recent: 2, young: 0 });
+  assert.deepEqual(report.kept, { selected: 1, operations: 0, preview: 0, retired: 0, recent: 2, young: 0 });
   assert.ok((await context.snapshots()).includes(await selectedOf(context)));
 });
 
@@ -318,7 +318,7 @@ test('days, count and forever take effect at the next cleanup, and the report na
   for (let n = 0; n < 6; n += 1) await context.sync();
   const forever = await context.gc(false);
   assert.equal(forever.removed.length, 0);
-  assert.deepEqual(forever.kept, { selected: 1, operations: 0, preview: 0, recent: 0, young: 5 });
+  assert.deepEqual(forever.kept, { selected: 1, operations: 0, preview: 0, retired: 0, recent: 0, young: 5 });
   assert.deepEqual(forever.retention, {
     keepDays: { value: 'forever', from: 'site' },
     keepLast: { value: 1, from: 'site' },
