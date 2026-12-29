@@ -66,7 +66,7 @@ See [accounts, roles and sign-in](/guide/accounts).
 
 The site has one preview, and while new code waits there it shows the future live: the new code with the current pages.
 
-- **Updating the preview keeps the new code.** A preview of a few pages builds them on the new code and keeps the other pages; a preview of every page rebuilds them all on it. The code keeps waiting for its release. A page that is not live yet and that you preview now joins the site with that release (**Next release** lists it as new on the site).
+- **Updating the preview keeps the new code.** A preview of a few pages builds them on the new code and keeps the other pages; a preview of every page rebuilds the live pages, and those that already joined, on it; it does not add other new pages. The code keeps waiting for its release. A page that is not live yet joins the site with that release when you preview it by name (**Next release** lists it as new on the site).
 - **Publishing a page builds it on the code that is live**, so live never mixes old and new code. The dashboard warns before you confirm: new code is waiting in preview; the page goes live on the current code, not exactly as previewed. Release the new code first to publish it as previewed.
 - **The release still goes ahead after such a publication**, because the preview already holds that page's text. It is refused when live changed in a way the preview does not hold (a page published from text the preview does not have, or any code change on live); prepare the code again then (push again, or `code deploy`).
 - Only an explicit preview with other code (`preview --code`) replaces the waiting release.

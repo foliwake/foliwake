@@ -58,11 +58,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - On a server that creates its sites (`provisioning`, every Docker instance), the dashboard's «Add site» shows the
   `sites.create` ID rule (up to 12 characters, a letter first, single hyphens) but does not refuse an ID that breaks
   it yet ([#41](https://github.com/foliwake/foliwake/issues/41)); `foliwake create … --create-site` does.
-- The site screens of the dashboard manage the whole installation, so only the owner (or another account with installation authority) sees them. Other accounts see **Signed-in computers** and, except authors, **Members**; they work with sites through the CLI.
-- A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`); delete the
-  site and create it again instead. Only the installation's owner creates an organisation (`foliwake org create`).
-  `foliwake site delete` (see [delete a site](/guide/accounts#delete-a-site)) never touches the bucket: the operator empties
-  it before the id is used again.
+- The site screens of the dashboard manage the whole installation, so only the owner (or another account with installation authority) sees them.
+  Other accounts see **Signed-in computers** and, except authors, the list of **Members**. Authors cannot preview
+  through the CLI either ([what authors can use](/guide/accounts#what-authors-can-use)).
+- A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`). Create
+  it again in the other organisation instead; it starts empty. Only the installation's owner creates an organisation (`foliwake org create`).
+  `foliwake site delete` (see [delete a site](/guide/accounts#delete-a-site)) never touches the bucket. Only a new
+  site that uses the same bucket (by default: the same id in the same organisation) needs it emptied first, which
+  destroys the old site's versions and media.
   The dashboard's site screens do not offer deletion yet.
 - `sources.probe` (`source check`) reaches the upstream with the site's credentials but is still a query (a GET):
   the published `@foliwake/cli` calls it so, and API 1 changes only by adding. Through the dashboard every core
@@ -585,7 +588,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         again.
       - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
         downloads them (up to 200 MB, since the page holds the whole file). It takes no new ones and no new
-        versions of them: use `foliwake asset add`.
+        versions of them: use `foliwake asset add <file> --as <name>`, with `--update` for a new version.
       - <a id="media-models"></a>The Media page shows 3D models as `.glb` files of glTF 2.0 up to 50 MB, and no others:
         not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
         - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
@@ -1066,7 +1069,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   server asks the repository for that branch's tip on every such request, also when its checkout has the commit, so
   the repository must be reachable. `code deploy` itself still needs the full SHA.
 - The starter workflows of `create-foliwake` 0.8.0 deploy with `npx @foliwake/cli code deploy`, `FOLIWAKE_SERVER`
-  and a CI key, and have no rollback (a CI key cannot roll back). (demo) The "Next steps" that
+  and a CI key, and have no rollback (a CI key cannot roll back a whole site). (demo) The "Next steps" that
   `site create` / `connect --create` print still describe the old SSH secrets (`BRANCH_PREVIEW_SSH_KEY`, …) and
   suggest a private repository and a code token; a public repository needs no token (checked: a commit the server
   had never seen was fetched without `<SITE>__CODE_TOKEN`). The starter README shows branch preview addresses

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**A page fails validation.** Run `foliwake page check`. The diagnostic names a file, line, column and fix. Check front matter, component field names and local image paths. In local development, inspect `http://127.0.0.1:3000/_dev/diagnostics`.
+**A page fails validation.** Run `foliwake dev` and open `http://127.0.0.1:3000/_dev/diagnostics`: each problem has a file, line, column and, when there is one, a fix. `foliwake page check` prints them too, but in a folder linked to a site it checks the pages on the server, not your files. Check front matter, component field names and local image paths.
 
 **The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** The folder of the named `local-markdown`
 source, or a part of it, does not exist, is a file, or cannot be read. `foliwake dev`, `page check`, `page changes`,
@@ -17,7 +17,7 @@ command read it. An empty folder is fine: it is a source without pages yet.
 - When the folder of a site with one source, or a part of it, goes or cannot be read while a preview or a publication
   copies it, the operation fails with `PUBLISH_CONTENT_MISSING`. The earlier preview and the live site stay here too.
 
-**The store cannot be reached.** Check the configured `storage.endpoint` and credentials (in an engine checkout, `pnpm store:up` starts the local storage). Only release 1 (the first `code prepare` of a site) creates a missing bucket. Run `foliwake site list` to inspect the configured binding without publishing.
+**The store cannot be reached.** Check the configured `storage.endpoint` and credentials (in an engine checkout, `pnpm store:up` starts the local storage). `foliwake site create` creates a missing bucket when the server may; for a site configured by hand, the first `code prepare` does. No other command creates one. Run `foliwake site list` to inspect the configured binding without publishing.
 
 **A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `foliwake code prepare` again. This check is separate from editing Markdown drafts.
 
