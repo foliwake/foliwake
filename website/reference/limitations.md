@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.28.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.29.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -268,8 +268,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       of that site, and there is no way back. Update every engine of the site before you allow the kind
       ([the order](/guide/configuration-storage#videos)). Nothing checks that you did: an engine does not know of the
       others.
-    - `foliwake asset add` adds an `.mp4` file to Media as a download as long as the installed `@foliwake/cli` does not know
-      videos, which 0.28.0 does not. The API takes one now. The Media page adds pictures only.
+    - `foliwake asset add` of `@foliwake/cli` 0.29.0 or newer adds an `.mp4` file to Media as a video, or as a download
+      with `--as-file`; an older one always makes a download of it. The Media page adds pictures only.
     - Foliwake sends what was uploaded. It converts nothing, and makes no poster picture, subtitles, smaller versions or
       stream of changing quality. Only MP4 files are videos; WebM, MOV and others are files to download.
     - The check reads the structure of the file and nothing in it: that it begins as an MP4 file, that its parts fill it

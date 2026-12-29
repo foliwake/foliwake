@@ -192,7 +192,7 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 Put pictures, and any file you name, into the media catalog; upload data files and write a pointer beside each
 
-A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. Any other file becomes an item when --as names it: a recording (mp3), a data file (geojson, csv, json, txt, fwix), which the server checks, or a file of any other type, which is only downloaded and which nobody checks. --as-file keeps a file of a known type as such a download too. Pages can show pictures only so far. The same file again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version, when it is of the same kind. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file without --as, a pointer (&lt;file&gt;.ptr) stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. Any other file becomes an item when --as names it: a recording (mp3), a video (mp4) or a data file (geojson, csv, json, txt, fwix), which the server checks, or a file of any other type, which is only downloaded and which nobody checks. --as-file keeps a file of a known type as such a download too. A video needs a site that allows videos (files.allow); it is checked here before it is sent, and never becomes a download by itself. The same file again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version, when it is of the same kind. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file without --as, a pointer (&lt;file&gt;.ptr) stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -217,6 +217,7 @@ foliwake asset add [flags]
 ```bash
 foliwake asset add left-arm.png --as signs/left-arm --alt "A driver signals a left turn"
 foliwake asset add manual.pdf --as manuals/engine --title "Engine manual"
+foliwake asset add turn.mp4 --as video/turn --title "A left turn"
 foliwake asset add content/maps/basemap.mp3
 ```
 
@@ -316,7 +317,7 @@ foliwake asset import ../media-2026-12-27 --site new-site
 
 ### `foliwake asset ls`
 
-The items of the site's media catalog: pictures, recordings, data files and downloads
+The items of the site's media catalog: pictures, recordings, videos, data files and downloads
 
 Look here before you add a file that may be there already. --query finds a text in a name, title, alt text or tag, whatever its case. Items in the trash are listed only by --trash.
 
@@ -427,6 +428,32 @@ foliwake asset restore [NAME] [flags]
 
 ```bash
 foliwake asset restore signs/left-arm
+```
+
+### `foliwake asset review`
+
+Look at the draft pictures in your browser, choose, and get the list that `asset send` takes
+
+Opens a page on this computer with every draft that `asset send` would list, beside the version it replaces. Choose what is good; the page then writes the same list as `asset send --save` and shows the command that sends exactly this list. The page sends nothing and asks nobody but this command. The command ends when the list is written, with Ctrl-C, or five minutes after the page was closed. Exits 1 when no list was written.
+
+```text
+foliwake asset review [NAMES] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration whose drafts are meant (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--open` | open the page in your browser |
+| `--out <value>` | write the list to this new file |
+| `--port <value>` | the port of the page (default: a free one) |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset review
+foliwake asset review signs/left-arm signs/stop --out signs.json
 ```
 
 ### `foliwake asset send`
