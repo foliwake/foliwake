@@ -58,7 +58,13 @@ describe('data backup and restore', () => {
   test('what counts as a cache: exact places in the state of a site, no name alone', () => {
     const caches = ['cache/media', 'cache/originals', 'cache/pages', 'sources/c/acquisition', 'sources/c/item-cache'];
     for (const cache of caches) assert.equal(isRebuiltCache(`state/s/${cache}`), true, cache);
-    const kept = ['state/s/cache', 'sites/s/frontend/cache/media', 'cache/media', 'state/s/archive/x/cache/media'];
+    const kept = [
+      'state/s/cache',
+      'sites/s/cache/media',
+      'sites/s/frontend/cache/media',
+      'cache/media',
+      'state/s/archive/x/cache/media',
+    ];
     for (const folder of kept) assert.equal(isRebuiltCache(folder), false, folder);
   });
 
