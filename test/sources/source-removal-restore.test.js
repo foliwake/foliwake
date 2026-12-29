@@ -8,7 +8,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
 import { checkProvenance } from '../../dist/sources/provenance.js';
-import { failureOf, movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
+import { planRemoval } from '../../dist/operations/source-removal/removal.js';
+import { failureOf, jobOf, movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
 
 /** A query on the folder that is the storage of the site. */
 function storage(site, query, ...values) {
@@ -203,18 +204,69 @@ describe('an older copy put back', () => {
     assert.deepEqual(retired(site), ['docs', 'drive']);
   });
 
-  test('of both, and the record of another release in the place of one: the repair refuses and names it', async (t) => {
-    const site = await bothLost(t, removeBoth);
-    const release = await site.previewNow();
-    const record = `preview/provenance/${release}.json`;
-    const older = "SELECT key FROM objects WHERE key LIKE 'preview/provenance/sr_%' AND key <> ? LIMIT 1";
-    const [{ key }] = storage(site, older, record);
-    const swap = 'UPDATE objects SET (bytes, sha256, token) = (SELECT bytes, sha256, token FROM objects WHERE key = ?)';
-    storage(site, `${swap} WHERE key = ?`, key, record);
-    const refused = await failureOf(site.plan('drive'));
-    assert.equal(refused.code, 'SOURCE_PROVENANCE_INVALID');
-    assert.ok(refused.message.includes(release));
+  for (const which of ['newest', 'oldest']) {
+    test(`of both, and another record in the place of that of the ${which} preview: the repair refuses`, async (t) => {
+      const site = await bothLost(t, removeBoth);
+      const [{ generation: passed }] = site.sql("SELECT generation FROM ledger_heads WHERE channel = 'preview'");
+      const rows = storage(site, "SELECT key, bytes FROM objects WHERE key LIKE 'preview/provenance/sr_%'");
+      const records = rows.map(({ key, bytes }) => ({ key, ...JSON.parse(Buffer.from(bytes).toString('utf8')) }));
+      records.sort((a, b) => a.generation - b.generation);
+      const [record, other] = which === 'oldest' ? records : records.reverse();
+      assert.equal(record.generation <= passed, which === 'oldest', 'only the oldest was checked before');
+      const copy = '(SELECT bytes, sha256, token FROM objects WHERE key = ?)';
+      storage(site, `UPDATE objects SET (bytes, sha256, token) = ${copy} WHERE key = ?`, other.key, record.key);
+      const refused = await failureOf(site.plan('drive'));
+      assert.equal(refused.code, 'SOURCE_PROVENANCE_INVALID');
+      assert.ok(refused.message.includes(record.site_release));
+      assert.deepEqual(retired(site), []);
+    });
+  }
+
+  test('a repair that was made meanwhile, or by the same request, never takes out the source it named', async (t) => {
+    const site = await bothLost(t, (one) => removeWhole(one, 'drive'));
+    const { expect } = await site.plan('docs');
+    assert.deepEqual(expect.repair, ['drive']);
+    await site.remove('docs', expect);
+    const again = await failureOf(site.remove('docs', expect));
+    assert.deepEqual([again.code, again.category], ['SOURCE_REMOVE_CHANGED', 'conflict']);
+    assert.match(again.message, /What the removal would do changed.*Look at the plan again/);
+    assert.deepEqual(retired(site), ['drive']);
+
+    // The reverse: agreed to a removal, and now a repair is due.
+    const agreed = (await site.plan('docs')).expect;
+    assert.deepEqual(agreed.repair, []);
+    site.sql('DELETE FROM retired_sources');
+    assert.equal((await failureOf(site.remove('docs', agreed))).code, 'SOURCE_REMOVE_CHANGED');
     assert.deepEqual(retired(site), []);
+    const two = { ...expect, repair: ['docs', 'drive'] };
+    assert.equal((await failureOf(site.remove('docs', two))).code, 'SOURCE_REMOVE_CHANGED');
+    await site.remove('drive', (await site.plan('drive')).expect);
+    assert.deepEqual(retired(site), ['drive']);
+  });
+
+  test('of a state database from before there were removals: the repair makes its table', async (t) => {
+    const site = await bothLost(t, removeBoth);
+    // All that the schema before this one lacks.
+    site.sql('DROP TABLE retired_sources');
+    const plan = await site.plan('drive');
+    assert.deepEqual(plan.expect.repair, ['docs', 'drive']);
+    await site.remove('drive', plan.expect);
+    assert.deepEqual(retired(site), ['docs', 'drive']);
+  });
+
+  test('what an older, unchecked answer of the storage names is not written back', async (t) => {
+    const site = await movedSite(t);
+    const job = await jobOf(site, 'git');
+    const stale = async (stopAt) => {
+      const read = await job.publishedPages(stopAt);
+      if (stopAt.live === null) return read;
+      const live = { ...read.heads.live, generation: 0 };
+      const provenance = { retired_sources: ['git'] };
+      return { ...read, heads: { ...read.heads, live }, releases: [{ ...read.releases[0], provenance }] };
+    };
+    const { facts, refusals } = await planRemoval({ ...job, publishedPages: stale });
+    assert.equal(facts.lost, null);
+    assert.ok(refusals.some((refusal) => refusal.code === 'SOURCE_IDENTITY_UNVERIFIED'));
   });
 
   test('of the state from between the mark and the preview: the preview is made and compared again', async (t) => {

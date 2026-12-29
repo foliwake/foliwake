@@ -120,8 +120,8 @@ export function lostRetirementText({ release, sources }: LostRetirements): strin
   return (
     `Releases of this site (${release.channel} release ${release.site_release}) were made after source ${names} had ` +
     'been removed for good, and this state database does not know that: it was restored from an older copy. The ' +
-    `source does not come back by itself. Remove ${names} again (${REMOVAL}): that writes back every removal the releases ` +
-    'name. Or restore the newest backup of this state database.'
+    `source does not come back by itself. Remove ${names} again (${REMOVAL}): that writes back every removal the ` +
+    'releases name. Or restore the newest backup of this state database.'
   );
 }
 

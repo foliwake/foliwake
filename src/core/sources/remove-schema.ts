@@ -13,8 +13,12 @@ export const removePlanInput = z.strictObject({
 });
 
 export const removeInput = removePlanInput.extend({
-  /** What the caller saw in the plan: refused when either changed since. */
-  expect: z.strictObject({ revision: z.string().min(1), preview: z.string().min(1).nullable() }),
+  /** What the caller saw in the plan: refused when any of it changed since. */
+  expect: z.strictObject({
+    revision: z.string().min(1),
+    preview: z.string().min(1).nullable(),
+    repair: z.array(z.string().min(1)),
+  }),
 });
 
 const page = z.object({ id: z.string(), path: z.string() });
@@ -29,8 +33,11 @@ export const removeSchema = z.object({
    * `files.removableAfter`; `done`: nothing is left.
    */
   next: z.enum(['blocked', 'remove', 'preview', 'wait', 'done']),
-  /** What `sources.remove` takes as its `expect`. */
-  expect: z.object({ revision: z.string(), preview: z.string().nullable() }),
+  /**
+   * What `sources.remove` takes as its `expect`. `repair`: the lost removals it would write back, and nothing else;
+   * empty: it would take this source out, or go on with that.
+   */
+  expect: z.object({ revision: z.string(), preview: z.string().nullable(), repair: z.array(z.string()) }),
   /** When and by whom it was taken out; absent: it is not yet. */
   retired: z.object({ at: z.string(), by: z.string() }).optional(),
   /** The settings still name it. */

@@ -84,13 +84,13 @@ function previewOf({ facts, comparison }: RemovalPlan): Pick<RemoveAnswer, 'prev
 
 function answerOf(site: string, plan: RemovalPlan, credentials: string[], more: RemovalWarning[]): RemoveAnswer {
   const { facts, refusals, warnings, comparison, files, next } = plan;
-  const { source, plugin, settings, retired, entry, live, previewOnly, owned, preview } = facts;
+  const { source, plugin, settings, retired, entry, live, previewOnly, owned, preview, lost } = facts;
   return {
     site,
     source,
     plugin,
     next,
-    expect: { revision: settings.revision, preview },
+    expect: { revision: settings.revision, preview, repair: lost?.sources ?? [] },
     ...(retired ? { retired: { at: retired.retired_at, by: retired.retired_by } } : {}),
     inSettings: entry !== null,
     pages: { live: live.length, previewOnly: previewOnly.length, owned },
@@ -127,7 +127,8 @@ const settingsMoved = () =>
 function refusedAs(error: unknown): unknown {
   if (error instanceof RemovalOutdated) {
     if (error.what === 'settings') return settingsMoved();
-    const message = 'The preview changed since the plan was shown; look at the plan again.';
+    const what = error.what === 'preview' ? 'The preview' : 'What the removal would do';
+    const message = `${what} changed since the plan was shown; nothing was changed. Look at the plan again.`;
     return refusal('SOURCE_REMOVE_CHANGED', 'conflict', message);
   }
   if (!(error instanceof RemovalRefused)) return error;

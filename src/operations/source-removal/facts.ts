@@ -154,12 +154,11 @@ async function channelFacts(job: RemovalJob, state: IdentityState) {
 async function identityFacts({ site, publishedPages }: RemovalJob, db: DatabaseSync, read: PublishedPages | null) {
   // The list of the job may still have the source, also a retired one: what is checked here is the history.
   const { state, verified } = checkIdentity(db, site.id, read, []);
-  const isOwn = provenanceIdentity(db, site.id) !== null;
-  const lost = isOwn ? lostRetirements(read?.releases ?? [], state.retired) : null;
-  if (lost === null) return { state, verified, lost };
+  const isChecked = verified && provenanceIdentity(db, site.id) !== null;
+  if (!isChecked || !lostRetirements(read?.releases ?? [], state.retired)) return { state, verified, lost: null };
   const whole = await publishedPages({ live: null, preview: null }).catch(() => null);
-  const isWhole = checkIdentity(db, site.id, whole, []).verified;
-  return { state, verified: isWhole, lost: lostRetirements(whole?.releases ?? [], state.retired) ?? lost };
+  if (!checkIdentity(db, site.id, whole, []).verified) return { state, verified: false, lost: null };
+  return { state, verified, lost: lostRetirements(whole?.releases ?? [], state.retired) };
 }
 
 /** `read`: the published releases since the last verification. Throws what checkIdentity() refuses. */

@@ -192,7 +192,9 @@ describe('grants', () => {
         const { sources } = createCaller(runtime, { grant });
         const input = { site: 'a', source: 'drive' };
         const plan = await failureOf(sources.removePlan(input));
-        const removal = await failureOf(sources.remove({ ...input, expect: { revision: '1', preview: null } }));
+        const removal = await failureOf(
+          sources.remove({ ...input, expect: { revision: '1', preview: null, repair: [] } }),
+        );
         return [plan.code, removal.code];
       });
     assert.deepEqual(await refusedFor(as('other', 'admin')), ['FORBIDDEN', 'FORBIDDEN']);

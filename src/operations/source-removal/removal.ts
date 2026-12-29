@@ -13,7 +13,7 @@ import path from 'node:path';
 import { inTransaction } from '../../shared/sqlite-transaction.js';
 import { readPublishedPages, sourceDir, withStateLease } from '../../sources/snapshots.js';
 import { readersGoneAt } from '../../sources/retired-cleanup.js';
-import { verifyIdentity } from '../../sources/identity.js';
+import { ensureIdentityTables, verifyIdentity } from '../../sources/identity.js';
 import { readingState } from '../../sources/state-db.js';
 import {
   type LostRetirements,
@@ -30,6 +30,8 @@ import { type RemovalRefusal, removalRefusals } from './refusals.js';
 export interface RemovalExpect {
   revision: string;
   preview: string | null;
+  /** The lost removals it was to write back; none: it was to take this source out, or to go on with that. */
+  repair: readonly string[];
 }
 
 /** Nothing was changed: the reasons, or what the caller saw and is not there any more. */
@@ -40,9 +42,9 @@ export class RemovalRefused extends Error {
   }
 }
 
-/** The settings or the preview changed since the caller saw them; nothing was changed. */
+/** The settings, the preview or what is to be done changed since the caller saw the plan; nothing was changed. */
 export class RemovalOutdated extends Error {
-  constructor(readonly what: 'settings' | 'preview') {
+  constructor(readonly what: 'settings' | 'preview' | 'repair') {
     super(`the ${what} changed since the plan was shown`);
     this.name = 'RemovalOutdated';
   }
@@ -142,7 +144,12 @@ export async function planRemoval(job: RemovalJob & ComparisonJob): Promise<Remo
   return { facts, refusals, warnings: warningsOf(job, facts), comparison, files, next };
 }
 
+const isSame = (a: readonly string[], b: readonly string[]): boolean =>
+  JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
 function refuseMark(facts: RemovalFacts, expect: RemovalExpect): void {
+  // First of all: a repair that was made meanwhile, perhaps by this very request, never becomes a removal.
+  if (!isSame(facts.lost?.sources ?? [], expect.repair)) throw new RemovalOutdated('repair');
   const refusals = removalRefusals(facts);
   if (refusals.length > 0) throw new RemovalRefused(refusals);
   if (facts.settings.revision !== expect.revision) throw new RemovalOutdated('settings');
@@ -151,6 +158,7 @@ function refuseMark(facts: RemovalFacts, expect: RemovalExpect): void {
 
 /** All of them or none: a part of them would let the next verification pass the releases that name the rest. */
 function writeBack(db: DatabaseSync, { site, plugins }: RemovalFacts, by: string, now: () => Date): void {
+  ensureIdentityTables(db, site); // the copy that was restored may be from before there were retirements
   inTransaction(db, () => {
     for (const [source, plugin] of Object.entries(plugins)) retireSource(db, site, { source, plugin, by }, now);
   });

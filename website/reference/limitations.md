@@ -248,12 +248,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The folder that keeps the pushed files of a `cli-push` source is not deleted.
   - A state folder from before the site had connected sources (one local folder then), restored over a newer storage,
     knows nothing of a removal, and such a site does not look. A rollback can bring pages of the removed source back to
-    live. Restore the newest backup of the state folder and of the settings. The removal cannot be repeated from the
-    old state folder: it does not know the source.
-  - A provenance record that is lost or changed in the storage stops every sync, preview and publication
-    (`SOURCE_PROVENANCE_MISSING`, `SOURCE_PROVENANCE_INVALID`), and a removal. Restore it from a backup of the bucket.
-    Without one, only new storage helps (`foliwake site reset-storage`). A site with a media catalog refuses that: it
-    has no way out but a backup of the bucket.
+    live, and the removal cannot be repeated: the old state folder does not know the source. Restore the newest backup
+    of the state folder and of the settings before anything is released. A release made in between has no provenance
+    record, and no newer state folder closes that gap (`SOURCE_PROVENANCE_MISSING`).
+  - While a state database has lost a removal, a preview or publication is refused. One exception: when the storage
+    does not answer completely just then, one without new pages may go on and bring pages of the source back. The next
+    complete check refuses again until the removal is repeated.
+  - A provenance record that is lost or changed in the storage stops syncs, previews, publications and removals
+    (`SOURCE_PROVENANCE_MISSING`, `SOURCE_PROVENANCE_INVALID`) when it is read: until a check has passed it, or when
+    lost removals are written back, which reads the whole history. Restore it from a backup of the bucket. Without one,
+    only new storage helps (`foliwake site reset-storage`). A site with a media catalog refuses that: it has no way out
+    but a backup of the bucket.
+  - Lost removals cannot be written back on a site with more than 100,000 releases in live or in preview: restore the
+    newest backup of the state folder there.
   - A removal does not see an editor integration that runs, nor its connections. Stop it first and start it again after:
     until then it works with its old list of sources and may read the old snapshots of the removed one. It cannot
     bring its pages back to preview or live. It does not start while a connection names the removed source.
