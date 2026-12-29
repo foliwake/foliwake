@@ -55,10 +55,12 @@ function missingText({ live, preview }: Checked): string {
 const isUnread = ({ state }: ReadRelease): boolean => state === 'unread';
 
 /** Why nothing can be said of any file, after "No list:"; null: there is a list. */
-export function noListText({ live, preview, total }: MediaOnNoPage): string | null {
+export function noListText(told: MediaOnNoPage): string | null {
+  const { live, preview, total } = told;
   const unread = [...(isUnread(live) ? ['the live site'] : []), ...(isUnread(preview) ? ['the preview'] : [])];
   if (unread.length > 0) return `${unread.join(' and ')} could not be read, and any file may stand there.`;
-  if (total === null) return 'the server could not tell which files stand on no page.';
+  const isPart = !told.complete && !isCut(told);
+  if (total === null || isPart) return 'the server could not tell which files stand on no page.';
   if (live.pages || preview.pages) return null;
   return 'the site has no page yet, live or in the preview, so there was nothing to look at.';
 }
@@ -93,7 +95,7 @@ export function sumText({ bytes, total }: MediaOnNoPage): string {
   const sum = formatBytes(bytes ?? 0);
   if (total === 1) return `Its current version has ${sum}. Earlier versions are not counted.`;
   return (
-    `The current versions together: ${sum}. That is not the space they take: earlier versions are not counted, and two ` +
-    'files may have the same bytes.'
+    `The current versions together: ${sum}. That is not the space they take: earlier versions are not counted, and ` +
+    'two files may have the same bytes.'
   );
 }

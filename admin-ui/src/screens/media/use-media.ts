@@ -143,7 +143,7 @@ export function useTrashCount(core: CoreClient, site: string, version: number): 
 export interface MediaRights {
   /** Not known is no right. The server checks every change itself. */
   mayWrite: boolean;
-  /** Whether the account may see on which pages items stand; null while it is not known, also when it cannot be asked. */
+  /** Whether the account may see on which pages items stand; null: not known, also when it cannot be asked. */
   maySeePages: boolean | null;
   isAsking: boolean;
 }

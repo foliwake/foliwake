@@ -16,19 +16,11 @@ import { type MediaView, MediaToolbar } from './MediaToolbar';
 import { NoPageResults, noPageSaid } from './NoPageResults';
 import { Results, StaleNote, saidOf } from './Results';
 import { UploadDialog } from './UploadDialog';
-import { useFolders } from './use-folders';
 import { useIgnoredDrops } from './use-file-drag';
-import { filterOf, noPageListing, noPageOf, useNoPage, useNoPageAddress } from './use-no-page';
+import { useMediaData } from './use-media-data';
+import { filterOf, noPageListing, noPageOf, useNoPageAddress } from './use-no-page';
 import { listingOf } from './viewer/use-shown';
-import {
-  type MediaFilter,
-  NO_FILTER,
-  isWhole,
-  useMediaList,
-  useMediaRights,
-  useMediaTags,
-  useTrashCount,
-} from './use-media';
+import { type MediaFilter, NO_FILTER, isWhole } from './use-media';
 
 import { Drawer } from '@/components/drawer';
 import { ICON } from '@/components/icons';
@@ -105,25 +97,17 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
   const [filter, setFilter] = useState<MediaFilter>(() => filterOf(noPage));
   const [order, setOrder] = useState<MediaOrder>('path');
   const [view, setView] = useState<MediaView>('table');
-  const [version, setVersion] = useState(0);
   const [upload, setUpload] = useState<File[] | null>(null);
   const [isPicking, setIsPicking] = useState(false);
-  const { list, answered, failure, isLoading, refresh, more } = useMediaList(core, site, filter, order);
-  const tags = useMediaTags(core, site, version);
-  const folders = useFolders(core, site, version, filter.folder);
-  const inTrash = useTrashCount(core, site, version);
-  const { mayWrite, maySeePages, isAsking: isAskingRights } = useMediaRights(core, site);
+  const data = useMediaData(core, site, filter, order);
+  const { list, answered, failure, isLoading, refresh, more, inTrash, onNoPage, files, readAll } = data;
+  const { mayWrite, maySeePages } = data.rights;
   useNoPageAddress({ site, open, asked: noPage }, maySeePages, filter, setFilter);
   const isNoPage = filter.onNoPage;
-  const onNoPage = useNoPage(core, site, filter, isNoPage && !isAskingRights && maySeePages !== false, version);
   const results = useFocusBack(open, isNoPage ? onNoPage.answer : list);
   useIgnoredDrops();
 
   const change = (next: Partial<MediaFilter>) => setFilter((now) => ({ ...now, ...next }));
-  const changed = () => {
-    setVersion((n) => n + 1);
-    void refresh();
-  };
   /** What failed with the list may have been the storage: a count of the trash that failed is asked for again too. */
   const retry = () => {
     void refresh();
@@ -136,7 +120,7 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
   };
   const tree = (
     <FolderTree
-      folders={folders}
+      folders={data.folders}
       current={filter.isTrash ? null : filter.folder}
       onPick={(folder) => show({ folder, isTrash: false })}
       inTrash={inTrash}
@@ -150,8 +134,6 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
   const isNew = mayBeNew && !isLoading && inTrash.answer === 0;
   const isAsking = mayBeNew && !isNew;
   const wasRead = answered !== null;
-  /** How many files the selection has, on a page or not; null while that is not known. */
-  const filesOf = failure === null && !isLoading && answered === filter ? (list?.total ?? null) : null;
   const hasPictures = wasRead && !isNew && !isAsking;
 
   return (
@@ -173,7 +155,7 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
               setFilter={change}
               order={order}
               setOrder={setOrder}
-              tags={tags}
+              tags={data.tags}
               view={view}
               setView={setView}
               onFolders={() => setIsPicking(true)}
@@ -181,7 +163,7 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
             />
             {failure && list !== null && !isNoPage ? <StaleNote failure={failure} onRetry={retry} /> : null}
             <p role="status" className="sr-only" data-testid="media-said">
-              {isNoPage ? noPageSaid(onNoPage, filesOf, isWhole(filter)) : saidOf(list, answered)}
+              {isNoPage ? noPageSaid(onNoPage, files, filter) : saidOf(list, answered)}
             </p>
             <div ref={results} tabIndex={-1} role="region" aria-label="Pictures" className="outline-none">
               {isNoPage ? (
@@ -189,8 +171,9 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
                   asked={onNoPage}
                   site={site}
                   filter={filter}
-                  files={filesOf}
+                  files={files}
                   view={view}
+                  onAgain={readAll}
                   onClear={() => setFilter(NO_FILTER)}
                 />
               ) : (
@@ -228,7 +211,7 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
           folder={filter.folder}
           isFirst={isNew}
           dropped={upload}
-          onSaved={changed}
+          onSaved={readAll}
           onClose={() => setUpload(null)}
         />
       ) : null}
@@ -240,7 +223,9 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
           id={open}
           mayWrite={mayWrite}
           listing={isNoPage ? noPageListing(onNoPage.answer) : listingOf(list, more)}
-          onChanged={changed}
+          pages={data.pages}
+          onChanged={readAll}
+          onOpen={(id) => navigate(mediaHash(site, id, noPageOf(filter)))}
           onClose={() => navigate(mediaHash(site, null, noPageOf(filter)))}
         />
       ) : null}

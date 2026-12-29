@@ -100,6 +100,9 @@ describe('no list', () => {
 
   test('when nobody knows how many there are, or there was no page to look at', () => {
     assert.match(words.noListText(answer([], unknown)), /could not tell/);
+    for (const items of [[], TWO])
+      assert.match(words.noListText(answer(items, { complete: false })), /could not tell/, 'not all, and not how many');
+    assert.equal(words.noListText(answer(TWO, { complete: false, total: 9 })), null, 'a cut list is one');
     for (const live of [NONE, release(0)]) {
       const text = words.noListText(answer(TWO, { live, preview: NONE }));
       assert.match(text, /the site has no page yet/);

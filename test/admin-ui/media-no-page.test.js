@@ -1,5 +1,5 @@
-// Media, the filter "On no page", in Chrome against a real `foliwake admin` and a real site whose pages are previewed and
-// published: which files it shows, in which order and with which words, its address, what it combines with, when it is
+// Media, the filter "On no page", in Chrome against a real `foliwake admin` and a real site whose pages are previewed
+// and published: which files it shows, in which order and with which words, its address, what it combines with, when it is
 // asked for anew, and that nothing is listed when a release was not read. FOLIWAKE_SHOTS=<folder> keeps screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ const SOURCE = {
   settings: { root: './state/a/pushed/content/current' },
 };
 const UNUSED = /[/]api[/]rpc[/]media[.]unused/;
-/** The oldest a request may be is a day; the clock of the browser goes ahead, so that such a file is a week old there. */
+/** A request is a day old at most; the clock of the browser goes ahead, so that such a file is a week old there. */
 const AHEAD_MS = 6.5 * 24 * HOUR;
 
 describe('Media, the files on no page', { timeout: 280_000 }, () => {
@@ -123,14 +123,17 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     done(await t.operator.channels.publish({ site: 'a', pages, expect: { preview: await previewNow() } }));
 
   const PAGES = { home: '![Harbour](asset:scenes/harbour)', about: '![Dunes](asset:scenes/dunes)' };
-  const OLDER = ['scenes/market', 'scenes/forest', 'papers/rules'];
+  const OLDER = ['scenes/market', 'scenes/forest', 'papers/rules', 'sounds/hello'];
   const NEWER = ['scenes/night'];
+  const ALL = [...OLDER, ...NEWER];
 
   before(async () => {
-    t = await mediaSites({ ids: ['a'], sources: [SOURCE] });
+    t = await mediaSites({ ids: ['a', 'b'], sources: [SOURCE] });
     await create('scenes/forest', 'forest', 600, { request: old(23), tags: ['green'] });
     await create('scenes/market', 'market', 1500, { request: old(22) });
     await placed(t, 'papers/rules', Buffer.from('a paper of rules'), { original: 'pdf', request: old(21) });
+    await placed(t, 'sounds/hello', Buffer.from('ID3 a greeting'), { ext: 'mp3', request: old(20) });
+    await placed(t, 'other/plan', Buffer.from('a plan'), { original: 'pdf', site: 'b' });
     await create('scenes/harbour', 'harbour', 900);
     await create('scenes/dunes', 'dunes', 900);
     await create('scenes/night', 'night', 2400);
@@ -171,16 +174,16 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     await publish(['home']);
     await toggle().focus();
     await page.keyboard.press('Enter');
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
     assert.equal(await toggle().getAttribute('aria-pressed'), 'true');
     assert.equal(await toggle().evaluate((button) => button === document.activeElement), true, 'the focus stays');
     assert.deepEqual(await rowsOf(page.getByTestId('media-new')), NEWER);
     const found =
-      'Looked at 1 page of the live site and 2 pages of the preview: no reference to these 4 files was found.';
+      'Looked at 1 page of the live site and 2 pages of the preview: no reference to these 5 files was found.';
     await results().getByText(found, { exact: true }).waitFor();
     assert.equal(await page.getByTestId('media-said').innerText(), found, 'a screen reader hears it');
     const { total, bytes } = await t.author.media.unused({ site: 'a' });
-    assert.equal(total, 4);
+    assert.equal(total, 5);
     const text = await results().innerText();
     assert.match(
       text,
@@ -214,7 +217,7 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     await drawer().getByText('No page of the live site or the preview shows it.').waitFor();
     await page.goBack();
     await drawer().waitFor({ state: 'detached' });
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
     await openItem('scenes/market');
     await closeDrawer();
     assert.equal(await hash(), '#/sites/a/media?pages=none');
@@ -222,7 +225,7 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     assert.equal(await link.evaluate((each) => each === document.activeElement), true, 'the focus is back on the file');
   });
 
-  test('it goes with folder, kind and tag, all in the address; search, alt text and trash do not go with it', async () => {
+  test('it goes with folder, kind and tag, all in the address, not with search, alt text and trash', async () => {
     assert.equal(await page.getByLabel('Search pictures').isDisabled(), true);
     assert.equal(await page.getByRole('button', { name: 'No alt text' }).isDisabled(), true);
     assert.equal(await page.getByLabel('Order').isDisabled(), true);
@@ -238,8 +241,12 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     await listed(['scenes/forest']);
     assert.equal(await page.getByLabel('Tag').inputValue(), 'green');
     await page.getByLabel('Kind').selectOption('video');
-    await page.getByTestId('media-no-match').getByText('No picture fits.').waitFor();
-    assert.equal(await results().count(), 0, 'nothing is said of the pages of no file');
+    const none = page.getByTestId('media-no-match');
+    await none.getByText('No video fits.').waitFor();
+    await none.getByRole('button', { name: 'Show all files' }).waitFor();
+    await shot('no-video-fits-1280-light');
+    assert.doesNotMatch(await results().innerText(), /Looked at/, 'nothing is said of the pages of no file');
+    assert.equal(await page.getByTestId('media-said').innerText(), 'No video fits.');
     await page.evaluate(() => (window.location.hash = '#/sites/a/media?pages=none&kind=file'));
     await listed(['papers/rules']);
     assert.equal(await page.getByLabel('Kind').inputValue(), 'file', 'another address is followed');
@@ -253,8 +260,132 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     await folders.getByRole('button', { name: /^All files/ }).click();
     await page.getByLabel('Search pictures').fill('harbour');
     await toggle().click();
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
     assert.equal(await page.getByLabel('Search pictures').inputValue(), '', 'a search is not kept as if it counted');
+  });
+
+  test('the plain list is narrowed by kind too, with words of that kind', async () => {
+    await toggle().click();
+    await page.getByLabel('Kind').selectOption('file');
+    const list = page.getByTestId('media-results');
+    await list.getByText('1 file', { exact: true }).waitFor();
+    assert.deepEqual(await rowsOf(list), ['papers/rules']);
+    await page.getByLabel('Kind').selectOption('audio');
+    await page.waitForFunction(() => document.querySelector('[data-item]')?.dataset.item === 'sounds/hello');
+    assert.deepEqual(await rowsOf(list), ['sounds/hello']);
+    await page.getByLabel('Kind').selectOption('video');
+    const none = page.getByTestId('media-no-match');
+    await none.getByText('No video fits.').waitFor();
+    await none.getByRole('button', { name: 'Show all files' }).click();
+    await list.waitFor();
+    assert.equal(await page.getByLabel('Kind').inputValue(), '');
+  });
+
+  test('Back shows what was there, and no older address is written over', async () => {
+    assert.equal(await toggle().getAttribute('aria-pressed'), 'false');
+    await openItem('scenes/harbour');
+    const itemHash = await hash();
+    assert.match(itemHash, /as_\w+$/);
+    await closeDrawer();
+    await toggle().click();
+    await listed(ALL);
+    await page.goBack();
+    await drawer().getByTestId('media-path').waitFor();
+    await page.getByTestId('media-results').waitFor();
+    assert.equal(await hash(), itemHash);
+    assert.equal(await page.locator('button[aria-pressed="true"]', { hasText: 'On no page' }).count(), 0);
+    await page.goForward();
+    await listed(ALL);
+    assert.equal(await hash(), '#/sites/a/media?pages=none');
+  });
+
+  test('a grid names the kind of each file, as the table does', async () => {
+    await page.getByRole('button', { name: 'Grid' }).click();
+    for (const [at, kind] of Object.entries({
+      'sounds/hello': /Recording/,
+      'papers/rules': /PDF/,
+      'scenes/night': /Picture/,
+    }))
+      assert.match(await results().locator(`[data-item="${at}"]`).innerText(), kind);
+    await page.getByRole('button', { name: 'Table' }).click();
+  });
+
+  test('Read again reads how many files there are too', async () => {
+    const move = async (from, to) => {
+      const { id, rev } = await t.author.media.get({ site: 'a', item: from });
+      await t.author.media.move({ site: 'a', request: newRequest(), item: `~${id}`, rev, to });
+    };
+    const folder = (name) => page.getByTestId('media-folders').getByRole('button', { name });
+    await folder(/^papers/).click();
+    await listed(['papers/rules']);
+    await move('papers/rules', 'rules');
+    await results().getByRole('button', { name: 'Read again' }).click();
+    await page.getByTestId('media-no-match').getByText('No file fits.').waitFor();
+    assert.doesNotMatch(await results().innerText(), /every file/i, 'the folder has none');
+    await move('rules', 'papers/rules');
+    await results().getByRole('button', { name: 'Read again' }).click();
+    await listed(['papers/rules']);
+    await folder(/^All files/).click();
+    await listed(ALL);
+  });
+
+  test('an answer that comes late, for another folder or another site, is not shown', async () => {
+    let late;
+    const held = new Promise((resolve) => (late = resolve));
+    const given = [];
+    await page.route(UNUSED, async (route) => {
+      if (!route.request().url().includes('scenes')) return route.continue();
+      const headers = { ...route.request().headers(), 'sec-fetch-site': 'same-origin' };
+      const response = await route.fetch({ headers });
+      await held;
+      await route.fulfill({ response });
+      given.push(response.status());
+    });
+    const folder = (name) => page.getByTestId('media-folders').getByRole('button', { name });
+    await folder(/^scenes/).click();
+    await folder(/^papers/).click();
+    await listed(['papers/rules']);
+    await folder(/^scenes/).click();
+    await page.evaluate(() => (window.location.hash = '#/sites/b/media?pages=none'));
+    await results()
+      .getByText(/^No list: the site has no page yet/)
+      .waitFor();
+    late();
+    while (given.length < 2) await page.waitForTimeout(20);
+    await page.waitForTimeout(100);
+    assert.deepEqual(await rowsOf(page), [], 'of the other site');
+    await results()
+      .getByText(/^No list: the site has no page yet/)
+      .waitFor();
+    assert.deepEqual(given, [200, 200]);
+    await page.unroute(UNUSED);
+    await page.evaluate(() => (window.location.hash = '#/sites/a/media?pages=none'));
+    await listed(ALL);
+  });
+
+  test('a late answer for the folder before does not take the place of the newer one', async () => {
+    let late;
+    const held = new Promise((resolve) => (late = resolve));
+    let isGiven = false;
+    await page.route(UNUSED, async (route) => {
+      if (!route.request().url().includes('scenes')) return route.continue();
+      await held;
+      await route.continue();
+      isGiven = true;
+    });
+    const folder = (name) => page.getByTestId('media-folders').getByRole('button', { name });
+    await folder(/^scenes/).click();
+    const old = page.waitForResponse((response) => UNUSED.test(response.url()) && response.url().includes('scenes'));
+    await folder(/^papers/).click();
+    await listed(['papers/rules']);
+    late();
+    await (await old).finished();
+    await page.waitForTimeout(100);
+    assert.equal(isGiven, true);
+    assert.deepEqual(await rowsOf(results()), ['papers/rules']);
+    await page.unroute(UNUSED);
+    await folder(/^All files/).click();
+    await listed(ALL);
   });
 
   test('a selection whose files all stand on a page says that', async () => {
@@ -270,7 +401,7 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
       },
     );
     await page.evaluate(() => (window.location.hash = '#/sites/a/media?pages=none'));
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
   });
 
   test('while another answer is on its way, the old one is gone', async () => {
@@ -288,7 +419,8 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
       .getByTestId('media-said')
       .filter({ hasText: 'Looking through the pages' })
       .waitFor({ state: 'attached' });
-    assert.equal(await results().count(), 0);
+    assert.deepEqual(await rowsOf(results()), []);
+    assert.doesNotMatch(await results().innerText(), /Looked at/);
     release();
     await listed(['papers/rules']);
     await page.unroute(UNUSED);
@@ -296,7 +428,7 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
       .getByTestId('media-folders')
       .getByRole('button', { name: /^All files/ })
       .click();
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
   });
 
   test('a release that cannot be read leaves no list, whatever else was told', async () => {
@@ -308,7 +440,7 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
       await shot('unread-1280-light');
     });
     await results().getByRole('button', { name: 'Read again' }).click();
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
   });
 
   test('a list that is cut says how much is missing, and draws a part at a time', async () => {
@@ -324,25 +456,40 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
       assert.equal((await rowsOf(results())).length, 50);
       await results().getByRole('button', { name: 'Show more' }).click();
       assert.equal((await rowsOf(results())).length, 100);
+      const added = page.getByTestId('media-added');
+      assert.equal(await added.innerText(), '50 more files, 100 of 120');
+      await page.keyboard.press('Enter');
+      await added.filter({ hasText: '20 more files, 120 of 120' }).waitFor({ state: 'attached' });
+      const focused = () => document.activeElement?.closest('[data-item]')?.dataset.item;
+      const all = await rowsOf(results());
+      assert.deepEqual([all.length, await page.evaluate(focused)], [120, all[100]], 'the first of the last files');
       await page.evaluate(() => window.scrollTo(0, 0));
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'cut-1280-light.png') });
     });
     await results().getByRole('button', { name: 'Read again' }).click();
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
   });
 
   test('a failed request shows no list, and Try again asks once more', async () => {
     const coreError = { code: 'MEDIA_SITE_CHANGING', message: 'The site is changing. Try again.' };
     const body = JSON.stringify({ error: { message: '', data: { coreError } } });
     await page.route(UNUSED, (route) => route.fulfill({ status: 503, contentType: 'application/json', body }));
-    await results().getByRole('button', { name: 'Read again' }).click();
+    const again = results().getByRole('button', { name: /^(Read|Try) again$/ });
+    const isFocused = () => again.evaluate((button) => button === document.activeElement);
+    await again.focus();
+    await page.keyboard.press('Enter');
     const failed = page.getByTestId('media-failed');
     await failed.getByText('The site is changing. Try again.').waitFor();
     assert.equal(await page.locator('[data-item]').count(), 0);
     await shot('failed-1280-light');
     await page.unroute(UNUSED);
-    await failed.getByRole('button', { name: 'Try again' }).click();
-    await listed([...OLDER, ...NEWER]);
+    assert.deepEqual([await again.innerText(), await isFocused()], ['Try again', true]);
+    await page.keyboard.press('Enter');
+    await listed(ALL);
+    assert.deepEqual([await again.innerText(), await isFocused()], ['Read again', true], 'the focus never left it');
+    await page.keyboard.press('Enter');
+    await listed(ALL);
+    assert.equal(await isFocused(), true);
   });
 
   test('it is asked for anew when a preview ends, and after a change in Media', async () => {
@@ -353,20 +500,28 @@ describe('Media, the files on no page', { timeout: 280_000 }, () => {
     const url = /[/]api[/]sites[/]a[/]operations$/;
     await page.route(url, (route) => route.fulfill({ json: { operations } }));
     await page.reload();
-    await listed([...OLDER, ...NEWER]);
+    await listed(ALL);
     await page.getByTestId('running-strip').waitFor();
     await push({ ...PAGES, more: '![Night](asset:scenes/night)' });
     await preview();
-    assert.deepEqual(await rowsOf(results()), [...OLDER, ...NEWER], 'one reading at one moment');
+    assert.deepEqual(await rowsOf(results()), ALL, 'one reading at one moment');
+    await openItem('scenes/night');
+    // The pages of before, as an open drawer has them when the preview ends.
+    const uses = drawer().getByTestId('media-uses');
+    await uses.getByText('1 page, version 1').waitFor();
+    await push({ ...PAGES, more: '![Night](asset:scenes/night)', last: '![Night](asset:scenes/night)' });
+    await preview();
     operations = [{ ...operations[0], state: 'succeeded', finishedAt: new Date().toISOString() }];
     await listed(OLDER);
+    await uses.getByText('2 pages, version 1').waitFor();
+    await closeDrawer();
     await page.unroute(url);
     // The server refuses a change whose request comes from a clock that is ahead.
     await page.clock.setFixedTime(new Date());
     await openItem('scenes/forest');
     await drawer().getByRole('button', { name: 'Move to trash…' }).click();
     await page.getByTestId('media-trash-dialog').getByRole('button', { name: 'Move to trash', exact: true }).click();
-    await listed(['scenes/market', 'papers/rules']);
+    await listed(OLDER.filter((at) => at !== 'scenes/forest'));
     await closeDrawer();
     const isBack = () => document.activeElement?.getAttribute('aria-label') === 'Pictures';
     await page.waitForFunction(isBack);

@@ -1,6 +1,6 @@
 // The files that stand on no page: what was looked at, the list, those that are new apart, and on demand what was not
 // looked at. A list is shown only when both releases were read; else it is said why there is none.
-import { MediaFailed, LoadingPictures, NothingFits } from './MediaStates';
+import { LoadingPictures, MediaFailed, NothingFits, emptyText } from './MediaStates';
 import type { MediaView } from './MediaToolbar';
 import { NoPageList } from './NoPageList';
 import { NEW_DAYS, NOT_LOOKED_AT, cutText, foundText, isCut, noListText, noneText, sumText } from './no-page-words';
@@ -13,6 +13,7 @@ import { ICON } from '@/components/icons';
 import { Note } from '@/components/note';
 import { textButtonClass } from '@/lib/classes';
 import { when } from '@/lib/time';
+import { cn } from '@/lib/utils';
 
 const NO_LIST = 'No list:';
 const CUT = 'This list is cut:';
@@ -29,10 +30,10 @@ function toldText({ told }: Reading, files: number | null, isAll: boolean): stri
 }
 
 /** What a screen reader hears; a failure is an alert of its own. `files`: how many the selection has, if known. */
-export function noPageSaid({ answer, failure }: Asked<Reading>, files: number | null, isAll: boolean): string {
+export function noPageSaid({ answer, failure }: Asked<Reading>, files: number | null, filter: MediaFilter): string {
   if (failure !== null) return '';
   if (answer === null) return LOOKING;
-  return isEmptySelection(answer, files) ? 'No file fits.' : toldText(answer, files, isAll);
+  return isEmptySelection(answer, files) ? emptyText(filter) : toldText(answer, files, isWhole(filter));
 }
 
 function NotLookedAt() {
@@ -54,12 +55,25 @@ function NotLookedAt() {
   );
 }
 
-function ReadAt({ at, onAgain }: { at: number; onAgain: () => void }) {
+interface ReadAtProps {
+  asked: Asked<Reading>;
+  onAgain: () => void;
+}
+
+/** One button for every state, so that the focus stays on it while the answer is read again. */
+function ReadAt({ asked: { answer, failure }, onAgain }: ReadAtProps) {
+  const isReading = answer === null && failure === null;
   return (
     <p className="text-muted-foreground text-xs">
-      Read {when(new Date(at).toISOString())}.{' '}
-      <button type="button" className={textButtonClass} onClick={onAgain}>
-        Read again
+      {isReading ? 'Reading… ' : null}
+      {answer === null ? null : `Read ${when(new Date(answer.at).toISOString())}. `}
+      <button
+        type="button"
+        className={cn(textButtonClass, 'aria-disabled:cursor-default aria-disabled:opacity-50')}
+        aria-disabled={isReading}
+        onClick={isReading ? undefined : onAgain}
+      >
+        {failure === null ? 'Read again' : 'Try again'}
       </button>
     </p>
   );
@@ -97,38 +111,52 @@ interface NoPageResultsProps extends ListsProps {
   asked: Asked<Reading>;
   /** How many files the selection has, on a page or not; null: not known. */
   files: number | null;
+  onAgain: () => void;
   onClear: () => void;
 }
 
-export function NoPageResults({ asked, files, onClear, ...list }: NoPageResultsProps) {
-  const { answer: reading, failure, ask } = asked;
-  if (failure !== null) return <MediaFailed failure={failure} onRetry={ask} />;
-  if (reading === null) return <LoadingPictures text={LOOKING} />;
-  if (isEmptySelection(reading, files)) return <NothingFits filter={list.filter} onClear={onClear} />;
+/** What the answer says, before the files themselves. */
+function Told({ reading, files, filter }: { reading: Reading; files: number | null; filter: MediaFilter }) {
   const { told } = reading;
   const why = noListText(told);
-  const hasList = why === null && told.items.length > 0;
+  if (why !== null) {
+    return (
+      <Note title={NO_LIST} warning>
+        {why}
+      </Note>
+    );
+  }
+  if (told.items.length === 0) {
+    return <EmptyState icon={ICON.noMatch}>{noneText(told, files, isWhole(filter))}</EmptyState>;
+  }
   return (
-    <div className="grid gap-4" data-testid="media-no-page">
-      {why === null ? null : (
-        <Note title={NO_LIST} warning>
-          {why}
-        </Note>
-      )}
-      {why === null && !hasList ? (
-        <EmptyState icon={ICON.noMatch}>{noneText(told, files, isWhole(list.filter))}</EmptyState>
-      ) : null}
-      {hasList ? <p className="max-w-prose text-sm">{foundText(told)}</p> : null}
-      {hasList && isCut(told) ? (
+    <>
+      <p className="max-w-prose text-sm">{foundText(told)}</p>
+      {isCut(told) ? (
         <Note title={CUT} warning>
           {cutText(told)}
         </Note>
       ) : null}
+      <p className="text-muted-foreground max-w-prose text-xs">{sumText(told)}</p>
+    </>
+  );
+}
+
+export function NoPageResults({ asked, files, onAgain, onClear, ...list }: NoPageResultsProps) {
+  const { answer: reading, failure } = asked;
+  const { filter } = list;
+  const isEmpty = reading !== null && isEmptySelection(reading, files);
+  const hasList = reading !== null && noListText(reading.told) === null;
+  return (
+    <div className="grid gap-4" data-testid="media-no-page">
+      {failure === null ? null : <MediaFailed failure={failure} onRetry={null} />}
+      {isEmpty ? <NothingFits filter={filter} onClear={onClear} /> : null}
+      {reading !== null && !isEmpty ? <Told reading={reading} files={files} filter={filter} /> : null}
       <div className="grid gap-2">
-        {hasList ? <p className="text-muted-foreground max-w-prose text-xs">{sumText(told)}</p> : null}
-        <NotLookedAt />
-        <ReadAt at={reading.at} onAgain={ask} />
+        {failure !== null || isEmpty ? null : <NotLookedAt />}
+        <ReadAt asked={asked} onAgain={onAgain} />
       </div>
+      {reading === null && failure === null ? <LoadingPictures text={LOOKING} /> : null}
       {hasList ? <Lists reading={reading} {...list} /> : null}
     </div>
   );

@@ -1,6 +1,6 @@
 // The files on no page as a table or a grid, with the size and the time of their current version. Each one is a link to
 // its details, as in the list of all files.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { NoPageRow } from '../../api/media-types';
 import type { NoPageRoute } from '../../no-page-route';
@@ -98,6 +98,7 @@ function Grid({ site, route, items }: ListProps) {
                 {nameOf(item.path)}
               </span>
               <span className="text-muted-foreground truncate text-xs">{folderOf(item.path) || 'No folder'}</span>
+              <span className="text-muted-foreground text-xs">{typeOf(item)}</span>
               <span className="text-muted-foreground text-xs">{sizeAndTime(item)}</span>
             </span>
           </a>
@@ -112,16 +113,25 @@ const STEP = 50;
 
 export function NoPageList({ view, items, ...list }: ListProps & { view: MediaView }) {
   const [most, setMost] = useState(STEP);
+  const whole = useRef<HTMLDivElement>(null);
   const shown = items.slice(0, most);
+  const added = shown.length - (most - STEP);
+  // With the last files the button goes away: the focus goes to the first of them.
+  useEffect(() => {
+    if (most === STEP || document.activeElement !== document.body) return;
+    whole.current?.querySelectorAll<HTMLElement>('[data-item] a')[most - STEP]?.focus();
+  }, [most]);
   const Shape = view === 'table' ? Table : Grid;
+  const amount = `${shown.length} of ${items.length.toLocaleString('en-US')}`;
   return (
-    <div className="grid gap-3">
+    <div ref={whole} className="grid gap-3">
       <Shape {...list} items={shown} />
+      <p role="status" className="sr-only" data-testid="media-added">
+        {most === STEP ? '' : `${added} more files, ${amount}`}
+      </p>
       {shown.length < items.length ? (
         <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-3 text-sm">
-          <span>
-            {shown.length} of {items.length.toLocaleString('en-US')}
-          </span>
+          <span>{amount}</span>
           <Button type="button" variant="outline" onClick={() => setMost(most + STEP)}>
             Show more
           </Button>
