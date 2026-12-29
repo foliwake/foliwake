@@ -54,7 +54,7 @@ const LARGE_FILES = {
   'src/sources/approved-fetch.ts': 494,
   'src/sources/conformance.ts': 266,
   'src/sources/coordinator.ts': 452,
-    'src/sources/identity.ts': 287,
+  'src/sources/identity.ts': 287,
   'src/sources/provenance.ts': 395,
   'src/sources/registry.ts': 307,
   'src/sources/snapshots.ts': 247,
