@@ -221,6 +221,30 @@ foliwake asset add turn.mp4 --as video/turn --title "A left turn"
 foliwake asset add content/maps/basemap.mp3
 ```
 
+### `foliwake asset check`
+
+Whether every asset: name in the working files here leads to something in the media catalog
+
+Reads the pages of the project here with the Foliwake engine on this computer, by the rules of a preview, and asks the catalog of the site about every name in them. A wrong name is told once, with each file and line. The files are read in a linked folder too, where `page check` checks the copy on the server. A name that only a draft here has is a problem, since a preview refuses it. Nothing is changed. Exits 0 when everything was checked and nothing is wrong; warnings alone and former names are not wrong. Exits 1 otherwise, also when something could not be checked.
+
+```text
+foliwake asset check [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration of the working files (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
+| `--content <value>` | read the working files of this folder instead of the project's content sources |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+
+```bash
+foliwake asset check
+foliwake asset check --json
+```
+
 ### `foliwake asset drafts`
 
 The draft pictures of this project beside the media catalog, and how to send them
@@ -565,6 +589,34 @@ foliwake asset trash [NAME] [flags]
 ```bash
 foliwake asset trash signs/left-arm
 foliwake asset ls --trash
+```
+
+### `foliwake asset unused`
+
+Items of the media catalog that no checked page names (live, the preview, the working files here), largest first
+
+The server tells the items that no page of the live site and the preview shows. Those that the working files of the project here name are left out, also by a former name or ~&lt;id&gt;; only the Foliwake engine on this computer reads them, and the project must be linked to the site. The largest item comes first. The answer says which pages were checked and what was not looked at: it is no list of items that may be deleted. Nothing is changed. Exits 0 when all of these pages were read, whatever the list holds. Exits 1 when some were not, when the site has no pages, or when there are more items than one answer holds.
+
+```text
+foliwake asset unused [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration of the working files (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json) |
+| `--content <value>` | read the working files of this folder instead of the project's content sources |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--folder <value>` | only items below this folder, subfolders included |
+| `--json` | Format output as json. |
+| `--server <value>` | the server (default: the folder's link, $FOLIWAKE_SERVER, your default server) |
+| `--site <value>` | the site's id (default: the folder's link, .foliwake/connection.json) |
+| `--tag <value>` | only items with this tag (several: with all of them) |
+| `--type <value>` | only items of this kind; file: one that is only downloaded |
+
+```bash
+foliwake asset unused
+foliwake asset unused --folder signs --type image
+foliwake asset unused --json
 ```
 
 ### `foliwake asset usage`
@@ -2778,6 +2830,30 @@ foliwake source plugins [flags]
 ```bash
 foliwake source plugins
 foliwake source plugins --debug   # why a plugin failed, on stderr
+```
+
+### `foliwake source remove`
+
+Take a disabled source with a remote upstream out of a site for good: it leaves the settings and the preview, and the server frees its files about a week later. It cannot be undone. Shows the plan first and asks for the source's id, makes a preview of every page and lets the server compare it; it never publishes. Run it again after an interruption: it goes on. Exits 1 when it is blocked, failed or not finished (core sources.removePlan, sources.remove)
+
+```text
+foliwake source remove [SOURCE] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--confirm <value>` | the source id, typed again: agrees to the plan without a question (needed without a terminal). It counts once: after lost removals were written back, or when the plan changed, the command stops |
+| `--debug` | print the underlying error on stderr |
+| `--dry-run` | print the plan (what goes, what stays, what blocks it), change nothing |
+| `--json` | Format output as json. |
+| `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
+
+```bash
+foliwake source remove old-docs --dry-run
+foliwake source remove old-docs
+foliwake source remove old-docs --site my-site --confirm old-docs --json
 ```
 
 ### `foliwake source sync`
