@@ -47,9 +47,13 @@ export function emptyPrivateFile(file: string): void {
   chmodSync(file, PRIVATE_FILE); // one that was there keeps its mode
 }
 
+// The tar of macOS adds a file `._<name>` for a file's extended attributes, unless this is set.
+const TAR_ENV = { COPYFILE_DISABLE: '1' };
+
 function tar(args: readonly string[], cwd: string): Promise<void> {
+  const env = { ...process.env, ...TAR_ENV };
   return new Promise((resolve, reject) => {
-    execFile('tar', [...args], { cwd, maxBuffer: 16 * 1024 * 1024 }, (error, _out, stderr) => {
+    execFile('tar', [...args], { cwd, env, maxBuffer: 16 * 1024 * 1024 }, (error, _out, stderr) => {
       if (error) reject(new DataBackupError(`tar failed: ${String(stderr).trim().split('\n')[0] || error.message}`));
       else resolve();
     });
