@@ -163,9 +163,15 @@ describe('data backup and restore', () => {
     const objects = path.join(data, 'sites/mytest/frontend/.git/objects/pack');
     for (const name of ['1', '2', '3']) put(objects, name, 'old');
     const out = path.join(tmp, 'never.tar.gz');
-    await assert.rejects(withTar(`rm '${objects}'/$count`, () => backupDataDir(data, out)), /tar failed/);
+    await assert.rejects(
+      withTar(`rm '${objects}'/$count`, () => backupDataDir(data, out)),
+      /tar failed/,
+    );
     assert.equal(existsSync(path.join(objects, '3')), true, 'it was tried twice, not more');
-    await assert.rejects(withTar(`rm '${data}'/foliwake.env`, () => backupDataDir(data, out)), /tar failed/);
+    await assert.rejects(
+      withTar(`rm '${data}'/foliwake.env`, () => backupDataDir(data, out)),
+      /tar failed/,
+    );
   });
 
   test('restore refuses a folder with data unless it replaces it; a damaged manifest is refused', async () => {
