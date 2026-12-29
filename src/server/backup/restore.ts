@@ -6,19 +6,18 @@ import {
   constants,
   copyFileSync,
   existsSync,
-  lchownSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   renameSync,
   rmSync,
-  statSync,
 } from 'node:fs';
 import path from 'node:path';
 
 import { checkArchive } from './archive-check.js';
 import { type BackupSummary, unpack } from './archive.js';
 import { DataBackupError, PRIVATE_FILE, PRIVATE_FOLDER, SNAPSHOTS, filesOf, isSqlite } from './data-files.js';
+import { giveToOwnerOf } from './owner.js';
 import { INCLUDED, INSTANCE, type InstanceManifest, type Manifest, SETTINGS_FILES } from './manifest.js';
 
 export interface RestoreOptions {
@@ -31,24 +30,6 @@ export interface RestoreOptions {
 export interface RestoreSummary extends BackupSummary {
   /** The manifest of an instance's archive; null for one of the data alone. */
   instance: InstanceManifest | null;
-}
-
-const isRoot = (): boolean => typeof process.getuid === 'function' && process.getuid() === 0;
-
-/** Gives `root` and all below it to the owner of `like`. Run as root, a restore would leave files of root. */
-function giveToOwnerOf(like: string, root: string): void {
-  if (!isRoot()) return;
-  const { uid, gid } = statSync(like);
-  lchownSync(root, uid, gid);
-  if (!lstatSync(root).isDirectory()) return;
-  const pending = [root];
-  for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      lchownSync(full, uid, gid);
-      if (entry.isDirectory()) pending.push(full);
-    }
-  }
 }
 
 /** Whether every folder on the way to `rel` is a folder, not a link to one; `mayBeAbsent`: or is not there yet. */

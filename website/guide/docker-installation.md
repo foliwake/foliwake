@@ -271,6 +271,67 @@ foliwake docker exec -- source gc --site <site> --apply
 
 `restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`, which deletes that data first. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
 
+A restore reads the whole archive before it changes anything. One that is cut off, or that has links, special files or
+names that lead out of the folder, is refused, and the volume stays as it is.
+
+### Bring a lost server back from one archive
+
+`foliwake docker backup` saves the data. A lost computer also takes the instance's settings with it: the `.env` with its
+storage keys, and `compose.yaml`. The engine can put all of it into one archive. `foliwake docker` has no flag for that
+yet, so run the engine's own command with the image of your server. For the default instance `foliwake`:
+
+```sh
+settings=~/.config/foliwake/docker/foliwake
+image=$(docker inspect --format '{{.Image}}' foliwake-foliwake-1)     # the image the server runs
+digest=$(docker image inspect --format '{{join .RepoDigests " "}}' "$image")
+mkdir -p -m 700 backups
+docker run --rm --network none --user 0 \
+  -v foliwake_data:/data -v "$settings":/instance:ro -v "$PWD/backups":/backup \
+  "$image" data backup --out "/backup/foliwake-$(date +%Y-%m-%d-%H%M).tar.gz" --instance /instance \
+  --image "$image" --image-digest "$digest"
+```
+
+`--include <path>` adds a file, as often as you need it: the settings of your proxy, a dump of your CMS. Mount it into the
+container as well (`-v /etc/caddy/Caddyfile:/proxy/Caddyfile:ro … --include /proxy/Caddyfile`).
+
+**The server keeps running, and the archive is one moment of it.** The command copies, and then checks that no operation
+ran and that no database, file or setting changed meanwhile. Otherwise it throws the copy away and makes it again, at
+most 5 times within an hour; then it fails with exit code 1 and says what was in the way. Only one backup of a volume
+runs at a time, and `foliwake docker update` stops at its own backup while one runs. A server that is started or updated
+meanwhile ends the backup.
+
+**The archive holds secrets**, among them the storage keys. It is written private (0600) and is not encrypted: keep it
+where nobody else can read it. A bucket on S3 or R2 is not in it; back that up with your provider. The file
+`.backup-snapshots/foliwake-backup.json` in it is the manifest, without secrets: the time, the engine and the image, each
+site with its storage address and its live and preview release as the server's state knew them, and the size and SHA-256
+of every file.
+
+To bring the server back, on a computer with Docker, into a volume and a settings folder that do not exist yet:
+
+```sh
+settings=~/.config/foliwake/docker/foliwake
+mkdir -p -m 700 "$settings"
+docker run --rm --network none --user 0 \
+  -v foliwake_data:/data -v "$settings":/instance -v "$PWD/backups":/backup:ro \
+  <the image of the backup> data restore --from /backup/<archive>.tar.gz --settings /instance
+```
+
+It never writes over data or settings, puts the settings back as private files (0600, the included files below
+`include/`), and does not start the server. Before you do, read `.env` (addresses, ports, `FOLIWAKE_IMAGE`), and make sure
+that the old server does not run any more: two servers must not publish into the same buckets. Then compare each site with
+its bucket, and start:
+
+```sh
+cd "$settings"
+docker compose run --rm --no-deps foliwake data compare    # reads only; exit code 1 when something differs
+docker compose up -d --wait
+```
+
+`data compare` says for the live and the preview release of each site whether the bucket has the one that the restored
+state knows. **The bucket is newer** when something was published after the backup. Visitors get what the bucket has, but
+a sync, a preview or a publication of that site can be refused (`SOURCE_STATE_STALE`): a newer backup helps, if there is
+one.
+
 ## Settings
 
 `foliwake docker install` and `configure` set the common ones. All settings are environment variables (`docker run -e NAME=value`). With `foliwake docker`, add the rarer ones as lines to the instance's `.env` (for example `FOLIWAKE_TRACE_ORIGIN_RATIO=0.1` or `MYSITE__PREVIEW_TOKEN=…`), above the block marked `managed by foliwake docker`, which `foliwake docker` keeps last in the file: every line reaches the server container, and `foliwake docker` never rewrites a line outside its block. Settings that `install` and `configure` manage are set with them, not by hand. Compose takes the last definition of a variable in the file, so the block's values win; after each change `foliwake docker` asks Compose what it reads, and if a value differs (or a quote left open runs into the block) it puts the previous files back and names the setting. Then run `foliwake docker update`, which recreates the container with them (`restart` does not). All are optional except `FOLIWAKE_OWNER_EMAIL`, which the first start (an empty `/data` volume) needs.

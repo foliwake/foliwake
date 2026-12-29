@@ -1294,11 +1294,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the `foliwake site preview-token` command belongs to the open `@foliwake/cli` and works here once the engine pins
   a release that has it. A server without accounts (a local project) refuses it: read the variable there. The hosted
   dev server's proxy still names its sites by hand.
-- `foliwake docker backup` copies the data volume only, not an S3 or R2 bucket. Its databases are each consistent,
+- `foliwake docker backup` copies the data volume only, not the instance's settings and not an S3 or R2 bucket. Its databases are each consistent,
   not consistent with one another; there are no scheduled backups or retention (old archives stay until you delete
   them), and a restore on another computer needs an installed instance there first. It holds each site's code checkout
   with its Git history, also when the site has a repository. When the server cleans a checkout during the backup,
   the backup starts once more by itself; when that happens twice, it fails and is run again.
+- An archive of a whole instance (`foliwake data backup --instance`, `data restore --settings`, `data compare`) is a command
+  of the engine: `foliwake docker backup` and `foliwake docker restore` do not have it yet, so it is run with `docker run`.
+  - The archive is not encrypted and is not sent anywhere. There is no schedule, no status and no rehearsal of a restore.
+  - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
+    from the bucket: a site that was adopted and never published from this server has none there.
+  - `foliwake docker update --no-backup` is not refused while a backup runs. The new server's start ends the backup,
+    when that server's engine records its starts; an older image does not.
+  - A command that was killed while it held a site's state looks like one that runs, also to a backup. It says which
+    one; `foliwake operation recover --break-lock` removes it.
+  - A backup needs room for a copy of every database and of the included files in the data volume while it runs.
+  - A state that is older than its bucket is told by `data compare`, not repaired.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site
   whose descriptor the engine generates from its block folders, in `site.yaml` (`blocks: {entry, contract,

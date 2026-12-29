@@ -33,6 +33,7 @@ import {
   SETTINGS_FILES,
   type ServerImage,
 } from './manifest.js';
+import { giveToOwnerOf } from './owner.js';
 import { runningWork } from './running-work.js';
 import { type SiteFacts, siteFacts } from './site-facts.js';
 
@@ -261,6 +262,7 @@ export async function backupInstance(request: InstanceBackupRequest): Promise<In
     try {
       const summary = await untilUndisturbed((discarded) => attempt(prepared, part, discarded), { clock, log });
       await checkArchive(part);
+      giveToOwnerOf(path.dirname(outFile), part);
       putNew(part, outFile);
       return summary;
     } finally {
