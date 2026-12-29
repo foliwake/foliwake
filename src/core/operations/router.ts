@@ -6,14 +6,26 @@ import type { Action } from '../permissions.js';
 import { procedure, router } from '../trpc.js';
 import { requireOwner } from '../sites/reset-storage.js';
 import { recoverSite } from './recover.js';
-import { operationCancelInput, operationGetInput, operationListInput, operationListSchema, operationSchema, operationWaitInput } from './schemas.js';
+import {
+  operationCancelInput,
+  operationGetInput,
+  operationListInput,
+  operationListSchema,
+  operationSchema,
+  operationWaitInput,
+} from './schemas.js';
 import { type OperationTable, openOperationTable } from './table.js';
 import { waitFor } from './wait.js';
 
 type Ctx = Parameters<typeof requireSiteAccess>[0];
 
 /** The site's table, for one call; the site is checked against the grant first. */
-async function withTable<T>(ctx: Ctx, siteId: string, action: Action, fn: (table: OperationTable) => T | Promise<T>): Promise<T> {
+async function withTable<T>(
+  ctx: Ctx,
+  siteId: string,
+  action: Action,
+  fn: (table: OperationTable) => T | Promise<T>,
+): Promise<T> {
   await requireSiteAccess(ctx, siteId, action);
   const table = await openOperationTable((await ctx.runtime.siteSettings(siteId)).dbPath);
   try {
@@ -33,9 +45,25 @@ const OWNER_ONLY_KINDS = {
   'site.remove-old-storage': 'site.move-storage',
 } as const;
 
-const recoverInput = z.strictObject({ site: z.string().min(1), waitMs: z.number().int().min(0).max(60 * 60 * 1000).nullable() });
+const recoverInput = z.strictObject({
+  site: z.string().min(1),
+  waitMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(60 * 60 * 1000)
+    .nullable(),
+});
 
-const cacheRefresh = z.object({ state: z.enum(['done', 'pending']), processed: z.number(), notRequired: z.number(), pending: z.number(), held: z.number(), reason: z.string().nullable(), timeoutMs: z.number() });
+const cacheRefresh = z.object({
+  state: z.enum(['done', 'pending']),
+  processed: z.number(),
+  notRequired: z.number(),
+  pending: z.number(),
+  held: z.number(),
+  reason: z.string().nullable(),
+  timeoutMs: z.number(),
+});
 
 export const recoverySchema = z.object({
   site: z.string(),
@@ -43,7 +71,9 @@ export const recoverySchema = z.object({
   engine: z.object({
     interrupted: z.number(),
     branches: z.number(),
-    blockWarnings: z.array(z.object({ code: z.string(), block: z.string(), pages: z.array(z.string()), message: z.string() })),
+    blockWarnings: z.array(
+      z.object({ code: z.string(), block: z.string(), pages: z.array(z.string()), message: z.string() }),
+    ),
     cacheRefresh,
     live: z.object({ generation: z.number(), siteRelease: z.string() }).nullable(),
     pendingInvalidations: z.number(),
@@ -56,11 +86,23 @@ export const operationsRouter = router({
   get: procedure
     .input(operationGetInput)
     .output(operationSchema)
-    .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => table.get(input.site, input.id)?.operation ?? Promise.reject(unknown()))),
+    .query(({ ctx, input }) =>
+      withTable(
+        ctx,
+        input.site,
+        'read',
+        (table) => table.get(input.site, input.id)?.operation ?? Promise.reject(unknown()),
+      ),
+    ),
   list: procedure
     .input(operationListInput)
     .output(operationListSchema)
-    .query(({ ctx, input }) => withTable(ctx, input.site, 'read', (table) => ({ site: input.site, operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation) }))),
+    .query(({ ctx, input }) =>
+      withTable(ctx, input.site, 'read', (table) => ({
+        site: input.site,
+        operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation),
+      })),
+    ),
   /**
    * Records the request; the work stops when it can. A queued operation is cancelled at once. A storage
    * reset or move (and a move's cancel, or the removal of its old copy) is the installation owner's: only the
@@ -69,13 +111,15 @@ export const operationsRouter = router({
   cancel: procedure
     .input(operationCancelInput)
     .output(operationSchema)
-    .mutation(({ ctx, input }) => withTable(ctx, input.site, 'preview', async (table) => {
-      const row = table.get(input.site, input.id);
-      if (!row) throw unknown();
-      const ownerAction = OWNER_ONLY_KINDS[row.operation.kind as keyof typeof OWNER_ONLY_KINDS];
-      if (ownerAction) await requireOwner(ctx, input.site, ownerAction);
-      return table.requestCancel(input.site, input.id, new Date())?.operation ?? Promise.reject(unknown());
-    })),
+    .mutation(({ ctx, input }) =>
+      withTable(ctx, input.site, 'preview', async (table) => {
+        const row = table.get(input.site, input.id);
+        if (!row) throw unknown();
+        const ownerAction = OWNER_ONLY_KINDS[row.operation.kind as keyof typeof OWNER_ONLY_KINDS];
+        if (ownerAction) await requireOwner(ctx, input.site, ownerAction);
+        return table.requestCancel(input.site, input.id, new Date())?.operation ?? Promise.reject(unknown());
+      }),
+    ),
   wait: procedure
     .input(operationWaitInput)
     .output(operationSchema)
@@ -84,5 +128,7 @@ export const operationsRouter = router({
   recover: procedure
     .input(recoverInput)
     .output(recoverySchema)
-    .mutation(async ({ ctx, input }) => recoverSite(ctx.runtime, await requireSiteAccess(ctx, input.site, 'preview'), { waitMs: input.waitMs })),
+    .mutation(async ({ ctx, input }) =>
+      recoverSite(ctx.runtime, await requireSiteAccess(ctx, input.site, 'preview'), { waitMs: input.waitMs }),
+    ),
 });

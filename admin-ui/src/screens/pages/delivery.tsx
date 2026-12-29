@@ -20,15 +20,26 @@ export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) 
       <div className="mt-1 grid gap-1">
         {children}
         <p>
-          A cache update that does not complete is retried by <code className={code}>foliwake operation recover --wait</code> on the server. It finishes interrupted operations and pending cache
-          updates; it does not publish pages again or create a new release.
+          A cache update that does not complete is retried by{' '}
+          <code className={code}>foliwake operation recover --wait</code> on the server. It finishes interrupted
+          operations and pending cache updates; it does not publish pages again or create a new release.
         </p>
       </div>
     </details>
   );
 }
 
-export function LiveDeliveryNote({ site, delivery, generation, finishing }: { site: SiteView; delivery: LiveDelivery | null | undefined; generation: number | null; finishing: boolean }) {
+export function LiveDeliveryNote({
+  site,
+  delivery,
+  generation,
+  finishing,
+}: {
+  site: SiteView;
+  delivery: LiveDelivery | null | undefined;
+  generation: number | null;
+  finishing: boolean;
+}) {
   const cacheConfigured = useApp().cdn.current !== 'none';
   if (!delivery) return null;
   const release = generation !== null ? `Live version ${generation}` : 'Live';
@@ -49,19 +60,31 @@ export function LiveDeliveryNote({ site, delivery, generation, finishing }: { si
           ) : site.cachePurgeToken === 'none' ? (
             // Without a purge token the publisher holds the update (no purger): recover --wait alone cannot finish it.
             <p data-testid="live-delivery-action">
-              No operation of this admin is finishing it, and this website has no cache purge token, so recovery cannot send the update. Set a purge token variable in{' '}
-              <a className="text-primary underline underline-offset-4" href={siteHash(site.id, 'settings', 'addresses')}>
+              No operation of this admin is finishing it, and this website has no cache purge token, so recovery cannot
+              send the update. Set a purge token variable in{' '}
+              <a
+                className="text-primary underline underline-offset-4"
+                href={siteHash(site.id, 'settings', 'addresses')}
+              >
                 Settings › Addresses &amp; access › Cache purge
               </a>
-              , then run <code className={code}>foliwake operation recover --wait</code> on the server, then Check now in step 1.
+              , then run <code className={code}>foliwake operation recover --wait</code> on the server, then Check now
+              in step 1.
             </p>
           ) : (
             <p data-testid="live-delivery-action">
-              No operation of this admin is finishing it (it was published elsewhere, or the admin restarted). It stays recorded: run{' '}
-              <code className={code}>foliwake operation recover --wait</code> on the server, then Check now in step 1.
+              No operation of this admin is finishing it (it was published elsewhere, or the admin restarted). It stays
+              recorded: run <code className={code}>foliwake operation recover --wait</code> on the server, then Check
+              now in step 1.
             </p>
           )}
-          <DeliveryTroubleshooting>{delivery.lastError ? <p className="font-mono text-xs break-words" data-testid="live-delivery-error">Last update error: {delivery.lastError}</p> : null}</DeliveryTroubleshooting>
+          <DeliveryTroubleshooting>
+            {delivery.lastError ? (
+              <p className="font-mono text-xs break-words" data-testid="live-delivery-error">
+                Last update error: {delivery.lastError}
+              </p>
+            ) : null}
+          </DeliveryTroubleshooting>
         </AlertDescription>
       </Alert>
     );
@@ -72,8 +95,8 @@ export function LiveDeliveryNote({ site, delivery, generation, finishing }: { si
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>
           <p>
-            <strong>{release}: the cache update is not recorded in this admin&apos;s state database.</strong> The publication itself is live; whether visitors already get it through
-            the cache is not known here.
+            <strong>{release}: the cache update is not recorded in this admin&apos;s state database.</strong> The
+            publication itself is live; whether visitors already get it through the cache is not known here.
           </p>
         </AlertDescription>
       </Alert>

@@ -9,14 +9,19 @@ import { useApp } from './app-context';
 const POLL_MS = 2000;
 
 /** Whether the operation is still waiting or running. */
-export const isActive = (operation: CoreOperation): boolean => operation.state === 'queued' || operation.state === 'running';
+export const isActive = (operation: CoreOperation): boolean =>
+  operation.state === 'queued' || operation.state === 'running';
 
 /** The site's code deploy that is still waiting or running (the newest, as listed), or null. */
 export const activeDeploy = (operations: CoreOperation[] | null): CoreOperation | null =>
   operations?.find((operation) => operation.kind === 'code.deploy' && isActive(operation)) ?? null;
 
 /** The site's recorded operations, newest first (null until read), the read error and a re-read. */
-export function useCoreOperations(siteId: string): { operations: CoreOperation[] | null; error: string | null; reload: () => Promise<void> } {
+export function useCoreOperations(siteId: string): {
+  operations: CoreOperation[] | null;
+  error: string | null;
+  reload: () => Promise<void>;
+} {
   const { api } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
   const [operations, setOperations] = useState<CoreOperation[] | null>(null);

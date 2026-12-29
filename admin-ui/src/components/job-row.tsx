@@ -8,9 +8,25 @@ import { ProblemList, problemSummary } from './problem-list';
 import { TraceLink } from './trace-link';
 import { Badge } from './ui/badge';
 
-const STEP_STATE: Record<string, string> = { succeeded: 'done', running: 'running', failed: 'failed', skipped: 'waiting', cancelled: 'waiting' };
+const STEP_STATE: Record<string, string> = {
+  succeeded: 'done',
+  running: 'running',
+  failed: 'failed',
+  skipped: 'waiting',
+  cancelled: 'waiting',
+};
 
-export function JobRow({ job, jobs = [], onCancel, testId }: { job: Job; jobs?: readonly Job[]; onCancel?: (job: Job) => void; testId?: string }) {
+export function JobRow({
+  job,
+  jobs = [],
+  onCancel,
+  testId,
+}: {
+  job: Job;
+  jobs?: readonly Job[];
+  onCancel?: (job: Job) => void;
+  testId?: string;
+}) {
   const seconds = useElapsed(job.startedAt, job.finishedAt);
   const status = jobStatus(job);
   return (
@@ -38,7 +54,12 @@ export function JobRow({ job, jobs = [], onCancel, testId }: { job: Job; jobs?: 
         job.state !== 'running' && job.problems?.length ? (
           <div className="grid gap-2">
             <p data-testid="job-summary">
-              {job.kind === 'sync' ? 'New changes not accepted' : job.kind === 'preview' ? 'Preview not updated' : 'Nothing published'} · published pages unchanged · {problemSummary(job.problems)}
+              {job.kind === 'sync'
+                ? 'New changes not accepted'
+                : job.kind === 'preview'
+                  ? 'Preview not updated'
+                  : 'Nothing published'}{' '}
+              · published pages unchanged · {problemSummary(job.problems)}
             </p>
             <ProblemList problems={job.problems} testId="job-problems" />
           </div>

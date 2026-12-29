@@ -42,7 +42,17 @@ export const FINISHED_STATES: ReadonlySet<OperationState> = new Set(['succeeded'
 export const coreErrorSchema = z.object({
   code: z.string(),
   message: z.string(),
-  category: z.enum(['invalid', 'refused', 'not_found', 'unauthorized', 'forbidden', 'conflict', 'busy', 'unavailable', 'internal']),
+  category: z.enum([
+    'invalid',
+    'refused',
+    'not_found',
+    'unauthorized',
+    'forbidden',
+    'conflict',
+    'busy',
+    'unavailable',
+    'internal',
+  ]),
   retryable: z.boolean(),
   fields: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
 });
@@ -58,7 +68,10 @@ export const warningSchema = z.object({ code: z.string(), message: z.string() })
 export type Warning = z.output<typeof warningSchema>;
 
 /** `skipped`: not meant to run (a disabled source); `cancelled`: meant to run, stopped by a cancel request before it changed anything. */
-export const stepSchema = z.object({ name: z.string(), state: z.enum(['pending', 'running', 'succeeded', 'failed', 'skipped', 'cancelled']) });
+export const stepSchema = z.object({
+  name: z.string(),
+  state: z.enum(['pending', 'running', 'succeeded', 'failed', 'skipped', 'cancelled']),
+});
 export type Step = z.output<typeof stepSchema>;
 
 /** An operation with the result of its kind (`result` is the kind's own schema). */
@@ -96,7 +109,16 @@ export const operationListInput = z.strictObject({ site, limit: z.number().int()
 export const operationCancelInput = operationGetInput;
 
 /** `commit`: until committed or finished (for kinds without a commit, finished). `delivery`: also until the cache refresh ended. */
-export const operationWaitInput = z.strictObject({ site, id: operationId, until: z.enum(['commit', 'delivery']), timeoutMs: z.number().int().min(0).max(24 * 60 * 60 * 1000) });
+export const operationWaitInput = z.strictObject({
+  site,
+  id: operationId,
+  until: z.enum(['commit', 'delivery']),
+  timeoutMs: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60 * 60 * 1000),
+});
 
 /** A caller's retry key: the same key and request give the same operation. */
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{8,128}$/);

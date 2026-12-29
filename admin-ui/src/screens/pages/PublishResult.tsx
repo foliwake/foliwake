@@ -25,7 +25,19 @@ const code = 'bg-muted rounded px-1 py-0.5 font-mono text-xs';
 const link = 'text-primary inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline';
 
 /** `actions`: more actions on a published result, after «Open live» (Pages' result slot, PublishBanners.tsx). */
-export function PublishResult({ job, pages, view, onDismiss, actions = null }: { job: Job; pages: ReleasePage[]; view: View | null; onDismiss: () => void; actions?: ReactNode }) {
+export function PublishResult({
+  job,
+  pages,
+  view,
+  onDismiss,
+  actions = null,
+}: {
+  job: Job;
+  pages: ReleasePage[];
+  view: View | null;
+  onDismiss: () => void;
+  actions?: ReactNode;
+}) {
   const cacheConfigured = useApp().cdn.current !== 'none';
   const phase = publicationPhase(job);
   const delivery = job.delivery ?? null;
@@ -39,14 +51,24 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
       </a>{' '}
       <SiteAddress href={live} kind="publish-live" /> {actions}
     </>
-  ) : actions;
+  ) : (
+    actions
+  );
   const dismiss = (
     <Button type="button" variant="link" size="sm" onClick={onDismiss}>
       Dismiss
     </Button>
   );
-  const release = delivery?.generation !== null && delivery?.generation !== undefined ? `version ${delivery.generation}` : 'the new version';
-  const attrs = { 'data-testid': 'publish-result', 'data-state': job.state, 'data-phase': phase, 'data-delivery': delivery?.state ?? (phase === 'unconfirmed' ? 'pending' : 'none') };
+  const release =
+    delivery?.generation !== null && delivery?.generation !== undefined
+      ? `version ${delivery.generation}`
+      : 'the new version';
+  const attrs = {
+    'data-testid': 'publish-result',
+    'data-state': job.state,
+    'data-phase': phase,
+    'data-delivery': delivery?.state ?? (phase === 'unconfirmed' ? 'pending' : 'none'),
+  };
   const overdue = overdueLine(job);
   const overdueNote = overdue ? (
     <p data-testid="overdue" data-committed={String(overdue.committed)} className="font-semibold">
@@ -77,8 +99,9 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
             <strong>{plural(pages.length, 'page')} published — cache update pending.</strong> {openLive}
           </p>
           <p data-testid="refresh-pending">
-            Live is {release} since {clock(delivery?.committedAt)}. Visitors may briefly see the previous version until the cache update is complete (expected shortly after{' '}
-            {clock(delivery?.finalAfter)}). The publication itself is done and is not rolled back; the cache update continues on the server even if you close this page.
+            Live is {release} since {clock(delivery?.committedAt)}. Visitors may briefly see the previous version until
+            the cache update is complete (expected shortly after {clock(delivery?.finalAfter)}). The publication itself
+            is done and is not rolled back; the cache update continues on the server even if you close this page.
           </p>
         </AlertDescription>
       </Alert>
@@ -90,7 +113,8 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
         <CircleCheck aria-hidden="true" />
         <AlertDescription>
           <p>
-            <strong>Already published.</strong> Live already has this version of {plural(pages.length, 'page')}; nothing was published again. {openLive} {dismiss}
+            <strong>Already published.</strong> Live already has this version of {plural(pages.length, 'page')}; nothing
+            was published again. {openLive} {dismiss}
           </p>
         </AlertDescription>
       </Alert>
@@ -138,13 +162,19 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
             <strong>{plural(pages.length, 'page')} published.</strong> {openLive} {dismiss}
           </p>
           <p data-testid="refresh-pending">
-            Cache update not confirmed yet. Live is {release} and stays published (nothing is rolled back); visitors may still see the previous version until the update is finished.
+            Cache update not confirmed yet. Live is {release} and stays published (nothing is rolled back); visitors may
+            still see the previous version until the update is finished.
           </p>
           <p data-testid="recovery-action">
-            To finish it, run <code className={code}>foliwake operation recover --wait</code> on the server, then Check now in step 1. It completes the cache update; it does not publish again.
+            To finish it, run <code className={code}>foliwake operation recover --wait</code> on the server, then Check
+            now in step 1. It completes the cache update; it does not publish again.
           </p>
           <DeliveryTroubleshooting>
-            {delivery?.reason ? <p className="font-mono text-xs break-words" data-testid="refresh-reason">Reason: {delivery.reason}</p> : null}
+            {delivery?.reason ? (
+              <p className="font-mono text-xs break-words" data-testid="refresh-reason">
+                Reason: {delivery.reason}
+              </p>
+            ) : null}
             <p className="font-mono text-xs break-words">{job.message}</p>
           </DeliveryTroubleshooting>
         </AlertDescription>
@@ -156,11 +186,15 @@ export function PublishResult({ job, pages, view, onDismiss, actions = null }: {
       <TriangleAlert aria-hidden="true" />
       <AlertDescription>
         <p>
-          <strong>Not published.</strong> {(job.code && REFUSAL[job.code]) ?? (job.state === 'cancelled' ? 'The publication was cancelled.' : 'The publication did not complete.')}{' '}
+          <strong>Not published.</strong>{' '}
+          {(job.code && REFUSAL[job.code]) ??
+            (job.state === 'cancelled' ? 'The publication was cancelled.' : 'The publication did not complete.')}{' '}
           {job.code && REFUSAL[job.code] ? 'Live is unchanged. Review the pages and select them again.' : ''} {dismiss}
         </p>
         <details className="text-sm">
-          <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">Technical details</summary>
+          <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
+            Technical details
+          </summary>
           <p className="font-mono text-xs break-words">{job.message}</p>
         </details>
       </AlertDescription>

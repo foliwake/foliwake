@@ -26,7 +26,10 @@ const KIND: Record<string, { label: string; icon: OperationKind }> = {
   'site.reset-storage': { label: 'Reset storage', icon: 'other' },
 };
 
-const STATE: Record<CoreOperation['state'], { row: OperationState; label: string; badge: 'info' | 'good' | 'warning' | 'neutral' }> = {
+const STATE: Record<
+  CoreOperation['state'],
+  { row: OperationState; label: string; badge: 'info' | 'good' | 'warning' | 'neutral' }
+> = {
   queued: { row: 'running', label: 'Queued', badge: 'info' },
   running: { row: 'running', label: 'Running', badge: 'info' },
   succeeded: { row: 'succeeded', label: 'Done', badge: 'good' },
@@ -70,11 +73,22 @@ export function CoreOperationRow({ operation, testId }: { operation: CoreOperati
         </Badge>
       }
       elapsed={`started ${formatTime(operation.startedAt)}${operation.finishedAt ? ` · ended ${formatTime(operation.finishedAt)}` : ''}`}
-      lead={active && operation.stage ? <p className="text-sm" data-testid="operation-stage">{operation.stage}</p> : null}
+      lead={
+        active && operation.stage ? (
+          <p className="text-sm" data-testid="operation-stage">
+            {operation.stage}
+          </p>
+        ) : null
+      }
       steps={
         operation.steps && operation.steps.length > 0
           ? operation.steps.map((step) => (
-              <StepChip key={step.name} state={STEP_STATE[step.state] ?? 'waiting'} data-step={step.name} data-state={step.state}>
+              <StepChip
+                key={step.name}
+                state={STEP_STATE[step.state] ?? 'waiting'}
+                data-step={step.name}
+                data-state={step.state}
+              >
                 {step.name}
                 <span className="sr-only">: {STEP_LABEL[step.state]}</span>
               </StepChip>
