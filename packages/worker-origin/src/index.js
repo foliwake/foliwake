@@ -3,7 +3,7 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { env } from 'cloudflare:workers';
 import { assetPathOf } from '@foliwake/origin/asset-urls';
-import { STREAM_LENGTH_HEADER, WORKER_READ_LIMITS, createOrigin } from '@foliwake/origin/server';
+import { BROKER_CONTRACT, STREAM_LENGTH_HEADER, WORKER_READ_LIMITS, createOrigin } from '@foliwake/origin/server';
 import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
 import { compileGlob, globMatches } from '@foliwake/release-formats/query';
 import { assetFromCache } from './asset-response.js';
@@ -35,7 +35,12 @@ function startOriginOnce() {
     store,
     site: env.SITE,
     channel: 'live',
-    access: { verifyToken, emergencyDeny },
+    access: {
+      verifyToken,
+      emergencyDeny,
+      redirectReady: () => env.READ_BROKER.redirectReady(BROKER_CONTRACT, env.SITE, env.EMERGENCY_DENY ?? '[]'),
+      redirect: (release, path, token) => env.READ_BROKER.redirect(BROKER_CONTRACT, release, path, token),
+    },
     responseCache: edgeCache,
     assetStreams,
     streamLengthHeader: true,

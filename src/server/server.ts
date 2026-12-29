@@ -6,7 +6,7 @@
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from 'node:http';
 import path from 'node:path';
 
-import { normalizePathSuggestion } from '../content/index.js';
+import { devMiss } from './dev-misses.js';
 import type { SiteResult } from '../content/index.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
@@ -21,7 +21,7 @@ import { BASE_HEADERS, CODE_PREFIXES, NotFound, decodeSegments, isEngineFile, se
 import { createDevChecker } from './dev-checks.js';
 import { devBlocksPage } from './dev-blocks.js';
 import { DEV_EVENTS_PATH, type ReloadHub, createReloadHub, injectDevClient, serveDevScript } from './dev-reload.js';
-import { devPlainPath, plainPageOf } from './dev-plain.js';
+import { devPlainPath, plainResponse } from './dev-plain.js';
 import { DESCRIPTOR_URL, isTemplateAsset, readDescriptorFile, sendGeneratedDescriptor } from './site-code-routes.js';
 import { type BuiltSite, createDevSite } from './dev-site.js';
 import type { DevServerOptions, LiveReloadOptions, StartDevServerOptions } from './dev-options.js';
@@ -61,10 +61,12 @@ export function createDevServer({
   reload,
   data = null,
   collections = null,
+  redirectReading,
   assetSource = null,
   drafts,
   keepSite = false,
 }: DevServerOptions): DevServer {
+  const miss = devMiss(cwd, contentRoot, redirectReading);
   const files = devFiles({ cwd, contentRoot, data, collections, log });
   const devSite = createDevSite({ ...files, assetSource, drafts, mapper, sourceRoots, keep: keepSite });
   const loadSite = async (): Promise<SiteResult> => (await devSite.current()).site;
@@ -87,16 +89,19 @@ export function createDevServer({
     sendHtml(res, 200, withDrafts(diagnosticsHtml(built.site), built), method);
   }
 
-  async function servePage(res: ServerResponse, rawPath: string, method: Method, built: BuiltSite): Promise<void> {
+  async function servePage(
+    res: ServerResponse,
+    rawPath: string,
+    method: Method,
+    built: BuiltSite,
+    url?: string,
+  ): Promise<void> {
     const { site, code } = built;
     const matches = site.pages.filter((page) => page.path === rawPath);
     if (matches.length === 0) {
-      // A non-normalized form of an existing path is redirected (§9).
-      const suggestion = normalizePathSuggestion(rawPath);
-      if (suggestion !== rawPath && site.pages.some((page) => page.path === suggestion)) {
-        return send(res, 308, { Location: suggestion }, '', method);
-      }
-      throw new NotFound();
+      if (url === undefined) throw new NotFound();
+      const { status, headers } = await miss(url, rawPath, built);
+      return send(res, status, headers, '', method);
     }
     const failing = matches.filter(
       (page) => page.body == null || page.diagnostics.some((d) => d.severity === 'error'),
@@ -114,18 +119,9 @@ export function createDevServer({
   // `<page path>.plain.html`: the page's body without the shell, as preview and live serve it.
   async function servePlain(res: ServerResponse, plainPath: string, method: Method): Promise<void> {
     const built = await devSite.current();
-    const { site } = built;
-    const paths = new Set(site.pages.flatMap((page) => (page.path === null ? [] : [page.path])));
-    const pagePath = plainPageOf(paths, plainPath);
-    if (pagePath === null) {
-      const text = 'Both / and /index are pages; /index.plain.html names neither.\n';
-      return send(res, 409, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }, text, method);
-    }
-    const page = site.pages.find((candidate) => candidate.path === pagePath && candidate.body != null);
-    if (!page) return servePage(res, pagePath, method, built); // its diagnostics page, or 404
-    // The fragment as the origin serves it: no shell and no live-reload script.
-    const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
-    send(res, 200, headers, String(page.body), method);
+    const response = plainResponse(built.site, plainPath);
+    if (!response) return servePage(res, plainPath, method, built);
+    send(res, response.status, response.headers, response.body, method);
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -161,8 +157,8 @@ export function createDevServer({
       if (segments.some((s) => s.startsWith('.'))) throw new NotFound();
       const plainPath = devPlainPath(rawPath);
       if (plainPath !== null) return await servePlain(res, plainPath, method);
-      if (isMissingAsset(segments)) throw new NotFound();
-      return await servePage(res, rawPath, method, await devSite.current());
+      if (isMissingAsset(segments) && !(await devSite.currentCode()).redirects) throw new NotFound();
+      return await servePage(res, rawPath, method, await devSite.current(), req.url);
     } catch (error) {
       if (error instanceof NotFound || propertyOf(error, 'code') === 'ENOENT' || propertyOf(error, 'code') === 'EISDIR') {
         return sendHtml(res, 404, renderNotFoundPage(rawPath), method);

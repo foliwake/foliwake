@@ -60,7 +60,7 @@ async function readAccessFile(
 }
 
 // The rules of a code release. A damaged or invalid file is a 503, never an open or legacy answer.
-async function accessConfigOf(state: HandlerState, codeReleaseId: string): Promise<AccessConfig | null> {
+export async function accessConfigOf(state: HandlerState, codeReleaseId: string): Promise<AccessConfig | null> {
   const cached = state.accessConfigs.get(codeReleaseId);
   if (cached !== undefined) return cached;
   const { files } = await readCodeRelease(state, codeReleaseId);

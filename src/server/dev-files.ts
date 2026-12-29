@@ -4,6 +4,7 @@ import type { IncomingHttpHeaders, Server, ServerResponse } from 'node:http';
 
 import { BRAND } from '@foliwake/release-formats/brand';
 
+import type { SiteCode } from '../content/site-code.js';
 import type { DevCollections } from '../collections/dev-inputs.js';
 import type { DataSettings } from '../files/kinds.js';
 import type { LocalMediaProvider } from '../media/index.js';
@@ -61,6 +62,7 @@ export interface FileRequest {
 
 /** What the pages of the present site have of the media catalog. */
 export interface CatalogFilesNow {
+  currentCode(): Promise<SiteCode>;
   pictureOf: PictureOf;
   fileOf: LinkedFileOf;
 }
@@ -73,6 +75,9 @@ export async function serveDevFile(res: ServerResponse, files: DevFiles, request
   if (isDownloadAddress(path)) throw new NotFound();
   const [first, ...rest] = segments;
   if (first === 'media' && isDevDataRequest(data, rest)) {
+    const code = await now.currentCode();
+    const file = rest.join('/');
+    if (code.redirects?.some(({ source, path }) => file === path || file === `${source}/${path}`)) throw new NotFound();
     await serveDevData(res, { contentRoot, data, rest, method, headers });
     return true;
   }

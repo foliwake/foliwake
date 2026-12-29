@@ -13,6 +13,7 @@ import type { GetResult, HeadResult, Store } from '@foliwake/versioned-repositor
 import type { AccessConfig } from '@foliwake/release-formats/access';
 import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import { type BranchLabel, DEFAULT_BRANCH, branchLabel, branchNameProblem } from '@foliwake/release-formats/branches';
+import { redirectTables } from './redirect-lookup.js';
 import { BoundedMap } from './bounded-map.js';
 import { liveUrlOrigin } from './live-delivery.js';
 import type { IndexReadState } from './index-reads.js';
@@ -29,7 +30,7 @@ const BODY_CACHE_BYTES = 32 * 1024 * 1024;
 const ASSET_SIZE_ENTRIES = 2000;
 
 export interface SiteHandlerOptions {
-  store: Pick<Store, 'get' | 'head'>;
+  store: Pick<Store, 'get' | 'head' | 'getStream' | 'readBounded'>;
   site?: string;
   channel?: Channel;
   authToken?: string | null;
@@ -52,6 +53,7 @@ export interface SiteHandlerOptions {
 
 /** Per request: where a cacheable response of this request is stored. */
 export interface CacheTarget {
+  retryWithToken?: boolean;
   key: string;
   freshUntil: number | null;
   tags: string[];
@@ -59,6 +61,8 @@ export interface CacheTarget {
 }
 
 export interface HandlerState extends IndexReadState {
+  boundedRedirectReads: boolean;
+  redirectTables: ReturnType<typeof redirectTables>;
   site: string;
   channel: Channel;
   authToken: string | null;
@@ -179,6 +183,7 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
   // Without limits one walk learns media and code together. With them a code file's walk reads no
   // content release, so the two walks keep separate places.
   const liveCommitted = channel === 'live' && !readLimits ? committed : new Set<string>();
+  const records = new BoundedMap<unknown>(readLimits?.recordCacheBytes ?? RECORD_CACHE_ENTRIES, () => 1);
   return {
     site,
     channel,
@@ -198,7 +203,9 @@ export function createHandlerState(options: SiteHandlerOptions): HandlerState {
     reader: createRawReader(store),
     // Bounded: see bounded-map.ts. Without limits, a parsed record counts as one entry of
     // RECORD_CACHE_ENTRIES; with them, as the memory it holds (recordCost in release-reads.ts).
-    records: new BoundedMap<unknown>(readLimits?.recordCacheBytes ?? RECORD_CACHE_ENTRIES, () => 1),
+    records,
+    boundedRedirectReads: !!(store.getStream || store.readBounded),
+    redirectTables: redirectTables(store, records, !!readLimits, channel === 'preview' ? 'preview/' : ''),
     bodies: new BoundedMap<Buffer>(readLimits?.bodyCacheBytes ?? BODY_CACHE_BYTES, (body) => body.length),
     readsInProgress: new Map(),
     descriptorProblems: new Set(),

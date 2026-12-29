@@ -23,6 +23,10 @@ export function brokerEntrypoint(brokerOf: () => ReadBroker) {
       checkContract(contract);
       return answerStream((signal) => brokerOf().readStream(key, grant, { signal }), gate);
     },
+    redirect(contract: string, release: string, path: string, token: string | null) {
+      checkContract(contract);
+      return brokerOf().redirect(release, path, token);
+    },
     headAsset: (key: string) => brokerOf().headAsset(key),
     openAsset: (key: string, range?: string) => brokerOf().openAsset(key, range),
   };

@@ -26,6 +26,7 @@ import {
   checkFinalSnapshot,
 } from '../collections/sync-tables.js';
 import type { Discovered } from './acquire-discovery.js';
+import { addRedirectRequests } from '../redirects/requests.js';
 import { tableRequests } from '../collections/requests.js';
 import { errorText } from './plugin-failure.js';
 import { newSnapshotFiles, readItems } from './acquire-read.js';
@@ -87,6 +88,7 @@ export interface AcquireContext {
 
 /** What the phases share: their diagnostics, the bound page IDs, the scan handle once there is one. */
 export interface AcquireState {
+  compilation?: import('./engine-render.js').LiveCompilation | undefined;
   diagnostics: SourceDiagnostic[];
   pageIds: Map<string, string>;
   handle: ScanHandle | null;
@@ -106,7 +108,9 @@ export async function acquire(
   const report = ctx.report;
   let result: Complete | Incomplete;
   try {
-    job.tables = await tablePlanOf(job);
+    // The plugin needs its private table paths before opening the scan.
+    state.compilation = job.options.siteBlocks ? await raced(job, job.options.siteBlocks()) : undefined;
+    job.tables = await tablePlanOf(job, state.compilation?.redirects);
     const active = await phase('session.open', () =>
       openSession(job, resolved, ctx.credentials, {
         configDigest: source.readConfigDigest ?? ctx.configDigest,
@@ -174,10 +178,14 @@ async function acquireOnce(site: SourceSite, job: JobContext, opened: Opened, co
 }
 
 /** The table files of this sync: the collections of the live, waiting and prepared code that name the source. */
-export async function tablePlanOf(job: JobContext): Promise<TablePlan | null> {
-  const configs = job.options.collections ? await raced(job, job.options.collections()) : null;
-  if (!configs) return null;
+export async function tablePlanOf(
+  job: JobContext,
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[],
+): Promise<TablePlan | null> {
+  const configured = job.options.collections ? await raced(job, job.options.collections()) : null;
+  const configs = configured ?? { live: null, waiting: null };
   const { requests, problems } = tableRequests(configs, job.source.id);
+  if (redirects) addRedirectRequests(requests, redirects, job.source.id);
   const codeProblems = [
     ...(configs.problems ?? []).map((message) => ({ role: 'waiting' as const, message })),
     ...(configs.preparedProblems ?? []).map((message) => ({ role: 'prepared' as const, message })),
@@ -204,7 +212,7 @@ async function tablesOf(
   const outcome = scoped
     ? await keepBaseTables(plan.baseline, ctx.tmp, files.budget)
     : job.tables
-      ? await acquireTables(job, session, { scanId: found.scan.scanId, tmp: ctx.tmp, budget: files.budget }, job.tables)
+      ? await acquireTables(job, session, { ...found.scan, tmp: ctx.tmp, budget: files.budget }, job.tables)
       : null;
   return outcome;
 }

@@ -4,6 +4,7 @@
 import { prepareRefWrite, writeRefOnce } from '@foliwake/versioned-repository/foliwake-records';
 
 import { type CacheDecision, commitAtOnce, commitRecord } from './commit-record.js';
+import { redirectRecovery } from './redirect-recovery.js';
 import { refPrecondition } from './commit-ref.js';
 import { casReview, unknownCas } from './commit-unknown.js';
 import { type ContentRebaseSteps, contentRebase } from './content-rebase.js';
@@ -170,7 +171,8 @@ export type CommitSteps = Omit<CasLoopSteps, 'commit' | 'lostCas' | 'resolveUnkn
   Omit<LostCasSteps, 'rebase'> &
   Omit<ContentRebaseSteps, 'commitLoop'> &
   CacheDecision &
-  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf' | 'recheckLinkedFiles'>;
+  Pick<PublisherSteps, 'result' | 'readRef' | 'prefixOf' | 'recheckLinkedFiles'> &
+  Pick<PublisherSteps, 'requireLive' | 'liveRedirects' | 'previewTable'>;
 
 /**
  * The commit point, wired: commitLoop, commit (recovery commits a landed CAS with it) and
@@ -182,7 +184,9 @@ export function commitSteps(core: PublisherCore, steps: CommitSteps) {
   const { rebase } = contentRebase(core, { ...steps, commitLoop: (intent) => commitLoop(intent) });
   const { lostCas } = lostCasStep(core, { ...steps, rebase });
   const { holdUnlandedCreate, reviewRefusal } = casReview(core, steps);
-  const { resolveUnknown } = unknownCas(core, { ...steps, commit, lostCas, holdUnlandedCreate, reviewRefusal });
+  const { afterFence } = redirectRecovery(core, { ...steps, commitLoop: (intent) => commitLoop(intent) });
+  const recovery = { ...steps, commit, lostCas, holdUnlandedCreate, reviewRefusal, afterFence };
+  const { resolveUnknown } = unknownCas(core, recovery);
   const { commitLoop } = casLoop(core, { ...steps, commit, lostCas, resolveUnknown });
   return { commitLoop, commit, resolveUnknown };
 }

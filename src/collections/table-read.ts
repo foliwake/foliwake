@@ -12,6 +12,7 @@ import {
   TabularError,
 } from '@foliwake/tabular-core';
 
+import { redirectRows } from '../redirects/rows.js';
 import type { Digest } from '../shared/canonical.js';
 import type { SourceDiagnostic } from '../sources/plugin-api.js';
 import { type JobContext, diag } from '../sources/sync-job.js';
@@ -112,13 +113,16 @@ export class TableRead {
   }
 
   /** A warning of the sync whatever code reads the table (a Sheet read without a revision). */
-  note(code: string, message: string): void {
-    const warning = diag(this.job.source, 'readTable', code, this.job.redact(message), { severity: 'warning' });
+  note(code: string, message: string, operation: SourceDiagnostic['operation'] = 'readTable'): void {
+    const warning = diag(this.job.source, operation, code, this.job.redact(message), { severity: 'warning' });
     this.diagnostics.push(warning);
   }
 
   /** A failure of a request: an error for each live collection, a warning for each of other code. */
   failRequest(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
+    if (request.redirect) {
+      this.note(code, `Redirects in ${tableLabel(request)}: ${message}`, operationOf(request));
+    }
     const full = { operation: operationOf(request), ...detail };
     for (const role of new Set(request.wanted.map((w) => w.role))) {
       const names = request.wanted.filter((w) => w.role === role).map((w) => w.name);
@@ -197,6 +201,7 @@ export class TableRead {
    * A failure that only the columns other code adds causes: a warning for each code but live that reads the path.
    */
   reportOthers(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
+    if (request.redirect) this.note(code, `Redirects: ${message}`, operationOf(request));
     for (const role of new Set(request.wanted.map((w) => w.role))) {
       if (role !== 'live') this.report(role, code, message, detail);
     }
@@ -204,6 +209,12 @@ export class TableRead {
 
   /** Derives every collection a path serves, and stores each version at once: no rows are held after it. */
   async deriveAll(request: TableRequest, table: RawTable): Promise<void> {
+    if (request.redirect) {
+      const { errors } = redirectRows(request.redirect, table);
+      for (const { code, at, column, fix } of errors.slice(0, 20)) {
+        this.note(code, `${tableLabel(request)}, row ${at.row}, ${column}: ${fix}`, operationOf(request));
+      }
+    }
     for (const wanted of request.wanted) {
       const site = this.plan[wanted.role]!;
       const collection = site.collections.get(wanted.name)!;

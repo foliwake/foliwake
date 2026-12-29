@@ -31,6 +31,7 @@ import type { PublisherSettings } from './publisher-settings.js';
 import type { PublishResult } from './publisher-types.js';
 import { boundedUploads, writeReceipts } from './receipts.js';
 import { type TrustedRecords, createRecordReader, trustRecord } from './records.js';
+import { redirectSteps } from './redirect-steps.js';
 import { createUploadSession } from './upload-session.js';
 
 /** The facts of one publisher over its store and state database. */
@@ -56,6 +57,7 @@ export function sharedSteps(core: PublisherCore, settings: PublisherSettings, co
   const { forEachBounded } = boundedUploads(objectConcurrency);
   const steps = {
     ...compilation,
+    ...redirectSteps(core, settings, compilation),
     ...liveStateSteps(core),
     ...writeReceipts(),
     forEachBounded,
@@ -125,12 +127,14 @@ export function contentOperations(core: PublisherCore, code: Code, settings: Pub
   const pinWith = { ...pinSettings, collections, assets, deliveryCeiling };
   const reviewed = reviewedPreviews(core);
   const migration = migrationReview(code);
+  const tableOnlyChange = tableOnlyChangeOf(collections);
+  const redirectChange = tableOnlyChangeOf(settings.redirects?.tables ?? null);
   const steps = {
     ...code,
     ...pinPrepare(core, pinWith, code),
     ...precommitSteps(core),
     ...reviewed,
-    ...expectedPreview(core, { ...code, ...reviewed, tableOnlyChange: tableOnlyChangeOf(collections) }),
+    ...expectedPreview(core, { ...code, ...reviewed, tableOnlyChange, redirectChange }),
     ...reviewedBindings(core, code),
     ...migration,
     ...reviewRecheck(core, { ...code, ...migration }),

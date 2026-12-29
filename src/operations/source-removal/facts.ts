@@ -6,6 +6,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { readChannelEntries } from '../../collections/channel-marks.js';
 import { readCodeCollections } from '../../collections/code-configs.js';
 import { TERMINAL_STATES } from '../../integration/store.js';
+import { readCodeSiteConfig } from '../../publish/code-artifact.js';
 import { isPendingCode } from '../../publish/pending-code.js';
 import {
   type CodeReleaseId,
@@ -92,6 +93,7 @@ export interface RemovalFacts {
   commands: string[];
   /** The collections of the live code that read a table of it. */
   collections: string[];
+  readsRedirects: boolean;
 }
 
 function unfinishedWork(db: DatabaseSync, { id }: CredentialedSite, source: string): string[] {
@@ -144,6 +146,11 @@ async function channelFacts(job: RemovalJob, state: IdentityState) {
     preview: (preview?.siteRelease ?? null) as SiteReleaseId | null,
     codeWaits: await isCodeWaiting(job.store, preview?.siteRelease ?? null, live?.code ?? null),
     collections: await readingCollections(job, live?.code ?? null),
+    readsRedirects: live?.code
+      ? !!(await readCodeSiteConfig(job.store, live.code as CodeReleaseId)).redirects?.some(
+          (r) => r.source === job.source,
+        )
+      : false,
   };
 }
 

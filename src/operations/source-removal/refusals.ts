@@ -91,7 +91,11 @@ function commandReasons({ commands }: RemovalFacts): Reason[] {
   return [{ code: 'SOURCE_REMOVE_COMMANDS', category: 'busy', message }];
 }
 
-function tableReasons({ source, collections }: RemovalFacts): Reason[] {
+function tableReasons({ source, collections, readsRedirects }: RemovalFacts): Reason[] {
+  if (readsRedirects) {
+    const message = `The live redirect table uses source "${source}". Release code that reads another source first.`;
+    return [{ code: 'SOURCE_REMOVE_TABLES_USED', category: 'refused', message }];
+  }
   if (collections.length === 0) return [];
   const message =
     `The live code reads tables of source "${source}" (collections ${quoted(collections)}). Release code whose ` +

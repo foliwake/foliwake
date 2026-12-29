@@ -21,11 +21,11 @@ function isValidEntry(entry) {
   return hasClosedFlag && hasExpiry && hasHeaders && Array.isArray(entry?.tags);
 }
 
-function storedResponse({ status, headers, body, freshUntil, closed, tags }) {
+function storedResponse({ status, headers, body, freshUntil, closed, tags, retryWithToken }) {
   const isImmutable = freshUntil === null;
   const storedHeaders = {
     'Cache-Control': `public, s-maxage=${isImmutable ? ONE_DAY_SECONDS : FRESH_SECONDS}`,
-    [ENTRY_HEADER]: JSON.stringify({ headers, freshUntil, closed, tags }),
+    [ENTRY_HEADER]: JSON.stringify({ headers, freshUntil, closed, tags, retryWithToken }),
   };
   if (tags.length > 0) storedHeaders['Cache-Tag'] = tags.join(',');
   return new Response(body, { status, headers: storedHeaders });

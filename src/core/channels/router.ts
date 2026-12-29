@@ -1,5 +1,6 @@
 import { submitOperation } from '../operations/submit.js';
 import { procedure, router } from '../trpc.js';
+import { requireDetailKey } from './detail-rights.js';
 import { readChanges, submitPublish } from './publish.js';
 import { submitPreview } from './preview.js';
 import { readRollbackChanges } from './rollback-changes.js';
@@ -37,9 +38,10 @@ export const channelsRouter = router({
   unpublish: procedure
     .input(unpublishInput)
     .output(channelOperationSchema)
-    .mutation(async ({ ctx, input }) =>
-      channelOperationSchema.parse(await submitOperation(ctx, input, 'unpublish', 'publish.live')),
-    ),
+    .mutation(async ({ ctx, input }) => {
+      if (input.includeRedirects) requireDetailKey(ctx);
+      return channelOperationSchema.parse(await submitOperation(ctx, input, 'unpublish', 'publish.live'));
+    }),
   /** Removes one page from the preview (by its path); live is unchanged. Answers the operation. */
   unpreview: procedure
     .input(unpreviewInput)

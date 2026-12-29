@@ -26,6 +26,7 @@ const DOWNLOAD_CACHE_FORMAT = 'download-v1';
 export const FRESH_MS = 5 * 60 * 1000;
 
 export interface CachedResponse {
+  retryWithToken?: boolean;
   status: number;
   headers: OutgoingHttpHeaders;
   /** A stream when the cache can hand one over, so that many hits at once hold no bodies in memory. */
