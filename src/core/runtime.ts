@@ -84,8 +84,8 @@ export interface CoreRuntime {
    * (src/operations/content-operation.ts); absent: this runtime does not run them through core.
    */
   runContent?(siteId: string, request: ContentOperationRequest): Promise<ContentOperationOutcome>;
-  /** What `runContent` is for; absent: previews and publications. */
-  contentKinds?: readonly ContentOperationRequest['kind'][];
+  /** What `runContent` is for; absent: all of it. */
+  contentKinds?: readonly ContentKind[];
   /** Where `sites.create` registers sites; absent: this runtime cannot create sites. */
   siteRegistry?: SiteRegistry;
   /** The stored site entries of a server that keeps its sites in a database; absent: a file lists them. */
@@ -168,6 +168,9 @@ export interface SiteEntries {
   ): Promise<SiteRemoveResult>;
 }
 
-/** Whether this runtime makes previews, or publications, through core. */
-export const runsContent = (runtime: CoreRuntime, kind: ContentOperationRequest['kind']): boolean =>
+/** `pushed-code`: a preview that brings its code, which can make the first live release of a site. */
+export type ContentKind = ContentOperationRequest['kind'] | 'pushed-code';
+
+/** Whether this runtime makes them through core. */
+export const runsContent = (runtime: CoreRuntime, kind: ContentKind): boolean =>
   runtime.runContent !== undefined && (runtime.contentKinds?.includes(kind) ?? true);

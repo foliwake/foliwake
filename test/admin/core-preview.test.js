@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { movedSite, useFixturePlugins } from '../sources/source-removal-site.js';
+import { withStateLease } from '../../dist/sources/snapshots.js';
 import { signIn, startAdmin } from './helpers.js';
 
 const data = (response) => {
@@ -27,7 +28,7 @@ async function served(t) {
     owner.post('/api/rpc/channels.preview', { site: 'a', pages: null, expect: { preview: expected } });
   const ended = (id) =>
     site.core((core) => core.operations.wait({ site: 'a', id, until: 'commit', timeoutMs: 60_000 }));
-  return { site, owner, preview, ended, stop };
+  return { site, admin, owner, preview, ended, stop };
 }
 
 describe('previews through core in the dashboard', { timeout: 300_000 }, () => {
@@ -45,13 +46,43 @@ describe('previews through core in the dashboard', { timeout: 300_000 }, () => {
     assert.equal(await site.previewNow(), made.result.siteRelease, 'the newer preview stays');
   });
 
-  test('a stopping server waits for the preview it accepted', async (t) => {
-    const { site, preview, stop } = await served(t);
+  test('a stopping server waits for a preview that is not finished', async (t) => {
+    const { site, admin, preview, stop } = await served(t);
     await site.remove('drive', (await site.plan('drive')).expect);
+    // The preview needs the state lease, and gets it only once the server was told to stop.
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    let isHeld;
+    const held = new Promise((resolve) => (isHeld = resolve));
+    const lease = withStateLease(
+      { dbPath: site.dbPath },
+      'hold it',
+      () => new Date(),
+      async () => {
+        isHeld();
+        await released;
+      },
+    );
+    await held;
     const { id } = data(await preview(await site.previewNow()));
-    await stop();
+    const stopped = stop();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(admin.child.exitCode, null, 'it waits');
+    release();
+    await lease;
+    await stopped;
     const operation = await site.core((core) => core.operations.get({ site: 'a', id }));
     assert.equal(operation.state, 'succeeded', JSON.stringify(operation.error));
+  });
+
+  test('a preview that brings its code is refused: it could make a first live release', async (t) => {
+    const { site, owner } = await served(t);
+    const [live, preview] = [await site.liveNow(), await site.previewNow()];
+    const code = { bundle: 'AAAA', commit: 'a'.repeat(40) };
+    const input = { site: 'a', pages: null, expect: { preview }, code };
+    const refused = await owner.post('/api/rpc/channels.preview', input);
+    assert.equal(refused.json.error.data.coreError.code, 'PREVIEW_UNAVAILABLE');
+    assert.deepEqual([await site.liveNow(), await site.previewNow()], [live, preview]);
   });
 
   test('a publication through core stays refused', async (t) => {

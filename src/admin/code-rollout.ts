@@ -79,7 +79,8 @@ export function adminRuntime(sites: () => Promise<Site[]>, options: AdminRuntime
       const { publisher } = await openSitePublisher({ contentRoot: config.contentRoot, sourceRoots: null, config, onProgress, intent: 'use', linkIntent: linkIntent ?? null });
       return publisher;
     },
-    // Previews that name the preview the caller saw. The dashboard publishes with its own jobs (./operations.ts).
+    // Previews on live code, in place of the preview the caller saw. Nothing that can change live: the dashboard
+    // publishes with its own jobs (./operations.ts), and pushed code can make a site's first live release.
     contentKinds: ['preview'],
     async runContent(siteId, request) {
       const { runContentOperation } = await import('../operations/content-operation.js');
