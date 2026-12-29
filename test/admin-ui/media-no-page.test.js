@@ -1,6 +1,6 @@
 // Media, the filter "On no page", in Chrome against a real `foliwake admin` and a real site whose pages are previewed
-// and published: which files it shows, in which order and with which words, its address, what it combines with, when it is
-// asked for anew, and that nothing is listed when a release was not read. FOLIWAKE_SHOTS=<folder> keeps screenshots.
+// and published: which files it shows, in which order and with which words, its address, what it combines with, when it
+// is asked for anew, and that nothing is listed when a release was not read. FOLIWAKE_SHOTS=<folder> keeps screenshots.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';

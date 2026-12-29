@@ -661,8 +661,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       **No alt text** or with another order. It is one reading: it is made again after a change in Media, a preview or a
       publication in the same dashboard, while one from the command line or by another person needs **Read again**. For
       a file that is neither a picture nor only downloaded it says the kind, not the extension, which the answer does
-      not have. Only this filter is kept in the address, with the folder, the kind and the tag beside it; the other filters
-      of Media are not.
+      not have. Only this filter is kept in the address, with the folder, the kind and the tag beside it; the other
+      filters of Media are not.
     - The engine checks the `asset:` references of the working files of a project for the open CLI (`assetReferences` of
       its local runtime), by the rules of `foliwake page check`. It reads the pages of sources that are folders on the
       computer, and names other sources as not read. It does not check examples of blocks, collections, narration files

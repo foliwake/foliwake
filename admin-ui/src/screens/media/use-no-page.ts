@@ -1,5 +1,5 @@
-// The files that stand on no page, as one reading of the server at one moment, and their place in the address. When they
-// are asked for anew (use-media-data.ts), the old answer is not shown any more.
+// The files that stand on no page, as one reading of the server at one moment, and their place in the address. When
+// they are asked for anew (use-media-data.ts), the old answer is not shown any more.
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef } from 'react';
 
 import type { CoreClient } from '../../api/core';
@@ -77,7 +77,8 @@ const textOf = (route: NoPageRoute | null): string | null => (route === null ? n
 /**
  * Keeps the address and the filter in step. An address that changes is followed, also one without this list: Back shows
  * what was there, and no older entry of the history is written over. A filter that a person changes is written into the
- * entry they are at. Whoever may not see the pages of the site gets the list of all its files, also from a shared address.
+ * entry they are at. Whoever may not see the pages of the site gets the list of all its files, also from a shared
+ * address.
  */
 export function useNoPageAddress(
   { site, open, asked }: { site: string; open: string | null; asked: NoPageRoute | null },
