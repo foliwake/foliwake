@@ -123,6 +123,15 @@ phone the rail opens from the menu button.
   - The list is ordered **By name** or **Newest first**: by the time each picture was added,
     replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
     among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
+    **Every kind** narrows the list to pictures, recordings, videos or another kind of file.
+  - <a id="media-on-no-page"></a>**On no page** shows the files that no page of the live site and no page of the preview
+    shows or links, the largest first. Those with a current version of the last seven days stand apart: their page may
+    not be previewed yet. It goes together with a folder, a kind and a tag, and is kept in the address; the search,
+    **No alt text** and the trash do not go with it. The line above the list says how many pages were looked at, and
+    **What was not looked at** names the places where such a file may still be in use: collections, data fields,
+    narration, the code of the site, branch previews, drafts, former releases, addresses written by hand. To
+    stand on no page does not mean to be of no use. When the live site or the preview cannot be read, there is no list.
+    The filter needs the right to read the pages of the site ([limits](/reference/limitations#media-unused)).
   - **Move to trash…** takes a picture out of the lists, as long as no page of the live site or the preview shows it; else
     those pages are named. Below the folders, **Trash** shows what is there, and **Restore from the trash…** brings a
     picture back with its names and versions ([more](/guide/writing-content#media-trash)).

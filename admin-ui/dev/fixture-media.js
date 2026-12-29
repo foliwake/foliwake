@@ -52,11 +52,18 @@ const rowOf = ({ aliases: _aliases, created: _created, versions: [current], ...f
 /** @param {string} name */
 const folderOf = (name) => ({ name, path: name, items: 1, folders: 0 });
 
+/** @param {{ folder?: string, kind?: string, tags?: string[], trashed?: boolean }} filters */
+function listed({ folder, kind, tags = [], trashed = false }) {
+  const ofState = PICTURES.filter(({ state }) => (state === 'trashed') === trashed);
+  const ofKind = ofState.filter((item) => kind === undefined || item.kind === kind);
+  const tagged = ofKind.filter((item) => tags.every((tag) => item.tags.includes(tag)));
+  return tagged.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
+}
+
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
-  'media.list': ({ folder, trashed = false }) => {
-    const listed = PICTURES.filter(({ state }) => (state === 'trashed') === trashed);
-    const items = listed.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
+  'media.list': (input) => {
+    const items = listed(input);
     return { items, total: items.length, cursor: null };
   },
   'media.get': ({ item }) => PICTURES.find(({ id, path }) => item === `~${id}` || item === path),
@@ -66,6 +73,18 @@ export const FIXTURE_MEDIA_PROCEDURES = {
     const none = { pages: 0, versions: [] };
     const sources = { has: 0, gone: 0, unknown: 0 };
     return { item: id, current, rev: 1, live: none, preview: none, sources, total: 0, pages: [] };
+  },
+  // As `media.uses` above says of each of them, no page shows any.
+  'media.unused': (input) => {
+    const release = { state: 'read', release: 'sr_fixture', pages: 12 };
+    const rows = listed(input).map(({ id, path, kind, title, current }) => {
+      if (current === undefined) throw new Error(`${path} has no version.`);
+      const { n, bytes, at, original } = current;
+      return { id, path, kind, title, original, current: { n, bytes, at } };
+    });
+    const bytes = rows.reduce((sum, { current }) => sum + current.bytes, 0);
+    const answer = { complete: true, total: rows.length, bytes, items: rows };
+    return { live: release, preview: release, catalog: { revision: 4 }, ...answer };
   },
   'media.tree': ({ folder }) =>
     folder === undefined

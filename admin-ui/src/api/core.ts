@@ -315,6 +315,9 @@ export class CoreClient {
     this.call<Media.MediaItem>('query', 'media.get', { site, item }, signal);
   /** The pages of the live site and of the preview that show a picture, with the version each shows. */
   mediaUses = (site: string, item: string) => this.call<Media.MediaUses>('query', 'media.uses', { site, item });
+  /** The items that no page of the live site or of the preview shows. */
+  mediaOnNoPage = (site: string, query: Media.NoPageQuery) =>
+    this.call<Media.MediaOnNoPage>('query', 'media.unused', { site, ...query });
   mediaTree = (site: string, folder: string | null) =>
     this.call<Media.MediaTree>('query', 'media.tree', { site, ...(folder === null ? {} : { folder }) });
   mediaTags = (site: string) => this.call<Media.MediaTags>('query', 'media.tags', { site });

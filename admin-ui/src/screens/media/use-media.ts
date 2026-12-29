@@ -9,25 +9,38 @@ import { type Asked, type Failure, failureOf, useAnswer } from './use-answer';
 export interface MediaFilter {
   /** '' for every folder. */
   folder: string;
+  /** '' for every kind. */
+  kind: string;
   tag: string;
   text: string;
   /** Only pictures without an alt text. */
   withoutAlt: boolean;
   /** The trash instead of the catalog. */
   isTrash: boolean;
+  /** Only items on no page: another question of the server (use-no-page.ts), which the list knows nothing of. */
+  onNoPage: boolean;
 }
 
-export const NO_FILTER: MediaFilter = { folder: '', tag: '', text: '', withoutAlt: false, isTrash: false };
+export const NO_FILTER: MediaFilter = {
+  folder: '',
+  kind: '',
+  tag: '',
+  text: '',
+  withoutAlt: false,
+  isTrash: false,
+  onNoPage: false,
+};
 
 const PAGE = 50;
 /** The most a list answers at once. */
 const LIMIT_MAX = 200;
 const TYPING_MS = 250;
 
-function queryOf({ folder, tag, text, withoutAlt, isTrash }: MediaFilter): MediaQuery {
+function queryOf({ folder, kind, tag, text, withoutAlt, isTrash }: MediaFilter): MediaQuery {
   const query = text.trim();
   return {
     ...(folder ? { folder } : {}),
+    ...(kind ? { kind } : {}),
     ...(tag ? { tags: [tag] } : {}),
     ...(query ? { query } : {}),
     ...(withoutAlt ? { withoutAlt } : {}),
@@ -127,16 +140,22 @@ export function useTrashCount(core: CoreClient, site: string, version: number): 
   return useAnswer(question);
 }
 
-/** Whether the account may change pictures here; null while it is not known, also when it cannot be asked. The server checks every change itself. */
-export function useMayWrite(core: CoreClient, site: string): boolean | null {
-  const [may, setMay] = useState<boolean | null>(null);
-  useEffect(() => {
-    let isCurrent = true;
-    core.access(site).then(
-      ({ actions }) => isCurrent && setMay(actions['media.write'] === true),
-      () => {}, // Not known is no right.
-    );
-    return () => void (isCurrent = false);
-  }, [core, site]);
-  return may;
+export interface MediaRights {
+  /** Not known is no right. The server checks every change itself. */
+  mayWrite: boolean;
+  /** Whether the account may see on which pages items stand; null: not known, also when it cannot be asked. */
+  maySeePages: boolean | null;
+  isAsking: boolean;
+}
+
+/** What the account may do here. */
+export function useMediaRights(core: CoreClient, site: string): MediaRights {
+  const question = useMemo(() => () => core.access(site), [core, site]);
+  const { answer, failure } = useAnswer(question);
+  const may = (action: string) => answer?.actions[action] === true;
+  return {
+    mayWrite: may('media.write'),
+    maySeePages: answer === null ? null : may('media.read') && may('read'),
+    isAsking: answer === null && failure === null,
+  };
 }

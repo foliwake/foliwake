@@ -3,6 +3,7 @@
 //   #/sites/<id>/pages[/<pageId>]          Pages (default): review and publish; a page ID opens its drawer
 //   #/sites/<id>/pages?graph=<pageId>,…   The storage graph of up to 5 pages (graph-route.ts)
 //   #/sites/<id>/media[/<itemId>]          Media: the site's pictures; an item ID opens its drawer
+//   #/sites/<id>/media[/…]?pages=none…    The files that stand on no page (no-page-route.ts)
 //   #/sites/<id>/sources[/<sourceId>]      Sources; a source ID focuses that source
 //   #/sites/<id>/code                      Code: the site's frontend code and its releases
 //   #/sites/<id>/history[/<siteRelease>]   History › Versions; a release selects that version
@@ -17,6 +18,7 @@
 // settings/media opens Settings › Images.
 // An incomplete or older hash is replaced by its canonical one (history.replaceState), so Back never loops.
 import { type GraphRoute, graphQuery, parseGraphQuery } from './graph-route';
+import { type NoPageRoute, noPageQuery, parseNoPageQuery } from './no-page-route';
 
 export const SECTIONS = {
   pages: 'Pages',
@@ -56,7 +58,7 @@ export type SettingsTab = keyof typeof SETTINGS_TABS;
 export type Route =
   | { kind: 'none' }
   | { kind: 'setup'; draftId: string | null }
-  | { kind: 'site'; siteId: string; section: Section; sub: string | null; graph?: GraphRoute }
+  | { kind: 'site'; siteId: string; section: Section; sub: string | null; graph?: GraphRoute; noPage?: NoPageRoute }
   | { kind: 'org'; org: string | null }
   | { kind: 'account' }
   | { kind: 'installation-sites' };
@@ -69,6 +71,12 @@ export function siteHash(siteId: string, section: Section = 'pages', sub: string
 
 /** The storage graph of some pages, opened from Pages. */
 export const graphHash = (siteId: string, graph: GraphRoute): string => `${siteHash(siteId)}?${graphQuery(graph)}`;
+
+/** Media, or one item of it; `noPage`: with the list of the files that stand on no page. */
+export function mediaHash(siteId: string, item: string | null, noPage: NoPageRoute | null): string {
+  const hash = siteHash(siteId, 'media', item);
+  return noPage === null ? hash : `${hash}?${noPageQuery(noPage)}`;
+}
 
 export const orgHash = (org: string | null = null) => (org ? `#/org/${enc(org)}/members` : '#/org/members');
 export const ACCOUNT_HASH = '#/account/computers';
@@ -95,9 +103,13 @@ function siteDestination(screen: string | undefined, sub: string | null): [Secti
 function siteRoute(raw: string, hash: string, parts: string[]): { route: Route; canonical: string | null } {
   const siteId = parts[1]!;
   const [section, sub] = siteDestination(parts[2], parts[3] ?? null);
-  const graph = section === 'pages' && sub === null ? parseGraphQuery(raw.split('?')[1] ?? '') : null;
-  const route: Route = { kind: 'site', siteId, section, sub, ...(graph === null ? {} : { graph }) };
-  const canonical = graph === null ? siteHash(siteId, section, sub) : graphHash(siteId, graph);
+  const query = raw.split('?')[1] ?? '';
+  const graph = section === 'pages' && sub === null ? parseGraphQuery(query) : null;
+  const noPage = section === 'media' ? parseNoPageQuery(query) : null;
+  const asked = { ...(graph === null ? {} : { graph }), ...(noPage === null ? {} : { noPage }) };
+  const route: Route = { kind: 'site', siteId, section, sub, ...asked };
+  const plain = noPage === null ? siteHash(siteId, section, sub) : mediaHash(siteId, sub, noPage);
+  const canonical = graph === null ? plain : graphHash(siteId, graph);
   return { route, canonical: canonical === `#/${raw}` || canonical === hash ? null : canonical };
 }
 
