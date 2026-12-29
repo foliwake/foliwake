@@ -109,7 +109,7 @@ phone the rail opens from the menu button.
 - **History** › **Versions**: every published version, numbered (version 1, 2, …); **Open website** shows the whole
   site as it was. **Make this version live** makes an earlier version live again, its pages and its frontend code,
   as a new version. **History** › **Activity**: what runs and ran on the site (syncs, previews, publications, code
-  deploys and releases).
+  deploys and releases). One that stopped halfway has [**Finish it**](#finish-what-stopped-halfway).
 - **Code**: the live frontend code, new code waiting for **Release**, the release policy, and **Roll back one
   step**.
 - **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
@@ -187,7 +187,30 @@ See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch
 
 `operation recover --wait` has a bounded wait too; exit code 3 means cache work remains pending for a later attempt. You can set `--wait-timeout <seconds>`.
 
-If an operation is interrupted, run `pnpm foliwake operation recover --wait` with the same configuration. See [troubleshooting](/reference/troubleshooting) for state and storage failures.
+### Finish what stopped halfway
+
+An operation can stop before its end: the server restarted, a command was killed, the storage did not answer while
+live was being written, the cache refused its update. Wherever the dashboard says so (**Pages**, **Code**,
+**History** and its **Activity**), it offers **Finish it** to everybody who may update the preview:
+
+- It finds out how far the operation got, closes it, and sends the cache updates that still wait. No operation is
+  started again. One that did not go through is closed as failed, with the reason.
+- **It can change live.** When a publication, a rollback or a release stopped on its way to live, nobody knows yet
+  whether it arrived. If it did not, finishing may bring it live now, as it was confirmed then. The dashboard asks
+  first, and names what may go live.
+- It covers the whole site: everything else of the site that stopped is closed too.
+- It goes on when you close the page. When the site is in use by another operation, nothing is changed: wait until
+  that one ends, and try again.
+
+On the server, `pnpm foliwake operation recover --wait` does the same with the same configuration. Two cases need
+it, because the dashboard cannot decide them safely:
+
+- The site stays in use although nothing runs: its lock is held by a process on another host name, for example in a
+  container that was replaced. Make sure that process is gone, then run `operation recover --break-lock --wait`.
+- A preview or publication of this server is past its deadline and does not end. The server itself still holds the
+  site for it: restart the server, then run the command.
+
+See [troubleshooting](/reference/troubleshooting) for state and storage failures.
 
 ## Move the whole site to new code or a new default dialect
 
@@ -225,7 +248,7 @@ Publication and cache refresh are separate responsibilities. Foliwake remembers 
 | No cache is configured when publishing | The publication completes without queuing a refresh. Adding a cache later does not create work for that publication, including after crash recovery. |
 | A cache is configured, but purge fails | The release is live at the delivery service. Refresh work stays pending; cached visitors may still see the earlier response. |
 | The cache configuration is removed while refresh work remains | The work stays pending. It is neither discarded nor reported as successfully purged. |
-| A cache is configured again | Run `operation recover --wait` to retry the retained work against the site's currently configured cache, even if its endpoint changed. |
+| A cache is configured again | Use **Finish it** in the dashboard or run `operation recover --wait` to retry the retained work against the site's currently configured cache, even if its endpoint changed. |
 | Old records do not say whether a cache existed | Keep them pending without a cache; with a cache, process their recorded invalidations. Foliwake does not guess from timestamps. |
 
 A configured cache with a missing purge credential is a failure to refresh, not evidence that no cache exists. Restore its credential and retry.

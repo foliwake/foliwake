@@ -5,9 +5,13 @@
 // same kind succeeded. Pure (no React): test/admin-ui/activity-rows.test.js runs it in node.
 import type { CoreOperation } from '../../api/core';
 import type { Job, Trace } from '../../api/types';
+import { isStopped } from '../../operation-state';
+import { isCommitUnknown } from '../../publication-state';
+import { type RecoveryTarget, commitOfJob } from '../../recovery/target';
 import { dayLabel } from '../history/version-text';
 
-export type RowState = 'running' | 'done' | 'failed' | 'cancelled' | 'unknown';
+/** `unknown`: it ended without knowing what came of it; `stopped`: its worker is gone. Recovery settles both. */
+export type RowState = 'running' | 'done' | 'failed' | 'cancelled' | 'unknown' | 'stopped';
 
 export interface ActivityStep {
   name: string;
@@ -43,6 +47,10 @@ export interface ActivityRow {
   fixedAt: string | null;
   trace: Trace | null;
   cancellable: boolean;
+  /** What «Finish it» finishes here; `null`: nothing of this row can be recovered. */
+  recovery: RecoveryTarget | null;
+  /** It stopped halfway, and is not finished yet. */
+  unfinished: boolean;
 }
 
 export interface ActivityDay {
@@ -77,6 +85,25 @@ const FAILED_TITLES: Readonly<Record<string, string>> = {
   'code.release': 'Code release failed',
 };
 
+/** What stopped halfway: named as what it was to do, not as done. */
+const UNFINISHED_TITLES: Readonly<Record<string, string>> = {
+  sync: 'Source update',
+  preview: 'Preview update',
+  publish: 'Publication',
+  unpublish: 'Taking pages off live',
+  unpreview: 'Removing pages from the preview',
+  rollback: 'Making an earlier version live again',
+  create: 'Creating the site',
+  'code.prepare': 'Preparing code',
+  'code.release': 'Code release',
+  'code.rollback': 'Rolling the code back',
+  'code.deploy': 'Code deploy',
+  'branches.update': 'Updating a branch preview',
+  'branches.remove': 'Removing a branch preview',
+  'branches.bootstrap': 'Preparing branch previews',
+  'site.reset-storage': 'Resetting the storage',
+};
+
 const FIXES: Readonly<Record<string, string>> = {
   SOURCE_RATE_LIMITED: 'Add a token to the source on Sources, or update again later.',
   SOURCE_UNAUTHORIZED: 'Check the source’s credentials on Sources.',
@@ -100,6 +127,7 @@ export function plainMessage(text: string): string {
 }
 
 function titleOf(kind: string, state: RowState): string {
+  if (state === 'stopped' || state === 'unknown') return UNFINISHED_TITLES[kind] ?? TITLES[kind] ?? kind;
   if (state === 'failed') return FAILED_TITLES[kind] ?? `${TITLES[kind] ?? kind}: failed`;
   return TITLES[kind] ?? kind;
 }
@@ -131,7 +159,7 @@ function operationFailure(operation: CoreOperation, steps: ActivityStep[]): Acti
 
 /** One recorded operation as a row. */
 export function operationRow(operation: CoreOperation): ActivityRow {
-  const state = OPERATION_STATE[operation.state];
+  const state = operation.abandoned ? 'stopped' : OPERATION_STATE[operation.state];
   const steps = (operation.steps ?? []).map((s) => ({ name: s.name, state: s.state }));
   return {
     key: `op:${operation.id}`,
@@ -150,6 +178,8 @@ export function operationRow(operation: CoreOperation): ActivityRow {
     fixedAt: null,
     trace: operation.trace ?? null,
     cancellable: false,
+    recovery: { kind: 'operation', id: operation.id },
+    unfinished: isStopped(operation),
   };
 }
 
@@ -183,7 +213,8 @@ function jobFailure(job: Job, steps: ActivityStep[]): ActivityFailure {
 
 /** One job of this admin as a row. */
 export function jobRow(job: Job, sourceName: (id: string) => string = (id) => id): ActivityRow {
-  const state = JOB_STATE[job.state];
+  const unknown = isCommitUnknown(job);
+  const state = unknown ? 'unknown' : JOB_STATE[job.state];
   const steps = job.steps.map((s) => ({ name: s.source ? `${s.kind} ${s.source}` : s.kind, state: s.state }));
   return {
     key: `job:${job.id}`,
@@ -202,6 +233,8 @@ export function jobRow(job: Job, sourceName: (id: string) => string = (id) => id
     fixedAt: null,
     trace: job.trace ?? null,
     cancellable: job.cancellable && state === 'running',
+    recovery: unknown ? commitOfJob(job) : null,
+    unfinished: unknown,
   };
 }
 

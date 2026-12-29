@@ -52,7 +52,14 @@ export function ActivityScreen({ site }: { site: SiteView }) {
             Nothing has run on this site yet.
           </p>
         ) : null}
-        {rows.length > 0 ? <ActivityList siteId={site.id} days={activityDays(rows)} onCancel={cancel} /> : null}
+        {rows.length > 0 ? (
+          <ActivityList
+            siteId={site.id}
+            days={activityDays(rows)}
+            onCancel={cancel}
+            onSettled={() => void recorded.reload()}
+          />
+        ) : null}
       </div>
     </>
   );

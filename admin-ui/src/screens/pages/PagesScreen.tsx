@@ -131,7 +131,13 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked, choosingForGraph });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
   const failed = previewFailed(path) ? (
-    <AttemptFailed view={view} runningPreview={path.runningPreview} followedPreview={path.followedPreview} ops={ops} />
+    <AttemptFailed
+      view={view}
+      runningPreview={path.runningPreview}
+      followedPreview={path.followedPreview}
+      ops={ops}
+      onSettled={onStale}
+    />
   ) : null;
 
   return (

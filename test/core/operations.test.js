@@ -209,6 +209,22 @@ function abandoned(table, kind) {
   return { id: row.operation.id, generation };
 }
 
+test('get, list and wait: a row past its lease says its worker is gone, until recovery settles it', async () => {
+  const table = await openOperationTable(dbPath);
+  const gone = abandoned(table, 'unpublish');
+  const { row: alive } = table.accept({ kind: 'unpublish', org: 'acme-org', site: 'acme', input: {}, principal: 'operator:cli', idempotencyKey: null, requestHash: 'h', leaseUntil: Date.now() + 60_000, now: new Date() });
+  table.close();
+  const caller = createOperatorCaller(runtime());
+  const read = (id) => caller.operations.get({ site: 'acme', id });
+  assert.deepEqual([(await read(gone.id)).state, (await read(gone.id)).abandoned], ['running', true]);
+  assert.equal('abandoned' in (await read(alive.operation.id)), false, 'a live lease');
+  const { operations } = await caller.operations.list({ site: 'acme' });
+  assert.deepEqual(operations.filter((operation) => operation.abandoned).map((operation) => operation.id), [gone.id]);
+  assert.equal((await caller.operations.wait({ site: 'acme', id: gone.id, until: 'commit', timeoutMs: 0 })).abandoned, true);
+  await caller.operations.recover({ site: 'acme', waitMs: null });
+  assert.deepEqual([(await read(gone.id)).state, 'abandoned' in (await read(gone.id))], ['failed', false]);
+});
+
 test('recover: what the links say, never a second run; a live lease is left alone', async () => {
   const table = await openOperationTable(dbPath);
   const notStarted = abandoned(table, 'unpublish');

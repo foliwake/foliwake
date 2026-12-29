@@ -1,6 +1,7 @@
 // The durable delivery state a release view reads from the site's state database (opened read-only):
 // the cache refresh of the live release and the refreshes still queued (moved out of release.ts).
 import { existsSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 
 import { durableDeliveryState } from '../operations/delivery.js';
 import { messageText } from './message-text.js';
@@ -13,7 +14,7 @@ import type { PendingRefreshes } from './refresh-retry.js';
  * admin restart). `pending`: committed, the final refresh is not acknowledged yet (visitors may briefly
  * see the previous version); `complete`: acknowledged; `not_required`: committed with no cache
  * configured; `unknown`: the operation is not in this state database (another installation, a
- * restored database) — never presented as delivered.
+ * restored database) and no recovery refreshed the cache for it — never presented as delivered.
  */
 export interface LiveDelivery {
   operation: string | null;
@@ -28,7 +29,33 @@ export interface LiveDelivery {
   pendingAll: number;
 }
 
-export async function liveDelivery(dbPath: string, operationId: string | null, site: Site): Promise<LiveDelivery> {
+interface OperationRecord {
+  operation_id: unknown;
+  state: unknown;
+  intent: unknown;
+}
+
+/**
+ * The recovery that queued a refresh of the whole cache for `release`: a live release this database has no
+ * operation for gets one (src/publish/recover.ts), so its state is what is known about that release's cache.
+ */
+function recoveryOf(db: DatabaseSync, release: string): OperationRecord | undefined {
+  const rows = db
+    .prepare("SELECT operation_id, state, intent FROM operations WHERE kind = 'recovery_purge' ORDER BY rowid DESC")
+    .all() as unknown as OperationRecord[];
+  return rows.find((row) => {
+    const intent: unknown = JSON.parse(String(row.intent));
+    return isObject(intent) && intent.reconciled_through === release;
+  });
+}
+
+/** `release`: the live site release, for one whose own operation is not in this database. */
+export async function liveDelivery(
+  dbPath: string,
+  operationId: string | null,
+  site: Site,
+  release: string | null = null,
+): Promise<LiveDelivery> {
   const unknown: LiveDelivery = {
     operation: operationId,
     state: 'unknown',
@@ -52,20 +79,23 @@ export async function liveDelivery(dbPath: string, operationId: string | null, s
     const pendingAll = Number(
       (db.prepare("SELECT COUNT(*) AS n FROM invalidations WHERE state = 'pending'").get() as { n: unknown }).n,
     );
-    const row = db.prepare('SELECT state, intent FROM operations WHERE operation_id = ?').get(operationId) as
-      { state: unknown; intent: unknown } | undefined;
+    const own = db
+      .prepare('SELECT operation_id, state, intent FROM operations WHERE operation_id = ?')
+      .get(operationId) as OperationRecord | undefined;
+    const row = own ?? (release ? recoveryOf(db, release) : undefined);
     if (!row) return { ...unknown, pendingAll };
+    const recorded = String(row.operation_id);
     const rows = db
       .prepare(
         "SELECT phase, due_at, last_error FROM invalidations WHERE operation_id = ? AND state = 'pending' ORDER BY id",
       )
-      .all(operationId) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
+      .all(recorded) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
     const intent: unknown = JSON.parse(String(row.intent));
     const invalidation = isObject(intent) && isObject(intent.invalidation) ? intent.invalidation.state : null;
     const final = rows.find((r) => r.phase === 'final');
     const failed = rows.find((r) => typeof r.last_error === 'string' && r.last_error !== '');
     const base = {
-      operation: operationId,
+      operation: recorded,
       pending: rows.length,
       lastError: failed ? messageText(String(failed.last_error), site) : null,
       finalDueAt: final && Number.isFinite(Number(final.due_at)) ? new Date(Number(final.due_at)).toISOString() : null,

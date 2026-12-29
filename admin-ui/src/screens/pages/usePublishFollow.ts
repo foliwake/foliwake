@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { Job, ReleasePage } from '../../api/types';
-import { settleDelivery } from '../../operations';
+import { settleDelivery } from '../../publication-state';
 import type { SitePath } from '../path/use-site-path';
 
 export function usePublishFollow({

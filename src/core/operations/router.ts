@@ -14,6 +14,7 @@ import {
   operationSchema,
   operationWaitInput,
 } from './schemas.js';
+import { shownOperation } from './shown.js';
 import { type OperationTable, openOperationTable } from './table.js';
 import { waitFor } from './wait.js';
 
@@ -87,12 +88,10 @@ export const operationsRouter = router({
     .input(operationGetInput)
     .output(operationSchema)
     .query(({ ctx, input }) =>
-      withTable(
-        ctx,
-        input.site,
-        'read',
-        (table) => table.get(input.site, input.id)?.operation ?? Promise.reject(unknown()),
-      ),
+      withTable(ctx, input.site, 'read', (table) => {
+        const row = table.get(input.site, input.id);
+        return row ? shownOperation(row) : Promise.reject(unknown());
+      }),
     ),
   list: procedure
     .input(operationListInput)
@@ -100,7 +99,7 @@ export const operationsRouter = router({
     .query(({ ctx, input }) =>
       withTable(ctx, input.site, 'read', (table) => ({
         site: input.site,
-        operations: table.list(input.site, input.limit ?? 50).map((row) => row.operation),
+        operations: table.list(input.site, input.limit ?? 50).map((row) => shownOperation(row)),
       })),
     ),
   /**

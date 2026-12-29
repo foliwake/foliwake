@@ -6,7 +6,7 @@
 import { useState } from 'react';
 
 import type { Job, ReleasePage, SiteView } from '../../api/types';
-import { publicationPhase } from '../../operations';
+import { publicationPhase } from '../../publication-state';
 import { RollbackDialog, type RollbackRequest } from '../live-change/RollbackDialog';
 import { liveHostOf, roleReason, undoLabel, versionName } from '../live-change/texts';
 import { UnpublishDialog } from '../live-change/UnpublishDialog';

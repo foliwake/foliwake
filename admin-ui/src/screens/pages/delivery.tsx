@@ -6,13 +6,15 @@ import type { ReactNode } from 'react';
 
 import type { LiveDelivery, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
+import { RecoverAction } from '../../recovery/RecoverAction';
+import { CACHE } from '../../recovery/target';
 import { siteHash } from '../../routes';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 const code = 'bg-muted rounded px-1 py-0.5 font-mono text-xs';
 
-/** Cache update troubleshooting: the real recovery is the CLI's (no button here). */
+/** Cache update troubleshooting: the raw reasons, and the command for whoever works on the server. */
 export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) {
   return (
     <details className="text-sm" data-testid="delivery-troubleshooting">
@@ -20,9 +22,7 @@ export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) 
       <div className="mt-1 grid gap-1">
         {children}
         <p>
-          A cache update that does not complete is retried by{' '}
-          <code className={code}>foliwake operation recover --wait</code> on the server. It finishes interrupted
-          operations and pending cache updates; it does not publish pages again or create a new release.
+          On the server, <code className={code}>foliwake operation recover --wait</code> does the same as «Finish it».
         </p>
       </div>
     </details>
@@ -34,14 +34,18 @@ export function LiveDeliveryNote({
   delivery,
   generation,
   finishing,
+  onSettled,
 }: {
   site: SiteView;
   delivery: LiveDelivery | null | undefined;
   generation: number | null;
   finishing: boolean;
+  /** Reads live again, after a recovery. */
+  onSettled: () => void;
 }) {
   const cacheConfigured = useApp().cdn.current !== 'none';
   if (!delivery) return null;
+  const canPurge = cacheConfigured && site.cachePurgeToken !== 'none';
   const release = generation !== null ? `Live version ${generation}` : 'Live';
   if (delivery.state === 'pending') {
     return (
@@ -58,25 +62,25 @@ export function LiveDeliveryNote({
               The publication running in this admin finishes the cache update; this note updates when it is complete.
             </p>
           ) : site.cachePurgeToken === 'none' ? (
-            // Without a purge token the publisher holds the update (no purger): recover --wait alone cannot finish it.
+            // Without a purge token the publisher holds the update (no purger): recovery alone cannot finish it.
             <p data-testid="live-delivery-action">
-              No operation of this admin is finishing it, and this website has no cache purge token, so recovery cannot
-              send the update. Set a purge token variable in{' '}
+              This website has no cache purge token, so the update cannot be sent. Set a purge token variable in{' '}
               <a
                 className="text-primary underline underline-offset-4"
                 href={siteHash(site.id, 'settings', 'addresses')}
               >
                 Settings › Addresses &amp; access › Cache purge
               </a>
-              , then run <code className={code}>foliwake operation recover --wait</code> on the server, then Check now
-              in step 1.
+              ; then you can finish the update here.
             </p>
           ) : (
-            <p data-testid="live-delivery-action">
-              No operation of this admin is finishing it (it was published elsewhere, or the admin restarted). It stays
-              recorded: run <code className={code}>foliwake operation recover --wait</code> on the server, then Check
-              now in step 1.
-            </p>
+            <>
+              <p data-testid="live-delivery-action">
+                No publication of this server is finishing it: it was published elsewhere, or the server restarted. It
+                stays recorded.
+              </p>
+              <RecoverAction siteId={site.id} target={CACHE} onSettled={onSettled} announces={false} />
+            </>
           )}
           <DeliveryTroubleshooting>
             {delivery.lastError ? (
@@ -97,7 +101,9 @@ export function LiveDeliveryNote({
           <p>
             <strong>{release}: the cache update is not recorded in this admin&apos;s state database.</strong> The
             publication itself is live; whether visitors already get it through the cache is not known here.
+            {canPurge ? ' Finishing clears every page from the cache once.' : ''}
           </p>
+          {canPurge ? <RecoverAction siteId={site.id} target={CACHE} onSettled={onSettled} announces={false} /> : null}
         </AlertDescription>
       </Alert>
     );

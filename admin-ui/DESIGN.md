@@ -255,6 +255,13 @@ cards and dialogs. Pills only for avatars and the running-operations chip.
 - **Hover:** a deeper rail tint.
 - **Current page:** a proof sheet with a rule, leaf-green text and icon, semibold. Never the same as hover.
 
+### Finishing what stopped halfway
+
+One small outline button, «Finish it», under the sentence that says what stopped, never a primary: the area keeps its
+own. A line above says what it does. While it works the button keeps its place and the keyboard, with a spinner; the
+result takes its place as text, and the focus. It asks in a dialog only when live may change, and names what may go
+live. A failure is crimson text with the next step, and the button stays.
+
 ### The proof strip (source → preview → live)
 
 One ruled sheet in three columns, not three cards. A numbered register line runs across its top: each step

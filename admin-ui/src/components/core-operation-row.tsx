@@ -1,7 +1,9 @@
 // A core operation (core-operations.ts) as an OperationRow: its kind, state, stage ("rebuild: 120 of
 // 900 pages"), "step x of n" and steps as chips, the error when it failed, the time it started, its trace.
 import type { CoreOperation } from '../api/core';
-import { isActive, stepPosition } from '../core-operations';
+import { stepPosition } from '../core-operations';
+import { isActive, isStopped } from '../operation-state';
+import { RecoverAction } from '../recovery/RecoverAction';
 
 import { OperationRow, StepChip, type OperationKind, type OperationState } from '@/components/operation-row';
 import { TraceLink } from '@/components/trace-link';
@@ -38,6 +40,9 @@ const STATE: Record<
   unknown: { row: 'cancelled', label: 'Outcome unknown', badge: 'warning' },
 };
 
+/** Its worker is gone, whatever the row said last. */
+const STOPPED = { row: 'cancelled', label: 'Stopped halfway', badge: 'warning' } as const;
+
 type CoreStep = NonNullable<CoreOperation['steps']>[number];
 
 const STEP_STATE: Record<string, string> = { succeeded: 'done', running: 'running', failed: 'failed' };
@@ -53,9 +58,18 @@ const STEP_LABEL: Record<CoreStep['state'], string> = {
 };
 
 /** One recorded operation of core as an OperationRow (Activity's «All recorded operations»). */
-export function CoreOperationRow({ operation, testId }: { operation: CoreOperation; testId?: string }) {
+export function CoreOperationRow({
+  operation,
+  testId,
+  onSettled,
+}: {
+  operation: CoreOperation;
+  testId?: string;
+  /** Reads the operation again, after a recovery settled it. */
+  onSettled: () => void;
+}) {
   const kind = KIND[operation.kind] ?? { label: operation.kind, icon: 'other' as const };
-  const state = STATE[operation.state];
+  const state = operation.abandoned ? STOPPED : STATE[operation.state];
   const position = stepPosition(operation);
   const active = isActive(operation);
   return (
@@ -95,7 +109,17 @@ export function CoreOperationRow({ operation, testId }: { operation: CoreOperati
             ))
           : undefined
       }
-      summary={operation.error ? <p className="text-destructive text-sm">{operation.error.message}</p> : null}
+      summary={
+        <>
+          {operation.error ? <p className="text-destructive text-sm">{operation.error.message}</p> : null}
+          <RecoverAction
+            siteId={operation.site}
+            target={{ kind: 'operation', id: operation.id }}
+            needed={isStopped(operation)}
+            onSettled={onSettled}
+          />
+        </>
+      }
       trace={<TraceLink trace={operation.trace} />}
       details={
         <>

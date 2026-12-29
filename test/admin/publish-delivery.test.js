@@ -197,6 +197,24 @@ test('liveDelivery (state database, read-only): pending with the last purge erro
   } finally {
     publisher.close();
   }
+  // A lost state database: the live release is not in it, until a recovery refreshed the whole cache for it.
+  const cold = await setup({ purger: purgerOf(), settleDelayMs: 50 });
+  try {
+    const { site_release: release, operation } = (await cold.publisher.status()).live;
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbIn(cold.ws));
+    db.exec('DELETE FROM invalidations; DELETE FROM operations;');
+    db.close();
+    assert.equal((await liveDelivery(dbIn(cold.ws), operation, SITE, release)).state, 'unknown');
+    await cold.publisher.recover();
+    assert.equal((await liveDelivery(dbIn(cold.ws), operation, SITE, release)).state, 'pending', 'its final refresh waits');
+    await cold.publisher.runInvalidations({ wait: true, timeoutMs: 5000 });
+    assert.equal((await liveDelivery(dbIn(cold.ws), operation, SITE, release)).state, 'complete');
+    const other = `sr_${'f'.repeat(32)}`;
+    assert.equal((await liveDelivery(dbIn(cold.ws), operation, SITE, other)).state, 'unknown', 'not for another release');
+  } finally {
+    cold.publisher.close();
+  }
   const bare = await setup({ purger: null, settleDelayMs: 50 });
   try {
     await writeContent(bare.ws, 'questions.md', questionsPage('ld-2'));

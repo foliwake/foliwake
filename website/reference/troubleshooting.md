@@ -29,9 +29,9 @@ prepare` makes release 1 as well.
 
 **Preview is unavailable from another machine.** Beyond loopback, preview requires HTTPS and a preview token. Keep both draft pages and draft media behind that protection. See [configuration and storage](/guide/configuration-storage).
 
-**An operation was interrupted.** With the same site configuration, run `pnpm foliwake operation recover --wait`, then inspect `pnpm foliwake site status`. If the state directory was lost or restored from an older backup, see [cache work after a state restore](#cache-work-after-a-state-restore). Keep current backups of both state and bucket.
+**An operation was interrupted.** Press [**Finish it**](/guide/preview-publish#finish-what-stopped-halfway) where the dashboard says so, or, with the same site configuration, run `pnpm foliwake operation recover --wait`, then inspect `pnpm foliwake site status`. If the state directory was lost or restored from an older backup, see [cache work after a state restore](#cache-work-after-a-state-restore). Keep current backups of both state and bucket.
 
-**Changes do not appear live.** `dev` shows working files, `preview` shows saved drafts, and live shows selected published pages. Check the chosen page ID with `pnpm foliwake page changes --changed`, then publish it explicitly. If a cache is in use, `--wait` waits within a bounded timeout. A successful publication with cache refresh pending is already committed; use `operation recover --wait` to retry the remaining cache work. Exit code 3 from recovery means work is still pending.
+**Changes do not appear live.** `dev` shows working files, `preview` shows saved drafts, and live shows selected published pages. Check the chosen page ID with `pnpm foliwake page changes --changed`, then publish it explicitly. If a cache is in use, `--wait` waits within a bounded timeout. A successful publication with cache refresh pending is already committed; use **Finish it** or `operation recover --wait` to retry the remaining cache work. Exit code 3 from recovery means work is still pending.
 
 ## Cache work after a state restore
 

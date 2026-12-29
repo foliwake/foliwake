@@ -240,7 +240,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     return { available: false as const, reason: describeFailure(error), selections, links: linkInfo };
   }
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
-  const delivery = live ? await liveDelivery(site.dbPath, live.operation, site).catch((): LiveDelivery => ({ operation: live.operation, state: 'unknown', pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 })) : null;
+  const delivery = live ? await liveDelivery(site.dbPath, live.operation, site, live.release).catch((): LiveDelivery => ({ operation: live.operation, state: 'unknown', pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 })) : null;
   const attempt = lastAttempt(jobs, await latestRecordedAttempt(site.dbPath).catch(() => null), site);
   // §2.2: problems of the last attempt. A failed attempt left the older preview in place: its problem is shown
   // once, above the list. The current preview's attempt may have left pages out (content errors).

@@ -1,17 +1,20 @@
 // The one result slot of the code strip: a Release or rollback this page started, while it runs and
 // once when it ends. A finished release offers Undo (the previous code, confirmed like any rollback).
 import { CircleAlert, CircleCheck } from 'lucide-react';
+import { useRef } from 'react';
 
 import { shortSha } from '@/lib/commit';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/spinner';
 
 import { when } from '@/lib/time';
+import { RecoverAction } from '../../recovery/RecoverAction';
+import type { RecoveryTarget } from '../../recovery/target';
 import type { CodeRollout, Run } from './use-code-rollout';
 
 const OK_STATES = ['done', 'committed', 'invalidation_pending', 'noop'];
 
-type Outcome = { tone: 'running' | 'ok' | 'failed'; text: string };
+type Outcome = { tone: 'running' | 'ok' | 'failed' | 'unknown'; text: string };
 
 function failure(run: Run, what: string): string | null {
   if (run.error) return `${what} failed: ${run.error.message}`;
@@ -33,11 +36,28 @@ function success(run: Run, liveSha: string | null): string {
 function outcomeOf(run: Run, liveSha: string | null): Outcome | null {
   const what = run.kind === 'release' ? 'Release' : 'Rollback';
   if (!run.finishedAt) return { tone: 'running', text: `${what} running since ${when(run.startedAt)}…` };
+  if (isUnknown(run)) {
+    return {
+      tone: 'unknown',
+      text: `Not known yet whether live changed: the ${what.toLowerCase()} got no answer from the storage.`,
+    };
+  }
   const failed = failure(run, what);
   if (failed) return { tone: 'failed', text: failed };
   if (!run.result) return null;
   return { tone: 'ok', text: success(run, liveSha) };
 }
+
+/** The commit was sent and its answer never came. */
+const isUnknown = (run: Run): boolean => run.result?.state === 'commit_unknown';
+
+const commitOfRun = (run: Run): RecoveryTarget => ({
+  kind: 'commit',
+  id: `code ${run.startedAt}`,
+  of: 'live',
+  from: run.startedAt,
+  to: run.finishedAt ?? new Date().toISOString(),
+});
 
 /** The commit live runs now, short. */
 export function liveSha(rollout: CodeRollout): string | null {
@@ -51,7 +71,26 @@ export function releasedHere(rollout: CodeRollout): boolean {
   return Boolean(run && run.kind === 'release' && outcomeOf(run, null)?.tone === 'ok');
 }
 
-export function ResultSlot({ rollout, onUndo }: { rollout: CodeRollout; onUndo: () => void }) {
+/** «Finish it» of a run whose answer never came; its result stays when the rollout moves on. */
+function UnknownRun({ siteId, rollout }: { siteId: string; rollout: CodeRollout }) {
+  const run = rollout.run;
+  const last = useRef<Run | null>(null);
+  const needed = run !== null && isUnknown(run);
+  if (needed) last.current = run;
+  if (!last.current) return null;
+  return (
+    <RecoverAction
+      siteId={siteId}
+      target={commitOfRun(last.current)}
+      needed={needed}
+      onSettled={() => void rollout.reread()}
+      announces={false}
+      className="basis-full"
+    />
+  );
+}
+
+export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollout: CodeRollout; onUndo: () => void }) {
   const run = rollout.run;
   const outcome = run ? outcomeOf(run, liveSha(rollout)) : null;
   const ready = rollout.view?.available ? rollout.view : null;
@@ -63,7 +102,7 @@ export function ResultSlot({ rollout, onUndo }: { rollout: CodeRollout; onUndo: 
         <>
           {outcome.tone === 'running' ? <Spinner /> : null}
           {outcome.tone === 'ok' ? <CircleCheck className="text-success size-4 shrink-0" aria-hidden="true" /> : null}
-          {outcome.tone === 'failed' ? (
+          {outcome.tone === 'failed' || outcome.tone === 'unknown' ? (
             <CircleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
           ) : null}
           <p data-testid={outcome.tone === 'running' ? 'rollout-running' : 'rollout-result'}>{outcome.text}</p>
@@ -74,6 +113,7 @@ export function ResultSlot({ rollout, onUndo }: { rollout: CodeRollout; onUndo: 
           ) : null}
         </>
       ) : null}
+      <UnknownRun siteId={siteId} rollout={rollout} />
     </div>
   );
 }

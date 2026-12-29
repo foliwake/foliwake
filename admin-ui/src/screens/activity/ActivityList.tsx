@@ -4,6 +4,9 @@
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 
+import { RecoverAction } from '../../recovery/RecoverAction';
+import { keyOf } from '../../recovery/target';
+import { useShownRecovery } from '../../recovery/use-recovery';
 import { siteHash } from '../../routes';
 import { timeOf } from '../history/version-text';
 import type { ActivityDay, ActivityRow } from './activity-rows';
@@ -84,6 +87,7 @@ function Failed({ row }: { row: ActivityRow }) {
 const STATE_WORDS: Partial<Record<ActivityRow['state'], string>> = {
   cancelled: 'Cancelled',
   unknown: 'Outcome unknown',
+  stopped: 'Stopped halfway',
 };
 
 function End({ siteId, row, open, toggle, onCancel }: EndProps) {
@@ -172,7 +176,30 @@ function Problem({ row }: { row: ActivityRow }) {
   );
 }
 
-function Row({ siteId, row, onCancel }: { siteId: string; row: ActivityRow; onCancel?: (row: ActivityRow) => void }) {
+/** «Finish it» under a row that stopped halfway, and its result once it is finished. */
+function Unfinished({ siteId, row, onSettled }: { siteId: string; row: ActivityRow; onSettled: () => void }) {
+  const shown = useShownRecovery(siteId);
+  if (!row.recovery || (!row.unfinished && shown !== keyOf(row.recovery))) return null;
+  return (
+    <RecoverAction
+      siteId={siteId}
+      target={row.recovery}
+      needed={row.unfinished}
+      onSettled={onSettled}
+      className="col-start-2 col-end-4 mt-1.5 mb-2 max-w-[46rem] max-md:col-end-3"
+    />
+  );
+}
+
+interface RowProps {
+  siteId: string;
+  row: ActivityRow;
+  onCancel?: (row: ActivityRow) => void;
+  /** Reads the list again, after a recovery settled a row. */
+  onSettled: () => void;
+}
+
+function Row({ siteId, row, onCancel, onSettled }: RowProps) {
   const [open, setOpen] = useState(false);
   const ids = row.source === 'job' ? { 'data-job': row.id } : { 'data-operation': row.id };
   return (
@@ -197,20 +224,13 @@ function Row({ siteId, row, onCancel }: { siteId: string; row: ActivityRow; onCa
         toggle={() => setOpen(!open)}
         onCancel={onCancel ? () => onCancel(row) : undefined}
       />
+      <Unfinished siteId={siteId} row={row} onSettled={onSettled} />
       {open ? <Problem row={row} /> : null}
     </li>
   );
 }
 
-export function ActivityList({
-  siteId,
-  days,
-  onCancel,
-}: {
-  siteId: string;
-  days: ActivityDay[];
-  onCancel?: (row: ActivityRow) => void;
-}) {
+export function ActivityList({ siteId, days, onCancel, onSettled }: Omit<RowProps, 'row'> & { days: ActivityDay[] }) {
   return (
     <div className="bg-card rounded-xl border pt-1 pb-2" data-testid="activity-list">
       {days.map((day) => (
@@ -218,7 +238,7 @@ export function ActivityList({
           <h2 className="text-muted-foreground px-5 pt-3.5 pb-1.5 text-xs font-semibold max-md:px-4">{day.label}</h2>
           <ul>
             {day.rows.map((row) => (
-              <Row key={row.key} siteId={siteId} row={row} onCancel={onCancel} />
+              <Row key={row.key} siteId={siteId} row={row} onCancel={onCancel} onSettled={onSettled} />
             ))}
           </ul>
         </section>

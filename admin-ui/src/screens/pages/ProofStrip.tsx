@@ -157,7 +157,7 @@ function PreviewStation({ props, strip }: { props: PathStripProps; strip: StripA
 const CACHE_TEXT = {
   complete: 'Cache updated',
   pending: 'Cache update pending',
-  unknown: 'Cache update not confirmed — foliwake operation recover --wait',
+  unknown: 'Cache update not confirmed',
   'no-cache': null,
   'no-token': 'Cache without a purge token',
 } as const;

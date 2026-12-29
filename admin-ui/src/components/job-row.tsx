@@ -3,6 +3,10 @@
 import type { Job } from '../api/types';
 import { Elapsed, KIND, jobStatus, jobSummary, useElapsed } from '../operations';
 
+import { isCommitUnknown } from '../publication-state';
+import { RecoverAction } from '../recovery/RecoverAction';
+import { commitOfJob } from '../recovery/target';
+
 import { OperationRow, StepChip } from './operation-row';
 import { ProblemList, problemSummary } from './problem-list';
 import { TraceLink } from './trace-link';
@@ -64,7 +68,17 @@ export function JobRow({
             <ProblemList problems={job.problems} testId="job-problems" />
           </div>
         ) : (
-          <p data-testid="job-summary">{jobSummary(job, jobs, seconds)}</p>
+          <>
+            <p data-testid="job-summary">{jobSummary(job, jobs, seconds)}</p>
+            {isCommitUnknown(job) ? (
+              <RecoverAction
+                siteId={job.site}
+                target={commitOfJob(job)}
+                onSettled={() => undefined}
+                announces={false}
+              />
+            ) : null}
+          </>
         )
       }
       onCancel={job.state === 'running' && job.cancellable && onCancel ? () => onCancel(job) : undefined}

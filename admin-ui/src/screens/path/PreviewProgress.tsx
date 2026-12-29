@@ -2,7 +2,8 @@
 // notice or the starting line first, the elapsed time.
 import type { Job } from '../../api/types';
 import { OperationRow, StepChip } from '../../components/operation-row';
-import { Elapsed, overdueLine, startingLine, useElapsed } from '../../operations';
+import { Elapsed, startingLine, useElapsed } from '../../operations';
+import { overdueLine } from '../../publication-state';
 import { STEP_LABEL } from './step-labels';
 
 /** `title`, `className`, `fetching`: as card 1 of the path strip shows it (default: the stand-alone row). */
