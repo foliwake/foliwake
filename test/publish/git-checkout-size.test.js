@@ -499,6 +499,8 @@ describe('the size of a server checkout', () => {
       'git@example.com:acme/site?token=not-real',
       'git@example.com:acme/site#not-real',
       'git:not-real@example.com:acme/site',
+      'https://DOMAIN\\someone:not-real@example.com/acme/site.git',
+      'https://exa\tmple/someone:not-real@example.com/acme/site.git',
       'https:///someone:not-real@example.com/acme/site.git',
       'https:someone:not-real@example.com/acme/site.git',
       'https://someone:not-real@example.com:port/acme/site.git',

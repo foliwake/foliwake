@@ -1058,9 +1058,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     while it waited is refused (`CODE_SETTINGS_CHANGED`): start it again. A new repository address
     reaches the checkout's `origin` after the same wait of at most 2 minutes; when the checkout is busy for longer, the
     server's log says so and `origin` stays: set the repository back and again.
-- An address of a code repository with a password, a query or a fragment is refused (`CODE_REPOSITORY_INVALID`, for a
-  fetch `CODE_FETCH_UNAVAILABLE`), in every form. Git's own variables (`GIT_*`) around the server or a command do not
-  reach the Git commands that work on a site's checkout.
+- An address of a code repository with a password, a query, a fragment, a backslash or a space inside is refused
+  (`CODE_REPOSITORY_INVALID`, for a fetch `CODE_FETCH_UNAVAILABLE`), in every form. Git's own variables (`GIT_*`) around
+  the server or a command do not reach the Git commands that work on a site's checkout.
 - The checkout remembers the last 20 branch tips it fetched, so a fetch brings only what is new, and
   `foliwake server` cleans it (`git gc`) when it has more than five packs: it looks 5 minutes after its start and then
   every hour, and the log says what a cleaning gave (`[code] site …: its Git checkout was cleaned, …`).

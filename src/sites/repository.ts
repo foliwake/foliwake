@@ -77,7 +77,8 @@ const shortFormHasPassword = (address: string): boolean => /^[^@/]*:[^@/]*@/.tes
  */
 export function hasSecretPart(repository: string): boolean {
   const address = repository.trim();
-  if (/[?#]/.test(address)) return true;
+  // A backslash or a space inside: what comes before the host is read in more than one way.
+  if (/[?#\\\s]/.test(address)) return true;
   return isUrl(address) ? urlHasPassword(address) : shortFormHasPassword(address);
 }
 
