@@ -1,6 +1,6 @@
 # Feature status
 
-Foliwake is an **early beta**. It runs real sites, and everything below may still change between versions.
+Foliwake is an **early beta**. We run our own sites on it, and everything below may still change between versions.
 
 "Available" means the feature is on `main` and covered by its tests. It does not mean that a particular server runs it.
 What each feature cannot do yet is in the [current limitations](/reference/limitations).

@@ -35,9 +35,10 @@ ship CSS and JavaScript without touching content. Every release can be rolled ba
 It is not a CMS and not a static site generator: you keep your CMS, and there is no site-wide rebuild.
 
 > [!WARNING]
-> **Early beta.** Foliwake runs real sites, and it still changes often: commands, settings and storage formats may
-> change between versions, sometimes without a migration, and the server has no versioned releases yet. If you run a
-> site on it, pin the server's image and back up before each update; if you need stable versions, wait. See
+> **Early beta.** We run our own sites on Foliwake, and it still changes often: commands, settings and storage formats
+> may change between versions, sometimes without a migration, and the server has no versioned releases yet. Try it and
+> report what breaks; do not run a production site on it yet. If you do anyway, pin the server's image and back up before
+> each update. See
 > [feature status](https://docs.foliwake.org/reference/status) and
 > [current limitations](https://docs.foliwake.org/reference/limitations).
 

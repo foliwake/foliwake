@@ -5,8 +5,8 @@ the change back. Everything stays on your computer: the server runs in Docker an
 You need no cloud account, no S3 bucket and no sign-up with us.
 
 ::: warning Early beta
-Foliwake is an early beta. It runs real sites, but commands, settings and storage formats may change between versions,
-sometimes without a migration. Before you put a site of your own on it, see [feature status](/reference/status) and
+Foliwake is an early beta. Commands, settings and storage formats may change between versions, sometimes without a
+migration. Do not run a production site on it yet. See [feature status](/reference/status) and
 [current limitations](/reference/limitations).
 :::
 
