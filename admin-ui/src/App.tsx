@@ -4,13 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { AdminApi, ApiError } from './api/client';
 import { CoreClient } from './api/core';
-import type {
-  CdnProvidersView,
-  PluginRegistryView,
-  ProjectView,
-  RawSiteConfig,
-  SharedSettings,
-} from './api/types';
+import type { CdnProvidersView, PluginRegistryView, ProjectView, RawSiteConfig, SharedSettings } from './api/types';
 import { AppContext, outcomeFromError, type AppState, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
 import { readInstallation, useRefreshInPlace } from './refresh-in-place';
