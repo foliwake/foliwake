@@ -3,7 +3,8 @@
 // a real server, whose answers are those of `page check` for the same files, with the name each is about.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
@@ -46,7 +47,7 @@ before(async () => {
   await create('signs/plain', '#11aa11');
   await media.trash(change(await create('signs/thrown', '#1111aa')));
   await placed(t, 'voice/talk', MP3, { ext: 'mp3' });
-  for (const name of ['FOLIWAKE_SERVER', 'FOLIWAKE_TOKEN']) env[name] = process.env[name];
+  for (const name of ['FOLIWAKE_SERVER', 'FOLIWAKE_TOKEN', 'FOLIWAKE_CONFIG_DIR']) env[name] = process.env[name];
 });
 after(async () => {
   await t?.close();
@@ -216,10 +217,12 @@ test('what the build does not come to is told as not checked, and the check as i
   assert.deepEqual(codesOf(said), ['9 signs/arn CONTENT_ASSET_UNKNOWN'], 'the other pages are checked all the same');
   const unread = said.unread.map(({ file, line }) => `${file}:${line}`);
   assert.deepEqual(unread, [
-    'content/binary.md:null',
-    'content/fence.md:9',
-    'content/front.md:2',
     'gone:null',
+    'content/binary.md:null',
+    'content/block.md:1',
+    'content/fence.md:10',
+    'content/front.md:1',
+    'content/front.md:2',
     'content/block.md:10',
     'content/block.md:14',
   ]);
@@ -245,32 +248,32 @@ test('without an answer nothing is called right: no link, no sign-in, no server'
 test('pages without a name ask nobody', T, async () => {
   const config = await project({ isLinked: false });
   await write(folder, 'content/a.md', page('a', 'No pictures.'));
-  const { catalog, complete, references } = await checked(config);
+  const { catalog, complete, references } = await checked(config, { site: undefined });
   assert.deepEqual([catalog, complete, references], [{ state: 'not-asked' }, true, 0]);
 });
 
 const HERO = (src) => `\`\`\`component\nname: hero\ntitle: T\nimage:\n  src: ${src}\n  alt: x\n\`\`\``;
-const LESSON = '```component\nname: lesson\ntitle: T\nsteps:\n  - title: S\n    body: "[x](asset:voice/talk)"\n```';
+const STEP = 'steps:\n  - id: s\n    title: S\n    body: "[x](asset:voice/talk)"';
+const LESSON = `\`\`\`component\nname: lesson\nlessonId: l\n${STEP}\n\`\`\``;
 const LISTEN = '[Listen](asset:voice/talk)';
 /** Body, the rest of the front matter, and the lines of what was not checked. */
 const NOT_CHECKED = {
   'links of a page that stops, one of them wrong': [
     `${LISTEN}\n\n[x](asset:Bad/Name)\n\n:::nope\n\nx\n\n:::`,
     V2,
-    [10, 12],
+    [1, 10, 12],
   ],
   'a link of a page with another error': [`${LISTEN}\n\n![x](asset:signs/arn)`, '', [9]],
   'a link around a wrong picture': [`[![x](asset:signs/arn) Listen](asset:voice/talk)`, '', [9]],
-  'a link in the text of a component': [LESSON, '', [9]],
   'an image of a component that is no mapping': [
     '```component\nname: hero\ntitle: T\nimage: asset:signs/arn\n```',
     '',
-    [9],
+    [12],
   ],
   'a component in a list': [`- ${HERO('asset:signs/arn').replaceAll('\n', '\n  ')}`, '', [9]],
   'a component with more after its name': [HERO('asset:signs/arn').replace('component', 'component hero'), '', [9]],
   'raw HTML': ['<img src="asset:signs/arn">', '', [9]],
-  'a list of page images': ['Text.', 'image: [asset:signs/arn]\n', [5]],
+  'a list of page images': ['Text.', 'image: [asset:signs/arn]\n', [1]],
 };
 
 for (const [what, [body, fields, lines]] of Object.entries(NOT_CHECKED)) {
@@ -283,6 +286,52 @@ for (const [what, [body, fields, lines]] of Object.entries(NOT_CHECKED)) {
   });
 }
 
+/** What a page writes, and the name, line and code that is told. */
+const REFUSED = {
+  'a link in letters of another case': ['[x](Asset:voice/talk)', 'voice/talk 9 CONTENT_URL_SCHEME'],
+  'a link with an entity in its scheme': ['[x](ASSET&#58;voice/talk)', 'voice/talk 9 CONTENT_URL_SCHEME'],
+  'a picture in letters of another case': ['![x](Asset:signs/arm)', 'signs/arm 9 CONTENT_IMAGE_PATH'],
+  'a link in the text of a component': [LESSON, 'voice/talk 15 CONTENT_URL_SCHEME'],
+  'such a link with an entity': [LESSON.replace('asset:', 'asset&#58;'), 'voice/talk 15 CONTENT_URL_SCHEME'],
+};
+
+for (const [what, [body, expected]] of Object.entries(REFUSED)) {
+  test(`refused by the validator, and told with its name: ${what}`, T, async () => {
+    const config = await project();
+    await write(folder, 'content/a.md', page('a', body));
+    const { problems, references, unread } = await checked(config);
+    assert.deepEqual(
+      problems.map(({ name, line, code }) => `${name} ${line} ${code}`),
+      [expected],
+    );
+    assert.deepEqual([references, unread], [1, []]);
+  });
+}
+
+test('the word of the scheme in a text of a component is no reference', T, async () => {
+  const config = await project();
+  await write(
+    folder,
+    'content/a.md',
+    page('a', HERO('asset:signs/arm').replace('title: T', 'title: "asset:signs/arn"')),
+  );
+  const { problems, references, complete } = await checked(config);
+  assert.deepEqual([problems, references, complete], [[], 1, true]);
+});
+
+test('a page with an error that is about no reference is not checked to the end', T, async () => {
+  const config = await project();
+  await write(folder, 'content/a.md', page('a', 'Text.\n\n![x](./gone.png)'));
+  const said = await checked(config);
+  assert.deepEqual([said.problems, unreadIn(said), said.complete], [[], ['content/a.md:11'], false]);
+});
+
+test('a wrong picture in a link is told once, beside the link', T, async () => {
+  const config = await project();
+  await write(folder, 'content/a.md', page('a', '[![x](asset:signs/arn) Listen](asset:voice/talk)'));
+  assert.deepEqual(codesOf(await checked(config)), ['9 signs/arn CONTENT_ASSET_UNKNOWN']);
+});
+
 test('a name in a component that was not built is not taken for the same name in a later one', T, async () => {
   const config = await project();
   const good = HERO('asset:signs/arm');
@@ -292,7 +341,11 @@ test('a name in a component that was not built is not taken for the same name in
     page('a', `:::hero\n\n## T\n\n${good}\n\n:::\n\n${good}`, 'authoring: blocks-v1\n'),
   );
   const said = await checked(config);
-  assert.deepEqual([unreadIn(said), said.complete], [['content/a.md:14'], false], JSON.stringify(said));
+  assert.deepEqual(
+    [unreadIn(said), said.complete],
+    [['content/a.md:14', 'content/a.md:14'], false],
+    JSON.stringify(said),
+  );
 });
 
 test('pages that were read already are built from that reading, whatever became of the folder', T, async () => {
@@ -303,6 +356,25 @@ test('pages that were read already are built from that reading, whatever became 
     pages.map(({ source, id, assetNames }) => [source, id, assetNames.map(({ occ }) => occ)]),
     [['a.md', 'a', ['body:image:1']]],
   );
+});
+
+test('each page is read once, for its names and for the build alike', T, async (context) => {
+  const config = await project();
+  const file = await write(folder, 'content/a.md', page('a', '![x](asset:signs/arm)'));
+  const { readFile } = fs;
+  let reads = 0;
+  context.mock.method(fs, 'readFile', (at, ...more) => {
+    if (at === file) reads += 1;
+    return readFile(at, ...more);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await checked(config)).complete, true);
+    assert.equal(reads, 1);
+  } finally {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test('a folder of another site, or of another server, is no answer about the one that is meant', T, async () => {
@@ -316,6 +388,39 @@ test('a folder of another site, or of another server, is no answer about the one
   assert.equal((await checked(own, { server })).catalog.state, 'other-site');
   assert.equal((await checked(own, { server: `${t.api.base}/` })).complete, true);
   assert.equal((await checked(own, { site: undefined })).complete, true);
+});
+
+test('whose files they are is known without a sign-in, and asked for before the names', T, async () => {
+  await write(folder, 'content/a.md', page('a', 'No pictures.'));
+  const other = await project({ linkedTo: 'b' });
+  setEnv({ FOLIWAKE_TOKEN: undefined, FOLIWAKE_CONFIG_DIR: path.join(folder, 'no-sign-in') });
+  const said = await checked(other);
+  assert.deepEqual([said.catalog, said.complete], [{ state: 'other-site', site: 'b', by: t.api.base }, false]);
+  const own = await checked(await project());
+  assert.deepEqual([own.catalog.state, own.complete], ['not-asked', true]);
+});
+
+test('a folder that does not say of which site it is, is no answer about one', T, async () => {
+  await write(folder, 'content/a.md', page('a', 'No pictures.'));
+  const config = await project({ isLinked: false });
+  const said = await checked(config);
+  assert.deepEqual([said.catalog.state, said.complete], ['unanswered', false]);
+  assert.match(said.catalog.why, /not linked to a site/);
+});
+
+test('a site whose storage is at hand is on the server it is linked to, and on no other', T, async () => {
+  const config = t.project.file;
+  const { codeRoot } = await t.runtime.siteSettings('a');
+  const asOf = async (server) => (await checked(config, { server })).catalog.state;
+  assert.equal(await asOf(t.api.base), 'other-site', 'it is linked to none');
+  const link = path.join(codeRoot, '.foliwake/connection.json');
+  await write(codeRoot, '.foliwake/connection.json', JSON.stringify({ server: t.api.base, site: 'a', org: 'default' }));
+  try {
+    assert.notEqual(await asOf(t.api.base), 'other-site');
+    assert.equal(await asOf('https://cms.example.com'), 'other-site');
+  } finally {
+    await rm(link);
+  }
 });
 
 test('another site is told also when the pages name nothing', T, async () => {

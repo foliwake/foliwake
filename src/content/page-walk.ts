@@ -270,6 +270,7 @@ function visitLink({ index, report, definitions }: WalkFacts, node: Link | LinkR
   const checked = checkLinkUrl(url);
   if (!checked.ok) {
     report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix);
+    if (checked.isAsset) index.refusedAssets.push({ reference: url, ...startOf(node) });
   } else if (checked.pathname !== null && !isDataLinkNode(node)) {
     index.links.push({ pathname: checked.pathname, url, ...startOf(node) });
   }

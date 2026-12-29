@@ -77,7 +77,7 @@ export function placedImageReferences(tree: Root): PlacedImage[] {
   return references;
 }
 
-/** What a component fence says of images; `problem`: why it cannot be read, so that nobody knows. */
+/** What a component fence says of images; `problem`: why it is refused, so that nobody knows them all. */
 interface ComponentImages {
   images: Array<{ field: string; value: string }>;
   problem: string | null;
@@ -90,32 +90,20 @@ function componentOf(node: Code, ancestors: readonly Nodes[]): ComponentImages |
   const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
   if (parsed.issues.length > 0) return { images: [], problem: parsed.issues[0]!.message };
   const { name, images, diagnostics } = validateComponent(parsed.contents, parsed.sourceOf);
-  const problem = name === null ? (diagnostics[0]?.message ?? 'The component has no known name.') : null;
+  const nameless = name === null ? 'The component has no known name.' : null;
+  const problem = diagnostics[0]?.message ?? nameless;
   return { images: images.map(({ field, value }) => ({ field, value })), problem };
 }
 
 const NOT_AT_TOP = 'A component fence must be at the top level of the page, with nothing after `component`.';
-const RAW_HTML = 'It names an item in raw HTML, which a page may not have.';
-const NOT_IN_AN_IMAGE_FIELD = 'It names an item outside of its image fields, or in one that is not written rightly.';
 
-/** How often a text writes the scheme of a reference to an item of the media catalog, with a name after it. */
-const itemsWritten = (value: string): number => value.match(/\basset:(?=\S)/g)?.length ?? 0;
-
-/** Why it is not known which items a component fence or raw HTML names; null: it is, or it names none. */
-function whyUnread(node: Nodes, ancestors: readonly Nodes[]): string | null {
-  if (node.type === 'html') return itemsWritten(node.value) > 0 ? RAW_HTML : null;
-  if (node.type !== 'code' || node.lang !== 'component') return null;
-  const component = componentOf(node, ancestors);
-  if (component === null) return itemsWritten(node.value) > 0 ? NOT_AT_TOP : null;
-  const known = component.images.reduce((sum, { value }) => sum + itemsWritten(value), 0);
-  return component.problem ?? (itemsWritten(node.value) > known ? NOT_IN_AN_IMAGE_FIELD : null);
-}
-
-/** The component fences and raw HTML of which it is not known what they name, each with its line. */
-export function unreadNames(tree: Root): Array<{ line: number; why: string }> {
+/** The component fences that are refused, so that it is not known what they would name, each with its line. */
+export function unreadComponents(tree: Root): Array<{ line: number; why: string }> {
   const unread: Array<{ line: number; why: string }> = [];
-  visitParents(tree, (node, ancestors) => {
-    const why = whyUnread(node, ancestors);
+  visitParents(tree, 'code', (node, ancestors) => {
+    if (node.lang !== 'component') return;
+    const component = componentOf(node, ancestors);
+    const why = component === null ? NOT_AT_TOP : component.problem;
     if (why !== null) unread.push({ line: startOf(node).line, why });
   });
   return unread;

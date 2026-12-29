@@ -6,7 +6,7 @@ import { type SourcePosition, isMap, isScalar, nodeOffset, parseYaml } from '@fo
 
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { type NamedAsset, namedAssets } from './page-assets.js';
-import { unreadNames } from './page-image-references.js';
+import { unreadComponents } from './page-image-references.js';
 import { type PageMapping, frontMatterOptions, mergeMapping } from './page-mapping.js';
 import { dialectOf, parsePage } from './page.js';
 import { readSections } from './sections.js';
@@ -72,6 +72,6 @@ export function pageAssetNames(text: string, { mapping, authoringDefault }: Page
     id: front.meta.id,
     path: front.meta.path,
     named: namedAssets(tree, front.fields[PAGE_IMAGE], imageAt),
-    unread: [...(isUnclosed ? [UNCLOSED] : []), ...unreadFrontMatter(front, imageAt), ...unreadNames(tree)],
+    unread: [...(isUnclosed ? [UNCLOSED] : []), ...unreadFrontMatter(front, imageAt), ...unreadComponents(tree)],
   };
 }

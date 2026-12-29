@@ -18,6 +18,8 @@ export interface MarkdownFieldIssue {
   position: SourcePosition;
   message: string;
   fix: string;
+  /** The address of a link that would name an item of the media catalog elsewhere. */
+  refusedAsset?: string;
 }
 
 /** A path-absolute link in a Markdown field (checked against the site's pages). */
@@ -118,7 +120,9 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
       if (ancestors.some(isLinkNode)) issues.push({ ...nestedLinkIssue(node.url), position: at(node) });
       const checked = checkLinkUrl(node.url);
       if (!checked.ok) {
-        issues.push({ code: 'CONTENT_URL_SCHEME', position: at(node), message: checked.message, fix: checked.fix });
+        const { message, fix, isAsset } = checked;
+        const refused = isAsset ? { refusedAsset: node.url } : {};
+        issues.push({ code: 'CONTENT_URL_SCHEME', position: at(node), message, fix, ...refused });
       } else if (checked.pathname !== null) {
         links.push({ pathname: checked.pathname, url: node.url, position: at(node) });
       }

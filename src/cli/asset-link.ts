@@ -24,14 +24,15 @@ const UNLINKED: AssetLink = {
   fix: 'Link it: `foliwake connect`.',
 };
 
-const signedOut = (origin: string): AssetLink => ({
+const signedOut = ({ origin, site }: Connection): AssetLink => ({
   kind: 'unasked',
+  of: { site, origin },
   why: `Pictures and files named \`asset:…\` cannot be looked up: this computer is not signed in to ${origin}.`,
   fix: `Sign in: \`foliwake login ${origin}\`.`,
 });
 
 /** The link of a project folder; null without one, or for a file that is none. */
-async function connectionOf(folder: string): Promise<Connection | null> {
+export async function connectionOf(folder: string): Promise<Connection | null> {
   const { serverOrigin } = await import('@foliwake/cli');
   try {
     const file = path.join(folder, '.foliwake', 'connection.json');
@@ -183,6 +184,6 @@ export async function projectAssetLink(site: Pick<Site, 'codeRoot'>, env = proce
   if (connection === null) return UNLINKED;
   const { tokenFor } = await import('@foliwake/cli');
   const token = tokenFor(connection.origin, env);
-  if (token === null) return signedOut(connection.origin);
+  if (token === null) return signedOut(connection);
   return { kind: 'server', server: await linkedServer(connection, token) };
 }

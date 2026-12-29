@@ -3,12 +3,17 @@
 // local folder is never probed.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
+import { siteAssetCatalog } from '../../dist/catalog/index.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
 import { writeStateBinding, writeStoreBinding } from '../../dist/sites/binding.js';
+import { closeLocalStores, openStore, openStoreToRead } from '../../dist/store/index.js';
 import { startS3Server } from '../inspect/s3-server.js';
 import { makeProject } from '../publish/sites-helpers.js';
 import { newRequest, refusedWith } from './media-site.js';
@@ -63,6 +68,58 @@ test('no query sends a write to the storage or leaves a file in the state direct
     [],
   );
   assert.deepEqual(await readdir(stateDir, { recursive: true }), before);
+});
+
+/** Site `a` on a local folder: the folder, and its media procedures. */
+async function onFolder() {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'foliwake-read-only-'));
+  const folder = path.join(root, 'pages');
+  await mkdir(folder, { mode: 0o700 });
+  const own = await makeProject({ ids: ['a'] });
+  const raw = JSON.parse(await readFile(own.file, 'utf8'));
+  raw.sites[0].storage = { endpoint: pathToFileURL(root).href, bucket: 'pages' };
+  await writeFile(own.file, JSON.stringify(raw));
+  const reading = createCliRuntime({ configFile: own.file, contentFolder: null, debug: false });
+  const close = async () => {
+    await closeCore(reading);
+    closeLocalStores();
+    await own.cleanup();
+    await rm(root, { recursive: true });
+  };
+  const site = await reading.siteSettings('a');
+  return { folder, site, media: createOperatorCaller(reading).media, close };
+}
+
+test('a query of an empty storage folder makes no store in it', async () => {
+  const { folder, site, media: own, close } = await onFolder();
+  try {
+    for (const [name, input] of Object.entries(QUERIES)) await refusedWith(own[name]({ site: 'a', ...input }));
+    await assert.rejects(siteAssetCatalog(site).read(), /cannot be read now/);
+    assert.deepEqual(await readdir(folder), []);
+  } finally {
+    await close();
+  }
+});
+
+test('a query of a storage folder changes none of its bytes, and sees what is written meanwhile', async () => {
+  const { folder, site, media: own, close } = await onFolder();
+  try {
+    const made = { createdAt: '2026-01-05T09:00:00Z', adopted: false };
+    await writeStoreBinding(openStore(site.store), site, made);
+    await writeStateBinding(site, made);
+    closeLocalStores();
+    const database = path.join(folder, 'foliwake-store.sqlite');
+    const before = await readFile(database);
+    for (const [name, input] of Object.entries(QUERIES)) await own[name]({ site: 'a', ...input });
+    assert.deepEqual(await readFile(database), before);
+    const reading = openStoreToRead(site.store);
+    assert.equal((await reading.get('later')).status, 'missing');
+    await openStore(site.store).putCreateOnly('later', Buffer.from('x'));
+    assert.equal((await reading.get('later')).status, 'ok');
+    await assert.rejects(reading.putCreateOnly('more', Buffer.from('x')), /read only/);
+  } finally {
+    await close();
+  }
 });
 
 test('a change still probes the storage first', async () => {

@@ -11,6 +11,7 @@ import {
 } from '@foliwake/versioned-repository/foliwake-records';
 
 import { isItemIdOf } from '../../catalog/index.js';
+import { readChannelRef } from '../../operations/preview-changes.js';
 import type { Store } from '../../store/types.js';
 
 type Channel = 'preview' | 'live';
@@ -65,19 +66,10 @@ async function readJson(read: Promise<RawRecordResult>): Promise<{ value: unknow
   return { value: result.value };
 }
 
-async function refOf(store: Pick<Store, 'get'>, channel: Channel): Promise<string | null> {
-  const ref = await readJson(createRawReader(store).readRefRecord(channel));
-  if (ref === null) return null;
-  const release = isObject(ref.value) ? text(ref.value.site_release) : null;
-  // Not "there is no release": then its pages would be taken for none.
-  if (release === null || release === '') throw new Error(`the ref of ${channel} names no release`);
-  return release;
-}
-
 /** The site release each channel's ref names now (two reads). */
 export async function readRefs(store: Pick<Store, 'get'>): Promise<Refs> {
-  const [preview, live] = await Promise.all([refOf(store, 'preview'), refOf(store, 'live')]);
-  return { preview, live };
+  const [preview, live] = await Promise.all([readChannelRef(store, 'preview'), readChannelRef(store, 'live')]);
+  return { preview: preview?.site_release ?? null, live: live?.site_release ?? null };
 }
 
 function titleOf(metadata: unknown): string | null {

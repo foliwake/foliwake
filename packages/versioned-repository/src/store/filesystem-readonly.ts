@@ -13,7 +13,7 @@ import { createReads } from './filesystem-reads.js';
 import { FilesystemStoreError, existingStore } from './filesystem-schema.js';
 import type { Store } from './types.js';
 
-export interface ReadOnlyFilesystemStore extends Pick<Store, 'get' | 'head' | 'getStream' | 'readBounded'> {
+export interface ReadOnlyFilesystemStore extends Pick<Store, 'get' | 'head' | 'getStream' | 'heldByStream' | 'readBounded'> {
   readonly kind: 'filesystem-read-only';
   readonly root: string;
   readonly rootId: string;

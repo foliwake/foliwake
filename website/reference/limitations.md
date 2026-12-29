@@ -633,7 +633,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       its local runtime), by the rules of `foliwake page check`. It reads the pages of sources that are folders on the
       computer, and names other sources as not read. It does not check examples of blocks, collections, narration files
       or code. The site code is the one in the folder, while a sync uses the code that is live. When a page has an
-      error, its good links to files are told as not checked until the error is gone.
+      error of another kind, that part and the page's good links to files are told as not checked until it is gone.
     - The engine reads where the working files of a project name a picture (`namedPictures` of its local runtime), for
       `foliwake asset usage` and the question before `asset add --update` of the open CLI. Both need a release of
       `@foliwake/cli` after 0.23.0. Only sources that are folders on the computer (`local-markdown`) or the folder of

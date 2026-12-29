@@ -94,6 +94,9 @@ function checkFenceMarkdown(
     const at = (inner: SourcePosition): SourcePosition =>
       parsed.position(scalarOffset(fenceText, item.node, item.keyNode, inner));
     if (checked.issues.length > 0) markdownOk = false;
+    for (const { refusedAsset, position } of checked.issues) {
+      if (refusedAsset !== undefined) index.refusedAssets.push({ reference: refusedAsset, ...at(position) });
+    }
     for (const issue of [...checked.issues, ...checked.warnings]) {
       diagnostics.push(
         makeDiagnostic({

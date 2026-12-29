@@ -37,8 +37,7 @@ export class VersionsUnknown extends Error {}
 export interface AssetServer {
   /** How messages name it. */
   title: string;
-  /** Whose items it tells: the site, and the address of its server; null: the catalog is read here, without one. */
-  of: { site: string; origin: string | null };
+  of: ItemsOf;
   /** The link and the sign-in as one text, to compare: another one is another server. Never shown. */
   signIn: string;
   /** The first of `names`, at least one: as many as one request holds. */
@@ -59,8 +58,18 @@ export interface AssetServer {
 /** One version of one item. */
 export type ItemVersionRef = Pick<AssetFacts, 'id' | 'n' | 'version'>;
 
-/** Where the pictures of a working folder come from; `unasked`: nobody is asked, and why. */
-export type AssetLink = { kind: 'server'; server: AssetServer } | { kind: 'unasked'; why: string; fix: string };
+/** Whose items are told: the site, and the address of its server; null: its catalog is read here. */
+export interface ItemsOf {
+  site: string;
+  origin: string | null;
+}
+
+/**
+ * Where the pictures of a working folder come from; `unasked`: nobody is asked, and why. `of`: whose items they are,
+ * also when nobody can be asked; absent: the folder does not say.
+ */
+export type AssetLink =
+  { kind: 'server'; server: AssetServer } | { kind: 'unasked'; why: string; fix: string; of?: ItemsOf };
 
 /** Tells who answers at this moment: the link of the folder and the sign-in as they are now. */
 export type AssetSource = () => Promise<AssetLink>;

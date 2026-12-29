@@ -11,7 +11,7 @@ import {
 } from '../../catalog/index.js';
 import type { Site } from '../../sites/config.js';
 import { hasUsableStorage } from '../../sites/local-project.js';
-import { openStore } from '../../store/index.js';
+import { openStoreToRead } from '../../store/index.js';
 import type { CoreRuntime } from '../runtime.js';
 
 const NO_STORAGE: AssetLink = {
@@ -33,7 +33,7 @@ export async function assetLinkOf(
 type SiteWithStorage = Parameters<typeof siteAssetCatalog>[0];
 
 export function siteAssetServer(site: SiteWithStorage, suggest: boolean) {
-  const store = openStore(site.store);
+  const store = openStoreToRead(site.store);
   return ownAssets({
     site: site.id,
     catalog: siteAssetCatalog(site),

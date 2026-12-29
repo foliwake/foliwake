@@ -4,19 +4,23 @@
 // that build says. No draft counts, since only `foliwake dev` shows one. Nothing is written.
 //
 // One rule keeps silence from meaning "all is well". The folder is read once. Every name in that reading is either
-// checked to the end by the build (PageAssets `checked`) or told as not read, and so is every problem of a reference or
-// of the folder that belongs to no name.
+// checked to the end by the build (PageAssets `checked`) or told as not read, and so is whatever else the build refused:
+// it went no further there, and may have missed a name. No text is searched for names here.
 import path from 'node:path';
 
-import { type AssetLink, type AssetServer, LocalAssets } from '../catalog/index.js';
+import type { SourcePosition } from '@foliwake/release-formats/yaml';
+
+import { type AssetLink, type ItemsOf, LocalAssets } from '../catalog/index.js';
 import { assetLinkOf } from '../core/content/asset-link.js';
 import { workingCode } from '../core/content/working-code.js';
 import type { Diagnostic } from '../content/diagnostics.js';
 import { type SiteResult, buildSite } from '../content/index.js';
-import { ASSET_SCHEME, type AssetPlace, type PageAssets } from '../content/page-assets.js';
+import type { AssetPlace, PageAssets } from '../content/page-assets.js';
+import { READ_FIXES } from '../content/page-source.js';
+import type { PageResult } from '../content/page.js';
 import type { Site } from '../sites/config.js';
 import { closeLocalStores } from '../store/index.js';
-import { projectAssetLink } from './asset-link.js';
+import { connectionOf, projectAssetLink } from './asset-link.js';
 import { loadProject } from './config-file.js';
 import {
   type NamedPicture,
@@ -78,7 +82,7 @@ export interface AssetReferences {
 }
 
 /** One folder of pages, built. */
-type CheckedFolder = Pick<AssetReferences, 'problems' | 'former' | 'unread' | 'catalog'>;
+type CheckedFolder = Pick<AssetReferences, 'references' | 'problems' | 'former' | 'unread' | 'catalog'>;
 
 /** A place of a page that is being built. */
 type AskedPlace = AssetPlace & Required<Pick<AssetPlace, 'at'>>;
@@ -112,7 +116,8 @@ function recording(assets: LocalAssets, { asked, done }: Checks): PageAssets {
   };
 }
 
-const nameIn = (reference: string): string => reference.slice(ASSET_SCHEME.length);
+/** What is written after the scheme, whose letters may be wrong. */
+const nameIn = (reference: string): string => reference.slice(reference.indexOf(':') + 1).trim();
 
 /** What is said at the place of a reference beside the codes of the catalog. */
 const AT_REFERENCES = new Set(['CONTENT_IMAGE_ALT_MISSING', 'CONTENT_LINK_NESTED', 'CONTENT_LINK_UNNAMED']);
@@ -120,35 +125,51 @@ const AT_REFERENCES = new Set(['CONTENT_IMAGE_ALT_MISSING', 'CONTENT_LINK_NESTED
 const isOfCatalog = ({ code }: Diagnostic): boolean => code.startsWith('CONTENT_ASSET_');
 
 const PAGE_IMAGE = 'image';
-const isPageImage = ({ at }: AskedPlace): boolean => at.line === 0;
 
-/** Whether a diagnostic of its page is about this reference. */
-function isAbout(diagnostic: Diagnostic, place: AskedPlace): boolean {
-  const { code, line, column, component, field } = diagnostic;
-  if (!isOfCatalog(diagnostic) && !AT_REFERENCES.has(code)) return false;
-  if (line === place.at.line && column === place.at.column) return !(field === PAGE_IMAGE && component === null);
-  return isPageImage(place) && component === null && field === PAGE_IMAGE;
+/** Whether a diagnostic of a page stands at this place. The page image is looked up at line 0 and told of at line 1. */
+function isAt({ line, column, component, field }: Diagnostic, at: SourcePosition): boolean {
+  const isPageImage = component === null && field === PAGE_IMAGE;
+  if (line === at.line && column === at.column) return !isPageImage || line === 0;
+  return isPageImage && at.line === 0;
 }
 
-/** The problems of references with their names, and what else must not be lost of what the build said. */
+/** The reference of a page that a diagnostic is about: one that was looked up, or that was refused as it stands. */
+function referenceOf(diagnostic: Diagnostic, asked: readonly AskedPlace[], { refusedAssets = [] }: PageResult) {
+  const isAboutNames = isOfCatalog(diagnostic) || AT_REFERENCES.has(diagnostic.code);
+  const place = isAboutNames ? asked.find(({ at }) => isAt(diagnostic, at)) : undefined;
+  const refused = diagnostic.severity === 'error' ? refusedAssets.find((at) => isAt(diagnostic, at)) : undefined;
+  return place?.reference ?? refused?.reference ?? null;
+}
+
+/** A warning that a component is shown as code: nothing in it was looked at. */
+const SHOWN_AS_CODE = 'COMPONENT_FENCE_CASE';
+
+/** Whether what a diagnostic is about may hold a name nobody looked at: the validator went no further there. */
+const hidesNames = (diagnostic: Diagnostic): boolean =>
+  diagnostic.severity === 'error' || isOfCatalog(diagnostic) || diagnostic.code === SHOWN_AS_CODE;
+
+/**
+ * What the build said, each thing once: the problems of references with their names, and as not read every other error
+ * of a page or of the folder.
+ */
 function sortedOut({ pages, diagnostics }: SiteResult, { asked }: Checks, { root }: PageFolder, codeRoot: string) {
   const problems: ReferenceProblem[] = [];
   const unread: Unread = [];
   const ofPages = new Set<Diagnostic>();
-  const addUnread = ({ file, line, message }: Diagnostic) =>
-    unread.push({ file: fromHere(path.resolve(codeRoot, file)), line, why: message });
+  const addUnread = (file: string, { code, line, message }: Diagnostic) =>
+    unread.push({ file, line: Object.hasOwn(READ_FIXES, code) ? null : Math.max(1, line), why: message });
   for (const page of pages) {
-    const places = asked.get(page.source) ?? [];
     const file = fromHere(path.join(root, page.source));
     for (const diagnostic of page.diagnostics) {
       ofPages.add(diagnostic);
-      const place = places.find((each) => isAbout(diagnostic, each));
+      const reference = referenceOf(diagnostic, asked.get(page.source) ?? [], page);
       const line = Math.max(1, diagnostic.line);
-      if (place !== undefined) problems.push({ ...diagnostic, name: nameIn(place.reference), file, line });
-      else if (isOfCatalog(diagnostic)) addUnread(diagnostic);
+      if (reference !== null) problems.push({ ...diagnostic, name: nameIn(reference), file, line });
+      else if (hidesNames(diagnostic)) addUnread(file, diagnostic);
     }
   }
-  diagnostics.filter((diagnostic) => !ofPages.has(diagnostic)).forEach(addUnread);
+  const ofFolder = diagnostics.filter((diagnostic) => !ofPages.has(diagnostic));
+  for (const diagnostic of ofFolder) addUnread(fromHere(path.resolve(codeRoot, diagnostic.file)), diagnostic);
   return { problems, unread };
 }
 
@@ -196,7 +217,9 @@ async function checkFolder(
   { site, compile, source }: CheckedWith,
 ): Promise<CheckedFolder> {
   const reading = await readPages(folder);
-  const naming = addNames(found, folder, reading, compile.authoringDefault);
+  const text = nothingFound(); // what is not read is told by the build, the one source of it
+  const naming = addNames(text, folder, reading, compile.authoringDefault);
+  found.pages += text.pages;
   const assets = new LocalAssets({ source });
   const checks: Checks = { asked: new Map(), done: new Map() };
   const { root, mapper } = folder;
@@ -206,7 +229,14 @@ async function checkFolder(
   const catalog = answerIn(assets);
   const why = catalog.state === 'unanswered' ? NOT_ASKED : NOT_REACHED;
   unread.push(...uncheckedIn(naming, checks, why));
-  return { problems, former: formerIn(assets, naming), unread, catalog };
+  const refused = built.pages.flatMap(({ refusedAssets = [] }) => refusedAssets);
+  return {
+    references: text.named.length + refused.length,
+    problems,
+    former: formerIn(assets, naming),
+    unread,
+    catalog,
+  };
 }
 
 /** The answers about several folders as one: nobody asked in one of them is nobody asked. */
@@ -215,36 +245,61 @@ function oneAnswer(answers: readonly CatalogAnswer[]): CatalogAnswer {
   return of('unanswered') ?? of('answered') ?? { state: 'not-asked' };
 }
 
-/** Whether the server tells the items of the site that is asked about. A catalog that is read here has no address. */
-function isAsked({ of }: AssetServer, site: string | undefined, origin: string | null): boolean {
-  if (site !== undefined && of.site !== site) return false;
-  return origin === null || of.origin === null || of.origin === origin;
+/** What the command asks about; null: it did not say. */
+interface Asked {
+  site: string | null;
+  origin: string | null;
 }
 
-async function originOf(server: string | undefined): Promise<string | null> {
-  if (server === undefined) return null;
+async function askedBy({ site, server }: AssetReferencesOptions): Promise<Asked> {
+  if (server === undefined) return { site: site ?? null, origin: null };
   const { serverOrigin } = await import('@foliwake/cli');
-  return serverOrigin(server);
+  return { site: site ?? null, origin: serverOrigin(server) };
 }
 
-const otherSite = ({ of, title }: AssetServer): AssetLink => ({
-  kind: 'unasked',
-  why: `The working files here are of another site: ${of.site} of ${title}.`,
-  fix: 'Run the command in the folder of the site, or name the site of this folder.',
+/** Whose items the folder means. A catalog that is read here is on the server its folder is linked to as this site. */
+async function meantBy(link: AssetLink, { codeRoot }: Site): Promise<ItemsOf | null> {
+  const of = link.kind === 'server' ? link.server.of : (link.of ?? null);
+  if (of === null || of.origin !== null) return of;
+  const connection = await connectionOf(codeRoot);
+  return { ...of, origin: connection?.site === of.site ? connection.origin : null };
+}
+
+const isMeant = ({ site, origin }: Asked, of: ItemsOf): boolean =>
+  (site === null || site === of.site) && (origin === null || origin === of.origin);
+
+const otherSite = ({ site, origin }: ItemsOf): CatalogAnswer => ({
+  state: 'other-site',
+  site,
+  by: origin ?? 'the media catalog of this site',
 });
 
-/** Who is asked about the names, and only about the site that is meant: looked at anew before each question. */
-async function sourceOf(site: Site, { site: id, server }: AssetReferencesOptions) {
-  const origin = await originOf(server);
-  let other: CatalogAnswer | null = null;
+/** An answer that is given whatever the pages name: the folder is of another site, or does not say of which. */
+async function refusalOf(link: AssetLink, site: Site, asked: Asked): Promise<CatalogAnswer | null> {
+  if (asked.site === null && asked.origin === null) return null;
+  const of = await meantBy(link, site);
+  if (of !== null) return isMeant(asked, of) ? null : otherSite(of);
+  return link.kind === 'unasked' ? { state: 'unanswered', why: link.why, fix: link.fix } : null;
+}
+
+const REFUSED: AssetLink = {
+  kind: 'unasked',
+  why: 'The working files here are not known to be of the site that is asked about.',
+  fix: 'Run the command in the folder of that site, or name the site of this folder.',
+};
+
+/** Who is asked about the names. Whose items they are is looked at before anything else, and before each question. */
+async function sourceOf(site: Site, options: AssetReferencesOptions) {
+  const asked = await askedBy(options);
+  let refused: CatalogAnswer | null = null;
   const source = async (): Promise<AssetLink> => {
     const link = await assetLinkOf({ assetLink: projectAssetLink }, site, true);
-    if (link.kind !== 'server' || isAsked(link.server, id, origin)) return link;
-    other = { state: 'other-site', site: link.server.of.site, by: link.server.title };
-    return otherSite(link.server);
+    const refusal = await refusalOf(link, site, asked);
+    refused ??= refusal;
+    return refusal === null ? link : REFUSED;
   };
-  await source(); // also of files that name nothing
-  return { source, other: () => other };
+  await source();
+  return { source, refused: () => refused };
 }
 
 /** Checks every `asset:` reference in the working files of a site. */
@@ -255,15 +310,15 @@ export async function assetReferences(options: AssetReferencesOptions): Promise<
   const found = nothingFound();
   const checked: CheckedFolder[] = [];
   try {
-    const { source, other } = await sourceOf(site, options);
+    const { source, refused } = await sourceOf(site, options);
     await eachFolder(site, content, found, async (folder) => {
       checked.push(await checkFolder(found, folder, { site, compile, source }));
     });
-    const catalog = other() ?? oneAnswer(checked.map((folder) => folder.catalog));
+    const catalog = refused() ?? oneAnswer(checked.map((folder) => folder.catalog));
     const unread = [...found.unread, ...checked.flatMap((folder) => folder.unread)];
     return {
       pages: found.pages,
-      references: found.named.length,
+      references: checked.reduce((sum, folder) => sum + folder.references, 0),
       catalog,
       complete: (catalog.state === 'answered' || catalog.state === 'not-asked') && unread.length === 0,
       problems: checked.flatMap((folder) => folder.problems),

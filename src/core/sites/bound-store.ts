@@ -6,7 +6,7 @@
 import { checkBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { StoreError } from '../../store/errors.js';
-import { ensureBucket, openStore } from '../../store/index.js';
+import { ensureBucket, openStore, openStoreToRead } from '../../store/index.js';
 import { ensurePersistedCapabilities } from '../../store/persisted-capabilities.js';
 import type { Store } from '../../store/types.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
@@ -30,18 +30,21 @@ export async function boundStoreOf(runtime: CoreRuntime, site: Pick<CoreSite, 'i
 
 /** The same for settings already read. */
 export async function boundStoreFor(config: CredentialedSite): Promise<BoundStore> {
-  const bound = await readableStoreFor(config);
-  await requireCapabilities(bound.store, config);
-  return bound;
+  const store = await checkedStore(openStore(config.store), config);
+  await requireCapabilities(store, config);
+  return { config, store };
 }
 
 /**
  * The store of a site for work that only reads it: bound to the site as above, but not probed. A probe writes and
- * deletes objects and keeps a record in the state directory.
+ * deletes objects and keeps a record in the state directory. A local folder is opened to be read only.
  */
 export async function readableStoreFor(config: CredentialedSite): Promise<BoundStore> {
-  const store = openStore(config.store);
+  return { config, store: await checkedStore(openStoreToRead(config.store), config) };
+}
+
+async function checkedStore(store: Store, config: CredentialedSite): Promise<Store> {
   await ensureBucket(store, { create: false }); // only initialising a site creates its bucket
   await checkBinding({ store, site: config, intent: 'use' });
-  return { config, store };
+  return store;
 }

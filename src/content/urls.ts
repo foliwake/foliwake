@@ -11,16 +11,34 @@ const ASCII_WHITESPACE_AND_CONTROL = /[\u0000- \u007f]/g;
 const EDGE_C0_AND_SPACE = /^[\u0000- ]+|(?<![\u0000- ])[\u0000- ]+$/g;
 
 /** Result of checkLinkUrl. `pathname` is set for path-absolute links. */
-export type LinkCheck = { ok: true; href: string; pathname: string | null } | { ok: false; message: string; fix: string };
+export type LinkCheck = { ok: true; href: string; pathname: string | null } | LinkRefusal;
+
+/** `isAsset`: the address would name an item of the media catalog, written rightly and in its place. */
+export interface LinkRefusal {
+  ok: false;
+  message: string;
+  fix: string;
+  isAsset?: true;
+}
 
 /** A name of the media catalog where none is read: lesson text, or a scheme in other letters (media-catalog.md §6). */
 function assetLink(url: string): LinkCheck {
   return {
     ok: false,
+    isAsset: true,
     message: `The link ${JSON.stringify(url)} names an item of the media catalog, and a link cannot do that here.`,
     fix: 'Write `[text](asset:<path>)`, in lower case, in the text of the page or in a text or list field of a block.',
   };
 }
+
+// What decides the scheme: every ASCII whitespace/control character removed;
+// backslashes count as slashes, as browsers treat them in http(s) URLs.
+const probeOf = (url: string): string => url.replace(ASCII_WHITESPACE_AND_CONTROL, '').replace(/\\/g, '/');
+
+const schemeIn = (probe: string): string | null => /^([^:/?#]*):/.exec(probe)?.[1] ?? null;
+
+/** Whether an address has the scheme of the media catalog, in letters of any case. */
+export const hasAssetScheme = (url: string): boolean => schemeIn(probeOf(url))?.toLowerCase() === 'asset';
 
 /**
  * Checks a Markdown link destination. `url` is the destination after the
@@ -32,9 +50,7 @@ function assetLink(url: string): LinkCheck {
 export function checkLinkUrl(url: string): LinkCheck {
   // What a browser would use: tab/LF/CR removed anywhere, C0 and space trimmed.
   const emitted = url.replace(/[\t\n\r]/g, '').replace(EDGE_C0_AND_SPACE, '');
-  // What decides the scheme: every ASCII whitespace/control character removed;
-  // backslashes count as slashes, as browsers treat them in http(s) URLs.
-  const probe = url.replace(ASCII_WHITESPACE_AND_CONTROL, '').replace(/\\/g, '/');
+  const probe = probeOf(url);
 
   if (probe.startsWith('//')) {
     return {
@@ -44,17 +60,17 @@ export function checkLinkUrl(url: string): LinkCheck {
     };
   }
 
-  const match = /^([^:/?#]*):/.exec(probe);
-  if (!match) {
+  const written = schemeIn(probe);
+  if (written === null) {
     return { ok: true, href: normalizeUri(emitted), pathname: probe.startsWith('/') ? linkPathname(emitted) : null };
   }
 
-  const scheme = match[1].toLowerCase();
+  const scheme = written.toLowerCase();
   if (scheme === 'asset') return assetLink(url);
   if (!/^[a-z][a-z0-9+.-]*$/.test(scheme) || !ALLOWED_LINK_SCHEMES.includes(scheme)) {
     return {
       ok: false,
-      message: `Link scheme "${match[1]}:" is not allowed.`,
+      message: `Link scheme "${written}:" is not allowed.`,
       fix: `Use a relative path or one of: ${ALLOWED_LINK_SCHEMES.map((s) => `${s}:`).join(', ')}.`,
     };
   }
