@@ -10,7 +10,8 @@ import { refusal } from '../errors.js';
 import type { CoreContext } from '../trpc.js';
 import type { Media } from './access.js';
 import { requireItem } from './lookup.js';
-import type { Change, ItemUses, UsedOnPage, UsingPage, restoreInput, trashInput } from './schemas.js';
+import type { Change, restoreInput, trashInput } from './schemas.js';
+import type { ItemUses, UsedOnPage, UsingPage } from './uses-schemas.js';
 import { usesFor } from './uses.js';
 import { Unchanged, type Work, run } from './write.js';
 

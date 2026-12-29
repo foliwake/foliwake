@@ -895,10 +895,37 @@ one before every request is answered, or the question takes 30 seconds, there is
   of its page. A name in a component has the line of the component. The names are those a build reads, from the text alone: no server is asked, no
   picture is opened and nothing is written. The caller compares them with the path, the aliases and the id of an item.
   - What was not read is part of the answer, because it may name any item: a page or folder that cannot be read, front
-    matter or a component that is no valid YAML, a component with no known name, and every source whose pages are not
-    files on this computer.
+    matter that is no valid YAML, a component that is refused, a page image that is a list, and every source whose
+    pages are not files on this computer.
+  - A name in another field of the front matter, or in the metadata of a section, is a plain value and no reference.
   - `--content` stands in for the sources, as in `page check`. The only site of a project is taken whatever its id is; one
     of several is chosen by the id of the site on the server.
+- **Whether the working files name it rightly.** The local runtime also tells the open CLI whether each of these names
+  leads to something its place can use (`assetReferences`). It builds the pages of each working folder as `page check`
+  does, with the same site code and through the resolver above, so what it says of a reference is the diagnostic of
+  `page check` for it, with the name it is about. It does so in a linked folder too, where `page check` checks the copy
+  on the server.
+  - `problems` has the diagnostics about references: the `CONTENT_ASSET_*` codes, and a missing alt text, a link in a
+    link and a link without a text where the reference is one to an item. It also has the refusal of what would be a
+    reference: the scheme in other letters than `asset:`, or a link or a picture in the text of a component. The page's
+    own check gives each diagnostic its reference where it is made; no text is searched for names.
+  - A name that only a draft (§6.3) has is a problem, as for a preview. `foliwake dev` alone shows drafts.
+  - `former` has each place that uses a former name, with the present path. It works, and is no problem.
+  - **A reference is checked only when its check ended**: its problem was reported, or nothing is wrong with it. A folder
+    is read once, and both the names and the build come from that reading. Every name whose check did not end is in
+    `unread`: nobody could be asked what it means, or it stands in a part of the page that was not built. A link is
+    also looked for in the finished HTML (`CONTENT_ASSET_NOT_LINKED`), so a good link of a page with any error is there
+    until the error is gone.
+  - `unread` also has every other error of a page or a folder, as the build tells it: the build went no further there,
+    and may have missed a name. A component fence in other letters, which is shown as code, is there too.
+  - `complete` is false when `unread` has anything, or when nobody answered. Then no list of problems is a whole one.
+    Sources whose pages are not on this computer are in `elsewhere`, and do not make it false.
+  - `catalog` says who answered, or why nobody did. Each folder is a build with its own question.
+  - **Whose files they are is looked at first**, whatever the pages name and whether or not somebody is signed in. The
+    site that is asked about (`site`, and `server` when it is given) must be the one the folder is linked to; what the
+    project calls it does not count. A site whose storage is at hand answers for its own ID, and for a `server` only
+    when its folder is linked to that server as this site. Another one is `other-site`: its catalog is not asked. A
+    folder that does not say of which site it is, is `unanswered`. In both cases `complete` is false.
 
 ### 6.3 Drafts of pictures
 
@@ -1407,6 +1434,7 @@ its uses record key and its bindings digest.
 | `media.get` | `media.read` | one item with its aliases and versions, and the width and height of each version |
 | `media.resolve` | `media.read` | what up to 200 names in references mean: each item with its current version and size, or up to three of the nearest names; and the site's limit of an image. With `versions: true` each item also has `versions` and `versionsComplete`. A query is sent in the address: a client splits long lists |
 | `media.uses` | `media.read` and `read` | the pages of the live site and of the preview that show an item, and which versions |
+| `media.unused` | `media.read` and `read` | the items that no page of the live site or the preview shows, narrowed by folder, kind and tags |
 | `media.tree` | `media.read` | the immediate subfolders of a folder, with the number of items below each |
 | `media.tags` | `media.read` | the tags in use with the number of items, the most used first, at most 200 |
 | `media.createPlan` | `media.write` | what `media.create` would meet for each of 1 to 20 files; writes nothing |
@@ -1455,6 +1483,35 @@ its uses record key and its bindings digest.
   - It cannot tell a page that was never previewed, a draft on a computer, a branch preview, or a release that is neither
     live nor the preview; nor at which places of a page the item stands. That a uses record is missing is not told here:
     the versions a page shows are known from its entry.
+- **Items that no page shows.** `media.unused` tells the active items whose id is in no key of
+  `metadata.assets.versions` (§7.1) of any entry of the live release and of the preview, in any version: a page that
+  still shows an earlier version shows the item, and headers, footers and other shared parts are entries like any page.
+  Nothing else is read, so a missing uses record hides nothing, and nothing is written, no cache either.
+  - `live` and `preview` say of each release whether it was read (`state`: `read`, with its id and its number of pages),
+    does not exist (`none`), or cannot be read (`unread`, with its id). `catalog.revision` is the number of the last
+    entry of the catalog that was read. All of it is of one moment, by the rule of `media.uses`.
+  - **Unknown is not unused.** A release that cannot be read may show any item. Then `complete` is false, `total` and
+    `bytes` are `null` and `items` is empty.
+  - **A damaged record is not an empty one.** A release cannot be read when it has no list of pages, or when any entry
+    has no page ID, the ID of another entry, no metadata, or an `assets` without readable versions. A ref that is there
+    and names no release is an error. The answers made from the same reading are as strict: `media.uses`, a trash,
+    `pages.list` and the selection in `channels.changes`. `channels.changes` reads the refs as strictly in all its
+    answers, but its comparison without a selection passes over damaged entries. The dashboard's own view of releases,
+    delivery and recovery have readers of their own. This reading does not compare a content release with the digest
+    in its name; a publication does.
+  - `items` has at most 5,000 of them, that with the oldest current version first, then by path. `total` counts all, and
+    `bytes` adds up their current versions. With more than 5,000 `complete` is false: narrow the question. There is no
+    cursor, since two answers would be of two moments.
+  - A row has the id, path, kind and title (`null` when it is longer than 200 characters), `original`, and the number,
+    size and time of the current version.
+  - Items in the trash, and those the caller may not read, are neither told nor counted.
+  - It does not know what `media.uses` does not know, nor an item that is named anywhere but on a page: in a table or
+    model of a collection, a data field, a narration file, the site code. So it says that no reference was found, never
+    that an item may be removed. `bytes` is no space that would be freed: earlier versions count for nothing in it, and
+    another item may have the same file.
+  - An older server does not know the procedure (`NOT_FOUND` of the call itself).
+- **A query writes nothing**, in the storage or the state directory. The conditional writes of the storage are probed
+  before a change only. A local folder is opened to be read only, and one without a store stays as it is.
 - **A file is named as it is meant.** The caller says whether a file is of a format the catalog knows and checks, or
   only downloaded, and nothing falls back from one to the other:
   - `{sha256, bytes, ext}` with `ext` of a known format (§4.1): an item of the kind of that format;

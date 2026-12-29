@@ -8,8 +8,14 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
 import { type ImageLookupFacts, lookUpImage } from './image-lookup.js';
-import { type AssetPlace, type PageAssets, type ShownAsset, fieldOccurrence, placeKey } from './page-assets.js';
-import { occurrenceId } from '../bindings/occurrences.js';
+import {
+  type AssetPlace,
+  PAGE_IMAGE_OCCURRENCE,
+  type PageAssets,
+  type ShownAsset,
+  fieldOccurrence,
+  placeKey,
+} from './page-assets.js';
 import { ALT_MISSING, markdownAlt } from './image-alt.js';
 import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
@@ -18,6 +24,7 @@ import type { HeadingMark } from './page-headings.js';
 import { type PageTask, type Report, startOf } from './page-walk.js';
 import { questionLanguageIssue } from './page-questions.js';
 import type { PageComponentName, PageIndex, PageResult } from './page.js';
+import { aboutAsset } from './urls.js';
 import type { DescribedImage, MediaDescription, MediaProvider } from '../media/index.js';
 
 export interface PageImageFacts extends ImageLookupFacts {
@@ -85,12 +92,13 @@ export async function prepareBlockTask(
     const found = await lookUpImage(facts, image.src, { at: image.position });
     if (!found.ok) {
       blockOk = false;
-      report(found.code, image.position, found.message, found.fix, { component: block.name, field: image.field });
+      const extra = { component: block.name, field: image.field, ...aboutAsset(image.src) };
+      report(found.code, image.position, found.message, found.fix, extra);
     } else {
       blockImages.set(image.field, found.description);
       const alt = found.altFor(markdownAlt(block.value.image?.alt));
       if (alt.missing) {
-        const extra = { component: block.name, field: 'image.alt' };
+        const extra = { component: block.name, field: 'image.alt', ...aboutAsset(image.src) };
         report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, extra);
       }
       if (block.value.image) block.value.image.alt = alt.text;
@@ -112,13 +120,16 @@ export async function prepareImageTask(
 ): Promise<void> {
   const { report } = facts;
   const { node } = task;
+  const about = aboutAsset(node.url);
   const found = await lookUpImage(facts, node.url, { at: startOf(node) });
   if (!found.ok) {
-    report(found.code, startOf(node), found.message, found.fix);
+    report(found.code, startOf(node), found.message, found.fix, about);
     return;
   }
   const alt = found.altFor(markdownAlt(node.alt));
-  if (alt.missing) report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix);
+  if (alt.missing) {
+    report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, about);
+  }
   node.alt = alt.text;
   const data: ImageData & { imageDescription: DescribedImage } = {
     ...(node.data ?? {}),
@@ -149,8 +160,11 @@ export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
     report('CONTENT_IMAGE_PATH', FRONT_MATTER_START, 'The page image must be one image path, not a list.', fix, extra);
     return;
   }
-  const found = await lookUpImage(facts, reference, { at: BEFORE_BODY, occ: occurrenceId('front', 'image') });
-  if (!found.ok) return void report(found.code, FRONT_MATTER_START, found.message, found.fix, extra);
+  const found = await lookUpImage(facts, reference, { at: BEFORE_BODY, occ: PAGE_IMAGE_OCCURRENCE });
+  if (!found.ok) {
+    const about = { ...extra, ...aboutAsset(reference) };
+    return void report(found.code, FRONT_MATTER_START, found.message, found.fix, about);
+  }
   result.image = found.description.src;
 }
 
@@ -173,7 +187,7 @@ export async function checkFenceImages(
       continue;
     }
     imagesOk = false;
-    const where = { file, ...at, component: validated.name, field: image.field };
+    const where = { file, ...at, component: validated.name, field: image.field, ...aboutAsset(image.value) };
     diagnostics.push(makeDiagnostic({ code: found.code, ...where, message: found.message, fix: found.fix }));
   }
   return { images, imagesOk };
@@ -187,7 +201,7 @@ export async function placeSiteImages(facts: PageImageFacts, siteImages: SiteBlo
   const { report } = facts;
   for (const siteImage of siteImages) {
     const { image, component, field } = siteImage;
-    const extra = { component, field };
+    const extra = { component, field, ...aboutAsset(image.url) };
     const found = await lookUpImage(facts, image.url, { at: startOf(image) });
     if (!found.ok) {
       report(found.code, startOf(image), found.message, found.fix, extra);

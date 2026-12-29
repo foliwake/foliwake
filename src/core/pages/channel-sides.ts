@@ -20,9 +20,14 @@ export interface SiteReads {
   store: Store;
 }
 
-type Channel = keyof ChannelSides;
+export type SiteChannel = keyof ChannelSides;
 
-function sideOf({ runtime, site, store }: SiteReads, channel: Channel, release: string | null): Promise<Side | null> {
+/** The pages of the site release `release` of a channel; null without one. Rejects when they cannot be read. */
+export function sideOf(
+  { runtime, site, store }: SiteReads,
+  channel: SiteChannel,
+  release: string | null,
+): Promise<Side | null> {
   if (release === null) return Promise.resolve(null);
   return keptOr(runtime, site, JSON.stringify(['side', channel, release]), () => readSide(store, channel, release));
 }

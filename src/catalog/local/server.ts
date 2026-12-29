@@ -37,6 +37,7 @@ export class VersionsUnknown extends Error {}
 export interface AssetServer {
   /** How messages name it. */
   title: string;
+  of: ItemsOf;
   /** The link and the sign-in as one text, to compare: another one is another server. Never shown. */
   signIn: string;
   /** The first of `names`, at least one: as many as one request holds. */
@@ -57,13 +58,24 @@ export interface AssetServer {
 /** One version of one item. */
 export type ItemVersionRef = Pick<AssetFacts, 'id' | 'n' | 'version'>;
 
-/** Where the pictures of a working folder come from; `unasked`: nobody is asked, and why. */
-export type AssetLink = { kind: 'server'; server: AssetServer } | { kind: 'unasked'; why: string; fix: string };
+/** Whose items are told: the site, and the address of its server; null: its catalog is read here. */
+export interface ItemsOf {
+  site: string;
+  origin: string | null;
+}
+
+/**
+ * Where the pictures of a working folder come from; `unasked`: nobody is asked, and why. `of`: whose items they are,
+ * also when nobody can be asked; absent: the folder does not say.
+ */
+export type AssetLink =
+  { kind: 'server'; server: AssetServer } | { kind: 'unasked'; why: string; fix: string; of?: ItemsOf };
 
 /** Tells who answers at this moment: the link of the folder and the sign-in as they are now. */
 export type AssetSource = () => Promise<AssetLink>;
 
 export interface OwnAssetsOptions {
+  site: string;
   catalog: AssetCatalog;
   original(version: AssetFacts['version']): Promise<Buffer>;
   pieces(version: AssetFacts['version'], reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
@@ -79,9 +91,10 @@ function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
 }
 
 /** The site's own catalog and storage as such a server. */
-export function ownAssets({ catalog, original, pieces, held, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
+export function ownAssets({ site, catalog, original, pieces, held, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
+    of: { site, origin: null },
     signIn: '',
     firstRequest: (names) => names,
     async resolve(names, { versions }) {

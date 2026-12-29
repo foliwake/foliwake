@@ -74,6 +74,7 @@ export {
   type AssetServer,
   type AssetSource,
   type ItemVersionRef,
+  type ItemsOf,
   type NamedItem,
   VersionsUnknown,
   ownAssets,

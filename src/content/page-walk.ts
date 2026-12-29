@@ -18,9 +18,9 @@ import type { SiteBlockImage } from './site-blocks.js';
 import { readPageSiteBlocks, reportPackMissing } from './site-block-step.js';
 import { type Diagnostic, type DiagnosticInput, makeDiagnostic } from './diagnostics.js';
 import { isLinkNode, nestedLinkIssue } from './markdown-field.js';
-import { checkLinkUrl } from './urls.js';
+import { aboutAsset, checkLinkUrl } from './urls.js';
 import { reportUnnamedLinks } from './link-name.js';
-import { isDataLinkNode } from './data-link-html.js';
+import { aboutLink, isDataLinkNode } from './data-link-html.js';
 import { DATA_NOT_ALLOWED, notAllowedProblem } from './data-not-allowed.js';
 import { tableIssues } from './tables.js';
 import type { HeadingMark } from './page-headings.js';
@@ -260,16 +260,17 @@ function visitLink({ index, report, definitions }: WalkFacts, node: Link | LinkR
     url = node.url;
     title = node.title ?? null;
   }
+  const about = node.type === 'link' ? aboutLink(node) : aboutAsset(url);
   // <a> inside <a> is invalid HTML: an error, never a silent repair.
   if (ancestors.some(isLinkNode)) {
     const nested = nestedLinkIssue(url);
-    report(nested.code, startOf(node), nested.message, nested.fix);
+    report(nested.code, startOf(node), nested.message, nested.fix, about);
   }
   const notAllowed = notAllowedProblem(node);
   if (notAllowed) report(DATA_NOT_ALLOWED, startOf(node), notAllowed.message, notAllowed.fix);
   const checked = checkLinkUrl(url);
   if (!checked.ok) {
-    report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix);
+    report('CONTENT_URL_SCHEME', startOf(node), checked.message, checked.fix, about);
   } else if (checked.pathname !== null && !isDataLinkNode(node)) {
     index.links.push({ pathname: checked.pathname, url, ...startOf(node) });
   }

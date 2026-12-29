@@ -130,6 +130,25 @@ describe('headers and footers', () => {
     assert.deepEqual(codesOf(answer), ['PAGE_BECOMES_PART x', 'PAGES_ONLY_ON_LIVE']);
   });
 
+  test('a ref of live that names no release is no site without a live version', async () => {
+    const page = await s.page('p', {});
+    const { preview } = await s.changes([page], [page]);
+    const select = { pages: ['p'] };
+    const asks = {
+      plain: {},
+      detail: { detail: true },
+      select: { select },
+      'detail and select': { detail: true, select },
+    };
+    for (const ref of [null, {}, { site_release: '' }]) {
+      await s.acme.put('refs/live.json', ref);
+      for (const [name, input] of Object.entries(asks)) {
+        const asked = s.as().channels.changes({ site: 'acme', preview, ...input });
+        await assert.rejects(asked, `${name}: ${JSON.stringify(ref)}`);
+      }
+    }
+  });
+
   test('a selection never leaves the role out', async () => {
     const answer = await withOverride({ live: false, preview: true, input: { select: { pages: ['p'] } } });
     assert.deepEqual(

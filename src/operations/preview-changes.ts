@@ -44,10 +44,17 @@ export interface PlacedEntry {
 
 type Reads = Pick<Store, 'get'>;
 
-/** The ref of a channel as it is now; null: nothing was committed there. */
+/**
+ * The ref of a channel as it is now; null: nothing was committed there. One that is there and names no release is a
+ * failure: taken for none, it would make every page of the channel look gone.
+ */
 export async function readChannelRef(store: Reads, channel: Channel): Promise<SiteRefRecord | null> {
   const got = await store.get(refKey(channel));
-  return got.status === 'ok' ? (JSON.parse(got.body.toString('utf8')) as SiteRefRecord) : null;
+  if (got.status !== 'ok') return null;
+  const ref = JSON.parse(got.body.toString('utf8')) as Partial<SiteRefRecord> | null;
+  const release: unknown = ref?.site_release;
+  if (typeof release !== 'string' || release === '') throw new Error(`the ref of ${channel} names no release`);
+  return ref as SiteRefRecord;
 }
 
 export async function readChannelRelease(store: Reads, channel: Channel, id: SiteReleaseId): Promise<ChannelRelease> {

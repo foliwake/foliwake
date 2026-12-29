@@ -53,10 +53,16 @@ export function definitionsOf(tree: Root): Map<string, Definition> {
 export const rawImageReferences = (tree: Root): string[] =>
   placedImageReferences(tree).map(({ reference }) => reference);
 
-/** The same, each with its place; a component field has the place of its fence. */
-export function placedImageReferences(tree: Root): Array<SourcePosition & { reference: string }> {
+/** An image reference and its place; `field`: of a component, whose fields have the place of its fence. */
+export interface PlacedImage extends SourcePosition {
+  reference: string;
+  field?: string;
+}
+
+/** The same, each with its place. */
+export function placedImageReferences(tree: Root): PlacedImage[] {
   const definitions = definitionsOf(tree);
-  const references: Array<SourcePosition & { reference: string }> = [];
+  const references: PlacedImage[] = [];
   const add = (node: Nodes, reference: string) => references.push({ ...startOf(node), reference });
   visitParents(tree, (node, ancestors) => {
     if (node.type === 'image') add(node, node.url);
@@ -64,15 +70,16 @@ export function placedImageReferences(tree: Root): Array<SourcePosition & { refe
       const definition = definitions.get(node.identifier);
       if (definition) add(node, definition.url);
     } else if (node.type === 'code') {
-      for (const image of componentOf(node, ancestors)?.images ?? []) add(node, image);
+      const images = componentOf(node, ancestors)?.images ?? [];
+      references.push(...images.map(({ field, value }) => ({ ...startOf(node), reference: value, field })));
     }
   });
   return references;
 }
 
-/** What a component fence says of images; `problem`: why it cannot be read, so that nobody knows. */
+/** What a component fence says of images; `problem`: why it is refused, so that nobody knows them all. */
 interface ComponentImages {
-  images: string[];
+  images: Array<{ field: string; value: string }>;
   problem: string | null;
 }
 
@@ -83,15 +90,20 @@ function componentOf(node: Code, ancestors: readonly Nodes[]): ComponentImages |
   const parsed = parseYaml(node.value, { line: startOf(node).line + 1, column: 1 });
   if (parsed.issues.length > 0) return { images: [], problem: parsed.issues[0]!.message };
   const { name, images, diagnostics } = validateComponent(parsed.contents, parsed.sourceOf);
-  const problem = name === null ? (diagnostics[0]?.message ?? 'The component has no known name.') : null;
-  return { images: images.map(({ value }) => value), problem };
+  const nameless = name === null ? 'The component has no known name.' : null;
+  const problem = diagnostics[0]?.message ?? nameless;
+  return { images: images.map(({ field, value }) => ({ field, value })), problem };
 }
 
-/** The component fences whose images are not known, each with its line. */
+const NOT_AT_TOP = 'A component fence must be at the top level of the page, with nothing after `component`.';
+
+/** The component fences that are refused, so that it is not known what they would name, each with its line. */
 export function unreadComponents(tree: Root): Array<{ line: number; why: string }> {
   const unread: Array<{ line: number; why: string }> = [];
   visitParents(tree, 'code', (node, ancestors) => {
-    const why = componentOf(node, ancestors)?.problem ?? null;
+    if (node.lang !== 'component') return;
+    const component = componentOf(node, ancestors);
+    const why = component === null ? NOT_AT_TOP : component.problem;
     if (why !== null) unread.push({ line: startOf(node).line, why });
   });
   return unread;

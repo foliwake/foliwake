@@ -16,7 +16,15 @@ export interface DiagnosticInput {
   field?: string | null;
   message: string;
   fix?: string | null;
+  /** The reference to an item of the media catalog it is about, as written; no part of the diagnostic's record. */
+  asset?: string | undefined;
 }
+
+/** The references that diagnostics were made about. It is kept beside them, so that no answer or record changes. */
+const assets = new WeakMap<Diagnostic, string>();
+
+/** The reference to an item of the media catalog this very diagnostic was made about; null: it is about none. */
+export const assetOf = (diagnostic: Diagnostic): string | null => assets.get(diagnostic) ?? null;
 
 // Severity per stable code (§7.3). Codes not listed here are errors, including
 // the image codes CONTENT_IMAGE_TOO_LARGE and CONTENT_IMAGE_DECODE.
@@ -70,8 +78,9 @@ export function makeDiagnostic({
   field = null,
   message,
   fix = null,
+  asset,
 }: DiagnosticInput): Diagnostic {
-  return {
+  const diagnostic = {
     code,
     severity: severityOf(code),
     file,
@@ -82,6 +91,8 @@ export function makeDiagnostic({
     message,
     fix,
   };
+  if (asset !== undefined) assets.set(diagnostic, asset);
+  return diagnostic;
 }
 
 function compareStrings(a: string | null | undefined, b: string | null | undefined): number {

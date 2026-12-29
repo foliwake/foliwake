@@ -10,7 +10,7 @@ import { visitParents } from 'unist-util-visit-parents';
 import { occurrenceId } from '../bindings/occurrences.js';
 import type { MediaDescription } from '../media/index.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import { definitionsOf, placedImageReferences, placedLinks } from './page-image-references.js';
+import { type PlacedImage, definitionsOf, placedImageReferences, placedLinks } from './page-image-references.js';
 
 export const ASSET_SCHEME = 'asset:';
 
@@ -119,6 +119,12 @@ export interface PageAssets {
   prepare?(references: readonly string[]): Promise<void>;
   resolve(place: AssetPlace): Promise<AssetAnswer>;
   describe(asset: ShownAsset, place: AssetPlace): Promise<MediaDescription>;
+  /**
+   * Told once everything there is to say of a place was said: what its name means was looked up and is right, or its
+   * problem is reported. A place that is resolved and never told of here was not checked to the end. Absent: nobody
+   * asks.
+   */
+  checked?(place: AssetPlace): void;
   /** Asked before a page links a file: refuses the whole build when it cannot be delivered. Absent: nothing to ask. */
   requireFile?(asset: BoundAsset, place: AssetPlace): Promise<void>;
 }
@@ -212,7 +218,11 @@ export class AssetUses {
 /** A reference to an item as it is written on a page, and where. */
 export interface NamedAsset extends SourcePosition {
   reference: string;
+  /** The occurrence that a build resolves it as (AssetPlace `occ`). */
+  occ: string;
 }
+
+export const PAGE_IMAGE_OCCURRENCE = occurrenceId('front', 'image');
 
 /**
  * Every item a page names, whether or not the code it is compiled with shows it (a block it does not know): the page
@@ -224,11 +234,23 @@ export function namedAssets(
   pageImage: unknown,
   imageAt: SourcePosition = { line: 1, column: 1 },
 ): NamedAsset[] {
-  const front = typeof pageImage === 'string' ? [{ reference: pageImage, ...imageAt }] : [];
-  const placed = [...front, ...placedImageReferences(tree), ...placedLinks(tree)];
-  const named = placed.filter(({ reference }) => isAssetReference(reference));
+  const isNamed = ({ reference }: { reference: string }) => isAssetReference(reference);
+  const front = typeof pageImage === 'string' ? [{ reference: pageImage, ...imageAt }].filter(isNamed) : [];
+  const shown = placedImageReferences(tree).filter(isNamed);
+  const linked = placedLinks(tree).filter(isNamed);
+  if (front.length + shown.length + linked.length === 0) return [];
+  const { images, files, fences } = assetOccurrences(tree);
+  const occurrenceOf = (image: PlacedImage): string => {
+    const key = placeKey(image);
+    return image.field === undefined ? images.get(key)! : fieldOccurrence(fences.get(key)!, image.field);
+  };
+  const named = [
+    ...front.map((image) => ({ ...image, occ: PAGE_IMAGE_OCCURRENCE })),
+    ...shown.map((image) => ({ ...image, occ: occurrenceOf(image) })),
+    ...linked.map((link) => ({ ...link, occ: files.get(placeKey(link))! })),
+  ];
   const inOrder = named.sort((a, b) => a.line - b.line || a.column - b.column);
-  return inOrder.map((each) => ({ ...each, reference: each.reference.trim() }));
+  return inOrder.map(({ reference, line, column, occ }) => ({ reference: reference.trim(), line, column, occ }));
 }
 
 /** What the images and links of one page need to name items (image-lookup.ts, catalog-links.ts). */

@@ -8,6 +8,7 @@ import type { Link, Node } from 'mdast';
 import type { Options as SanitizeSchema } from 'rehype-sanitize';
 
 import { DATA_KINDS } from '../files/kinds.js';
+import { aboutAsset } from './urls.js';
 
 /** What a checked data link carries into its HTML; null: a data link that did not pass its checks. */
 export interface DataLinkMark {
@@ -24,10 +25,21 @@ export interface DataLinkMark {
 /** The pseudo node type block fields allow for data links (site-block-inline.ts INLINE_WITH_IMAGES). */
 export const DATA_LINK = 'dataLink';
 
-type MarkedData = { foliwakeDataLink?: DataLinkMark | null };
+type MarkedData = { foliwakeDataLink?: DataLinkMark | null; foliwakeAsset?: string };
 
 export function markDataLink(node: Link, mark: DataLinkMark | null): void {
   node.data = { ...(node.data ?? {}), foliwakeDataLink: mark } as Link['data'];
+}
+
+/** Keeps the reference to an item of the media catalog that a link was written with, before it gets an address. */
+export function keepAsset(node: Link, reference: string): void {
+  node.data = { ...(node.data ?? {}), foliwakeAsset: reference } as Link['data'];
+}
+
+/** What a diagnostic about a link is given (DiagnosticInput `asset`): the item it names, or would name. */
+export function aboutLink(node: Link): { asset?: string } {
+  const kept = (node.data as MarkedData | undefined)?.foliwakeAsset;
+  return kept === undefined ? aboutAsset(node.url) : { asset: kept };
 }
 
 /** The mark of a node: undefined when it is no data link at all. */
