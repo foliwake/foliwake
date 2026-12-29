@@ -17,6 +17,7 @@ in apps) are documented at https://sdk.foliwake.org.
 ## Write content
 
 - [Writing content](https://docs.foliwake.org/guide/writing-content): Markdown pages, front matter, sections and blocks
+- [Media](https://docs.foliwake.org/guide/media): pictures and files under names, their versions, drafts from a working folder
 - [Preview and publish](https://docs.foliwake.org/guide/preview-publish): from an edit to a live page, and rollback
 - [Structured content](https://docs.foliwake.org/guide/structured-content): models, collections and table files; references to entities in text, published as previewed
 
