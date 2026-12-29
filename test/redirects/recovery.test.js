@@ -118,7 +118,9 @@ for (const [ready, owed] of [
   [false, ['cloudflare zone z']],
   [true, ['cloudflare zone z', 'varnish http://v']],
 ]) {
-  const what = ready ? 'the same write sent again keeps its caches' : 'a write prepared again is owed to the caches of now';
+  const what = ready
+    ? 'the same write sent again keeps its caches'
+    : 'a write prepared again is owed to the caches of now';
   test(`${what}: both configured before, Cloudflare alone at recovery`, async (t) => {
     const both = createPurgerSet([VARNISH, CLOUDFLARE]);
     const { cwd, store } = await stoppedPublication(t, { purger: both, settleDelayMs: 0 });
