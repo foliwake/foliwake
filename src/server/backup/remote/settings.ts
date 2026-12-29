@@ -111,24 +111,24 @@ function recipientsOf(file: string, value: string): string[] {
 /** Reads the settings; every problem is told by the name of the setting or its line, never with its value. */
 export function readBackupSettings(file: string): BackupSettings {
   const values = valuesOf(file, readPrivateText(file));
-  const missing = REQUIRED.filter((name) => !values.get(name)).map((name) => PREFIX + name);
+  const valueOf = (name: (typeof REQUIRED)[number] | 'REGION' | 'RECIPIENTS') => values.get(name) ?? '';
+  const missing = REQUIRED.filter((name) => !valueOf(name)).map((name) => PREFIX + name);
   if (missing.length > 0) throw new DataBackupError(`${file} does not set ${missing.join(', ')}.`);
-  const get = (name: (typeof REQUIRED)[number]) => values.get(name)!;
-  if (!INSTANCE_NAME.test(get('INSTANCE'))) {
+  if (!INSTANCE_NAME.test(valueOf('INSTANCE'))) {
     const form = '1 to 40 lowercase letters, digits and dashes, starting with a letter or digit';
     throw new DataBackupError(`${file}: ${PREFIX}INSTANCE must be ${form}.`);
   }
-  checkAddress(file, get('ENDPOINT'), get('BUCKET'));
+  checkAddress(file, valueOf('ENDPOINT'), valueOf('BUCKET'));
   return {
-    instance: get('INSTANCE'),
+    instance: valueOf('INSTANCE'),
     bucket: {
-      endpoint: get('ENDPOINT'),
-      bucket: get('BUCKET'),
-      region: values.get('REGION') || DEFAULT_REGION,
-      accessKeyId: get('ACCESS_KEY_ID'),
-      secretAccessKey: get('SECRET_ACCESS_KEY'),
+      endpoint: valueOf('ENDPOINT'),
+      bucket: valueOf('BUCKET'),
+      region: valueOf('REGION') || DEFAULT_REGION,
+      accessKeyId: valueOf('ACCESS_KEY_ID'),
+      secretAccessKey: valueOf('SECRET_ACCESS_KEY'),
     },
-    recipients: recipientsOf(file, values.get('RECIPIENTS') ?? ''),
+    recipients: recipientsOf(file, valueOf('RECIPIENTS')),
   };
 }
 
