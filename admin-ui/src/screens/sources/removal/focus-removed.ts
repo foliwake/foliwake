@@ -1,5 +1,5 @@
-// Where the focus goes when the dialog of a removal closes and what opened it is gone: to what is left of the source, to
-// its row while it is still a source of the site, else to the screen.
+// Where the focus goes when the dialog of a removal closes and what opened it is gone: to what is left of the source,
+// to its row while it is still a source of the site, else to the screen.
 const byAttribute = (name: string, source: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[${name}="${CSS.escape(source)}"]`);
 

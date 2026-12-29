@@ -1,5 +1,5 @@
-// What the dialog of a removal shows in each state of its run: the plan and the question, the steps while they are made,
-// and how it ended.
+// What the dialog of a removal shows in each state of its run: the plan and the question, the steps while they are
+// made, and how it ended.
 import { type FormEvent, useId } from 'react';
 
 import { StepList } from '../../storage/run/StepList';
