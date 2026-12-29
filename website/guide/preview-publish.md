@@ -23,6 +23,14 @@ foliwake site status
 `publish` lists the pages and asks first. It publishes the preview that your last `foliwake preview` made, and is refused
 when the preview changed since; `--expect <sr_…>` names a preview you reviewed elsewhere.
 
+**New code goes live with the pages.** When your last commit has site code that is not live yet, `publish` asks once and
+releases that code for the whole site, also when you named one file. It refuses if another live page has edits that you did
+not choose. When code from a push to `main` [waits in the preview](/guide/code-rollout#while-new-code-waits), only the pages
+go live, on the current live code, so they can differ from the preview.
+
+`foliwake preview` needs the role `admin` or `developer`, because it sends code. Authors have other ways: see
+[what authors can use](/guide/accounts#what-authors-can-use).
+
 **Pages from Git, Google Drive, Google Docs or Drupal** come with a sync. After it, use the
 [dashboard](#use-the-dashboard), or the command line inside the server's container, which takes page IDs:
 
@@ -50,7 +58,7 @@ Without a release, `release rollback` undoes the latest change to live, like **U
 ## Keep old addresses
 
 A full preview includes the [redirect table](/guide/redirects) when the site has one. Publishing selected pages
-keeps live rules that still have a destination and do not hide a page. Publish table edits through the server's API: the dashboard and the command line have no control for them.
+keeps live rules that still have a destination and do not hide a page. To publish table edits alone, use the server's API: the dashboard and the command line have no control for it. A release of new code also puts a changed table live, if the person who releases may publish pages; check the redirects before you release.
 
 ## Remove a page from the preview
 
@@ -113,9 +121,8 @@ by default; `foliwake docker link` prints a sign-in link). See [accounts, roles 
 
 **Who sees what.** The screens below manage the whole installation, so only the owner, or another account with authority
 over the installation, sees them. Every other account, also an `admin` of an organisation, has **Signed-in computers**
-and, except authors, **Members**. These people preview and publish with the `foliwake` command, the
-[author extension](/guide/author-extension) or [Drupal](/guide/drupal-publishing), as their
-[role](/guide/accounts#roles) allows.
+and, except authors, **Members**. Admins and developers work with the `foliwake` command, as their
+[role](/guide/accounts#roles) allows; for authors see [what authors can use](/guide/accounts#what-authors-can-use).
 
 A site has six screens in the rail on the left: Pages, Media, Sources, Code, History and Settings. The site switcher at
 the top changes the site and remembers the last one; **All sites** and **Members** are under **Installation** at the
@@ -141,7 +148,9 @@ phone the rail opens from the menu button.
 - **Media**: the site's pictures, recordings, videos and other files by name, with folders, tags and every version.
   **Upload pictures** takes pictures only; add other files with `foliwake asset add`. It tells you about
   copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
-  one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
+  one again as a new version, and **Rename or move…** keeps the old path working. Originals of
+  pictures are private; any other file is public once a page that links it is published: whoever has its address can
+  download it, even if the page is restricted.
   - The list is ordered **By name** or **Newest first**: by the time each picture was added,
     replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
     among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
@@ -218,7 +227,7 @@ foliwake migration prepare cd_… --rev <sha>          # every live page rebuilt
 foliwake migration commit --expect sr_…@cd_…         # code and pages live as one release
 ```
 
-See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch previews](/guide/branch-previews) for branches. Review the preview between the last two steps; the dashboard's **Code** screen shows the waiting code, its commit, the pages whose text changed since live (they go live with the release) and a **Release** button. The hosted workflow of a frontend repository runs the first two steps on every push to `main`; nothing goes live without a release. `code release <cd_id> --latest-live` still switches code alone while keeping live content, for emergencies. `foliwake code rollback <previous_cd_id> --latest-live` restores earlier code without changing content. `foliwake branch bootstrap` and `foliwake branch update <branch> --rev <branch> --latest-selection` create code-specific branch previews; the branch's preview still uses the current saved draft content.
+See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch previews](/guide/branch-previews) for branches. Review the preview between the last two steps; the dashboard's **Code** screen shows the waiting code, its commit, the pages whose text changed since live (they go live with the release) and a **Release** button. Once it is turned on, the workflow of a frontend repository does this on every push to `main`. **By default it also releases**: when the automatic checks pass, the new code goes live at once, with the current text of every live page, also edits nobody published. Set `codeRelease` to `manual` to release by hand ([automatic or by hand](/guide/code-rollout#automatic-or-by-hand)). `code release <cd_id> --latest-live` still switches code alone while keeping live content, for emergencies. `foliwake code rollback <previous_cd_id> --latest-live` restores earlier code without changing content. `foliwake branch bootstrap` and `foliwake branch update <branch> --rev <branch> --latest-selection` create code-specific branch previews; the branch's preview still uses the current saved draft content.
 
 `operation recover --wait` has a bounded wait too; exit code 3 means cache work remains pending for a later attempt. You can set `--wait-timeout <seconds>`.
 
@@ -237,7 +246,7 @@ foliwake migration prepare cd_…                # prints sr_…; live does not 
 foliwake migration commit --expect sr_…@cd_…   # prints the release to roll back to
 ```
 
-On a site with connected sources, if a sync rejects content that is valid only under the new code, run `foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` and `preview` still use live code and can refuse the same content.
+On a site with connected sources, if a sync rejects content that is valid only under the new code, run `foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` checks against live code and can refuse the same content. `preview` uses live code only until `migration prepare` has made its preview; after that it keeps building on the new code.
 
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If live or the preview changes before the commit, the commit is refused: prepare and review again.
 

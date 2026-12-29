@@ -21,7 +21,7 @@ items:
 ```
 ````
 
-`foliwake page check` validates pages and component data, reporting file, line, column and a suggested fix. `foliwake dev` serves working files at `http://127.0.0.1:3000/`; diagnostics are also available at `/_dev/diagnostics`.
+`foliwake dev` serves your working files at `http://127.0.0.1:3000/` and lists their problems at `/_dev/diagnostics`, each with file, line, column and, when there is one, a fix. `foliwake page check` prints the same list, but in a folder linked to a site it checks the pages on the server, not your files; `foliwake preview` sends those.
 
 Local raster images can be referenced with a relative path such as `./images/road.jpg`. Foliwake generates sized variants and strips metadata. Remote image URLs and SVG images are not supported in current content. A source may also name pictures by an art key, `![alt](art:watering/can-near-bed)`, resolved in the folder `_art/` by the page's country (see [art keys](/guide/connect-git#art-keys-stable-picture-names)). Images after the first section load lazily, when the reader scrolls near them (site setting `media.loading`, see [configuration and storage](/guide/configuration-storage)).
 
@@ -328,7 +328,7 @@ Water in the morning, when the soil is cool.
 ```
 
 A line `---` alone, outside a block, starts a new section of the page. The names, the fields and an example of each
-block are in the [block catalog](/guide/block-examples). `foliwake page check` reports content that does not fit a block.
+block are in the [block catalog](/guide/block-examples). `foliwake dev` shows content that does not fit a block.
 
 ## Two built-in blocks (`blocks-v1`) {#readable-blocks-prototype}
 
@@ -377,7 +377,7 @@ Short lessons and clear explanations.
 :::
 ```
 
-It does not support other block names or section containers. Fields are plain text: unsupported formatting is an error, not silently removed. Questions have exactly one correct answer, at least two answers and a required explanation. Their interface text ("Answer and explanation", "Correct answer") is English or Russian, chosen from the page `lang`; a page without `lang` uses the site shell language, English. Any other language on a page with a question is an error rather than a silent fallback. Their frontend must declare and provide the question component.
+It does not support other block names or section containers. Fields are plain text: unsupported formatting is an error, not silently removed. Questions have exactly one correct answer, at least two answers and a required explanation. Their interface text ("Answer and explanation", "Correct answer") is English, Russian or Georgian, chosen from the page `lang`; a page without `lang` uses the site shell language, English. Any other language on a page with a question is an error rather than a silent fallback. Their frontend must declare and provide the question component.
 
 Markers need their own lines, with blank lines around the enclosed content. A normal Markdown viewer shows the markers and the answer key; use Foliwake’s local preview to see the interactive card. Correct answers are delivered to the browser: this is practice content, not secure examination scoring. See [current limitations](/reference/limitations).
 
