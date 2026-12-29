@@ -27,10 +27,10 @@ import {
   trashInput,
   treeInput,
   treeSchema,
-  usesInput,
-  usesSchema,
 } from './schemas.js';
 import { restoreItem, trashItem } from './trash.js';
+import { unusedItems } from './unused.js';
+import { unusedInput, unusedSchema, usesInput, usesSchema } from './uses-schemas.js';
 import { usesOf } from './uses.js';
 import { addVersion, createItem, editItem, moveItem } from './write.js';
 
@@ -50,6 +50,11 @@ export const mediaRouter = router({
     .input(usesInput)
     .output(usesSchema)
     .query(async ({ ctx, input }) => usesOf(ctx, input)),
+  /** The items that no page of the live site or the preview shows. */
+  unused: procedure
+    .input(unusedInput)
+    .output(unusedSchema)
+    .query(async ({ ctx, input }) => unusedItems(ctx, input)),
   /** What the names in a page's `asset:` references mean now, for work on pages outside the server. */
   resolve: procedure
     .input(resolveInput)

@@ -65,7 +65,11 @@ async function readJson(read: Promise<RawRecordResult>): Promise<unknown> {
 
 async function refOf(store: Pick<Store, 'get'>, channel: Channel): Promise<string | null> {
   const ref = await readJson(createRawReader(store).readRefRecord(channel));
-  return isObject(ref) ? text(ref.site_release) : null;
+  if (ref === null) return null;
+  const release = isObject(ref) ? text(ref.site_release) : null;
+  // Not "there is no release": then its pages would be taken for none.
+  if (release === null) throw new Error(`the ref of ${channel} names no release`);
+  return release;
 }
 
 /** The site release each channel's ref names now (two reads). */
@@ -146,6 +150,7 @@ export async function readSide(store: Pick<Store, 'get'>, channel: Channel, rele
   const content = contentId
     ? await readJson(reader.readContentReleaseRecord(channel, contentId as ContentReleaseId))
     : null;
-  if (!isObject(site) || !isObject(content)) throw new Error(`the release records of ${channel} are unreadable`);
+  if (!isObject(site) || !isObject(content) || !isObject(content.entries))
+    throw new Error(`the release records of ${channel} are unreadable`);
   return sideOfRecords(channel, release, { site, content });
 }

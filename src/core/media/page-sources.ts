@@ -1,7 +1,7 @@
 // Whether the source of a page still has it, told from what each source brought last (its selected snapshot). Local reads
 // only. A working folder is read by the preview itself, so a page that may be in one is not told.
 import { type SourceSite, isWorkingFolder, readManifest, readSelection } from '../../sources/snapshots.js';
-import type { SourceState } from './schemas.js';
+import type { SourceState } from './uses-schemas.js';
 
 export type SourceOf = (page: string) => SourceState;
 

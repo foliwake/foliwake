@@ -3,10 +3,11 @@
 // the versions they bind (§7.1): no page body, no uses record and no list of the storage is read.
 import type { CatalogItem } from '../../catalog/index.js';
 import { joinPageUrl } from '../../sites/urls.js';
+import type { Store } from '../../store/types.js';
 import { refusal } from '../errors.js';
 import { requireSiteAccess } from '../grants.js';
 import { type Chrome, type SiteReads, chromeOf, sidesOf } from '../pages/channel-sides.js';
-import { type Side, type SideEntry, readRefs } from '../pages/release-sides.js';
+import { type Refs, type Side, type SideEntry, readRefs } from '../pages/release-sides.js';
 import { type SharedPart, sharedParts } from '../pages/shared-parts.js';
 import { linkBases } from '../pages/view.js';
 import { scrubberFor } from '../scrub.js';
@@ -14,7 +15,7 @@ import type { CoreContext } from '../trpc.js';
 import { type Media, openMedia } from './access.js';
 import { requireItem } from './lookup.js';
 import { type SourceOf, pagesInSources } from './page-sources.js';
-import { type ChannelUses, type ItemUses, USES_MAX, type UsedOnPage, type UsingPage } from './schemas.js';
+import { type ChannelUses, type ItemUses, USES_MAX, type UsedOnPage, type UsingPage } from './uses-schemas.js';
 
 /** The versions of `item` a page is bound to, the earliest first. */
 function versionsIn({ bound }: SideEntry, item: CatalogItem): number[] {
@@ -128,22 +129,28 @@ const changing = () =>
   );
 
 /**
- * Both releases as they were at one moment, and what `readMore` reads after them: the refs are read again at the end,
- * and what was read between two different ones is not used.
+ * What `read` gives of the releases that both refs name: the refs are read again at the end, and what was read between
+ * two different ones is not used.
  */
-export async function atOneMoment<T>(reads: SiteReads, readMore: () => Promise<T>) {
-  let refs = await readRefs(reads.store);
+export async function whileUnchanged<T>(store: Store, read: (refs: Refs) => Promise<T>): Promise<T> {
+  let refs = await readRefs(store);
   for (let turn = 0; turn < TRIES; turn += 1) {
-    const { preview, live } = await sidesOf(reads, refs);
-    const [ofPreview, ofLive] = await Promise.all([chromeOf(reads, preview), chromeOf(reads, live)]);
-    const more = await readMore();
-    const now = await readRefs(reads.store);
-    if (now.preview === refs.preview && now.live === refs.live) {
-      return { preview: { side: preview, chrome: ofPreview }, live: { side: live, chrome: ofLive }, more };
-    }
+    const answer = await read(refs);
+    const now = await readRefs(store);
+    if (now.preview === refs.preview && now.live === refs.live) return answer;
     refs = now;
   }
   throw changing();
+}
+
+/** Both releases as they were at one moment, and what `readMore` reads after them. */
+export async function atOneMoment<T>(reads: SiteReads, readMore: () => Promise<T>) {
+  return whileUnchanged(reads.store, async (refs) => {
+    const { preview, live } = await sidesOf(reads, refs);
+    const [ofPreview, ofLive] = await Promise.all([chromeOf(reads, preview), chromeOf(reads, live)]);
+    const more = await readMore();
+    return { preview: { side: preview, chrome: ofPreview }, live: { side: live, chrome: ofLive }, more };
+  });
 }
 
 /** The pages that show the item of a name. */
