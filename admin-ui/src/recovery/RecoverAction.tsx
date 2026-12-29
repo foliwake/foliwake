@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useCore } from '../screens/live-change/use-live-change';
-import { type Outcome, commitOutcome, isSettled, mayRetry } from './outcome';
+import { type Outcome, commitOutcome, isSettled, mayRetry, unreadOutcome } from './outcome';
 import { RecoveryConfirm } from './RecoveryConfirm';
 import { type RecoveryTarget, keyOf } from './target';
 import { useFocusKept } from './use-focus-kept';
@@ -18,24 +18,33 @@ import { cn } from '@/lib/utils';
 
 type Standing = { step: 'reading' } | { step: 'open' } | { step: 'known'; outcome: Outcome };
 
-/** Whether there is still something to finish: only a `commit` has to be looked up, the others say so themselves. */
+const READ_AGAIN_MS = 10_000;
+
+/**
+ * Whether there is still something to finish: only a `commit` has to be looked up, the others say so themselves.
+ * While the engine's record cannot be read, that is said instead of a button, and it is read again.
+ */
 function useStanding(siteId: string, target: RecoveryTarget): Standing {
   const core = useCore();
   const [standing, setStanding] = useState<Standing>({ step: target.kind === 'commit' ? 'reading' : 'open' });
   const key = keyOf(target);
   useEffect(() => {
     if (target.kind !== 'commit') return undefined;
+    let timer: number | undefined;
     let mounted = true;
-    const read = async (): Promise<Standing> => {
-      const outcome = commitOutcome(await core.engineStatus(siteId), target);
-      return mayRetry(outcome) ? { step: 'open' } : { step: 'known', outcome };
+    const read = async () => {
+      const outcome = await core.engineStatus(siteId).then(
+        (status) => commitOutcome(status, target),
+        (error: unknown) => unreadOutcome(error instanceof Error ? error.message : String(error)),
+      );
+      if (!mounted) return;
+      setStanding(mayRetry(outcome) ? { step: 'open' } : { step: 'known', outcome });
+      if (outcome.kind === 'unread') timer = window.setTimeout(() => void read(), READ_AGAIN_MS);
     };
-    // Not readable: the button is offered, and says itself why it cannot finish.
-    read()
-      .catch((): Standing => ({ step: 'open' }))
-      .then((next) => mounted && setStanding(next));
+    void read();
     return () => {
       mounted = false;
+      window.clearTimeout(timer);
     };
     // The key names the target; the object is made anew on every render.
   }, [core, siteId, key]);
