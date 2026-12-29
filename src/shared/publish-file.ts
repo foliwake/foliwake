@@ -26,6 +26,12 @@ export interface PublishOptions {
 /** How the name of a temporary file ends: one that a killed process left is known by it. */
 export const TEMPORARY = /\.\d+\.[0-9a-f]{12}\.tmp$/;
 
+/** The new temporary name beside `file`, which fits where the name of `file` does. */
+function temporaryBeside(file: string): string {
+  const start = [...path.basename(file)].slice(0, 40).join('');
+  return path.join(path.dirname(file), `${start}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+}
+
 /** What a system answers that cannot sync a folder. */
 const CANNOT_SYNC = new Set(['EINVAL', 'EPERM', 'EACCES', 'EISDIR', 'EBADF', 'ENOTSUP', 'EOPNOTSUPP']);
 
@@ -59,7 +65,7 @@ function syncFolder(folder: string): void {
 
 /** Writes `file` (0600) completely or not at all. `write` returns how many bytes the file must have. */
 export function publishWhole(file: string, write: (fd: number) => number, options: PublishOptions = {}): void {
-  const temp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const temp = temporaryBeside(file);
   const fd = openSync(temp, 'wx', 0o600);
   try {
     try {

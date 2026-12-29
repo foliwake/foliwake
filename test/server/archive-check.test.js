@@ -73,7 +73,10 @@ const listOf = (files) =>
       .join(''),
   );
 
-const filesOf = (files) => Object.entries(files).map(([name, bytes]) => file(name, bytes));
+/** A name that the header has no room for stands in an entry before it. */
+const entryFor = (name, bytes) =>
+  name.length > 99 ? Buffer.concat([longName(name), file('long', bytes)]) : file(name, bytes);
+const filesOf = (files) => Object.entries(files).map(([name, bytes]) => entryFor(name, bytes));
 
 /** The manifest and, with version 2, the list of files `listed` and its hash. */
 function aboutEntries(manifest, listed) {
@@ -326,6 +329,13 @@ describe('where an instance is restored', () => {
     assert.deepEqual(['.env.restoring', 'include/x.restoring', 'include/x'].map(read), ['mine', 'first', 'second']);
   });
 
+  test('a file whose name is as long as a system allows comes back', T, async () => {
+    const [data, settingsDir] = foldersIn(mkdtempSync(path.join(tmp, 'long-')));
+    const name = 'n'.repeat(240);
+    await restoreDataDir(data, archiveWith({ [name]: 'text' }), { settingsDir });
+    assert.equal(readFileSync(path.join(settingsDir, 'include', name), 'utf8'), 'text');
+  });
+
   test('an archive in the settings folder is restored from there, and stays', T, async () => {
     const [data, settingsDir] = foldersIn(mkdtempSync(path.join(tmp, 'beside-')));
     const archive = path.join(settingsDir, 'backups', 'backup.tar.gz');
@@ -357,7 +367,7 @@ describe('where an instance is restored', () => {
       syncBuiltinESMExports();
     }
     assert.deepEqual(
-      reads.filter((file) => file.includes('include/deep') && file.startsWith(settingsDir)),
+      reads.filter((file) => file.startsWith(path.join(settingsDir, 'include', 'deep'))),
       [],
     );
   });
@@ -384,6 +394,11 @@ describe('where an instance is restored', () => {
     for (const name of ['.first-start.lock', '.backup.lock', '.backup.lock-journal', '.restore/swap.json']) {
       const options = { last: [file(name, 'x')], manifest: dataOnly() };
       await assertRefused(archiveOf(options), /has a reserved name/, { settings: false });
+    }
+    for (const name of ['.first-start.lock', '.backup.lock', '.restore/swap.json']) {
+      const manifest = { ...dataOnly(), databases: [DATABASE, name] };
+      const options = { last: [file(`.backup-snapshots/${name}`, databaseBytes)], manifest };
+      await assertRefused(archiveOf(options), /the database .* has a reserved name/, { settings: false });
     }
     // An older engine archives the empty lock file of this one as data.
     const [data] = foldersIn(mkdtempSync(path.join(tmp, 'locks-')));

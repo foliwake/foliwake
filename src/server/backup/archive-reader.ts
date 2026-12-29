@@ -257,6 +257,7 @@ function checkDatabases(entries: Entries, databases: readonly string[]): void {
   const folders = impliedFolders(entries);
   const named = new Set(databases);
   for (const rel of databases) {
+    if (isReserved(rel.split('/')[0]!)) throw damaged(`the database ${quoted(rel)} has a reserved name`);
     const copy = entries.get(`${SNAPSHOTS}/${rel}`);
     const isOwn = copy?.kind === 'file' && copy.content.isDatabase && !copy.content.isShared;
     const isPlaceFree = !entries.has(rel) && !folders.has(rel) && hasRealFolders(entries, rel);

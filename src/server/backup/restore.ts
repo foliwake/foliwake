@@ -68,7 +68,7 @@ function instanceOf(manifest: Awaited<ReturnType<typeof readArchive>>, wantsSett
 
 function placeSettings(fresh: string, settingsDir: string, { settingsNames }: ReadInstanceManifest): PrivateCopies {
   const from = path.join(fresh, SNAPSHOTS, INSTANCE);
-  const names = settingsNames.map((name) => path.relative(INSTANCE, name));
+  const names = settingsNames.map((name) => path.posix.relative(INSTANCE, name));
   const statsOf = (name: string) => lstatSync(path.join(settingsDir, name), { throwIfNoEntry: false });
   const isNoFolder = (name: string) => statsOf(name)?.isDirectory() === false;
   // Every folder on the way first: a file below a link is never looked at.
