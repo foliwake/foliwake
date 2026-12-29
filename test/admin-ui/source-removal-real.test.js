@@ -343,6 +343,47 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await leftOf(view, 'drive', 'waiting').waitFor(STEP);
   });
 
+  test('the settings cannot be read after a hidden removal: its row stays, and «Try again» reads all of it', async (t) => {
+    const { open } = await dashboard(t);
+    const view = await open();
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await view.page.route('**/api/project', (route) => route.abort());
+    await view.dialog.getByRole('button', { name: 'Hide' }).click();
+    release();
+    await leftOf(view, 'drive', 'unread').waitFor(STEP);
+    assert.match(await leftOf(view, 'drive').innerText(), /what is left could not be read/);
+    assert.equal(await view.page.locator('li[data-source="drive"]').count(), 0, 'it is out of the site');
+    await view.page.unroute('**/api/project');
+    await view.page.getByRole('button', { name: 'Try again' }).click();
+    await leftOf(view, 'drive', 'waiting').waitFor(STEP);
+    assert.equal(await view.page.getByTestId('removed-sources-failed').count(), 0);
+  });
+
+  test('an open draft stays when a second read of the site would fail', async (t) => {
+    const { open } = await dashboard(t);
+    const view = await open();
+    const { page } = view;
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await view.dialog.getByRole('button', { name: 'Hide' }).click();
+    await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
+    await page.locator('li[data-source="git"]').getByRole('button', { name: 'Edit settings' }).click();
+    const name = page.getByRole('textbox', { name: 'Display name' });
+    await name.fill('Handbook');
+    let reads = 0;
+    await page.route('**/api/sites/a', (route) => ((reads += 1) === 1 ? route.continue() : route.abort()));
+    release();
+    await leftOf(view, 'drive', 'waiting').waitFor({ ...STEP, state: 'attached' });
+    await page.waitForLoadState('networkidle');
+    assert.equal(await name.inputValue(), 'Handbook');
+    assert.equal(reads, 1, 'read once');
+  });
+
   test('older copies of the settings and of the state folder: the lost removal is found', async (t) => {
     const prepare = async (site) => {
       const before = await site.readSettings();
@@ -360,28 +401,57 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     assert.notEqual((await site.plan('docs')).retired, undefined);
   });
 
-  test('on a phone: nothing is wider than the screen, with a long id in the question', async (t) => {
+  /** Answers the plans of this page with what `next` gives. */
+  const planned = (view, next) =>
+    view.page.route(/\/api\/rpc\/sources\.(removePlan\?|remove$)/, (route) => {
+      const plan = { site: 'a', source: 'drive', plugin: 'fixture-pages', next: 'remove', inSettings: true };
+      const expect = { revision: 'r', preview: null, repair: [] };
+      const none = { pages: { live: 0, previewOnly: 0, owned: 0 }, credentials: [], refusals: [], warnings: [] };
+      const files = { snapshots: 0, bytes: 0, removableAfter: null };
+      return route.fulfill({ json: { result: { data: { ...plan, expect, ...none, files, ...next(route) } } } });
+    });
+
+  test('blocked after a repair: the dialog says what was done, and not that nothing was changed', async (t) => {
     const { open } = await dashboard(t);
     const view = await open();
-    await view.page.setViewportSize({ width: 390, height: 844 });
-    const long = `drive-${'x'.repeat(58)}`;
-    await view.page.route(/\/api\/rpc\/sources\.removePlan\?/, (route) => {
-      const plan = { site: 'a', source: 'drive', plugin: 'fixture-pages', next: 'remove', inSettings: true };
-      const expect = { revision: 'r', preview: null, repair: [long] };
-      const none = { pages: { live: 0, previewOnly: 0, owned: 0 }, credentials: [long], refusals: [], warnings: [] };
-      const files = { snapshots: 0, bytes: 0, removableAfter: null };
-      return route.fulfill({ json: { result: { data: { ...plan, expect, ...none, files } } } });
+    const refusals = [{ code: 'SOURCE_REMOVE_ENABLED', message: 'Pause it first.', pages: [], more: 0 }];
+    await planned(view, (route) => {
+      if (route.request().method() === 'POST') return { next: 'blocked', refusals };
+      return { expect: { revision: 'r', preview: null, repair: ['docs'] } };
     });
     await askToRemove(view, 'drive');
-    await bodyIn(view, 'asking').waitFor(STEP);
-    const wider = await view.dialog.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth);
-    assert.ok(wider <= 0, `${wider} px wider`);
-    const status = view.dialog.getByRole('status');
-    assert.match(await status.innerText(), /The plan is shown/);
-    assert.equal(
-      await view.dialog.getByTestId('removal-body').evaluate((body) => body === document.activeElement),
-      true,
-    );
+    await view.dialog.getByTestId('removal-repair-yes').click();
+    await bodyIn(view, 'ended').waitFor(STEP);
+    const text = await view.dialog.innerText();
+    assert.match(text, /The lost removals were written back\. That stays\./);
+    assert.match(text, /Pause it first\./);
+    assert.doesNotMatch(text, /Nothing was changed/);
+  });
+
+  test('on a phone: nothing is wider than the screen, with a long id and a long name', async (t) => {
+    const long = `drive-${'x'.repeat(58)}`;
+    const prepare = async (site) => {
+      const settings = await site.readSettings();
+      settings.sites[0].sources.find(({ id }) => id === 'drive').displayName = 'N'.repeat(60);
+      await site.writeSettings(settings);
+    };
+    const { open } = await dashboard(t, { prepare });
+    const view = await open();
+    await view.page.setViewportSize({ width: 390, height: 844 });
+    let repair = [long];
+    await planned(view, () => ({ credentials: [long], expect: { revision: 'r', preview: null, repair } }));
+    for (const title of [/^Write back lost removals/, /^Remove N{60} \(drive\) for good/]) {
+      await askToRemove(view, 'drive');
+      await bodyIn(view, 'asking').waitFor(STEP);
+      assert.match(await view.dialog.getByRole('heading', { level: 2 }).innerText(), title);
+      const wider = await view.dialog.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth);
+      assert.ok(wider <= 0, `${wider} px wider`);
+      assert.match(await view.dialog.getByRole('status').innerText(), /The plan is shown/);
+      const body = view.dialog.getByTestId('removal-body');
+      assert.equal(await body.evaluate((element) => element === document.activeElement), true);
+      await view.dialog.getByRole('button', { name: 'Cancel' }).click();
+      repair = [];
+    }
   });
 
   test('an account that may not remove sources reads who can', async (t) => {

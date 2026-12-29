@@ -464,6 +464,10 @@ test('a plan that contradicts itself, or is about another source, is not shown',
   assert.throws(() => operationIn(jobOf({ kind: 'publish' }), 'a'), /cannot be used/);
   assert.throws(() => operationIn(undefined, 'a'), /cannot be used/);
   assert.throws(() => operationIn(jobOf(), 'a', 'job_2'), /cannot be used/, 'another one than was asked for');
+  for (const state of ['paused', undefined, '']) {
+    assert.throws(() => operationIn(jobOf({ state }), 'a'), /cannot be used/, 'a state nobody knows');
+    assert.throws(() => operationsIn({ operations: [jobOf({ state })] }, 'a'), /cannot be used/);
+  }
   assert.deepEqual(operationsIn({ operations: [jobOf({ kind: 'publish' })] }, 'a'), []);
   assert.throws(() => jobsIn({}, 'a'), /cannot be used/);
 });

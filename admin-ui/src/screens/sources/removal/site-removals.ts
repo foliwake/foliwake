@@ -1,13 +1,21 @@
 // The removals this page works on, by site: kept outside React, so a run goes on while its dialog is closed, another
 // screen is open or Sources is drawn anew after the settings changed. Closing the page ends it; what was done stays on
 // the server, and the next run goes on from there.
-import { RemovalRun, type RemovalServer } from './removal-run';
+import { RemovalRun, type RemovalServer, planOf } from './removal-run';
 
 export interface OpenRemoval {
   source: string;
   /** What people call it; the settings do not know it any more once it is out. */
   name: string;
   run: RemovalRun;
+}
+
+/** One that is over, until what is left of it was read. */
+export interface SettledRemoval {
+  source: string;
+  name: string;
+  /** It is out of the site. */
+  isOut: boolean;
 }
 
 export class SiteRemovals {
@@ -23,6 +31,9 @@ export class SiteRemovals {
   private readonly site: string;
   private readonly kept = new Map<string, OpenRemoval>();
   private readonly views = new Set<() => void>();
+  private readonly over = new Map<string, SettledRemoval>();
+  /** The runs that sent something. */
+  private readonly sent = new Set<RemovalRun>();
 
   constructor(server: RemovalServer, site: string) {
     this.server = server;
@@ -61,6 +72,18 @@ export class SiteRemovals {
     return [...this.kept.values()].filter(isWorking);
   }
 
+  /** Those that are over since what is left was read last. */
+  settled(): SettledRemoval[] {
+    return [...this.over.values()];
+  }
+
+  /** What is left of them was read. */
+  forgetSettled(): void {
+    if (this.over.size === 0) return;
+    this.over.clear();
+    this.changed();
+  }
+
   private begin(source: string, name: string): OpenRemoval {
     const { server, site } = this;
     const run = new RemovalRun({ server, site, source, changed: () => this.changed() });
@@ -71,7 +94,10 @@ export class SiteRemovals {
   }
 
   private changed(): void {
-    if (this.working().length > 0) this.isStale = true;
+    for (const { run } of this.working()) {
+      this.isStale = true;
+      this.sent.add(run);
+    }
     this.forgetOver();
     this.version += 1;
     for (const view of this.views) view();
@@ -80,10 +106,18 @@ export class SiteRemovals {
   /** A run that ended, or asks, while nobody looks is dropped: what is left is in the plan of the next one. */
   private forgetOver(): void {
     for (const [source, removal] of this.kept) {
-      if (removal !== this.open && !isWorking(removal)) this.kept.delete(source);
+      if (removal === this.open || isWorking(removal)) continue;
+      this.kept.delete(source);
+      if (this.sent.delete(removal.run)) this.over.set(source, settledOf(removal));
     }
   }
 }
+
+const settledOf = ({ source, name, run }: OpenRemoval): SettledRemoval => ({
+  source,
+  name,
+  isOut: planOf(run.view.state)?.retired !== undefined,
+});
 
 const isWorking = ({ run }: OpenRemoval): boolean => run.view.state.at === 'working';
 

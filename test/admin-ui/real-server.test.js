@@ -80,6 +80,8 @@ async function openPage() {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
     // Expected API refusals of the flows under test (session ended, conflict, deliberate 403 probe).
     if (/status of (401|403|409|422)/.test(m.text()) && m.location().url.includes('/api/')) return;
+    // Whether `sigma` lost the removal of a source is asked, and its storage, which does not exist, cannot tell.
+    if (/status of 503/.test(m.text()) && m.location().url.includes('/api/rpc/sources.removePlan')) return;
     record.console.push(`${m.type()}: ${m.text()} (${m.location().url})`);
   });
   page.on('pageerror', (e) => record.console.push(`pageerror: ${e.message}`));
@@ -231,6 +233,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     await page.locator('li[data-source="guides"]').waitFor();
     await openDisclosure(page, 'sources-more');
     assert.match(await page.getByTestId('site-diagnostics').innerText(), /SOURCE_PLUGIN_UNAVAILABLE \(source wiki\)/);
+    await page.getByTestId('removed-sources-failed').waitFor();
     assert.match(await page.getByTestId('removal-guidance').innerText(), /choose Remove source… under ⋯/);
     // Each source's states are under Details in its drawer.
     let guides = await openSourceDetails(page, 'guides');

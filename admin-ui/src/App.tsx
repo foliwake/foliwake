@@ -10,11 +10,11 @@ import type {
   ProjectView,
   RawSiteConfig,
   SharedSettings,
-  SiteView,
 } from './api/types';
 import { AppContext, outcomeFromError, type AppState, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
 import { readInstallation, useRefreshInPlace } from './refresh-in-place';
+import { useLoadedSite } from './loaded-site';
 import { useSiteChecks } from './site-checks';
 import { writeSite } from './site-save';
 import { siteHash } from './routes';
@@ -50,11 +50,6 @@ export function App() {
   const [plugins, setPlugins] = useState<PluginRegistryView | null>(null);
   const [cdn, setCdn] = useState<CdnProvidersView | null>(null);
   const { route, navigate, show } = useRoute();
-  const [site, setSite] = useState<SiteView | null>(null);
-  // Configuration revision the loaded SiteView belongs to: screens render only for the current one.
-  const [siteRevision, setSiteRevision] = useState<string | null | undefined>(undefined);
-  const revisionRef = useRef<string | null>(null);
-  const [siteError, setSiteError] = useState<string | null>(null);
   const { status, loadStatus, checks, runCheck, forgetChecks } = useSiteChecks(api);
   const [saved, setSaved] = useState<Record<string, SavedNotice | undefined>>({});
   const [toastText, setToastText] = useState<string | null>(null);
@@ -128,37 +123,9 @@ export function App() {
   }, [selectedId, siteIds]);
 
   const revision = project?.revision ?? null;
-  revisionRef.current = revision;
 
-  const reloadSite = useCallback(async () => {
-    if (!selectedId) {
-      setSite(null);
-      setSiteError(null);
-      return;
-    }
-    const forRevision = revisionRef.current;
-    try {
-      const view = await api.site(selectedId);
-      setSite(view);
-      setSiteRevision(forRevision);
-      setSiteError(null);
-    } catch (error) {
-      setSite(null);
-      setSiteError(
-        error instanceof ApiError && error.code === 'SITE_UNKNOWN'
-          ? `There is no site “${selectedId}” in this configuration.`
-          : error instanceof Error
-            ? error.message
-            : 'Could not load this site.',
-      );
-    }
-  }, [api, selectedId]);
-
-  useEffect(() => {
-    if (phase.kind !== 'ready') return;
-    setSite((current) => (current?.id === selectedId ? current : null));
-    void reloadSite();
-  }, [phase.kind, reloadSite, revision, selectedId]);
+  const loaded = useLoadedSite(api, { siteId: selectedId, revision, isReady: phase.kind === 'ready' });
+  const { siteError, reloadSite } = loaded;
 
   // Focus moves to the workspace when the destination changes (not when a drawer opens inside it).
   const label = screenLabel(route);
@@ -180,8 +147,7 @@ export function App() {
     setProject(read.project);
     setPlugins(read.plugins);
     setCdn(read.cdn);
-    setSite(read.site);
-    setSiteRevision(read.project.revision);
+    loaded.show(read.site, read.project.revision);
   });
 
   const saveSite = useCallback<AppState['saveSite']>(
@@ -239,7 +205,6 @@ export function App() {
       await api.logout();
     } finally {
       setProject(null);
-      setSite(null);
       forgetChecks();
       setPhase({ kind: 'signed-out' });
     }
@@ -271,7 +236,7 @@ export function App() {
     cdn,
     reloadAll,
     refreshInPlace,
-    site: site && site.id === selectedId && siteRevision === project.revision ? site : null,
+    site: loaded.site,
     siteError,
     reloadSite,
     status,

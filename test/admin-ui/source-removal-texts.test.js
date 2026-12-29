@@ -8,9 +8,8 @@ import { REMOVABLE_AFTER, RemovalServer } from './source-removal-server.js';
 import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/sources/removal/removal-texts.ts');
-const { candidatesOf, isRemovalOffered, isProbeUnread, listedSources, nameWithId, rowOf, rowsOf } = await importSource(
-  'screens/sources/removal/removed-rows.ts',
-);
+const { candidatesOf, isRemovalOffered, isProbeUnread, isRefusedForLost, listedSources, nameWithId, rowOf, rowsOf } =
+  await importSource('screens/sources/removal/removed-rows.ts');
 
 const NOW = new Date('2026-12-20T12:00:00.000Z');
 const server = new RemovalServer();
@@ -69,7 +68,13 @@ describe('the steps', () => {
 
   test('what follows the yes, and what was done before it was blocked', () => {
     assert.match(texts.thenText(OUT), /preview of every page is made/);
-    assert.equal(texts.thenText({ ...OUT, next: 'remove' }), 'Then the preview is compared, before any file goes.');
+    const fine = { release: 'sr_new', problem: null, checked: false };
+    const compare = { ...OUT, next: 'remove', inSettings: false, preview: fine };
+    assert.equal(texts.thenText(compare), 'Then the preview is compared, before any file goes.');
+    // The entry is still in the settings, or the preview will not do: more than a comparison follows.
+    assert.match(texts.thenText({ ...compare, inSettings: true }), /preview of every page is made/);
+    const old = { ...fine, problem: 'It was made before the removal.' };
+    assert.match(texts.thenText({ ...compare, preview: old }), /preview of every page is made/);
     assert.equal(texts.doneText([]), null);
     assert.match(texts.doneText(['repair']), /lost removals were written back/);
   });
@@ -123,12 +128,18 @@ describe('what is left under the list of sources', () => {
     assert.equal(rowOf(probe, LOST, NOW).state, 'repair');
   });
 
-  test('a new site is not asked: it has no removal to lose', () => {
+  test('an empty ledger proves nothing: one source is asked all the same', () => {
     const paused = { id: 'drive', plugin: 'google-docs', enabled: false, mode: 'snapshot' };
     const identity = { ledger: { observed: 0, bound: 0, published: 0 }, boundSources: [] };
-    assert.deepEqual(candidatesOf({ sources: [paused], identity }, []), []);
-    const used = { ...identity, ledger: { ...identity.ledger, bound: 2 } };
-    assert.equal(candidatesOf({ sources: [paused], identity: used }, []).length, 1);
+    const asked = candidatesOf({ sources: [paused], identity }, []);
+    assert.deepEqual(asked, [{ source: 'drive', plugin: 'google-docs', isProbe: true }]);
+  });
+
+  test('a site with one folder is asked only after work was refused for a lost removal', () => {
+    const refused = isRefusedForLost([{ code: null }, { code: 'SOURCE_RETIREMENT_LOST' }]);
+    assert.deepEqual([refused, isRefusedForLost([{ code: 'SOURCE_NOT_SYNCED' }])], [true, false]);
+    assert.deepEqual(candidatesOf({ sources: [folder] }, [], false), []);
+    assert.equal(candidatesOf({ sources: [folder] }, [], refused).length, 1);
   });
 
   test('a probe without an answer is told', () => {

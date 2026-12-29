@@ -4,13 +4,21 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { CoreClient } from '../../../api/core';
 import type { RemovePlan } from '../../../api/source-removal-types';
-import type { SiteView } from '../../../api/types';
+import type { Job, SiteView } from '../../../api/types';
 import { useApp } from '../../../app-context';
 import { useCore, useSiteAccess } from '../../live-change/use-live-change';
 import { planIn } from './answers';
 import { removalServer } from './removal-server';
-import { type Candidate, type RemovedRow, candidatesOf, isProbeUnread, rowOf, rowsOf } from './removed-rows';
-import { type OpenRemoval, type SiteRemovals, removalsOf } from './site-removals';
+import {
+  type Candidate,
+  type RemovedRow,
+  candidatesOf,
+  isProbeUnread,
+  isRefusedForLost,
+  rowOf,
+  rowsOf,
+} from './removed-rows';
+import { type OpenRemoval, type SettledRemoval, type SiteRemovals, removalsOf } from './site-removals';
 
 /** `isWhole`: false when something could not be read; null: nothing is read yet. */
 export interface RowsRead {
@@ -23,6 +31,8 @@ export interface SourceRemovals {
   isAllowed: boolean | null;
   open: OpenRemoval | null;
   working: OpenRemoval[];
+  /** Over, and what is left of them is not read yet. */
+  settled: SettledRemoval[];
   rows: RowsRead;
   show: (source: string, name: string) => void;
   startAgain: () => void;
@@ -40,12 +50,12 @@ async function planNow(core: CoreClient, site: string, { source }: Candidate): P
   );
 }
 
-async function readRows(core: CoreClient, site: SiteView): Promise<RowsRead> {
+async function readRows(core: CoreClient, site: SiteView, isRefused: boolean): Promise<RowsRead> {
   const { retired = [] } = await core.sourcesList(site.id);
   const rows: (RemovedRow | null)[] = [];
   let isWhole = true;
   // One after the other: each plan looks at releases and folders.
-  for (const candidate of candidatesOf(site, retired)) {
+  for (const candidate of candidatesOf(site, retired, isRefused)) {
     const plan = await planNow(core, site.id, candidate).catch(() => null);
     if (isProbeUnread(candidate, plan)) isWhole = false;
     rows.push(rowOf(candidate, plan));
@@ -53,46 +63,51 @@ async function readRows(core: CoreClient, site: SiteView): Promise<RowsRead> {
   return { rows: rowsOf(rows), isWhole };
 }
 
-/** `mark`: another value reads them again. What was read stays when a later read fails. */
-function useRows(site: SiteView, isAllowed: boolean, mark: number): RowsRead {
-  const core = useCore();
-  const [read, setRead] = useState<RowsRead>({ rows: [], isWhole: null });
-  useEffect(() => {
-    if (!isAllowed) return undefined;
-    let isCurrent = true;
-    readRows(core, site).then(
-      (now) => isCurrent && setRead(now),
-      () => isCurrent && setRead(({ rows }) => ({ rows, isWhole: false })),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [core, site, isAllowed, mark]);
-  return read;
+interface RowsWanted {
+  site: SiteView;
+  isAllowed: boolean;
+  /** Work was refused for a lost removal. */
+  isRefused: boolean;
+  /** Another value reads them again. */
+  mark: number;
+  onFresh: () => void;
 }
 
 /**
- * Reads what a removal changed (the settings, this site) once nobody looks at it any more. The screen stays, with every
- * draft on it. When that fails, the next «Try again» (`mark`) does it too.
+ * What is left, read after everything it is read from: once a removal changed something and nobody looks at it any
+ * more, the settings and this site come first. The screen stays, with every draft on it. Whichever read fails, what was
+ * shown stays, and the next «Try again» begins with the first of them.
  */
-function useFreshSite(removals: SiteRemovals, siteId: string, mark: number, onFresh: () => void) {
+function useRows(removals: SiteRemovals, { site, isAllowed, isRefused, mark, onFresh }: RowsWanted): RowsRead {
+  const core = useCore();
   const { refreshInPlace } = useApp();
+  const [read, setRead] = useState<RowsRead>({ rows: [], isWhole: null });
   const isOver = removals.isStale && removals.open === null && removals.working().length === 0;
   useEffect(() => {
-    if (!isOver) return;
-    refreshInPlace(siteId).then(
-      (isShown) => {
-        if (!isShown) return;
-        removals.isStale = false;
-        onFresh();
-      },
-      () => undefined,
-    );
-  }, [isOver, removals, siteId, mark, refreshInPlace, onFresh]);
+    if (!isAllowed) return undefined;
+    let isCurrent = true;
+    const refresh = async () => {
+      // The site that is shown then is another one: this effect runs again for it, and reads the rows.
+      if (!(await refreshInPlace(site.id))) return;
+      removals.isStale = false;
+      onFresh();
+    };
+    const readAll = async () => {
+      const now = await readRows(core, site, isRefused);
+      if (!isCurrent) return;
+      setRead(now);
+      removals.forgetSettled();
+    };
+    (isOver ? refresh() : readAll()).catch(() => isCurrent && setRead(({ rows }) => ({ rows, isWhole: false })));
+    return () => {
+      isCurrent = false;
+    };
+  }, [core, site, isAllowed, isRefused, mark, isOver, removals, refreshInPlace, onFresh]);
+  return read;
 }
 
 /** `onFresh`: the settings and the site were read again after a removal. */
-export function useSourceRemovals(site: SiteView, onFresh: () => void): SourceRemovals {
+export function useSourceRemovals(site: SiteView, jobs: readonly Job[], onFresh: () => void): SourceRemovals {
   const { api } = useApp();
   const access = useSiteAccess(site.id);
   const isAllowed = access?.actions['site.admin'] ?? null;
@@ -100,8 +115,13 @@ export function useSourceRemovals(site: SiteView, onFresh: () => void): SourceRe
   useSyncExternalStore(removals.subscribe, () => removals.version);
   const [mark, setMark] = useState(0);
   const readAgain = useCallback(() => setMark((now) => now + 1), []);
-  useFreshSite(removals, site.id, mark, onFresh);
-  const rows = useRows(site, isAllowed === true, mark);
+  const rows = useRows(removals, {
+    site,
+    isAllowed: isAllowed === true,
+    isRefused: isRefusedForLost(jobs),
+    mark,
+    onFresh,
+  });
   const takeFocus = useCallback(() => {
     const source = removals.focusNext;
     removals.focusNext = null;
@@ -111,6 +131,7 @@ export function useSourceRemovals(site: SiteView, onFresh: () => void): SourceRe
     isAllowed,
     open: removals.open,
     working: removals.working(),
+    settled: removals.settled(),
     rows,
     show: (source, name) => removals.show(source, name),
     startAgain: () => removals.startAgain(),

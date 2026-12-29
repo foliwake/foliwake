@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { pluginName } from '../../shared';
 import { useApp } from '../../../app-context';
 import { focusRemovedIfLost } from './focus-removed';
-import type { RemovedRow, RowState } from './removed-rows';
+import { type RemovedRow, type RowState, settledRow } from './removed-rows';
 import { statusText } from './removal-texts';
 import type { OpenRemoval } from './site-removals';
 import type { SourceRemovals } from './use-source-removals';
@@ -25,6 +25,7 @@ const TITLE_TONE: Readonly<Record<RowState, string>> = {
   repair: 'text-warning',
   unread: 'text-warning',
   waiting: 'text-muted-foreground',
+  reading: 'text-muted-foreground',
 };
 
 function Name({ source, plugin, name }: { source: string; plugin: string; name: string }) {
@@ -46,23 +47,24 @@ function Name({ source, plugin, name }: { source: string; plugin: string; name: 
 
 const besideClass = 'max-md:col-start-2';
 
-function LeftRow({ row, show }: { row: RemovedRow; show: SourceRemovals['show'] }) {
+/** `name`: what people call it, while this page still knows. */
+function LeftRow({ row, name = row.source, show }: { row: RemovedRow; name?: string; show: SourceRemovals['show'] }) {
   const { source, plugin, state, title, note } = row;
   return (
     <li className={rowClass} data-removed-source={source} data-state={state}>
-      <Name source={source} plugin={plugin} name={source} />
+      <Name source={source} plugin={plugin} name={name} />
       <p className={cn('text-[0.8125rem] leading-[1.3]', besideClass)}>
         <strong className={cn('block font-semibold', TITLE_TONE[state])}>{title}</strong>
         <span className="text-muted-foreground wrap-anywhere">{note}</span>
       </p>
-      {state === 'waiting' ? null : (
+      {state === 'waiting' || state === 'reading' ? null : (
         <Button
           type="button"
           variant="outline"
           className={cn('w-fit justify-self-end max-md:min-h-11 max-md:justify-self-start', besideClass)}
-          onClick={() => show(source, source)}
+          onClick={() => show(source, name)}
         >
-          Go on…<span className="sr-only"> with {source}</span>
+          Go on…<span className="sr-only"> with {name}</span>
         </Button>
       )}
     </li>
@@ -90,22 +92,26 @@ function WorkingRow({ removal, show }: { removal: OpenRemoval; show: SourceRemov
 }
 
 export function RemovedSources({ removals }: { removals: SourceRemovals }) {
-  const { rows, working, open, show, readAgain, takeFocus } = removals;
+  const { rows, working, settled, open, show, readAgain, takeFocus } = removals;
   useEffect(() => {
     if (rows.isWhole === null) return;
     const source = takeFocus();
     if (source !== null) focusRemovedIfLost(source);
   }, [rows, takeFocus]);
-  const isElsewhere = new Set([...working, ...(open ? [open] : [])].map((one) => one.source));
+  const over = settled.filter(({ source }) => source !== open?.source);
+  const isElsewhere = new Set([...working, ...over, ...(open ? [open] : [])].map((one) => one.source));
   const left = rows.rows.filter((row) => !isElsewhere.has(row.source));
   const failed = rows.isWhole === false ? <ReadFailed onAgain={readAgain} /> : null;
-  if (working.length === 0 && left.length === 0) return failed;
+  if (working.length + over.length + left.length === 0) return failed;
   return (
     <section className="grid gap-2" aria-labelledby="removed-sources" data-testid="removed-sources">
       <h2 id="removed-sources">Removed sources</h2>
       <ul className="bg-card overflow-hidden rounded-xl border">
         {working.map((removal) => (
           <WorkingRow key={removal.source} removal={removal} show={show} />
+        ))}
+        {over.map(({ source, name }) => (
+          <LeftRow key={source} row={settledRow(source, rows.isWhole === false)} name={name} show={show} />
         ))}
         {left.map((row) => (
           <LeftRow key={row.source} row={row} show={show} />

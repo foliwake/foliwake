@@ -58,7 +58,7 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
   useEffect(() => {
     if (!site.problem) void loadRelease();
   }, [loadRelease, site.problem]);
-  const removals = useSourceRemovals(site, loadRelease);
+  const removals = useSourceRemovals(site, ops.jobs, loadRelease);
   const sources = listedSources(site, takenOut(removals));
   const installed = plugins.plugins.filter(isInstalled);
   const view = release && release.available ? release : null;
@@ -153,8 +153,11 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
 }
 
 /** The sources a removal of this page has taken out by now. */
-function takenOut({ working }: SourceRemovals): ReadonlySet<string> {
-  const out = working.filter(({ run }) => run.view.steps.includes('remove'));
+function takenOut({ working, settled }: SourceRemovals): ReadonlySet<string> {
+  const out = [
+    ...working.filter(({ run }) => run.view.steps.includes('remove')),
+    ...settled.filter((one) => one.isOut),
+  ];
   return new Set(out.map(({ source }) => source));
 }
 

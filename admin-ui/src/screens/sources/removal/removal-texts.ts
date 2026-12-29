@@ -95,8 +95,9 @@ function makingNote(making: PreviewWork | null): string {
 }
 
 /** What follows the yes to a plan. */
-export function thenText({ retired, next }: RemovePlan): string {
-  if (retired !== undefined && next === 'remove') return 'Then the preview is compared, before any file goes.';
+export function thenText({ retired, next, inSettings, preview }: RemovePlan): string {
+  const isCompareOnly = next === 'remove' && !inSettings && preview?.problem === null;
+  if (retired !== undefined && isCompareOnly) return 'Then the preview is compared, before any file goes.';
   return 'Then a preview of every page is made and compared, before any file goes.';
 }
 

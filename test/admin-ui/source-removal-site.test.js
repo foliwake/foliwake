@@ -14,9 +14,9 @@ function page() {
   const server = new RemovalServer();
   const removals = new SiteRemovals(server.requests, 'a');
   const until = async (check) => {
-    for (let turn = 0; !check(); turn += 1) {
-      assert.ok(turn < 1000, 'it did not happen');
-      await new Promise((resolve) => setImmediate(resolve));
+    for (const deadline = Date.now() + 10_000; !check();) {
+      assert.ok(Date.now() < deadline, 'it did not happen');
+      await new Promise((resolve) => setTimeout(resolve, 2));
     }
   };
   const isAt = (at) => () => removals.open?.run.view.state.at === at;
@@ -85,4 +85,20 @@ test('a question nobody answered is asked anew, with nothing sent', async () => 
   removals.show('drive', 'drive');
   assert.notEqual(removals.open.run, run);
   assert.deepEqual(server.sent, []);
+});
+
+test('one that is over stays named until what is left of it was read', async () => {
+  const { removals, until, isAt } = page();
+  removals.show('drive', 'Old docs');
+  await until(isAt('asking'));
+  removals.hide();
+  assert.deepEqual(removals.settled(), [], 'nothing was sent');
+  removals.show('drive', 'Old docs');
+  await until(isAt('asking'));
+  removals.open.run.confirm();
+  await until(isAt('ended'));
+  removals.hide();
+  assert.deepEqual(removals.settled(), [{ source: 'drive', name: 'Old docs', isOut: true }]);
+  removals.forgetSettled();
+  assert.deepEqual(removals.settled(), []);
 });

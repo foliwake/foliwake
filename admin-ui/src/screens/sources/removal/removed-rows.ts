@@ -1,7 +1,7 @@
 // The rows under the list of sources: those taken out of the site for good that something is left of. No list of the
 // server tells which removals are not finished, so the plan of each candidate is asked for. No React here.
 import type { RemovePlan, RetiredSource } from '../../../api/source-removal-types';
-import type { SiteView, SourceView } from '../../../api/types';
+import type { Job, SiteView, SourceView } from '../../../api/types';
 import { isRepair } from './removal-run';
 import { filesGoText, quoted } from './removal-texts';
 
@@ -14,9 +14,10 @@ export interface Candidate {
 
 /**
  * `unfinished`: somebody has to go on; `repair`: removals were lost and are written back first; `waiting`: only its
- * files are left, and the server removes them; `unread`: its plan could not be read.
+ * files are left, and the server removes them; `unread`: its plan could not be read;
+ * `reading`: it is being read.
  */
-export type RowState = 'unfinished' | 'repair' | 'waiting' | 'unread';
+export type RowState = 'unfinished' | 'repair' | 'waiting' | 'unread' | 'reading';
 
 export interface RemovedRow {
   source: string;
@@ -40,22 +41,22 @@ export function listedSources(site: Pick<SiteView, 'sources' | 'diagnostics'>, o
   return site.sources.filter(({ id }) => !retired.includes(id) && !out.has(id));
 }
 
-/** Whether the site ever had a page here; not known: it may have. A new site has no removal to lose. */
-const hasHistory = ({ identity }: Pick<SiteView, 'identity'>): boolean =>
-  !identity || identity.ledger.observed + identity.ledger.bound + identity.ledger.published > 0;
-
 /**
  * Any plan tells the removals that were lost. When both the settings and the state folder are older copies, nothing
- * else does: the source is listed as if it had never been removed. A paused one is asked about first, as it was
- * paused then.
+ * else does: the source is listed as if it had never been removed, and even the ledger may be empty again. So one is
+ * always asked about, a paused one first, as it was paused then. A site with one folder keeps no ledger, and its plan
+ * could not tell: it is asked only when work was refused for a lost removal.
  */
-function probeOf(site: Pick<SiteView, 'sources' | 'identity'>): Candidate[] {
-  const { sources } = site;
+function probeOf({ sources }: Pick<SiteView, 'sources'>, isRefusedForLost: boolean): Candidate[] {
   const isOneFolder = sources.length === 1 && sources[0]?.plugin === 'local-markdown';
   const asked = sources.find(isRemovalOffered) ?? sources[0];
-  if (isOneFolder || asked === undefined || !hasHistory(site)) return []; // a site with one folder never had a removal
+  if (asked === undefined || (isOneFolder && !isRefusedForLost)) return [];
   return [{ source: asked.id, plugin: asked.plugin, isProbe: true }];
 }
+
+/** Whether an update or a preview of the dashboard was refused because a removal was lost. */
+export const isRefusedForLost = (jobs: readonly Pick<Job, 'code'>[]): boolean =>
+  jobs.some(({ code }) => code === 'SOURCE_RETIREMENT_LOST');
 
 /**
  * Which sources to ask about: those taken out, and those with pages that the settings do not name (an entry deleted by
@@ -64,6 +65,7 @@ function probeOf(site: Pick<SiteView, 'sources' | 'identity'>): Candidate[] {
 export function candidatesOf(
   site: Pick<SiteView, 'sources' | 'identity'>,
   retired: readonly RetiredSource[],
+  isRefused = false,
 ): Candidate[] {
   const named = new Set([...site.sources.map((one) => one.id), ...retired.map((one) => one.id)]);
   const missing = (site.identity?.boundSources ?? []).filter((one) => !named.has(one.source));
@@ -71,7 +73,7 @@ export function candidatesOf(
     ...retired.map(({ id, plugin }) => ({ source: id, plugin, isProbe: false })),
     ...missing.map(({ source, plugin }) => ({ source, plugin, isProbe: false })),
   ];
-  return found.length > 0 ? found : probeOf(site);
+  return found.length > 0 ? found : probeOf(site, isRefused);
 }
 
 /** The plan of a source in use cannot tell what was lost while the published releases cannot be read. */
@@ -99,6 +101,13 @@ export function rowOf(candidate: Candidate, plan: RemovePlan | null, now: Date =
   if (plan.next === 'wait') return row('waiting', 'Removed', `files go ${filesGoText(plan.files.removableAfter, now)}`);
   if (plan.retired === undefined) return row('unfinished', 'Not in the settings', 'the site still has its pages');
   return row('unfinished', 'Removal not finished', 'its files stay until it is');
+}
+
+/** One that is over while what is left of it is read, or could not be read. */
+export function settledRow(source: string, isFailed: boolean): RemovedRow {
+  const row = { source, plugin: '' };
+  if (isFailed) return { ...row, state: 'unread', title: 'Not known', note: 'what is left could not be read' };
+  return { ...row, state: 'reading', title: 'Reading…', note: 'what is left of it' };
 }
 
 /** The rows to show. Every plan tells the same lost removals: they come first, and are said once. */
