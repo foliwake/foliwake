@@ -21,7 +21,8 @@ import { type FailureDetail, type StagedTable, TableRead } from './table-read.js
 
 /** The request as the live code alone makes it. */
 function liveOnly(request: TableRequest): TableRequest {
-  return { ...request, waiting: null, wanted: request.wanted.filter((w) => w.role === 'live') };
+  const { redirect: _redirect, ...columns } = request;
+  return { ...columns, waiting: null, wanted: request.wanted.filter((w) => w.role === 'live') };
 }
 
 function parsed(
@@ -31,7 +32,8 @@ function parsed(
   columns: ColumnRequest[],
   limits: TableLimits,
 ) {
-  return readTable(bytes, request.format, columns, limits, { signal: job.controller.signal });
+  const options = { signal: job.controller.signal, physicalLines: !!request.redirect };
+  return readTable(bytes, request.format, columns, limits, options);
 }
 
 /** A shared table whose union with the waiting code's columns is tried in pass 2. */

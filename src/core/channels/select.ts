@@ -63,12 +63,16 @@ async function earlierWork(runtime: CoreRuntime, site: CoreSite, idempotencyKey:
 export async function selectedWork(
   runtime: CoreRuntime,
   site: CoreSite,
-  request: { site: string; select: Select; expect: { preview: string } },
+  request: { site: string; select: Select; expect: { preview: string } } & Pick<
+    PublishWork,
+    'includeRedirects' | 'acceptRedirectOmissions'
+  >,
   idempotencyKey: string | null,
 ): Promise<PublishWork> {
   const earlier = idempotencyKey === null ? null : await earlierWork(runtime, site, idempotencyKey);
   if (earlier) return earlier;
   const rows = resolveSelect(await readView(runtime, site.id, request.expect.preview), request.select);
   const selected = rows.map(({ id, path }) => ({ id, path }));
-  return { site: request.site, pages: selected.map((page) => page.id), expect: request.expect, selected };
+  const { select: _select, ...options } = request;
+  return { ...options, pages: selected.map((page) => page.id), selected };
 }

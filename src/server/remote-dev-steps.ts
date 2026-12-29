@@ -195,7 +195,7 @@ export function redirectStep(
     const route = classifyRemoteRoute(next.pathname);
     if (route.kind !== 'page' && route.kind !== 'media' && route.kind !== 'file') return null;
     if (!next.pathname.startsWith('/') || next.pathname.startsWith('//') || /\\/.test(next.pathname)) return null;
-    const local = `${next.pathname}${next.search}`;
+    const local = `${next.pathname}${next.search}${next.hash}`;
     const base = 'http://127.0.0.1';
     let resolved: URL;
     try {
@@ -203,7 +203,8 @@ export function redirectStep(
     } catch {
       return null;
     }
-    return resolved.origin === base && `${resolved.pathname}${resolved.search}` === local ? local : null;
+    const canonical = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    return resolved.origin === base && canonical === local ? local : null;
   }
 
   // Answers a remote redirect: same origin → the same path locally; anything else → refused.
@@ -221,7 +222,7 @@ export function redirectStep(
       if (local)
         return send(
           res,
-          302,
+          remoteStatus(response),
           { Location: local, 'X-Foliwake-Remote': channel },
           kind === 'page' ? `Redirect to ${local}\n` : '',
           method,
@@ -311,4 +312,10 @@ export function renderSteps(core: RemoteCore) {
     });
   }
   return { descriptorState, renderRemote };
+}
+
+// Keep the status of a release redirect. Unversioned upstream redirects stay temporary on loopback.
+function remoteStatus(response: Response) {
+  if (!response.headers.has('x-site-generation')) return 302;
+  return [301, 302, 308].includes(response.status) ? response.status : 302;
 }

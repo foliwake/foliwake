@@ -92,9 +92,16 @@ emergency restriction. One address may be there twice, gone in another way in an
 - `icon`: `/favicon.ico`, the redirect to the icon that `site.yaml` names;
 - `plain`: `/index.plain.html`, which answers 409 once a release has both `/` and `/index`.
 
-There is no other: the origin serves no redirects of a site, no feeds and no `robots.txt`; `/.well-known/foliwake.json`
-does not come from a release; the plain HTML of a page goes with the page, and that of a header or footer stays; files
-of a code release and stored media stay public once they were live.
+Redirects have their own comparison. The origin serves no feeds or `robots.txt`. Discovery is independent of a
+release. The plain HTML of a page goes with the page and that of a header or footer stays. Files of a code release
+and stored media stay public once they were live.
+
+### Redirects
+
+When either release has a [redirect table](redirects.md), `detail.redirects` gives the number of explicit rows
+in `live` and `preview`, plus `added`, `removed` and `changed` counts by source path. A new destination, status
+or slash policy counts as a change. Moving a row to another line alone does not. These are site-wide counts
+even for a page selection. Publishing selected pages alone does not include table edits.
 
 ### A page
 

@@ -21,7 +21,9 @@
 // is compromised. It does not cover what delivery already holds or has cached, and a compromised
 // delivery can replay a token it sees until it expires. Release records list closed pages' titles and
 // body digests, not bodies. A read that overlaps a publication can be refused: the page answers 503 once.
-import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
+import type { CompiledGlob } from '@foliwake/release-formats/query';
+import { brokerAccess, brokerRedirects } from './broker-redirects.js';
+import type { RedirectLookup } from './redirect-lookup.js';
 import { isDownloadOnly, isNeverHeldWhole } from '@foliwake/release-formats/download-only';
 import { digestBytes } from '@foliwake/versioned-repository/canonical';
 import {
@@ -38,7 +40,7 @@ import { ReadRefused, brokerRecords } from './broker-records.js';
 import { INDEX_PIECES } from './eligibility-broker.js';
 import { signalledGet, withReadSignal } from './broker-signals.js';
 import { type ReadLimits, createBoundedStore, wholeObjectOf } from './read-limits.js';
-import { checkAccessFile, plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
+import { plainPagePath, routeIsOpen, sitemapTargetOf } from './route-access.js';
 import type { ServiceTokenVerifier } from './service-token.js';
 import { type BrokerPages, hashOf, isChromeBodyOf } from './broker-chrome.js';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
@@ -56,6 +58,7 @@ export { BROKER_CONTRACT, brokerEntrypoint } from './broker-entrypoint.js';
 export { ReadRefused } from './broker-records.js';
 
 export interface ReadBroker {
+  redirect: RedirectLookup;
   /** The whole object in memory. A file that is only downloaded is refused, listed or not: it is streamed. */
   read(key: string, grant: ReadGrant | null): Promise<GetResult>;
   /**
@@ -213,14 +216,21 @@ export function createReadBroker({
   site,
   verifyToken,
   limits = null,
-}: { store: BrokerStore; site: string; verifyToken: ServiceTokenVerifier; limits?: ReadLimits | null }): ReadBroker {
+  emergencyDeny = [],
+}: {
+  store: BrokerStore;
+  site: string;
+  verifyToken: ServiceTokenVerifier;
+  limits?: ReadLimits | null;
+  emergencyDeny?: readonly CompiledGlob[];
+}): ReadBroker {
   // Everything the broker itself must look at is bounded by the limits. Only a store that streams can
   // tell an object's size before reading it (a store with its own bounded read answers that read itself).
   // Each read made for a request carries that request's signal (broker-signals.ts).
   const readsToInspect: Pick<Store, 'get'> = signalledGet(
     limits && store.getStream ? createBoundedStore(store, limits.maxObjectBytes) : store,
   );
-  const records = brokerRecords(readsToInspect, limits);
+  const records = brokerRecords(readsToInspect, limits, store);
   const { readImmutable } = records;
   const isLiveDownload = liveDownloads(records, limits);
 
@@ -237,17 +247,7 @@ export function createReadBroker({
     return content.entries;
   }
 
-  /** The access rules of a release. A damaged or replaced file refuses the read; no file means every path is closed. */
-  async function readAccessRules(release: SiteRelease): Promise<AccessConfig | null> {
-    const key = `code-releases/${release.code_release}.json`;
-    const codeRelease = await readImmutable<{ files: Record<string, string> }>(key);
-    if (!Object.hasOwn(codeRelease.files, ACCESS_FILE)) return null;
-    const file = await readsToInspect.get(`code/${release.code_release}/${ACCESS_FILE}`);
-    if (file.status !== 'ok') throw new ReadRefused(`${ACCESS_FILE} of ${release.code_release} is missing`);
-    const { config, problem } = checkAccessFile(file.body, codeRelease.files[ACCESS_FILE]);
-    if (!config) throw new ReadRefused(`${ACCESS_FILE} of ${release.code_release} ${problem}`);
-    return config;
-  }
+  const readAccessRules = brokerAccess(records, readsToInspect);
 
   /** The site chrome of a release's shell (site-chrome.ts); null without one. */
   async function readChrome(release: SiteRelease): Promise<SiteChrome | null> {
@@ -322,6 +322,8 @@ export function createReadBroker({
   }
 
   return {
+    redirect: brokerRedirects(records, readAccessRules, { site, verifyToken, emergencyDeny }),
+
     async headAsset(key) {
       if (!store.head) throw new ReadRefused('this store cannot read objects without their bytes');
       return store.head(await assetKeyOrRefuse(key));

@@ -8,6 +8,7 @@ import type { ReloadHub } from './dev-reload.js';
 /** createDevServer() options; `cwd` is the working directory served. */
 export interface DevServerOptions {
   cwd: string;
+  redirectReading?: import('../collections/reading.js').CollectionReading;
   /** Absolute content root (default `<cwd>/content`). */
   contentRoot?: string;
   /** The path mappings of the content root's sources (buildSite `mapper`); absent: none. */

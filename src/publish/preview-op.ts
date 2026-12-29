@@ -112,12 +112,12 @@ function liveMediaOf(entries: readonly ContentEntry[]) {
   return shared.map((object) => ({ ...object, isOfCatalog: ofCatalog.has(object.key) }));
 }
 
-export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'>;
+export type PreviewReleaseSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'previewTable'>;
 
 /** The preview site release of an intent's content and code pair. */
 export function previewSiteRelease(
   core: PublisherCore,
-  { prepareIndexes, uploadIndexes, upload }: PreviewReleaseSteps,
+  { prepareIndexes, uploadIndexes, upload, previewTable }: PreviewReleaseSteps,
 ) {
   const { store, db, site, ts, readRecord } = core;
 
@@ -163,6 +163,7 @@ export function previewSiteRelease(
       );
     if (intent.preview_code && intent.preview_code !== release.code_release)
       srRecord.prepared_for_code = intent.preview_code;
+    await previewTable(intent, srRecord, previewEntries);
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
     Object.assign(srRecord, indexFields(builtIndexes));
     await writePreviewEvidence({ store, readRecord }, intent, release.content_release, intent.target.site_release);

@@ -143,7 +143,8 @@ export function promotionOrder(
   return { setCodeBase, codeSequenceMark, orderPromotion };
 }
 
-export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload'> & CodeRules;
+export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadIndexes' | 'upload' | 'liveRedirects'> &
+  CodeRules;
 
 /** The prepared site release of a code operation. */
 export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherCore, steps: CodeTargetSteps) {
@@ -200,6 +201,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     if (intent.kind === 'rollback_code') srRecord.rollback_to = intent.rollback_site_release;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await uploadIndexes(builtIndexes, '');
+    await steps.liveRedirects(intent, srRecord, live, live.cr.entries);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

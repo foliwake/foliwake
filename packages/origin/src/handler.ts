@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { propertyOf, type SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
+import { requestRedirectPath } from '@foliwake/release-formats/redirects';
 import { BRAND } from '@foliwake/release-formats/brand';
 import {
   authorize,
@@ -30,9 +31,10 @@ import { indexCacheQuery, serveIndex, serveSitemap } from './index-routes.js';
 import { markdownPagePath, serveMarkdownRoute } from './markdown-pages.js';
 import { servePage } from './pages.js';
 import { servePlainRoute } from './plain-pages.js';
+import { redirectProbe } from './redirect-probe.js';
 import { probe } from './probe.js';
 import { readGrants } from './read-context.js';
-import { readChannelRef } from './release-reads.js';
+import { readChannelRef, readSiteRelease } from './release-reads.js';
 import { routeCacheKey } from './response-cache.js';
 import {
   BARE_NO_STORE_TEXT_HEADERS,
@@ -78,8 +80,9 @@ async function handleRequest(
   const exchange: Exchange = { req, res, method: req.method };
   if (req.method !== 'GET' && req.method !== 'HEAD') return answerMethodNotAllowed(state, exchange);
   const pathname = requestPathname(req);
-  if (!previewCredentialsAccepted(state, req)) return answerCredentialsRequired(state, exchange);
   try {
+    if (req.method === 'HEAD' && (await redirectProbe(state, exchange, pathname))) return;
+    if (!previewCredentialsAccepted(state, req)) return answerCredentialsRequired(state, exchange);
     await answerRoute(state, exchange, pathname, host);
   } catch (error) {
     answerFailure(state, exchange, pathname, error);
@@ -93,6 +96,9 @@ async function answerRoute(
   requestHost: BranchHost,
 ): Promise<void> {
   if (isTraversalPath(pathname) || isPrivateKeyRoute(pathname)) throw new NotFound();
+  // Escaped legacy addresses are not page routes. Check the same release that will answer before
+  // consulting emergency restrictions or access rules, which could otherwise turn the old 404 into a challenge.
+  const escaped = pathname.includes('%') ? await escapedRelease(state) : undefined;
   // Preview only: which branch's code this request is for. Live ignores Host.
   const host = state.channel === 'preview' ? requestHost : NO_BRANCH_HOST;
   // Access control: on a miss one pointer read pins the release for the emergency index check, the
@@ -110,9 +116,9 @@ async function answerRoute(
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
-    const mayUseCache = restriction === 'none';
+    const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
-    const pin = await pinRelease(state, exchange, pathname);
+    const pin = await pinRelease(state, exchange, pathname, escaped);
     if (pin.answered) return;
     pinnedRef = pin.siteRef;
   }
@@ -126,8 +132,16 @@ async function answerRoute(
   return serveForBranch(state, exchange, pathname, branch, pinnedRef);
 }
 
+async function escapedRelease(state: HandlerState) {
+  const ref = await readChannelRef(state);
+  if (!ref || !(await readSiteRelease(state, ref.site_release)).redirects?.rows) throw new NotFound();
+  return ref;
+}
+
 function isTraversalPath(pathname: string): boolean {
-  const hasEscapeOrBackslash = /[\\\0%]/.test(pathname);
+  // Encoded spellings of ordinary page paths are still refused before any store read.
+  if (pathname.includes('%')) return !requestRedirectPath(pathname);
+  const hasEscapeOrBackslash = /[\\\0]/.test(pathname);
   const hasDotSegment = pathname.split('/').some((segment) => segment === '.' || segment === '..');
   return hasEscapeOrBackslash || hasDotSegment;
 }
@@ -144,9 +158,10 @@ async function pinRelease(
   state: HandlerState,
   exchange: Exchange,
   pathname: string,
+  pinned?: SiteRefRecord,
 ): Promise<{ answered: boolean; siteRef?: SiteRefRecord }> {
-  if (!state.access && !state.responseCache) return { answered: false };
-  const siteRef = await readChannelRef(state);
+  if (!state.access && !state.responseCache) return pinned ? { answered: false, siteRef: pinned } : { answered: false };
+  const siteRef = pinned ?? (await readChannelRef(state));
   if (!siteRef) {
     answerNotPublished(state, exchange);
     return { answered: true };
@@ -188,7 +203,7 @@ function serveForBranch(
   if (plainPath !== null) return servePlainRoute(state, exchange, plainPath, branch, pinnedRef);
 
   const { host } = branch;
-  if (isPreview && host.explicit) return serveBranchHostPage(state, exchange, pathname, { ...branch, host });
+  if (isPreview && host.explicit) return serveBranchHostPage(state, exchange, pathname, { ...branch, host }, pinnedRef);
   // Live, or the plain preview host (author review view: preview content + its pinned code).
   return servePage(state, exchange, pathname, pinnedRef);
 }

@@ -2,7 +2,8 @@
 // them, as the CLI ran it, with the operation's link to each attempt, its claim
 // checked before each selection, cancellation and progress.
 import { siteBlobLookup } from '../../files/site-blobs.js';
-import { liveSiteBlocksReader, publishedPagesReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
+import { liveSiteBlocksReader, readMigrationSiteBlocks } from '../../operations/site-content.js';
+import { syncReaders } from '../../operations/sync-readers.js';
 import { siteHostsOf } from '../../sites/site-hosts.js';
 import { dataSyncOptions } from '../../sites/file-settings.js';
 import { assetSyncOptions } from '../../catalog/index.js';
@@ -81,8 +82,7 @@ export async function coordinatorOptions(work: WorkContext, config: Credentialed
   return {
     registry,
     currentConfigDigest,
-    publishedPages: publishedPagesReader(config),
-    siteBlocks: await siteBlocksFor(config, validationCode),
+    ...syncReaders(config, await siteBlocksFor(config, validationCode)),
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),

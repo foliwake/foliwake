@@ -329,7 +329,7 @@ export function storePagesReader(store: Pick<Store, 'get'>, site: string, { maxC
       const contentValid = contentReleaseIdOf(content) === release.content_release;
       // W2: this operation's later readers (the publisher) reuse these exact bytes instead of reading
       // them again — only well-formed records, and a content release only when its bytes hash to its name.
-      records?.offer(srKey, srBytes);
+      records?.offer(srKey, srBytes, current ? release : undefined);
       if (contentValid) records?.offer(crKey, crBytes);
       for (const [pagePath, entry] of Object.entries(content.entries)) {
         if (isRecord(entry) && typeof entry.page_id === 'string') out.pages.push({ page_id: entry.page_id, path: pagePath, channel, generation, current });
@@ -384,7 +384,7 @@ export function storePagesReader(store: Pick<Store, 'get'>, site: string, { maxC
   };
 }
 
-/** Receives exact record bytes a reader verified (src/publish/records.ts createOperationRecords). */
+/** Verified record bytes, plus the parsed site release at the head of each channel for sync. */
 export interface RecordOffer {
-  offer(key: string, bytes: Buffer): void;
+  offer(key: string, bytes: Buffer, head?: Readonly<Record<string, unknown>>): void;
 }

@@ -19,6 +19,7 @@ import {
 import { type CodeFacts, readCodeFacts } from '../../operations/release-diff/code-facts.js';
 import { type CodesRead, type OutcomeName, outcomesOf } from '../../operations/release-diff/outcomes.js';
 import { partsShown } from '../../operations/release-diff/parts-shown.js';
+import { redirectChanges } from './redirect-changes.js';
 import { publicationCode } from '../../publish/publication-code.js';
 import type { Channel, SiteRefRecord } from '../../publish/records.js';
 import { digestRecord } from '../../shared/canonical.js';
@@ -233,6 +234,7 @@ export async function detailedChanges(reads: DetailReads, input: Input): Promise
   const told = [...warningsIn(compared, addresses.roles), ...generalWarnings(changes, parts !== null, addresses)];
   const detail: ChangeDetail = {
     ...pairFacts(pair, answerParts.local, scrub),
+    ...(await redirectChanges(reads.store, pair)),
     warnings: [...told, ...(await movedSince(reads, pair))],
     complete: !told.some(({ code }) => NOT_COMPARED.has(code)),
     partsKnown: parts !== null,

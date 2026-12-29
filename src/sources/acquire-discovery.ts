@@ -17,7 +17,7 @@ import { compileRules } from './mappings.js';
 import { type ListedItems, screenListed } from './listed-paths.js';
 import { JobFailure } from './job-errors.js';
 import { validateItemBatch, validateScanHandle } from './validate.js';
-import { type JobContext, diag, operate, raced } from './sync-job.js';
+import { type JobContext, diag, operate } from './sync-job.js';
 import type { ReadFacts, ScopeState } from './acquire-read.js';
 import { sourceBlocksOf } from './source-blocks.js';
 import { RelistNeeded, listedScopeOnly, scanScopeOf, unlistedItems } from './unlisted.js';
@@ -52,7 +52,8 @@ export async function discover(
   const { diagnostics, pageIds } = state;
   const leaks = (text: string | null | undefined): boolean => job.secrets.leaks(text);
   const requested = ctx.report?.requested ?? null;
-  const { siteBlocks, asked } = await scanRequest(job, ctx, registered, complete);
+  const siteBlocks = state.compilation;
+  const asked = scanRequest(siteBlocks, ctx, registered, complete);
   const scan = await phase('discovery.scan', () =>
     operate(job, 'scan', (op) => active.call('beginScan', [asked, op]), validateScanHandle),
   );
@@ -112,12 +113,15 @@ export async function discover(
 
 // Before any page is read: the default dialect decides which references are images, and whether the
 // requested items may be listed alone (unlisted.ts).
-async function scanRequest(job: JobContext, ctx: AcquireContext, registered: Registered, complete: boolean): Promise<{ siteBlocks: LiveCompilation | undefined; asked: ScanScope }> {
-  const siteBlocks = job.options.siteBlocks ? await raced(job, job.options.siteBlocks()) : undefined;
-  if (complete) return { siteBlocks, asked: { kind: 'all' } };
+function scanRequest(
+  siteBlocks: LiveCompilation | undefined,
+  ctx: AcquireContext,
+  registered: Registered,
+  complete: boolean,
+): ScanScope {
+  if (complete) return { kind: 'all' };
   const capable = registered.descriptor.capabilities.scopedListing;
-  const asked = scanScopeOf(ctx.plan, ctx.report?.requested ?? null, capable, siteBlocks?.authoringDefault ?? null);
-  return { siteBlocks, asked };
+  return scanScopeOf(ctx.plan, ctx.report?.requested ?? null, capable, siteBlocks?.authoringDefault ?? null);
 }
 
 // The upstream identity must be the accepted one (a check never changes it).

@@ -24,6 +24,8 @@ services:
       FOLIWAKE_PUBLIC_ORIGIN: ${FOLIWAKE_PUBLIC_ORIGIN:-http://localhost:8080}
       # Sites at <site>.live.<domain> / <site>.preview.<domain>; default: the public origin's host.
       FOLIWAKE_DOMAIN: ${FOLIWAKE_DOMAIN:-}
+      # Optional JSON inventory of preview and live listeners for sites with redirects.
+      FOLIWAKE_REDIRECT_ORIGINS: ${FOLIWAKE_REDIRECT_ORIGINS:-}
       # Required at the first start (an empty data volume): the owner account's e-mail address (no mail
       # is sent). Without it that start stops with a clear message; later starts do not need it.
       FOLIWAKE_OWNER_EMAIL: ${FOLIWAKE_OWNER_EMAIL:-}

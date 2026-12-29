@@ -37,6 +37,7 @@ export interface WantedCollection {
 }
 
 export interface TableRequest {
+  redirect?: Collection['from'];
   /** What the snapshot manifest keeps the raw table under: a file's path, or a Sheet tab's tableKey. */
   key: string;
   path: string;
@@ -60,7 +61,7 @@ export interface RequestProblem {
 const sameColumn = (a: ColumnRequest, b: ColumnRequest): boolean =>
   a.column === b.column && a.localized === b.localized;
 
-function merged(into: ColumnRequest[] | null, more: readonly ColumnRequest[]): ColumnRequest[] {
+export function merged(into: ColumnRequest[] | null, more: readonly ColumnRequest[]): ColumnRequest[] {
   const out = [...(into ?? [])];
   for (const column of more) if (!out.some((c) => sameColumn(c, column))) out.push(column);
   return out;

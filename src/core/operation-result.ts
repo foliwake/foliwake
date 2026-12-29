@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { Diagnostic } from '../content/diagnostics.js';
 import type { CacheRefresh } from '../operations/content-operation.js';
 import type { PublishResult } from '../publish/index.js';
+import { redirectReportSchema, safeReport } from './redirect-report.js';
 import { CoreFailure } from './errors.js';
 import { messageScrub } from './message-scrub.js';
 import type { Operation } from './operations/schemas.js';
@@ -24,6 +25,7 @@ const diagnostic = z.object({
 });
 
 export const operationResultSchema = z.object({
+  redirects: redirectReportSchema.optional(),
   operationId: z.string(),
   /** The engine's state: `done`, `committed` (delivery pending), `noop`, `failed`, `conflict`, `superseded`, … */
   state: z.string(),
@@ -71,7 +73,9 @@ function deliveryOf(result: PublishResult, live: boolean, refresh: CacheRefresh 
 export function operationResult(result: PublishResult, { scrub, live, warnings = [], refresh = null }: { scrub: Scrub; live: boolean; warnings?: readonly string[]; refresh?: CacheRefresh | null }): OperationResult {
   const scrubMessage = messageScrub(scrub);
   const blockMessages = (result.blockWarnings ?? []).map((warning) => warning.message);
+  const redirectMessages = result.redirects?.message ? [result.redirects.message] : [];
   return {
+    ...(result.redirects ? { redirects: safeReport(result.redirects, scrub) } : {}),
     operationId: result.operationId,
     state: result.state,
     code: result.code ?? null,
@@ -82,7 +86,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
     sourceRevision: result.sourceRevision == null ? null : scrub(result.sourceRevision),
     previousSiteRelease: result.previousSiteRelease ?? null,
     diagnostics: (result.diagnostics ?? []).map((item) => safeDiagnostic(item, scrub)),
-    warnings: [...warnings, ...blockMessages].map(scrubMessage),
+    warnings: [...warnings, ...blockMessages, ...redirectMessages].map(scrubMessage),
     delivery: deliveryOf(result, live, refresh),
   };
 }

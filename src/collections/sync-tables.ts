@@ -67,11 +67,15 @@ function inputOf(
 async function bytesOf(
   read: TableRead,
   session: CheckedSession,
-  scan: { scanId: string; limits: TableLimits },
+  scan: { scanId: string; limits: TableLimits; pin?: string | null },
   request: TableRequest,
   columns: ColumnRequest[],
 ) {
   const result = await inputOf(read.job, session, scan, request, columns);
+  if (request.redirect && result.kind === 'ready' && result.revision && scan.pin && result.revision !== scan.pin) {
+    read.failRequest(request, 'SOURCE_INVALID_OUTPUT', 'The table revision differs from the scan revision.');
+    return null;
+  }
   if (result.kind === 'ready') return { bytes: result.bytes, marked: result.revision !== null };
   const { code, message, detail } = problemOf(result);
   read.failRequest(request, code, message, detail);
@@ -136,7 +140,7 @@ function planProblems(read: TableRead, plan: TablePlan): void {
 export async function acquireTables(
   job: JobContext,
   session: CheckedSession,
-  scan: { scanId: string; tmp: string; budget: SnapshotBudget },
+  scan: { scanId: string; tmp: string; budget: SnapshotBudget; revision?: string | null; consistency?: string },
   plan: TablePlan,
 ): Promise<TablesOutcome> {
   const read = new TableRead(job, plan, scan.tmp, scan.budget);
@@ -144,7 +148,8 @@ export async function acquireTables(
   const limits = job.options.tableLimits ?? TABLE_LIMITS;
   const work: Work = { kept: new Map(), upgrades: [] };
   const readable = plan.requests.filter((request) => readableBy(read, session, request));
-  const reading = { scanId: scan.scanId, limits };
+  const pin = scan.consistency === 'immutable-revision' ? (scan.revision ?? null) : null;
+  const reading = { scanId: scan.scanId, limits, pin };
   for (const request of readable.filter((r) => r.live !== null)) {
     const input = await bytesOf(read, session, reading, request, request.live!);
     if (input === null) continue;
@@ -156,6 +161,9 @@ export async function acquireTables(
   const refetch = async (request: TableRequest) => {
     const result = await inputOf(job, session, reading, { ...request, live: null }, unionColumns(request));
     if (result.kind !== 'ready') throw new InputFailure(problemOf(result));
+    if (request.redirect && pin && result.revision && result.revision !== pin) {
+      throw new Error('The table revision differs from the scan revision.');
+    }
     return { bytes: result.bytes, marked: result.revision !== null };
   };
   for (const pending of work.upgrades) await upgrade(read, pending, work, refetch);

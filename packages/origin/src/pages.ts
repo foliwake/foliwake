@@ -7,6 +7,8 @@ import { COMPOSE_VERSION, composeReleasePage, headValidator } from '@foliwake/re
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { isFragmentPage } from '@foliwake/release-formats/site-chrome';
 import { type TemplateProblem, type TemplateRegistry, entryTemplateProblems } from '@foliwake/release-formats/templates';
+import { NotFound } from './errors.js';
+import { answerRedirect } from './redirect-route.js';
 import { cacheTagHeader, pageTag } from './cache-tags.js';
 import type { HandlerState } from './handler-state.js';
 import { type PageChrome, chromeValidator, fragmentEntries, pageChromeOf } from './page-chrome.js';
@@ -229,7 +231,14 @@ export async function servePage(
   if (!siteRef) return answerNotPublished(state, exchange);
   const releases = await readPageReleases(state, siteRef);
   const entry = entryAt(releases.contentRelease.entries, pathname);
-  if (!entry) return answerPageNotFound(state, exchange, pathname, siteRef);
+  if (!entry) {
+    const previewHeaders = state.channel === 'preview'
+      ? { 'X-Preview-Release': siteRef.site_release, 'X-Code-Release': releases.siteRelease.code_release }
+      : undefined;
+    if (await answerRedirect(state, exchange, pathname, siteRef, releases, previewHeaders)) return;
+    if (pathname.includes('%')) throw new NotFound();
+    return answerPageNotFound(state, exchange, pathname, siteRef);
+  }
   return serveEntry(state, exchange, siteRef, releases, pathname, entry);
 }
 
