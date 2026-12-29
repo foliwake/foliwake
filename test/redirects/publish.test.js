@@ -166,17 +166,22 @@ test('publish rechecks the actual live pages when a reviewed target is outside t
   assert.equal((await release()).rules.get('/old').destination, '/new');
 });
 
-test('migration requests confirmation for omissions and never reads a newer table at commit', async (t) => {
+test('migration retains live on omissions and a confirmed migration never reads a newer table at commit', async (t) => {
   const { publisher, table, publish, release, prepareCode } = await workspace(t);
   committed(await publish(committed(await publisher.preview()), ['new']));
   const prepared = await prepareCode('delivery:\n  csp: strict\n');
   await table('/unknown,/absent,\n/active,/new,');
   const preview = committed(await publisher.prepareMigration(prepared));
   const request = { preview, sourceRevision: prepared.sourceRevision };
-  assert.equal((await publisher.commitMigration(request)).code, 'PUBLISH_BAD_REQUEST');
+  const result = await publisher.commitMigration(request);
+  committed(result);
+  assert.equal(result.redirects.accepted, false);
+  assert.equal(result.redirects.omitted, 1);
   assert.deepEqual([...(await release()).rules.keys()], ['/old']);
+  const next = await prepareCode('# confirmed\n');
+  const reviewed = committed(await publisher.prepareMigration(next));
   await table('/unreviewed,/new,');
-  committed(await publisher.commitMigration({ ...request, acceptRedirectOmissions: true }));
+  committed(await publisher.commitMigration({ preview: reviewed, acceptRedirectOmissions: true }));
   assert.deepEqual([...(await release()).rules.keys()], ['/active']);
 });
 
@@ -207,4 +212,58 @@ test('a full preview cannot overwrite a table concurrently refreshed by another 
   const out = await other.preview();
   assert.equal(out.code, 'PUBLISH_CONFLICT', JSON.stringify(out));
   assert.deepEqual([...(await release('preview')).rules.keys()], ['/fast']);
+});
+
+test('only a new answer on a channel asks its listeners, even when remaining rows move up', async (t) => {
+  const calls = [];
+  let ready = true;
+  const { publisher, publish, page, table, release } = await workspace(t, async (channel) => {
+    calls.push(channel);
+    return ready;
+  });
+  await table('/first,/new,\n/second,,410');
+  const original = committed(await publish(committed(await publisher.preview()), ['new']));
+  assert.deepEqual(calls.splice(0), ['preview', 'live']);
+  ready = false;
+  await page('extra');
+  committed(await publisher.preview());
+  committed(await publisher.publish({ pages: ['extra'] }));
+  await table('/second,,410');
+  committed(await publish(committed(await publisher.preview())));
+  assert.deepEqual([...(await release()).rules.keys()], ['/second']);
+  committed(await publisher.unpublish({ pages: ['extra'] }));
+  committed(await publisher.rollback({ to: original }));
+  assert.deepEqual([...(await release()).rules.keys()], ['/first', '/second']);
+  assert.deepEqual(calls, []);
+});
+
+test('a target removed while a migration waits does not block code or restore an outdated table', async (t) => {
+  const { publisher, publish, page, table, release, prepareCode } = await workspace(t);
+  await page('kept');
+  await table('/old,/new,\n/other,/kept,');
+  committed(await publish(committed(await publisher.preview()), ['new', 'kept']));
+  await table('/pending,/kept,');
+  const next = await prepareCode('# pending\n');
+  const preview = committed(await publisher.prepareMigration({ ...next, remove: ['new'] }));
+  committed(await publisher.unpublish({ pages: ['new'] }));
+  const result = await publisher.commitMigration({ preview });
+  committed(result);
+  assert.equal(result.redirects.accepted, false);
+  assert.match(result.redirects.message, /changed since review/);
+  assert.deepEqual([...(await release()).rules.keys()], ['/other']);
+});
+
+test('a code-only release drops obsolete live targets without adopting pending rows', async (t) => {
+  const { publisher, publish, page, table, release, prepareCode } = await workspace(t);
+  await page('kept');
+  await table('/old,/new,\n/stays,/kept,');
+  committed(await publish(committed(await publisher.preview()), ['new', 'kept']));
+  await table('/pending,/kept,');
+  const next = await prepareCode('# removing a page\n');
+  const preview = committed(await publisher.prepareMigration({ ...next, remove: ['new'] }));
+  const result = await publisher.commitMigration({ preview, mayPublishRedirects: false });
+  committed(result);
+  assert.equal(result.redirects.accepted, false);
+  assert.match(result.redirects.message, /permission/);
+  assert.deepEqual([...(await release()).rules.keys()], ['/stays']);
 });

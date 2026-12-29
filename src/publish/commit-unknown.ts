@@ -13,6 +13,7 @@ import type { FoundRef } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type Channel, PREVIEW_PREFIX, refKey, siteReleaseKey } from './records.js';
+import type { redirectRecovery } from './redirect-recovery.js';
 import { readReleaseRedirects } from '../redirects/object.js';
 import type { PublisherSteps } from './step-types.js';
 import { toldFailure } from './told-failure.js';
@@ -91,6 +92,7 @@ export function casReview(
 
 export type UnknownCasSteps = Pick<PublisherSteps, 'result' | 'terminal' | 'hook' | 'readRef' | 'walkChain'> &
   Pick<PublisherSteps, 'prefixOf'> &
+  ReturnType<typeof redirectRecovery> &
   ReturnType<typeof casReview> & {
     commit: (intent: PublishIntent, options?: { superseded?: boolean }) => Promise<PublishResult>;
     lostCas: (intent: PublishIntent) => Promise<PublishResult>;
@@ -143,7 +145,7 @@ export function unknownCas({ store, db, ts }: PublisherCore, steps: UnknownCasSt
         if (refusal) {
           if (current === null) return holdUnlandedCreate(intent, refusal);
           const fence = await fenceFirstCas(store, intent, required(current, 'current ref', intent));
-          if (fence.status === 'applied') return terminal(intent, 'failed', refusal.code, refusal.message);
+          if (fence.status === 'applied') return steps.afterFence(intent, fence.token, refusal);
           continue; // the first CAS landed, someone else wrote, or no answer: re-read and classify again
         }
         // Not committed so far, and nothing else committed: resend the IDENTICAL CAS.
@@ -162,7 +164,7 @@ export function unknownCas({ store, db, ts }: PublisherCore, steps: UnknownCasSt
       if (current.ref.fenced_by === intent.operation_id) {
         // Our fence applied, but its answer was lost or the process stopped before recording it.
         const refusal = await reviewRefusal(intent);
-        if (refusal) return terminal(intent, 'failed', refusal.code, refusal.message);
+        if (refusal) return steps.afterFence(intent, current.token, refusal);
       }
       return lostCas(intent);
     }

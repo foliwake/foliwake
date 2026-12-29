@@ -20,7 +20,9 @@ An explicit sibling wins, even if its destination is missing. A page at the requ
 The compiler follows chains once, preserving the first move's status and taking the last supplied query and
 fragment. A chain ending in a 410 becomes a 410. A cycle, duplicate, unreadable input or invalid row rejects
 the table. Missing destinations, fragments used as pages and occupied sources are omitted with a diagnostic.
-A failed table never means deletion. A valid header-only table explicitly clears the rules.
+A final slash on a page destination is removed before chain resolution. Queries and fragments survive.
+A failed source read never means deletion. A valid header-only table explicitly clears the rules. Removing
+`redirects` from the site configuration reviews a removal and publishes it without a manifest.
 
 ## Object and activation
 
@@ -40,19 +42,29 @@ The limits are 20,000 input rows and 4 MiB of compiled bytes. The reader verifie
 row count, order, addresses and terminal destinations before lookup. Missing or damaged objects fail with 503 on
 a lookup. Ordinary page hits never need the object. A cached parsed table is charged to the release record budget.
 
-The publishing process reads `FOLIWAKE_REDIRECT_ORIGINS`, a JSON map from site ID to channel to an array of
-origin URLs or objects with `url` and `host`. Only the installation supplies these destinations. List each
-listener that may serve the channel. Include reserve origins. Each activation of a nonempty table, including
-rollback and recovery before a conditional write, requires a fresh answer from every listed listener.
+The one-port server registers the address it bound for the lifetime of the listener. The publisher probes the
+site's configured live hosts or preview host on that address. `FOLIWAKE_REDIRECT_ORIGINS` adds listeners, keyed
+by site ID and channel, as an array of origin URLs or objects with `url` and `host`. Include Workers and reserve
+origins. A Cloudflare cache needs a live Worker with a compatible broker.
+
+Only a newly selected table with new or changed answers requires a probe on its channel. Unchanged tables,
+removals, unpublishing and full rollback skip it. A failed check leaves the previous rules in place for
+a preview, page publication or migration. The result reports `accepted: false` and explains why. A publication
+of redirects alone may fail with `PUBLISH_REDIRECTS_UNSUPPORTED`. Before resending an interrupted activation,
+recovery checks delivery again. If the old conditional write can be fenced, recovery can commit a replacement
+release with the same prepared pages and code and the previous rules rechecked against them.
 
 A HEAD to `/.well-known/foliwake-redirects` carries `X-Foliwake-Probe` with 32 random hexadecimal characters.
 `X-Foliwake-Redirects` returns format, site ID, channel, nonce and kind (`origin` or `worker`) separated by
 spaces. A direct listener needs bounded reads. The Worker also checks the broker contract, site and emergency
 rules. A ready listener answers 204 or keeps the protected preview's 401. No credentials or redirects are used.
-A missing inventory, incompatible listener or timeout refuses activation with `PUBLISH_REDIRECTS_UNSUPPORTED`.
 Inventory completeness and upgrades of individual replicas remain the operator's responsibility.
 
 ## Delivery
+
+Malformed escapes and alternate encodings of page names return 404 before a store read. For a valid escaped
+legacy address the origin pins the channel reference and checks the site release before authorization.
+Without rules it returns the same 404 with no content, code, access file or table read.
 
 On GET or HEAD, after route and source access checks and a page miss, look up the rule for the pinned release.
 A move requires a page that the shell can display. Never look up another rule for its destination. Append the
@@ -85,5 +97,9 @@ Cache probes accept 301, 302, 308 and 410 with a current generation and never fo
 - Read the operation's optional `redirects` report. A rejected table leaves page work independent. Set
   `acceptRedirectOmissions` to confirm omitted rows for a reviewed publication or migration commit. A publication
   of only redirects refuses unconfirmed omissions. A combined publication can proceed with pages alone.
+  A migration takes a changed, reviewed table only with permission to publish content and any necessary
+  confirmation. Otherwise it rechecks the live rules. An unchanged digest needs no new confirmation.
+  A missing or damaged table can be left out to release code or remove a page. The operation reports this in
+  `redirects.message` and `warnings`. A full rollback still verifies the object it restores.
 - A full rollback restores the matching table. Page or code changes recheck retained rules. Removing a target
   removes the rule from the resulting release. Rebuilding the table can restore it after the page returns.

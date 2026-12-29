@@ -41,6 +41,16 @@ function uniqueRows(input: RedirectInput, review: RedirectReview, paths: PagePat
   return rules;
 }
 
+// Prefer a real page over a slash alias in a chain. Keep the suffix exactly as imported.
+function pageDestination(rule: LocatedRule, paths: PagePaths): LocatedRule {
+  if (!rule.destination) return rule;
+  const { path, query, fragment } = parts(rule.destination);
+  if (!path.endsWith('/') || path === '/') return rule;
+  const page = path.slice(0, -1);
+  if (!paths.pages.has(page) && !paths.fragments?.has(page)) return rule;
+  return { ...rule, destination: page + query + fragment };
+}
+
 function nextRule(rule: LocatedRule, rules: Map<string, LocatedRule>, paths: PagePaths) {
   if (rule.destination === null) return;
   const { path } = parts(rule.destination);
@@ -117,6 +127,7 @@ export function compileRedirects(input: RedirectInput, paths: PagePaths): Redire
   const review: RedirectReview = { accepted: false, rules: [], errors: [...input.errors], omitted: [], notes: [] };
   const rules = uniqueRows(input, review, paths);
   if (review.errors.length) return review;
+  for (const [source, rule] of rules) rules.set(source, pageDestination(rule, paths));
   const resolved = new Map<string, LocatedRule>();
   for (const rule of rules.values()) {
     if (!resolved.has(rule.source)) resolve(rule, rules, paths, resolved, review);

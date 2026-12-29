@@ -29,7 +29,7 @@ import { writePage } from '../sources/helpers.js';
 
 const config = 'version: 1\nredirects:\n  from:\n    - path: moves.csv\n';
 
-async function code(store, cwd, suffix = '', { access, settings = config } = {}) {
+export async function code(store, cwd, suffix = '', { access, settings = config } = {}) {
   const inputs = new Map();
   for (const root of ['scripts', 'styles', 'components']) {
     for (const file of await readdir(path.join(cwd, root), { recursive: true, withFileTypes: true })) {

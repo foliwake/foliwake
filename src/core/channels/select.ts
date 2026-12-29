@@ -63,8 +63,10 @@ async function earlierWork(runtime: CoreRuntime, site: CoreSite, idempotencyKey:
 export async function selectedWork(
   runtime: CoreRuntime,
   site: CoreSite,
-  request: { site: string; select: Select; expect: { preview: string } } &
-    Pick<PublishWork, 'includeRedirects' | 'acceptRedirectOmissions'>,
+  request: { site: string; select: Select; expect: { preview: string } } & Pick<
+    PublishWork,
+    'includeRedirects' | 'acceptRedirectOmissions'
+  >,
   idempotencyKey: string | null,
 ): Promise<PublishWork> {
   const earlier = idempotencyKey === null ? null : await earlierWork(runtime, site, idempotencyKey);

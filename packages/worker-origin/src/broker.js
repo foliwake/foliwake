@@ -2,12 +2,7 @@
 // and it has no public route. See packages/origin/src/read-broker.ts.
 import { compileGlob } from '@foliwake/release-formats/query';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import {
-  BROKER_CONTRACT,
-  WORKER_READ_LIMITS,
-  brokerEntrypoint,
-  createReadBroker,
-} from '@foliwake/origin/read-broker';
+import { BROKER_CONTRACT, WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
 import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 

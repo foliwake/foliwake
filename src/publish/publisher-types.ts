@@ -109,7 +109,8 @@ export interface PublisherOptions {
     /** Raw redirect tables are available independently of the collections setting. */
     tables?: CollectionReading;
     /** Prove this channel can serve the private redirect object before making it current. */
-    delivery?: (channel: 'preview' | 'live') => Promise<boolean>;
+    warning?: (channel: 'preview' | 'live') => string | undefined;
+    delivery?: (channel: 'preview' | 'live', explain: (message: string) => void) => Promise<boolean>;
   };
   /** How the site's media catalog is read (media-catalog.md §7.4); absent or null: pages cannot name its items. */
   assets?: AssetReading | null;

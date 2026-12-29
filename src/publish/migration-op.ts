@@ -2,6 +2,7 @@
 // new default dialect, or simply new code), as a preview;
 // commit makes exactly that pair live with one conditional write of refs/live.json, recompiling nothing.
 // The migration preview's own steps are migration-preview.ts.
+import { reportFallback } from './redirect-activation.js';
 import { refuseUnavailableBindings, refuseUnfitBindings } from './binding-checks.js';
 import { keepLinkedFiles } from './catalog-file-checks.js';
 import { catalogKeysOf } from './catalog-files.js';
@@ -144,6 +145,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     live: LiveState,
     reviewed: { id: SiteReleaseId; sr: SiteReleaseRecord; cr: ContentReleaseRecord },
     artifact: CodeArtifact,
+    redirects?: SiteReleaseRecord,
   ): Promise<void> {
     const entries: Record<string, ContentEntry> = {};
     for (const [entryPath, entry] of Object.entries(reviewed.cr.entries))
@@ -192,7 +194,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_revision) srRecord.source_revision = intent.source_revision;
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
-    await steps.liveRedirects(intent, srRecord, live, entries, reviewed.sr);
+    await steps.liveRedirects(intent, srRecord, live, entries, redirects);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
@@ -211,23 +213,37 @@ export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress'
   ReturnType<typeof migrationTarget> &
   ReturnType<typeof pendingStep>;
 
-function checkRedirectGrant(allowed: boolean | undefined, preview: SiteReleaseRecord, live: SiteReleaseRecord) {
-  if (allowed === false && preview.redirects?.digest !== live.redirects?.digest) {
-    throw new PublishError('PUBLISH_BAD_REQUEST', 'A change of redirects needs permission to publish content.');
+function recordSequence(intent: PublishIntent, sequence: CommitMigrationRequest['sequence']) {
+  if (sequence == null) return;
+  if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
+    throw new PublishError(
+      'PUBLISH_BAD_REQUEST',
+      '`sequence` must be a positive integer (the deployment ordering sequence).',
+    );
   }
+  intent.deploy_sequence = sequence;
 }
 
-function checkMigrationTable(
-  db: PublisherCore['db'],
+function migrationRedirects(
   intent: PublishIntent,
-  preview: SiteReleaseId,
+  reviewed: { id: SiteReleaseId; sr: SiteReleaseRecord },
+  live: SiteReleaseRecord,
+  db: PublisherCore['db'],
+  allowed: boolean,
   accept: boolean,
 ) {
-  const report = db.committedPreview(preview)?.redirect_report;
+  const review = db.committedPreview(reviewed.id);
+  const report = review?.redirect_report;
   if (report) intent.redirect_report = report;
-  if (report?.accepted && report.omitted && !accept) {
-    throw new PublishError('PUBLISH_BAD_REQUEST', 'Review the omitted redirect rows and confirm their omission.');
-  }
+  if (reviewed.sr.redirects?.digest === live.redirects?.digest) return;
+  let reason: string;
+  if (!report?.accepted || (!reviewed.sr.redirects && report.rows)) {
+    reason = report?.message ?? 'Preview a valid table first.';
+  } else if (!allowed) reason = 'Publishing a changed table needs permission to publish content.';
+  else if (report.omitted && !accept) reason = 'Review the omitted rows and confirm their omission.';
+  else if (review?.redirect_base !== (live.redirects?.digest ?? null)) reason = 'Live redirects changed since review.';
+  else return reviewed.sr;
+  reportFallback(intent, 'Kept live redirects. ' + reason);
 }
 
 /** `migration commit`: the reviewed migration preview made live. */
@@ -272,20 +288,18 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
           'PUBLISH_BAD_REQUEST',
           '`preview` must be the preview release the migration prepared (sr_<32 hex>).',
         );
-      if (sequence !== undefined && sequence !== null) {
-        if (typeof sequence !== 'number' || !Number.isSafeInteger(sequence) || sequence <= 0) {
-          throw new PublishError(
-            'PUBLISH_BAD_REQUEST',
-            '`sequence` must be a positive integer (the deployment ordering sequence).',
-          );
-        }
-        intent.deploy_sequence = sequence;
-      }
+      recordSequence(intent, sequence);
       const live = await requireLive();
       setCodeBase(intent, live);
       const reviewed = await readReviewedMigration(preview, live);
-      checkRedirectGrant(mayPublishRedirects, reviewed.sr, live.sr);
-      checkMigrationTable(db, intent, preview, acceptRedirectOmissions === true);
+      const redirects = migrationRedirects(
+        intent,
+        reviewed,
+        live.sr,
+        db,
+        mayPublishRedirects !== false,
+        acceptRedirectOmissions === true,
+      );
       const codeRelease = reviewed.sr.code_release;
       intent.code_release = codeRelease;
       intent.migration = { preview, live_site_release: live.srId };
@@ -304,7 +318,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
       assertMigrationPair(reviewed.cr.entries, artifact);
       const ordered = await orderPromotion(intent, live);
       if (ordered) return ordered;
-      await buildMigrationTarget(intent, live, reviewed, artifact);
+      await buildMigrationTarget(intent, live, reviewed, artifact, redirects);
       return commitLoop(intent);
     });
   }

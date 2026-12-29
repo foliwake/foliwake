@@ -3,13 +3,7 @@ import type { Digest } from '../canonical.js';
 
 /** Operation kinds recorded on site releases (`preview` for the preview channel). */
 export type SiteReleaseOperationKind =
-  | 'content_publish'
-  | 'unpublish'
-  | 'code_release'
-  | 'rollback_full'
-  | 'rollback_code'
-  | 'preview'
-  | 'site_migration';
+  'content_publish' | 'unpublish' | 'code_release' | 'rollback_full' | 'rollback_code' | 'preview' | 'site_migration';
 
 /** The verified repository binding of a pinned revision. */
 export interface SourceRepository {

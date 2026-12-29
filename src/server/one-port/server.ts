@@ -20,6 +20,7 @@ import type { CoreRuntime } from '../../core/index.js';
 import { newFilesLimits } from '../../http/files-limits.js';
 import { startApiServer } from '../../http/server.js';
 import { closeLocalStores } from '../../store/index.js';
+import { registerRedirectListener } from '../../sites/redirect-delivery.js';
 import { startOriginSet } from './origins.js';
 import { createPreviewGate } from './preview-gate.js';
 import { type ServerIntegration, startServerIntegration } from './integration.js';
@@ -153,6 +154,9 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
       });
     });
     const address = server.address();
+    if (address && typeof address === 'object') {
+      server.once('close', registerRedirectListener(configFile, address));
+    }
     return {
       server,
       port: typeof address === 'object' && address ? address.port : settings.port,

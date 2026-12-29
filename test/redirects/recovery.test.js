@@ -59,10 +59,12 @@ for (const [event, ready] of [
       publisher.close();
       store.close();
     });
-    await publisher.recover();
+    const { operations } = await publisher.recover();
+    if (!ready) assert.equal(operations[0].redirects.accepted, false);
     const get = await origin(t, store);
     assert.equal((await get('/old')).status, ready ? 301 : 404);
     assert.equal((await get('/later')).status, 404);
+    assert.equal((await get('/new')).status, 200);
     assert.deepEqual(checked, event === 'beforeCas' ? ['live'] : []);
     assert.equal(sent.filter((urls) => urls.includes('/old') && urls.includes('/old/')).length, ready ? 1 : 0);
     await publisher.recover();
@@ -86,5 +88,6 @@ test('recovery cannot activate a redirect object damaged after preparation', asy
   await publisher.recover();
   const get = await origin(t, store);
   assert.equal((await get('/old')).status, 404);
-  assert.equal((await readJson(store, 'refs/live.json')).generation, 1);
+  assert.equal((await get('/new')).status, 200);
+  assert.equal((await readJson(store, 'refs/live.json')).generation, 2);
 });

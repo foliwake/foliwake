@@ -11,6 +11,7 @@ const position = z.object({
 
 export const redirectReportSchema = z.object({
   accepted: z.boolean(),
+  message: z.string().optional(),
   rows: z.number(),
   omitted: z.number(),
   errors: z.number(),
@@ -41,5 +42,5 @@ export function safeReport(report: RedirectReport, scrub: Scrub) {
     fix: scrub(fix),
     ...(related ? { related: location(related) } : {}),
   }));
-  return { ...report, examples };
+  return { ...report, examples, ...(report.message ? { message: scrub(report.message) } : {}) };
 }

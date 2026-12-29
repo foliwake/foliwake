@@ -150,10 +150,11 @@ async function serveBranchPage(
   label: BranchLabel,
   found: unknown,
   hostName: string | null,
+  pinned?: SiteRefRecord,
 ): Promise<void> {
   await walkBranch(state, label, found); // validates the ref and makes its history eligible
   const branchRef = found as BranchRefRecord; // validated by walkBranch() above (it throws otherwise)
-  const previewRef = await readChannelRef(state);
+  const previewRef = pinned ?? (await readChannelRef(state));
   if (!previewRef) return answerNotPublished(state, exchange);
   const selection = await readSelection(state, label, branchRef.selection);
   const codeReleaseId = selection.code_release;
@@ -198,8 +199,9 @@ export async function serveBranchHostPage(
   exchange: Exchange,
   pathname: string,
   branch: RequestBranch & { host: ExplicitBranchHost },
+  pinned?: SiteRefRecord,
 ): Promise<void> {
   const branchRef = await readActiveBranchRef(state, branch.label);
   if (!branchRef) return unknownBranch(state, exchange, branch.host);
-  return serveBranchPage(state, exchange, pathname, branch.label, branchRef, branch.hostName);
+  return serveBranchPage(state, exchange, pathname, branch.label, branchRef, branch.hostName, pinned);
 }

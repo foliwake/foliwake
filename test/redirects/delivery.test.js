@@ -261,3 +261,29 @@ test('working tables take precedence over dev suggestions and missing-file short
   await table('/new.html,/locked,');
   assert.deepEqual(await get('/new.html'), suggestion);
 });
+
+test('escaped addresses without a table return the old 404 before access, content, code or table reads', async (t) => {
+  const files = { settings: 'version: 1\n', access: 'version: 1\nallow: ["/public"]\n' };
+  const { store, initial } = await workspace(t, undefined, { files });
+  const control = { verifyToken: async () => assert.fail('no token check for a refused escape') };
+  const cache = { match: async () => null, put: () => assert.fail('no-store') };
+  for (const options of [{}, { access: control, responseCache: cache }]) {
+    const get = await origin(t, store, options);
+    store.log.length = 0;
+    for (const path of ['/%6Eew', '/foo%2fbar', '/bad%', '/foo%00']) {
+      assert.equal((await get(path)).status, 404);
+    }
+    assert.deepEqual(store.log, []);
+    const answer = await get('/foo%20bar', grant('bad'));
+    assert.equal(answer.status, 404);
+    assert.equal(answer.body, 'Not found\n');
+    assert.equal(answer.headers['www-authenticate'], undefined);
+    assert.equal(answer.headers['cache-control'], 'no-store');
+    assert.deepEqual(store.log.splice(0), [
+      ['get', 'refs/live.json'],
+      ['get', 'site-releases/' + initial + '.json'],
+    ]);
+    assert.equal((await get('/caf%C3%A9', {}, 'HEAD')).status, 404);
+    assert.deepEqual(store.log.splice(0), [['get', 'refs/live.json']]);
+  }
+});

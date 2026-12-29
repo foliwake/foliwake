@@ -40,8 +40,8 @@ With `foliwake docker`, the `FOLIWAKE_STORAGE_*` lines belong inside the block o
 
 ## Redirects
 
-For sites with a redirect table, set `FOLIWAKE_REDIRECT_ORIGINS` in the container environment. Compose passes it
-through. List the live and preview hosts on the internal listener and any other serving instances. See the
+The server checks its own hosts automatically. Set `FOLIWAKE_REDIRECT_ORIGINS` in the container environment
+only to include additional listeners such as Workers or reserves. Compose passes it through. See the
 [setup example](../../website/guide/redirects.md#delivery-setup) and
 [probe contract](../../docs/contracts/redirects.md).
 

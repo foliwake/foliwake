@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
 import { REDIRECT_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
 import type { Channel } from '../publish/records.js';
@@ -33,21 +35,82 @@ function probe(site: string, channel: Channel, endpoint: Endpoint): Promise<stri
   });
 }
 
-/** Re-probe the complete operator inventory on each activation, including a recovered conditional write. */
-export function redirectDelivery(site: Pick<CredentialedSite, 'id' | 'cache'>) {
-  return async (channel: Channel): Promise<boolean> => {
+type Site = Pick<CredentialedSite, 'id' | 'cache' | 'configFile' | 'previewBaseHost' | 'liveHosts'>;
+
+// Publishers can outlive a server and several installations can share a process. Keep each bound port
+// only for the lifetime of its listener. The site's hosts come from the current configuration.
+const listeners = new Map<string, Set<string>>();
+
+export function registerRedirectListener(configFile: string, { address, port }: AddressInfo) {
+  const file = path.resolve(configFile);
+  const host = address === '0.0.0.0' ? '127.0.0.1' : address === '::' ? '::1' : address;
+  const url = 'http://' + (host.includes(':') ? '[' + host + ']' : host) + ':' + port;
+  const urls = listeners.get(file) ?? new Set<string>();
+  urls.add(url);
+  listeners.set(file, urls);
+  return () => {
+    urls.delete(url);
+    if (!urls.size) listeners.delete(file);
+  };
+}
+
+function localEndpoints(site: Site, channel: Channel): Endpoint[] {
+  const urls = site.configFile && listeners.get(path.resolve(site.configFile));
+  if (!urls) return [];
+  const hosts = channel === 'preview' ? [site.previewBaseHost] : site.liveHosts;
+  return [...urls].flatMap((url) => hosts.map((host) => ({ url, host })));
+}
+
+function extras(site: Site, channel: Channel): Endpoint[] {
+  const inventory = JSON.parse(process.env.FOLIWAKE_REDIRECT_ORIGINS?.trim() || '{}');
+  const extra = inventory[site.id]?.[channel] ?? [];
+  if (!Array.isArray(extra)) throw new TypeError();
+  return extra;
+}
+
+function workerAdvice(site: Site) {
+  return `Add the Cloudflare Worker URL to FOLIWAKE_REDIRECT_ORIGINS under "${site.id}".live and check its broker.`;
+}
+
+const invalid = 'Check FOLIWAKE_REDIRECT_ORIGINS. Use a JSON map of sites and channels to lists of listener URLs.';
+
+/** Known gaps still matter when an emergency or a retained table needs no network probe. */
+export function redirectInventoryWarning(site: Site, channel: Channel) {
+  try {
+    if (extras(site, channel).length) return;
+    const { provider, several } = site.cache;
+    if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare)) return workerAdvice(site);
+    if (!localEndpoints(site, channel).length) {
+      return `No ${channel} listener is listed for "${site.id}". Check FOLIWAKE_REDIRECT_ORIGINS.`;
+    }
+  } catch {
+    return invalid;
+  }
+}
+
+/** Check both the server's own routing and any additional listeners the installation names. */
+export function redirectDelivery(site: Site) {
+  return async (channel: Channel, explain: (message: string) => void = () => {}): Promise<boolean> => {
     try {
-      const inventory = JSON.parse(process.env.FOLIWAKE_REDIRECT_ORIGINS ?? '{}');
-      const endpoints = inventory[site.id]?.[channel];
-      if (!Array.isArray(endpoints) || !endpoints.length) return false;
+      const endpoints = [...localEndpoints(site, channel), ...extras(site, channel)];
       const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint)));
-      if (kinds.includes(null)) return false;
-      if (channel === 'preview') return kinds.every((kind) => kind === 'origin');
       const { provider, several } = site.cache;
-      if ((provider === 'cloudflare' || several?.cloudflare) && !kinds.includes('worker')) return false;
-      if (several?.varnish && !kinds.includes('origin')) return false;
+      if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare) && !kinds.includes('worker')) {
+        explain(workerAdvice(site));
+        return false;
+      }
+      if (!endpoints.length || kinds.includes(null)) {
+        explain(`Check the ${channel} listener for "${site.id}" and any reserves in FOLIWAKE_REDIRECT_ORIGINS.`);
+        return false;
+      }
+      if (channel === 'preview') return kinds.every((kind) => kind === 'origin');
+      if (several?.varnish && !kinds.includes('origin')) {
+        explain(`Add the origin behind Varnish to FOLIWAKE_REDIRECT_ORIGINS under "${site.id}".live.`);
+        return false;
+      }
       return true;
     } catch {
+      explain(invalid);
       return false;
     }
   };

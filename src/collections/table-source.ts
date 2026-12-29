@@ -142,11 +142,11 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
     }
     return selections.get(source.id)!;
   };
-  const read = async (collection: TableSource, columns: ColumnRequest[], physical = false) => {
+  const read = async (collection: TableSource, columns: () => ColumnRequest[], physical = false) => {
     const source = sourceOf(site, collection);
     if (isWorkingFolder(source)) {
       checkTableFile(collection);
-      return folderTable(await openWorkingFolder(source), source.id, collection, columns, physical);
+      return folderTable(await openWorkingFolder(source), source.id, collection, columns(), physical);
     }
     checkSnapshotTable(collection);
     const snapshot = await selected(source);
@@ -157,8 +157,8 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
-    raw: (from, columns) => safely({ from }, () => read({ from }, columns, true)),
-    read: (collection, model) => safely(collection, () => read(collection, columnRequests(model, collection))),
+    raw: (from, columns) => safely({ from }, () => read({ from }, () => columns, true)),
+    read: (collection, model) => safely(collection, () => read(collection, () => columnRequests(model, collection))),
   };
 }
 

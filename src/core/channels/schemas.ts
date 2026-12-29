@@ -21,13 +21,14 @@ const tableOptions = {
   acceptRedirectOmissions: z.boolean().optional(),
 };
 
-export const unpublishInput = z.strictObject({
-  ...tableOptions,
-  site: siteId,
-  pages: z.array(z.string().refine(isValidId)).min(1),
-  expect: expectLive.extend({ preview: siteReleaseId.optional() }),
-  idempotencyKey: idempotencyKeySchema.optional(),
-})
+export const unpublishInput = z
+  .strictObject({
+    ...tableOptions,
+    site: siteId,
+    pages: z.array(z.string().refine(isValidId)).min(1),
+    expect: expectLive.extend({ preview: siteReleaseId.optional() }),
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
   .refine((input) => !input.includeRedirects || !!input.expect.preview)
   .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects);
 
@@ -64,15 +65,17 @@ const bundle = z
  * release the caller saw (null: none yet); refused when the preview moved on. With `code`, the pages
  * are compiled against that commit, prepared on the server from the bundle (a pushed project's code).
  */
-export const previewInput = z.strictObject({
-  site: siteId,
-  /** null: every page. */
-  pages: z.array(z.string().refine(isValidId)).nullable(),
-  includeRedirects: z.boolean().optional(),
-  expect: z.strictObject({ preview: siteReleaseId.nullable() }),
-  code: z.strictObject({ bundle, commit }).nullable().optional(),
-  idempotencyKey: idempotencyKeySchema.optional(),
-}).refine((input) => input.pages?.length !== 0 || input.includeRedirects);
+export const previewInput = z
+  .strictObject({
+    site: siteId,
+    /** null: every page. */
+    pages: z.array(z.string().refine(isValidId)).nullable(),
+    includeRedirects: z.boolean().optional(),
+    expect: z.strictObject({ preview: siteReleaseId.nullable() }),
+    code: z.strictObject({ bundle, commit }).nullable().optional(),
+    idempotencyKey: idempotencyKeySchema.optional(),
+  })
+  .refine((input) => input.pages?.length !== 0 || input.includeRedirects);
 
 /** What the preview operation stores as its input: the bundle stays in the site's state, by its hash. */
 export const previewWork = z.strictObject({
@@ -167,13 +170,15 @@ export const publishInput = z
 const selectedPage = z.object({ id: z.string(), path: z.string() });
 
 /** What a publication stores as its input: the page IDs, and with `select` the pages it resolved to. */
-export const publishWork = z.strictObject({
-  site: siteId,
-  ...tableOptions,
-  pages: z.array(z.string()),
-  expect: z.strictObject({ preview: siteReleaseId }),
-  selected: z.array(selectedPage).optional(),
-}).refine((input) => input.pages.length > 0 || input.includeRedirects);
+export const publishWork = z
+  .strictObject({
+    site: siteId,
+    ...tableOptions,
+    pages: z.array(z.string()),
+    expect: z.strictObject({ preview: siteReleaseId }),
+    selected: z.array(selectedPage).optional(),
+  })
+  .refine((input) => input.pages.length > 0 || input.includeRedirects);
 
 /** The answer of `channels.publish`: the operation; with `select`, the pages it publishes. */
 export const publishAnswerSchema = channelOperationSchema.extend({ selected: z.array(selectedPage).optional() });

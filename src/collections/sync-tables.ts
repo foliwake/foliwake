@@ -148,7 +148,7 @@ export async function acquireTables(
   const limits = job.options.tableLimits ?? TABLE_LIMITS;
   const work: Work = { kept: new Map(), upgrades: [] };
   const readable = plan.requests.filter((request) => readableBy(read, session, request));
-  const pin = scan.consistency === 'immutable-revision' ? scan.revision ?? null : null;
+  const pin = scan.consistency === 'immutable-revision' ? (scan.revision ?? null) : null;
   const reading = { scanId: scan.scanId, limits, pin };
   for (const request of readable.filter((r) => r.live !== null)) {
     const input = await bytesOf(read, session, reading, request, request.live!);

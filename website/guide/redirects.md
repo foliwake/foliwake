@@ -4,7 +4,7 @@ Suppose a story moved from `/news/bridge.html` to `/news/new-bridge`. Put the ol
 table in a content source. Authors edit that table in the source. Foliwake keeps a reviewed copy with each release.
 
 The server supports this workflow through its core API. The npm CLI and dashboard do not yet offer the redirect
-controls. Ask the operator to [check the delivery setup](#delivery-setup) before the first preview.
+controls. If a Worker or reserve serves your site, [include it in the checks](#delivery-setup).
 
 ## Choose the table
 
@@ -37,7 +37,8 @@ Source,Destination,Status
 - Use **410** when the address is gone and has no replacement. Leave the destination empty.
 - Give the source a path only. Case and `.html` matter. One row covers both slash spellings unless the other
   spelling has its own row. An existing page always wins. The second row above handles the slash spelling only.
-- Give the destination a page on this site. An incoming query survives unless the destination supplies one.
+- Give the destination a page on this site. A final slash in the destination is optional. Both `/news/story/`
+  and `/news/story` lead to the page `/news/story`. An incoming query survives unless the destination supplies one.
   For example, `/news/today?lang=en` above leads to `/news/new-bridge?lang=en#opening`.
 - Keep credentials and private data out of the table. Service tokens must allow both addresses. A reader without
   access to the destination gets the same answer as if the source had no row.
@@ -70,26 +71,22 @@ looks up the published or previewed copy. For example, these are query inputs fo
 ```
 
 To delete a row, remove it upstream and publish the new table. To clear every rule, publish a table containing
-just the headings. Removing a page can also remove rules pointing at it. Preview the table again after restoring
-that page.
+just the headings or remove `redirects` from `site.yaml`. The preview shows the removals. Removing a page can
+also remove rules pointing at it. Preview the table again after restoring that page.
+
+A code release takes the reviewed changes when the caller can publish content and has confirmed any omissions.
+Otherwise it keeps the live table and checks its targets again. A code-only key can leave the changes in preview
+for an author to publish. Check `redirects.message` and the operation warnings. If a stored table is damaged,
+an unpublish or code release can leave the rules out. Restore the damaged object and publish the table again.
 
 ## Delivery setup
 
-Upgrade the publisher, every origin, and both Workers together. Set `FOLIWAKE_REDIRECT_ORIGINS` in the publisher
-environment to a JSON object. List every listener that can answer each channel, including reserves. Use an address
-that reaches each instance directly. A load balancer can answer for only one instance at a time.
+`foliwake server` checks its own live and preview hosts automatically. For a Worker or reserve, add its direct
+URL to `FOLIWAKE_REDIRECT_ORIGINS` on the publisher. For example, this adds a live Worker for the site `paper`.
 
 ```json
-{
-  "paper": {
-    "preview": [{ "url": "http://127.0.0.1:8080", "host": "paper.preview.localhost" }],
-    "live": [{ "url": "http://127.0.0.1:8080", "host": "paper.live.localhost" }, "https://www.example.com"]
-  }
-}
+{ "paper": { "live": ["https://www.example.com"] } }
 ```
 
-This example uses the single-port server and a public Worker. Replace the site ID and hosts and remove any
-listener you do not use. The URL is an origin without a path. Use `host` to select a site on a shared listener.
-Allow HEAD requests to `/.well-known/foliwake-redirects` with the `X-Foliwake-Probe` header. The probe never
-sends a preview password. If activation reports `PUBLISH_REDIRECTS_UNSUPPORTED`, check the list, routing,
-origin versions and Worker binding. Both Workers need the same site and emergency restrictions.
+Use `{"url":"http://reserve.example.com","host":"paper.example.com"}` for a shared listener. Use the
+`preview` list for preview reserves. Allow HEAD requests to `/.well-known/foliwake-redirects`.

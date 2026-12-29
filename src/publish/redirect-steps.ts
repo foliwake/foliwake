@@ -8,6 +8,13 @@ import { readRedirects } from '../redirects/read.js';
 import type { Problem, RedirectInput } from '../redirects/rows.js';
 import type { CompilationCode } from './compilation-code.js';
 import type { PublishIntent } from './db.js';
+import {
+  type AcceptTable,
+  activationSteps,
+  damagedTable,
+  onlyRedirects,
+  reportFallback,
+} from './redirect-activation.js';
 import { purgeRedirects } from './redirect-purge.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
@@ -27,6 +34,7 @@ type Manifest = NonNullable<SiteReleaseRecord['redirects']>;
 
 export interface RedirectReport {
   accepted: boolean;
+  message?: string;
   rows: number;
   omitted: number;
   errors: number;
@@ -36,7 +44,7 @@ export interface RedirectReport {
 
 export interface RedirectSelection {
   base: string | null;
-  manifest: Manifest;
+  manifest: Manifest | null;
   acceptOmissions: boolean;
 }
 
@@ -89,7 +97,14 @@ async function retainedPreview(
   const from = useParent && parent ? parent : live;
   const prefix: KeyPrefix = id ? PREVIEW_PREFIX : '';
   const prior = await readReleaseRedirects(core.store, prefix, from);
-  if (!prior) return;
+  if (!prior) {
+    const review = id && core.db.committedPreview(id);
+    if (review && review.redirect_report && !intent.redirect_report) {
+      intent.redirect_report = review.redirect_report;
+      intent.redirect_base = review.redirect_base ?? null;
+    }
+    return;
+  }
   const review = await recheck(code, sr, await entries(), prior.rules);
   const build = review.omitted.length ? buildRedirectObject(review) : prior;
   if (!build) return;
@@ -110,7 +125,12 @@ async function checkConcurrentPreview(core: PublisherCore, intent: PublishIntent
   }
 }
 
-function previewRedirects(core: PublisherCore, code: CompilationCode, reading: CollectionReading) {
+function previewRedirects(
+  core: PublisherCore,
+  code: CompilationCode,
+  reading: CollectionReading,
+  acceptTable: AcceptTable,
+) {
   const inputs = new WeakMap<PublishIntent, { input: RedirectInput; code: SiteReleaseRecord['code_release'] }>();
   async function candidate(sr: SiteReleaseRecord, entries: Entries, input: RedirectInput) {
     const chrome = await code.chromeOf(sr.code_release);
@@ -120,16 +140,22 @@ function previewRedirects(core: PublisherCore, code: CompilationCode, reading: C
     return { review, build };
   }
 
-  async function previewTable(intent: PublishIntent, sr: SiteReleaseRecord, entries: () => Promise<Entries>) {
+  async function prepare(intent: PublishIntent, sr: SiteReleaseRecord, entries: () => Promise<Entries>) {
     const live = await core.readRecord('site-release', siteReleaseKey(sr.live_site_release!));
     const refresh = intent.refresh_redirects ?? intent.preview_mode !== 'selected';
     if (refresh) {
       const sources = await code.redirectsOf(sr.code_release);
-      if (sources.length) {
+      if (sources.length || live.redirects) {
+        const previous = sr.parent
+          ? await core.readRecord('site-release', siteReleaseKey(sr.parent, PREVIEW_PREFIX))
+          : null;
         if (intent.rebase_count) await checkConcurrentPreview(core, intent, sr);
-        else if (sr.parent) {
-          const previous = await core.readRecord('site-release', siteReleaseKey(sr.parent, PREVIEW_PREFIX));
-          if (previous.redirects) intent.previous_redirects = previous.redirects.digest;
+        else if (previous?.redirects) intent.previous_redirects = previous.redirects.digest;
+        intent.redirect_base = live.redirects?.digest ?? null;
+        if (!sources.length) {
+          // Removing the setting reviews a removal. No empty object survives on a site without the feature.
+          intent.redirect_report = { accepted: true, rows: 0, errors: 0, notes: 0, omitted: 0, examples: [] };
+          return;
         }
         // A rebase may see different pages. It must not silently substitute edits made since the first attempt.
         let pinned = inputs.get(intent);
@@ -143,20 +169,28 @@ function previewRedirects(core: PublisherCore, code: CompilationCode, reading: C
         }
         const { review, build } = await candidate(sr, await entries(), pinned.input);
         intent.redirect_report = redirectReport(review);
-        intent.redirect_base = live.redirects?.digest ?? null;
-        if (build) {
+        if (build && (await acceptTable(intent, previous, build.manifest, review.rules))) {
           Object.assign(sr, await storeRedirects(core.store, PREVIEW_PREFIX, build));
           return;
         }
-      } else if (!live.redirects) return;
+      } else return;
     }
     await retainedPreview(core, code, intent, sr, entries, live);
   }
-  return { previewTable: markActivation(previewTable) };
+  async function previewTable(...args: Parameters<typeof prepare>) {
+    const [intent] = args;
+    delete intent.redirect_activation;
+    try {
+      await prepare(...args);
+    } catch (error) {
+      damagedTable(intent, error);
+    }
+  }
+  return { previewTable };
 }
 
 function selectionSteps({ readRecord, db }: PublisherCore) {
-  async function selectRedirects(intent: PublishIntent, live: LiveState, acceptOmissions: boolean) {
+  async function select(intent: PublishIntent, live: LiveState, acceptOmissions: boolean) {
     if (!intent.expect)
       throw new PublishError('PUBLISH_BAD_REQUEST', 'Name the reviewed preview to publish redirects.');
     const id = intent.expect.preview as SiteReleaseId;
@@ -164,26 +198,44 @@ function selectionSteps({ readRecord, db }: PublisherCore) {
     const reviewed = db.committedPreview(id);
     if (reviewed?.redirect_report) {
       intent.redirect_report = reviewed.redirect_report;
-      if (!reviewed.redirect_report.accepted && intent.pages.length) return;
+      if (!reviewed.redirect_report.accepted && intent.pages.length) {
+        reportFallback(intent, reviewed.redirect_report.message ?? 'Kept live redirects. Correct the rejected table.');
+        return;
+      }
     }
-    if (!sr.redirects || !reviewed?.redirect_report?.accepted || sr.code_release !== live.sr.code_release) {
+    const removal = reviewed?.redirect_report?.rows === 0 && !sr.redirects;
+    if (
+      !reviewed?.redirect_report?.accepted ||
+      sr.code_release !== live.sr.code_release ||
+      (!sr.redirects && !removal)
+    ) {
       throw new PublishError('PUBLISH_BAD_REQUEST', 'Preview a valid redirect table on the current code first.');
     }
     const base = reviewed.redirect_base;
     const current = live.sr.redirects?.digest ?? null;
-    if (base === undefined || (current !== base && current !== sr.redirects.digest)) conflict();
-    intent.redirect_selection = { base, manifest: sr.redirects, acceptOmissions };
-    if (reviewed.redirect_report.omitted && !acceptOmissions) {
+    const next = sr.redirects?.digest ?? null;
+    if (base === undefined || (current !== base && current !== next)) conflict();
+    intent.redirect_selection = { base, manifest: sr.redirects ?? null, acceptOmissions };
+    if (reviewed.redirect_report.omitted && !acceptOmissions && current !== next) {
       if (!intent.pages.length) requireConfirmation(intent);
       delete intent.redirect_selection;
-      intent.redirect_report = { ...reviewed.redirect_report, accepted: false };
+      reportFallback(intent, 'Kept live redirects. Review the omitted rows and confirm their omission.');
     }
   }
 
+  async function selectRedirects(...args: Parameters<typeof select>) {
+    const [intent] = args;
+    try {
+      await select(...args);
+    } catch (error) {
+      if (!(error instanceof PublishError) || onlyRedirects(intent)) throw error;
+      reportFallback(intent, 'Kept live redirects. ' + error.message);
+    }
+  }
   return { selectRedirects };
 }
 
-function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode) {
+function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
   async function prepareLive(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
@@ -198,54 +250,62 @@ function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode) 
       return target?.rules ?? new Map();
     }
     const selected = intent.redirect_selection;
-    if (selected && (live.sr.redirects?.digest ?? null) !== selected.base) {
-      if (live.sr.redirects?.digest !== selected.manifest.digest) conflict();
+    const current = live.sr.redirects?.digest ?? null;
+    if (selected && current !== selected.base && current !== (selected.manifest?.digest ?? null)) {
+      if (onlyRedirects(intent)) conflict();
+      reportFallback(intent, 'Kept live redirects because they changed since review.');
+      delete intent.redirect_selection;
+      return prepareLive(intent, sr, live, entries);
     }
-    const source = selected ? { redirects: selected.manifest } : (migration ?? live.sr);
+    if (selected && !selected.manifest) return new Map();
+    const source = selected ? { redirects: selected.manifest! } : (migration ?? live.sr);
     const prefix = selected || migration ? PREVIEW_PREFIX : '';
     const previous = await readReleaseRedirects(store, prefix, source);
     if (!previous) return new Map();
-    if (migration) {
-      Object.assign(sr, await storeRedirects(store, '', previous));
-      return previous.rules;
-    }
     // These are already final addresses. A disappearing page must never turn into a new chain.
     const review = await recheck(code, sr, entries, previous.rules);
     if (review.omitted.length) {
       if (intent.redirect_report?.accepted !== false) intent.redirect_report = redirectReport(review);
-      if (selected && !selected.acceptOmissions && intent.pages.length) {
+      if (selected && !selected.acceptOmissions && !onlyRedirects(intent)) {
         delete intent.redirect_selection;
-        intent.redirect_report.accepted = false;
+        reportFallback(intent, 'Kept live redirects. Review the new omissions before publishing the table.');
         return prepareLive(intent, sr, live, entries);
       }
       if (selected) requireConfirmation(intent);
-      const build = buildRedirectObject(review);
-      if (build) Object.assign(sr, await storeRedirects(store, '', build));
-      return new Map(review.rules.map((rule) => [rule.source, rule]));
     }
-    if (selected) Object.assign(sr, await storeRedirects(store, '', previous));
+    const build = review.omitted.length ? buildRedirectObject(review) : previous;
+    if (!build) return new Map();
+    if (prefix && !(await acceptTable(intent, live.sr, build.manifest, review.rules))) {
+      delete intent.redirect_selection;
+      return prepareLive(intent, sr, live, entries);
+    }
+    if (prefix || build !== previous) Object.assign(sr, await storeRedirects(store, '', build));
     else sr.redirects = previous.manifest;
-    return previous.rules;
+    if (build === previous) return previous.rules;
+    return new Map(review.rules.map((rule) => [rule.source, rule]));
   }
 
   async function liveRedirects(...args: Parameters<typeof prepareLive>) {
     const [intent, sr, live] = args;
-    const rules = await prepareLive(...args);
-    await purgeRedirects(store, intent.invalidation!, live.sr, sr, rules);
+    delete intent.redirect_urls;
+    delete intent.redirect_activation;
+    let rules: ReadonlyMap<string, StoredRule>;
+    try {
+      rules = await prepareLive(...args);
+    } catch (error) {
+      if (intent.kind === 'rollback_full') throw error;
+      damagedTable(intent, error);
+      rules = new Map();
+    }
+    const scope = intent.invalidation!;
+    const original = scope.urls;
+    await purgeRedirects(store, scope, live.sr, sr, rules);
+    if (intent.redirect_activation && original !== scope.urls) {
+      const unchanged = new Set(original);
+      intent.redirect_urls = scope.urls.filter((url) => !unchanged.has(url));
+    }
   }
-
-  return { liveRedirects: markActivation(liveRedirects) };
-}
-
-// The intent is durable. Recovery checks the same capability before resending a conditional write.
-function markActivation<Args extends unknown[]>(
-  prepare: (intent: PublishIntent, sr: SiteReleaseRecord, ...args: Args) => Promise<void>,
-) {
-  return async (intent: PublishIntent, sr: SiteReleaseRecord, ...args: Args) => {
-    await prepare(intent, sr, ...args);
-    if (sr.redirects?.rows) intent.redirect_activation = true;
-    else delete intent.redirect_activation;
-  };
+  return { liveRedirects };
 }
 
 export function redirectSteps(core: PublisherCore, settings: PublisherSettings, code: CompilationCode) {
@@ -255,19 +315,19 @@ export function redirectSteps(core: PublisherCore, settings: PublisherSettings, 
       tables: () => folderTables(settings.root, settings.sourceRoots),
     };
 
-  async function requireRedirectDelivery(intent: PublishIntent) {
-    if (!intent.redirect_activation) return;
-    if (intent.channel && (await settings.redirects?.delivery?.(intent.channel))) return;
-    throw new PublishError(
-      'PUBLISH_REDIRECTS_UNSUPPORTED',
-      'Confirm redirect support on every origin before activation.',
-    );
-  }
-
+  const { acceptTable, requireRedirectDelivery, reportKnownIssue } = activationSteps(core.store, settings);
+  const { previewTable } = previewRedirects(core, code, reading, acceptTable);
+  const { liveRedirects } = liveSteps(core, code, acceptTable);
   return {
-    ...previewRedirects(core, code, reading),
+    async previewTable(...args: Parameters<typeof previewTable>) {
+      await previewTable(...args);
+      reportKnownIssue(args[0], args[1]);
+    },
     ...selectionSteps(core),
-    ...liveSteps(core, code),
+    async liveRedirects(...args: Parameters<typeof liveRedirects>) {
+      await liveRedirects(...args);
+      reportKnownIssue(args[0], args[1]);
+    },
     requireRedirectDelivery,
   };
 }
