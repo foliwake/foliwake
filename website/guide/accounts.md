@@ -76,7 +76,7 @@ To move a site, delete it and create it again in the other organisation.
 
 ### What an organisation admin may change
 
-An admin of the site's organisation edits its settings (`site set`, `site edit`, `source add`, `source enable`), with
+An admin of the site's organisation edits its settings (`site set`, `site edit`, `source add`, `source remove`), with
 these limits, whether the server keeps its sites in its database or lists them in its project file (`foliwake api
 serve` of a local project). A change past them is refused with `FIELD_SERVER_OWNED`; the installation's owner may
 make it.
@@ -207,7 +207,7 @@ A command that supports `--server` goes, in this order, to:
 
 These commands are those of the open CLI, [`@foliwake/cli`](https://sdk.foliwake.org/reference/packages/cli), which the engine includes as a plugin: `npx @foliwake/cli …` runs the same command against a server without the engine, without the local configurations (`--config` and steps 2, 3, 6 and 8). `foliwake servers` lists your sign-ins. The built-in name `cloud` is Foliwake Cloud (`https://cloud.foliwake.org`); `login` names no server by default.
 
-The [CLI reference](/reference/cli) marks these commands with a `--server` flag: the site, page, source, operation, branch, code, migration and release commands, and `whoami`. `operation recover --break-lock` needs the site's local configuration. In a project folder linked to a site (`.foliwake/connection.json`, written by `site create` or `site link`), `preview` and `publish` go to that site's server; `create --server … --create-site` makes the site there. Other commands always run locally: `dev`, `admin`, `serve`, `server`, the `blocks`, `docker` and `account` commands, and `config trust`. Local commands need no sign-in.
+The [CLI reference](/reference/cli) marks these commands with a `--server` flag: the site, page, source, asset, credential, operation, branch, code, migration, release and org commands, `account keys`, `inspect page` and `whoami`. `operation recover --break-lock` needs the site's local configuration. In a project folder linked to a site (`.foliwake/connection.json`, written by `site create` or `site link`), `preview` and `publish` go to that site's server; `create --server … --create-site` makes the site there. Other commands always run locally: `dev`, `admin`, `serve`, `server`, the `blocks` and `docker` commands, `account bootstrap`, `invite` and `link`, and `config trust`. Local commands need no sign-in.
 
 ### CI
 

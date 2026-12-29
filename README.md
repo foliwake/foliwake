@@ -35,15 +35,20 @@ ship CSS and JavaScript without touching content. Every release can be rolled ba
 It is not a CMS and not a static site generator: you keep your CMS, and there is no site-wide rebuild.
 
 > [!WARNING]
-> **Early beta.** Foliwake changes often: commands, settings and storage formats may change between versions,
-> sometimes without a migration, and the server has no versioned releases yet. Try it and report what breaks; do not
-> run production sites on it yet. See [feature status](https://docs.foliwake.org/reference/status) and
+> **Early beta.** We run our own sites on Foliwake, and it still changes often: commands, settings and storage formats
+> may change between versions, sometimes without a migration, and the server has no versioned releases yet. Try it and
+> report what breaks; do not run a production site on it yet. If you do anyway, pin the server's image and back up before
+> each update. See
+> [feature status](https://docs.foliwake.org/reference/status) and
 > [current limitations](https://docs.foliwake.org/reference/limitations).
 
 - **Your site does not depend on your CMS.** Delivery reads only the published releases, never the source.
 - **Preview is what goes live.** A publication is bound to the preview someone reviewed, byte for byte.
 - **Plain HTML, CSS and JavaScript.** Blocks are semantic HTML from the engine plus your own CSS/JS; no framework
   is required, and you can embed pages in a React or Next.js app.
+- **Media.** Pictures, recordings, videos and other files by name, with every version and the pages that use them.
+- **Collections.** Rows of a CSV file or a Google Sheet that many pages show: change the row once, then publish.
+- **Redirects.** A table of old and new addresses, previewed and released with the site (today through the server's API).
 - **Self-hosted.** One Docker container (dashboard, API, preview and live), your storage, your CDN.
 
 ## Documentation
@@ -59,11 +64,6 @@ Guides, concepts, reference and the current limits: **<https://docs.foliwake.org
 The app packages (`@foliwake/client`, `@foliwake/react`, `@foliwake/next`, …), `create-foliwake` and
 `@foliwake/site-check` live in [foliwake/foliwake-js](https://github.com/foliwake/foliwake-js)
 (<https://sdk.foliwake.org/>).
-
-## Status
-
-Foliwake is in public beta: the engine runs real sites, and its interfaces may still change between minor versions.
-See [status](website/reference/status.md) before you depend on a feature.
 
 ## Working on Foliwake
 

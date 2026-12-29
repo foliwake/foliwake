@@ -70,10 +70,10 @@ The [content sources](/guide/sources) page lists what each connector reads.
 
 ## Early beta
 
-Foliwake is an early beta. It is open source and runs real sites, but commands, settings and storage formats still
-change between versions, sometimes without a migration, and there are no versioned releases of the server yet. Try
-it, build with it and tell us what breaks; do not run production work on it yet. Check
-[feature status](/reference/status) and [current limitations](/reference/limitations) first.
+Foliwake is an early beta. It is open source, and we run our own sites on it. Commands, settings and storage formats may
+still change between versions, sometimes without a migration, and the server has no versioned releases yet. Try it, but
+do not run a production site on it yet. See [feature status](/reference/status) and
+[current limitations](/reference/limitations).
 
 ## Where to start
 
