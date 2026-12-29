@@ -212,14 +212,16 @@ moved to another source and the old one is never needed again, take it out:
 4. Its files go about a week later. **Removed sources**, under the list, says when.
 
 Your yes covers the later steps as long as nothing else changes the plan. When the settings, the preview or the removal
-changed meanwhile, the new plan is shown and you are asked again.
+changed meanwhile, or an answer of the server was lost, the plan of now is shown and you are asked again.
 
 You can close the dialog, or the whole page, at any moment. A removal that is not finished stays under **Removed
 sources** with **Go on…**, which starts with what the plan says now; steps that are done are not repeated. A preview that
 failed or was cancelled is not made again by itself.
 
-`foliwake source remove <source-id>` does the same from the command line. Clients of the server's API call core
-`sources.removePlan` (the plan) and `sources.remove`, with `channels.preview` in between.
+From the command line, `foliwake source remove <source-id>` does steps 2 to 4: it shows the plan (`--dry-run`: only
+that), asks for the source's ID, makes the preview and lets the server compare it. It never publishes. When something
+else changed the plan meanwhile, it asks again. A removal that was interrupted is run again and goes on. Clients of the
+server's API call core `sources.removePlan` and `sources.remove`, with `channels.preview` in between.
 
 **It cannot be undone.** The page IDs of the source are never used again, and neither is its own ID; a new source gets
 an ID of its own. Its page paths are free at once. Foliwake deletes nothing at Google, GitHub or wherever the source
