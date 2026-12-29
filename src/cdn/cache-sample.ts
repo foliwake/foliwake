@@ -37,12 +37,23 @@ export function samplePaths(urls: readonly string[], all: boolean, livePage: str
   const pages = urls.filter(isPagePath);
   if (all && pages.length === 0 && livePage) pages.push(livePage);
   const indexes = urls.filter(isIndexFile);
-  const ordered = [...pages.slice(0, SAMPLE_SIZE - 2), ...plainOf(pages), ...indexes, ...pages.slice(SAMPLE_SIZE - 2)];
+  const legacy = urls.filter((path) => !isPagePath(path) && !isIndexFile(path) && !path.endsWith('.xml'));
+  const count = SAMPLE_SIZE - (legacy.length ? 3 : 2);
+  const ordered = [
+    ...pages.slice(0, count),
+    ...plainOf(pages),
+    ...legacy.slice(0, 1),
+    ...indexes,
+    ...pages.slice(count),
+    ...legacy.slice(1),
+  ];
   return [...new Set(ordered)].slice(0, SAMPLE_SIZE);
 }
 
 function staleReason(path: string, answer: ProbeAnswer, release: HookRelease, codeChanged: boolean): string | null {
-  if (answer.status !== 200 && answer.status !== 404) return `the cache answered ${answer.status} for ${path}`;
+  if (![200, 301, 302, 308, 404, 410].includes(answer.status)) {
+    return `the cache answered ${answer.status} for ${path}`;
+  }
   if (answer.generation === null) return `the cache served ${path} without X-Site-Generation`;
   if (answer.generation < release.generation)
     return `cache still serves generation ${answer.generation} at ${path} (expected ${release.generation} or newer)`;
@@ -87,6 +98,7 @@ export function cacheProbe(cacheUrl: string, host: string): CacheProbe {
   return (path) =>
     new Promise((resolve, reject) => {
       const target = new URL(path, base);
+      if (target.origin !== base.origin) throw new Error('The cache sample must stay on its configured origin.');
       const headers = { Host: host, 'User-Agent': 'foliwake-cache-check' };
       const request = client.get(target, { headers, timeout: PROBE_TIMEOUT_MS }, (response) => {
         response.resume();

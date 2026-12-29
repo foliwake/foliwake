@@ -190,8 +190,10 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
         soft: true,
       };
     const { openStore } = await import('../store/index.js');
-    const live = await readLiveSiteBlocks(openStore(config.store), { collections: config.collections === true });
-    return { ...live, soft: true };
+    const store = openStore(config.store);
+    const live = await readLiveSiteBlocks(store, { collections: config.collections === true });
+    const { syncRedirects } = await import('../redirects/sync.js');
+    return { ...live, ...(await syncRedirects(store, live)), soft: true };
   };
 }
 
@@ -220,7 +222,9 @@ export async function readMigrationSiteBlocks(
   options: SiteCodeOptions = {},
 ): Promise<LiveSiteCode & { soft: true }> {
   const code = await migrationSiteCode(store, codeRelease, sourcePlugins);
-  return namingCollections(store, code, options.collections === true);
+  const { syncRedirects } = await import('../redirects/sync.js');
+  const tables = await syncRedirects(store, await readLiveSiteCode(store), code.redirects);
+  return namingCollections(store, { ...code, ...tables }, options.collections === true);
 }
 
 async function migrationSiteCode(

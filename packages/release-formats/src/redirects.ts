@@ -1,6 +1,8 @@
 // Matching is deliberately separate from page routing. A decoded legacy spelling never becomes a page request.
-import { RESERVED_PREFIXES } from './constants.js';
+import { PATH_PATTERN, RESERVED_PREFIXES } from './constants.js';
 import { CACHE_PROBE_PATH, unprefixedAssetPath } from './delivery-paths.js';
+
+export const REDIRECT_PROBE = '/.well-known/foliwake-redirects';
 
 export type RedirectStatus = 301 | 302 | 308 | 410;
 
@@ -41,6 +43,12 @@ export function redirectPath(raw: string): string | null {
   } catch {
     return null;
   }
+}
+
+// The origin refuses alternate encodings of page names before a store read.
+export function requestRedirectPath(raw: string): string | null {
+  const path = redirectPath(raw);
+  return path && raw.includes('%') && PATH_PATTERN.test(path) ? null : path;
 }
 
 export function otherSlash(path: string): string {

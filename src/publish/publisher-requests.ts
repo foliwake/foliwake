@@ -98,6 +98,8 @@ export interface PrepareMigrationRequest {
 
 /** The second step: the reviewed preview goes live as it is, or not at all. */
 export interface CommitMigrationRequest {
+  /** A code-only grant cannot replace the live redirect table. */
+  mayPublishRedirects?: boolean;
   acceptRedirectOmissions?: boolean;
   /** The site release `prepareMigration` answered, as reviewed. */
   preview?: string;

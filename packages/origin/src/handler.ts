@@ -6,6 +6,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { propertyOf, type SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
+import { requestRedirectPath } from '@foliwake/release-formats/redirects';
 import { BRAND } from '@foliwake/release-formats/brand';
 import {
   authorize,
@@ -30,6 +31,7 @@ import { indexCacheQuery, serveIndex, serveSitemap } from './index-routes.js';
 import { markdownPagePath, serveMarkdownRoute } from './markdown-pages.js';
 import { servePage } from './pages.js';
 import { servePlainRoute } from './plain-pages.js';
+import { redirectProbe } from './redirect-probe.js';
 import { probe } from './probe.js';
 import { readGrants } from './read-context.js';
 import { readChannelRef } from './release-reads.js';
@@ -78,8 +80,9 @@ async function handleRequest(
   const exchange: Exchange = { req, res, method: req.method };
   if (req.method !== 'GET' && req.method !== 'HEAD') return answerMethodNotAllowed(state, exchange);
   const pathname = requestPathname(req);
-  if (!previewCredentialsAccepted(state, req)) return answerCredentialsRequired(state, exchange);
   try {
+    if (req.method === 'HEAD' && (await redirectProbe(state, exchange, pathname))) return;
+    if (!previewCredentialsAccepted(state, req)) return answerCredentialsRequired(state, exchange);
     await answerRoute(state, exchange, pathname, host);
   } catch (error) {
     answerFailure(state, exchange, pathname, error);
@@ -110,7 +113,7 @@ async function answerRoute(
 
   let pinnedRef: SiteRefRecord | undefined;
   if (!isAssetRoute(pathname)) {
-    const mayUseCache = restriction === 'none';
+    const mayUseCache = restriction === 'none' && !pathname.includes('%');
     if (mayUseCache && (await answeredFromRouteCache(state, exchange, pathname))) return;
     const pin = await pinRelease(state, exchange, pathname);
     if (pin.answered) return;
@@ -127,7 +130,9 @@ async function answerRoute(
 }
 
 function isTraversalPath(pathname: string): boolean {
-  const hasEscapeOrBackslash = /[\\\0%]/.test(pathname);
+  // Encoded spellings of ordinary page paths are still refused before any store read.
+  if (pathname.includes('%')) return !requestRedirectPath(pathname);
+  const hasEscapeOrBackslash = /[\\\0]/.test(pathname);
   const hasDotSegment = pathname.split('/').some((segment) => segment === '.' || segment === '..');
   return hasEscapeOrBackslash || hasDotSegment;
 }

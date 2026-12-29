@@ -12,7 +12,8 @@ import { required } from './facts.js';
 import type { FoundRef } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
-import { type Channel, refKey } from './records.js';
+import { type Channel, PREVIEW_PREFIX, refKey, siteReleaseKey } from './records.js';
+import { readReleaseRedirects } from '../redirects/object.js';
 import type { PublisherSteps } from './step-types.js';
 import { toldFailure } from './told-failure.js';
 import { StoreError } from '../store/errors.js';
@@ -41,7 +42,7 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 
 /** Whether the review of an intent still holds, and the hold of a create-only CAS it refuses. */
 export function casReview(
-  { db, ts }: PublisherCore,
+  { db, ts, readRecord, store }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
     Pick<PublisherSteps, 'recheckLinkedFiles'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
@@ -66,7 +67,16 @@ export function casReview(
   // A store failure is not a refusal: it propagates and the operation stays commit_unknown.
   async function reviewRefusal(intent: PublishIntent): Promise<PublishError | null> {
     try {
-      await recheckReviewed(intent, required(intent.target, 'target', intent));
+      const target = required(intent.target, 'target', intent);
+      await recheckReviewed(intent, target);
+      // The object may have disappeared while this process was down. Never reconstruct it from today's source.
+      if (intent.redirect_activation) {
+        const prefix = intent.channel === 'preview' ? PREVIEW_PREFIX : '';
+        const release = await readRecord('site-release', siteReleaseKey(target.site_release, prefix));
+        if (!(await readReleaseRedirects(store, prefix, release))) {
+          throw new PublishError('PUBLISH_REDIRECTS_INVALID', 'The prepared release lost its redirect table.');
+        }
+      }
       await recheckLinkedFiles(intent); // the settings of this process: they may be others than when it was prepared
     } catch (error) {
       if (error instanceof PublishError) return error;

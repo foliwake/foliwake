@@ -21,7 +21,8 @@ import { type FailureDetail, type StagedTable, TableRead } from './table-read.js
 
 /** The request as the live code alone makes it. */
 function liveOnly(request: TableRequest): TableRequest {
-  return { ...request, waiting: null, wanted: request.wanted.filter((w) => w.role === 'live') };
+  const { redirect: _redirect, ...columns } = request;
+  return { ...columns, waiting: null, wanted: request.wanted.filter((w) => w.role === 'live') };
 }
 
 function parsed(

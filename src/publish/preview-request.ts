@@ -178,6 +178,11 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
       // the future live). Only an explicit other `compilationCode` (preview --code) replaces it.
       const waiting = await pending.pendingCodePreview(base.site_release, live);
       if (waiting && (compilationCode == null || compilationCode === waiting.sr.code_release)) {
+        // Adopting the waiting code changes preview_mode to migration. Keep the author's selection.
+        if (explicit && !intent.refresh_redirects) {
+          const reviewed = waiting.sr.redirects || db.committedPreview(waiting.id)?.redirect_report;
+          if (reviewed) intent.refresh_redirects = false;
+        }
         return explicit
           ? await pending.updatePendingPages(intent, live, waiting)
           : await pending.rebuildPendingCode(intent, live, waiting);

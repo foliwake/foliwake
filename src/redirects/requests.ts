@@ -1,6 +1,6 @@
 import type { RedirectSource } from '@foliwake/release-formats/site-config';
 import { tableFormatOf } from '@foliwake/tabular-core';
-import { tableKey, type TableRequest } from '../collections/requests.js';
+import { merged, tableKey, type TableRequest } from '../collections/requests.js';
 import { REDIRECT_COLUMNS } from './rows.js';
 
 // Redirects get the isolated budget. A missing file or a failed column read can never fail the live pages.
@@ -8,7 +8,13 @@ export function addRedirectRequests(requests: TableRequest[], sources: RedirectS
   for (const from of sources) {
     if (from.source !== sourceId) continue;
     const key = tableKey(from);
-    if (requests.some((request) => request.key === key)) continue;
+    const shared = requests.find((request) => request.key === key);
+    if (shared) {
+      // Only the second, isolated pass may add redirect columns to a live collection.
+      shared.redirect = from;
+      shared.waiting = merged(shared.waiting, REDIRECT_COLUMNS);
+      continue;
+    }
     const { path, tab } = from;
     requests.push({
       key,

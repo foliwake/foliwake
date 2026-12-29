@@ -226,9 +226,17 @@ export function pendingPreviewOps<L extends Live>(steps: PendingSteps<L>) {
       const chain = await steps.walkChain(live.srId, base);
       if (!chain.reachedStop || !chain.visited.every((item) => CONTENT_ONLY.has(item.record.operation.kind))) throw new PublishError('PUBLISH_SUPERSEDED', LIVE_CHANGED);
       const baseSr = await readRecord('site-release', siteReleaseKey(base));
-      if (baseSr.code_release !== live.sr.code_release) throw new PublishError('PUBLISH_SUPERSEDED', LIVE_CHANGED);
+      checkBase(baseSr, sr, live.sr);
       const missing = liveChangesNotInPreview(await readRecord('content-release', contentReleaseKey(baseSr.content_release)), live.cr, cr);
       if (missing.length > 0) throw new PublishError('PUBLISH_SUPERSEDED', `Live changed since this migration was prepared and the preview does not hold those changes: ${missing.join(', ')}. ${LIVE_CHANGED}`);
     },
   };
+}
+
+function checkBase(base: SiteReleaseRecord, preview: SiteReleaseRecord, live: SiteReleaseRecord) {
+  const current = live.redirects?.digest;
+  if (base.redirects?.digest !== current && preview.redirects?.digest !== current) {
+    throw new PublishError('PUBLISH_SUPERSEDED', LIVE_CHANGED);
+  }
+  if (base.code_release !== live.code_release) throw new PublishError('PUBLISH_SUPERSEDED', LIVE_CHANGED);
 }

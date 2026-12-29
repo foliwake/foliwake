@@ -1,0 +1,87 @@
+import { isOpenPath, type AccessConfig } from '@foliwake/release-formats/access';
+import { parseRedirectObject, redirectKey, validRedirectManifest } from '@foliwake/release-formats/redirect-object';
+import {
+  matchingRule,
+  otherSlash,
+  parts,
+  redirectDestination,
+  requestRedirectPath,
+  type RedirectRule,
+} from '@foliwake/release-formats/redirects';
+import { PATH_PATTERN } from '@foliwake/release-formats/constants';
+import type { KeyPrefix, RedirectManifest } from '@foliwake/versioned-repository/foliwake-records';
+import { readBounded, type Store } from '@foliwake/versioned-repository/store';
+import type { BoundedMap } from './bounded-map.js';
+import { Unavailable } from './errors.js';
+
+export type RedirectLookup = (release: string, path: string, token: string | null) => Promise<RedirectRule | null>;
+
+type Table = ReadonlyMap<string, RedirectRule>;
+
+/** Charge parsed rows to the same budget as release records. Concurrent misses share just the table, never a grant. */
+export function redirectTables(
+  store: Pick<Store, 'get' | 'getStream' | 'readBounded'>,
+  cache: BoundedMap<unknown>,
+  limited: boolean,
+  prefix: KeyPrefix = '',
+) {
+  const pending = new Map<string, Promise<Table>>();
+
+  async function read(key: string, id: string, manifest: RedirectManifest) {
+    const object = await readBounded(store, key, manifest.bytes);
+    const rules = object.status === 'ok' && parseRedirectObject(object.body, manifest);
+    if (!rules) throw new Unavailable('Missing or invalid redirect object');
+    // Allow for two-byte strings, the map, row objects and their private source locations.
+    cache.set(id, rules, limited ? manifest.bytes * 2 + manifest.rows * 384 : 1);
+    return rules;
+  }
+
+  return async (manifest: RedirectManifest): Promise<Table> => {
+    if (!validRedirectManifest(manifest)) throw new Unavailable('Invalid redirect manifest');
+    const key = redirectKey(manifest.digest, prefix);
+    const id = key + ':' + manifest.bytes + ':' + manifest.rows;
+    const cached = cache.get(id) as Table | undefined;
+    if (cached) return cached;
+    const running = pending.get(id);
+    if (running) return running;
+    const loading = read(key, id, manifest).finally(() => pending.delete(id));
+    pending.set(id, loading);
+    return loading;
+  };
+}
+
+export async function lookupRule(table: ReturnType<typeof redirectTables>, manifest: RedirectManifest, path: string) {
+  const normalized = requestRedirectPath(path);
+  if (!normalized) return null;
+  const rule = matchingRule(await table(manifest), normalized);
+  if (!rule) return null;
+  const { source, status, destination } = rule;
+  return { source, status, destination };
+}
+
+interface Permissions {
+  config: AccessConfig | null;
+  denied(path: string): boolean;
+  token(path: string): Promise<boolean>;
+}
+
+/** Recheck even a broker answer. An alias must not make a closed source public. */
+export async function allowedRedirect(path: string, rule: RedirectRule, permissions: Permissions): Promise<boolean> {
+  const canonical = requestRedirectPath(path);
+  if (!canonical || (rule.source !== canonical && rule.source !== otherSlash(canonical))) return false;
+  const paths = new Set([path, canonical, rule.source, canonical.replace(/\/$/, '') || '/']);
+  if (rule.status === 410) {
+    if (rule.destination !== null) return false;
+  } else {
+    const address = rule.destination;
+    if (![301, 302, 308].includes(rule.status) || !address || redirectDestination(address) !== address) return false;
+    const target = parts(address).path;
+    if (!PATH_PATTERN.test(target) || target === canonical) return false;
+    paths.add(target);
+  }
+  for (const address of paths) {
+    if (permissions.denied(address)) return false;
+    if (!isOpenPath(permissions.config, address) && !(await permissions.token(address))) return false;
+  }
+  return true;
+}

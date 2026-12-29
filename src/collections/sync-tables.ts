@@ -161,6 +161,9 @@ export async function acquireTables(
   const refetch = async (request: TableRequest) => {
     const result = await inputOf(job, session, reading, { ...request, live: null }, unionColumns(request));
     if (result.kind !== 'ready') throw new InputFailure(problemOf(result));
+    if (request.redirect && pin && result.revision && result.revision !== pin) {
+      throw new Error('The table revision differs from the scan revision.');
+    }
     return { bytes: result.bytes, marked: result.revision !== null };
   };
   for (const pending of work.upgrades) await upgrade(read, pending, work, refetch);

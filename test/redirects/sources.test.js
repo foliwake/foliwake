@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { checkCollectionSite, parseCollection, parseModel } from '@foliwake/tabular-core';
 import { folderReading } from '../../dist/collections/reading.js';
 import { siteTables } from '../../dist/collections/table-source.js';
 import { readRedirects } from '../../dist/redirects/read.js';
@@ -69,7 +70,13 @@ function sourcePlugin(state) {
         ...session,
         async readTable({ path, tab: name, headers }) {
           state.headers = headers.map(({ column }) => column);
-          return { kind: 'ready', path, tab: name, table: tab(state.status), revision: 'r1' };
+          const table = tab(state.status);
+          if (state.shared) {
+            table.headers[1] = 'id';
+            table.data.splice(1, 0, { column: 1, cells: [null, { kind: 'string', value: 'item' }] });
+            table.data = table.data.filter(({ column }) => state.headers.includes(table.headers[column]));
+          }
+          return { kind: 'ready', path, tab: name, table, revision: 'r1' };
         },
       };
     },
@@ -113,3 +120,61 @@ test('sync selects pages despite table errors and pins CSV and Sheet rows withou
     [308, 301],
   );
 });
+
+function sharedCollection(from) {
+  const fields = [{ name: 'id', type: 'string', public: true }];
+  const model = parseModel('event', JSON.stringify({ schema: 'foliwake-model/1', key: 'id', fields }));
+  const rows = { acknowledge: 'every row of events is public' };
+  const source = from.tab ? from : { source: from.source, path: from.path };
+  const config = { schema: 'foliwake-collection/1', model: 'event', from: source, rows };
+  return checkCollectionSite([model], [parseCollection('events', JSON.stringify(config))]);
+}
+
+for (const from of [csv, sheet]) {
+  test('a collection and redirects share ' + from.path + ' without weakening the live checks', async (t) => {
+    const { root, dir } = await folder(t);
+    const state = { status: 302, shared: true };
+    const registry = inlineRegistry(createPlugin(), sourcePlugin(state));
+    const sources = [
+      { id: 'content', plugin: 'local-markdown', owns: ['=/'], settings: { root: './content' } },
+      { id: 'data', plugin: 'table-reader', owns: ['/data'], settings: { root: './data' } },
+    ];
+    const site = makeSite({ dir, sources, registry });
+    const file = path.join(root, csv.path);
+    await writeFile(file, 'id,Source,Destination,Status\nitem,/old,/data/new,302\n');
+    const written = [];
+    const sync = () =>
+      syncSource(site, 'data', {
+        registry,
+        publishedPages: NO_PUBLISHED,
+        collections: async () => ({ live: sharedCollection(from), waiting: null }),
+        collectionVersions: async (derived) => written.push(derived.version.id),
+        siteBlocks: async () => ({ pack: null, redirects: [from] }),
+      });
+    const first = await sync();
+    assert.equal(first.status, 'selected', JSON.stringify(first.diagnostics));
+    assert.equal(written.length, 1);
+    const reading = { tables: (pins) => siteTables(site, pins), secrets: async () => () => false };
+    const input = await readRedirects([from], reading, null);
+    assert.deepEqual(input.errors, []);
+    assert.equal(input.rows[0].status, 302);
+    assert.equal(input.rows[0].destination, '/data/new');
+    await writeFile(file, 'id,Source,Destination,Status\nitem,/old,/data/new,307\n');
+    state.status = 307;
+    const second = await sync();
+    assert.equal(second.status, 'selected');
+    assert.ok(second.diagnostics.some((d) => d.code === 'REDIRECT_STATUS_INVALID'));
+    assert.deepEqual(written, [written[0], written[0]]);
+    if (from === csv) {
+      await writeFile(file, 'id\nitem\n');
+      const partial = await sync();
+      assert.equal(partial.status, 'selected');
+      assert.ok(partial.diagnostics.some((d) => d.severity === 'warning'));
+      assert.ok((await readRedirects([from], reading, null)).errors.length);
+      await writeFile(file, 'Source,Destination\n/a,/data/new\n');
+      const broken = await sync();
+      assert.notEqual(broken.status, 'selected');
+      assert.ok(broken.diagnostics.some((d) => d.severity === 'error'));
+    }
+  });
+}

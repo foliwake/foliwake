@@ -121,7 +121,7 @@ export class TableRead {
   /** A failure of a request: an error for each live collection, a warning for each of other code. */
   failRequest(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
     if (request.redirect) {
-      return this.note(code, `Redirects in ${tableLabel(request)}: ${message}`, operationOf(request));
+      this.note(code, `Redirects in ${tableLabel(request)}: ${message}`, operationOf(request));
     }
     const full = { operation: operationOf(request), ...detail };
     for (const role of new Set(request.wanted.map((w) => w.role))) {
@@ -201,6 +201,7 @@ export class TableRead {
    * A failure that only the columns other code adds causes: a warning for each code but live that reads the path.
    */
   reportOthers(request: TableRequest, code: string, message: string, detail: FailureDetail = {}): void {
+    if (request.redirect) this.note(code, `Redirects: ${message}`, operationOf(request));
     for (const role of new Set(request.wanted.map((w) => w.role))) {
       if (role !== 'live') this.report(role, code, message, detail);
     }
@@ -213,7 +214,6 @@ export class TableRead {
       for (const { code, at, column, fix } of errors.slice(0, 20)) {
         this.note(code, `${tableLabel(request)}, row ${at.row}, ${column}: ${fix}`, operationOf(request));
       }
-      return;
     }
     for (const wanted of request.wanted) {
       const site = this.plan[wanted.role]!;

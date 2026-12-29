@@ -38,7 +38,7 @@ Both copies are ignored by git, because they name a real account and route. Ther
 | `SITE` | both | The site id. Part of every cache key and purge tag. |
 | `TOKEN_ISSUER`, `TOKEN_PUBLIC_JWK` | both | Who signs service tokens, and the public keys that check them: a JWK Set `{"keys": [...]}` as JSON text, each an ES256 public key with its own `kid`. One JWK, the earlier form, is still read. A private key is refused. See [Service tokens](#service-tokens). |
 | `CACHE_HOST` | delivery | The hostname cache entries are stored under. It must be in the zone that purges by tag. |
-| `EMERGENCY_DENY` | delivery | Optional. A JSON list of globs answered 403 for everyone, outside any release. |
+| `EMERGENCY_DENY` | both, identical | Optional. A JSON list of globs answered 403 for everyone, outside any release. |
 | `MAX_ASSET_BYTES` | delivery | Optional. The largest code or media file delivered, in bytes. Default 104857600 (100 MiB). See [CPU time and the asset ceiling](#cpu-time-and-the-asset-ceiling). |
 | `LIVE_URL` | delivery | Optional. The site's public address, such as `https://www.example.com`. Live pages link their canonical address under it. A value that is not an http(s) address fails the first request. |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` | broker | The store. |

@@ -16,12 +16,20 @@ import { DETAIL_PAGES_MAX, changeDetailSchema } from './change-detail-schema.js'
 
 const expectLive = z.strictObject({ live: siteReleaseId });
 
+const tableOptions = {
+  includeRedirects: z.boolean().optional(),
+  acceptRedirectOmissions: z.boolean().optional(),
+};
+
 export const unpublishInput = z.strictObject({
+  ...tableOptions,
   site: siteId,
   pages: z.array(z.string().refine(isValidId)).min(1),
-  expect: expectLive,
+  expect: expectLive.extend({ preview: siteReleaseId.optional() }),
   idempotencyKey: idempotencyKeySchema.optional(),
-});
+})
+  .refine((input) => !input.includeRedirects || !!input.expect.preview)
+  .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects);
 
 /** `channels.unpreview`: one page leaves the preview (by its path), live is unchanged. `expect.preview`: the preview the caller saw. */
 export const unpreviewInput = z.strictObject({
@@ -59,16 +67,18 @@ const bundle = z
 export const previewInput = z.strictObject({
   site: siteId,
   /** null: every page. */
-  pages: z.array(z.string().refine(isValidId)).min(1).nullable(),
+  pages: z.array(z.string().refine(isValidId)).nullable(),
+  includeRedirects: z.boolean().optional(),
   expect: z.strictObject({ preview: siteReleaseId.nullable() }),
   code: z.strictObject({ bundle, commit }).nullable().optional(),
   idempotencyKey: idempotencyKeySchema.optional(),
-});
+}).refine((input) => input.pages?.length !== 0 || input.includeRedirects);
 
 /** What the preview operation stores as its input: the bundle stays in the site's state, by its hash. */
 export const previewWork = z.strictObject({
   site: siteId,
   pages: z.array(z.string()).nullable(),
+  includeRedirects: z.boolean().optional(),
   expect: z.strictObject({ preview: siteReleaseId.nullable() }),
   /** `bundleId`: this operation's own bundle file (a retry with the same key names the same one). */
   code: z.strictObject({ commit, bundleId: z.string().regex(/^[0-9a-f]{64}$/) }).nullable(),
@@ -142,11 +152,14 @@ export const rollbackChangesSchema = z.object({
 export const publishInput = z
   .strictObject({
     site: siteId,
-    pages: z.array(z.string().refine(isValidId)).min(1).optional(),
+    ...tableOptions,
+    pages: z.array(z.string().refine(isValidId)).optional(),
     select: selectSchema.optional(),
     expect: z.strictObject({ preview: siteReleaseId }),
     idempotencyKey: idempotencyKeySchema.optional(),
   })
+  .refine((input) => !input.acceptRedirectOmissions || input.includeRedirects)
+  .refine((input) => input.pages?.length !== 0 || input.includeRedirects)
   .refine((input) => (input.pages === undefined) !== (input.select === undefined), {
     message: 'Give either pages or select.',
   });
@@ -156,10 +169,11 @@ const selectedPage = z.object({ id: z.string(), path: z.string() });
 /** What a publication stores as its input: the page IDs, and with `select` the pages it resolved to. */
 export const publishWork = z.strictObject({
   site: siteId,
-  pages: z.array(z.string()).min(1),
+  ...tableOptions,
+  pages: z.array(z.string()),
   expect: z.strictObject({ preview: siteReleaseId }),
   selected: z.array(selectedPage).optional(),
-});
+}).refine((input) => input.pages.length > 0 || input.includeRedirects);
 
 /** The answer of `channels.publish`: the operation; with `select`, the pages it publishes. */
 export const publishAnswerSchema = channelOperationSchema.extend({ selected: z.array(selectedPage).optional() });

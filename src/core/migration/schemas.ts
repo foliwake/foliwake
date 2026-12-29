@@ -21,6 +21,7 @@ export const migrationPrepareInput = z.strictObject({
 });
 
 export const migrationCommitInput = z.strictObject({
+  acceptRedirectOmissions: z.boolean().optional(),
   site: siteId,
   /** The preview and its code as reviewed: anything else is refused. */
   expect: z.strictObject({ preview: siteReleaseId, code: codeReleaseId }),

@@ -202,7 +202,7 @@ export interface PublishIntent {
    * (the live-plus-prepared rebuild). Absent: an intent written before this
    * field existed; it is never rebased (a lost CAS ends in `conflict`).
    */
-  refresh_redirects?: true;
+  refresh_redirects?: boolean;
   previous_redirects?: string;
   redirect_activation?: true;
   redirect_base?: string | null;

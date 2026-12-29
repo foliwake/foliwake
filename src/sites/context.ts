@@ -32,6 +32,7 @@ import {
   SiteBindingError,
 } from './binding.js';
 import type { CredentialedSite } from './config.js';
+import { redirectDelivery } from './redirect-delivery.js';
 import { guardStateBinding } from './binding-guard.js';
 import { type RepositoryIdentity, verifyRepositoryBinding } from './repository.js';
 
@@ -122,7 +123,8 @@ function publishFileOptions(site: CredentialedSite) {
   const data = site.data ? { data: site.data } : {};
   const collections = site.collections ? { collections: siteReading(site) } : {};
   const ceilings = site.fileCeilings ? { fileCeilings: site.fileCeilings } : {};
-  return { ...data, ...ceilings, ...collections, redirects: { tables: siteReading(site) } };
+  const redirects = { tables: siteReading(site), delivery: redirectDelivery(site) };
+  return { ...data, ...ceilings, ...collections, redirects };
 }
 
 /** The branch manager settings of a site; every mutating call checks the binding inside the lease. */

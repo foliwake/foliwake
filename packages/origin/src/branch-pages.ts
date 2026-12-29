@@ -13,6 +13,7 @@ import {
 } from './branch-hosts.js';
 import { walkBranch } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
+import { answerRedirect } from './redirect-route.js';
 import { entryAt, respondPage } from './pages.js';
 import {
   readChannelRef,
@@ -174,6 +175,7 @@ async function serveBranchPage(
   const { entries } = records.contentRelease;
   const entry = entryAt(entries, pathname);
   const isFragment = isFragmentPage(records.shell.chrome, entries, pathname);
+  if (!entry && !isFragment && (await answerRedirect(state, exchange, pathname, previewRef, records, headers))) return;
   if (!entry || isFragment) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...headers }, NOT_FOUND_PAGE);
   return respondPage(state, exchange, {
     path: pathname,

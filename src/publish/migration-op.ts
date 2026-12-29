@@ -211,6 +211,12 @@ export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress'
   ReturnType<typeof migrationTarget> &
   ReturnType<typeof pendingStep>;
 
+function checkRedirectGrant(allowed: boolean | undefined, preview: SiteReleaseRecord, live: SiteReleaseRecord) {
+  if (allowed === false && preview.redirects?.digest !== live.redirects?.digest) {
+    throw new PublishError('PUBLISH_BAD_REQUEST', 'A change of redirects needs permission to publish content.');
+  }
+}
+
 function checkMigrationTable(
   db: PublisherCore['db'],
   intent: PublishIntent,
@@ -253,6 +259,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
   async function commitMigration({
     preview,
     acceptRedirectOmissions,
+    mayPublishRedirects,
     sourceRevision,
     sequence,
     requestedBy,
@@ -277,6 +284,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
       const live = await requireLive();
       setCodeBase(intent, live);
       const reviewed = await readReviewedMigration(preview, live);
+      checkRedirectGrant(mayPublishRedirects, reviewed.sr, live.sr);
       checkMigrationTable(db, intent, preview, acceptRedirectOmissions === true);
       const codeRelease = reviewed.sr.code_release;
       intent.code_release = codeRelease;

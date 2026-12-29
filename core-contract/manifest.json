@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "2de713b192558e52",
+  "digest": "9944b3fd0525a517",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -68,6 +68,8 @@
     "pages.list": "query",
     "pages.search": "query",
     "pages.tree": "query",
+    "redirects.check": "query",
+    "redirects.test": "query",
     "sites.access": "query",
     "sites.adopt": "mutation",
     "sites.cancelStorageMove": "mutation",

@@ -1260,6 +1260,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Delivery
 
+- [Redirects](/guide/redirects) use exact paths in up to 32 CSV files or Sheet tabs. The combined limit is
+  20,000 rows and 4 MiB of compiled data. Only local page targets and 410 are supported. There are no prefix
+  rules, regular expressions, external targets or automatic moves. Assets and engine routes are reserved.
+- The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
+  these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
+- Every activation with active rules needs a complete operator inventory. The publisher cannot discover a missing
+  reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
+
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
   `deploy/docker/compose.yaml` (by hand) has no Varnish service; use `foliwake docker` for it.

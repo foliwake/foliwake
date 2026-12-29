@@ -29,7 +29,7 @@ import { writePage } from '../sources/helpers.js';
 
 const config = 'version: 1\nredirects:\n  from:\n    - path: moves.csv\n';
 
-async function code(store, cwd, suffix = '') {
+async function code(store, cwd, suffix = '', { access, settings = config } = {}) {
   const inputs = new Map();
   for (const root of ['scripts', 'styles', 'components']) {
     for (const file of await readdir(path.join(cwd, root), { recursive: true, withFileTypes: true })) {
@@ -38,7 +38,8 @@ async function code(store, cwd, suffix = '') {
       inputs.set(path.relative(cwd, name), await readFile(name));
     }
   }
-  inputs.set('site.yaml', Buffer.from(config + suffix));
+  inputs.set('site.yaml', Buffer.from(settings + suffix));
+  if (access) inputs.set('access.yaml', Buffer.from(access));
   const build = await buildCodeRelease({ inputs, htmlContract: HTML_CONTRACT });
   assert.ok(build.record, JSON.stringify(build.problems));
   const id = codeReleaseId(build.record);
@@ -50,8 +51,8 @@ async function code(store, cwd, suffix = '') {
   return { codeRelease: id, sourceRevision };
 }
 
-async function seed(store, cwd) {
-  const { codeRelease, sourceRevision } = await code(store, cwd);
+export async function seed(store, cwd, files) {
+  const { codeRelease, sourceRevision } = await code(store, cwd, '', files);
   const content = contentReleaseRecord({}, HTML_CONTRACT);
   const cr = contentReleaseId(content);
   await putContentRelease(store, 'live', cr, content);
@@ -80,12 +81,12 @@ export function committed(result) {
   return result.siteRelease;
 }
 
-export async function workspace(t, redirectDelivery = async () => true) {
+export async function workspace(t, redirectDelivery = async () => true, extra = {}) {
   const cwd = await makeWorkspace({ git: false, content: false });
   const root = path.join(cwd, 'content');
-  const store = createMemoryStore();
-  const initial = await seed(store, cwd);
-  const options = { purger: null, redirects: { delivery: redirectDelivery } };
+  const { files, store = createMemoryStore(), ...overrides } = extra;
+  const initial = await seed(store, cwd, files);
+  const options = { purger: null, redirects: { delivery: redirectDelivery }, ...overrides };
   const publisher = await open(cwd, store, options);
   const competing = async (beforeCas) => {
     const hooks = { beforeCas };
@@ -107,6 +108,6 @@ export async function workspace(t, redirectDelivery = async () => true) {
   };
   const publish = (preview, pages = [], options = {}) =>
     publisher.publish({ pages, expect: { preview }, includeRedirects: true, ...options });
-  const prepareCode = (suffix) => code(store, cwd, suffix);
-  return { store, publisher, initial, page, table, publish, release, prepareCode, competing };
+  const prepareCode = (suffix, inputs = files) => code(store, cwd, suffix, inputs);
+  return { cwd, store, publisher, initial, page, table, publish, release, prepareCode, competing };
 }

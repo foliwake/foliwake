@@ -1,7 +1,13 @@
 // The read broker Worker: the only one holding the store credential. Delivery reaches it by service binding,
 // and it has no public route. See packages/origin/src/read-broker.ts.
+import { compileGlob } from '@foliwake/release-formats/query';
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
+import {
+  BROKER_CONTRACT,
+  WORKER_READ_LIMITS,
+  brokerEntrypoint,
+  createReadBroker,
+} from '@foliwake/origin/read-broker';
 import { createServiceTokenVerifier, parseServiceTokenKeys } from '@foliwake/origin/service-token';
 import { createS3Store } from '@foliwake/versioned-repository/store/s3';
 
@@ -20,6 +26,7 @@ function brokerOf(env) {
       issuer: env.TOKEN_ISSUER,
       keys: parseServiceTokenKeys(env.TOKEN_PUBLIC_JWK),
     }),
+    emergencyDeny: JSON.parse(env.EMERGENCY_DENY ?? '[]').map(compileGlob),
     limits: WORKER_READ_LIMITS,
   });
   return broker;
@@ -39,6 +46,16 @@ export default class ReadBrokerWorker extends WorkerEntrypoint {
   // (broker-entrypoint.ts): both Workers deploy from the same commit; a mismatch fails closed.
   readAnswer(contract, key, grant, gate) {
     return brokerEntrypoint(() => brokerOf(this.env)).readAnswer(contract, key, grant, gate);
+  }
+
+  redirectReady(contract, site, deny) {
+    if (site !== this.env.SITE || contract !== BROKER_CONTRACT) return false;
+    const sameRules = JSON.stringify(JSON.parse(deny)) === JSON.stringify(JSON.parse(this.env.EMERGENCY_DENY ?? '[]'));
+    return sameRules && typeof brokerOf(this.env).redirect === 'function';
+  }
+
+  redirect(contract, release, path, token) {
+    return brokerEntrypoint(() => brokerOf(this.env)).redirect(contract, release, path, token);
   }
 
   headAsset(key) {
