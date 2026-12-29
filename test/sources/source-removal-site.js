@@ -11,6 +11,9 @@ import { pathToFileURL } from 'node:url';
 
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
+import { openSiteContentRoot, publishedPagesReader } from '../../dist/operations/site-content.js';
+import { markRetired } from '../../dist/operations/source-removal/removal.js';
+import { runSnapshotGc } from '../../dist/sources/snapshot-gc.js';
 import { bucketAdmin } from '../../dist/store/bucket-admin.js';
 import { openStore } from '../../dist/store/index.js';
 import { git } from '../publish/helpers.js';
@@ -189,6 +192,8 @@ function siteTools({ file, root, upstream }) {
       pages: tools.sql('SELECT page_id, owner, native_id, state FROM page_ledger ORDER BY page_id'),
       bindings: tools.sql('SELECT source, native_id, page_id FROM source_bindings ORDER BY page_id'),
     }),
+    /** `foliwake source gc --apply`. */
+    gc: async () => runSnapshotGc(await settings(), { dryRun: false }),
     folderOf: (source) => path.join(stateDir, 'sources', source),
     hasFolder: async (source) => (await readdir(path.join(stateDir, 'sources'))).includes(source),
     /** As if the source had been taken out `days` ago. */
@@ -242,4 +247,28 @@ export async function removeWhole(site, source) {
   await site.remove(source, (await site.plan(source)).expect);
   await succeeded(site.startPreview(), 'preview after the removal');
   return site.remove(source, (await site.plan(source)).expect);
+}
+
+/** The first step alone, as a command that stopped right after it leaves the site. `sources`: the settings it reads. */
+export async function mark(site, source, sources = null) {
+  const { expect } = await site.plan(source);
+  return markRetired(await jobOf(site, source, { sources, revision: expect.revision }), expect, 'test');
+}
+
+/** What the steps of a removal work with; `store`: another one in place of the site's. */
+export async function jobOf(site, source, { sources = null, revision = 'any', store = null } = {}) {
+  const settings = await site.settings();
+  const listed = sources ?? (await site.readSettings()).sites[0].sources;
+  return {
+    site: settings,
+    store: store ?? openStore(settings.store),
+    source,
+    publishedPages: publishedPagesReader(settings),
+    settings: async () => ({
+      revision,
+      sources: listed.map(({ id, plugin, enabled }) => ({ id, plugin, enabled: enabled !== false })),
+    }),
+    openContent: () => openSiteContentRoot(settings, { persistIdentity: false }),
+    now: () => new Date(),
+  };
 }

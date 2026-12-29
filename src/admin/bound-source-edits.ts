@@ -3,7 +3,8 @@
 import type { Site } from '../sites/config.js';
 import type { JsonObject } from '../sites/store/types.js';
 import { retiredIdText } from '../sources/candidate.js';
-import { EMPTY_IDENTITY, boundSourceProblems, readIdentityFile } from '../sources/identity.js';
+import { REMOVAL } from '../sources/bound-sources.js';
+import { EMPTY_IDENTITY, type IdentityState, boundSourceProblems, readIdentityFile } from '../sources/identity.js';
 import type { SourceValidation } from './sources.js';
 
 type EditProblems = Pick<SourceValidation, 'code' | 'fields'>;
@@ -40,6 +41,14 @@ export async function boundEditProblems(
   return { code, fields };
 }
 
+/** The sources with bound pages and how many each has, without those taken out for good. */
+export function boundSourcesOf({ sourceIds, bindings, retired }: IdentityState) {
+  const pagesOf = (source: string): number => bindings.filter((binding) => binding.source === source).length;
+  const gone = new Set(retired.map((row) => row.source));
+  const rows = sourceIds.map(({ source, plugin }) => ({ source, plugin, pages: pagesOf(source) }));
+  return rows.filter(({ source, pages }) => pages > 0 && !gone.has(source));
+}
+
 /** Entries the settings still have of sources taken out for good: said, and read by nothing. */
 export function retiredEntryDiagnostics(site: Site | null, entries: readonly JsonObject[]) {
   const left = entries.map(idOf).filter((id) => site?.retired?.includes(id));
@@ -49,6 +58,6 @@ export function retiredEntryDiagnostics(site: Site | null, entries: readonly Jso
     source: id,
     message:
       `Source "${id}" was removed from this site for good, and the settings still name it. Nothing reads it. ` +
-      `\`foliwake source remove ${id}\` takes the entry out.`,
+      `Remove it again (${REMOVAL}): that takes the entry out.`,
   }));
 }

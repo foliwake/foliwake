@@ -31,7 +31,7 @@ for (const preservesLayout of [false, true]) {
       const plan = await site.plan('drive');
       assert.equal(plan.next, 'remove');
       assert.deepEqual(plan.pages, { live: 0, previewOnly: 3, owned: 3 });
-      assert.deepEqual([plan.refusals, plan.retired, plan.preview], [[], null, null]);
+      assert.deepEqual([plan.refusals, plan.retired, plan.preview], [[], undefined, undefined]);
       assert.deepEqual(plan.credentials, ['REMOVAL_DRIVE_TOKEN']);
       assert.ok(plan.files.snapshots === 1 && plan.files.bytes > 0);
       assert.deepEqual(
@@ -42,7 +42,7 @@ for (const preservesLayout of [false, true]) {
       assert.deepEqual((await site.readSettings()).sites[0].sources.length, 3);
 
       const marked = await site.remove('drive', plan.expect);
-      assert.deepEqual([marked.next, marked.inSettings, marked.retired.version], ['preview', false, 1]);
+      assert.deepEqual([marked.next, marked.inSettings, marked.retired.by], ['preview', false, 'operator:cli']);
       assert.match(marked.preview.problem, /still holds 3 page\(s\) of a removed source/);
       const listed = await site.core((caller) => caller.sources.list({ site: 'a' }));
       assert.deepEqual(
@@ -63,12 +63,13 @@ for (const preservesLayout of [false, true]) {
       assert.ok(Date.parse(compared.files.removableAfter) > Date.now());
 
       site.age('drive');
-      const last = await site.remove('drive', (await site.plan('drive')).expect);
+      assert.ok((await site.gc()).bytes.removed > 0);
+      const last = await site.plan('drive');
       assert.deepEqual([last.next, last.files.snapshots, last.files.bytes], ['done', 0, 0]);
       assert.equal(await site.hasFolder('drive'), false);
 
       const second = await removeWhole(site, 'docs');
-      assert.deepEqual([second.next, second.retired.version], ['wait', 2]);
+      assert.deepEqual([second.next, second.preview.checked], ['wait', true]);
       assert.deepEqual(
         (await site.readSettings()).sites[0].sources.map((source) => source.id),
         ['git'],

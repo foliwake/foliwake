@@ -68,6 +68,7 @@ async function planOf(config: SourceSite, state: IdentityState, path: string, na
   const page = holders[0];
   const bound = state.bindings.find((b) => b.page_id === page.page_id);
   if (!bound) throw refusal('PAGE_REPLACE_UNBOUND', 'refused', 'This page is not fed by an item of a content source; there is nothing to replace.');
+  if (state.retired.some((row) => row.source === bound.source)) throw refusal('SOURCE_RETIRED', 'refused', 'The source of this page was removed from the site for good: the page can be read and taken off live, not fed again.');
   const selection = await readSelection(config, bound.source);
   if (!selection) throw refusal('SOURCE_NOT_SYNCED', 'refused', 'The source of this page has no selected snapshot; sync it first.');
   const items = (await readManifest(config, bound.source, selection.snapshot)).items;

@@ -31,14 +31,19 @@ export const removeSchema = z.object({
   next: z.enum(['blocked', 'remove', 'preview', 'wait', 'done']),
   /** What `sources.remove` takes as its `expect`. */
   expect: z.object({ revision: z.string(), preview: z.string().nullable() }),
-  /** When and by whom it was taken out; null: it is not yet. */
-  retired: z.object({ at: z.string(), by: z.string(), version: z.number() }).nullable(),
+  /** When and by whom it was taken out; absent: it is not yet. */
+  retired: z.object({ at: z.string(), by: z.string() }).optional(),
   /** The settings still name it. */
   inSettings: z.boolean(),
   /** Its page IDs: those live, those only in the preview (they leave it), and all it ever had (never used again). */
   pages: z.object({ live: z.number(), previewOnly: z.number(), owned: z.number() }),
-  /** The preview compared after the removal; null: not yet asked. `problem` null: it holds exactly the other pages. */
-  preview: z.object({ release: z.string().nullable(), problem: z.string().nullable() }).nullable(),
+  /**
+   * After the removal: the preview against the pages of the other sources and of live. `checked`: this was recorded,
+   * and the files may go; else `sources.remove` records it when `problem` is null. Absent before the removal.
+   */
+  preview: z
+    .object({ release: z.string().nullable(), problem: z.string().nullable(), checked: z.boolean() })
+    .optional(),
   /** What it holds on the disk; other sources may share some of the bytes. */
   files: z.object({ snapshots: z.number(), bytes: z.number(), removableAfter: z.string().nullable() }),
   /** Credentials only this source uses: they are kept, and can be removed by hand afterwards. */

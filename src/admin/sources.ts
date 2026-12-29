@@ -22,7 +22,7 @@ import type { Env } from '@foliwake/release-formats/brand';
 import type { Site } from '../sites/config.js';
 import { type SourceConfig, type SourceProblem, checkSourcesWithRegistry } from '../sources/config.js';
 import { checkSourceConnection } from '../sources/coordinator.js';
-import { boundEditProblems, retiredEntryDiagnostics } from './bound-source-edits.js';
+import { boundEditProblems, boundSourcesOf, retiredEntryDiagnostics } from './bound-source-edits.js';
 import { EMPTY_IDENTITY, type IdentityState, boundSourceProblems, readIdentityFile } from '../sources/identity.js';
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
 import { type PluginRegistry, loadRegistry } from '../sources/registry.js';
@@ -291,7 +291,7 @@ export async function siteSources(raw: JsonObject, site: Site | null, { registry
       acceptances: identity.acceptances.length,
       backfilledAt: identity.backfilledAt,
       verifiedHeads: identity.heads,
-      boundSources: identity.sourceIds.filter((row) => !site?.retired?.includes(row.source) && identity.bindings.some((b) => b.source === row.source)).map((row) => ({ source: row.source, plugin: row.plugin, pages: identity.bindings.filter((b) => b.source === row.source).length })),
+      boundSources: boundSourcesOf(identity),
     },
     diagnostics,
   };
@@ -360,7 +360,7 @@ export function mergeSources(current: unknown, requested: unknown): SourcesMerge
   const listed = new Set(requested.filter(isObject).map((s) => s.id));
   const removed = before.map((s) => (typeof s.id === 'string' ? s.id : '')).filter((id) => id && !listed.has(id));
   for (const id of removed) {
-    fields[`sources.${id}`] = `Removing or renaming source "${id}" is CLI-only (foliwake source remove, once it is disabled; a source is never renamed).`;
+    fields[`sources.${id}`] = `Removing source "${id}" is not possible here: pause it, then remove it for good (core sources.remove). A source is never renamed.`;
     code ??= 'SOURCE_REMOVAL_CLI_ONLY';
   }
   return { sources: out, fields, code, removed };

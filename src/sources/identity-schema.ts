@@ -55,8 +55,6 @@ export interface RetiredSource {
   source: string;
   /** The plugin it was bound with. */
   plugin: string;
-  /** 1 for the first retirement of the site, then one more each time: a release names the ones it was made after. */
-  version: number;
   retired_at: string;
   retired_by: string;
   /** The preview that was compared after it (exactly the pages of the other sources); null: none yet. */
@@ -165,7 +163,6 @@ CREATE TABLE IF NOT EXISTS retired_sources (
   site TEXT NOT NULL,
   source TEXT NOT NULL,
   plugin TEXT NOT NULL,
-  version INTEGER NOT NULL,
   retired_at TEXT NOT NULL,
   retired_by TEXT NOT NULL,
   checked_preview TEXT,

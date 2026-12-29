@@ -1,4 +1,4 @@
-// Taking a source out of a site for good (`foliwake source remove`): what would happen, and the steps that do it.
+// Taking a source out of a site for good (core `sources.remove`): what would happen, and the steps that do it.
 //
 //   mark      under the state lease, with every check made again there: from here on nobody reads the source
 //   settings  its entry leaves the settings (the caller writes them)
@@ -11,8 +11,9 @@ import path from 'node:path';
 
 import { readPublishedPages, sourceDir, withStateLease } from '../../sources/snapshots.js';
 import { readersGoneAt } from '../../sources/retired-cleanup.js';
+import { verifyIdentity } from '../../sources/identity.js';
+import { readingState } from '../../sources/state-db.js';
 import { lostRetirementText, notePreviewChecked, retireSource } from '../../sources/retirement.js';
-import { collectSnapshots } from '../../sources/snapshot-gc.js';
 import { entriesOf, folderBytes } from '../../sources/snapshot-sizes.js';
 import { type ComparisonJob, type PreviewComparison, comparePreview } from './compare-preview.js';
 import { type RemovalFacts, type RemovalJob, removalFacts } from './facts.js';
@@ -58,9 +59,10 @@ export interface RemovalPlan {
   next: RemovalNext;
 }
 
-async function factsNow(job: RemovalJob, label: string): Promise<RemovalFacts> {
+/** The facts as they are now. Neither the state database nor its lease is touched, and a missing one is not made. */
+async function factsNow(job: RemovalJob): Promise<RemovalFacts> {
   const read = await readPublishedPages(job.site, job.publishedPages);
-  return withStateLease(job.site, label, job.now, (db) => removalFacts(job, db, read));
+  return readingState(job.site.dbPath, (db) => removalFacts(job, db, read));
 }
 
 async function filesOf({ site, source }: RemovalJob, { retired }: RemovalFacts): Promise<RemovalPlan['files']> {
@@ -88,8 +90,8 @@ function warningsOf({ site }: RemovalJob, facts: RemovalFacts): RemovalWarning[]
   }
   if (!retired && existsSync(path.join(site.stateDir, 'integration.db'))) {
     const message =
-      'This site has an editor integration. A connection that names this source stops the integration from starting: ' +
-      'take it out of the connections file before the next start.';
+      'This site has an editor integration. Restart it after the removal: until then it works with the old list of ' +
+      'sources, and is refused.';
     warnings.push({ code: 'SOURCE_REMOVE_INTEGRATION', message });
   }
   if (!retired && plugin === 'cli-push') {
@@ -111,9 +113,9 @@ function nextOf(
   return hasFiles ? 'wait' : 'done';
 }
 
-/** What would happen now, or what is left to do. Changes neither the site nor its settings. */
+/** What would happen now, or what is left to do. Writes nothing. */
 export async function planRemoval(job: RemovalJob & ComparisonJob): Promise<RemovalPlan> {
-  const facts = await factsNow(job, `plan the removal of ${job.source}`);
+  const facts = await factsNow(job);
   const refusals = removalRefusals(facts);
   const isChecked = facts.retired?.checked_preview != null;
   const comparison = facts.retired && !isChecked ? await comparePreview(job) : null;
@@ -122,47 +124,45 @@ export async function planRemoval(job: RemovalJob & ComparisonJob): Promise<Remo
   return { facts, refusals, warnings: warningsOf(job, facts), comparison, files, next };
 }
 
-function refuseOutdated(facts: RemovalFacts, expect: RemovalExpect): void {
+function refuseMark(facts: RemovalFacts, expect: RemovalExpect): void {
+  const refusals = removalRefusals(facts);
+  if (refusals.length > 0) throw new RemovalRefused(refusals);
   if (facts.settings.revision !== expect.revision) throw new RemovalOutdated('settings');
   if (facts.preview !== expect.preview) throw new RemovalOutdated('preview');
 }
 
 /**
- * The mark, when it is not there yet: everything is read and checked under the lease that also holds every
- * publication, so two removals at once see each other, and no page of the source goes live in between.
+ * The mark, when it is not there yet. What refuses it is asked first without the lease, so a refusal writes nothing,
+ * and again under the lease that also holds every publication: two removals at once see each other, and no page of the
+ * source goes live in between.
  */
 export async function markRetired(job: RemovalJob, expect: RemovalExpect, by: string): Promise<RemovalFacts> {
-  const read = await readPublishedPages(job.site, job.publishedPages);
-  return withStateLease(job.site, `remove source ${job.source}`, job.now, async (db) => {
+  const { site, source, now } = job;
+  refuseMark(await factsNow(job), expect);
+  const read = await readPublishedPages(site, job.publishedPages);
+  return withStateLease(site, `remove source ${source}`, now, async (db) => {
     const facts = await removalFacts(job, db, read);
-    const refusals = removalRefusals(facts);
-    if (refusals.length > 0) throw new RemovalRefused(refusals);
-    refuseOutdated(facts, expect);
-    const { source, plugin } = facts;
-    if (!facts.retired) retireSource(db, job.site.id, { source, plugin, by }, job.now);
+    refuseMark(facts, expect);
+    if (facts.retired) return facts;
+    verifyIdentity(db, site.id, read, now, [], { marking: true });
+    retireSource(db, site.id, { source, plugin: facts.plugin, by }, now);
     return facts;
   });
 }
 
-/** The value noted for a site that has no preview: there is nothing to compare. */
-const NO_PREVIEW = 'none';
-
 /**
- * The last step: the preview is compared, and once it is as it should be, the cleanup may take the source's files. It
- * runs at once, and takes them when a week has passed. A preview that differs changes nothing; the plan tells it.
+ * The last step: the preview is compared, and once it is as it should be, the ordinary cleanup may take the source's
+ * files when their time has come. All of it is under the lease: no preview, sync or rollback comes between the
+ * comparison and its record. A preview that differs changes nothing; the plan tells it.
  */
 export async function finishRemoval(
   job: ComparisonJob & Pick<RemovalJob, 'source' | 'now'>,
   { retired }: Pick<RemovalFacts, 'retired'>,
 ): Promise<void> {
+  if (retired?.checked_preview != null) return;
   const { site, source, now } = job;
-  const isChecked = retired?.checked_preview != null;
-  const { release, problem } = isChecked
-    ? { release: retired.checked_preview, problem: null }
-    : await comparePreview(job);
-  if (problem !== null) return;
   await withStateLease(site, `finish the removal of ${source}`, now, async (db) => {
-    notePreviewChecked(db, site.id, source, release ?? NO_PREVIEW);
-    await collectSnapshots(site, db, { dryRun: false, now: now().getTime(), only: source });
+    const { release, problem } = await comparePreview(job);
+    if (problem === null && release !== null) notePreviewChecked(db, site.id, source, release);
   });
 }

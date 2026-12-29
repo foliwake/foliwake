@@ -1,4 +1,4 @@
-// The work of `sources.removePlan` and `sources.remove` (`foliwake source remove`): the steps of
+// The work of `sources.removePlan` and `sources.remove`: the steps of
 // src/operations/source-removal/ over a site's settings, its state database and its storage.
 import { openSiteContentRoot, publishedPagesReader } from '../../operations/site-content.js';
 import {
@@ -75,6 +75,13 @@ async function ownCredentials(runtime: CoreRuntime, siteId: string, sourceId: st
   return [...new Set(names)].filter((name) => !others.has(name)).sort();
 }
 
+/** Compared just now, or recorded before; nothing before the removal. */
+function previewOf({ facts, comparison }: RemovalPlan): Pick<RemoveAnswer, 'preview'> {
+  if (comparison) return { preview: { ...comparison, checked: false } };
+  if (!facts.retired) return {};
+  return { preview: { release: facts.retired.checked_preview, problem: null, checked: true } };
+}
+
 function answerOf(site: string, plan: RemovalPlan, credentials: string[], more: RemovalWarning[]): RemoveAnswer {
   const { facts, refusals, warnings, comparison, files, next } = plan;
   const { source, plugin, settings, retired, entry, live, previewOnly, owned, preview } = facts;
@@ -84,10 +91,10 @@ function answerOf(site: string, plan: RemovalPlan, credentials: string[], more: 
     plugin,
     next,
     expect: { revision: settings.revision, preview },
-    retired: retired && { at: retired.retired_at, by: retired.retired_by, version: retired.version },
+    ...(retired ? { retired: { at: retired.retired_at, by: retired.retired_by } } : {}),
     inSettings: entry !== null,
     pages: { live: live.length, previewOnly: previewOnly.length, owned },
-    preview: comparison ?? (retired && { release: retired.checked_preview, problem: null }),
+    ...previewOf(plan),
     files,
     credentials,
     refusals: refusals.map(({ code, message, pages, more: others }) => ({ code, message, pages, more: others })),

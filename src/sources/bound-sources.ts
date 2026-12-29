@@ -5,6 +5,9 @@ import { SourceError } from './source-error.js';
 import type { IdentityState, RetiredSource } from './identity-schema.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
 
+/** How a source is taken out for good, as a message names it. */
+export const REMOVAL = 'core sources.removePlan, then sources.remove';
+
 type ListedSource = Pick<SourceConfig, 'id' | 'plugin'>;
 
 /**
@@ -22,8 +25,8 @@ function retiredProblem({ source, retired_at }: RetiredSource): SourceProblem {
     code: 'SOURCE_RETIRED',
     message:
       `source "${source}" was removed for good on ${dayOf(retired_at)}, and it is still among the sources here. ` +
-      'Work that began before the removal has to be started again. If the settings still name the source, ' +
-      `\`foliwake source remove ${source}\` takes it out of them.`,
+      'Work that began before the removal has to be started again, and a server that was running then restarted. If the ' +
+      `settings still name the source, remove it again (${REMOVAL}): that takes it out of them.`,
   };
 }
 
@@ -47,7 +50,7 @@ function missingMessage(source: string, pages: number): string {
   return (
     `source "${source}" has ${pages} bound page(s) but is no longer configured; keep it (it may be disabled: ` +
     'enabled: false). Renaming a bound source is not supported. If it was removed for good before, this state ' +
-    `database is an older copy that does not know it: run \`foliwake source remove ${source}\` again.`
+    `database is an older copy that does not know it: remove the source again (${REMOVAL}).`
   );
 }
 

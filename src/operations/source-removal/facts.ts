@@ -1,5 +1,5 @@
-// What a removal of a source looks at, read under the site's state lease: every publication and preview of the site
-// holds that lease too, so nothing of this moves until the mark is written.
+// What a removal of a source looks at. Nothing is written here. The removal reads it under the site's state lease:
+// every publication and preview of the site holds that lease too, so nothing of this moves until the mark is written.
 import type { DatabaseSync } from 'node:sqlite';
 
 import { readChannelEntries } from '../../collections/channel-marks.js';
@@ -18,13 +18,14 @@ import {
   type PublishedPages,
   type PublishedPagesReader,
   type RetiredSource,
-  verifyIdentity,
+  checkIdentity,
 } from '../../sources/identity.js';
 import { hasTable } from '../../sources/identity-read.js';
 import { lostRetirement } from '../../sources/retirement.js';
 import { FINISHED } from '../../sources/snapshot-uses.js';
 import { sourceBusy } from '../../sources/sync-wait.js';
 import type { Store } from '../../store/types.js';
+import { connectionsTo, unfinishedCommands } from './integration-use.js';
 
 /** One source as the settings have it now. */
 export interface ListedSource {
@@ -79,6 +80,8 @@ export interface RemovalFacts {
   codeWaits: boolean;
   /** Work of the site that has not finished, by kind. */
   unfinished: string[];
+  /** The connections of the editor integration that name it. */
+  connections: string[];
   /** The collections of the live code that read a table of it. */
   collections: string[];
 }
@@ -127,7 +130,7 @@ async function channelFacts(job: RemovalJob, state: IdentityState) {
   };
 }
 
-/** `read`: the published releases, read before the lease. Throws what verifyIdentity() refuses. */
+/** `read`: the published releases, read before the lease. Throws what checkIdentity() refuses. */
 export async function removalFacts(
   job: RemovalJob,
   db: DatabaseSync,
@@ -135,7 +138,7 @@ export async function removalFacts(
 ): Promise<RemovalFacts> {
   const settings = await job.settings();
   // The list of the job may still have the source, also a retired one: what is checked here is the history.
-  const { state, verified } = verifyIdentity(db, job.site.id, read, job.now, [], { marking: true });
+  const { state, verified } = checkIdentity(db, job.site.id, read, [], { marking: true });
   const retired = state.retired.find((row) => row.source === job.source) ?? null;
   const entry = settings.sources.find((one) => one.id === job.source) ?? null;
   const bound = state.sourceIds.find((row) => row.source === job.source);
@@ -151,6 +154,7 @@ export async function removalFacts(
     remaining: settings.sources.filter((one) => !gone.has(one.id)),
     verified,
     ...(await channelFacts(job, state)),
-    unfinished: unfinishedWork(db, job.site, job.source),
+    unfinished: [...unfinishedWork(db, job.site, job.source), ...(await unfinishedCommands(job.site, job.now()))],
+    connections: await connectionsTo(job.site, job.source),
   };
 }

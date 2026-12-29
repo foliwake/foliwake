@@ -206,8 +206,8 @@ moved to another source and the old one is never needed again, take it out:
 2. Look at the plan. It changes nothing and says how many pages leave the preview, how much disk space the source holds,
    and what stands in the way.
 3. Remove it. Its entry leaves the settings, and nothing reads it any more.
-4. Make a preview of every page, and run the removal again. It checks that the preview holds exactly the pages of the
-   other sources.
+4. Make a preview of every page, and run the removal again. It checks that the preview holds exactly the pages of live
+   and of the other sources.
 
 There is no command for it in the CLI yet: clients of the server's API call core `sources.removePlan` (the plan) and
 `sources.remove` (steps 3 and 4). A removal that was interrupted is run again and goes on.
@@ -221,8 +221,12 @@ The source's files on the server go about a week later, with the cleanup that fo
 `foliwake source gc --apply`. Its credentials stay; the plan names those that no other source uses.
 
 The removal is refused, and nothing is changed, while a page of the source is live, an operation of the site has not
-finished, new code waits in the preview, or the live code reads tables of the source; and when it is the only source or
-only a local folder would be left.
+finished, new code waits in the preview, the live code reads tables of the source, or a connection of the editor
+integration names it; and when it is the only source or only a local folder would be left. Restart an editor
+integration of the site after a removal.
+
+**Update every engine of the site first**, and do not go back to an older version after a removal: an older engine knows
+nothing of it. To go back, restore the settings and the state folder from before the removal together.
 
 **After restoring a backup.** An older copy of the settings does not bring the source back; the removal, run again,
 takes its entry out. When the state folder is the older one, previews and publications are refused with

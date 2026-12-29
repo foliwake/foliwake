@@ -241,12 +241,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, no
   command in the CLI yet (use core `sources.removePlan` and `sources.remove`), and no button in the dashboard, which
   only names a removed source that the settings still have.
-  - After the removal, an engine from before it refuses to sync, preview and publish the site; delivery goes on. Going
-    back to such an engine needs a state folder and settings from before the removal.
+  - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
+    Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made
     after it, nothing tells that the source had been removed: run the removal again.
-  - The folder that keeps the pushed files of a `cli-push` source is not deleted. An editor integration whose
-    connection names the source does not start until the connection is taken out of its file.
+  - The folder that keeps the pushed files of a `cli-push` source is not deleted.
+  - A connection of the editor integration is found in `foliwake.connections.json` beside the configuration. One in
+    another file (`integration serve --connections`) is not: take it out first, or that integration does not start
+    again. An integration of the site that runs during a removal has to be restarted.
   - After the source with the ID `content` was removed, no other source gets page IDs without a prefix.
 - An enabled source that has never been fetched successfully (no selected snapshot, for example after a Git host's
   rate limit) makes every preview of its site fail with `SOURCE_NOT_SYNCED`, also the source previews of the other

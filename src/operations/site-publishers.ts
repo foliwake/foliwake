@@ -26,7 +26,7 @@ export async function openPublisherFor(config: CredentialedSite, { content, cont
   let root: ContentRoot;
   let inputs: SourceInputs | null = null;
   if (content === 'none') root = fixedRoot(config.contentRoot);
-  else if (contentFolder) root = contentFolderRoot(config, contentFolder);
+  else if (contentFolder) root = await contentFolderRoot(config, contentFolder);
   else ({ content: root, inputs } = await retryBusy(() => pinWithInputs(config, () => openSiteContentRoot(config, { persistIdentity: true }))));
   try {
     const { warnings } = content === 'none' ? { warnings: [] } : refuseStalePages({ stale: root.stale, requested: null, state: root.identity, useSelected: [], channel: 'preview', notReread: root.notReread });

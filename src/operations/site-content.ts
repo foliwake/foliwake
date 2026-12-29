@@ -3,7 +3,7 @@
 // independent: no command options, no output. Heavy modules (store, site
 // context, provenance) are loaded lazily, so `dev` and `check` work without them.
 import { SourceError } from '../sources/config.js';
-import { needsLedger } from '../sources/identity.js';
+import { needsLedger, readIdentityFile } from '../sources/identity.js';
 import type { BlockPack } from '../content/pack.js';
 import { type PageReferences, UNDECLARED_REFERENCES } from '../content/reference-resolve.js';
 import type { PageMapper } from '../content/page-mapping.js';
@@ -280,12 +280,20 @@ export async function openSiteContentRoot(
   });
 }
 
+/** Whether the pages of the site have IDs of the ledger: by its sources, or by what its state database holds. */
+async function hasLedger({ sources, dbPath, id }: Site): Promise<boolean> {
+  if (needsLedger(sources)) return true;
+  // The settings may name one local folder alone now, on a site that had other sources.
+  const { bindings, retired } = await readIdentityFile(dbPath, id);
+  return bindings.length > 0 || retired.length > 0;
+}
+
 /**
- * A folder in place of the site's sources, unless their identity needs the ledger: no second path around its
- * checks.
+ * A folder in place of the site's sources (preview, publish, checks and `dev`), unless the site has a page ledger:
+ * no second path around its checks.
  */
-export function contentFolderRoot(config: Site, folder: string): ContentRoot {
-  if (needsLedger(config.sources))
+export async function contentFolderRoot(config: Site, folder: string): Promise<ContentRoot> {
+  if (await hasLedger(config))
     throw new SourceError(
       'SOURCE_CONTENT_OVERRIDE_REFUSED',
       `--content cannot be used with site "${config.id}": its sources need the page ledger (reservation, ` +

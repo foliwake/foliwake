@@ -116,12 +116,10 @@ function toHead(value: unknown): LedgerHead {
 }
 
 function toRetired(value: unknown): RetiredSource {
-  const version = isRecord(value) ? integer(value.version) : null;
   if (
     !isRecord(value) ||
     typeof value.source !== 'string' ||
     typeof value.plugin !== 'string' ||
-    version === null ||
     typeof value.retired_at !== 'string' ||
     typeof value.retired_by !== 'string'
   )
@@ -129,7 +127,6 @@ function toRetired(value: unknown): RetiredSource {
   return {
     source: value.source,
     plugin: value.plugin,
-    version,
     retired_at: value.retired_at,
     retired_by: value.retired_by,
     checked_preview: nullableString(value.checked_preview),
@@ -157,8 +154,11 @@ export function bindingsByPage(db: DatabaseSync, site: string): Map<string, { so
 /** The sources of the site taken out for good, oldest first; none in a database from before there were any. */
 export function readRetiredSources(db: DatabaseSync, site: string): RetiredSource[] {
   if (!hasTable(db, 'retired_sources')) return [];
-  const columns = 'source, plugin, version, retired_at, retired_by, checked_preview';
-  return db.prepare(`SELECT ${columns} FROM retired_sources WHERE site = ? ORDER BY version`).all(site).map(toRetired);
+  const columns = 'source, plugin, retired_at, retired_by, checked_preview';
+  return db
+    .prepare(`SELECT ${columns} FROM retired_sources WHERE site = ? ORDER BY retired_at, source`)
+    .all(site)
+    .map(toRetired);
 }
 
 /** The identity state of a site (the tables must exist). */
@@ -222,33 +222,36 @@ export async function readIdentityFile(dbPath: string, site: string): Promise<Id
   const db = await openStateReadOnly(dbPath);
   if (!db) return EMPTY_IDENTITY;
   try {
-    if (!hasTable(db, 'source_bindings')) return EMPTY_IDENTITY;
-    if (!hasTable(db, 'page_ledger')) {
-      // A round-1 draft database, read as it is (converted on the next write).
-      const bindings = db
-        .prepare('SELECT site, source, native_id, page_id, basis, created_at FROM source_bindings WHERE site = ?')
-        .all(site)
-        .map(toBinding);
-      return {
-        ...EMPTY_IDENTITY,
-        bindings,
-        ledger: bindings.map((b) => ({
-          page_id: b.page_id,
-          owner: b.source,
-          native_id: b.native_id,
-          state: 'bound' as const,
-          path: null,
-          live_path: null,
-          preview_path: null,
-          generation: 0,
-          first_seen: b.created_at,
-        })),
-      };
-    }
-    return readIdentityState(db, site);
+    return identityIn(db, site);
   } finally {
     db.close();
   }
+}
+
+/** The identity state in an open database, as it is: also one without the tables, or with older ones. */
+export function identityIn(db: DatabaseSync, site: string): IdentityState {
+  if (!hasTable(db, 'source_bindings')) return EMPTY_IDENTITY;
+  if (hasTable(db, 'page_ledger')) return readIdentityState(db, site);
+  // A round-1 draft database, read as it is (converted on the next write).
+  const bindings = db
+    .prepare('SELECT site, source, native_id, page_id, basis, created_at FROM source_bindings WHERE site = ?')
+    .all(site)
+    .map(toBinding);
+  return {
+    ...EMPTY_IDENTITY,
+    bindings,
+    ledger: bindings.map((b) => ({
+      page_id: b.page_id,
+      owner: b.source,
+      native_id: b.native_id,
+      state: 'bound' as const,
+      path: null,
+      live_path: null,
+      preview_path: null,
+      generation: 0,
+      first_seen: b.created_at,
+    })),
+  };
 }
 
 /** True when the publisher has ever run an operation in this database (evidence it is the site's own state). */

@@ -9,7 +9,7 @@
 //   { schema: "release-provenance/1", site, channel, site_release, generation,
 //     site_release_digest, content_release, content_release_digest,
 //     db_instance, ledger_seq, pages: { <page_id>: { source, native_id } | null },
-//     retired_sources?: { <source>: <version> } }     (retirement.ts)
+//     retired_sources?: [<source>] }     (retirement.ts)
 //
 // The digests bind the record to the exact bytes of the site-release and
 // content-release objects. A per-channel format-transition marker
@@ -52,7 +52,7 @@ export interface ProvenanceRecord {
   ledger_seq: number;
   pages: Record<string, { source: string; native_id: string } | null>;
   /** The sources that had been taken out for good before this release; absent: none. */
-  retired_sources?: Record<string, number>;
+  retired_sources?: string[];
 }
 
 export interface TransitionMarker {

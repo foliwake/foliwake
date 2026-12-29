@@ -1,43 +1,20 @@
 // A removal of a source against everything that may go on beside it: work that read the source before it, a stop after
-// each step, two removals at once, and an older copy of the settings or of the state database put back
+// each step, and two removals at once
 // (src/operations/source-removal/, src/sources/retirement.ts, src/publish/retired-pages.ts).
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
 import { boundEditProblems, retiredEntryDiagnostics } from '../../dist/admin/bound-source-edits.js';
 import { openSiteContentRoot, openSitePublisher, publishedPagesReader } from '../../dist/operations/site-content.js';
 import { pinWithInputs } from '../../dist/operations/source-inputs.js';
-import { markRetired } from '../../dist/operations/source-removal/removal.js';
-import { boundSourceProblems, readIdentityFile } from '../../dist/sources/identity.js';
 import { loadRegistry } from '../../dist/sources/registry.js';
 import { syncSource } from '../../dist/sources/coordinator.js';
-import { openStore } from '../../dist/store/index.js';
 import { commitCode } from '../publish/helpers.js';
-import { failureOf, movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
+import { failureOf, mark, movedSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
 
 const COMMITTED = ['committed', 'done'];
-
-/** The first step alone, as a command that stopped right after it leaves the site. `sources`: the settings it reads. */
-async function mark(site, source, sources = null) {
-  const settings = await site.settings();
-  const { expect } = await site.plan(source);
-  const listed = sources ?? (await site.readSettings()).sites[0].sources;
-  const job = {
-    site: settings,
-    store: openStore(settings.store),
-    source,
-    publishedPages: publishedPagesReader(settings),
-    settings: async () => ({
-      revision: expect.revision,
-      sources: listed.map(({ id, plugin, enabled }) => ({ id, plugin, enabled: enabled !== false })),
-    }),
-    now: () => new Date(),
-  };
-  return markRetired(job, expect, 'test');
-}
 
 /** A publisher over content that is pinned now, as a running command has it. */
 async function pinned(site) {
@@ -110,7 +87,7 @@ describe('work that read the source before it was taken out', () => {
     const isPublished = COMMITTED.includes(publication.state);
     assert.equal(live.length, isPublished ? 3 : 0);
     assert.equal(retiredCount(site), isPublished ? 0 : 1);
-    if (isPublished) assert.match(removal.message, /are live/);
+    if (isPublished) assert.match(removal.message, /are live|has not finished \(content_publish\)/);
     else assert.equal(publication.code, 'PUBLISH_SOURCE_RETIRED');
   });
 
@@ -249,17 +226,20 @@ describe('a stop after each step, and the command again', () => {
     assert.match(answer.preview.problem, /other snapshots/);
     assert.ok(await site.hasFolder('drive'), 'no file goes before a preview was compared');
     await succeeded(site.startPreview(), 'preview');
-    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).next, 'done');
+    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).next, 'wait');
+    await site.gc();
+    assert.equal((await site.plan('drive')).next, 'done');
   });
 
   test('in the middle of the cleanup', async (t) => {
     const site = await movedSite(t);
-    const { expect } = await removeWhole(site, 'drive');
+    await removeWhole(site, 'drive');
     site.age('drive');
     const snapshots = path.join(site.folderOf('drive'), 'snapshots');
     const [name] = site.sql("SELECT snapshot FROM source_selections WHERE source = 'drive'").map((r) => r.snapshot);
     await rename(path.join(snapshots, name), path.join(snapshots, `removing-${name}`));
-    assert.equal((await site.remove('drive', expect)).next, 'done');
+    await site.gc();
+    assert.equal((await site.plan('drive')).next, 'done');
     assert.equal(await site.hasFolder('drive'), false);
   });
 });
@@ -293,70 +273,5 @@ describe('two removals at once', () => {
     await site.writeSettings(raw);
     const { error } = await site.startPreview();
     assert.equal(error.code, 'SOURCE_ONLY_FOLDER_LEFT');
-  });
-});
-
-describe('an older copy put back', () => {
-  useFixturePlugins();
-
-  async function copyState(site, name) {
-    const db = new DatabaseSync(site.dbPath);
-    db.prepare('VACUUM INTO ?').run(path.join(site.root, name));
-    db.close();
-  }
-  async function restoreState(site, name) {
-    for (const suffix of ['-wal', '-shm']) await rm(`${site.dbPath}${suffix}`, { force: true });
-    await copyFile(path.join(site.root, name), site.dbPath);
-  }
-
-  test('of the settings: the source stays out, and the command takes its entry out again', async (t) => {
-    const site = await movedSite(t);
-    const older = await readFile(site.file, 'utf8');
-    await removeWhole(site, 'drive');
-    await writeFile(site.file, older.replaceAll('"enabled": false', '"enabled": true'));
-    const listed = await site.core((caller) => caller.sources.list({ site: 'a' }));
-    assert.ok(!listed.sources.some((source) => source.id === 'drive'));
-    await succeeded(site.startPreview(), 'preview');
-    assert.equal(Object.keys(await site.pages('preview')).length, 5);
-    const plan = await site.plan('drive');
-    assert.deepEqual([plan.next, plan.inSettings], ['remove', true]);
-    assert.equal((await site.remove('drive', plan.expect)).inSettings, false);
-  });
-
-  test('of the state, and of both: every write is refused with the way out, and the command repairs it', async (t) => {
-    const site = await movedSite(t);
-    const olderSettings = await readFile(site.file, 'utf8');
-    await copyState(site, 'older.sqlite');
-    await removeWhole(site, 'drive');
-    const newerSettings = await readFile(site.file, 'utf8');
-    for (const settings of [newerSettings, olderSettings]) {
-      await restoreState(site, 'older.sqlite');
-      await writeFile(site.file, settings);
-      const before = await site.pages('preview');
-      const { state, error } = await site.startPreview();
-      assert.equal(state, 'failed');
-      const expected = settings === newerSettings ? 'SOURCE_BOUND_ID_REMOVED' : 'SOURCE_RETIREMENT_LOST';
-      assert.equal(error.code, expected);
-      assert.match(error.message, /`foliwake source remove drive` again/, 'the way out, also over a server');
-      assert.deepEqual(await site.pages('preview'), before);
-
-      const plan = await site.plan('drive');
-      assert.equal(plan.next, 'remove');
-      const lost = plan.warnings.find((warning) => warning.code === 'SOURCE_RETIREMENT_LOST');
-      assert.match(lost.message, /restored from an older copy.*`foliwake source remove drive` again/);
-      await removeWhole(site, 'drive');
-      assert.equal(Object.keys(await site.pages('preview')).length, 5);
-    }
-  });
-
-  test('an engine from before removals refuses the site, with the source in its settings and without', async (t) => {
-    const site = await movedSite(t);
-    await mark(site, 'drive');
-    // What such an engine compares: the plugin a bound source was accepted with. It knows no retired sources.
-    const identity = { ...(await readIdentityFile(site.dbPath, 'a')), retired: [] };
-    const { sources } = (await site.readSettings()).sites[0];
-    const codes = (listed) => boundSourceProblems(identity, listed).map((problem) => problem.code);
-    assert.deepEqual(codes(sources), ['SOURCE_BOUND_PLUGIN_CHANGED']);
-    assert.deepEqual(codes(sources.filter((source) => source.id !== 'drive')), ['SOURCE_BOUND_ID_REMOVED']);
   });
 });

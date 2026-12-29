@@ -20,7 +20,7 @@ export interface ComparisonJob {
 }
 
 export interface PreviewComparison {
-  /** The preview that was looked at; null: the site has none, and nothing can be left in it. */
+  /** The preview that was looked at; null: the site has none. */
   release: string | null;
   /** Null: it holds exactly the pages of the other sources. */
   problem: string | null;
@@ -55,14 +55,15 @@ async function contentPages({ openContent }: ComparisonJob): Promise<Set<string>
   }
 }
 
+/** `live`: its pages are in every preview, whatever their sources have now; a page with errors is left out. */
 function differenceOf(
   shown: ReadonlySet<string>,
-  expected: ReadonlySet<string>,
-  allowed: { live: ReadonlySet<string>; skipped: ReadonlySet<string> },
+  { live, sources, skipped }: Record<'live' | 'sources' | 'skipped', ReadonlySet<string>>,
 ): string | null {
-  const missing = [...expected].filter((id) => !shown.has(id) && !allowed.skipped.has(id));
+  const required = new Set([...live, ...[...sources].filter((id) => !skipped.has(id))]);
+  const missing = [...required].filter((id) => !shown.has(id));
   if (missing.length > 0) return `The preview does not hold ${missing.length} page(s) it should: ${listed(missing)}.`;
-  const extra = [...shown].filter((id) => !expected.has(id) && !allowed.live.has(id));
+  const extra = [...shown].filter((id) => !sources.has(id) && !live.has(id));
   if (extra.length > 0) return `The preview holds ${extra.length} page(s) that no source has: ${listed(extra)}.`;
   return null;
 }
@@ -70,7 +71,7 @@ function differenceOf(
 export async function comparePreview(job: ComparisonJob): Promise<PreviewComparison> {
   const { site, store } = job;
   const preview = await readChannelEntries(store, 'preview');
-  if (preview === null) return { release: null, problem: null };
+  if (preview === null) return { release: null, problem: `This site has no preview. ${AGAIN}` };
   const release = preview.siteRelease;
   const answer = (problem: string | null): PreviewComparison => ({
     release,
@@ -86,7 +87,7 @@ export async function comparePreview(job: ComparisonJob): Promise<PreviewCompari
   if (!sameInputs(made.inputs ?? {}, await readSourceInputs(site))) {
     return answer('The preview was made from other snapshots than the sources have now.');
   }
-  const expected = await contentPages(job);
-  if (typeof expected === 'string') return answer(expected);
-  return answer(differenceOf(shown, expected, { live, skipped: new Set(made.skipped) }));
+  const sources = await contentPages(job);
+  if (typeof sources === 'string') return answer(sources);
+  return answer(differenceOf(shown, { live, sources, skipped: new Set(made.skipped) }));
 }

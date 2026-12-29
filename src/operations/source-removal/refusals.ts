@@ -81,6 +81,14 @@ function workReasons({ unfinished, codeWaits, verified }: RemovalFacts): Reason[
   return reasons;
 }
 
+function connectionReasons({ source, connections }: RemovalFacts): Reason[] {
+  if (connections.length === 0) return [];
+  const message =
+    `The editor integration reads source "${source}" (connections ${quoted(connections)}). Take them out of ` +
+    'foliwake.connections.json and restart the server first.';
+  return [{ code: 'SOURCE_REMOVE_CONNECTED', category: 'refused', message }];
+}
+
 function tableReasons({ source, collections }: RemovalFacts): Reason[] {
   if (collections.length === 0) return [];
   const message =
@@ -100,6 +108,7 @@ export function removalRefusals(facts: RemovalFacts): RemovalRefusal[] {
     return [refusalOf({ code: 'SOURCE_UNKNOWN', category: 'not_found', message })];
   }
   if (facts.retired) return facts.entry ? layoutReasons(facts).map(refusalOf) : [];
-  const reasons = [entryReasons, layoutReasons, liveReasons, workReasons, tableReasons].flatMap((ask) => ask(facts));
+  const asked = [entryReasons, layoutReasons, liveReasons, workReasons, tableReasons, connectionReasons];
+  const reasons = asked.flatMap((ask) => ask(facts));
   return reasons.map(refusalOf);
 }
