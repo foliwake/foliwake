@@ -89,7 +89,8 @@ foliwake release diff --site mysite
 foliwake docker exec -- publish home --site mysite --expect <sr_…> --wait
 ```
 
-Here `publish` takes the `id` of each page, and `--expect` takes the release that `preview` printed. More about these
+Here `publish` takes the `id` of each page, and `--expect` takes the release that `preview` printed. Only a site
+whose sources are all folders on the server can do without it, and then nothing is held to a review. More about these
 commands is in [operate a site](/guide/operate#server-commands).
 
 ## Publish only some pages {#some-pages}
@@ -111,12 +112,13 @@ The others stay in the preview. Four things to know:
   `publish` refuses.
 - **Code that waits.** When code from a push to `main` [waits in the preview](/guide/code-rollout#while-new-code-waits),
   only your pages go live, on the current code. They can then differ from the preview, and the dashboard says so before
-  you confirm.
+  you confirm. `foliwake publish --with-code` releases both.
 
 <a id="keep-old-addresses"></a>If your site has a [table of redirects](/guide/redirects), the preview includes it.
 Publishing some pages keeps the live rules that still have a destination and do not hide a page. To publish edits of the
-table alone, use the server's API: the dashboard and the command line have no control for it. A release of new code also
-puts a changed table live, if the person who releases may publish pages. Check the redirects before you release.
+table alone, use the server's API: the dashboard and the command line have no control for it. A release of new code can
+put a changed table live too, when the preview shows no open question about it and the person who releases may publish
+pages. Check the redirects before you release.
 
 ## See what differs before you publish {#see-what-differs}
 

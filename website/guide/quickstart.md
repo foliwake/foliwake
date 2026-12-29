@@ -63,8 +63,8 @@ This quickstart uses commands. You own this server, so you can also work in the 
 published version and connects content sources. The steps below say where to find it there.
 
 People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
-computers** and, except for authors, the list of **Members**. Admins and developers work with the `foliwake` command as
-here; authors cannot run `foliwake preview` and use the author extension or Drupal
+computers** and, except for authors, the list of **Members**. Admins work with the `foliwake` command as here. Developers
+link a site that exists and preview it; to publish they need [live access](/guide/accounts#roles). Authors cannot run `foliwake preview` and use the author extension or Drupal
 ([what authors can use](/guide/accounts#what-authors-can-use)).
 
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume

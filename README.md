@@ -43,8 +43,8 @@ It is not a CMS and not a static site generator: you keep your CMS, and there is
 > [current limitations](https://docs.foliwake.org/reference/limitations).
 
 - **Your site does not depend on your CMS.** Delivery reads only the published releases, never the source.
-- **Preview is what goes live.** A publication is bound to the preview someone reviewed. Only while new site code waits there do
-  pages go live on the current code instead.
+- **Look before it goes live.** A publication names the preview somebody reviewed and is refused when that changed.
+  ([Two exceptions](https://docs.foliwake.org/guide/preview-publish): waiting site code, and pages of a working folder.)
 - **Plain HTML, CSS and JavaScript.** Blocks are semantic HTML from the engine plus your own CSS/JS; no framework
   is required, and you can embed pages in a React or Next.js app.
 - **Media.** Pictures, recordings, videos and other files by name, with every version and the pages that use them.
