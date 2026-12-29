@@ -129,7 +129,7 @@ In a terminal:
 
 ```bash
 foliwake release diff
-foliwake release diff --page /watering   # shows one page, by its address or id
+foliwake release diff --page /watering   # shows only what is at this address, or has this id
 ```
 
 It changes nothing. It prints, in this order:
@@ -141,7 +141,7 @@ It changes nothing. It prints, in this order:
 
 Read the warnings first: a picture that is gone is easy to miss on the page itself.
 
-::: warning `--page` shows one page, but the printed command publishes all
+::: warning `--page` narrows what you see, not what the printed command publishes
 To publish only the page you looked at, name its file: `foliwake publish content/watering.md`.
 :::
 
@@ -220,7 +220,7 @@ Admins and developers then work with the command line. An author previews and pu
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Preview not updated**, or `Reading the pages did not succeed` | A page has an error, or a source could not be read. The former preview and live are unchanged. | Read the reason. Correct the page and line it names ([usual errors](/guide/writing-content#check)), or the [source](/guide/sources#check-a-source), then preview again. |
+| **Preview not updated**, or `Reading the pages did not succeed` | Often a page has an error or a source could not be read; it can also have been cancelled, or the wait was over. Live is unchanged. | Read the reason. Correct the page and line it names ([usual errors](/guide/writing-content#check)), or the [source](/guide/sources#check-a-source), then preview again. |
 | **Not published**, or `The preview changed since your last foliwake preview` | Most often the preview, a source or the site code changed after you looked. | Read the reason, make a new preview, look at it and publish. |
 | **published — cache update pending** | The page is live. Some visitors may see the former version for a short time. | Nothing. |
 | **Cache update not confirmed yet** | The page is live, but the cache was not told in time. | Run `foliwake operation recover --wait`. |

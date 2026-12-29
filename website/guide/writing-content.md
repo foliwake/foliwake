@@ -40,7 +40,8 @@ To see the page while you write, run this in the project folder and open `http:/
 foliwake dev --watch
 ```
 
-The page reloads each time you save. Nobody else sees it until you [preview and publish](/guide/preview-publish) it.
+The page reloads each time you save. It stays on your computer until you [preview](/guide/preview-publish) it, and
+visitors see it once it is published.
 Once it is live, do not leave [unfinished edits](/guide/preview-publish#from-an-edit-to-a-live-page) in it.
 
 ### The lines at the top {#front-matter}
@@ -132,7 +133,7 @@ there into a heading. What a section looks like is up to the site.
 
 ### Find the blocks of your site {#find-blocks}
 
-Every site has its own blocks. The catalog shows each one with the Markdown to copy and how it looks:
+Every site has its own blocks. The catalog lists them, with the Markdown to copy and how it looks where the developer wrote an example:
 
 - while `foliwake dev` runs, at `http://127.0.0.1:3000/_dev/blocks`;
 - on the preview of your site, at the path `/_foliwake/blocks`, if its developer wrote

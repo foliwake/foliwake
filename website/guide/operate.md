@@ -54,10 +54,10 @@ See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch
 
 ### Look at new code before it goes live {#review-new-code}
 
-`foliwake preview` prints the code release `cd_…` of your last commit, but the preview's address still shows the pages
-with the live code. A page with a component that only the new code has answers `409` there. To see the pages with the
-new code, run `foliwake migration prepare cd_…` and open the preview again. Then release exactly that with the
-`migration commit` command it prints. Pages that are not live yet join with `--add <page id>`. A
+When your last commit has new code, `foliwake preview` prints its code release `cd_…`, but the preview's address still
+shows the pages with the live code, as long as no other new code waits there. A page with a component that only the new code has answers `409` there. To see the pages with the
+new code, run `foliwake migration prepare cd_…` and open the preview again. Then release these pages and this code
+with the `migration commit` command it prints; look at the [redirects](/guide/redirects) apart, if the site has any. Pages that are not live yet join with `--add <page id>`. A
 [branch preview](/guide/branch-previews) shows new code as well.
 
 ## Move the whole site to new code or a new default dialect
