@@ -20,8 +20,8 @@ the [author extension](/guide/author-extension).
 ## With the dashboard {#use-the-dashboard}
 
 The dashboard is at the address of your server, `http://localhost:8080` for a server on your own computer. The screens
-of a site are for the owner and for other accounts with authority over the installation. Everybody else
-[uses the command line](#who-may).
+of a site are for the owner and for other accounts with authority over the installation. What everybody else uses is
+in [who may do what](#who-may).
 
 1. **Open Pages.** The strip at the top shows the way of an edit: **Sources**, **Preview**, **Live**. Under
    **Sources** you see how many pages are waiting.
@@ -44,7 +44,8 @@ says so. Look at the list again before you publish.
 
 ### From a project folder {#project-folder}
 
-These commands need a folder that is linked to your site, as in the [quickstart](/guide/quickstart):
+These commands need a folder that is linked to your site, as in the [quickstart](/guide/quickstart), and the role
+`admin` or `developer`:
 
 ```bash
 foliwake preview        # sends the pages of content/ and the code of the last commit
@@ -58,8 +59,9 @@ foliwake publish        # lists the pages that changed, and asks
 `foliwake publish` publishes the preview that your last `foliwake preview` made. To publish one that you reviewed
 elsewhere, name it: `foliwake publish --expect <sr_…>`. In a script, add `--yes`.
 
-If the preview has new site code, `publish` asks whether to release it together with the pages, because new code
-changes every page. In a script that needs `--yes --with-code`. See [roll out frontend code](/guide/code-rollout).
+**New site code goes live with the pages.** When your last commit has code that is not live yet, `publish` asks once
+and releases it for the whole site, also when you named one file. In a script that needs `--yes --with-code`. See
+[roll out frontend code](/guide/code-rollout).
 
 ### From the connected sources of a server {#connected-sources}
 
@@ -89,7 +91,7 @@ foliwake publish content/watering.md
 foliwake publish content/garden/
 ```
 
-The others stay in the preview until you publish them. Three things to know:
+The others stay in the preview until you publish them. Four things to know:
 
 - **Pages that belong together.** A list of articles is a page of its own. When you publish a new article, publish the
   list too, or nobody finds it.
@@ -97,10 +99,14 @@ The others stay in the preview until you publish them. Three things to know:
   one changes all live pages, and the confirmation says so.
 - **New site code** comes with all live pages at once. If you name some pages and another live page has edits too,
   `publish` refuses.
+- **Code that waits.** When code from a push to `main` [waits in the preview](/guide/code-rollout#while-new-code-waits),
+  only your pages go live, on the current code. They can then differ from the preview, and the dashboard says so before
+  you confirm.
 
 <a id="keep-old-addresses"></a>If your site has a [table of redirects](/guide/redirects), the preview includes it.
-Publishing some pages keeps the live rules that still have a destination and do not hide a page. Edits of the table
-itself are published through the server's API: the dashboard and the command line have no control for them.
+Publishing some pages keeps the live rules that still have a destination and do not hide a page. To publish edits of the
+table alone, use the server's API: the dashboard and the command line have no control for it. A release of new code also
+puts a changed table live, if the person who releases may publish pages. Check the redirects before you release.
 
 ## See what differs before you publish {#see-what-differs}
 
@@ -184,8 +190,11 @@ command is refused when the preview is another one by then, and while new code w
 | Release new site code | yes | with live access | no |
 
 A role alone does not open the site's screens in the dashboard: that needs authority over the installation. Without it
-you have **Signed-in computers** there and, unless you are an author, **Members**. For the pages, use the command line,
-the [author extension](/guide/author-extension) or [Drupal](/guide/drupal-publishing). More in
+you have **Signed-in computers** there and, unless you are an author, the list of **Members**.
+
+Admins and developers then work with the command line. An author previews and publishes with the
+[author extension](/guide/author-extension) or from [Drupal](/guide/drupal-publishing); see
+[what authors can use](/guide/accounts#what-authors-can-use). All roles are in
 [accounts, roles and sign-in](/guide/accounts#roles).
 
 ## When something did not finish {#not-finished}

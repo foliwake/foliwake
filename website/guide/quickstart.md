@@ -63,8 +63,9 @@ This quickstart uses commands. You own this server, so you can also work in the 
 published version and connects content sources. The steps below say where to find it there.
 
 People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
-computers** and, except for authors, **Members**; they work on the site with the `foliwake` command
-([who sees what](/guide/accounts#the-dashboard)).
+computers** and, except for authors, the list of **Members**. Admins and developers work with the `foliwake` command as
+here; authors cannot run `foliwake preview` and use the author extension or Drupal
+([what authors can use](/guide/accounts#what-authors-can-use)).
 
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
 `foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an
