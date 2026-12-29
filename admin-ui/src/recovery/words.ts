@@ -52,6 +52,8 @@ function codeText(release: string | null, revision: string | null, { operations 
 
 function changeText(write: EngineOperation, status: EngineStatus): string {
   const { kind, pages, rollback_to: to, code_release: code, source_revision: revision } = write;
+  // A publication without a page is one of redirects alone.
+  if (kind === 'content_publish' && pages.length === 0) return 'Publication of redirects only';
   if (kind === 'content_publish') return `Publication of ${pagesText(pages)}`;
   if (kind === 'unpublish') return `Taking off live ${pagesText(pages)}`;
   if (kind === 'rollback_full') return `Making ${versionText(to, status)} live again, its pages and its code`;

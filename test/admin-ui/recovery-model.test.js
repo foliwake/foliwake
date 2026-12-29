@@ -89,6 +89,7 @@ describe('the confirmation names what goes live', () => {
   test('publication and unpublish: the pages', () => {
     const two = text({ pages: ['help', 'about'] });
     assert.equal(two, 'Publication of 2 pages: help, about (started today 10:14)');
+    assert.equal(text({}), 'Publication of redirects only (started today 10:14)');
     const many = text({ kind: 'unpublish', pages: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] });
     assert.equal(many, 'Taking off live 7 pages: a, b, c, d, e and 2 more (started today 10:14)');
   });
