@@ -2,14 +2,14 @@
 // stays private to its owner, so the store of a site on the data volume opens after a restore. Archives made before
 // the backup kept that mode hold databases that everyone may read; they restore to a working store too. A store opens
 // only in the folder it was made in, so each test restores in place, as `foliwake docker restore --replace` does.
-// An archive may come from anywhere: what its manifest names is checked before a mode is changed or a file is moved.
+// An archive may come from anywhere: all of it is checked before anything is
+// unpacked or deleted.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
-  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -88,8 +88,8 @@ describe('file modes after a backup and a restore', () => {
   test('a restored site store opens, and every file and folder has the mode it had', T, async () => {
     const data = await dataFolder();
     const archive = path.join(tmp, 'modes.tar.gz');
-    await backupDataDir(data, archive);
     const before = modesBelow(data);
+    await backupDataDir(data, archive);
     await restoreDataDir(data, archive, { replace: true });
     assert.deepEqual(modesBelow(data), before);
     await assertStoreReads(data);
@@ -150,7 +150,7 @@ describe('file modes after a backup and a restore', () => {
   };
 
   for (const [what, manipulate] of Object.entries(MANIPULATIONS)) {
-    test(`refused before a mode or a place changes: ${what}`, T, async () => {
+    test(`refused before anything is unpacked or deleted: ${what}`, T, async () => {
       const data = await dataFolder();
       const archive = path.join(mkdtempSync(path.join(tmp, 'archive-')), 'backup.tar.gz');
       await backupDataDir(data, archive);
@@ -162,7 +162,7 @@ describe('file modes after a backup and a restore', () => {
       chmodSync(path.join(outside, DATABASE_FILE), 0o644);
       const before = { folder: modeOf(outside), files: modesBelow(outside) };
       const bad = changed(archive, (folder) => manipulate(folder, outside));
-      const expected = modesBelow(unpack(bad));
+      const kept = modesBelow(data);
 
       await assert.rejects(restoreDataDir(data, bad, { replace: true }), (error) => {
         assert.ok(error instanceof DataBackupError, String(error));
@@ -173,11 +173,12 @@ describe('file modes after a backup and a restore', () => {
         return true;
       });
       assert.deepEqual({ folder: modeOf(outside), files: modesBelow(outside) }, before);
-      assert.deepEqual(modesBelow(data), expected, 'what was unpacked is as the archive holds it');
+      assert.deepEqual(modesBelow(data), kept, 'the data that was to be replaced is still there');
+      await assertStoreReads(data);
     });
   }
 
-  test('a good database before a damaged one stays where it is, with its mode', T, async () => {
+  test('a good database before a damaged one is not restored either', T, async () => {
     const data = await dataFolder();
     const archive = path.join(tmp, 'two.tar.gz');
     await backupDataDir(data, archive);
@@ -190,8 +191,7 @@ describe('file modes after a backup and a restore', () => {
     });
     const into = mkdtempSync(path.join(tmp, 'into-'));
     await assert.rejects(restoreDataDir(into, bad), /"storage\/second.sqlite" is not a database/);
-    assert.equal(modeOf(path.join(into, SNAPSHOTS, DATABASE)), '644');
-    assert.equal(existsSync(path.join(into, DATABASE)), false);
+    assert.deepEqual(readdirSync(into), []);
   });
 
   test('a database with a backslash in its name, outside Windows', { ...T, skip: IS_WINDOWS }, async () => {
@@ -218,7 +218,7 @@ describe('file modes after a backup and a restore', () => {
       });
       const into = mkdtempSync(path.join(tmp, 'into-'));
       await assert.rejects(restoreDataDir(into, bad), /manifest is damaged/, manifest);
-      assert.equal(existsSync(path.join(into, DATABASE)), false);
+      assert.deepEqual(readdirSync(into), []);
     }
   });
 });

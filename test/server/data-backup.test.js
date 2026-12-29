@@ -21,6 +21,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { withBackupLock } from '../../dist/server/backup/backup-lock.js';
 import { backupDataDir, isRebuiltCache, restoreDataDir } from '../../dist/server/data-backup.js';
 
 const MODULE = fileURLToPath(new URL('../../dist/server/data-backup.js', import.meta.url));
@@ -115,7 +116,7 @@ describe('data backup and restore', () => {
     assert.deepEqual(JSON.parse(ran.stdout), { files: 20_000, databases: 0 });
   });
 
-  test('an open folder is closed before the archive is unpacked: a failed restore leaves it private', async () => {
+  test('an archive that is refused changes nothing, not even the mode of the folder', async () => {
     const source = mkdtempSync(path.join(tmp, 'other-'));
     put(source, 'foliwake.env', 'FOLIWAKE_PREVIEW_SECRET=test-value\n');
     const archive = path.join(tmp, 'no-manifest.tar.gz');
@@ -123,8 +124,8 @@ describe('data backup and restore', () => {
     const target = mkdtempSync(path.join(tmp, 'open-'));
     chmodSync(target, 0o711); // an empty /data of the image
     await assert.rejects(restoreDataDir(target, archive), /not a Foliwake data backup/);
-    assert.ok(existsSync(path.join(target, 'foliwake.env')), 'the archive was unpacked');
-    assert.equal(statSync(target).mode & 0o777, 0o700);
+    assert.deepEqual(readdirSync(target), []);
+    assert.equal(statSync(target).mode & 0o777, 0o711);
   });
 
   /** Runs `work` with a `tar` that runs `script` first (`$count`: which call it is), then the real one. */
@@ -141,6 +142,44 @@ describe('data backup and restore', () => {
       process.env.PATH = PATH;
     }
   }
+
+  test('the folder is closed before the archive is unpacked, and a failure leaves nothing in it', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const archive = path.join(tmp, 'fails.tar.gz');
+    await backupDataDir(data, archive);
+    const target = mkdtempSync(path.join(tmp, 'open-'));
+    chmodSync(target, 0o711);
+    const seen = path.join(tmp, 'seen');
+    const failing = `ls -ld . | cut -c1-10 > '${seen}'; echo half > foliwake.env; echo 'disk full' >&2; exit 1`;
+    await assert.rejects(
+      withTar(failing, () => restoreDataDir(target, archive)),
+      /tar failed: disk full/,
+    );
+    assert.equal(readFileSync(seen, 'utf8').trim(), 'drwx------');
+    assert.deepEqual(readdirSync(target), []);
+  });
+
+  test('the archive is private while it is written, also over a file that others could read', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const out = path.join(tmp, 'open.tar.gz');
+    writeFileSync(out, 'older', { mode: 0o644 });
+    const seen = path.join(tmp, 'archive-mode');
+    await withTar(`ls -l '${out}' | cut -c1-10 > '${seen}'`, () => backupDataDir(data, out));
+    assert.equal(readFileSync(seen, 'utf8').trim(), '-rw-------');
+  });
+
+  test('two backups of one folder exclude each other', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const first = withBackupLock(data, () => new Promise((resolve) => setTimeout(resolve, 500)));
+    const second = path.join(tmp, 'second.tar.gz');
+    await assert.rejects(backupDataDir(data, second), /Another backup of this data runs/);
+    assert.equal(existsSync(second), false);
+    await first;
+    await backupDataDir(data, second);
+  });
 
   test('a checkout that is cleaned during the backup: the backup looks again, once', async () => {
     const { data, db } = dataFolder();

@@ -22,6 +22,7 @@ import { authDir } from '../../auth/server-auth.js';
 import { loadProjectConfig } from '../../sites/config.js';
 import { PREVIEW_SECRET_ENV } from './preview-tokens.js';
 import { ensureDataEnv, loadDataEnv, publishFile } from './data-env.js';
+import { recordServerStart } from './server-start.js';
 import { SettingsError, type ServerSettings } from './settings.js';
 
 export const CONFIG_FILE = 'foliwake.config.json';
@@ -133,6 +134,7 @@ export async function prepareDataDir(settings: ServerSettings, env: NodeJS.Proce
   chmodSync(settings.dataDir, 0o700);
   const configFile = path.join(settings.dataDir, CONFIG_FILE);
   return withStartLock(settings.dataDir, async () => {
+    recordServerStart(settings.dataDir);
     ensureDataEnv(settings.dataDir);
     loadDataEnv(settings.dataDir, env);
     // Stored credentials live in this data folder (src/credentials/file-backend.ts); --data names it too.
