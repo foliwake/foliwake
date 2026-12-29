@@ -2,11 +2,11 @@
 // before any file of the removed source goes.
 import { readChannelEntries } from '../../collections/channel-marks.js';
 import type { CredentialedSite } from '../../sites/config.js';
-import { SourceError } from '../../sources/config.js';
-import { retiredPages } from '../../sources/retirement.js';
-import { openStateReadOnly } from '../../sources/state-db.js';
+import { provenanceKey } from '../../sources/provenance.js';
+import { retiredBefore } from '../../sources/retirement.js';
+import { type SnapshotId, readManifest } from '../../sources/snapshots.js';
 import type { Store } from '../../store/types.js';
-import { recordedPreview } from '../recorded-preview.js';
+import { type RecordedPreview, recordedPreview } from '../recorded-preview.js';
 import { readSourceInputs, sameInputs } from '../source-inputs.js';
 
 const SHOWN_PAGES = 20;
@@ -15,8 +15,8 @@ export interface ComparisonJob {
   /** The settings as they load after the retirement: without the source. */
   site: CredentialedSite;
   store: Store;
-  /** The pages of the site's sources now, by ID; nothing is written. */
-  openContent: () => Promise<{ pages: ReadonlyMap<string, string> | null; dispose(): Promise<void> }>;
+  /** The source that was taken out. */
+  source: string;
 }
 
 export interface PreviewComparison {
@@ -33,26 +33,23 @@ function listed(pages: readonly string[]): string {
   return `${pages.slice(0, SHOWN_PAGES).join(', ')}${more}`;
 }
 
-async function retiredIn({ dbPath, id }: CredentialedSite): Promise<Map<string, string>> {
-  const db = await openStateReadOnly(dbPath);
-  if (!db) return new Map();
-  try {
-    return retiredPages(db, id);
-  } finally {
-    db.close();
-  }
+/** Whether the release was made after the source had been taken out: its own record names it then. */
+async function isMadeAfter({ store, source }: ComparisonJob, release: string): Promise<boolean> {
+  const found = await store.get(provenanceKey('preview', release));
+  return found.status === 'ok' && retiredBefore(JSON.parse(found.body.toString('utf8'))).includes(source);
 }
 
-/** The IDs of the pages the sources of the site have now, or why they cannot be read. */
-async function contentPages({ openContent }: ComparisonJob): Promise<Set<string> | string> {
-  try {
-    const content = await openContent();
-    await content.dispose();
-    return new Set(content.pages?.keys());
-  } catch (error) {
-    if (error instanceof SourceError) return `The pages of the other sources cannot be read (${error.code}).`;
-    throw error;
+/**
+ * The page IDs of the sources the preview was made from: by the manifests of its snapshots, and by its own record,
+ * which alone has the pages of local folders as they were then. No folder is opened or copied.
+ */
+async function sourcePages({ site }: ComparisonJob, made: RecordedPreview): Promise<Set<string>> {
+  const pages = new Set(made.pages);
+  for (const [source, { snapshot }] of Object.entries(made.inputs ?? {})) {
+    const { items } = await readManifest(site, source, snapshot as SnapshotId);
+    for (const item of items) pages.add(item.page_id);
   }
+  return pages;
 }
 
 /** `live`: its pages are in every preview, whatever their sources have now; a page with errors is left out. */
@@ -77,17 +74,14 @@ export async function comparePreview(job: ComparisonJob): Promise<PreviewCompari
     release,
     problem: problem === null ? null : `${problem} ${AGAIN}`,
   });
+  if (!(await isMadeAfter(job, release))) return answer('The preview was made before the removal.');
   const live = new Set((await readChannelEntries(store, 'live'))?.entries.map((entry) => entry.page_id));
   const shown = new Set(preview.entries.map((entry) => entry.page_id));
-  const owners = await retiredIn(site);
-  const left = [...shown].filter((id) => owners.has(id) && !live.has(id));
-  if (left.length > 0) return answer(`The preview still holds ${left.length} page(s) of a removed source.`);
   const made = await recordedPreview(site.dbPath, release);
   if (made === null) return answer('The preview was not made with this state database.');
   if (!sameInputs(made.inputs ?? {}, await readSourceInputs(site))) {
     return answer('The preview was made from other snapshots than the sources have now.');
   }
-  const sources = await contentPages(job);
-  if (typeof sources === 'string') return answer(sources);
+  const sources = await sourcePages(job, made);
   return answer(differenceOf(shown, { live, sources, skipped: new Set(made.skipped) }));
 }

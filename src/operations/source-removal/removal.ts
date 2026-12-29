@@ -84,14 +84,14 @@ function warningsOf({ site }: RemovalJob, facts: RemovalFacts): RemovalWarning[]
   if (lost) warnings.push({ code: 'SOURCE_RETIREMENT_LOST', message: lostRetirementText(lost) });
   if (retired && live.length > 0) {
     const message =
-      `${live.length} page(s) of the removed source are live, from a release before the removal. They can be read and ` +
-      'taken off live, not edited.';
+      `${live.length} page(s) of the removed source are live, from a release before the removal. They can be read ` +
+      'and taken off live, not edited.';
     warnings.push({ code: 'SOURCE_RETIRED_PAGES_LIVE', message });
   }
   if (!retired && existsSync(path.join(site.stateDir, 'integration.db'))) {
     const message =
-      'This site has an editor integration. Restart it after the removal: until then it works with the old list of ' +
-      'sources, and is refused.';
+      'This site has an editor integration. Stop it before the removal, take a connection that names this source ' +
+      'out of its connections file, and start it again after: a running one keeps its old list of sources.';
     warnings.push({ code: 'SOURCE_REMOVE_INTEGRATION', message });
   }
   if (!retired && plugin === 'cli-push') {
@@ -156,7 +156,7 @@ export async function markRetired(job: RemovalJob, expect: RemovalExpect, by: st
  * comparison and its record. A preview that differs changes nothing; the plan tells it.
  */
 export async function finishRemoval(
-  job: ComparisonJob & Pick<RemovalJob, 'source' | 'now'>,
+  job: ComparisonJob & Pick<RemovalJob, 'now'>,
   { retired }: Pick<RemovalFacts, 'retired'>,
 ): Promise<void> {
   if (retired?.checked_preview != null) return;

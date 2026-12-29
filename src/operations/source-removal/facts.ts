@@ -1,9 +1,11 @@
 // What a removal of a source looks at. Nothing is written here. The removal reads it under the site's state lease:
 // every publication and preview of the site holds that lease too, so nothing of this moves until the mark is written.
+import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { readChannelEntries } from '../../collections/channel-marks.js';
 import { readCodeCollections } from '../../collections/code-configs.js';
+import { TERMINAL_STATES } from '../../integration/store.js';
 import { isPendingCode } from '../../publish/pending-code.js';
 import {
   type CodeReleaseId,
@@ -23,9 +25,9 @@ import {
 import { hasTable } from '../../sources/identity-read.js';
 import { lostRetirement } from '../../sources/retirement.js';
 import { FINISHED } from '../../sources/snapshot-uses.js';
+import { readingState } from '../../sources/state-db.js';
 import { sourceBusy } from '../../sources/sync-wait.js';
 import type { Store } from '../../store/types.js';
-import { connectionsTo, unfinishedCommands } from './integration-use.js';
 
 /** One source as the settings have it now. */
 export interface ListedSource {
@@ -80,8 +82,8 @@ export interface RemovalFacts {
   codeWaits: boolean;
   /** Work of the site that has not finished, by kind. */
   unfinished: string[];
-  /** The connections of the editor integration that name it. */
-  connections: string[];
+  /** The commands of the editor integration that are not at their end, by kind. */
+  commands: string[];
   /** The collections of the live code that read a table of it. */
   collections: string[];
 }
@@ -93,6 +95,15 @@ function unfinishedWork(db: DatabaseSync, { id }: CredentialedSite, source: stri
   const accepted = hasTable(db, 'core_operations') ? db.prepare(query).all(id) : [];
   const syncs = sourceBusy(db, id, source) ? ['sync'] : [];
   return [...new Set([...open, ...accepted.map((row) => String(row.kind)), ...syncs])].sort();
+}
+
+/** Of any age: a command that stopped halfway goes on when its integration starts again. */
+async function unfinishedCommands({ stateDir }: CredentialedSite): Promise<string[]> {
+  const ends: ReadonlySet<string> = TERMINAL_STATES;
+  return readingState(path.join(stateDir, 'integration.db'), async (db) => {
+    const rows = hasTable(db, 'commands') ? db.prepare('SELECT DISTINCT kind, state FROM commands').all() : [];
+    return [...new Set(rows.filter((row) => !ends.has(String(row.state))).map((row) => String(row.kind)))].sort();
+  });
 }
 
 async function isCodeWaiting(store: Store, preview: string | null, liveCode: string | null): Promise<boolean> {
@@ -154,7 +165,7 @@ export async function removalFacts(
     remaining: settings.sources.filter((one) => !gone.has(one.id)),
     verified,
     ...(await channelFacts(job, state)),
-    unfinished: [...unfinishedWork(db, job.site, job.source), ...(await unfinishedCommands(job.site, job.now()))],
-    connections: await connectionsTo(job.site, job.source),
+    unfinished: unfinishedWork(db, job.site, job.source),
+    commands: await unfinishedCommands(job.site),
   };
 }

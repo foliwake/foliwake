@@ -86,6 +86,28 @@ describe('an older copy put back', () => {
     });
   }
 
+  test('a release between two repairs is refused, so it cannot hide the one that is left', async (t) => {
+    const site = await movedSite(t);
+    const olderSettings = await readFile(site.file, 'utf8');
+    await copyState(site, 'older.sqlite');
+    for (const source of ['drive', 'docs']) await removeWhole(site, source);
+    await site.upstream('git', 2);
+    await site.sync('git');
+    await succeeded(site.startPreview(), 'a preview with changed pages');
+    await restoreState(site, 'older.sqlite');
+    await writeFile(site.file, olderSettings);
+    await site.remove('drive', (await site.plan('drive')).expect);
+
+    const preview = await site.previewNow();
+    const unpreview = await site.run((c) => c.channels.unpreview({ site: 'a', path: '/git/one', expect: { preview } }));
+    assert.equal(unpreview.error.code, 'SOURCE_RETIREMENT_LOST');
+    assert.match(unpreview.error.message, /Remove "docs" again/);
+    assert.equal(await site.previewNow(), preview);
+    assert.equal((await site.startPreview()).error.code, 'SOURCE_RETIREMENT_LOST', 'and docs is still asked for');
+    await site.remove('docs', (await site.plan('docs')).expect);
+    await succeeded(site.startPreview(), 'preview');
+  });
+
   test('of the state from between the mark and the preview: the preview is made and compared again', async (t) => {
     const site = await movedSite(t);
     await site.remove('drive', (await site.plan('drive')).expect);

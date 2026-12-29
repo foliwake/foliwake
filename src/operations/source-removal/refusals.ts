@@ -74,19 +74,19 @@ function workReasons({ unfinished, codeWaits, verified }: RemovalFacts): Reason[
   }
   if (codeWaits) {
     const message =
-      'New code waits in the preview. Release it first, or replace the preview with one on the live code: the removal ' +
-      'needs a new preview.';
+      'New code waits in the preview. Release it first, or replace the preview with one on the live code: the ' +
+      'removal needs a new preview.';
     reasons.push({ code: 'SOURCE_REMOVE_CODE_WAITS', category: 'refused', message });
   }
   return reasons;
 }
 
-function connectionReasons({ source, connections }: RemovalFacts): Reason[] {
-  if (connections.length === 0) return [];
+function commandReasons({ commands }: RemovalFacts): Reason[] {
+  if (commands.length === 0) return [];
   const message =
-    `The editor integration reads source "${source}" (connections ${quoted(connections)}). Take them out of ` +
-    'foliwake.connections.json and restart the server first.';
-  return [{ code: 'SOURCE_REMOVE_CONNECTED', category: 'refused', message }];
+    `The editor integration of this site has commands that have not ended (${commands.join(', ')}). Start it with ` +
+    'the connections they came from (foliwake integration serve, or foliwake server), let it end them, then stop it.';
+  return [{ code: 'SOURCE_REMOVE_COMMANDS', category: 'busy', message }];
 }
 
 function tableReasons({ source, collections }: RemovalFacts): Reason[] {
@@ -108,7 +108,7 @@ export function removalRefusals(facts: RemovalFacts): RemovalRefusal[] {
     return [refusalOf({ code: 'SOURCE_UNKNOWN', category: 'not_found', message })];
   }
   if (facts.retired) return facts.entry ? layoutReasons(facts).map(refusalOf) : [];
-  const asked = [entryReasons, layoutReasons, liveReasons, workReasons, tableReasons, connectionReasons];
+  const asked = [entryReasons, layoutReasons, liveReasons, workReasons, tableReasons, commandReasons];
   const reasons = asked.flatMap((ask) => ask(facts));
   return reasons.map(refusalOf);
 }

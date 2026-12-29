@@ -7,8 +7,10 @@
 // refused under the state lease (identity.ts verifyIdentity, src/publish/retired-pages.ts).
 //
 // The settings, the state database and the bucket are backed up apart. So that an older copy of one of them brings
-// nothing back in silence, every release made after a retirement names it in its provenance record
-// (`retired_sources`), and a database that does not know it is refused.
+// nothing back in silence, every release names all sources retired before it in its provenance record
+// (`retired_sources`). That set only grows along a chain: no release is made on one that names a source this database
+// does not know as retired, whoever makes it (src/publish/retired-pages.ts). So the newest release of a chain tells
+// all of them, and a preview was made after a retirement exactly when it names the source.
 import type { DatabaseSync } from 'node:sqlite';
 
 import { inTransaction } from '../shared/sqlite-transaction.js';
@@ -89,19 +91,23 @@ export function retirementEvidence(db: DatabaseSync, site: string): { retired_so
   return sources.length === 0 ? {} : { retired_sources: sources.sort() };
 }
 
-function namedIn({ provenance }: ReleaseObservation): string[] {
+/** The sources a provenance record names as retired before its release. */
+export function retiredBefore(provenance: unknown): string[] {
   const named = isRecord(provenance) ? provenance.retired_sources : null;
   return Array.isArray(named) ? named.filter((source) => typeof source === 'string') : [];
 }
 
-/** The retired sources a release was made without and this database does not know; the first such release. */
+/** What a release tells of retirements. */
+export type Evidence = Pick<ReleaseObservation, 'channel' | 'site_release' | 'provenance'>;
+
+/** The first release made after a retirement this database does not know, and the sources; null: there is none. */
 export function lostRetirement(
-  releases: readonly ReleaseObservation[],
+  releases: readonly Evidence[],
   retired: readonly RetiredSource[],
-): { release: ReleaseObservation; sources: string[] } | null {
+): { release: Evidence; sources: string[] } | null {
   const known = new Set(retired.map((row) => row.source));
   for (const release of releases) {
-    const sources = namedIn(release).filter((source) => !known.has(source));
+    const sources = retiredBefore(release.provenance).filter((source) => !known.has(source));
     if (sources.length > 0) return { release, sources };
   }
   return null;

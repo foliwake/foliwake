@@ -1,6 +1,6 @@
 // The work of `sources.removePlan` and `sources.remove`: the steps of
 // src/operations/source-removal/ over a site's settings, its state database and its storage.
-import { openSiteContentRoot, publishedPagesReader } from '../../operations/site-content.js';
+import { publishedPagesReader } from '../../operations/site-content.js';
 import {
   type RemovalPlan,
   type RemovalWarning,
@@ -61,7 +61,6 @@ async function jobOf(runtime: CoreRuntime, siteId: string, source: string) {
     store: openStore(site.store),
     publishedPages: publishedPagesReader(site),
     settings: () => settingsNow(runtime, siteId),
-    openContent: () => openSiteContentRoot(site, { persistIdentity: false }),
     now: () => new Date(),
   };
 }

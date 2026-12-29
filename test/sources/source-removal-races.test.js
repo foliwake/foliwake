@@ -74,7 +74,7 @@ describe('work that read the source before it was taken out', () => {
     assert.deepEqual(await site.pages('live'), live);
   });
 
-  test('a publication at the same moment: either its pages are live and nothing is removed, or the reverse', async (t) => {
+  test('a publication at the same moment: its pages are live and nothing is removed, or the reverse', async (t) => {
     const site = await movedSite(t);
     const { publisher, inputs, close } = await pinned(site);
     t.after(close);

@@ -18,7 +18,6 @@ import type { CredentialedSite } from '../sites/config.js';
 import { createSiteContext } from '../sites/context.js';
 import { sitePrivateValues } from '../sites/private-values.js';
 import { loadRegistry } from '../sources/registry.js';
-import { readRetiredFile, refuseRetired } from '../sources/retirement.js';
 import { type NotReread, type ScopeReport, type ScopeRequest, notRereadItems } from '../sources/scoped.js';
 import { type SnapshotItem, type SnapshotId, readManifest, readSelection, snapshotDir } from '../sources/snapshots.js';
 import type { Store } from '../store/types.js';
@@ -100,40 +99,6 @@ export interface SiteEngine {
   close(): void;
 }
 
-/**
- * The reads of a source's snapshots. `site` is as it was when this process started, and a source may have been taken
- * out for good since: none of them reads it then (SOURCE_RETIRED).
- */
-function snapshotReads(site: CredentialedSite): Pick<SiteEngine, 'selected' | 'notReread' | 'snapshotView'> {
-  async function refuseGone(sourceId: string): Promise<void> {
-    refuseRetired(await readRetiredFile(site.dbPath, site.id), [{ id: sourceId, plugin: '' }]);
-  }
-
-  return {
-    async selected(sourceId) {
-      await refuseGone(sourceId);
-      const selection = await readSelection(site, sourceId);
-      if (!selection) return null;
-      const { items } = await readManifest(site, sourceId, selection.snapshot);
-      const { snapshot, sequence } = selection;
-      return { snapshot, sequence, items: items.map(({ native_id, page_id, path }) => ({ native_id, page_id, path })) };
-    },
-    async notReread(sourceId, snapshot) {
-      await refuseGone(sourceId);
-      const selection = await readSelection(site, sourceId);
-      const manifest = await readManifest(site, sourceId, snapshot as SnapshotId);
-      if (selection && selection.snapshot === snapshot) {
-        return notRereadItems(sourceId, snapshotDir(site, sourceId, selection.snapshot), manifest, selection);
-      }
-      return manifest.items.map(({ native_id, page_id, path }) => ({ source: sourceId, native_id, page_id, path }));
-    },
-    async snapshotView(sourceId, snapshot) {
-      await refuseGone(sourceId);
-      return loadSnapshotView(site, sourceId, snapshot);
-    },
-  };
-}
-
 /** The production engine of a configured site (S3 store, its state directory, its cache purger). */
 export async function createSiteEngine(site: CredentialedSite, testSeams?: { /** TEST-ONLY: further plugin IDs a scoped update accepts (fixture connectors). */ scopedPlugins?: readonly string[] }): Promise<SiteEngine> {
   const { openStore } = await import('../store/index.js');
@@ -187,7 +152,21 @@ export async function createSiteEngine(site: CredentialedSite, testSeams?: { /**
         ...(result.scope ? { scope: result.scope } : {}),
       };
     },
-    ...snapshotReads(site),
+    async selected(sourceId) {
+      const selection = await readSelection(site, sourceId);
+      if (!selection) return null;
+      const manifest = await readManifest(site, sourceId, selection.snapshot as SnapshotId);
+      return { snapshot: selection.snapshot, sequence: selection.sequence, items: manifest.items.map((i) => ({ native_id: i.native_id, page_id: i.page_id, path: i.path })) };
+    },
+    async notReread(sourceId, snapshot) {
+      const selection = await readSelection(site, sourceId);
+      const manifest = await readManifest(site, sourceId, snapshot as SnapshotId);
+      if (!selection || selection.snapshot !== snapshot) return manifest.items.map((i) => ({ source: sourceId, page_id: i.page_id, native_id: i.native_id, path: i.path }));
+      return notRereadItems(sourceId, snapshotDir(site, sourceId, selection.snapshot), manifest, selection);
+    },
+    snapshotView(sourceId, snapshot) {
+      return loadSnapshotView(site, sourceId, snapshot);
+    },
     preview({ pages, requestedBy, precommit, precommitTimeoutMs, onProgress }) {
       return runContentOperation(site, { kind: 'preview', pages, requestedBy, precommit, precommitTimeoutMs, ...(onProgress ? { onProgress } : {}) });
     },

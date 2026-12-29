@@ -43,7 +43,7 @@ for (const preservesLayout of [false, true]) {
 
       const marked = await site.remove('drive', plan.expect);
       assert.deepEqual([marked.next, marked.inSettings, marked.retired.by], ['preview', false, 'operator:cli']);
-      assert.match(marked.preview.problem, /still holds 3 page\(s\) of a removed source/);
+      assert.match(marked.preview.problem, /was made before the removal/);
       const listed = await site.core((caller) => caller.sources.list({ site: 'a' }));
       assert.deepEqual(
         listed.sources.map((source) => source.id),

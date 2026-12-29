@@ -2,12 +2,12 @@
 // that go before a real new preview, traces of a plan, and the editor integration (src/operations/source-removal/).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
-import { createSiteEngine, integrationDbPath } from '../../dist/integration/engine.js';
+import { integrationDbPath } from '../../dist/integration/engine.js';
 import { openIntegrationStore } from '../../dist/integration/store.js';
 import { contentFolderRoot } from '../../dist/operations/site-content.js';
 import { finishRemoval } from '../../dist/operations/source-removal/removal.js';
@@ -28,7 +28,7 @@ const checkedOf = (site) => site.sql('SELECT checked_preview FROM retired_source
 describe('the page ledger', () => {
   useFixturePlugins();
 
-  test('a folder in place of the sources is refused on a site that had others, also with one folder left', async (t) => {
+  test('a folder in place of the sources is refused where others were, also with one folder left', async (t) => {
     const site = await movedSite(t, { sources: ['git', 'drive'], old: ['drive'], folder: true });
     await mark(site, 'drive');
     const raw = await site.readSettings();
@@ -90,6 +90,34 @@ describe('the comparison with the new preview', () => {
     assert.deepEqual(checkedOf(site), [null]);
   });
 
+  test('a preview from before the removal is not taken, also when the source never had a page', async (t) => {
+    const site = await removalSite(t);
+    await site.prepare();
+    await site.sync('git');
+    for (const source of ['drive', 'docs']) await site.disable(source);
+    await succeeded(site.startPreview(), 'a preview that holds what it will hold after the removal');
+    const answer = await site.remove('drive', (await site.plan('drive')).expect);
+    assert.deepEqual([answer.next, answer.preview.checked], ['preview', false]);
+    assert.match(answer.preview.problem, /was made before the removal/);
+    assert.deepEqual(checkedOf(site), [null]);
+    await succeeded(site.startPreview(), 'preview');
+    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).preview.checked, true);
+  });
+
+  test('a plan and the comparison leave the old pin of a running process alone', async (t) => {
+    const site = await movedSite(t);
+    await site.remove('drive', (await site.plan('drive')).expect);
+    await succeeded(site.startPreview(), 'preview');
+    const pin = path.join(site.stateDir, 'tmp', 'combined-of-dev');
+    await mkdir(pin, { recursive: true });
+    const longAgo = new Date(Date.now() - 3 * 24 * 3_600_000);
+    await utimes(pin, longAgo, longAgo);
+    const { expect, preview } = await site.plan('drive');
+    assert.equal(preview.problem, null, 'it was compared');
+    assert.equal((await site.remove('drive', expect)).preview.checked, true);
+    assert.ok((await stat(pin)).isDirectory());
+  });
+
   test('a rollback after the preview: its live pages are missing there, so another preview is asked for', async (t) => {
     const site = await movedSite(t);
     await site.remove('drive', (await site.plan('drive')).expect);
@@ -126,50 +154,27 @@ describe('the comparison with the new preview', () => {
 describe('the editor integration', () => {
   useFixturePlugins();
 
-  const refusalsOf = async (site) => (await site.plan('drive')).refusals.map((refusal) => refusal.code);
-
-  test('a connection that names the source refuses the removal', async (t) => {
-    const site = await movedSite(t);
-    const file = path.join(site.root, 'foliwake.connections.json');
-    const connect = (...connections) => writeFile(file, JSON.stringify({ version: 1, connections }));
-    await connect({ id: 'shop', site: 'a', sourceId: 'drive' }, { id: 'other', site: 'b', sourceId: 'drive' });
-    const [refusal] = (await site.plan('drive')).refusals;
-    assert.equal(refusal.code, 'SOURCE_REMOVE_CONNECTED');
-    assert.match(refusal.message, /\(connections "shop"\)/);
-    await connect({ id: 'shop', site: 'a', sourceId: 'git' });
-    assert.deepEqual(await refusalsOf(site), []);
-    await writeFile(file, '{');
-    assert.match((await failureOf(site.plan('drive'))).message, /foliwake\.connections\.json is not valid JSON/);
-  });
-
-  test('its command that has not ended counts as unfinished work, for as long as it may still run', async (t) => {
+  test('a command that is not at its end refuses the removal, whatever its age', async (t) => {
     const site = await movedSite(t);
     const file = integrationDbPath(await site.settings());
     openIntegrationStore(file).close();
     const db = new DatabaseSync(file);
     t.after(() => db.close());
-    const at = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const long = '2020-01-01T00:00:00.000Z';
     db.prepare(
       'INSERT INTO commands (command_id, connection, kind, idempotency_key, request_hash, actor, pages, state, ' +
-        "created_at, updated_at) VALUES ('c', 'shop', 'confirm-review', 'k', 'h', '{}', '[]', 'accepted', ?, ?)",
-    ).run(at(0), at(0));
-    assert.deepEqual(await refusalsOf(site), ['SOURCE_REMOVE_UNFINISHED']);
-    db.prepare("UPDATE commands SET state = 'succeeded'").run();
-    assert.deepEqual(await refusalsOf(site), []);
-    db.prepare("UPDATE commands SET state = 'accepted', created_at = ?").run(at(25));
-    assert.deepEqual(await refusalsOf(site), []);
-  });
-
-  test('one that was running before the removal reads nothing of the source any more', async (t) => {
-    const site = await movedSite(t);
-    const engine = await createSiteEngine(await site.settings());
-    t.after(() => engine.close());
-    const { snapshot } = await engine.selected('drive');
-    await mark(site, 'drive');
-    const isGone = { code: 'SOURCE_RETIRED' };
-    await assert.rejects(engine.selected('drive'), isGone);
-    await assert.rejects(engine.notReread('drive', snapshot), isGone);
-    await assert.rejects(engine.snapshotView('drive', snapshot), isGone);
-    assert.ok(await engine.selected('git'));
+        'intent_id, created_at, updated_at) ' +
+        "VALUES ('c', 'shop', 'update-preview', 'k', 'h', '{}', '[]', '', 'op', ?, ?)",
+    ).run(long, long);
+    const refusals = async (state) => {
+      db.prepare('UPDATE commands SET state = ?').run(state);
+      return (await site.plan('drive')).refusals;
+    };
+    for (const state of ['accepted', 'preparing-preview', 'reconciling', 'a-state-of-later']) {
+      const [refusal] = await refusals(state);
+      assert.equal(refusal.code, 'SOURCE_REMOVE_COMMANDS');
+      assert.match(refusal.message, /\(update-preview\)\. Start it with the connections they came from/);
+    }
+    for (const state of ['preview-ready', 'succeeded', 'failed']) assert.deepEqual(await refusals(state), []);
   });
 });

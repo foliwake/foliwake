@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
-import { openSiteContentRoot, publishedPagesReader } from '../../dist/operations/site-content.js';
+import { publishedPagesReader } from '../../dist/operations/site-content.js';
 import { markRetired } from '../../dist/operations/source-removal/removal.js';
 import { runSnapshotGc } from '../../dist/sources/snapshot-gc.js';
 import { bucketAdmin } from '../../dist/store/bucket-admin.js';
@@ -216,7 +216,7 @@ function commitAll(code) {
   git(code, 'commit', '-q', '--allow-empty', '-m', 'the code of the test');
 }
 
-/** Release 1, every source synced, previewed and live; then `old` taken off live, disabled, and in the preview again. */
+/** Release 1, every source synced, previewed and live; then `old` off live, disabled, and in the preview again. */
 export async function movedSite(t, options = {}) {
   const site = await removalSite(t, options);
   const { sources = Object.keys(NAMES), old = ['drive', 'docs'], beforePrepare = async () => {} } = options;
@@ -268,7 +268,6 @@ export async function jobOf(site, source, { sources = null, revision = 'any', st
       revision,
       sources: listed.map(({ id, plugin, enabled }) => ({ id, plugin, enabled: enabled !== false })),
     }),
-    openContent: () => openSiteContentRoot(settings, { persistIdentity: false }),
     now: () => new Date(),
   };
 }

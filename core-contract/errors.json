@@ -175,7 +175,7 @@
     "SOURCE_RATE_LIMITED": "unavailable",
     "SOURCE_REMOVE_CHANGED": "conflict",
     "SOURCE_REMOVE_CODE_WAITS": "refused",
-    "SOURCE_REMOVE_CONNECTED": "refused",
+    "SOURCE_REMOVE_COMMANDS": "busy",
     "SOURCE_REMOVE_ENABLED": "refused",
     "SOURCE_REMOVE_LAST": "refused",
     "SOURCE_REMOVE_PAGES_LIVE": "refused",

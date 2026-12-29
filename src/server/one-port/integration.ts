@@ -11,11 +11,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 
 import { type IntegrationService, loadIntegrationConfig, startIntegration } from '../../integration/index.js';
-import { CONNECTIONS_FILE } from '../../integration/config.js';
 import { loadProjectConfig } from '../../sites/config.js';
 import type { ServerSettings } from './settings.js';
 
-export { CONNECTIONS_FILE };
+export const CONNECTIONS_FILE = 'foliwake.connections.json';
 
 export interface ServerIntegration {
   /** The connection IDs it serves. */

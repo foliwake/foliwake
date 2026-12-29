@@ -28,9 +28,6 @@ import { readFile } from 'node:fs/promises';
 import type { Env } from '@foliwake/release-formats/brand';
 import { credentialEnvProblem } from '../sites/credential-env.js';
 
-/** The connections file of `foliwake server`, in its data folder beside the configuration. */
-export const CONNECTIONS_FILE = 'foliwake.connections.json';
-
 export const INTEGRATION_PROTOCOL = 'foliwake-integration/1';
 export const DEFAULT_INTEGRATION_PORT = 8095;
 /** PROVISIONAL (D14): review record (receipt) lifetime. */
@@ -42,7 +39,6 @@ export const DEFAULT_PRECOMMIT_TIMEOUT_MS = 30_000;
 export const MIN_SERVICE_TOKEN_LENGTH = 32;
 export const DEFAULT_FRESHNESS_BUDGET_MS = 60_000;
 export const DEFAULT_COMMAND_DEADLINE_SECONDS = 1800;
-export const MAX_COMMAND_DEADLINE_SECONDS = 24 * 3600;
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,127}$/;
@@ -180,7 +176,7 @@ export function parseIntegrationConfig(raw: unknown, file: string): IntegrationC
       receiptTtlSeconds: positive(file, `${at}.receiptTtlSeconds`, entry.receiptTtlSeconds, DEFAULT_RECEIPT_TTL_SECONDS, 7 * 24 * 3600),
       assertionMaxAgeSeconds: positive(file, `${at}.assertionMaxAgeSeconds`, entry.assertionMaxAgeSeconds, DEFAULT_ASSERTION_MAX_AGE_SECONDS, 3600),
       freshnessBudgetMs: positive(file, `${at}.freshnessBudgetMs`, entry.freshnessBudgetMs, DEFAULT_FRESHNESS_BUDGET_MS, 600_000),
-      commandDeadlineSeconds: positive(file, `${at}.commandDeadlineSeconds`, entry.commandDeadlineSeconds, DEFAULT_COMMAND_DEADLINE_SECONDS, MAX_COMMAND_DEADLINE_SECONDS),
+      commandDeadlineSeconds: positive(file, `${at}.commandDeadlineSeconds`, entry.commandDeadlineSeconds, DEFAULT_COMMAND_DEADLINE_SECONDS, 24 * 3600),
       precommitTimeoutMs: positive(file, `${at}.precommitTimeoutMs`, entry.precommitTimeoutMs, DEFAULT_PRECOMMIT_TIMEOUT_MS, 600_000),
       active: entry.active ?? true,
     };

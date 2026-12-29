@@ -42,7 +42,7 @@ export function retiredSourceProblems(
   const message =
     `only the local folder "${sources[0].id}" is left, and a site with one folder keeps no page ledger: its pages ` +
     `would lose the ids they have beside the removed ${retired.map((row) => `"${row.source}"`).join(', ')}. ` +
-    'Add another source, or put the one you took out back.';
+    'Add another source with a remote upstream.';
   return [{ code: 'SOURCE_ONLY_FOLDER_LEFT', message }];
 }
 

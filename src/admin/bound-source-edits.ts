@@ -11,6 +11,10 @@ type EditProblems = Pick<SourceValidation, 'code' | 'fields'>;
 
 const idOf = (entry: JsonObject): string => String(entry.id);
 
+export const notRemovedHere = (id: string): string =>
+  `Removing source "${id}" is not possible here: pause it, then remove it for good (core sources.remove). ` +
+  'A source is never renamed.';
+
 /** New entries that name a source taken out of the site for good. */
 function returningSources(site: Site, before: readonly JsonObject[], after: readonly JsonObject[]): EditProblems {
   const known = new Set(before.map(idOf));

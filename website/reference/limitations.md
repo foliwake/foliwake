@@ -246,9 +246,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made
     after it, nothing tells that the source had been removed: run the removal again.
   - The folder that keeps the pushed files of a `cli-push` source is not deleted.
-  - A connection of the editor integration is found in `foliwake.connections.json` beside the configuration. One in
-    another file (`integration serve --connections`) is not: take it out first, or that integration does not start
-    again. An integration of the site that runs during a removal has to be restarted.
+  - A removal does not see an editor integration that runs, nor its connections. Stop it first and start it again after:
+    until then it works with its old list of sources and may read the old snapshots of the removed one. It cannot
+    bring its pages back to preview or live. It does not start while a connection names the removed source.
   - After the source with the ID `content` was removed, no other source gets page IDs without a prefix.
 - An enabled source that has never been fetched successfully (no selected snapshot, for example after a Git host's
   rate limit) makes every preview of its site fail with `SOURCE_NOT_SYNCED`, also the source previews of the other

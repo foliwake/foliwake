@@ -221,9 +221,11 @@ The source's files on the server go about a week later, with the cleanup that fo
 `foliwake source gc --apply`. Its credentials stay; the plan names those that no other source uses.
 
 The removal is refused, and nothing is changed, while a page of the source is live, an operation of the site has not
-finished, new code waits in the preview, the live code reads tables of the source, or a connection of the editor
-integration names it; and when it is the only source or only a local folder would be left. Restart an editor
-integration of the site after a removal.
+finished, new code waits in the preview, the live code reads tables of the source, or the editor integration has a
+command that has not ended; and when it is the only source or only a local folder would be left.
+
+**With an editor integration:** let it end its commands and stop it (`foliwake integration serve`, or the server)
+before a removal. Take a connection that names the source out of its file, and start it again after the removal.
 
 **Update every engine of the site first**, and do not go back to an older version after a removal: an older engine knows
 nothing of it. To go back, restore the settings and the state folder from before the removal together.
