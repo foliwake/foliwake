@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,7 @@ import fs, {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -92,7 +94,7 @@ function archiveOf({ first = [], files = FILES, listed = FILES, last = [], manif
 }
 
 /** What is in a data folder but for the lock file of the backups, which stays. */
-const contentOf = (data) => readdirSync(data).filter((name) => name !== '.backup.lock');
+const contentOf = (data) => readdirSync(data).filter((name) => !/^\.(backup|first-start)\.lock/.test(name));
 
 /** Restores into new folders, with `outside` beside them; what the restore said and what is there afterwards. */
 async function restoreOf(archive, { settings = true } = {}) {
@@ -129,7 +131,7 @@ const HOSTILE = {
   'a symbolic link to an absolute place': [[symlink('escape', '/tmp')], /"escape" has an absolute target/],
   'a symbolic link out through another one': [
     [dir('a'), symlink('a/up', '..'), symlink('escape', 'a/up/../outside')],
-    /"escape" passes through another link/,
+    /"escape" leads out of the folder/,
   ],
   'a file below a symbolic link': [
     [symlink('escape', '.'), file('escape/outside', 'x')],
@@ -250,7 +252,7 @@ describe('where an instance is restored', () => {
       mkdirSync(settingsDir);
       const real = fs.openSync;
       fs.openSync = (file, ...args) => {
-        if (!String(file).endsWith('settings/include/proxy.conf')) return real(file, ...args);
+        if (!String(file).includes('settings/include/proxy.conf')) return real(file, ...args);
         throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
       };
       syncBuiltinESMExports();
@@ -277,6 +279,92 @@ describe('where an instance is restored', () => {
     const { instance } = JSON.parse(ran.stdout);
     const facts = ['engine', 'image', 'include', 'madeAt', 'server', 'sites', 'totals'];
     assert.deepEqual([Object.keys(instance).sort(), instance.sites], [facts, ['one']]);
+  });
+
+  test('places that lie in one another are refused before anything is written or cleaned', T, async () => {
+    const root = mkdtempSync(path.join(tmp, 'overlap-'));
+    const [data, other] = ['data', 'other'].map((name) => path.join(root, name));
+    const kept = path.join(data, '.restore', 'backup.tar.gz');
+    mkdirSync(path.dirname(kept), { recursive: true });
+    mkdirSync(other);
+    copyFileSync(archiveOf({}), kept);
+    symlinkSync(data, path.join(other, 'link'));
+    const outside = archiveOf({});
+    const refused = [
+      [kept, {}, /lies in the data folder/],
+      [path.join(other, 'link/.restore/backup.tar.gz'), {}, /lies in the data folder/],
+      [outside, { settingsDir: path.join(data, 'settings') }, /lie in one another/],
+      [outside, { settingsDir: path.join(other, 'link', 'settings') }, /lie in one another/],
+      [outside, { settingsDir: root }, /lie in one another/],
+      [outside, { settingsDir: path.dirname(outside) }, /lies in the settings folder/],
+    ];
+    for (const [archive, options, message] of refused) {
+      await assert.rejects(restoreDataDir(data, archive, options), message);
+      assert.deepEqual([readdirSync(data), readdirSync(path.dirname(kept))], [['.restore'], ['backup.tar.gz']]);
+    }
+  });
+
+  test('settings are not written through a link out of their folder', T, async () => {
+    const root = mkdtempSync(path.join(tmp, 'linked-'));
+    const [data, settingsDir, outside] = ['data', 'settings', 'outside'].map((name) => path.join(root, name));
+    for (const folder of [settingsDir, outside]) mkdirSync(folder);
+    const twoDeep = {
+      ...instanceManifest(),
+      include: [{ path: '/etc/deep/proxy.conf', name: 'deep/proxy.conf' }],
+    };
+    const { '.backup-snapshots/.instance/include/proxy.conf': proxy, ...files } = FILES;
+    files['.backup-snapshots/.instance/include/deep/proxy.conf'] = proxy;
+    const archive = archiveOf({ files, listed: files, manifest: twoDeep });
+    const links = ['.env', 'include', 'include/deep'];
+    for (const name of links) {
+      const link = path.join(settingsDir, name);
+      mkdirSync(path.dirname(link), { recursive: true });
+      symlinkSync(name === '.env' ? path.join(outside, 'env') : outside, link);
+      await assert.rejects(restoreDataDir(data, archive, { settingsDir }), /exists already/, name);
+      assert.deepEqual([readdirSync(outside), contentOf(data)], [[], []]);
+      rmSync(path.join(settingsDir, name.split('/')[0]), { recursive: true });
+      assert.deepEqual(readdirSync(settingsDir), []);
+    }
+  });
+
+  test('killed at any moment while it writes the settings, a restore can be run again', T, async () => {
+    const archive = archiveOf({});
+    const module = new URL('../../dist/server/data-backup.js', import.meta.url).href;
+    let nth = 0;
+    for (let isKilled = true; isKilled; nth++) {
+      const root = mkdtempSync(path.join(tmp, 'again-'));
+      const [data, settingsDir] = ['data', 'settings'].map((name) => path.join(root, name));
+      const script = `import fs from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        let left = ${nth};
+        for (const name of ['openSync', 'writeSync', 'fsyncSync', 'chmodSync', 'linkSync', 'rmSync', 'mkdirSync']) {
+          const real = fs[name];
+          fs[name] = (...args) => {
+            const isSettings = args.some((arg) => String(arg).startsWith(${JSON.stringify(settingsDir)}));
+            if ((isSettings || typeof args[0] === 'number') && left-- === 0) process.kill(process.pid, 'SIGKILL');
+            return real(...args);
+          };
+        }
+        syncBuiltinESMExports();
+        const { restoreDataDir } = await import(${JSON.stringify(module)});
+        await restoreDataDir(...${JSON.stringify([data, archive, { settingsDir }])});`;
+      const args = ['--no-warnings', '--input-type=module', '-e', script];
+      const ran = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+      isKilled = ran.signal === 'SIGKILL';
+      if (!isKilled) assert.equal(ran.status, 0, ran.stderr);
+      const again = await restoreDataDir(data, archive, { settingsDir }).then(
+        () => null,
+        (error) => error.message,
+      );
+      const isDone = /The restore that was stopped is finished now|is not empty/.test(again);
+      assert.ok(again === null || isDone, again);
+      assert.deepEqual(contentOf(data).sort(), ['foliwake.env', 'state']);
+      assert.deepEqual(readdirSync(settingsDir).sort(), ['.env', 'compose.yaml', 'include'], `killed before ${nth}`);
+      const env = readFileSync(path.join(settingsDir, '.env'));
+      assert.deepEqual(env, FILES['.backup-snapshots/.instance/.env']);
+      assert.deepEqual(readdirSync(path.join(settingsDir, 'include')), ['proxy.conf']);
+    }
+    assert.ok(nth > 15, `${nth} moments`);
   });
 
   test('without --settings only the data is restored, and no setting stays in it', T, async () => {

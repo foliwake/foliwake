@@ -3,7 +3,7 @@
 // files of a backup or a restore itself. All of these are known by their exact place, never by a name alone: a site's
 // checkout may have a folder `cache/media` or a file `release-journal` of its own. What an archive cannot keep refuses
 // the backup, by name; nothing is left out in silence.
-import { type Dirent, closeSync, openSync, readSync, readdirSync, readlinkSync } from 'node:fs';
+import { type Dirent, closeSync, lstatSync, openSync, readSync, readdirSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 
 import { isRebuiltCacheFolder } from '../../sites/rebuilt-caches.js';
@@ -21,7 +21,8 @@ export const FILE_LIST = 'foliwake-files.jsonl';
 export const BACKUP_LOCK = '.backup.lock';
 /** The new and the old data while a restore swaps them (swap.ts). */
 export const RESTORE = '.restore';
-const START_LOCK = '.first-start.lock';
+/** Held by whoever starts a server on the data folder, or replaces its data. */
+export const START_LOCK = '.first-start.lock';
 /** The mode of everything a backup writes, and of a database and a setting that a restore puts back. */
 export const PRIVATE_FILE = 0o600;
 export const PRIVATE_FOLDER = 0o700;
@@ -31,10 +32,16 @@ const SIDE_FILE = /-(wal|shm|journal)$/;
 
 export const SQLITE_MAGIC = 'SQLite format 3\0';
 
+/** Entries in one archive, at most: a restore holds the name of each in memory. */
+export const MAX_ENTRIES = 1_000_000;
+
+export const isThere = (file: string): boolean => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
+
 /** Whether an entry directly in the data folder belongs to the tools that work on it, and is no data. */
 export const isToolEntry = (name: string): boolean =>
   [SNAPSHOTS, BACKUP_LOCK, RESTORE, START_LOCK].includes(name.replace(SIDE_FILE, '')) ||
-  name.startsWith(LEFT_SNAPSHOTS);
+  // A folder of copies out of the way, and a lock file that was not finished.
+  [LEFT_SNAPSHOTS, `${BACKUP_LOCK}.`, `${START_LOCK}.`].some((beginning) => name.startsWith(beginning));
 
 /** Whether a folder of the data folder is a cache the server rebuilds: `state/<site>/…`, where a server keeps them. */
 export function isRebuiltCache(relative: string): boolean {
@@ -64,7 +71,8 @@ function place(listing: DataListing, rel: string, entry: Dirent): void {
   else if (entry.isSymbolicLink()) listing.links.push(rel);
   else {
     throw new DataBackupError(
-      `${JSON.stringify(rel)} in the data folder is a socket, a pipe or a device, which a backup cannot keep: remove it.`,
+      `${JSON.stringify(rel)} in the data folder is a socket, a pipe or a device, which a backup cannot keep. ` +
+        `Remove it. ${WITHOUT_BACKUP}.`,
     );
   }
 }
@@ -116,31 +124,50 @@ export function isInside(rel: unknown): rel is string {
   return !rel.split('/').some((step) => step === '' || step === '.' || step === '..');
 }
 
+/** Any system gives up earlier on links that lead to links: such a link leads nowhere. */
+const MAX_HOPS = 40;
+
+const stepsOf = (target: string): string[] => target.split('/').filter((step) => step !== '' && step !== '.');
+
 /**
- * Why a link cannot be kept, or null. It must lead to a place in the folder, and its way there must not pass through
- * another link: only then do the steps of its text say where it leads.
+ * Why a link cannot be kept, or null. It is followed as the system does, through the other links (`targets`, by their
+ * places), and must stay in the folder all the way. It need not lead to anything.
  */
-export function linkProblem(name: string, target: string, links: ReadonlySet<string>): string | null {
-  if (target === '' || path.posix.isAbsolute(target) || target.includes('\0')) return 'has an absolute target';
+export function linkProblem(name: string, targets: ReadonlyMap<string, string>): string | null {
   const at = name.split('/').slice(0, -1);
-  const steps = target.split('/').filter((step) => step !== '' && step !== '.');
-  for (const [i, step] of steps.entries()) {
-    if (step !== '..') at.push(step);
-    else if (at.pop() === undefined) return 'leads out of the folder';
-    if (i < steps.length - 1 && links.has(at.join('/'))) return 'passes through another link';
+  const next = targets.get(name)!;
+  if (path.posix.isAbsolute(next)) return 'has an absolute target';
+  const left = stepsOf(next).reverse();
+  for (let hops = 1; left.length > 0;) {
+    const step = left.pop()!;
+    if (step === '..') {
+      if (at.pop() === undefined) return 'leads out of the folder';
+      continue;
+    }
+    at.push(step);
+    const target = targets.get(at.join('/'));
+    if (target === undefined) continue;
+    if (path.posix.isAbsolute(target)) return 'leads out of the folder';
+    if (++hops > MAX_HOPS) return null;
+    at.pop();
+    left.push(...stepsOf(target).reverse());
   }
   return null;
 }
 
+/** How to update when no backup can be made. The guide says the same. */
+export const WITHOUT_BACKUP =
+  'To update without a backup, save the volume in another way and run `foliwake docker update --no-backup`';
+
 /** Refuses the links that an archive cannot keep, by name. */
 export function checkLinks(root: string, links: readonly string[]): void {
-  const all = new Set(links);
+  const targets = new Map(links.map((rel) => [rel, readlinkSync(path.join(root, rel))]));
   for (const rel of links) {
-    const problem = linkProblem(rel, readlinkSync(path.join(root, rel)), all);
+    const problem = linkProblem(rel, targets);
     if (problem === null) continue;
     throw new DataBackupError(
-      `The link ${JSON.stringify(rel)} in the data folder ${problem}, so a backup cannot keep it: remove it, or put ` +
-        'the file itself there.',
+      `The link ${JSON.stringify(rel)} in the data folder ${problem}, so a backup cannot keep it. Remove it, or put a ` +
+        `relative link to a place in the folder there. ${WITHOUT_BACKUP}.`,
     );
   }
 }

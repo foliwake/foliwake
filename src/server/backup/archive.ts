@@ -11,9 +11,11 @@ import {
   type DataListing,
   LEFT_SNAPSHOTS,
   MANIFEST,
+  MAX_ENTRIES,
   PRIVATE_FILE,
   PRIVATE_FOLDER,
   SNAPSHOTS,
+  WITHOUT_BACKUP,
   foldersOf,
 } from './data-files.js';
 import { giveToOwnerOf } from './owner.js';
@@ -71,6 +73,11 @@ function tar(args: readonly string[], cwd: string): Promise<void> {
 
 /** Packs `list` (relative to `dataDir`) into `outFile`. */
 async function pack(dataDir: string, outFile: string, list: readonly string[]): Promise<void> {
+  if (list.length > MAX_ENTRIES) {
+    throw new DataBackupError(
+      `The data has more than ${MAX_ENTRIES} files and folders, which no restore would take. ${WITHOUT_BACKUP}.`,
+    );
+  }
   const listFile = path.join(mkdtempSync(path.join(path.dirname(outFile), '.backup-list-')), 'files');
   try {
     writeFileSync(listFile, list.join('\0'));

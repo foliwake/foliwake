@@ -10,31 +10,19 @@
 // whole `foliwake docker update`: that takes it only for the backup it makes first. So a server that starts during the
 // backup ends it, and settings that change during it make the copy again.
 import { randomBytes } from 'node:crypto';
-import {
-  chmodSync,
-  constants,
-  copyFileSync,
-  existsSync,
-  linkSync,
-  openSync,
-  readSync,
-  closeSync,
-  readlinkSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, openSync, readSync, closeSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 
 import { engineIdentity } from '../../shared/engine-identity.js';
+import { moveToNew } from '../../shared/publish-file.js';
 import type { ProjectConfig } from '../../sites/config.js';
 import { storedSitesIn } from '../../tabular/stored-sites.js';
 import { type ServerStartRecord, readServerStart } from '../one-port/server-start.js';
 import { readArchive } from './archive-reader.js';
 import { type BackupSummary, stageManifest, stagingFolder, vacuumInto, writeArchive } from './archive.js';
 import { type Attempt, type Clock, SYSTEM_CLOCK, untilUndisturbed } from './attempts.js';
-import { withBackupLock } from './backup-lock.js';
+import { finishDecidedSwap, withBackupLock } from './data-locks.js';
 import { type ChangeWatch, watchChanges } from './change-watch.js';
 import {
   DataBackupError,
@@ -63,7 +51,7 @@ import { copyPrivately } from './private-copy.js';
 import { runningWork } from './running-work.js';
 import { readServerProject } from './server-project.js';
 import { type SiteFacts, siteFacts } from './site-facts.js';
-import { finishSwap } from './swap.js';
+import { doOverlap } from './places.js';
 
 export interface InstanceBackupRequest {
   dataDir: string;
@@ -130,16 +118,31 @@ function isInWalMode(file: string): boolean {
   }
 }
 
+/** Whether SQLite opens the database here, with what lies beside it, without writing to it. */
+function isReadable(file: string): boolean {
+  try {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      return db.prepare('SELECT count(*) FROM sqlite_master').get() !== undefined;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 const includeDump = (file: string): DataBackupError =>
   new DataBackupError(
-    `--include: ${file} is a SQLite database that cannot be copied safely while it is in use: its last changes may be ` +
-      'in a file beside it that is not here. Include a finished dump of it (`sqlite3 <file> ".backup <dump>"`).',
+    `--include: ${file} is a SQLite database that cannot be copied safely here: it cannot be opened, or its last changes ` +
+      'may be in a file beside it that is missing. Include a finished dump of it (`sqlite3 <file> ".backup <dump>"`).',
   );
 
 /** The included files that are databases, by their header: they are copied as the server's own ones are. */
 function databasesAmong(files: readonly OutsideFile[]): string[] {
   const databases = files.map(({ source }) => source).filter(isSqlite);
-  const unsafe = databases.find((file) => isInWalMode(file) && !existsSync(`${file}-wal`));
+  const isUnsafe = (file: string) => (isInWalMode(file) && !existsSync(`${file}-wal`)) || !isReadable(file);
+  const unsafe = databases.find(isUnsafe);
   if (unsafe !== undefined) throw includeDump(unsafe);
   return databases;
 }
@@ -153,7 +156,11 @@ function stageOutside(staging: string, outside: readonly OutsideFile[], watch: C
     if (!database) copyPrivately(source, target);
     else {
       writeFileSync(target, '', { mode: PRIVATE_FILE, flag: 'wx' });
-      vacuumInto(database, target);
+      try {
+        vacuumInto(database, target);
+      } catch {
+        throw includeDump(source);
+      }
     }
     return `${INSTANCE}/${name}`;
   });
@@ -327,12 +334,9 @@ async function attempt(
 /** Gives the finished archive its name, never over a file that came there meanwhile. */
 function putNew(part: string, outFile: string): void {
   try {
-    linkSync(part, outFile);
+    moveToNew(part, outFile);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw existsAlready(outFile);
-    // A file system without links; copied and not moved, so that a file that is there refuses it.
-    copyFileSync(part, outFile, constants.COPYFILE_EXCL);
-    chmodSync(outFile, PRIVATE_FILE);
+    throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? existsAlready(outFile) : error;
   }
 }
 
@@ -343,11 +347,14 @@ export async function backupInstance(request: InstanceBackupRequest): Promise<In
   const { dataDir, outFile, clock = SYSTEM_CLOCK, log = () => {} } = request;
   if (!existsSync(dataDir)) throw new DataBackupError(`${dataDir} does not exist.`);
   if (existsSync(outFile)) throw existsAlready(outFile);
+  if (await doOverlap(dataDir, outFile)) {
+    throw new DataBackupError(`${outFile} lies in the data folder: the archive needs a place outside of it.`);
+  }
   const settings = settingsOf(request.instanceDir);
   const included = includedOf(request.include ?? []);
   const part = path.join(path.dirname(outFile), `.${path.basename(outFile)}.${randomBytes(6).toString('hex')}.part`);
   return withBackupLock(dataDir, async () => {
-    finishSwap(dataDir);
+    await finishDecidedSwap(dataDir);
     const prepared = { request, clock, settings, included, server: readServerStart(dataDir) };
     try {
       const summary = await untilUndisturbed((discarded) => attempt(prepared, part, discarded), { clock, log });

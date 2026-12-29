@@ -274,11 +274,23 @@ foliwake docker exec -- source gc --site <site> --apply
 A restore unpacks and checks the whole archive beside the present data, in the same volume, and only then puts it in
 their place. An archive that is cut off or damaged, that does not fit on the disk, or that has names or links leading out
 of the folder is refused, and the volume stays as it is. When a restore is stopped, the old or the new data is there,
-whole; the next start of the server or the next restore finishes it. So with `--replace` the old and the new data must
-both fit on the disk for a moment.
+whole; the next start of the server, the next backup or the next restore finishes it. So with `--replace` the old and the
+new data must both fit on the disk for a moment.
 
-A backup keeps every file and folder, and links that stay inside the data; only the caches that the server fills again
-are left out. Something else in the volume, such as a link to another place, stops the backup, which names it.
+**Finish a restore that was stopped with the image that began it, or a newer one.** Images of `@foliwake/cli` 0.29.0 and
+older do not know of a stopped restore: a server of such an image can start on half of the data and make new files where
+some are missing. A newer image then changes and deletes nothing, and says where both copies are, in the folder
+`.restore` of the volume. Restore the archive into a new volume then, and keep the old one until you need nothing of it.
+While a restore runs, no server starts on its volume.
+
+A backup keeps every file and folder, and every relative link that stays inside the data, also through other links. Only
+the caches that the server fills again are left out. Something that an archive cannot keep stops the backup, which names
+it: a link that leaves the data or has an absolute target, a socket, a pipe or a device. `foliwake docker update` makes a
+backup first, so it stops too, and the server goes on with its image. To go on:
+
+1. Remove what is named, or put a relative link to a place inside the data there, and run the update again. A link in a
+   site's checkout comes from its repository: change it there too.
+2. Or save the volume in another way and update without a backup: `foliwake docker update --no-backup`.
 
 ### Bring a lost server back from one archive
 
@@ -328,7 +340,7 @@ docker run --rm --network none --user 0 \
   <the image of the backup> data restore --from /backup/<archive>.tar.gz --settings /instance
 ```
 
-It never writes over data or settings, puts the settings back as private files (0600, the included files below
+The data, the settings folder and the archive must lie apart from one another. It never writes over data or settings, puts the settings back as private files (0600, the included files below
 `include/`), and does not start the server. Before you do, read `.env` (addresses, ports, `FOLIWAKE_IMAGE`), and make sure
 that the old server does not run any more: two servers must not publish into the same buckets. Then compare each site with
 its bucket, and start:

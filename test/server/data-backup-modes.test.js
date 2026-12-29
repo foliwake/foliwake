@@ -39,7 +39,7 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-backup-modes-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** What is in a data folder but for the lock file of the backups, which stays. */
-const contentOf = (data) => readdirSync(data).filter((name) => name !== '.backup.lock');
+const contentOf = (data) => readdirSync(data).filter((name) => !/^\.(backup|first-start)\.lock$/.test(name));
 
 const modeOf = (file) => (statSync(file).mode & 0o777).toString(8);
 
@@ -67,7 +67,7 @@ async function assertStoreReads(data) {
 
 /** The modes of every file and folder below `root`, by their relative paths. */
 function modesBelow(root) {
-  const names = readdirSync(root, { recursive: true }).filter((name) => name !== '.backup.lock');
+  const names = readdirSync(root, { recursive: true }).filter((name) => !/^\.(backup|first-start)\.lock$/.test(name));
   return Object.fromEntries(names.sort().map((name) => [name, modeOf(path.join(root, name))]));
 }
 

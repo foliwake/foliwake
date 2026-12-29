@@ -12,7 +12,16 @@ import { createGunzip } from 'node:zlib';
 
 import { AcquisitionError } from '../../sources/acquisition/errors.js';
 import { type EntryHeader, type Sink, type TarLimits, parseTar } from '../../sources/acquisition/tar.js';
-import { DataBackupError, FILE_LIST, MANIFEST, SNAPSHOTS, SQLITE_MAGIC, isInside, linkProblem } from './data-files.js';
+import {
+  DataBackupError,
+  FILE_LIST,
+  MANIFEST,
+  SNAPSHOTS,
+  SQLITE_MAGIC,
+  isInside,
+  linkProblem,
+  MAX_ENTRIES,
+} from './data-files.js';
 import { type Listed, type ListedFile, lineReader } from './file-list.js';
 import { MAX_MANIFEST_BYTES, type Manifest, manifestOf } from './manifest.js';
 import { Unpacker } from './unpacker.js';
@@ -23,7 +32,7 @@ const LIST_ENTRY = `${SNAPSHOTS}/${FILE_LIST}`;
 const PER_ENTRY_BYTES = 8 * 1024;
 
 const LIMITS: TarLimits = {
-  maxEntries: 1_000_000,
+  maxEntries: MAX_ENTRIES,
   maxPaxBytes: 1024 * 1024,
   maxTrailingBytes: 1024 * 1024,
   maxPaxKeys: 64,
@@ -252,24 +261,26 @@ function checkDatabases(entries: Entries, databases: readonly string[]): void {
 }
 
 function checkPlaces(entries: Entries): void {
-  const links = new Set([...entries].filter(([, { kind }]) => kind === 'link').map(([name]) => name));
+  const targets = new Map<string, string>();
+  for (const [name, entry] of entries) if (entry.kind === 'link') targets.set(name, entry.target);
   for (const [name, entry] of entries) {
     if (!hasRealFolders(entries, name)) throw damaged(`${quoted(name)} lies below something that is not a folder`);
-    const problem = entry.kind === 'link' ? linkProblem(name, entry.target, links) : null;
+    const problem = entry.kind === 'link' ? linkProblem(name, targets) : null;
     if (problem !== null) throw damaged(`the link ${quoted(name)} ${problem}`);
   }
 }
 
 /** What the tar of macOS adds beside a file. Archives that an earlier version made there have it. */
-const isMacMetadata = (name: string): boolean => name.slice(name.lastIndexOf('/') + 1).startsWith('._');
+const isMacMetadata = (name: string, entry: Entry): boolean =>
+  name.slice(name.lastIndexOf('/') + 1).startsWith('._') && entry.kind === 'file' && !entry.content.isDatabase;
 
 /** Version 1 lists the databases alone: every copy in their folder must be one of them, or it would be lost. */
 function checkCopies(entries: Entries, databases: readonly string[]): void {
   const known = new Set(databases.map((rel) => `${SNAPSHOTS}/${rel}`));
   known.add(MANIFEST_ENTRY);
-  for (const [name, { kind }] of entries) {
-    if (kind === 'dir' || !name.startsWith(`${SNAPSHOTS}/`)) continue;
-    if (known.has(name) || isMacMetadata(name)) continue;
+  for (const [name, entry] of entries) {
+    if (entry.kind === 'dir' || !name.startsWith(`${SNAPSHOTS}/`)) continue;
+    if (known.has(name) || isMacMetadata(name, entry)) continue;
     throw damaged(`its manifest does not name ${quoted(name)}`);
   }
 }

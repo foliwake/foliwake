@@ -27,7 +27,7 @@ import { after, describe, test } from 'node:test';
 
 import { openOperationTable } from '../../dist/core/operations/table.js';
 import { readArchive } from '../../dist/server/backup/archive-reader.js';
-import { withBackupLock } from '../../dist/server/backup/backup-lock.js';
+import { withBackupLock } from '../../dist/server/backup/data-locks.js';
 import { backupDataDir, backupInstance, restoreDataDir } from '../../dist/server/data-backup.js';
 import { recordServerStart } from '../../dist/server/one-port/server-start.js';
 import {
@@ -344,6 +344,12 @@ describe('a backup and an update of the image exclude each other', () => {
   });
 });
 
+test('an archive has no place in the data it is made of', T, async () => {
+  const folder = await instanceFolder(tmp);
+  const { error } = await backup(folder, { outFile: path.join(folder.data, 'backup.tar.gz') });
+  assert.match(error.message, /lies in the data folder/);
+});
+
 describe('nothing of the data is left out in silence', () => {
   test('files of a site that only look like caches or side files, empty folders and links come back', T, async () => {
     const folder = await instanceFolder(tmp);
@@ -407,6 +413,9 @@ describe('an included SQLite database', () => {
     const alone = path.join(path.dirname(cms), 'alone.data');
     copyFileSync(cms, alone);
     assert.match((await backup(folder, { include: [alone] })).error.message, /Include a finished dump/);
+    const broken = path.join(path.dirname(cms), 'broken.data');
+    writeFileSync(broken, Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(5000, 1)]));
+    assert.match((await backup(folder, { include: [broken] })).error.message, /Include a finished dump/);
     live.close();
     const settingsDir = path.join(mkdtempSync(path.join(tmp, 'cms-back-')), 'settings');
     await restoreDataDir(path.join(settingsDir, '../data'), outFile, { settingsDir });

@@ -9,11 +9,12 @@
 // written 0600; keep it as private as the volume. Restore puts it into an empty folder only (backup/restore.ts).
 // With `--instance` the archive also holds the instance's settings, and is one moment of the whole server
 // (backup/instance-backup.ts).
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { type BackupSummary, copyDatabaseAt, stageManifest, writeArchive } from './backup/archive.js';
-import { withBackupLock } from './backup/backup-lock.js';
+import { readArchive } from './backup/archive-reader.js';
+import { finishDecidedSwap, withBackupLock } from './backup/data-locks.js';
 import {
   DataBackupError,
   type DataListing,
@@ -22,7 +23,6 @@ import {
   listData,
   withoutSideFiles,
 } from './backup/data-files.js';
-import { finishSwap } from './backup/swap.js';
 
 export type { BackupSummary } from './backup/archive.js';
 export { DataBackupError, isRebuiltCache } from './backup/data-files.js';
@@ -33,24 +33,36 @@ export { restoreDataDir } from './backup/restore.js';
 const isCheckoutCleaned = (dataDir: string, { files }: DataListing): boolean =>
   files.some((rel) => rel.includes('/.git/objects/') && !existsSync(path.join(dataDir, rel)));
 
-function archive(dataDir: string, outFile: string, listing: DataListing): Promise<BackupSummary> {
+/** A backup is good when a restore would take it. */
+async function assertRestorable(outFile: string): Promise<void> {
+  try {
+    await readArchive(outFile);
+  } catch (error) {
+    rmSync(outFile, { force: true });
+    throw error;
+  }
+}
+
+async function archive(dataDir: string, outFile: string, listing: DataListing): Promise<BackupSummary> {
   checkLinks(dataDir, listing.links);
   const databases = listing.files.filter((rel) => isSqlite(path.join(dataDir, rel)));
   const known = new Set(databases);
   const files = withoutSideFiles(listing.files, known).filter((rel) => !known.has(rel));
-  return writeArchive(dataDir, outFile, {
+  const summary = await writeArchive(dataDir, outFile, {
     databases,
     plain: { ...listing, files },
     copyDatabase: (rel, target) => copyDatabaseAt(path.join(dataDir, rel), target),
     stage: (staging) => [stageManifest(staging, { version: 1, databases })],
   });
+  await assertRestorable(outFile);
+  return summary;
 }
 
 /** Writes the backup of `dataDir` to `outFile` (.tar.gz, 0600); once more when a checkout was cleaned meanwhile. */
 export async function backupDataDir(dataDir: string, outFile: string): Promise<BackupSummary> {
   if (!existsSync(dataDir)) throw new DataBackupError(`${dataDir} does not exist.`);
   return withBackupLock(dataDir, async () => {
-    finishSwap(dataDir);
+    await finishDecidedSwap(dataDir);
     const listing = listData(dataDir);
     try {
       return await archive(dataDir, outFile, listing);

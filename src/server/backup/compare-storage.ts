@@ -61,7 +61,7 @@ function problemOf(error: unknown): string {
   const failure = storeErrorOf(error);
   if (failure) return STORE_FAILURE_TEXTS[failure.kind];
   const code = (error as { code?: unknown } | null)?.code;
-  return `Its state or its storage could not be read${typeof code === 'string' ? ` (${code})` : ''}.`;
+  return `Its state or its storage could not be read${typeof code === 'string' && /^[A-Z_]{3,40}$/.test(code) ? ` (${code})` : ''}.`;
 }
 
 const hasCredentials = (site: Site): site is CredentialedSite => site.missingCredentials.length === 0;

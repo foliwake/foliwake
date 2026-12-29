@@ -1340,7 +1340,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A command that was killed while it held a site's state looks like one that runs, also to a backup. It says which
     one; `foliwake operation recover --break-lock` removes it.
   - A backup needs room for a copy of every database and of the included files in the data volume while it runs.
-  - An archive has at most 1,000,000 entries. A link that passes through another link, or leaves the data, is refused.
+  - An archive has at most 1,000,000 files and folders. A link that leaves the data, a socket or a pipe stops a backup,
+    also the one of `foliwake docker update`; the [guide](/guide/docker-installation#back-up-and-restore) says how to go on.
+  - A restore keeps a server from starting on its data, but does not see one that already runs: stop it first. An image
+    from before this can start on a restore that was stopped halfway; a newer one then only says where both copies are.
   - A state that is older than its bucket is told by `data compare`, not repaired.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site
