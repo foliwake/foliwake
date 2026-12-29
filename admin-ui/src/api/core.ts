@@ -87,6 +87,17 @@ export interface OperationResult {
   siteRelease: string | null;
   generation: number | null;
   previousSiteRelease: string | null;
+  /** What was found in the pages; absent from kinds that read none. */
+  diagnostics?: OperationDiagnostic[];
+}
+
+export interface OperationDiagnostic {
+  code: string;
+  severity: 'error' | 'warning';
+  file: string;
+  line: number;
+  message: string;
+  fix: string | null;
 }
 
 /** What the caller may do on one site (`sites.access`, src/core/sites/access.ts): action → allowed. */
@@ -263,6 +274,12 @@ export class CoreClient {
   /** One step of the removal; `expect` as the shown plan gave it. Answers the plan after it. */
   removeSource = (site: string, source: string, expect: RemovalExpect) =>
     this.call<RemovePlan>('mutation', 'sources.remove', { site, source, expect });
+  /**
+   * A preview of every page from what the sources have now, in place of `preview` (null: there is none) and of no other
+   * one: refused, also right before it is committed, when the preview is another by then. Answers the operation.
+   */
+  previewEveryPage = (site: string, preview: string | null) =>
+    this.call<CoreOperation>('mutation', 'channels.preview', { site, pages: null, expect: { preview } });
   /** What the signed-in account may do on the site, by the role table. */
   access = (site: string) => this.call<SiteAccess>('query', 'sites.access', { site });
   /** What making an earlier release live again would change on live now. Read-only. */

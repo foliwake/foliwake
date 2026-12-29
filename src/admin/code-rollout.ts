@@ -79,6 +79,12 @@ export function adminRuntime(sites: () => Promise<Site[]>, options: AdminRuntime
       const { publisher } = await openSitePublisher({ contentRoot: config.contentRoot, sourceRoots: null, config, onProgress, intent: 'use', linkIntent: linkIntent ?? null });
       return publisher;
     },
+    // Previews that name the preview the caller saw. The dashboard publishes with its own jobs (./operations.ts).
+    contentKinds: ['preview'],
+    async runContent(siteId, request) {
+      const { runContentOperation } = await import('../operations/content-operation.js');
+      return runContentOperation(await find(siteId), request);
+    },
     // The admin reads its configuration file for every request: what it lists now is current.
     async freshSiteSettings(siteId) {
       try {

@@ -1,8 +1,9 @@
-// The preview a removal waits for, in one form: the dashboard makes it as a job of the admin server, and the one a
-// closed page or the command line left running may be a job or a recorded operation of core.
-import type { CoreOperation } from '../../../api/core';
+// The preview a removal waits for, in one form: its own is an operation of core, and one that is made already may also be
+// a job of the admin server («Update preview» on Pages). A list that cannot be read whole says nothing: that no preview
+// is being made is never concluded from it.
+import type { CoreOperation, OperationDiagnostic } from '../../../api/core';
 import type { Job, Problem } from '../../../api/types';
-import { UnusableAnswer } from './answers';
+import { UnusableAnswer, ifGiven, isExact, isLikeObject, isListOf, isObject, isOneOf, isText, orNull } from './answers';
 
 export interface PreviewWork {
   id: string;
@@ -17,14 +18,13 @@ export interface PreviewWork {
   problems: Problem[];
 }
 
-function stepOfJob({ progress = [] }: Job): PreviewWork['step'] {
+function stepOfJob({ progress }: Job): PreviewWork['step'] {
   const last = progress?.at(-1)?.id;
-  if (last === 'checking') return 'checking';
-  return last === 'preparing' ? 'preparing' : null;
+  return last === 'checking' || last === 'preparing' ? last : null;
 }
 
-export function previewOfJob(job: Job): PreviewWork {
-  const { id, state, code, message, problems = [], result } = job;
+function previewOfJob(job: Job): PreviewWork {
+  const { id, state, code, message, problems, result } = job;
   return {
     id,
     from: 'job',
@@ -36,7 +36,12 @@ export function previewOfJob(job: Job): PreviewWork {
   };
 }
 
-export function previewOfOperation({ id, state, stage, result, error }: CoreOperation): PreviewWork {
+function problemOf({ code, severity, file, line, message, fix }: OperationDiagnostic): Problem {
+  const about = { source: null, page: null, url: null, details: null, facts: {} };
+  return { ...about, code, severity, file, line, message, hint: fix };
+}
+
+function previewOfOperation({ id, state, stage, result, error }: CoreOperation): PreviewWork {
   return {
     id,
     from: 'operation',
@@ -44,39 +49,48 @@ export function previewOfOperation({ id, state, stage, result, error }: CoreOper
     step: stage === 'validating' ? 'checking' : null,
     release: result?.siteRelease ?? null,
     error: error ?? null,
-    problems: [],
+    problems: (result?.diagnostics ?? []).map(problemOf),
   };
 }
 
 export const isUnfinished = ({ state }: Pick<PreviewWork, 'state'>): boolean =>
   state === 'queued' || state === 'running';
 
-const isPreviewOf = (one: unknown, site: string): boolean => {
-  const { id, kind, state, site: of } = (one ?? {}) as Partial<Job>;
-  return typeof id === 'string' && typeof state === 'string' && kind === 'preview' && of === site;
+const isDiagnostic = isLikeObject({ code: isText, severity: isText, file: isText, message: isText });
+const isResult = isLikeObject({ siteRelease: ifGiven(orNull(isExact)), diagnostics: ifGiven(isListOf(isDiagnostic)) });
+const isError = isLikeObject({ code: isText, message: isText });
+
+const OPERATION = {
+  id: isExact,
+  kind: isText,
+  state: isOneOf(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
 };
+const JOB = { id: isExact, kind: isText, state: isOneOf(['running', 'succeeded', 'failed', 'cancelled']) };
+/** What only a preview is read for. */
+const PREVIEW = { kind: isOneOf(['preview']), result: ifGiven(orNull(isResult)), error: ifGiven(orNull(isError)) };
 
-/** The preview that was started; anything else is thrown. */
-export function startedIn(answer: unknown, site: string): PreviewWork {
-  const job = (answer as { job?: Job } | null | undefined)?.job;
-  if (job === undefined || !isPreviewOf(job, site)) throw new UnusableAnswer('The server did not say what it started.');
-  return previewOfJob(job);
+/** The preview that core started, or tells about as `id`; anything else is thrown. */
+export function operationIn(answer: unknown, site: string, id?: string): PreviewWork {
+  const isAsked = id === undefined ? isExact : isOneOf([id]);
+  if (isLikeObject({ ...OPERATION, ...PREVIEW, id: isAsked, site: isOneOf([site]) })(answer)) {
+    return previewOfOperation(answer as CoreOperation);
+  }
+  throw new UnusableAnswer('The server’s answer about the preview cannot be used.');
 }
 
-function listIn(answer: unknown): unknown[] {
-  const list = (answer as { operations?: unknown } | null | undefined)?.operations;
-  if (!Array.isArray(list)) throw new UnusableAnswer('The server’s list of operations cannot be used.');
-  return list;
+/** The previews in a list, each entry of which has to be one of this site. */
+function previewsIn<T extends { kind: string }>(answer: unknown, site: string, form: typeof JOB): T[] {
+  const list = isObject(answer) ? answer.operations : null;
+  const isUsable = isListOf(isLikeObject({ ...form, site: isOneOf([site]) }))(list);
+  const previews = isUsable ? (list as T[]).filter(({ kind }) => kind === 'preview') : null;
+  if (previews !== null && previews.every(isLikeObject(PREVIEW))) return previews;
+  throw new UnusableAnswer('The server’s list of operations cannot be used.');
 }
 
-/** The previews of the site in a list of jobs. */
+/** The previews among the jobs of the admin server. */
 export const jobsIn = (answer: unknown, site: string): PreviewWork[] =>
-  listIn(answer)
-    .filter((one) => isPreviewOf(one, site))
-    .map((one) => previewOfJob(one as Job));
+  previewsIn<Job>(answer, site, JOB).map(previewOfJob);
 
-/** The previews of the site in a list of recorded operations. */
+/** The previews among the operations core recorded. */
 export const operationsIn = (answer: unknown, site: string): PreviewWork[] =>
-  listIn(answer)
-    .filter((one) => isPreviewOf(one, site))
-    .map((one) => previewOfOperation(one as CoreOperation));
+  previewsIn<CoreOperation>(answer, site, OPERATION).map(previewOfOperation);

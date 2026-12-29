@@ -71,7 +71,7 @@ export function Refusals({ plan }: { plan: RemovePlan }) {
 
 function RepairPlan({ plan }: { plan: RemovePlan }) {
   return (
-    <div className="grid gap-2" data-testid="removal-repair">
+    <div className="grid gap-2 wrap-anywhere" data-testid="removal-repair">
       <p>
         This site has lost removals that were made before: <strong>{quoted(plan.expect.repair)}</strong>.
       </p>

@@ -6,6 +6,7 @@ import { previewChanges } from '../../operations/preview-changes.js';
 import { openStore } from '../../store/index.js';
 import { refusal } from '../errors.js';
 import { requireGrant, requireSiteAccess } from '../grants.js';
+import { runsContent } from '../runtime.js';
 import { executorOf } from '../operations/executor-of.js';
 import type { Handler } from '../operations/executor.js';
 import type { Operation } from '../operations/schemas.js';
@@ -48,7 +49,7 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
-  if (!ctx.runtime.runContent)
+  if (!runsContent(ctx.runtime, 'publish'))
     throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
   const grant = requireGrant(ctx.grant);

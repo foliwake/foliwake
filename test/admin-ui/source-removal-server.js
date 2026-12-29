@@ -7,7 +7,7 @@ export const failure = (code, message = `${code} happened`) => Object.assign(new
 
 export const network = () => failure('NETWORK', 'The admin server could not be reached.');
 
-/** A preview job of the admin server, as far as a removal reads it. */
+/** A preview as the admin server lists its jobs, and near enough to how core records an operation. */
 export const jobOf = (over = {}) => ({
   id: 'job_1',
   kind: 'preview',
@@ -33,8 +33,9 @@ export class RemovalServer {
   difference = null;
   /** The states the next preview goes through after it was accepted. */
   previewStates = ['running', 'succeeded'];
+  /** Of «Update preview», kept by the admin server. */
   jobs = [];
-  /** Previews core recorded: of the command line. */
+  /** What core recorded: the previews of a removal, here or from the command line. */
   operations = [];
   /** Every request that writes, in order. */
   sent = [];
@@ -98,24 +99,34 @@ export class RemovalServer {
     if (!this.problem()) this.checked = true;
   }
 
-  /** A preview starts; `list`: the jobs, or the operations of core. */
-  accept(list = this.jobs) {
-    const job = jobOf({ id: `job_${this.jobs.length + this.operations.length + 1}` });
-    job.states = [...this.previewStates];
-    list.unshift(job);
-    return job;
+  /** A preview starts in place of `expected`; `list`: the jobs, or the operations of core. */
+  accept(list = this.operations, expected = this.preview) {
+    const work = jobOf({ id: `op_${this.jobs.length + this.operations.length + 1}` });
+    Object.assign(work, { states: [...this.previewStates], expected });
+    list.unshift(work);
+    return work;
+  }
+
+  /** It is committed only in place of the preview it was asked for. */
+  commit(work) {
+    if (work.expected !== this.preview) return this.fail(work, 'PREVIEW_CHANGED', 'The preview changed.');
+    this.preview = `sr_of_${work.id}`;
+    this.madeAfter = this.preview;
+    work.result = { state: 'done', siteRelease: this.preview };
+  }
+
+  fail(work, code, message) {
+    Object.assign(work, { state: 'failed', code, message, error: { code, message } });
   }
 
   /** The list one read later. */
   advance(list) {
-    for (const job of list) {
-      job.state = job.states.shift() ?? job.state;
-      if (job.state === 'succeeded' && !job.result) {
-        this.preview = `sr_of_${job.id}`;
-        this.madeAfter = this.preview;
-        job.result = { state: 'done', siteRelease: this.preview };
-      }
-      if (job.state === 'failed') Object.assign(job, { code: 'PAGE_INVALID', message: 'A page has no title.' });
+    for (const work of list) {
+      const isOver = work.states.length === 0;
+      work.state = work.states.shift() ?? work.state;
+      if (isOver) continue;
+      if (work.state === 'succeeded') this.commit(work);
+      else if (work.state === 'failed') this.fail(work, 'PAGE_INVALID', 'A page has no title.');
     }
     return { operations: list };
   }
@@ -140,10 +151,12 @@ export class RemovalServer {
           return this.plan();
         });
       },
-      startPreview: () => {
-        this.sent.push({ name: 'preview' });
-        return this.answer('preview', () => ({ job: this.accept() }));
+      startPreview: (expected) => {
+        this.sent.push({ name: 'preview', expected });
+        return this.answer('preview', () => this.accept(this.operations, expected));
       },
+      operation: (id) =>
+        this.answer('operation', () => this.advance(this.operations).operations.find((one) => one.id === id)),
       jobs: () => this.answer('jobs', () => this.advance(this.jobs)),
       operations: () => this.answer('operations', () => this.advance(this.operations)),
     };

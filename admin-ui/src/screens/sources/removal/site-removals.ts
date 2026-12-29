@@ -34,7 +34,7 @@ export class SiteRemovals {
     return () => void this.views.delete(view);
   };
 
-  /** Opens the dialog: on the run that waits or works, else on a new one, which begins with the plan of now. */
+  /** Opens the dialog: on the run that goes on, else on a new one, which begins with the plan of now. */
   show(source: string, name: string): void {
     this.open = this.kept.get(source) ?? this.begin(source, name);
     this.changed();
@@ -51,7 +51,6 @@ export class SiteRemovals {
   hide(): void {
     if (this.open === null) return;
     const { source } = this.open;
-    if (!isWorking(this.open)) this.kept.delete(source);
     if (this.isStale) this.focusNext = source;
     this.open = null;
     this.changed();
@@ -73,8 +72,16 @@ export class SiteRemovals {
 
   private changed(): void {
     if (this.working().length > 0) this.isStale = true;
+    this.forgetOver();
     this.version += 1;
     for (const view of this.views) view();
+  }
+
+  /** A run that ended, or asks, while nobody looks is dropped: what is left is in the plan of the next one. */
+  private forgetOver(): void {
+    for (const [source, removal] of this.kept) {
+      if (removal !== this.open && !isWorking(removal)) this.kept.delete(source);
+    }
   }
 }
 

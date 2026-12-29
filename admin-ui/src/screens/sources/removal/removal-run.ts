@@ -12,7 +12,7 @@ import type { RemovalExpect, RemovePlan } from '../../../api/source-removal-type
 import { pollDelay } from '../../storage/run/latest-read';
 import { planIn } from './answers';
 import { isOwnChange } from './own-change';
-import { type PreviewWork, isUnfinished, jobsIn, operationsIn, startedIn } from './preview-work';
+import { type PreviewWork, isUnfinished, jobsIn, operationIn, operationsIn } from './preview-work';
 
 export type RemovalStep = 'repair' | 'remove' | 'preview' | 'compare';
 
@@ -53,8 +53,10 @@ export interface RemovalView {
 export interface RemovalServer {
   plan: (source: string) => Promise<unknown>;
   remove: (source: string, expect: RemovalExpect) => Promise<unknown>;
-  /** Starts a preview of every page from what the sources have now. */
-  startPreview: () => Promise<unknown>;
+  /** Starts a preview of every page in place of `expected`, and of no other one. */
+  startPreview: (expected: string | null) => Promise<unknown>;
+  /** One recorded operation. */
+  operation: (id: string) => Promise<unknown>;
   /** The jobs of the admin server, and the operations core recorded. */
   jobs: () => Promise<unknown>;
   operations: () => Promise<unknown>;
@@ -76,6 +78,8 @@ const MAX_FAILED_READS = 10;
 
 /** The plan that was agreed to is not the one of now. */
 const CHANGED: ReadonlySet<string> = new Set(['SOURCE_REMOVE_CHANGED', 'CONFIG_CONFLICT']);
+/** The preview that was to be replaced is not the one of now; it was left as it is. */
+const PREVIEW_CHANGED = 'PREVIEW_CHANGED';
 /** No answer, or one that does not say how the request ended. */
 const UNDECIDED: ReadonlySet<string> = new Set(['NETWORK', 'INTERNAL', 'INTERNAL_SERVER_ERROR', 'ANSWER_UNUSABLE']);
 
@@ -156,7 +160,7 @@ export class RemovalRun {
   private agreed = false;
   /** Why it has to be asked again; null: it was not asked yet. */
   private again: AskedAgain | null = null;
-  /** The answer that would tell which revision this run gave the settings was lost. */
+  /** An answer was lost: what this run did and what somebody else did cannot be told apart. */
   private isUnsure = false;
   private previewed = false;
   private waited = false;
@@ -258,8 +262,7 @@ export class RemovalRun {
     }
     this.did(stepOf(before));
     if (after.next === 'remove') return 'incomplete';
-    if (this.isUnsure) this.askAgain('changed');
-    else this.keepYes(before, before.expect.preview);
+    this.keepYes(before, before.expect.preview);
     return null;
   }
 
@@ -275,14 +278,14 @@ export class RemovalRun {
 
   /** The yes goes on when only the step that was sent changed the plan; `preview`: the release it should have. */
   private keepYes(before: RemovePlan, preview: string | null): void {
-    if (!isOwnChange(before, this.plan!, preview)) this.askAgain('changed');
+    if (this.isUnsure || !isOwnChange(before, this.plan!, preview)) this.askAgain('changed');
   }
 
   /** After a request without an answer: the plan of now says whether it was done. Thrown when it does not show. */
   private async askWhatWasDone(before: RemovePlan, error: unknown): Promise<void> {
+    this.isUnsure = true;
     if (isSameStep(before, await this.askPlan())) throw error;
     this.change({ notice: LOST });
-    this.isUnsure = before.inSettings;
   }
 
   private async previewStep(before: RemovePlan): Promise<RemovalOutcome | null> {
@@ -306,31 +309,36 @@ export class RemovalRun {
 
   private async ownPreview(before: RemovePlan): Promise<null> {
     this.previewed = true;
-    const made = await this.makePreview();
+    const made = await this.makePreview(before);
+    if (made?.error?.code === PREVIEW_CHANGED) return this.previewChanged(made.error);
     if (made !== null) this.succeeded(made);
     await this.askPlan();
-    if (made === null) {
-      this.askAgain('changed');
-      return null;
-    }
-    this.did('preview');
-    this.keepYes(before, made.release ?? before.expect.preview);
+    if (made !== null) this.did('preview');
+    this.keepYes(before, made?.release ?? before.expect.preview);
     return null;
   }
 
-  /** Null: what became of it was lost, and the plan does not ask for a preview any more. */
-  private async makePreview(): Promise<PreviewWork | null> {
+  /** Somebody made another preview meanwhile, and this run made none: the plan of now is asked about. */
+  private async previewChanged({ message }: RemovalFailure): Promise<null> {
+    await this.askPlan();
+    this.askAgain('changed', message);
+    return null;
+  }
+
+  /** Null: its answer was lost, and the plan does not ask for a preview any more. */
+  private async makePreview({ expect }: RemovePlan): Promise<PreviewWork | null> {
     const { server, site } = this.work;
     try {
-      return await this.follow(startedIn(await server.startPreview(), site));
+      return await this.follow(operationIn(await server.startPreview(expect.preview), site));
     } catch (error) {
-      if (!isUndecided(error) && !(error instanceof PreviewForgotten)) throw error;
+      if (!isUndecided(error)) throw error;
       return this.findPreview(error);
     }
   }
 
   /** After a request without an answer: the preview may still be made, or be there already. */
   private async findPreview(error: unknown): Promise<PreviewWork | null> {
+    this.isUnsure = true;
     this.change({ notice: LOST });
     const running = await this.unfinishedPreview();
     if (running !== null) return this.follow(running);
@@ -360,9 +368,8 @@ export class RemovalRun {
 
   private async readAgain({ id, from }: PreviewWork): Promise<PreviewWork> {
     const { server, site } = this.work;
-    const isJob = from === 'job';
-    const list = isJob ? jobsIn(await server.jobs(), site) : operationsIn(await server.operations(), site);
-    const found = list.find((one) => one.id === id);
+    if (from === 'operation') return operationIn(await server.operation(id), site, id);
+    const found = jobsIn(await server.jobs(), site).find((one) => one.id === id);
     if (found === undefined) throw new PreviewForgotten();
     return found;
   }

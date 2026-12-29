@@ -3,12 +3,12 @@
 const byAttribute = (name: string, source: string): HTMLElement | null =>
   document.querySelector<HTMLElement>(`[${name}="${CSS.escape(source)}"]`);
 
-export function focusRemoved(source: string) {
+function focusRemoved(source: string) {
   const target = byAttribute('data-removed-name', source) ?? byAttribute('data-open-source', source);
   (target ?? document.querySelector<HTMLElement>('main'))?.focus();
 }
 
-/** After the dialog gave the focus back to its opener: only when that did not work. */
+/** Only when nothing has the focus: a person who went on elsewhere keeps it. */
 export function focusRemovedIfLost(source: string) {
   window.requestAnimationFrame(() => {
     if (document.activeElement === null || document.activeElement === document.body) focusRemoved(source);

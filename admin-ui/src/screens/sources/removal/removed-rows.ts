@@ -1,7 +1,7 @@
 // The rows under the list of sources: those taken out of the site for good that something is left of. No list of the
 // server tells which removals are not finished, so the plan of each candidate is asked for. No React here.
 import type { RemovePlan, RetiredSource } from '../../../api/source-removal-types';
-import type { Job, SiteView, SourceView } from '../../../api/types';
+import type { SiteView, SourceView } from '../../../api/types';
 import { isRepair } from './removal-run';
 import { filesGoText, quoted } from './removal-texts';
 
@@ -26,8 +26,6 @@ export interface RemovedRow {
   note: string;
 }
 
-const LOST = 'SOURCE_RETIREMENT_LOST';
-
 /** Whether «Remove source…» is offered: a paused source with something upstream. The plan says whether it can be. */
 export const isRemovalOffered = ({ enabled, mode, plugin }: Pick<SourceView, 'enabled' | 'mode' | 'plugin'>): boolean =>
   !enabled && mode !== 'working-folder' && plugin !== 'local-markdown';
@@ -42,21 +40,29 @@ export function listedSources(site: Pick<SiteView, 'sources' | 'diagnostics'>, o
   return site.sources.filter(({ id }) => !retired.includes(id) && !out.has(id));
 }
 
-/** The plan of any source tells the removals that were lost. */
-function probeOf(site: Pick<SiteView, 'sources'>, jobs: readonly Job[]): Candidate[] {
-  const [first] = site.sources;
-  const isLost = jobs.some((job) => job.code === LOST);
-  return isLost && first ? [{ source: first.id, plugin: first.plugin, isProbe: true }] : [];
+/** Whether the site ever had a page here; not known: it may have. A new site has no removal to lose. */
+const hasHistory = ({ identity }: Pick<SiteView, 'identity'>): boolean =>
+  !identity || identity.ledger.observed + identity.ledger.bound + identity.ledger.published > 0;
+
+/**
+ * Any plan tells the removals that were lost. When both the settings and the state folder are older copies, nothing else
+ * does: the source is listed as if it had never been removed. A paused one is asked about first, as it was paused then.
+ */
+function probeOf(site: Pick<SiteView, 'sources' | 'identity'>): Candidate[] {
+  const { sources } = site;
+  const isOneFolder = sources.length === 1 && sources[0]?.plugin === 'local-markdown';
+  const asked = sources.find(isRemovalOffered) ?? sources[0];
+  if (isOneFolder || asked === undefined || !hasHistory(site)) return []; // a site with one folder never had a removal
+  return [{ source: asked.id, plugin: asked.plugin, isProbe: true }];
 }
 
 /**
  * Which sources to ask about: those taken out, and those with pages that the settings do not name (an entry deleted by
- * hand, or a state folder from before the removal).
+ * hand, or a state folder from before the removal); without any of them, one source of the site.
  */
 export function candidatesOf(
   site: Pick<SiteView, 'sources' | 'identity'>,
   retired: readonly RetiredSource[],
-  jobs: readonly Job[],
 ): Candidate[] {
   const named = new Set([...site.sources.map((one) => one.id), ...retired.map((one) => one.id)]);
   const missing = (site.identity?.boundSources ?? []).filter((one) => !named.has(one.source));
@@ -64,8 +70,15 @@ export function candidatesOf(
     ...retired.map(({ id, plugin }) => ({ source: id, plugin, isProbe: false })),
     ...missing.map(({ source, plugin }) => ({ source, plugin, isProbe: false })),
   ];
-  return found.length > 0 ? found : probeOf(site, jobs);
+  return found.length > 0 ? found : probeOf(site);
 }
+
+/** The plan of a source in use cannot tell what was lost while the published releases cannot be read. */
+const isUnread = (plan: RemovePlan | null): boolean =>
+  plan === null || plan.refusals.some(({ code }) => code === 'SOURCE_IDENTITY_UNVERIFIED');
+
+/** Whether the question about lost removals got no answer; a plan that is not read is no «nothing was lost». */
+export const isProbeUnread = ({ isProbe }: Candidate, plan: RemovePlan | null): boolean => isProbe && isUnread(plan);
 
 /** About the first one that was lost, whichever source was asked: its removal is what goes on after the repair. */
 function repairRow({ source, expect: { repair } }: RemovePlan): RemovedRow {

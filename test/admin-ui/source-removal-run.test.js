@@ -56,7 +56,8 @@ describe('the whole way', () => {
     await over;
     assert.deepEqual(names(server), ['remove', 'preview', 'remove']);
     assert.deepEqual(server.sent[0].expect, plan.expect, 'exactly as the shown plan gave it');
-    assert.equal(server.sent[2].expect.preview, 'sr_of_job_1', 'the preview this run made');
+    assert.equal(server.sent[1].expected, 'sr_old', 'in place of the preview of the plan, and of no other one');
+    assert.equal(server.sent[2].expect.preview, 'sr_of_op_1', 'the preview this run made');
     assert.deepEqual(run.view.steps, ['remove', 'preview', 'compare']);
     assert.equal(run.view.state.outcome, 'waiting');
     assert.equal(run.view.state.plan.files.removableAfter, '2026-12-27T10:00:00.000Z');
@@ -130,7 +131,7 @@ describe('the yes counts only while nothing but these steps changed the plan', (
 
   test('settings changed by somebody else during the preview: asked before the comparison', async () => {
     const server = new RemovalServer();
-    server.before.jobs = [() => {}, () => server.editSettings()];
+    server.before.operation = [() => server.editSettings()];
     const { run, over, until, yes } = start(server);
     await yes();
     const asked = await until('asking');
@@ -183,6 +184,7 @@ describe('the preview', () => {
   for (const [state, code] of [
     ['failed', 'PAGE_INVALID'],
     ['cancelled', 'PREVIEW_CANCELLED'],
+    ['unknown', 'PREVIEW_FAILED'],
   ]) {
     test(`${state}: the run stops and does not make it again`, async () => {
       const server = new RemovalServer();
@@ -198,8 +200,8 @@ describe('the preview', () => {
   }
 
   for (const [where, list] of [
-    ['a closed page', 'jobs'],
-    ['the command line', 'operations'],
+    ['«Update preview»', 'jobs'],
+    ['a closed page or the command line', 'operations'],
   ]) {
     test(`one that ${where} left running is waited for, not made twice`, async () => {
       const server = new RemovalServer();
@@ -214,21 +216,73 @@ describe('the preview', () => {
     });
   }
 
-  test('a server that was started again does not know it: the plan is asked, no other one is made', async () => {
+  test('a job the server does not know any more: the run stops, and makes no other one', async () => {
     const server = new RemovalServer();
+    server.step(server.plan().expect);
+    server.accept(server.jobs);
     server.before.jobs = [() => {}, () => void (server.jobs = [])];
     const { run, over, yes } = start(server);
     await yes();
     await over;
     assert.equal(run.view.state.error.code, 'PREVIEW_FORGOTTEN');
+    assert.deepEqual(names(server), []);
+  });
+
+  test('an old question answered after somebody else finished the removal: their preview stays', async () => {
+    const server = new RemovalServer();
+    server.step(server.plan().expect);
+    const { run, over, until, yes } = start(server);
+    await until('asking');
+    const theirs = () => {
+      Object.assign(server, { preview: 'sr_theirs', madeAfter: 'sr_theirs', checked: true });
+    };
+    theirs();
+    await yes();
+    await over;
+    assert.equal(server.preview, 'sr_theirs');
+    assert.deepEqual(names(server), ['preview'], 'refused, and not sent again');
+    assert.equal(run.view.state.outcome, 'waiting');
+    assert.equal(run.view.notice, 'The preview changed.');
+    assert.deepEqual(run.view.steps, [], 'this run did nothing');
+  });
+
+  test('another preview while this one was being made: asked about again', async () => {
+    const server = new RemovalServer();
+    server.before.operation = [() => void (server.preview = 'sr_theirs')];
+    const { until, yes } = start(server);
+    await yes();
+    const asked = await until('asking');
+    assert.deepEqual([asked.again, asked.plan.expect.preview], ['changed', 'sr_theirs']);
     assert.deepEqual(names(server), ['remove', 'preview']);
   });
+
+  for (const [what, broken] of [
+    ['a running job without its state', { state: undefined }],
+    ['a state nobody knows', { state: 'paused' }],
+    ['a job of another site', { site: 'b' }],
+    ['a job without an id', { id: '' }],
+    ['a result that names no release rightly', { state: 'succeeded', result: { siteRelease: 7 } }],
+  ]) {
+    test(`a list with ${what} says nothing: no preview is started on it`, async () => {
+      const server = new RemovalServer();
+      server.step(server.plan().expect);
+      const { requests } = server;
+      let reads = 0;
+      // Gone after a few reads: a run that takes the entry for a preview ends too, and fails here.
+      const jobs = async () => ({ operations: (reads += 1) > 3 ? [] : [jobOf(broken)] });
+      Object.defineProperty(server, 'requests', { value: { ...requests, jobs } });
+      const { run, over, yes } = start(server);
+      await yes();
+      await over;
+      assert.equal(run.view.state.error.code, 'ANSWER_UNUSABLE');
+      assert.deepEqual(names(server), []);
+    });
+  }
 
   test('its progress is shown, and a read that fails is made again', async () => {
     const server = new RemovalServer();
     server.previewStates = ['running', 'succeeded'];
-    server.before.jobs = [
-      () => {},
+    server.before.operation = [
       () => {
         throw network();
       },
@@ -260,9 +314,25 @@ describe('lost removals', () => {
     assert.deepEqual(names(server), ['remove', 'remove', 'preview', 'remove']);
   });
 
+  test('written back for a source that is blocked itself: the run tells both', async () => {
+    const server = new RemovalServer();
+    server.lost = ['docs'];
+    const refusals = [{ code: 'SOURCE_REMOVE_ENABLED', message: 'It is enabled.', pages: [], more: 0 }];
+    const { step } = server;
+    server.step = (expect) => {
+      step.call(server, expect);
+      server.refusals = refusals;
+    };
+    const { run, over, yes } = start(server);
+    await yes();
+    await over;
+    assert.equal(run.view.state.outcome, 'blocked');
+    assert.deepEqual(run.view.steps, ['repair'], 'what the dialog says was done');
+  });
+
   test('ones that show during the removal: asked again', async () => {
     const server = new RemovalServer();
-    server.before.jobs = [() => {}, () => void (server.lost = ['docs'])];
+    server.before.operation = [() => void (server.lost = ['docs'])];
     const { until, yes } = start(server);
     await yes();
     const asked = await until('asking');
@@ -284,6 +354,28 @@ describe('an answer that is lost', () => {
     assert.deepEqual(names(server), ['remove']);
     assert.equal(asked.plan.retired.at, '2026-12-20T10:00:00.000Z');
     assert.match(run.view.notice, /Nothing was sent twice/);
+  });
+
+  test('of the removal of a source the settings did not name: asked again too', async () => {
+    const server = new RemovalServer();
+    server.inSettings = false;
+    server.after.remove = [lose];
+    const { until, yes } = start(server);
+    await yes();
+    assert.equal((await until('asking')).again, 'changed');
+    assert.deepEqual(names(server), ['remove']);
+  });
+
+  test('of the comparison: it is done, and nothing is asked', async () => {
+    const server = new RemovalServer();
+    server.step(server.plan().expect);
+    server.madeAfter = server.preview;
+    server.after.remove = [lose];
+    const { run, over, yes } = start(server);
+    await yes();
+    await over;
+    assert.equal(run.view.state.outcome, 'waiting');
+    assert.deepEqual(names(server), ['remove']);
   });
 
   test('when the plan does not show the step: the run stops, and does not send it again', async () => {
@@ -308,10 +400,15 @@ describe('an answer that is lost', () => {
     assert.equal(server.sent.length, 1);
   });
 
-  test('of the preview: the one that is being made is found', async () => {
+  test('of the preview: one that is being made is waited for, and nothing is compared without a new yes', async () => {
     const server = new RemovalServer();
+    server.previewStates = ['running', 'running', 'succeeded'];
     server.after.preview = [lose];
-    const { run, over, yes } = start(server);
+    const { over, run, until, yes } = start(server);
+    await yes();
+    const asked = await until('asking');
+    assert.equal(asked.again, 'changed', 'it may be somebody else’s');
+    assert.deepEqual(names(server), ['remove', 'preview']);
     await yes();
     await over;
     assert.equal(names(server).filter((name) => name === 'preview').length, 1);
@@ -342,7 +439,7 @@ describe('an answer that is lost', () => {
 
 test('a plan that contradicts itself, or is about another source, is not shown', async () => {
   const { planIn } = await importSource('screens/sources/removal/answers.ts');
-  const { jobsIn, startedIn } = await importSource('screens/sources/removal/preview-work.ts');
+  const { jobsIn, operationIn, operationsIn } = await importSource('screens/sources/removal/preview-work.ts');
   const plan = new RemovalServer().plan();
   const asked = { site: 'a', source: 'drive' };
   assert.equal(planIn(plan, asked), plan);
@@ -355,7 +452,18 @@ test('a plan that contradicts itself, or is about another source, is not shown',
     { ...plan, expect: { ...plan.expect, repair: undefined } },
   ];
   for (const answer of wrong) assert.throws(() => planIn(answer, asked), /cannot be used/);
-  assert.throws(() => startedIn({ job: jobOf({ kind: 'publish' }) }, 'a'), /did not say/);
-  assert.throws(() => startedIn(undefined, 'a'), /did not say/);
+  const compared = { release: 'sr_new', problem: null, checked: true };
+  const over = { ...plan, next: 'wait', retired: { at: 'x', by: 'y' }, inSettings: false, preview: compared };
+  assert.equal(planIn(over, asked), over);
+  for (const release of [null, undefined, '']) {
+    const unnamed = { ...over, preview: { ...compared, release } };
+    assert.throws(() => planIn(unnamed, asked), /cannot be used/, 'compared with no preview');
+    const files = { ...over.files, snapshots: 0, bytes: 0 };
+    assert.throws(() => planIn({ ...unnamed, next: 'done', files }, asked), /cannot be used/);
+  }
+  assert.throws(() => operationIn(jobOf({ kind: 'publish' }), 'a'), /cannot be used/);
+  assert.throws(() => operationIn(undefined, 'a'), /cannot be used/);
+  assert.throws(() => operationIn(jobOf(), 'a', 'job_2'), /cannot be used/, 'another one than was asked for');
+  assert.deepEqual(operationsIn({ operations: [jobOf({ kind: 'publish' })] }, 'a'), []);
   assert.throws(() => jobsIn({}, 'a'), /cannot be used/);
 });

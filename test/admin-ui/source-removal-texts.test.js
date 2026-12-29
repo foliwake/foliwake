@@ -8,7 +8,7 @@ import { REMOVABLE_AFTER, RemovalServer } from './source-removal-server.js';
 import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/sources/removal/removal-texts.ts');
-const { candidatesOf, isRemovalOffered, listedSources, nameWithId, rowOf, rowsOf } = await importSource(
+const { candidatesOf, isRemovalOffered, isProbeUnread, listedSources, nameWithId, rowOf, rowsOf } = await importSource(
   'screens/sources/removal/removed-rows.ts',
 );
 
@@ -67,6 +67,13 @@ describe('the steps', () => {
     assert.equal(lines[1].sub, 'Checking every page…');
   });
 
+  test('what follows the yes, and what was done before it was blocked', () => {
+    assert.match(texts.thenText(OUT), /preview of every page is made/);
+    assert.equal(texts.thenText({ ...OUT, next: 'remove' }), 'Then the preview is compared, before any file goes.');
+    assert.equal(texts.doneText([]), null);
+    assert.match(texts.doneText(['repair']), /lost removals were written back/);
+  });
+
   test('at each end', () => {
     assert.deepEqual(statesOf(viewOf({ at: 'ended', plan: WAITING, outcome: 'waiting' })), ['done', 'done', 'done']);
     const differs = { at: 'ended', plan: OUT, outcome: 'differs' };
@@ -85,6 +92,7 @@ describe('the steps', () => {
 describe('what is left under the list of sources', () => {
   const drive = { source: 'drive', plugin: 'google-docs', isProbe: false };
   const listed = { id: 'git', plugin: 'git-markdown' };
+  const folder = { id: 'content', plugin: 'local-markdown' };
   const boundSources = [
     { source: 'git', plugin: 'git-markdown', pages: 2 },
     { source: 'docs', plugin: 'google-docs', pages: 4 },
@@ -99,20 +107,36 @@ describe('what is left under the list of sources', () => {
 
   test('asked about: those taken out, and those with pages that the settings do not name', () => {
     const retired = [{ id: 'drive', plugin: 'google-docs', at: OUT.retired.at }];
-    const asked = candidatesOf({ sources: [listed], identity: { boundSources } }, retired, []);
+    const asked = candidatesOf({ sources: [listed], identity: { boundSources } }, retired);
     assert.deepEqual(
       asked.map((one) => one.source),
       ['drive', 'docs'],
     );
-    assert.deepEqual(candidatesOf({ sources: [listed] }, [], []), []);
+    assert.deepEqual(candidatesOf({ sources: [folder] }, []), []);
   });
 
-  test('an update that failed for lost removals asks any source, and shows only those', () => {
-    const [probe] = candidatesOf({ sources: [listed] }, [], [{ code: 'SOURCE_RETIREMENT_LOST' }]);
-    assert.deepEqual(probe, { source: 'git', plugin: 'git-markdown', isProbe: true });
-    assert.equal(rowOf(probe, PLAN, NOW), null, 'a source in use is no removal');
-    assert.equal(rowOf(probe, null, NOW), null);
+  test('nothing tells of a removal: one source is asked, a paused one first, and shown only for lost removals', () => {
+    const paused = { id: 'drive', plugin: 'google-docs', enabled: false, mode: 'snapshot' };
+    const [probe, ...more] = candidatesOf({ sources: [{ ...listed, enabled: true }, paused] }, []);
+    assert.deepEqual([probe, more], [{ source: 'drive', plugin: 'google-docs', isProbe: true }, []]);
+    assert.equal(rowOf(probe, PLAN, NOW), null, 'a paused source is no removal');
     assert.equal(rowOf(probe, LOST, NOW).state, 'repair');
+  });
+
+  test('a new site is not asked: it has no removal to lose', () => {
+    const paused = { id: 'drive', plugin: 'google-docs', enabled: false, mode: 'snapshot' };
+    const identity = { ledger: { observed: 0, bound: 0, published: 0 }, boundSources: [] };
+    assert.deepEqual(candidatesOf({ sources: [paused], identity }, []), []);
+    const used = { ...identity, ledger: { ...identity.ledger, bound: 2 } };
+    assert.equal(candidatesOf({ sources: [paused], identity: used }, []).length, 1);
+  });
+
+  test('a probe without an answer is told', () => {
+    const probe = { ...drive, isProbe: true };
+    const unverified = { ...PLAN, refusals: [{ code: 'SOURCE_IDENTITY_UNVERIFIED' }] };
+    assert.equal(isProbeUnread(probe, null), true);
+    assert.equal(isProbeUnread(probe, unverified), true, 'the history could not be read');
+    assert.equal(isProbeUnread(probe, PLAN), false);
   });
 
   test('lost removals are said once, about one that was lost and not the source that was asked', () => {

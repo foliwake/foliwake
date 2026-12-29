@@ -1,0 +1,88 @@
+// The removals a page works on (site-removals.ts), without a browser: what goes on while the dialog is closed, and that
+// a finished one is never shown again in place of the plan of today.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { RemovalServer, failure } from './source-removal-server.js';
+import { importSource } from './ts-source.js';
+
+const { SiteRemovals } = await importSource('screens/sources/removal/site-removals.ts');
+
+/** The removals of site `a`, and a wait for what the server of the test does next. */
+function page() {
+  const server = new RemovalServer();
+  const removals = new SiteRemovals(server.requests, 'a');
+  const until = async (check) => {
+    for (let turn = 0; !check(); turn += 1) {
+      assert.ok(turn < 1000, 'it did not happen');
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  const isAt = (at) => () => removals.open?.run.view.state.at === at;
+  return { server, removals, until, isAt };
+}
+
+/** The first request that writes waits until the test answers it. */
+function held(server) {
+  let answer;
+  const answered = new Promise((resolve) => (answer = resolve));
+  server.before.remove = [() => answered];
+  return answer;
+}
+
+test('it goes on while the dialog is closed, and the same run is shown again', async () => {
+  const { server, removals, until, isAt } = page();
+  const answer = held(server);
+  removals.show('drive', 'Old docs');
+  await until(isAt('asking'));
+  const { run } = removals.open;
+  run.confirm();
+  await until(isAt('working'));
+  removals.hide();
+  assert.deepEqual(
+    removals.working().map((one) => one.name),
+    ['Old docs'],
+  );
+  removals.show('drive', 'Old docs');
+  assert.equal(removals.open.run, run);
+  removals.hide();
+  answer();
+});
+
+test('one that failed behind the closed dialog is not shown again: today’s plan is read', async () => {
+  const { server, removals, until, isAt } = page();
+  const answer = held(server);
+  removals.show('drive', 'drive');
+  await until(isAt('asking'));
+  const { run } = removals.open;
+  run.confirm();
+  await until(isAt('working'));
+  removals.hide();
+  server.before.plan = [
+    () => {
+      throw failure('SOURCE_STATE_UNREADABLE');
+    },
+  ];
+  server.before.remove = [];
+  server.editSettings();
+  answer();
+  await until(() => run.view.state.at === 'failed');
+  assert.deepEqual(removals.working(), []);
+  removals.show('drive', 'drive');
+  assert.notEqual(removals.open.run, run);
+  await until(isAt('asking'));
+  assert.equal(removals.open.run.view.state.plan.expect.revision, server.revision);
+});
+
+test('a question nobody answered is asked anew, with nothing sent', async () => {
+  const { server, removals, until, isAt } = page();
+  removals.show('drive', 'drive');
+  await until(isAt('asking'));
+  const { run } = removals.open;
+  removals.hide();
+  assert.equal(removals.isStale, false);
+  removals.show('drive', 'drive');
+  assert.notEqual(removals.open.run, run);
+  assert.deepEqual(server.sent, []);
+});

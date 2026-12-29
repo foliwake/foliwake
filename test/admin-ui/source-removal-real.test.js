@@ -27,16 +27,17 @@ async function dashboard(t, { prepare = async () => {} } = {}) {
   t.after(() => admin.stop());
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   t.after(() => context.close());
-  const open = async () => {
+  /** `isTab`: another tab of the browser that is signed in already. */
+  const open = async ({ isTab = false } = {}) => {
     const page = await context.newPage();
     const problems = [];
     const sent = [];
     page.on('pageerror', (error) => problems.push(error.message));
     page.on('request', (request) => {
-      const name = /\/(sources\.remove|channels\.[a-z]+|preview|publish)$/.exec(request.url())?.[1];
+      const name = /\/(sources\.remove|channels\.[a-z]+|publish)$/.exec(request.url())?.[1];
       if (name && request.method() === 'POST') sent.push({ name, body: request.postDataJSON() });
     });
-    await signInBrowser(page, admin);
+    if (!isTab) await signInBrowser(page, admin);
     const names = () => sent.map((one) => one.name);
     const sources = async () => {
       await page.goto(`${admin.origin}/#/sites/a/sources`);
@@ -47,6 +48,19 @@ async function dashboard(t, { prepare = async () => {} } = {}) {
   };
   return { site, admin, open };
 }
+
+/** Holds what the page asks about the running preview; the answer lets it go on. */
+async function holdPreview({ page }) {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  await page.route(/\/api\/rpc\/operations\.get\?/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+const previewStep = ({ dialog }) => dialog.locator('[data-step="preview"][data-state="run"]');
 
 async function askToRemove({ page }, source) {
   await page.locator(`li[data-source="${source}"]`).getByTestId('source-menu-button').click();
@@ -86,7 +100,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
       await dialog.innerText(),
       /Its files go on \d+ \w+( \d+)? or soon after\. There is nothing left to do here\./,
     );
-    assert.deepEqual(view.names(), ['sources.remove', 'preview', 'sources.remove']);
+    assert.deepEqual(view.names(), ['sources.remove', 'channels.preview', 'sources.remove']);
     assert.deepEqual(view.sent[0].body, { site: 'a', source: 'drive', expect }, 'exactly the plan that was shown');
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await leftOf(view, 'drive', 'waiting').waitFor(STEP);
@@ -103,7 +117,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
   test('a page closed in the middle: Sources says so, and goes on without repeating a step', async (t) => {
     const { site, open } = await dashboard(t);
     const first = await open();
-    await first.page.route('**/api/sites/a/preview', () => {});
+    await first.page.route('**/api/rpc/channels.preview', () => {});
     await askToRemove(first, 'drive');
     await agree(first, 'drive');
     await first.dialog.locator('[data-step="preview"][data-state="run"]').waitFor(STEP);
@@ -116,7 +130,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await second.dialog.getByRole('heading', { name: 'Finish the removal of drive?' }).waitFor();
     await agree(second, 'drive');
     await bodyIn(second, 'ended').waitFor(STEP);
-    assert.deepEqual(second.names(), ['preview', 'sources.remove'], 'the source is out already');
+    assert.deepEqual(second.names(), ['channels.preview', 'sources.remove'], 'the source is out already');
     assert.equal((await site.plan('drive')).next, 'wait');
   });
 
@@ -189,6 +203,185 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     assert.equal(view.names().length, 1);
     assert.equal((await site.plan('drive')).retired, undefined, 'the repair removed nothing');
     assert.notEqual((await site.plan('docs')).retired, undefined);
+  });
+
+  test('a second tab finished it: the old question of the first one replaces no preview', async (t) => {
+    const prepare = async (site) => {
+      await site.remove('drive', (await site.plan('drive')).expect);
+    };
+    const { site, open } = await dashboard(t, { prepare });
+    const [first, second] = [await open(), await open({ isTab: true })];
+    for (const view of [first, second]) {
+      await leftOf(view, 'drive', 'unfinished').getByRole('button').click();
+      await bodyIn(view, 'asking').waitFor(STEP);
+    }
+    await agree(second, 'drive');
+    await bodyIn(second, 'ended').waitFor(STEP);
+    const theirs = await site.previewNow();
+    await agree(first, 'drive');
+    await bodyIn(first, 'ended').waitFor(STEP);
+    assert.equal(await site.previewNow(), theirs, 'the preview of the second tab stays');
+    assert.deepEqual(first.names(), ['channels.preview'], 'refused by the server, and not sent again');
+  });
+
+  test('hidden while it works: a draft of another source stays, and is saved with the settings of now', async (t) => {
+    const { site, open } = await dashboard(t);
+    const view = await open();
+    const { page, dialog } = view;
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await dialog.getByRole('button', { name: 'Hide' }).click();
+    await page.locator('li[data-removed-source="drive"][data-state="working"]').waitFor();
+    await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
+    await page.locator('li[data-source="git"]').getByRole('button', { name: 'Edit settings' }).click();
+    const name = page.getByRole('textbox', { name: 'Display name' });
+    await name.fill('Handbook');
+    release();
+    await page.locator('li[data-removed-source="drive"][data-state="waiting"]').waitFor({ ...STEP, state: 'attached' });
+    assert.equal(await name.inputValue(), 'Handbook', 'the draft is where it was');
+    assert.equal(await name.evaluate((field) => field === document.activeElement), true, 'and so is the focus');
+    await page.getByRole('button', { name: 'Save source settings' }).click();
+    await page.locator('li[data-source="git"]').getByText('Handbook').waitFor(STEP);
+    const [{ sources }] = (await site.readSettings()).sites;
+    assert.deepEqual(
+      sources.map(({ id, displayName }) => [id, displayName]),
+      [
+        ['git', 'Handbook'],
+        ['docs', undefined],
+      ],
+    );
+    assert.deepEqual(view.problems, []);
+  });
+
+  test('the draft is of a source somebody else changed meanwhile: it is refused, and overwrites nothing', async (t) => {
+    const { site, open } = await dashboard(t);
+    const view = await open();
+    const { page, dialog } = view;
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await dialog.getByRole('button', { name: 'Hide' }).click();
+    await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
+    await page.locator('li[data-source="git"]').getByRole('button', { name: 'Edit settings' }).click();
+    const name = page.getByRole('textbox', { name: 'Display name' });
+    await name.fill('Mine');
+    const settings = await site.readSettings();
+    settings.sites[0].sources.find(({ id }) => id === 'git').displayName = 'Theirs';
+    await site.writeSettings(settings);
+    release();
+    // Their change is asked about; the page reads the settings again once nobody looks at the removal.
+    await page
+      .locator('li[data-removed-source="drive"][data-state="unfinished"]')
+      .waitFor({ ...STEP, state: 'attached' });
+    await page.getByRole('button', { name: 'Save source settings' }).click();
+    await page.getByTestId('conflict').waitFor(STEP);
+    assert.equal(await name.inputValue(), 'Mine');
+    const [{ sources }] = (await site.readSettings()).sites;
+    assert.equal(sources.find(({ id }) => id === 'git').displayName, 'Theirs');
+  });
+
+  test('another site is opened while it works: it goes on, and is told on its own site only', async (t) => {
+    const prepare = async (site) => {
+      const settings = await site.readSettings();
+      const [entry] = settings.sites;
+      const other = {
+        ...entry,
+        id: 'b',
+        stateDir: './state/b',
+        liveHosts: ['b.localhost'],
+        sources: [entry.sources[0]],
+      };
+      settings.sites.push({
+        ...other,
+        previewBaseHost: 'preview.b.localhost',
+        storage: { ...entry.storage, bucket: 'site-b' },
+      });
+      await site.writeSettings(settings);
+    };
+    const { site, admin, open } = await dashboard(t, { prepare });
+    const view = await open();
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await view.dialog.getByRole('button', { name: 'Hide' }).click();
+    await view.page.goto(`${admin.origin}/#/sites/b/sources`);
+    await view.page.getByRole('region', { name: 'Sources of b' }).waitFor(STEP);
+    assert.equal(await view.page.locator('[data-removed-source="drive"]').count(), 0);
+    release();
+    const deadline = Date.now() + STEP.timeout;
+    while ((await site.plan('drive')).next !== 'wait') {
+      assert.ok(Date.now() < deadline, 'it did not go on');
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.equal(await view.page.getByTestId('removal-dialog').count(), 0);
+    await view.page.goto(`${admin.origin}/#/sites/a/sources`);
+    await leftOf(view, 'drive', 'waiting').waitFor(STEP);
+    assert.equal(await view.page.locator('li[data-source="drive"]').count(), 0);
+  });
+
+  test('what is left cannot be read: a removal that works stays on the screen, with «Try again»', async (t) => {
+    const { open } = await dashboard(t);
+    const view = await open();
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await view.page.route(/\/api\/rpc\/sources\.list\?/, (route) => route.abort());
+    await view.dialog.getByRole('button', { name: 'Hide' }).click();
+    // The site is read again when another job of the dashboard ends; here by going away and back.
+    await view.page.getByRole('link', { name: 'History' }).click();
+    await view.page.getByRole('link', { name: 'Sources', exact: true }).click();
+    await view.page.getByTestId('removed-sources-failed').waitFor(STEP);
+    await leftOf(view, 'drive', 'working').waitFor(STEP);
+    await view.page.unroute(/\/api\/rpc\/sources\.list\?/);
+    release();
+    await view.page.getByRole('button', { name: 'Try again' }).click();
+    await leftOf(view, 'drive', 'waiting').waitFor(STEP);
+  });
+
+  test('older copies of the settings and of the state folder: the lost removal is found', async (t) => {
+    const prepare = async (site) => {
+      const before = await site.readSettings();
+      await site.remove('docs', (await site.plan('docs')).expect);
+      await site.startPreview();
+      await site.writeSettings(before);
+      site.sql("DELETE FROM retired_sources WHERE source = 'docs'");
+    };
+    const { site, open } = await dashboard(t, { prepare });
+    const view = await open();
+    await leftOf(view, 'docs', 'repair').getByRole('button').click();
+    await view.dialog.getByTestId('removal-repair-yes').click();
+    await bodyIn(view, 'asking').waitFor(STEP);
+    await view.dialog.getByTestId('removal-again').waitFor(STEP);
+    assert.notEqual((await site.plan('docs')).retired, undefined);
+  });
+
+  test('on a phone: nothing is wider than the screen, with a long id in the question', async (t) => {
+    const { open } = await dashboard(t);
+    const view = await open();
+    await view.page.setViewportSize({ width: 390, height: 844 });
+    const long = `drive-${'x'.repeat(58)}`;
+    await view.page.route(/\/api\/rpc\/sources\.removePlan\?/, (route) => {
+      const plan = { site: 'a', source: 'drive', plugin: 'fixture-pages', next: 'remove', inSettings: true };
+      const expect = { revision: 'r', preview: null, repair: [long] };
+      const none = { pages: { live: 0, previewOnly: 0, owned: 0 }, credentials: [long], refusals: [], warnings: [] };
+      const files = { snapshots: 0, bytes: 0, removableAfter: null };
+      return route.fulfill({ json: { result: { data: { ...plan, expect, ...none, files } } } });
+    });
+    await askToRemove(view, 'drive');
+    await bodyIn(view, 'asking').waitFor(STEP);
+    const wider = await view.dialog.evaluate((dialog) => dialog.scrollWidth - dialog.clientWidth);
+    assert.ok(wider <= 0, `${wider} px wider`);
+    const status = view.dialog.getByRole('status');
+    assert.match(await status.innerText(), /The plan is shown/);
+    assert.equal(
+      await view.dialog.getByTestId('removal-body').evaluate((body) => body === document.activeElement),
+      true,
+    );
   });
 
   test('an account that may not remove sources reads who can', async (t) => {

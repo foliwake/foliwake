@@ -43,7 +43,7 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
   const app = useApp();
   const { plugins, api, reloadSite, sourcesAvailable, sourcesReason } = app;
   const [release, setRelease] = useState<ReleaseView | null>(null);
-  const loadRelease = useCallback(async () => {
+  const loadRelease = useCallback(async (): Promise<void> => {
     try {
       setRelease(await api.release(site.id));
     } catch {
@@ -58,7 +58,7 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
   useEffect(() => {
     if (!site.problem) void loadRelease();
   }, [loadRelease, site.problem]);
-  const removals = useSourceRemovals(site, ops.jobs);
+  const removals = useSourceRemovals(site, loadRelease);
   const sources = listedSources(site, takenOut(removals));
   const installed = plugins.plugins.filter(isInstalled);
   const view = release && release.available ? release : null;

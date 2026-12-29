@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 
 import { pluginName } from '../../shared';
 import { useApp } from '../../../app-context';
-import { focusRemoved } from './focus-removed';
+import { focusRemovedIfLost } from './focus-removed';
 import type { RemovedRow, RowState } from './removed-rows';
 import { statusText } from './removal-texts';
 import type { OpenRemoval } from './site-removals';
@@ -92,14 +92,14 @@ function WorkingRow({ removal, show }: { removal: OpenRemoval; show: SourceRemov
 export function RemovedSources({ removals }: { removals: SourceRemovals }) {
   const { rows, working, open, show, readAgain, takeFocus } = removals;
   useEffect(() => {
-    if (rows.state === 'loading') return;
+    if (rows.isWhole === null) return;
     const source = takeFocus();
-    if (source !== null) focusRemoved(source);
+    if (source !== null) focusRemovedIfLost(source);
   }, [rows, takeFocus]);
   const isElsewhere = new Set([...working, ...(open ? [open] : [])].map((one) => one.source));
-  const left = rows.state === 'ready' ? rows.rows.filter((row) => !isElsewhere.has(row.source)) : [];
-  if (rows.state === 'failed') return <ReadFailed onAgain={readAgain} />;
-  if (working.length === 0 && left.length === 0) return null;
+  const left = rows.rows.filter((row) => !isElsewhere.has(row.source));
+  const failed = rows.isWhole === false ? <ReadFailed onAgain={readAgain} /> : null;
+  if (working.length === 0 && left.length === 0) return failed;
   return (
     <section className="grid gap-2" aria-labelledby="removed-sources" data-testid="removed-sources">
       <h2 id="removed-sources">Removed sources</h2>
@@ -111,6 +111,7 @@ export function RemovedSources({ removals }: { removals: SourceRemovals }) {
           <LeftRow key={row.source} row={row} show={show} />
         ))}
       </ul>
+      {failed}
     </section>
   );
 }
@@ -118,7 +119,7 @@ export function RemovedSources({ removals }: { removals: SourceRemovals }) {
 function ReadFailed({ onAgain }: { onAgain: () => void }) {
   return (
     <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm" data-testid="removed-sources-failed">
-      Whether a removal of a source is not finished could not be read.
+      Whether a removal is not finished, or was lost, could not be read.
       <Button type="button" variant="outline" size="sm" onClick={onAgain}>
         Try again
       </Button>

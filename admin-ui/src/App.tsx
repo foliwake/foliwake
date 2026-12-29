@@ -10,11 +10,12 @@ import type {
   ProjectView,
   RawSiteConfig,
   SharedSettings,
-  SiteStatus,
   SiteView,
 } from './api/types';
-import { AppContext, outcomeFromError, type AppState, type CheckRun, type SavedNotice } from './app-context';
+import { AppContext, outcomeFromError, type AppState, type SavedNotice } from './app-context';
 import { roleLabel, useOrganizations } from './organizations';
+import { readInstallation, useRefreshInPlace } from './refresh-in-place';
+import { useSiteChecks } from './site-checks';
 import { writeSite } from './site-save';
 import { siteHash } from './routes';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
@@ -29,8 +30,6 @@ import { ProjectProblems, SiteUnavailable, Toast } from './shell/workspace-notic
 import { replaceHash, useRoute } from './shell/use-route';
 import { Workspace } from './shell/Workspace';
 import { SiteScreen, screenLabel } from './site-screens';
-
-const NO_PLUGINS: PluginRegistryView = { plugins: [], planned: [] };
 
 type Phase =
   | { kind: 'starting' }
@@ -56,8 +55,7 @@ export function App() {
   const [siteRevision, setSiteRevision] = useState<string | null | undefined>(undefined);
   const revisionRef = useRef<string | null>(null);
   const [siteError, setSiteError] = useState<string | null>(null);
-  const [status, setStatus] = useState<AppState['status']>({});
-  const [checks, setChecks] = useState<Record<string, CheckRun>>({});
+  const { status, loadStatus, checks, runCheck, forgetChecks } = useSiteChecks(api);
   const [saved, setSaved] = useState<Record<string, SavedNotice | undefined>>({});
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -70,12 +68,7 @@ export function App() {
   }, []);
 
   const loadAll = useCallback(async () => {
-    const p = await api.project();
-    // A server without content-source integration has no plugin registry (501); don't ask it.
-    const [pl, c] = await Promise.all([
-      p.features?.sourceIntegration === false ? Promise.resolve(NO_PLUGINS) : api.plugins(),
-      api.cdnProviders(),
-    ]);
+    const { project: p, plugins: pl, cdn: c } = await readInstallation(api);
     setProject(p);
     setPlugins(pl);
     setCdn(c);
@@ -183,35 +176,13 @@ export function App() {
     }
   }, [loadAll, toast]);
 
-  const loadStatus = useCallback(
-    async (siteId: string) => {
-      setStatus((s) => ({ ...s, [siteId]: { loading: true } }));
-      try {
-        const result: SiteStatus = await api.siteStatus(siteId);
-        setStatus((s) => ({ ...s, [siteId]: result }));
-      } catch (error) {
-        setStatus((s) => ({
-          ...s,
-          [siteId]: { error: error instanceof Error ? error.message : 'Status unavailable.' },
-        }));
-      }
-    },
-    [api],
-  );
-
-  const runCheck = useCallback<AppState['runCheck']>(async (key, run) => {
-    setChecks((c) => ({ ...c, [key]: { state: 'running' } }));
-    try {
-      const result = await run();
-      setChecks((c) => ({ ...c, [key]: { state: 'done', result } }));
-    } catch (error) {
-      const code = error instanceof ApiError ? error.code : 'ERROR';
-      setChecks((c) => ({
-        ...c,
-        [key]: { state: 'failed', code, message: error instanceof Error ? error.message : 'Check failed.' },
-      }));
-    }
-  }, []);
+  const { shownRevision, refreshInPlace } = useRefreshInPlace(api, { siteId: selectedId, revision }, (read) => {
+    setProject(read.project);
+    setPlugins(read.plugins);
+    setCdn(read.cdn);
+    setSite(read.site);
+    setSiteRevision(read.project.revision);
+  });
 
   const saveSite = useCallback<AppState['saveSite']>(
     async (siteId, raw: RawSiteConfig, what, baseRevision, onWritten) => {
@@ -269,10 +240,10 @@ export function App() {
     } finally {
       setProject(null);
       setSite(null);
-      setChecks({});
+      forgetChecks();
       setPhase({ kind: 'signed-out' });
     }
-  }, [api]);
+  }, [api, forgetChecks]);
 
   if (phase.kind === 'starting' || phase.kind === 'loading') {
     return (
@@ -299,6 +270,7 @@ export function App() {
     sourcesReason: project.features?.reason ?? '',
     cdn,
     reloadAll,
+    refreshInPlace,
     site: site && site.id === selectedId && siteRevision === project.revision ? site : null,
     siteError,
     reloadSite,
@@ -314,7 +286,7 @@ export function App() {
     navigate,
   };
 
-  const screenKey = `${selectedId ?? ''}:${project.revision ?? 'new'}`;
+  const screenKey = `${selectedId ?? ''}:${shownRevision ?? 'new'}`;
 
   return (
     <AppContext.Provider value={state}>

@@ -5,7 +5,7 @@ import { type FormEvent, useId } from 'react';
 import { StepList } from '../../storage/run/StepList';
 import { PlanView, Refusals, Warnings } from './PlanView';
 import { type RemovalState, type RemovalView, isRepair } from './removal-run';
-import { againText, endText, statusText, stepLines } from './removal-texts';
+import { againText, doneText, endText, statusText, stepLines, thenText } from './removal-texts';
 
 import { ProblemList } from '@/components/problem-list';
 import { Spinner } from '@/components/spinner';
@@ -80,7 +80,7 @@ function AskingBody({ view, state, typed, onYes }: BodyProps<Asking> & { typed: 
     <>
       {planView}
       <p className="text-muted-foreground">
-        Then a preview of every page is made and compared, before any file goes. {NEVER_PUBLISHES}
+        {thenText(plan)} {NEVER_PUBLISHES}
       </p>
       <TypedQuestion source={plan.source} typed={typed} onYes={onYes} />
     </>
@@ -111,17 +111,23 @@ function Waiting({ text }: { text: string }) {
   );
 }
 
+/** What was done before it was blocked is said first. */
+function BlockedBody({ view, state }: BodyProps<Ended>) {
+  const done = doneText(view.steps);
+  return (
+    <>
+      {done ? <p data-testid="removal-done-before">{done}</p> : null}
+      {view.notice ? <p>{view.notice}</p> : null}
+      <p>{endText(state.plan, 'blocked')}</p>
+      <Refusals plan={state.plan} />
+      {done ? null : <p className="text-muted-foreground">Nothing was changed by this.</p>}
+    </>
+  );
+}
+
 function EndedBody({ view, state }: BodyProps<Ended>) {
   const { plan, outcome } = state;
-  if (outcome === 'blocked') {
-    return (
-      <>
-        <p>{endText(plan, outcome)}</p>
-        <Refusals plan={plan} />
-        <p className="text-muted-foreground">Nothing was changed by this.</p>
-      </>
-    );
-  }
+  if (outcome === 'blocked') return <BlockedBody view={view} state={state} />;
   return (
     <>
       <Steps view={view} />
