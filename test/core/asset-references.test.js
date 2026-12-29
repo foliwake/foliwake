@@ -135,6 +135,22 @@ test('each wrong reference is told with its name, as page check tells it', T, as
   assert.deepEqual(own, ofPage, 'the same rows, in the same order');
 });
 
+test('any space before the scheme leaves the name with its row, as the lookup does', T, async () => {
+  const config = await project();
+  const spaces = ['&#160;', '&#8195;', '&#65279;', '&#32;'];
+  await write(folder, 'content/a.md', page('a', spaces.map((space) => `![](${space}asset:signs/plain)`).join('\n\n')));
+  const said = await checked(config);
+  const { diagnostics } = await pageCheck(config);
+  assert.deepEqual(
+    said.problems.map(({ name, ...diagnostic }) => diagnostic),
+    diagnostics.filter(({ file }) => file === 'content/a.md'),
+  );
+  assert.deepEqual(
+    said.problems.map(({ name }) => name),
+    spaces.map(() => 'signs/plain'),
+  );
+});
+
 const V2 = 'authoring: blocks-v2\n';
 const NAME = '![x](asset:signs/arn)';
 const PLACES = {

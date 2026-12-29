@@ -32,8 +32,14 @@ const schemeIn = (probe: string): string | null => /^([^:/?#]*):/.exec(probe)?.[
 /** Whether an address has the scheme of the media catalog, in letters of any case. */
 const hasAssetScheme = (url: string): boolean => schemeIn(probeOf(url))?.toLowerCase() === 'asset';
 
-/** What a diagnostic about an address is given (DiagnosticInput `asset`): nothing when it names no item. */
-export const aboutAsset = (url: string): { asset?: string } => (hasAssetScheme(url) ? { asset: url.trim() } : {});
+/**
+ * What a diagnostic about an address is given (DiagnosticInput `asset`): nothing when it names no item. Trimmed as
+ * `isAssetReference` (page-assets.ts) does, so that an address whose item is looked up is always told with its name.
+ */
+export function aboutAsset(url: string): { asset?: string } {
+  const address = url.trim();
+  return hasAssetScheme(address) ? { asset: address } : {};
+}
 
 /**
  * Checks a Markdown link destination. `url` is the destination after the
