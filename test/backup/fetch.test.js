@@ -1,5 +1,6 @@
 // `data backup-fetch` (src/server/backup/remote/fetch.ts): a copy comes back as the file that was sent, private, whole or
 // not at all; the private key is read by `age` alone. With the real `age` where it is installed.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

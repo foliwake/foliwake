@@ -1,6 +1,5 @@
 // What the tests of the remote copies share: the archive of an instance, large enough for several parts, its settings
 // for a bucket, and a patience that does not wait.
-import '../isolate-ledger.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, writeFileSync } from 'node:fs';

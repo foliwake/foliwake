@@ -1,5 +1,6 @@
 // `data backup-send` (src/server/backup/remote/): encrypted before it leaves, whole or not at all, good only once it was
 // read back, and never in the place of another copy.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -80,6 +81,15 @@ describe('a copy that arrives', () => {
     assert.deepEqual(stateNow(), record);
   });
 
+  test('the time it was uploaded is not the time it was read back', T, async () => {
+    let now = Date.now();
+    const clock = { now: () => new Date((now += 1000)), pause: async () => {} };
+    await send({ patience: { clock } });
+    const { uploaded, readBack } = s3.json(RECORD);
+    assert.equal(uploaded.object, readBack.object);
+    assert.ok(uploaded.at < readBack.at);
+  });
+
   test('a second one of the month has a name of its own; nothing is deleted or written over', T, async () => {
     const first = await send();
     const before = new Map(s3.objects);
@@ -90,6 +100,13 @@ describe('a copy that arrives', () => {
     assert.equal(copies().length, 3);
     assert.equal(s3.count('delete'), 0);
     assert.equal(s3.json(RECORD).readBack.object, second.copy.object);
+  });
+
+  test('a bucket that locks each new object takes it: every write states its checksum', T, async () => {
+    s3.state.locksAll = true;
+    await send();
+    await send();
+    assert.equal(copies().length, 3);
   });
 
   test('a new month gets one more', T, async () => {
@@ -154,6 +171,17 @@ describe('what leaves the computer', () => {
       assert.equal(JSON.parse(ran.stdout).copy.object, s3.json(RECORD).readBack.object);
     },
   );
+
+  test('the program that encrypts is told nothing but where programs are', T, async () => {
+    process.env.OBVIOUSLY_FAKE_TOKEN = 'token';
+    try {
+      await send();
+    } finally {
+      delete process.env.OBVIOUSLY_FAKE_TOKEN;
+    }
+    assert.ok(age.calls().includes('--encrypt'));
+    assert.equal(age.calls().includes('OBVIOUSLY_FAKE_TOKEN'), false);
+  });
 
   test('a program that does not encrypt: nothing is sent', T, async () => {
     age.setMode('plain');

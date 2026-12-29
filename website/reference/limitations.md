@@ -1349,7 +1349,21 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the backup starts once more by itself; when that happens twice, it fails and is run again.
 - An archive of a whole instance (`foliwake data backup --instance`, `data restore --settings`, `data compare`) is a command
   of the engine: `foliwake docker backup` and `foliwake docker restore` do not have it yet, so it is run with `docker run`.
-  - The archive is not encrypted and is not sent anywhere. There is no schedule, no status and no rehearsal of a restore.
+  - The archive itself is not encrypted. `foliwake data backup-send` keeps an encrypted copy of it in a bucket
+    ([guide](/guide/docker-installation#backup-bucket)):
+    - There is no schedule, no `foliwake docker` command, no line in the dashboard and no rehearsal of a restore. Whoever
+      runs `backup-status` hears of a copy that is too old; nobody else is told.
+    - Foliwake never deletes a copy. The bucket's own rules do, and they and its locks are set at the provider; a check
+      sees the lock only where the service tells it in S3's way, and does not try whether the key can delete.
+    - The service must take uploads in parts and conditional writes (`If-None-Match`, `If-Match`), also at the end of an
+      upload in parts. One that refuses them is not supported; `backup-check` finds that out. Tried with SeaweedFS only.
+    - An archive is uploaded and read back whole each time, and twice for the first copy of a month: nothing is shared
+      between copies. An upload that was stopped begins again from its start.
+    - A process that is killed can leave parts of an upload without a name in the bucket, for the rule of the bucket to
+      remove. They are no copy, and no command shows them.
+    - Recipients are native public keys of `age` (`age1…`), not SSH keys, passphrases or plugins.
+    - The clock is not checked. A copy is dated by the server's clock; one from the future counts as no good copy.
+    - Two instances with one name in one bucket mix their copies: that is not noticed.
   - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
     from the bucket: a site that was adopted and never published from this server has none there.
   - It and a whole `foliwake docker update` do not exclude each other. An update stops at its own backup while this one

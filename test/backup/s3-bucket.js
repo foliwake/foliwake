@@ -1,7 +1,8 @@
 // A bucket of an S3 service over HTTP, in memory: objects with conditions, ranges and lists, and multipart uploads. It
 // takes one key, notes every request, and refuses what a test says. `fault(call)` answers for a request: null (as usual),
 // `{ status, code }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is done, the answer is lost), or
-// `{ after: n }` (the answer breaks off after n bytes).
+// `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default retention, it takes no write
+// without a checksum header.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
@@ -32,7 +33,7 @@ export async function startBucket({ bucket = 'copies' } = {}) {
   const objects = new Map();
   const uploads = new Map();
   const calls = [];
-  const state = { fault: () => null, ignoresRanges: false, ignoresConditions: false, lock: null };
+  const state = { fault: () => null, ignoresRanges: false, ignoresConditions: false, locksAll: false, lock: null };
   let made = 0;
 
   const stored = (body) => ({ body, etag: `"${md5(body)}"` });
@@ -109,6 +110,9 @@ export async function startBucket({ bucket = 'copies' } = {}) {
     if (!headers.authorization?.includes(`Credential=${KEY_ID}/`)) return no(403, 'InvalidAccessKeyId');
     const declared = headers['x-amz-content-sha256'];
     const isStated = call.kind === 'part' || call.kind === 'put';
+    const md5Header = headers['content-md5'];
+    if (isStated && !md5Header && state.locksAll) return no(400, 'InvalidRequest');
+    if (md5Header && md5Header !== createHash('md5').update(body).digest('base64')) return no(400, 'BadDigest');
     if (isStated && declared !== sha256(body)) return no(400, 'XAmzContentSHA256Mismatch');
     return answers[call.kind](call.key, query, body, headers);
   }

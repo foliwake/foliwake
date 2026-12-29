@@ -86,7 +86,9 @@ class Upload {
 
   async add(part: Buffer): Promise<void> {
     const { store, patience } = this.request;
-    const declared = { bytes: part.length, sha256: createHash('sha256').update(part).digest('hex') };
+    // The MD5: a bucket that locks each new object takes no part without a checksum header.
+    const contentMd5 = createHash('md5').update(part).digest('base64');
+    const declared = { bytes: part.length, sha256: createHash('sha256').update(part).digest('hex'), contentMd5 };
     const partNumber = this.#parts.length + 1;
     const send = () => store.putPart(this.object, this.id, partNumber, streamOf(part, patience.signal), declared);
     const { token } = await patiently(patience, () => unlessAborted(send(), patience.signal));

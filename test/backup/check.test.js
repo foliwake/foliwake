@@ -1,5 +1,6 @@
 // `data backup-check` (src/server/backup/remote/check.ts): it tries what a backup needs, writes nothing into the storage
 // of a site, and says what it does not know.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -119,4 +120,15 @@ test('the command: exit code 1 when a backup would fail, and no secret in what i
   assert.equal(bad.code, 1);
   assert.match(bad.stderr, /does not take the key/);
   for (const { stdout, stderr } of [good, bad]) assert.equal(`${stdout}${stderr}`.includes(SECRET_KEY), false);
+});
+
+test('without a server here, the comparison is told as not made', T, async () => {
+  process.env.FOLIWAKE_DATA_DIR = mkdtempSync(path.join(tmp, 'empty-'));
+  try {
+    const ran = await runCli(['data', 'backup-check', '--settings', settingsWith({})]);
+    assert.equal(ran.code, 0, ran.stderr);
+    assert.match(ran.stdout, /unknown +The storages of the sites were not compared/);
+  } finally {
+    delete process.env.FOLIWAKE_DATA_DIR;
+  }
 });

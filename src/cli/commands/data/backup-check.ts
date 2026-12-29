@@ -32,10 +32,12 @@ export default class DataBackupCheck extends Command {
     const { flags } = await this.parse(DataBackupCheck);
     const { DataBackupError } = await import('../../../server/backup/data-files.js');
     const { checkBackup } = await import('../../../server/backup/remote/check.js');
+    const { CONFIG_FILE } = await import('../../../server/one-port/first-start.js');
     const { untilSignal } = await import('../../stop-on-signal.js');
     const asked = path.resolve(flags.data ?? process.env.FOLIWAKE_DATA_DIR ?? '/data');
-    // One that was named must be there; without a server here the comparison is told as not made.
-    const dataDir = flags.data !== undefined || existsSync(asked) ? asked : null;
+    // One that was named must be that of a server; without one here the comparison is told as not made.
+    const isNamed = flags.data !== undefined;
+    const dataDir = isNamed || existsSync(path.join(asked, CONFIG_FILE)) ? asked : null;
     const settingsFile = path.resolve(flags.settings);
     try {
       const findings = await untilSignal((signal) => checkBackup({ settingsFile, dataDir, patience: { signal } }));

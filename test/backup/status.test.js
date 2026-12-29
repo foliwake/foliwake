@@ -1,5 +1,6 @@
 // `data backup-status` (src/server/backup/remote/status.ts): good, or exit code 1 and why; uploaded, read back and
 // restored are never mixed.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';

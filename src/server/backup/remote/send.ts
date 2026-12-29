@@ -89,26 +89,33 @@ interface Sending {
   log: (line: string) => void;
 }
 
+/** One copy in its two states, each with the time it was reached. */
+interface Sent {
+  uploaded: Copy;
+  readBack: Copy;
+}
+
 /** Uploads the archive under a new name and reads it back. `onUploaded` hears of it in between. */
-async function sendCopy(sending: Sending, kind: CopyKind, onUploaded: (copy: Copy) => void): Promise<Copy> {
+async function sendCopy(sending: Sending, kind: CopyKind, onUploaded: (copy: Copy) => void): Promise<Sent> {
   const { settings, bucket, archive, source, patience: options, log } = sending;
   const now = (): string => options.clock.now().toISOString();
   const file = encrypted(archive, settings.recipients, options.signal);
-  const uploaded = await bucket.upload(kind, file, partBytesFor(archive.bytes), log);
-  onUploaded({ at: now(), ...source, ...uploaded });
-  log(`Uploaded: ${uploaded.object} (${uploaded.bytes} bytes, encrypted). Reading it back …`);
-  await bucket.readBack(uploaded);
-  log(`Read back: ${uploaded.object} is the file that was sent.`);
-  return { at: now(), ...source, ...uploaded };
+  const object = await bucket.upload(kind, file, partBytesFor(archive.bytes), log);
+  const uploaded = { at: now(), ...source, ...object };
+  onUploaded(uploaded);
+  log(`Uploaded: ${object.object} (${object.bytes} bytes, encrypted). Reading it back …`);
+  await bucket.readBack(object);
+  log(`Read back: ${object.object} is the file that was sent.`);
+  return { uploaded, readBack: { ...uploaded, at: now() } };
 }
 
 const withGood =
-  (copy: Copy, now: Date) =>
-  (known: CopyRecord): CopyRecord => ({ ...known, uploaded: copy, readBack: newerCopy(known.readBack, copy, now) });
+  ({ uploaded, readBack }: Sent, now: Date) =>
+  (known: CopyRecord): CopyRecord => ({ ...known, uploaded, readBack: newerCopy(known.readBack, readBack, now) });
 
 /** Records the good copy in the state file and in the bucket; the record of the bucket, which both have then. */
-async function recordGood({ bucket, state, patience: { clock } }: Sending, copy: Copy): Promise<CopyRecord> {
-  const change = withGood(copy, clock.now());
+async function recordGood({ bucket, state, patience: { clock } }: Sending, sent: Sent): Promise<CopyRecord> {
+  const change = withGood(sent, clock.now());
   try {
     state?.change(change);
     const known = await bucket.changeRecord((present) => change(present ?? emptyRecord(bucket.instance)));
@@ -116,7 +123,8 @@ async function recordGood({ bucket, state, patience: { clock } }: Sending, copy:
     return known;
   } catch (error) {
     const why = error instanceof Error ? error.message : 'unknown reason';
-    throw new DataBackupError(`${copy.object} is a good copy, it was read back; but it could not be recorded: ${why}`);
+    const { object } = sent.readBack;
+    throw new DataBackupError(`${object} is a good copy, it was read back; but it could not be recorded: ${why}`);
   }
 }
 
@@ -125,7 +133,7 @@ async function sendMonthly(sending: Sending, daily: Copy): Promise<Copy> {
   const { bucket, state, log } = sending;
   try {
     log('The first good copy of this month: sending it below monthly/ too.');
-    const copy = await sendCopy(sending, 'monthly', () => {});
+    const { readBack: copy } = await sendCopy(sending, 'monthly', () => {});
     await bucket.changeRecord((known) => ({ ...(known ?? emptyRecord(bucket.instance)), monthly: copy }));
     state?.change((known) => ({ ...known, monthly: copy }));
     return copy;
@@ -149,8 +157,9 @@ async function send(sending: Sending): Promise<SendSummary> {
   // Asked first: a wrong key or address is told before hours of upload.
   await bucket.record();
   options.signal.throwIfAborted();
-  const copy = await sendCopy(sending, 'daily', (uploaded) => state?.change((known) => ({ ...known, uploaded })));
-  const known = await recordGood(sending, copy);
+  const sent = await sendCopy(sending, 'daily', (uploaded) => state?.change((known) => ({ ...known, uploaded })));
+  const known = await recordGood(sending, sent);
+  const copy = sent.readBack;
   const monthly = hasMonthly(known, options.clock.now()) ? null : await sendMonthly(sending, copy);
   return { copy, monthly };
 }

@@ -16,6 +16,8 @@ import { type Uploaded, uploadEncrypted } from './upload.js';
 /** Joining many parts can take a service a while; a part that goes out keeps its request alive by itself. */
 const REQUEST_MS = 120_000;
 const WRITES = 5;
+/** A bucket that locks each new object takes no write without a checksum header. */
+const LOCKABLE = { withMd5: true };
 
 /** What is under a name now, and what a write in its place must name. */
 type Present = Extract<GetResult, { status: 'ok' }> | null;
@@ -115,8 +117,8 @@ export class BackupBucket {
         const present = await this.#present(name);
         const body = Buffer.from(next(present));
         const written = present
-          ? await this.#store.putIfMatch(key, body, present.token, 'application/json')
-          : await this.#store.putCreateOnly(key, body, 'application/json');
+          ? await this.#store.putIfMatch(key, body, present.token, 'application/json', LOCKABLE)
+          : await this.#store.putCreateOnly(key, body, 'application/json', LOCKABLE);
         if (written.status === 'ok' || written.status === 'created') return;
       }
       throw new DataBackupError(`${key} is being written by others all the time. Is one name used for two instances?`);
