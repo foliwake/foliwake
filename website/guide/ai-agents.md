@@ -24,22 +24,22 @@ The right column is a recommendation. The next section says how much of it Foliw
 **The server checks these on every request.** An agent cannot talk its way past them:
 
 - **The role of its account.** What each one may do is in [accounts and roles](/guide/accounts#roles).
-- **What a change expects.** A publication names the preview that was reviewed (`--expect sr_…`) and is refused when
-  the preview is another one now. Taking a page off live and a rollback name the live release in the same way.
+- **What a change expects.** A publication names the preview that was reviewed (`--expect sr_…`) and is refused when the
+  preview is another one now. Taking a page off live and a rollback name the live release in the same way.
 - **The limits of a CI key.** It reads its sites, prepares, releases and rolls back their code and updates branch
-  previews. It cannot publish chosen pages alone, upload files or roll back the whole site. It can still change live: a
-  release of code puts the current text of the live pages live, and can add or remove pages
-  ([more](/guide/accounts#ci-keys)).
+  previews. It cannot publish chosen pages alone, upload files or roll back the whole site. It can still change live. A
+  deploy that goes live also puts the current text of the live pages live; a release made with `migration prepare` can
+  add and remove pages too; `code release` and `code rollback` change the code alone. ([More](/guide/accounts#ci-keys).)
 
 **The command asks, but anybody who runs it can answer.** `publish`, `release rollback` without a release,
 `asset send`, `source remove` and `site delete` ask in a terminal. Without a terminal they stop, unless the answer is on
 the command line: `--yes`, `--confirm <id>` or `--approved <SHA-256>`. This prevents accidents. It does not prove that a
 person agreed, since an agent can write these flags too.
 
-**Some commands do not ask at all.** `page unpublish`, `code release`, `code rollback`, `migration commit` and
-`release rollback <sr_…>`, with a release named, change the live site at once. They have to name what is live or in the
-preview, but `--latest-live` fills that in. `asset trash`, `asset mv` and `asset tag` change Media at once; the server only
-refuses to trash a file that a page of live or the preview shows.
+**Some commands do not ask at all.** `page unpublish`, `code release`, `code rollback`, `migration commit` and `release
+rollback <sr_…>`, with a release named, change the live site at once. They have to name the release they expect; all but
+`migration commit` can fill it in with `--latest-live`. `asset trash`, `asset mv` and `asset tag` change Media at once,
+although the server refuses to trash a file that a page of live or the preview shows.
 
 **The rest is habit.** The [skill](#the-skill) tells an agent not to publish, delete or release code unless somebody asked
 for that step. Nothing enforces it.
@@ -65,8 +65,8 @@ Such an account may:
 - send pages and code to the preview, sync sources and update branch previews;
 - add files to Media, and also replace, rename and put them in the trash. Pages that are live keep the picture they were
   published with;
-- cancel operations that wait or run, remove branch previews, and finish an interrupted operation (`operation recover`),
-  also a publication that somebody else had confirmed;
+- cancel most operations that wait or run, remove branch previews, and finish an interrupted operation
+  (`operation recover`), also a publication that somebody else had confirmed;
 - see the list of members of the organisation;
 - make release 1 of a new site: its first code, without pages.
 
@@ -82,7 +82,7 @@ Two roles look smaller and are not:
 
 - An `author` may publish. In a linked project folder it cannot run `foliwake preview` either, because that sends the
   code of the last commit too.
-- A CI key may release code to the live site, and pages with it.
+- A CI key can change the live site, its pages too.
 
 **There is no key that may preview pages but not publish them.** Only the account above does that, with a sign-in that a
 person approves.
@@ -236,24 +236,24 @@ same. To take it back, `foliwake release rollback` goes one step back.
 
 ## What goes wrong, and how to see it {#what-goes-wrong}
 
-- **The check passes, but it looked at old pages.** The folder is linked, and `page check` read the server's copy. It says
-  so on stderr. Look at `foliwake dev`, or run `preview` first.
+- **The check passes, but it looked at old pages.** The folder is linked, and `page check` read the server's copy. It
+  says so on stderr. Look at `foliwake dev`, or run `preview` first.
 - **A block shows up as plain text, and no check says so.** The lines `:::name` and `:::` need a blank line before and
-  after them, and the page needs `authoring: blocks-v3` in its front matter (or as the default in `site.yaml`).
+  after them, and the page needs an `authoring` that has blocks, such as `blocks-v3`, in its front matter or as the
+  default in `site.yaml`.
 - **A block that does not exist, or a link inside a block.** Agents guess from other systems. `BLOCKS_UNKNOWN` and
   `BLOCKS_INLINE_UNSUPPORTED` name the line and the blocks there are.
 - **The agent changed a definition or a rule to make an error go away.** Look at the changes in `components/`,
   `templates/` and `site.yaml`, not only at the page.
-- **The preview has more in it than the new page.** A site has one preview for everybody, and `foliwake preview` sends all
-  of `content/`. Two agents on one site replace each other's preview,
-  and an old clone sends old pages. Start from the present files; `release diff` lists every page that differs.
+- **The preview has more in it than the new page.** A site has one preview for everybody, and `foliwake preview` sends
+  all of `content/`. Two agents on one site replace each other's preview, and an old clone sends old pages. Start from
+  the present files; `release diff` lists every page that differs.
 - **The look did not change.** `foliwake preview` sends the code of the last commit. Commit first.
 - **A push to `main` went live by itself, with page edits too.** On a site with the workflows connected and
-  `codeRelease: auto`, which is the default, merged code is released when the checks pass, with the current text of every
-  live page. Protect the branch, or set
-  [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand).
-- **`outcome` is `unknown`, or the exit code is 3.** Do not repeat the command. Look at `foliwake site status` first; with 3,
-  the change is live, and `foliwake operation recover --wait` tries again to clear the cache. It can end with 3 too, when
-  the cache does not answer: repair that first.
-- **A secret in a page, a commit or a chat.** Pass keys by the name of an environment variable, and do not paste the output
-  of `--debug`, which can hold paths and secrets.
+  `codeRelease: auto`, which is the default, merged code is released when the checks pass, with the current text of
+  every live page. Protect the branch, or set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand).
+- **`outcome` is `unknown`, or the exit code is 3.** Do not repeat the command. Look at `foliwake site status` first;
+  with 3, the change is live, and `foliwake operation recover --wait` tries again to clear the cache. It can end with 3
+  too, when the cache does not answer: repair that first.
+- **A secret in a page, a commit or a chat.** Pass keys by the name of an environment variable, and do not paste the
+  output of `--debug`, which can hold paths and secrets.

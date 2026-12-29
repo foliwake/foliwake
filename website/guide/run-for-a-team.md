@@ -28,7 +28,7 @@ One Foliwake instance in Docker serves a team: the dashboard, the CLI's API, eve
 | New engine version | `foliwake docker update`: backup, switch, cached HTML dropped. The rollback command is printed. |
 | Before risky work | `foliwake docker backup` (the archive holds secrets: keep it private). |
 | A new frontend repository | `foliwake site create <id> --repository https://github.com/…`, a CI key (`account keys create`), a read token as `<SITE>__CODE_TOKEN`; the repository's workflow runs `code deploy`. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
-| A new member | `foliwake account invite`; the server must [send mail](/guide/accounts#sign-in-links-and-mail). |
+| A new member | `foliwake account invite`; a person without an account needs a server that [sends mail](/guide/accounts#sign-in-links-and-mail). |
 | A key leaked | `foliwake account keys revoke <id>`; a token of a source: `foliwake credential set` with a new value. |
 | A Drupal connection changed | Edit `/data/foliwake.connections.json`, then `foliwake docker restart`. |
 

@@ -70,18 +70,19 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   `--bind 0.0.0.0` it stays off, since the header could be forged. Keep the proxy on the same computer.
 - **Serve sites from another domain than the dashboard** where you can. On https, sign-in cookies are protected from
   sibling hosts; on plain http a site on a sibling host could plant one.
-- **Whoever has a CI key can change the live site.** It cannot publish chosen pages alone, but it releases and rolls
-  back code, and a release can add and remove pages ([what a CI key may do](/guide/accounts#ci-keys)). It works for 365
-  days. Another time is set through the API (`expiresInDays`, at most 730), not by the command, and `account keys list`
-  shows the end only with `--json`. A key from before keys had an end never lapses: [rotate
+- **Whoever has a CI key can change the live site.** It cannot publish chosen pages alone. A deploy that goes live also
+  puts the current text of the live pages live; a release made with `migration prepare` can add and remove pages too;
+  `code release` and `code rollback` change the code alone. See [what a CI key may do](/guide/accounts#ci-keys). A
+  key works for 365 days. Another time is set through the API (`expiresInDays`, at most 730), not by the command, and
+  `account keys list` shows the end only with `--json`. A key from before keys had an end never lapses: [rotate
   it](/guide/docker-installation#ci-key-expiry-and-rotation). There is no rotate command, and no screen for CI keys.
 - **A removed member can still open previews for up to 12 hours** in a browser that has them open already. Commands stop
   at once.
 - Sign-in is by e-mail link only. Without mail on the server, an operator prints a link for an account that exists, but
   a newly invited person has none yet and cannot sign in: [set up mail](/guide/accounts#sign-in-links-and-mail) before
   you invite.
-- A site belongs to one organisation for good. You can create it again in another one, where it starts empty. Only the
-  owner of the installation creates an organisation.
+- A site belongs to one organisation for good. To have it in another one, create a site with another ID there, or delete
+  this one first. The new site starts empty. Only the owner of the installation creates an organisation.
 - `foliwake site delete` leaves the bucket as it is. Do not empty it unless a new site must use that same bucket, by
   default one with the same ID in the same organisation: emptying destroys all versions and media of the old site.
 
@@ -104,8 +105,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 ## Writing pages and blocks {#content}
 
 - **A block written wrongly can be published as plain text, without a message.** This happens when the lines `:::name`
-  and `:::` have no blank line before and after them, and on a page without `authoring: blocks-v3` in its front matter
-  (or as the default in `site.yaml`). Look at the page before you publish.
+  and `:::` have no blank line before and after them, and on a page without an `authoring` that has blocks, such as
+  `blocks-v3`, in its front matter or as the default in `site.yaml`. Look at the page before you publish.
 - A block takes no ordinary links, no tables, no numbered lists, no code blocks and no nested blocks. Put a link, such
   as the buttons of a hero, outside the block.
 - A block of repeated groups, such as cards with several fields each, or with free Markdown inside does not exist yet:
@@ -143,8 +144,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 - **[Removing a source](/guide/sources#remove-a-source-for-good) cannot be undone**, and its pages cannot be handed to
   another source. It works for a paused source with a remote upstream, not for a local folder, and only from the command
-  line. Its files on the server go about a week later, even with `keepDays` set to `"forever"`: save what you need
-  first.
+  line. Its files on the server can go from a week after the removal, even with `keepDays` set to `"forever"`: save what
+  you need first.
 - **Do not go back to an older engine or an older state folder afterwards.** Pages of the removed source can come back
   to live. If you must restore, take the newest backup of the state folder and of the settings, and release nothing
   before that. With a state folder from before the site had connected sources, nothing warns you, the removal cannot be
@@ -226,8 +227,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 ## Media {#media-catalog}
 
 - **The storage of a site with a media catalog can be neither moved nor reset** (`STORAGE_MOVE_CATALOG`,
-  `RESET_STORAGE_CATALOG`). The first upload starts the catalog, also when it fails halfway, so choose the storage
-  before. To start over, create a new site; do not empty the bucket by hand and use it again.
+  `RESET_STORAGE_CATALOG`). The first file you add starts the catalog, and a start that was interrupted can count too,
+  so choose the storage before. To start over, create a new site; do not empty the bucket by hand and use it again.
 - <a id="image-originals"></a>**Nothing in Media is ever deleted, and no quota bounds it.** Every version stays in the
   storage and is paid for, and so does an upload that was never finished or named. Watch the size of the bucket.
 - <a id="media-trash"></a>**The [trash](/guide/writing-content#media-trash) is never emptied**, and the names in it stay
@@ -459,9 +460,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   build and operate it. No other CDN adapters exist.
 - After a restart, the first request for a picture or file that only an old version has can be slow, and answer `503`
   once behind Varnish. Try again. A Worker looks through 100 versions a request and answers `503` until it has found the
-  file; when it is restarted, or more than 1,000 such files are asked for in turn, it begins again and may answer `503`
-  every time ([#102](https://github.com/foliwake/foliwake/issues/102)). To be sure of an old file, publish a page that
-  links it.
+  file; when it is restarted, or very many old files are asked for in turn, it may begin again and answer `503` many
+  times ([#102](https://github.com/foliwake/foliwake/issues/102)). To be sure of an old file, publish a page that links
+  it.
 - A page is cached once for each query string: `/a?x=1` and `/a?x=2` are two copies. Limit floods of invented addresses
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
