@@ -109,6 +109,7 @@ test('bound sources: removing one or changing its plugin is refused; displayName
     ledger: [],
     acceptances: [],
     heads: [],
+    retired: [],
     backfilledAt: 't',
   };
   assert.deepEqual(boundSourceProblems(state, [{ id: 'docs', plugin: 'fixture-pages' }]), []);

@@ -35,6 +35,9 @@ const workingFolder = () =>
       'Move its pages away or remove the source from the settings file instead.',
   );
 
+const retired = () =>
+  refusal('SOURCE_RETIRED', 'refused', 'This source was removed from the site for good; it is not enabled again.');
+
 const conflict = () =>
   refusal('CONFIG_CONFLICT', 'conflict', 'The site settings changed since they were read; read them again and retry.');
 
@@ -78,6 +81,7 @@ export async function setSourceEnabled(
   const at = await readSiteEntry(runtime, site.id);
   const entry = entryOf(at, input.source);
   if (entry.plugin === LOCAL_MARKDOWN_ID && !enabled) throw workingFolder();
+  if (enabled && (await runtime.siteSettings(site.id)).retired?.includes(input.source)) throw retired();
   const answer = async (revision: string, unchanged: boolean): Promise<EnabledAnswer> => ({
     site: site.id,
     source: input.source,

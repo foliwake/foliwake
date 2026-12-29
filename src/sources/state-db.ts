@@ -20,6 +20,17 @@ export function setBusyTimeout(db: DatabaseSync): void {
   db.exec(`PRAGMA busy_timeout = ${STATE_BUSY_TIMEOUT_MS};`);
 }
 
+/** Runs `read` on the state database without writing to it; a missing one is not created: `read` gets an empty one. */
+export async function readingState<T>(dbPath: string, read: (db: DatabaseSync) => Promise<T>): Promise<T> {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = (await openStateReadOnly(dbPath)) ?? new DatabaseSync(':memory:');
+  try {
+    return await read(db);
+  } finally {
+    db.close();
+  }
+}
+
 /** A read-only connection to an existing state database, or null when it does not exist (never created). */
 export async function openStateReadOnly(dbPath: string): Promise<DatabaseSync | null> {
   if (!existsSync(dbPath)) return null;

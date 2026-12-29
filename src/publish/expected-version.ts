@@ -20,6 +20,7 @@ import {
   findEntry,
   siteReleaseKey,
 } from './records.js';
+import { retiredPagesCheck } from './retired-pages.js';
 import type { PreparedEntry } from './snapshot.js';
 import { boundPages } from '../bindings/records.js';
 import { compareWithReview } from '../bindings/review.js';
@@ -296,10 +297,13 @@ function preparedOf(intent: PublishIntent) {
 }
 
 /**
- * Right before the CAS (and before a recovery resends it): still the reviewed preview and code; the bound objects
- * of the pages still in the store; and bound pages still as reviewed (structured-content.md §6.7).
+ * Right before the CAS (and before a recovery resends it): no page of a source removed for good; still the reviewed
+ * preview and code; the bound objects of the pages still in the store; and bound pages still as reviewed
+ * (structured-content.md §6.7).
  */
-export function reviewRecheck({ store, readRecord }: PublisherCore, steps: RecheckSteps) {
+export function reviewRecheck(core: PublisherCore, steps: RecheckSteps) {
+  const { store, readRecord } = core;
+  const refuseRetiredPages = retiredPagesCheck(core);
   const { liveCode, readRef, forEachBounded, refuseChangedMigrationPreview } = steps;
 
   // The review comparison of bound pages again, with the pending state of the code that goes live now.
@@ -340,6 +344,7 @@ export function reviewRecheck({ store, readRecord }: PublisherCore, steps: Reche
   // have previewed meanwhile) and the release goes live with the
   // reviewed code (the CAS then proves live did not change since).
   async function recheckReviewed(intent: PublishIntent, target: IntentTarget): Promise<void> {
+    await refuseRetiredPages(intent, target);
     await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);

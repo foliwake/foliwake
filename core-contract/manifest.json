@@ -1,6 +1,6 @@
 {
   "api": 1,
-  "digest": "9c9bf830c9338f7e",
+  "digest": "b43ac8fb46fb595f",
   "procedures": {
     "account.keys.ci": "query",
     "account.keys.create": "mutation",
@@ -102,6 +102,8 @@
     "sources.plugins": "query",
     "sources.probe": "query",
     "sources.push": "mutation",
+    "sources.remove": "mutation",
+    "sources.removePlan": "query",
     "sources.replacePage": "mutation",
     "sources.sync": "mutation",
     "whoami": "query"

@@ -26,12 +26,12 @@ import {
   type IdentityState,
   bindKey,
   bindPageIds,
-  boundSourceProblems,
   commitBindings,
   newBindingRows,
   readIdentityFile,
   readIdentityState,
   readIsStale,
+  refuseBoundProblems,
   verifyIdentity,
 } from './identity.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
@@ -114,8 +114,7 @@ export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockW
 export async function resolveContentRoot(site: SourceSite, { registry, persistIdentity, publishedPages: reader, now = () => new Date() }: ContentRootOptions): Promise<ResolvedContentRoot> {
   const sources = site.sources;
   const before = await readIdentityFile(site.dbPath, site.id);
-  const bound = boundSourceProblems(before, sources);
-  if (bound.length) throw new SourceError(bound[0].code, `${bound.map((p) => p.message).join(' ')} Nothing was changed.`);
+  refuseBoundProblems(before, sources);
   const stale = await staleSources(site);
   if (sources.length === 1) {
     const single = await singleSourceRoot(site, sources[0], { registry, persistIdentity, reader, now, before, stale });
@@ -170,7 +169,7 @@ export async function resolveContentRoot(site: SourceSite, { registry, persistId
     if (persistIdentity) {
       await phase('content.pin', () => withStateLease(site, 'pin content sources', now, async (db) => {
         // Verify, decide, check and reserve in one lease: the write-ahead reservation precedes every store write.
-        const { state, verified } = verifyIdentity(db, site.id, read, now);
+        const { state, verified } = verifyIdentity(db, site.id, read, now, sources);
         const built = await build(state, verified);
         const pluginOf = new Map(sources.map((s) => [s.id, s.plugin]));
         commitBindings(db, site.id, built.rows, built.bound.map((id) => ({ source: id, plugin: pluginOf.get(id) ?? LOCAL_MARKDOWN_ID, binding: null })), now, built.paths);
@@ -211,7 +210,7 @@ async function singleSourceRoot(
     if (persistIdentity) {
       const read = await readPublishedPages(site, reader);
       await withStateLease(site, 'verify content sources', now, async (db) => {
-        identity = verifyIdentity(db, site.id, read, now).state;
+        identity = verifyIdentity(db, site.id, read, now, site.sources).state;
       });
     }
     const manifest = await readManifest(site, source.id, selection.snapshot);

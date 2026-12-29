@@ -17,6 +17,8 @@ import { addSource } from './add.js';
 import { addInput, addSchema } from './add-schema.js';
 import { setSourceEnabled } from './enabled.js';
 import { enabledInput, enabledSchema } from './enabled-schema.js';
+import { planRemoveSource, removeSource } from './remove.js';
+import { removeInput, removePlanInput, removeSchema } from './remove-schema.js';
 import { probeCoalescer } from './probe-coalesce.js';
 import { type ProbeAnswer, probeInput, probeSchema } from './probe-schema.js';
 import { syncInput, syncOperationSchema } from './sync-schema.js';
@@ -83,6 +85,19 @@ export const sourcesRouter = router({
     .mutation(async ({ ctx, input }) => {
       const site = await requireSiteAccess(ctx, input.site, 'site.admin');
       return setSourceEnabled(ctx.runtime, site, requireGrant(ctx.grant), input, true);
+    }),
+  /** What taking a disabled source out of the site for good would do, or what is left of it; nothing is changed. */
+  removePlan: procedure
+    .input(removePlanInput)
+    .output(removeSchema)
+    .query(async ({ ctx, input }) => planRemoveSource(ctx.runtime, await requireSiteAccess(ctx, input.site, 'site.admin'), input)),
+  /** Takes it out for good, a step further with each call; its pages must be off live, live is unchanged. */
+  remove: procedure
+    .input(removeInput)
+    .output(removeSchema)
+    .mutation(async ({ ctx, input }) => {
+      const site = await requireSiteAccess(ctx, input.site, 'site.admin');
+      return removeSource(ctx.runtime, site, requireGrant(ctx.grant), input);
     }),
   /** Reads sources into snapshots and selects them; preview and live are unchanged. Answers the operation. */
   sync: procedure

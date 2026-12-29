@@ -197,6 +197,44 @@ foliwake site set --site my-site sources.<n>.enabled --unset # enabled again
 In a project file, write `"enabled": false` on the source's entry. A local Markdown folder cannot be paused: it has no kept
 snapshot, preview reads the folder itself.
 
+## Remove a source for good
+
+A paused source keeps its entry, its page paths, its pages in the preview and its files on the server. When a site has
+moved to another source and the old one is never needed again, take it out:
+
+1. Take its pages off live (`foliwake page unpublish <page-id>…`) and pause it.
+2. Look at the plan. It changes nothing and says how many pages leave the preview, how much disk space the source holds,
+   and what stands in the way.
+3. Remove it. Its entry leaves the settings, and nothing reads it any more.
+4. Make a preview of every page, and run the removal again. It checks that the preview holds exactly the pages of live
+   and of the other sources.
+
+There is no command for it in the CLI yet: clients of the server's API call core `sources.removePlan` (the plan) and
+`sources.remove` (steps 3 and 4). A removal that was interrupted is run again and goes on.
+
+**It cannot be undone.** The page IDs of the source are never used again, and neither is its own ID; a new source gets
+an ID of its own. Its page paths are free at once. Foliwake deletes nothing at Google, GitHub or wherever the source
+read from. Live, its history and rollback stay as they are: a rollback may bring pages of the source back, which can
+then be read and taken off live, but not edited.
+
+The source's files on the server go about a week later, with the cleanup that follows a sync, or with
+`foliwake source gc --apply`. Its credentials stay; the plan names those that no other source uses.
+
+The removal is refused, and nothing is changed, while a page of the source is live, an operation of the site has not
+finished, new code waits in the preview, the live code reads tables of the source, or the editor integration has a
+command that has not ended; and when it is the only source or only a local folder would be left.
+
+**With an editor integration:** let it end its commands and stop it (`foliwake integration serve`, or the server)
+before a removal. Take a connection that names the source out of its file, and start it again after the removal.
+
+**Update every engine of the site first**, and do not go back to an older version after a removal: an older engine knows
+nothing of it. To go back, restore the settings and the state folder from before the removal together.
+
+**After restoring a backup.** An older copy of the settings does not bring the source back; the removal, run again,
+takes its entry out. When the state folder is the older one, previews and publications are refused with
+`SOURCE_RETIREMENT_LOST` or `SOURCE_BOUND_ID_REMOVED` until you run the removal again. It writes back every removal the
+state folder lost and says which; then go on with the removal of each.
+
 ## Credentials
 
 A source's `credentials` maps each field the connector needs to a name, such as

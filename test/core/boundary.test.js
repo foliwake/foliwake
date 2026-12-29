@@ -38,7 +38,7 @@ const LARGE_FILES = {
   'packages/versioned-repository/src/foliwake-records/records.ts': 404,
   'packages/versioned-repository/src/store/s3.ts': 325,
   'src/admin/operations.ts': 480,
-  'src/admin/sources.ts': 428,
+  'src/admin/sources.ts': 418,
   'src/admin/writes.ts': 444,
   'src/content/blocks.ts': 463,
   'src/content/references.ts': 419,
@@ -54,10 +54,10 @@ const LARGE_FILES = {
   'src/sources/approved-fetch.ts': 494,
   'src/sources/conformance.ts': 266,
   'src/sources/coordinator.ts': 452,
-  'src/sources/identity.ts': 346,
-  'src/sources/provenance.ts': 402,
+  'src/sources/identity.ts': 287,
+  'src/sources/provenance.ts': 390,
   'src/sources/registry.ts': 307,
-  'src/sources/snapshots.ts': 248,
+  'src/sources/snapshots.ts': 247,
 };
 
 // Files whose longest function is above MAX_FUNCTION_LINES: that function's exact length. Only down.
@@ -112,7 +112,7 @@ const LONGEST_FUNCTIONS = {
   'src/sources/local-markdown/index.ts': 157,
   'src/sources/provenance.ts': 90,
   'src/sources/registry.ts': 109,
-  'src/sources/snapshots.ts': 78,
+  'src/sources/snapshots.ts': 77,
 };
 
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.

@@ -61,6 +61,13 @@ const OLD_PRESENT: Warning = {
 };
 const MOVES: Warning = { code: 'PAGE_REPLACE_MOVES', message: 'The new item reads as another page path: the page moves there when it is next published.' };
 
+const retiredSource = () =>
+  refusal(
+    'SOURCE_RETIRED',
+    'refused',
+    'The source of this page was removed from the site for good: the page can be read and taken off live, not fed again.',
+  );
+
 async function planOf(config: SourceSite, state: IdentityState, path: string, nativeId: string): Promise<{ plan: Plan; warnings: Warning[]; replacement: Replacement }> {
   const holders = state.ledger.filter((row) => row.live_path === path || row.preview_path === path);
   if (holders.length === 0) throw refusal('PAGE_NOT_FOUND', 'not_found', 'No page is live or in preview at this path.');
@@ -68,6 +75,7 @@ async function planOf(config: SourceSite, state: IdentityState, path: string, na
   const page = holders[0];
   const bound = state.bindings.find((b) => b.page_id === page.page_id);
   if (!bound) throw refusal('PAGE_REPLACE_UNBOUND', 'refused', 'This page is not fed by an item of a content source; there is nothing to replace.');
+  if (state.retired.some((row) => row.source === bound.source)) throw retiredSource();
   const selection = await readSelection(config, bound.source);
   if (!selection) throw refusal('SOURCE_NOT_SYNCED', 'refused', 'The source of this page has no selected snapshot; sync it first.');
   const items = (await readManifest(config, bound.source, selection.snapshot)).items;
@@ -113,7 +121,7 @@ export async function replacePage(runtime: CoreRuntime, site: CoreSite, input: z
   const read = await readPublishedPages(config, publishedPagesReader(config));
   const now = () => new Date();
   return withStateLease(config, 'replace the source item of a page', now, async (db) => {
-    const { state, verified } = verifyIdentity(db, config.id, read, now);
+    const { state, verified } = verifyIdentity(db, config.id, read, now, config.sources);
     if (!verified) throw refusal('SOURCE_IDENTITY_UNVERIFIED', 'unavailable', 'The published releases of this site could not be read completely from the store; a page is only rebound against a verified history. Nothing was changed.');
     const { plan, warnings, replacement } = await planOf(config, state, input.path, input.with);
     if (!input.confirm) return { site: config.id, applied: false, plan, warnings };
