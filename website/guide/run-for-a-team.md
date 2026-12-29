@@ -11,7 +11,7 @@ One Foliwake instance in Docker serves a team: the dashboard, the CLI's API, eve
 | `foliwake.example.com` | Dashboard, CLI sign-in and API |
 | `<site>.live.example.com` and your sites' own domains | Live sites (through the instance's Varnish with `--cache varnish`) |
 | `<site>.preview.example.com`, `<branch>--<site>--<org>.preview.example.com` | Previews, for signed-in members |
-| `r-<release>--<site>.history.example.com` | Earlier versions, for signed-in admins |
+| `r-<release>--<site>.history.example.com` | Earlier versions, for signed-in accounts with authority over the installation |
 | `review.example.com` | Drupal editor integration, when `/data/foliwake.connections.json` exists |
 
 ## What stays outside the package

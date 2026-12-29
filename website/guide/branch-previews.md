@@ -50,8 +50,8 @@ Each variable turns on one workflow, so you can start with branch previews and a
 
 The workflows run the open CLI with npx at the exact version pinned in the project's `package.json`
 (`npx @foliwake/cli@<version> code deploy`, `branch update`, `branch delete`). The CI key can deploy code and update
-or delete branch previews of this one site; it cannot publish pages, release a preview or roll back. Projects created
-before this form (by `create-foliwake` 0.7.0 or older) have workflows that deploy over SSH to a forced command; replace
+or delete branch previews of this one site; it cannot publish chosen pages alone or roll back the whole
+site ([what a CI key may do](/guide/accounts#ci-keys)). Projects created before this form (by `create-foliwake` 0.7.0 or older) have workflows that deploy over SSH to a forced command; replace
 them with the current starter's `.github/workflows/`.
 
 ## What the operator provides
@@ -61,7 +61,9 @@ them with the current starter's `.github/workflows/`.
 - A preview domain for branch hosts, with wildcard DNS for it and a gateway that routes those names to Foliwake with HTTPS. A wildcard certificate needs the ACME DNS challenge.
 - Access protection for preview and branch hosts, when they are reachable from the internet.
 
-The [Docker package](/guide/docker-installation) does not set up branch previews yet. Its first-run wizard configures exact host names only.
+A server from the [Docker package](/guide/docker-installation) serves branch previews under its own preview domain. With a domain, send `*.preview.<your domain>` to it ([DNS and proxy](/guide/docker-installation#on-a-server-with-a-domain)). A site with a preview host of its own needs `branchHostDomain` as well.
+
+**Before you open that domain to the internet, check that each site has a preview token** (**Settings › Preview token**). Sites made with `foliwake create` or `foliwake site create` have one: their previews open for signed-in members and for whoever has the token. A site without a token shows its preview and its branches to everybody; the server's log names such sites.
 
 ## Branch commands
 
@@ -75,4 +77,4 @@ foliwake branch delete <branch> --latest-selection
 
 A branch write names the selection it expects: `--expect sel_…` (from `branch list --json`), `--expect none` for a branch without a preview, `--latest-selection` to read it once now, or `--sequence <n>` (what the deployment commands pass: the workflow run, so an older run never overwrites a newer one).
 
-`branch list` and `branch history` can run against a server (`--server`, see [accounts and sign-in](/guide/accounts#which-commands-go-to-the-server)). `bootstrap`, `update` and `delete` run with the server's local configuration; the workflows call them through the deployment commands. Branch previews need the `admin` or `developer` role.
+All five commands run against a server (`--server`, see [accounts and sign-in](/guide/accounts#which-commands-go-to-the-server)); the workflows call `update` and `delete` the same way, with the CI key. `bootstrap`, `update` and `delete` need the `admin` or `developer` role, or a CI key of the site; every role may read the list and the history.

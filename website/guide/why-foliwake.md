@@ -87,7 +87,7 @@ content, a code task touches blocks, and both go through the same checks and pre
 | Local Markdown | Available |
 | Markdown in Git (GitHub, GitLab) | Available |
 | Google Docs | Available, for mapped documents |
-| Markdown in a Google Drive folder | Available, off by default |
+| Markdown and documents in a Google Drive folder | Available |
 | Drupal | Available, for published articles |
 
 Each connector covers a defined part of its source; see [content sources](/guide/sources) and
@@ -98,13 +98,14 @@ Each connector covers a defined part of its source; see [content sources](/guide
 If you know Adobe Edge Delivery Services (EDS), the model will look familiar: documents become pages made of blocks,
 there is a preview and a live site, and pages are delivered from the edge.
 
-The differences: Foliwake is meant to be open source and self-hosted, and it keeps everything in your own storage.
+The differences: Foliwake is open source and self-hosted, and it keeps everything in your own storage.
 It reads more kinds of sources, including Drupal and Git. Site code is released as an unchangeable version through
 the preview instead of going live straight from a branch. And the SDK embeds the pages in your own apps.
 
-Where EDS is ahead today: authors publish from inside the document (Sidekick), it supports Word and SharePoint,
-spreadsheets serve as data and configuration, and it has built-in real-user monitoring and experiments.
-Foliwake has none of these yet.
+Where EDS is ahead today: it supports Word and SharePoint, and it has built-in real-user monitoring and experiments.
+Foliwake has none of these. Two things work in both: spreadsheets as data (in Foliwake, Google Sheets and CSV files feed
+[collections](/guide/structured-content) and [redirects](/guide/redirects)), and publishing from beside a Google Docs
+document (in Foliwake, through the [author extension](/guide/author-extension)).
 
 ## Compared with a Next.js frontend for a headless CMS
 
