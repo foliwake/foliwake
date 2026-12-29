@@ -1154,8 +1154,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   live, one request each. Publishing still compiles the page again instead of copying the previewed objects.
 - Pages learns about a preview, a push or a sync made elsewhere (the CLI, another admin) at its next check, at most a
   minute later while the tab is visible, or at **Check now**; until then its steps and its result show the earlier
-  state. «N pages waiting» counts the edits of sources that can be checked and the pages a sync already fetched; the
-  edits of a local folder, or of a project not pushed yet, are only known when the preview is updated.
+  state. «N pages waiting» counts the edits of sources that can be checked, the pages a sync already fetched and the
+  pages whose data changed; the edits of a local folder, or of a project not pushed yet, are only known when the
+  preview is updated. A file replaced in Media while Pages stays open is counted at **Check now**, or when Pages is
+  opened again.
 - The check for waiting edits (`foliwake source pending`, the Pages screen) names a changed table of a collection only
   for a Git source; a changed table file or Sheet in Google Drive is not counted: update the source to take it in. A Git
   page whose data file has a companion record is counted as unknown after every commit, and so is every page of a Git

@@ -3,7 +3,8 @@
 // imports only) so the states of §4 are tested directly (test/admin-ui/path-state.test.js).
 //
 // Card 1 counts the pages waiting: edits in the sources (GET …/pending) and pages already fetched but not
-// in the preview (the release view's `waiting`); its one action updates the preview from every enabled
+// in the preview (the release view's `waiting`), and pages that show older data than there is now (its `dataUpdated`,
+// the mark «Data updated»); its one action updates the preview from every enabled
 // source («Update preview (N)», the one verb for it everywhere). Card 2 is the
 // prepared preview, card 3 live. Publish rules are not decided here: the footer's blocked reasons
 // and the confirmation stay as they were.
@@ -64,7 +65,9 @@ export interface Step1 {
   total: number | null;
   /** Pages already fetched from the sources but not in the preview yet (the release view's `waiting`). */
   fetched: number;
-  /** Every page waiting: `total` (0 when not known) and `fetched`. */
+  /** Pages of the preview whose data (a file in Media, a collection) changed since, and that wait for nothing else. */
+  dataUpdated: number;
+  /** Every page waiting: `total` (0 when not known), `fetched` and `dataUpdated`. */
   waiting: number;
   counts: { changed: number; new: number; removed: number; unknown: number };
   /** How many of the waiting files are tables that collections read, not pages. */
@@ -101,6 +104,12 @@ export interface StripInput {
 /** The blocked reasons of the release view that ask for a new preview. */
 export const rebuildReasons = (view: View | null): BlockedReason[] => (view?.blocked ?? []).filter((b) => REBUILD.has(b.code));
 
+/** How many pages wait only for newer data: a page with an edit in its source is counted there. */
+function dataUpdatedOnly(view: View | null, pending: PendingView | null): number {
+  const edited = pendingByPage(pending);
+  return (view?.dataUpdated ?? []).filter((id) => !edited.has(id)).length;
+}
+
 export function step1(input: StripInput): Step1 {
   const { pending, view } = input;
   const label = sourceLabel(input.sources.filter((s) => s.mode !== 'working-folder'));
@@ -126,7 +135,8 @@ export function step1(input: StripInput): Step1 {
   const total = pending && ok > 0 ? counts.changed + counts.new + counts.removed + counts.unknown : null;
   const busyElsewhere = !input.runningPreview && (notes.some((n) => n.kind === 'busy') || input.sources.some((s) => s.enabled && s.latestAttempt?.status === 'running'));
   const fetched = view?.waiting?.pages ?? 0;
-  const waiting = (total ?? 0) + fetched;
+  const dataUpdated = dataUpdatedOnly(view, pending);
+  const waiting = (total ?? 0) + fetched + dataUpdated;
   let state: Step1State;
   if (input.runningPreview) state = 'running';
   else if (busyElsewhere) state = 'busy';
@@ -141,7 +151,7 @@ export function step1(input: StripInput): Step1 {
   const fetchedElsewhere = !input.runningPreview && rebuild.some((b) => b.code === 'SNAPSHOT_CHANGED');
   const button = step1Button({ input, state, waiting, rebuild: rebuild.length > 0, notes, label });
   const tables = files.filter((file) => file.table).length;
-  return { state, total, fetched, waiting, counts, tables, files, notes, fetchedElsewhere, button };
+  return { state, total, fetched, dataUpdated, waiting, counts, tables, files, notes, fetchedElsewhere, button };
 }
 
 /** Why no preview can be started now (null: it can). */
