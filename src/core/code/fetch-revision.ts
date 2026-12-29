@@ -19,11 +19,13 @@
 // Without one the repository is fetched as public.
 import { CredentialStoreError } from '../../credentials/provider.js';
 import { PublishError } from '../../publish/errors.js';
-import { branchTips, commitOfPrefix, fetchCommit, hasCommit, isAncestor } from '../../publish/git-fetch.js';
-import { alignCheckoutOrigin } from '../../sites/repository.js';
+import { branchTips, commitOfPrefix, fetchCommit, hasCommit, isAncestor, remoteOf } from '../../publish/git-fetch.js';
+import { keepCommits } from '../../publish/git-kept.js';
+import { alignCheckoutOrigin, verifyRepositoryBinding } from '../../sites/repository.js';
 import { credentialsOfRuntime } from '../credentials/uses.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
+import { makeMissingCheckout } from './checkout.js';
 import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import type { Site } from '../../sites/config.js';
@@ -78,6 +80,15 @@ async function fetchTips({ cwd, repository, branches, token }: TipsInput): Promi
   return tips;
 }
 
+/** Remembers the tips, so the next fetch is small. A release does not fail for it: that costs only disk space. */
+async function rememberTips(runtime: CoreRuntime, cwd: string, tips: Map<string, string>): Promise<void> {
+  try {
+    await keepCommits(cwd, tips.values());
+  } catch (error) {
+    runtime.logDetail(`the fetched commits were not kept: ${String(error instanceof Error ? error.stack : error)}`);
+  }
+}
+
 /** The full SHA `rev` names: a full SHA as it is, a short one among the checkout's commits; else null. */
 async function commitOf(cwd: string, rev: string): Promise<string | null> {
   return SHA.test(rev) ? rev : commitOfPrefix(cwd, rev);
@@ -103,26 +114,41 @@ function notOnBranch(rev: string, branches: readonly string[], use: RevisionUse)
 }
 
 /**
+ * The site's own checkout, ready for a fetch: made when it is missing, with the site's repository as its `origin`.
+ * Refused before anything is written when the address cannot be fetched from, and before anything is fetched when
+ * the folder is another repository's checkout or only a folder inside one.
+ */
+async function readyCheckout(codeRoot: string, repository: string): Promise<void> {
+  remoteOf(repository, null);
+  await makeMissingCheckout(codeRoot);
+  // A checkout without `origin` gets one: a new one, or one made from a bundle before the site named its repository.
+  await alignCheckoutOrigin({ codeRoot, repository });
+  await verifyRepositoryBinding({ codeRoot, repository });
+}
+
+/**
  * Makes sure the site's checkout has the commit `rev` names and that it is on a branch `use` allows, fetched
  * from `code.repository` with that branch; answers its full SHA, the revision to prepare. A local-only site:
- * `rev` as it is (the capture reads its own checkout).
+ * `rev` as it is (the capture reads its own checkout). `kept`: the settings whose checkout is locked.
+ * Called alone with the checkout (./checkout.ts), which is made again from the repository when it is missing.
  */
 export async function ensureRevision(
   runtime: CoreRuntime,
   site: CoreSite,
   rev: string,
   use: RevisionUse,
+  kept?: Site,
 ): Promise<string> {
-  const settings = await credentialedSite(runtime, site.id);
+  const settings = kept ?? (await credentialedSite(runtime, site.id));
   if (settings.repository === null) return rev;
-  // A checkout made from a bundle before the site named its repository has no `origin`: it gets one.
-  await alignCheckoutOrigin({ codeRoot: settings.codeRoot, repository: settings.repository });
+  await readyCheckout(settings.codeRoot, settings.repository).catch((error: unknown) => fetchRefusal(error, site));
   const branches = allowedBranches(settings, use);
   const token = await tokenOf(runtime, site.id);
   const cwd = settings.codeRoot;
   let sha: string | null = null;
   try {
     const tips = await fetchTips({ cwd, repository: settings.repository, branches, token });
+    await rememberTips(runtime, cwd, tips);
     sha = await revisionOnBranch(cwd, rev, tips);
   } catch (error) {
     fetchRefusal(error, site);

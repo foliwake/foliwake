@@ -15,9 +15,11 @@
 // as such (200) without writing anything; a bucket that holds another site or
 // an unadopted published site is refused with the binding code, never adopted.
 import { cachePurger } from '../cdn/purger.js';
+import { withSiteCheckout } from '../core/code/checkout.js';
+import { CoreFailure } from '../core/errors.js';
 import { PublishError } from '../publish/errors.js';
 import { SiteBindingError, describeBinding } from '../sites/binding.js';
-import { type Site, assertCredentials, ConfigError } from '../sites/config.js';
+import { type Site, assertCredentials, ConfigError, loadProjectConfig } from '../sites/config.js';
 import { createSiteContext } from '../sites/context.js';
 import { RepositoryError } from '../sites/repository.js';
 import { StoreError, checkStoreCapabilities, openStore, ensureBucket, invalidateStoreCapabilities } from '../store/index.js';
@@ -51,13 +53,29 @@ function failure(error: unknown, site: Site): ApiError {
   if (error instanceof SiteBindingError) return new ApiError(409, error.code, messageText(error.message, site));
   if (error instanceof RepositoryError) return new ApiError(422, error.code, messageText(error.message, site));
   if (error instanceof StateLockedError) return new ApiError(409, error.code, messageText(error.message, site));
+  if (error instanceof CoreFailure) return new ApiError(409, error.coreError.code, error.coreError.message);
   if (error instanceof PublishError) return new ApiError(422, error.code, messageText(error.message, site));
   if (error instanceof ConfigError) return new ApiError(422, 'CREDENTIALS_MISSING', `Storage credential variable(s) ${site.missingCredentials.join(', ')} are not set for the admin process. Nothing was written.`);
   return new ApiError(500, 'INITIALIZE_FAILED', 'Preparing storage failed unexpectedly; details are in the admin process output. Nothing was published.');
 }
 
-/** Initializes one configured site in its EXISTING bucket (see the module comment). */
-export async function initializeSite(site: Site, { requestedBy = 'admin' }: { requestedBy?: string } = {}): Promise<InitializeResult> {
+/** Initializes one configured site in its EXISTING bucket (see the module comment), alone with its checkout. */
+export async function initializeSite(site: Site, options: { requestedBy?: string } = {}): Promise<InitializeResult> {
+  try {
+    const freshSiteSettings = async (id: string) => {
+      const project = await loadProjectConfig({ file: site.configFile }).catch(() => null);
+      return project?.sites.get(id) ?? null;
+    };
+    return await withSiteCheckout({ freshSiteSettings }, site, () => initializeAlone(site, options));
+  } catch (error) {
+    throw error instanceof ApiError ? error : failure(error, site);
+  }
+}
+
+async function initializeAlone(
+  site: Site,
+  { requestedBy = 'admin' }: { requestedBy?: string },
+): Promise<InitializeResult> {
   try {
     assertCredentials({ file: site.configFile }, site);
     // Read-only first: missing bucket, already initialized, or a bucket that is not ours to initialize.

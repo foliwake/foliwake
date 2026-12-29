@@ -200,7 +200,8 @@ test('status unknown; then a delayed candidate lands and is adopted: status appl
   const scene = new Scenario();
   await scene.withPicture();
   const mine = scene.version(1);
-  scene.fault({ op: 'putCreateOnly', key: entryAt(3), fault: 'hang', landAfterMs: 1_600 });
+  // Each put hangs: when a timer is a moment early, there is time left to send the same one again.
+  scene.fault({ op: 'putCreateOnly', key: entryAt(3), fault: 'hang', landAfterMs: 1_600, times: Infinity });
   const outcome = await scene.commit(scene.process(), mine);
   assertError(outcome, 'CATALOG_BUSY', 'maybe');
   assert.equal((await scene.status(scene.process(), mine)).status.status, 'unknown');
@@ -312,7 +313,8 @@ test('an abandoned call whose delayed put lands after its caller was told maybe:
   const scene = new Scenario();
   await scene.withPicture();
   const mine = scene.version(1);
-  scene.fault({ op: 'putCreateOnly', key: entryAt(3), fault: 'hang', landAfterMs: 1_500 });
+  // Each put hangs, as above.
+  scene.fault({ op: 'putCreateOnly', key: entryAt(3), fault: 'hang', landAfterMs: 1_500, times: Infinity });
   const outcome = await scene.commit(scene.process(), mine);
   assertError(outcome, 'CATALOG_BUSY', 'maybe');
   await until(() => scene.calls().some((call) => call.appliedAt !== null && call.op === 'putCreateOnly'));

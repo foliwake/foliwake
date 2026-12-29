@@ -27,6 +27,7 @@ import { messageScrub } from '../message-scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { type Fence, asDeployOperation, deployLockOf } from './deploy-operation.js';
 import { writeDeployRecord } from './deploy-record.js';
+import { withSiteCheckout } from './checkout.js';
 import { ensureRevision } from './fetch-revision.js';
 import type { CodeDeploy, codeDeployInput } from './schemas.js';
 import type { z } from 'zod';
@@ -35,7 +36,7 @@ import { passPublishingGateAt } from '../sites/storage/publishing-gate.js';
 type Gate = CodeDeploy['gates'][number];
 
 const RELEASED: ReadonlySet<string> = new Set(['committed', 'invalidation_pending', 'done']);
-/** How long a deploy waits for another deploy of the same site. */
+/** How long a deploy waits for another deploy of the same site, and then for the site's checkout. */
 const LOCK_WAIT_MS = 10 * 60 * 1000;
 
 /** The timing phase of each step, and the step's name in the answer's `timings` and the operation's steps. */
@@ -161,9 +162,16 @@ async function alreadyLive(config: CredentialedSite, input: z.output<typeof code
   return { result: 'released', siteRelease: live.id, previousSiteRelease: record.parent, code: 'ALREADY_LIVE', reason: 'This deploy is live already (an earlier run of it released this code from this commit with this sequence); nothing was rebuilt or committed again.' };
 }
 
-async function prepareCode(runtime: CoreRuntime, site: CoreSite, grant: Grant, rev: string, scrub: Scrub) {
-  const sha = await ensureRevision(runtime, site, rev, { deploy: true }); // a commit of the deploy branch
-  const publisher = await runtime.openPublisher(site.id, {});
+async function prepareCode(
+  runtime: CoreRuntime,
+  config: CredentialedSite,
+  site: CoreSite,
+  grant: Grant,
+  rev: string,
+  scrub: Scrub,
+) {
+  const sha = await ensureRevision(runtime, site, rev, { deploy: true }, config); // a commit of the deploy branch
+  const publisher = await runtime.openPublisher(site.id, { checkout: config });
   try {
     const prepared = await publisher.prepareCode({ rev: sha, requestedBy: grant.principal });
     return {
@@ -191,7 +199,13 @@ async function run(runtime: CoreRuntime, site: CoreSite, grant: Grant, input: z.
   const config = await credentialedSite(runtime, site.id);
   if (await isFreshSite(config)) return { ...answer, code: 'DEPLOY_NO_LIVE', reason: 'The site has no live release yet: create it first (`code prepare` makes release 1). Nothing was changed.' };
 
-  const code = await step(fence, 'deploy.code-prepare', () => prepareCode(runtime, site, grant, input.rev, scrub)).catch(async (error: unknown) => ({ state: 'failed', ...(await failureOf(error)), codeRelease: null, sourceRevision: null }));
+  const prepareAlone = () =>
+    withSiteCheckout(runtime, config, () => prepareCode(runtime, config, site, grant, input.rev, scrub), LOCK_WAIT_MS);
+  const notPrepared = async (error: unknown) => {
+    const failure = await failureOf(error);
+    return { state: 'failed', ...failure, codeRelease: null, sourceRevision: null };
+  };
+  const code = await step(fence, 'deploy.code-prepare', prepareAlone).catch(notPrepared);
   if (code.state !== 'done' || !code.codeRelease) return { ...answer, code: code.code ?? 'CODE_PREPARE_FAILED', reason: `code prepare failed: ${code.message ?? 'no message'} Live and preview are unchanged.` };
   if (code.sourceRevision !== `git:${input.rev}`) return { ...answer, codeRelease: code.codeRelease, code: 'CODE_REVISION_MISMATCH', reason: `code prepare captured ${code.sourceRevision ?? 'no commit'}, not git:${input.rev}. Live and preview are unchanged.` };
   answer.codeRelease = code.codeRelease;

@@ -31,6 +31,19 @@ export interface CoreSite {
   privateValues: SitePrivateValues;
 }
 
+/** The checkout an operation has the lock of: its publisher captures from it, whatever the settings say by then. */
+export type KeptCheckout = Pick<Site, 'codeRoot' | 'repository'>;
+
+export const keptCheckoutOf = (site: KeptCheckout | undefined): Partial<KeptCheckout> =>
+  site === undefined ? {} : { codeRoot: site.codeRoot, repository: site.repository };
+
+export interface PublisherOpening {
+  linkIntent?: (db: DatabaseSync, intent: PublishIntent) => void;
+  onProgress?: (event: PublishProgress) => void;
+  initialize?: boolean;
+  checkout?: KeptCheckout;
+}
+
 export interface CoreRuntime {
   sites(): Promise<readonly CoreSite[]>;
   /** Detail an answer must not hold, for whoever runs this runtime (the CLI's `--debug`). May hold secrets. */
@@ -61,7 +74,7 @@ export interface CoreRuntime {
    * A publisher for a write to this site, its store binding checked; core closes it. It reads no
    * content. `linkIntent` runs in the transaction that inserts each new intent, on its connection.
    */
-  openPublisher(siteId: string, options: { linkIntent?: (db: DatabaseSync, intent: PublishIntent) => void; onProgress?: (event: PublishProgress) => void; initialize?: boolean }): Promise<Publisher>;
+  openPublisher(siteId: string, options: PublisherOpening): Promise<Publisher>;
   /** The settings read again now (a sync checks its source's before it selects); null when they do not load. */
   freshSiteSettings(siteId: string): Promise<Site | null>;
   /** The branch manager of this site, its binding checked; core closes it. */

@@ -8,9 +8,10 @@ import { bucketHasLive } from '../../sites/binding-records.js';
 import { SiteBindingError, inspectBinding } from '../../sites/binding.js';
 import type { CredentialedSite } from '../../sites/config.js';
 import { ensureBucket, openStore } from '../../store/index.js';
-import { withCheckout } from '../code/checkout.js';
+import { withSiteCheckout } from '../code/checkout.js';
 import { CoreFailure } from '../errors.js';
 import { engineError } from '../operations/engine-errors.js';
+import type { KeptCheckout } from '../runtime.js';
 import type { WorkContext } from '../operations/executor.js';
 import { SITE_NO_RELEASE } from '../operations/release-one.js';
 import type { Outcome } from '../operations/table.js';
@@ -44,10 +45,11 @@ async function hasRelease(site: CredentialedSite): Promise<boolean> {
 }
 
 /** Release 1 of the site from the checked-out commit. Its code is live code then: the preview needs no other. */
-async function makeReleaseOne(work: WorkContext, commit: string): Promise<PreviewCode> {
+async function makeReleaseOne(work: WorkContext, commit: string, checkout: KeptCheckout): Promise<PreviewCode> {
   work.stage('release-1');
   const publisher = await work.runtime.openPublisher(work.site.id, {
     initialize: true,
+    checkout,
     linkIntent: (db, intent) => work.linkIntent(db, intent.operation_id),
   });
   try {
@@ -68,8 +70,8 @@ async function makeReleaseOne(work: WorkContext, commit: string): Promise<Previe
 }
 
 /** The commit as a code release; live code when it is that already. */
-async function prepareRelease(work: WorkContext, commit: string): Promise<PreviewCode> {
-  const publisher = await work.runtime.openPublisher(work.site.id, {});
+async function prepareRelease(work: WorkContext, commit: string, checkout: KeptCheckout): Promise<PreviewCode> {
+  const publisher = await work.runtime.openPublisher(work.site.id, { checkout });
   try {
     const prepared = await publisher.prepareCode({ rev: commit, requestedBy: work.principal });
     if (prepared.state !== 'done' || !prepared.codeRelease) {
@@ -88,10 +90,10 @@ async function prepareRelease(work: WorkContext, commit: string): Promise<Previe
 export function pushedCode(work: WorkContext, site: CredentialedSite, code: PushedCode): Promise<PreviewCode> {
   work.stage('preparing-code');
   const bundle = previewBundle(site.stateDir, code.bundleId);
-  return withCheckout(site.stateDir, async () => {
+  return withSiteCheckout(work.runtime, site, async () => {
     const released = await hasRelease(site);
     await checkoutFromBundle({ codeRoot: site.codeRoot, bundle, commit: code.commit, repository: site.repository });
-    return released ? prepareRelease(work, code.commit) : makeReleaseOne(work, code.commit);
+    return released ? prepareRelease(work, code.commit, site) : makeReleaseOne(work, code.commit, site);
   });
 }
 

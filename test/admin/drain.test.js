@@ -96,6 +96,27 @@ test('stopWork(): a request still being answered when the server stops starts it
   assert.equal(job.state, 'succeeded');
 });
 
+test('stopWork(): what a request may be waiting for is stopped first', { timeout: 10_000 }, async () => {
+  const { operations } = gatedOperations();
+  const requests = new RequestTracker();
+  let entered = false;
+  let cleaningEnds;
+  const cleaning = new Promise((resolve) => (cleaningEnds = resolve));
+  // A request that needs the checkout which is being cleaned: it is answered only when the cleaning has ended.
+  const server = createServer((_req, res) => {
+    entered = true;
+    requests.track(
+      cleaning.then(() => res.end()),
+      res,
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const answer = fetch(`http://127.0.0.1:${server.address().port}/`);
+  await until(() => entered, 'the request arrives');
+  await stopWork(server, requests, operations, async () => cleaningEnds());
+  assert.equal((await answer).status, 200);
+});
+
 test('stopWork(): a core mutation over /api/rpc in flight is answered before the stop goes on', async () => {
   const { operations } = gatedOperations();
   const requests = new RequestTracker();

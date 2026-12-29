@@ -17,6 +17,7 @@ import path from 'node:path';
 import { CODE_FILE_EXTENSIONS } from '@foliwake/release-formats/code-files';
 import { isExampleFile } from '../blocks/examples.js';
 import { COLLECTION_ROOTS, isCodePicture, isCollectionFile } from '../collections/site-code.js';
+import { gitEnv } from '../shared/git-env.js';
 import { PublishError } from './errors.js';
 
 export const CODE_ROOTS = ['components', 'scripts', 'styles', 'templates', 'references', 'editor', ...COLLECTION_ROOTS];
@@ -30,13 +31,8 @@ export const CODE_EXTENSIONS: ReadonlySet<string> = new Set(CODE_FILE_EXTENSIONS
 
 const SHA = /^[0-9a-f]{40}$/;
 
-// Read-only invocation: no pager, no optional index lock/refresh writes, no prompts.
-const GIT_ENV = {
-  GIT_OPTIONAL_LOCKS: '0',
-  GIT_TERMINAL_PROMPT: '0',
-  GIT_PAGER: 'cat',
-  LC_ALL: 'C',
-};
+// Read-only invocation: no optional index lock/refresh writes, beside what every Git command gets.
+const READ_ONLY = { GIT_OPTIONAL_LOCKS: '0' };
 
 /** `git:<40 hex>`: a pinned commit. */
 export type GitRevision = `git:${string}`;
@@ -45,7 +41,7 @@ function git(cwd: string | undefined, args: readonly string[]): Promise<string>;
 function git(cwd: string | undefined, args: readonly string[], options: { encoding: 'buffer' }): Promise<Buffer>;
 function git(cwd: string | undefined, args: readonly string[], { encoding = 'utf8' }: { encoding?: 'utf8' | 'buffer' } = {}): Promise<string | Buffer> {
   const argv = ['-c', 'core.quotepath=off', ...args];
-  const options = { cwd, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, ...GIT_ENV } };
+  const options = { cwd, maxBuffer: 256 * 1024 * 1024, env: { ...gitEnv(cwd ?? process.cwd()), ...READ_ONLY } };
   return new Promise((resolve, reject) => {
     // One call per encoding so each callback gets its stdout type.
     if (encoding === 'buffer') {

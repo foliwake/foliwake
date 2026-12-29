@@ -3,6 +3,7 @@
 // read again whenever the store's revision moved,
 // so `api serve` sees a new or changed site without a restart.
 import type { CoreRuntime, SiteRegistry } from '../core/index.js';
+import { keptCheckoutOf } from '../core/runtime.js';
 import { coreSiteOf, openStatusReaderOf } from '../operations/core-sites.js';
 import type { ProjectConfig } from '../sites/config.js';
 import { loadProject } from './config-file.js';
@@ -85,10 +86,10 @@ export function createCliRuntime(options: CliRuntimeOptions): CoreRuntime {
         return null;
       }
     },
-    async openPublisher(siteId, { linkIntent, onProgress, initialize }) {
+    async openPublisher(siteId, { linkIntent, onProgress, initialize, checkout }) {
       const { selectSite } = await import('../sites/config.js');
       const { openSitePublisher } = await import('../operations/site-content.js');
-      const config = selectSite(await project(), siteId);
+      const config = { ...selectSite(await project(), siteId), ...keptCheckoutOf(checkout) };
       const { publisher } = await openSitePublisher({ contentRoot: config.contentRoot, sourceRoots: null, config, onProgress, intent: initialize ? 'init' : 'use', linkIntent: linkIntent ?? null });
       return publisher;
     },
