@@ -202,15 +202,24 @@ snapshot, preview reads the folder itself.
 A paused source keeps its entry, its page paths, its pages in the preview and its files on the server. When a site has
 moved to another source and the old one is never needed again, take it out:
 
-1. Take its pages off live (`foliwake page unpublish <page-id>…`) and pause it.
-2. Look at the plan. It changes nothing and says how many pages leave the preview, how much disk space the source holds,
-   and what stands in the way.
-3. Remove it. Its entry leaves the settings, and nothing reads it any more.
-4. Make a preview of every page, and run the removal again. It checks that the preview holds exactly the pages of live
-   and of the other sources.
+1. Take its pages off live (on **Pages**, or `foliwake page unpublish <page-id>…`) and pause it.
+2. On **Sources**, choose **Remove source…** under ⋯ of the paused source (site admins). The plan changes nothing and
+   says how many pages leave the preview, how much disk space the source holds, and what stands in the way, with the way
+   out of each.
+3. Type the source's ID to confirm. The source leaves the settings, and nothing reads it any more. Foliwake then makes a
+   preview of every page and checks that it holds exactly the pages of live and of the other sources. It never
+   publishes.
+4. Its files go about a week later. **Removed sources**, under the list, says when.
 
-There is no command for it in the CLI yet: clients of the server's API call core `sources.removePlan` (the plan) and
-`sources.remove` (steps 3 and 4). A removal that was interrupted is run again and goes on.
+Your yes covers the later steps as long as nothing else changes the plan. When the settings, the preview or the removal
+changed meanwhile, the new plan is shown and you are asked again.
+
+You can close the dialog, or the whole page, at any moment. A removal that is not finished stays under **Removed
+sources** with **Go on…**, which starts with what the plan says now; steps that are done are not repeated. A preview that
+failed or was cancelled is not made again by itself.
+
+`foliwake source remove <source-id>` does the same from the command line. Clients of the server's API call core
+`sources.removePlan` (the plan) and `sources.remove`, with `channels.preview` in between.
 
 **It cannot be undone.** The page IDs of the source are never used again, and neither is its own ID; a new source gets
 an ID of its own. Its page paths are free at once. Foliwake deletes nothing at Google, GitHub or wherever the source
@@ -232,8 +241,9 @@ nothing of it. To go back, restore the settings and the state folder from before
 
 **After restoring a backup.** An older copy of the settings does not bring the source back; the removal, run again,
 takes its entry out. When the state folder is the older one, previews and publications are refused with
-`SOURCE_RETIREMENT_LOST` or `SOURCE_BOUND_ID_REMOVED` until you run the removal again. It writes back every removal the
-state folder lost and says which; then go on with the removal of each.
+`SOURCE_RETIREMENT_LOST` or `SOURCE_BOUND_ID_REMOVED` until you run the removal again. It first asks only about writing
+back every removal the state folder lost, and says which; this removes nothing else. Then go on with the removal of
+each.
 
 ## Credentials
 

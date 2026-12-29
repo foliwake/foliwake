@@ -238,9 +238,18 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
   preview» with the sync's reason. The dashboard calls a disabled source *paused*.
 - [Removing a source for good](/guide/sources#remove-a-source-for-good) works for a disabled source with a remote
-  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, no
-  command in the CLI yet (use core `sources.removePlan` and `sources.remove`), and no button in the dashboard, which
-  only names a removed source that the settings still have.
+  upstream only, not for a local Markdown folder. It is done on the **Sources** screen of the dashboard or with
+  `foliwake source remove`. There is no undo, and no transfer of its pages to another source.
+  - The steps after the first one are made by the open page of the dashboard, not by the server. When the page is closed,
+    the removal waits under **Removed sources** until somebody goes on with it and confirms the plan of then.
+  - The preview the dashboard makes for a removal does not refuse when somebody else makes one at the same moment: the
+    later one replaces the other. The comparison looks at the one that stays, and no file goes before it is as it should
+    be.
+  - **Removed sources** is worked out from the plan of each source that was ever removed, so it takes longer to appear on
+    a site with many of them. Only site admins see it.
+  - Removals that a state folder lost show there when it still knows pages of the source, or when a preview or an update
+    that was started in the dashboard failed for them. Otherwise only the failure (`SOURCE_RETIREMENT_LOST`) names them:
+    write them back with `foliwake source remove`.
   - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
     Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made

@@ -231,7 +231,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     await page.locator('li[data-source="guides"]').waitFor();
     await openDisclosure(page, 'sources-more');
     assert.match(await page.getByTestId('site-diagnostics').innerText(), /SOURCE_PLUGIN_UNAVAILABLE \(source wiki\)/);
-    assert.match(await page.getByTestId('removal-guidance').innerText(), /CLI/);
+    assert.match(await page.getByTestId('removal-guidance').innerText(), /choose Remove source… under ⋯/);
     // Each source's states are under Details in its drawer.
     let guides = await openSourceDetails(page, 'guides');
     const states = await page.getByTestId('states-guides').innerText();

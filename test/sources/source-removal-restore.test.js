@@ -85,7 +85,7 @@ describe('an older copy put back', () => {
       assert.equal(state, 'failed');
       const expected = settings === newerSettings ? 'SOURCE_BOUND_ID_REMOVED' : 'SOURCE_RETIREMENT_LOST';
       assert.equal(error.code, expected);
-      assert.match(error.message, /core sources\.removePlan, then sources\.remove/, 'the way out, also over a server');
+      assert.match(error.message, /on the Sources screen of the dashboard, or with foliwake source remove/, 'the way out, also over a server');
       assert.deepEqual(await site.pages('preview'), before);
 
       const plan = await site.plan('drive');
