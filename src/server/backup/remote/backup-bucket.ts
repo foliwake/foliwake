@@ -1,0 +1,158 @@
+// The bucket of the copies: what an instance does with it. It writes new objects, reads and lists. It has no way to delete
+// one, and only the record (record.ts) and the marker of a check are ever written a second time.
+import { bucketAdmin } from '../../../store/bucket-admin.js';
+import { type S3Store, createS3Store } from '../../../store/s3.js';
+import type { GetResult } from '../../../store/types.js';
+import { DataBackupError } from '../data-files.js';
+import type { Encrypted } from './age.js';
+import { TakerFailed, bucketFailure, isForbidden, telling } from './bucket-failure.js';
+import { type CopyKind, isCopyName } from './names.js';
+import { type ReadRequest, type ReadResult, readObject } from './object-reader.js';
+import { type Patience, patiently } from './patience.js';
+import { type CopyRecord, MAX_RECORD_BYTES, RECORD_NAME, recordOf, recordText } from './record.js';
+import type { BackupSettings } from './settings.js';
+import { type Uploaded, uploadEncrypted } from './upload.js';
+
+/** Joining many parts can take a service a while; a part that goes out keeps its request alive by itself. */
+const REQUEST_MS = 120_000;
+const WRITES = 5;
+
+/** What is under a name now, and what a write in its place must name. */
+type Present = Extract<GetResult, { status: 'ok' }> | null;
+
+export class BackupBucket {
+  readonly #store: S3Store;
+
+  constructor(
+    private readonly settings: BackupSettings,
+    private readonly patience: Patience,
+  ) {
+    this.#store = createS3Store({ ...settings.bucket, timeoutMs: REQUEST_MS });
+  }
+
+  get instance(): string {
+    return this.settings.instance;
+  }
+
+  /** The names below `<instance>/<folder>` and their sizes, in order: for copies, the oldest first. */
+  async list(folder: string): Promise<{ key: string; size: number }[]> {
+    const listed: { key: string; size: number }[] = [];
+    await telling('The bucket could not be listed', async () => {
+      const pages = bucketAdmin(this.settings.bucket).list({ prefix: `${this.instance}/${folder}` });
+      for await (const page of pages) listed.push(...page);
+    });
+    return listed;
+  }
+
+  /** The copies of this instance in the bucket, the oldest first. */
+  async copies(): Promise<{ key: string; size: number }[]> {
+    const listed = [...(await this.list('daily/')), ...(await this.list('monthly/'))];
+    const timeOf = (key: string): string => key.slice(key.lastIndexOf('/') + 1);
+    return listed
+      .filter(({ key }) => isCopyName(this.instance, key))
+      .sort((a, b) => (timeOf(a.key) < timeOf(b.key) ? -1 : 1));
+  }
+
+  upload(kind: CopyKind, source: Encrypted, partBytes: number, log: (line: string) => void): Promise<Uploaded> {
+    const { instance, patience } = this;
+    return telling('The copy could not be uploaded', () =>
+      uploadEncrypted({ store: this.#store, instance, kind, source, partBytes, patience, log }),
+    );
+  }
+
+  /** Reads an object whole. A failure of `take` comes back as it was. */
+  async read(object: string, take?: ReadRequest['take']): Promise<ReadResult> {
+    const { patience } = this;
+    try {
+      return await telling(`${object} could not be read from the bucket`, () =>
+        readObject({ store: this.#store, object, patience, take }),
+      );
+    } catch (error) {
+      throw error instanceof TakerFailed ? error.reason : error;
+    }
+  }
+
+  /** Reads an upload again; anything but the very file that was sent is an error. */
+  async readBack({ object, bytes, sha256 }: Uploaded): Promise<void> {
+    const got = await this.read(object);
+    if (got.bytes === bytes && got.sha256 === sha256) return;
+    throw new DataBackupError(
+      `${object} was uploaded, but the bucket gives back another file (${got.bytes} bytes, ${bytes} were sent). ` +
+        'It is no good copy. The last good one is still the one before it.',
+    );
+  }
+
+  /** The size of an object; null when it is not there. */
+  sizeOf(object: string): Promise<number | null> {
+    return telling(`${object} could not be looked up`, async () => {
+      const head = await patiently(this.patience, () => this.#store.head(object));
+      return head.status === 'ok' ? head.size : null;
+    });
+  }
+
+  /**
+   * An object read whole, small ones only. A key that may list one folder alone is told 403 for a name that is not
+   * there, on S3 itself: then the list says whether it is there.
+   */
+  async #present(name: string): Promise<Present> {
+    const key = `${this.instance}/${name}`;
+    try {
+      const got = await patiently(this.patience, () => this.#store.get(key));
+      return got.status === 'ok' ? got : null;
+    } catch (error) {
+      if (!isForbidden(error)) throw error;
+      const listed = await this.list(name);
+      if (listed.some((item) => item.key === key)) throw error;
+      return null;
+    }
+  }
+
+  /** Writes a small object that may be there already, never over a version that was not looked at. */
+  async replace(name: string, next: (present: Present) => string): Promise<void> {
+    const key = `${this.instance}/${name}`;
+    await telling(`${key} could not be written`, async () => {
+      for (let tried = 0; tried < WRITES; tried++) {
+        const present = await this.#present(name);
+        const body = Buffer.from(next(present));
+        const written = present
+          ? await this.#store.putIfMatch(key, body, present.token, 'application/json')
+          : await this.#store.putCreateOnly(key, body, 'application/json');
+        if (written.status === 'ok' || written.status === 'created') return;
+      }
+      throw new DataBackupError(`${key} is being written by others all the time. Is one name used for two instances?`);
+    });
+  }
+
+  /** Whether the bucket is the storage of a site, by the object that every one has; null: the key may not look. */
+  async holdsSite(): Promise<boolean | null> {
+    try {
+      const got = await patiently(this.patience, () => this.#store.get('site.json'));
+      return got.status === 'ok';
+    } catch (error) {
+      if (isForbidden(error)) return null;
+      throw bucketFailure('The bucket could not be read', error);
+    }
+  }
+
+  /** The record; null when there is none, or none that can be read. */
+  async record(): Promise<CopyRecord | null> {
+    const present = await telling(`${this.instance}/${RECORD_NAME} could not be read`, () =>
+      this.#present(RECORD_NAME),
+    );
+    return present ? this.#parsed(present) : null;
+  }
+
+  #parsed({ body }: NonNullable<Present>): CopyRecord | null {
+    return body.length > MAX_RECORD_BYTES ? null : recordOf(body.toString('utf8'), this.instance);
+  }
+
+  /** Changes the record, from what it is at that moment; what was written. */
+  async changeRecord(change: (known: CopyRecord | null) => CopyRecord): Promise<CopyRecord> {
+    let written: CopyRecord | null = null;
+    await this.replace(RECORD_NAME, (present) => {
+      written = change(present ? this.#parsed(present) : null);
+      return recordText(written);
+    });
+    return written!;
+  }
+}

@@ -1,0 +1,49 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
+import { Command, Flags } from '@oclif/core';
+
+import type { FindingKind } from '../../../server/backup/remote/check.js';
+
+const WORDS: Record<FindingKind, string> = {
+  ok: 'ok     ',
+  warning: 'WARNING',
+  unknown: 'unknown',
+};
+
+export default class DataBackupCheck extends Command {
+  static description =
+    'Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted object, ' +
+    'which stays there. Refuses a bucket that is the storage of a site of this server, or its default one. Says ' +
+    'whether the lock of the bucket can be seen, and what cannot be known from here. Exit code 1: a backup would fail';
+
+  static examples = ['<%= config.bin %> data backup-check --settings /secrets/backup.env --data /data'];
+
+  static enableJsonFlag = true;
+
+  static flags = {
+    settings: Flags.string({ description: 'backup.env: the bucket, its key, the public keys (0600)', required: true }),
+    data: Flags.string({
+      description: 'the data folder whose storages the bucket must not be (default: $FOLIWAKE_DATA_DIR, else /data)',
+    }),
+  };
+
+  async run(): Promise<unknown> {
+    const { flags } = await this.parse(DataBackupCheck);
+    const { DataBackupError } = await import('../../../server/backup/data-files.js');
+    const { checkBackup } = await import('../../../server/backup/remote/check.js');
+    const { untilSignal } = await import('../../stop-on-signal.js');
+    const asked = path.resolve(flags.data ?? process.env.FOLIWAKE_DATA_DIR ?? '/data');
+    // One that was named must be there; without a server here the comparison is told as not made.
+    const dataDir = flags.data !== undefined || existsSync(asked) ? asked : null;
+    const settingsFile = path.resolve(flags.settings);
+    try {
+      const findings = await untilSignal((signal) => checkBackup({ settingsFile, dataDir, patience: { signal } }));
+      this.log(findings.map(({ kind, text }) => `${WORDS[kind]}  ${text}`).join('\n'));
+      return { findings };
+    } catch (error) {
+      if (error instanceof DataBackupError) this.error(error.message, { exit: 1 });
+      throw error;
+    }
+  }
+}

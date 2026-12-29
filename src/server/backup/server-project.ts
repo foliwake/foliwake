@@ -39,3 +39,11 @@ export async function readServerProject(dataDir: string, sitesIn: (file: string)
     throw new DataBackupError(`${file}, with the sites of the server, is not a valid configuration.`);
   }
 }
+
+/** Where the server puts new sites: the endpoint, and the bucket with `{org}` and `{site}` in it; null: nowhere. */
+export function readDefaultStorage(dataDir: string): { endpoint: string; bucket: string } | null {
+  const { provisioning } = readConfiguration(path.join(dataDir, CONFIG_FILE));
+  const storage = isObject(provisioning) ? provisioning.storage : undefined;
+  if (!isObject(storage) || typeof storage.endpoint !== 'string' || typeof storage.bucket !== 'string') return null;
+  return { endpoint: storage.endpoint, bucket: storage.bucket };
+}
