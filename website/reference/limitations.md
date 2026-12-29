@@ -18,7 +18,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.29.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.30.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package runs the server only. Outside it stay: the HTTPS proxy with its certificates and wildcard DNS,
   the CMS (Drupal, its database and cron), and hosting of these docs. See [run Foliwake for a team](/guide/run-for-a-team).
@@ -248,9 +248,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
   preview» with the sync's reason. The dashboard calls a disabled source *paused*.
 - [Removing a source for good](/guide/sources#remove-a-source-for-good) works for a disabled source with a remote
-  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, no
-  command in the CLI yet (use core `sources.removePlan` and `sources.remove`), and no button in the dashboard, which
-  only names a removed source that the settings still have.
+  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, and no
+  button in the dashboard, which only names a removed source that the settings still have: use `foliwake source remove`.
   - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
     Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made
