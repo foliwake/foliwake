@@ -235,7 +235,15 @@ function selectionSteps({ readRecord, db }: PublisherCore) {
   return { selectRedirects };
 }
 
-function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
+async function rollbackRedirects({ readRecord, store }: PublisherCore, sr: SiteReleaseRecord) {
+  const old = await readRecord('site-release', siteReleaseKey(sr.rollback_to as SiteReleaseId));
+  const target = await readReleaseRedirects(store, '', old);
+  if (old.redirects) sr.redirects = old.redirects;
+  return target?.rules ?? new Map<string, StoredRule>();
+}
+
+function liveSteps(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
+  const { store } = core;
   async function prepareLive(
     intent: PublishIntent,
     sr: SiteReleaseRecord,
@@ -243,12 +251,7 @@ function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode, 
     entries: Entries,
     migration?: SiteReleaseRecord,
   ): Promise<ReadonlyMap<string, StoredRule>> {
-    if (sr.operation.kind === 'rollback_full') {
-      const old = await readRecord('site-release', siteReleaseKey(sr.rollback_to as SiteReleaseId));
-      const target = await readReleaseRedirects(store, '', old);
-      if (old.redirects) sr.redirects = old.redirects;
-      return target?.rules ?? new Map();
-    }
+    if (sr.operation.kind === 'rollback_full') return rollbackRedirects(core, sr);
     const selected = intent.redirect_selection;
     const current = live.sr.redirects?.digest ?? null;
     if (selected && current !== selected.base && current !== (selected.manifest?.digest ?? null)) {
@@ -260,7 +263,17 @@ function liveSteps({ readRecord, store }: PublisherCore, code: CompilationCode, 
     if (selected && !selected.manifest) return new Map();
     const source = selected ? { redirects: selected.manifest! } : (migration ?? live.sr);
     const prefix = selected || migration ? PREVIEW_PREFIX : '';
-    const previous = await readReleaseRedirects(store, prefix, source);
+    let previous;
+    try {
+      previous = await readReleaseRedirects(store, prefix, source);
+    } catch (error) {
+      if (!prefix || !live.sr.redirects) throw error;
+      damagedTable(intent, error);
+      delete intent.redirect_selection;
+      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
+      // A page in this publication can still replace a source or remove a destination.
+      return prepareLive(intent, sr, live, entries);
+    }
     if (!previous) return new Map();
     // These are already final addresses. A disappearing page must never turn into a new chain.
     const review = await recheck(code, sr, entries, previous.rules);

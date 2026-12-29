@@ -6,7 +6,9 @@ The optional `redirects.from` in `site.yaml` names 1 to 32 source tables. Each e
 (default `content`) and a relative CSV path or a Sheet path and tab. A sync reserves CSV inputs and uses the
 selected snapshots for remote sources. When a collection uses the same input, its live projection is kept first.
 The union of columns must fit the remaining budget and agree with the first read. Failure to add redirect
-columns leaves the live projection usable. Both the live and the pending code can name inputs.
+columns leaves the live projection usable. Both the live and the pending code can name inputs. If the code
+being checked has no redirect sources, snapshot sync uses the release heads already read for the page ledger
+to find a table on the other channel. A site without tables needs no extra store reads.
 
 `Source` and `Destination` are required headings. `Status` is optional. Empty rows are ignored. A row has
 a local source path and a local page destination, optionally with a query and fragment. Blank status means 301.
@@ -43,7 +45,9 @@ row count, order, addresses and terminal destinations before lookup. Missing or 
 a lookup. Ordinary page hits never need the object. A cached parsed table is charged to the release record budget.
 
 The one-port server registers the address it bound for the lifetime of the listener. The publisher probes the
-site's configured live hosts or preview host on that address. `FOLIWAKE_REDIRECT_ORIGINS` adds listeners, keyed
+site's configured live hosts or preview host on that address. Checks in the same process wait for the server
+to finish starting. A separate command in the server image can probe the configured port over loopback when
+the site uses the image's default configuration in its data directory. `FOLIWAKE_REDIRECT_ORIGINS` adds listeners, keyed
 by site ID and channel, as an array of origin URLs or objects with `url` and `host`. Include Workers and reserve
 origins. A Cloudflare cache needs a live Worker with a compatible broker.
 
@@ -99,7 +103,8 @@ Cache probes accept 301, 302, 308 and 410 with a current generation and never fo
   of only redirects refuses unconfirmed omissions. A combined publication can proceed with pages alone.
   A migration takes a changed, reviewed table only with permission to publish content and any necessary
   confirmation. Otherwise it rechecks the live rules. An unchanged digest needs no new confirmation.
-  A missing or damaged table can be left out to release code or remove a page. The operation reports this in
+  If the reviewed object is missing or damaged, a combined publication rechecks the live rules against the
+  resulting pages. A damaged live table can be left out to release code or remove a page. The operation reports this in
   `redirects.message` and `warnings`. A full rollback still verifies the object it restores.
 - A full rollback restores the matching table. Page or code changes recheck retained rules. Removing a target
   removes the rule from the resulting release. Rebuilding the table can restore it after the page returns.

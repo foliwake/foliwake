@@ -76,13 +76,18 @@ also remove rules pointing at it. Preview the table again after restoring that p
 
 A code release takes the reviewed changes when the caller can publish content and has confirmed any omissions.
 Otherwise it keeps the live table and checks its targets again. A code-only key can leave the changes in preview
-for an author to publish. Check `redirects.message` and the operation warnings. If a stored table is damaged,
+for an author to publish. Check `redirects.message` and the operation warnings. If the reviewed table is damaged,
+publishing pages keeps the live rules that still apply. Preview the table again. If the live table is damaged,
 an unpublish or code release can leave the rules out. Restore the damaged object and publish the table again.
 
 ## Delivery setup
 
-`foliwake server` checks its own live and preview hosts automatically. For a Worker or reserve, add its direct
-URL to `FOLIWAKE_REDIRECT_ORIGINS` on the publisher. For example, this adds a live Worker for the site `paper`.
+`foliwake server` checks its own live and preview hosts automatically. Commands run with `foliwake docker exec`
+can reach the same listener over loopback using the container's default configuration and `FOLIWAKE_PORT`.
+If you override the port at startup or use a different configuration, use the running server's core API.
+
+For a Worker or reserve, add its direct URL to `FOLIWAKE_REDIRECT_ORIGINS` on the publisher.
+For example, this adds a live Worker for the site `paper`.
 
 ```json
 { "paper": { "live": ["https://www.example.com"] } }

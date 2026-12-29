@@ -12,7 +12,7 @@ import type { OperationRecords } from '../publish/records.js';
 import { phase } from '../observability/timings.js';
 import type { BindingIntent, BindingReport } from '../sites/binding.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
-import { hasUsableStorage } from '../sites/local-project.js';
+import { publishedPagesReader, syncReaders } from './sync-readers.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
 import { siteBlobLookup } from '../files/site-blobs.js';
 import { dataSyncOptions } from '../sites/file-settings.js';
@@ -21,7 +21,7 @@ import { assetSyncOptions } from '../catalog/index.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
-import type { IdentityState, PublishedPagesReader } from '../sources/identity.js';
+import type { IdentityState } from '../sources/identity.js';
 import { loadRegistry } from '../sources/registry.js';
 import type { NotReread } from '../sources/scoped.js';
 import { type StaleSource, resolveContentRoot } from '../sources/snapshots.js';
@@ -61,19 +61,7 @@ export const fixedRoot = (root: string): ContentRoot => ({
   dispose: async () => {},
 });
 
-// The site's published releases from its bucket (src/sources/provenance.ts storePagesReader).
-// `records` (W2): the operation's shared immutable records (the publisher reuses what this read verified).
-// A local project (no storage) has no published pages to read: null, as without credentials.
-export function publishedPagesReader(config: Site, records: OperationRecords | null = null): PublishedPagesReader {
-  return async (stopAt) => {
-    if (!hasUsableStorage(config)) return null;
-    const { openStoreToRead } = await import('../store/index.js');
-    const { storePagesReader } = await import('../sources/provenance.js');
-    return phase('store.published-pages', () =>
-      storePagesReader(openStoreToRead(config.store), config.id, { records })(stopAt),
-    );
-  };
-}
+export { publishedPagesReader } from './sync-readers.js';
 
 /** What a sync reads from the live code release. */
 export interface LiveSiteCode {
@@ -200,8 +188,7 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
 /** What a sync of the live site reads besides the source: its published pages, its live code's blocks, its hosts. */
 export function liveSyncInputs(config: CredentialedSite) {
   return {
-    publishedPages: publishedPagesReader(config),
-    siteBlocks: liveSiteBlocksReader(config),
+    ...syncReaders(config, liveSiteBlocksReader(config)),
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
@@ -222,6 +209,7 @@ export async function readMigrationSiteBlocks(
   options: SiteCodeOptions = {},
 ): Promise<LiveSiteCode & { soft: true }> {
   const code = await migrationSiteCode(store, codeRelease, sourcePlugins);
+  if (!code.redirects?.length) return namingCollections(store, code, options.collections === true);
   const { syncRedirects } = await import('../redirects/sync.js');
   const tables = await syncRedirects(store, await readLiveSiteCode(store), code.redirects);
   return namingCollections(store, { ...code, ...tables }, options.collections === true);

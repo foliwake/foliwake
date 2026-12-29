@@ -1,6 +1,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
+import { redirectKey } from '@foliwake/release-formats/redirect-object';
 
 import { cleanupAll } from '../publish/helpers.js';
 import { committed, workspace } from './publisher.js';
@@ -47,6 +48,27 @@ test('a rejected table leaves preview and live rules intact while pages keep mov
   const after = (await release()).sr;
   assert.notEqual(after.content_release, before.content_release);
   assert.deepEqual(after.redirects, before.redirects);
+});
+
+test('damage to a reviewed object cannot clear healthy live redirects when publishing pages', async (t) => {
+  const { publisher, page, table, store, release, publish } = await workspace(t);
+  committed(await publish(committed(await publisher.preview()), ['new']));
+  const before = (await release()).sr;
+  await page('second');
+  await table('/later,/second,');
+  const preview = committed(await publisher.preview());
+  const reviewed = await release('preview');
+  const key = redirectKey(reviewed.sr.redirects.digest, 'preview/');
+  await store.putIfMatch(key, Buffer.from('broken'), (await store.get(key)).token);
+  assert.equal((await publish(preview)).code, 'PUBLISH_REDIRECTS_INVALID');
+  const result = await publish(preview, ['second']);
+  committed(result);
+  const { sr, rules } = await release();
+  assert.notEqual(sr.content_release, before.content_release);
+  assert.deepEqual(sr.redirects, before.redirects);
+  assert.deepEqual([...rules.keys()], ['/old']);
+  assert.equal(result.redirects.accepted, false);
+  assert.match(result.redirects.message, /Kept live redirects.*damaged/);
 });
 
 test('missing targets are reported and omitted, taking a target off live always works', async (t) => {

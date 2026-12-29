@@ -11,6 +11,7 @@ export async function syncRedirects(
   prepared: RedirectSource[] = [],
 ) {
   const redirects = [...(live.redirects ?? []), ...prepared];
+  if (!redirects.length) return {};
   if (live.codeRelease) {
     try {
       const pending = await waitingCode(store, live.codeRelease as CodeReleaseId);
@@ -19,5 +20,5 @@ export async function syncRedirects(
       // Waiting code cannot stop live. Preview will report any table that was not acquired.
     }
   }
-  return redirects.length ? { redirects } : {};
+  return { redirects };
 }

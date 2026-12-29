@@ -7,6 +7,7 @@ import { REDIRECT_SCHEMA } from '@foliwake/release-formats/redirect-object';
 import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
 import type { Channel } from '../publish/records.js';
 import type { CredentialedSite } from './config.js';
+import { CONFIG_FILE_NAME } from './config-types.js';
 
 type Endpoint = string | { url: string; host: string };
 
@@ -40,6 +41,21 @@ type Site = Pick<CredentialedSite, 'id' | 'cache' | 'configFile' | 'previewBaseH
 // Publishers can outlive a server and several installations can share a process. Keep each bound port
 // only for the lifetime of its listener. The site's hosts come from the current configuration.
 const listeners = new Map<string, Set<string>>();
+const starting = new Map<string, Promise<void>>();
+
+/** Recovery can reach its delivery check while the server is still opening its other listeners. */
+export function startingRedirectListener(configFile: string) {
+  const file = path.resolve(configFile);
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  starting.set(file, ready);
+  return () => {
+    if (starting.get(file) === ready) starting.delete(file);
+    finish();
+  };
+}
 
 export function registerRedirectListener(configFile: string, { address, port }: AddressInfo) {
   const file = path.resolve(configFile);
@@ -54,9 +70,23 @@ export function registerRedirectListener(configFile: string, { address, port }: 
   };
 }
 
+// The image shares these settings with commands run in the container. Never guess a port or dial a site host.
+function containerListener(file: string): string[] {
+  const { FOLIWAKE_DEFAULT_CONFIG: config, FOLIWAKE_DATA_DIR: data } = process.env;
+  if (!config || !data || !path.isAbsolute(data) || file !== config || file !== path.resolve(data, CONFIG_FILE_NAME)) {
+    return [];
+  }
+  const { FOLIWAKE_LISTEN_HOST: host, FOLIWAKE_PORT: port } = process.env;
+  if (!port || !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) return [];
+  if (host === '0.0.0.0' || host === '127.0.0.1') return [`http://127.0.0.1:${port}`];
+  if (host === '::' || host === '::1') return [`http://[::1]:${port}`];
+  return [];
+}
+
 function localEndpoints(site: Site, channel: Channel): Endpoint[] {
-  const urls = site.configFile && listeners.get(path.resolve(site.configFile));
-  if (!urls) return [];
+  if (!site.configFile) return [];
+  const file = path.resolve(site.configFile);
+  const urls = listeners.get(file) ?? containerListener(file);
   const hosts = channel === 'preview' ? [site.previewBaseHost] : site.liveHosts;
   return [...urls].flatMap((url) => hosts.map((host) => ({ url, host })));
 }
@@ -72,6 +102,10 @@ function workerAdvice(site: Site) {
   return `Add the Cloudflare Worker URL to FOLIWAKE_REDIRECT_ORIGINS under "${site.id}".live and check its broker.`;
 }
 
+function missingListener(site: Site, channel: Channel) {
+  return `No ${channel} listener is listed for "${site.id}". Run this operation through the server's core API.`;
+}
+
 const invalid = 'Check FOLIWAKE_REDIRECT_ORIGINS. Use a JSON map of sites and channels to lists of listener URLs.';
 
 /** Known gaps still matter when an emergency or a retained table needs no network probe. */
@@ -80,9 +114,7 @@ export function redirectInventoryWarning(site: Site, channel: Channel) {
     if (extras(site, channel).length) return;
     const { provider, several } = site.cache;
     if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare)) return workerAdvice(site);
-    if (!localEndpoints(site, channel).length) {
-      return `No ${channel} listener is listed for "${site.id}". Check FOLIWAKE_REDIRECT_ORIGINS.`;
-    }
+    if (!localEndpoints(site, channel).length) return missingListener(site, channel);
   } catch {
     return invalid;
   }
@@ -92,6 +124,7 @@ export function redirectInventoryWarning(site: Site, channel: Channel) {
 export function redirectDelivery(site: Site) {
   return async (channel: Channel, explain: (message: string) => void = () => {}): Promise<boolean> => {
     try {
+      if (site.configFile) await starting.get(path.resolve(site.configFile));
       const endpoints = [...localEndpoints(site, channel), ...extras(site, channel)];
       const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint)));
       const { provider, several } = site.cache;
@@ -99,7 +132,11 @@ export function redirectDelivery(site: Site) {
         explain(workerAdvice(site));
         return false;
       }
-      if (!endpoints.length || kinds.includes(null)) {
+      if (!endpoints.length) {
+        explain(missingListener(site, channel));
+        return false;
+      }
+      if (kinds.includes(null)) {
         explain(`Check the ${channel} listener for "${site.id}" and any reserves in FOLIWAKE_REDIRECT_ORIGINS.`);
         return false;
       }
