@@ -29,7 +29,7 @@ In detail:
 no pages, so visitors see no content. It needs the right to prepare code, not live access: a developer without live
 access can make it, with `code prepare` or with the first `foliwake preview` of a site created without code.
 
-**CI keys** belong to no person: an organisation's admin makes one for named sites (`foliwake account keys create --site …`). Its role, `ci`, reads those sites, prepares and releases their code and updates their branch previews, and nothing else: no pages, no rollback, no people, no keys. A CI key expires after 365 days unless made with another time (at most 730); see [CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation). See [release code from CI](/guide/docker-installation#release-code-from-ci).
+<a id="ci-keys"></a>**CI keys** belong to no person: an organisation's admin makes one for named sites (`foliwake account keys create --site …`). Its role, `ci`, reads those sites, prepares, releases and rolls back their code, and updates their branch previews. A deploy that goes live also puts the current text of the live pages live; a release made with `migration prepare` can add and remove pages too; `code release` and `code rollback` change the code alone. The key cannot publish chosen pages alone, roll back the whole site, or manage people and keys. Whoever has the key can change the live site: keep it secret. A CI key expires after 365 days unless made with another time (at most 730); see [CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation). See [release code from CI](/guide/docker-installation#release-code-from-ci).
 
 **Live access** is a flag on a developer's membership: `account invite --live`. A membership can also be limited to some sites of the organisation (`--site`, repeat for several). Without `--site`, it covers every site of the organisation.
 
@@ -72,11 +72,12 @@ foliwake org create acme --name "Acme Ltd"
 The id is at most 12 lowercase letters, digits and single inner hyphens, starting with a letter: it is part of
 branch preview hosts (`<branch>--<site>--<org>`) and of bucket names. A site belongs to one organisation for
 good: its bucket, branch addresses and linked folders name it, so `site set org` is refused (`SITE_ORG_FIXED`).
-To move a site, delete it and create it again in the other organisation.
+To have it in another organisation, create a site with another id there, or [delete](#delete-a-site) this one first: an
+id exists once on a server. The new site starts empty, and nothing is moved.
 
 ### What an organisation admin may change
 
-An admin of the site's organisation edits its settings (`site set`, `site edit`, `source add`, `source enable`), with
+An admin of the site's organisation edits its settings (`site set`, `site edit`, `source add`, `source remove`), with
 these limits, whether the server keeps its sites in its database or lists them in its project file (`foliwake api
 serve` of a local project). A change past them is refused with `FIELD_SERVER_OWNED`; the installation's owner may
 make it.
@@ -110,8 +111,9 @@ open invitation or a CI key names it (a new site with the same id would inherit 
 them first). It removes the site's entry and its settings history, records the deletion in the audit, and sets
 the site's state folder and code checkout aside as `<folder>.deleted-<time>` beside themselves for the operator
 to remove. **The bucket is not touched**: it keeps the site's objects until the installation's operator empties
-or deletes it with the storage provider's tools; a site with the same id can be created again only after that
-(`STORAGE_BUCKET_OCCUPIED`). Only a server that keeps its sites in its database deletes sites.
+or deletes it with the storage provider's tools, which destroys its published versions and media for good. That is
+needed only to create a site that uses the same bucket (`STORAGE_BUCKET_OCCUPIED`): by default, one with the same id in
+the same organisation. In another organisation the site gets a bucket of its own. Only a server that keeps its sites in its database deletes sites.
 
 ## Sign-in links and mail
 
@@ -144,7 +146,12 @@ The sign-in page answers the same way for every address, so it does not reveal w
 | **Signed-in computers** (your own) | yes | yes | yes |
 | Sites, settings, sources, pages, history | with installation authority | with installation authority | with installation authority |
 
-The site screens still manage the whole installation, so they need the owner account (or another account with installation authority). Other accounts see the organisation and account screens only; page work for authors and developers in the dashboard comes later (use the CLI meanwhile).
+The site screens still manage the whole installation, so they need the owner account (or another account with installation authority). Other accounts see the organisation and account screens only; page work in the dashboard comes later for them. Admins and developers use the CLI meanwhile.
+
+<a id="what-authors-can-use"></a>**What authors can use today.** An author previews and publishes with the
+[author extension](/guide/author-extension) or from [Drupal](/guide/drupal-publishing). In the CLI an author can sync
+sources, take pages off live and manage the media catalog, but cannot link a project folder or run `foliwake preview`:
+that needs an admin or a developer.
 
 ### Members
 
@@ -207,7 +214,7 @@ A command that supports `--server` goes, in this order, to:
 
 These commands are those of the open CLI, [`@foliwake/cli`](https://sdk.foliwake.org/reference/packages/cli), which the engine includes as a plugin: `npx @foliwake/cli …` runs the same command against a server without the engine, without the local configurations (`--config` and steps 2, 3, 6 and 8). `foliwake servers` lists your sign-ins. The built-in name `cloud` is Foliwake Cloud (`https://cloud.foliwake.org`); `login` names no server by default.
 
-The [CLI reference](/reference/cli) marks these commands with a `--server` flag: the site, page, source, operation, branch, code, migration and release commands, and `whoami`. `operation recover --break-lock` needs the site's local configuration. In a project folder linked to a site (`.foliwake/connection.json`, written by `site create` or `site link`), `preview` and `publish` go to that site's server; `create --server … --create-site` makes the site there. Other commands always run locally: `dev`, `admin`, `serve`, `server`, the `blocks`, `docker` and `account` commands, and `config trust`. Local commands need no sign-in.
+The [CLI reference](/reference/cli) marks these commands with a `--server` flag: most site, page, source, asset, credential, operation, branch, code, migration, release and org commands, `account keys`, `inspect page` and `whoami`. `operation recover --break-lock` needs the site's local configuration. In a project folder linked to a site (`.foliwake/connection.json`, written by `site create` or `site link`), `preview` and `publish` go to that site's server; `create --server … --create-site` makes the site there. Other commands always run locally: `dev`, `admin`, `serve`, `server`, the `blocks` and `docker` commands, `account bootstrap`, `invite` and `link`, `site unlink`, `source gc` and `config trust`. Local commands need no sign-in.
 
 ### CI
 

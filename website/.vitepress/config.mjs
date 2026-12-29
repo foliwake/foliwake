@@ -84,6 +84,8 @@ export default defineConfig({
         items: [
           { text: 'Create a site frontend', link: '/guide/create-a-site' },
           { text: 'Develop a frontend', link: '/guide/frontend-development' },
+          { text: 'Tutorial: blocks', link: '/guide/tutorial-blocks' },
+          { text: 'Write a block', link: '/guide/write-a-block' },
           { text: 'Frontend components', link: '/guide/frontend-components' },
           { text: 'Page templates', link: '/guide/templates' },
           { text: 'Header and footer', link: '/guide/header-and-footer' },
@@ -91,6 +93,7 @@ export default defineConfig({
           { text: 'Block examples and Storybook', link: '/guide/block-examples' },
           { text: 'Roll out frontend code', link: '/guide/code-rollout' },
           { text: 'Branch previews', link: '/guide/branch-previews' },
+          { text: 'Embed pages in React or Next', link: '/guide/embed-in-react' },
         ],
       },
       {

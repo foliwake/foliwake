@@ -58,4 +58,4 @@ All frontend branch previews share the saved preview content; they select differ
 
 The configured `stateDir` holds workflow state such as pending operations and cache invalidations. Keep backups of both the bucket **and** the state directory, plus your source files. See [configuration and storage](/guide/configuration-storage) before changing either location.
 
-The engine runs from this checkout as a TypeScript build. Site components remain plain JavaScript and CSS. The public documentation site you are reading is a separate VitePress project; it is not Foliwake's site runtime.
+The engine is written in TypeScript and runs from its Docker image. Site components are plain JavaScript and CSS. The public documentation site you are reading is a separate VitePress project; it is not Foliwake's site runtime.

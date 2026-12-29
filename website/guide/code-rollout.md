@@ -42,11 +42,11 @@ foliwake release rollback                          # one step back: shows what c
 foliwake release rollback <sr_…> --expect <live sr_…>  # or a release you name
 ```
 
-`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). When live is itself a rollback, **Make previous code live…** in Frontend is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History › Make this version live**, or name it with `release rollback <sr_…>`.
+`--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). When live is itself a rollback, **Make previous code live…** in **Code** is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History › Make this version live**, or name it with `release rollback <sr_…>`.
 
 ## Soft checks before the release
 
-A block the new code does not know, or block content its definition does not accept, does not stop the rebuild. The page is built with a visible warning box in the preview, and **New code** lists it under pages with problems. **Release** refuses while such a page remains: fix the content or the code, then push again.
+A block the new code does not know, or block content its definition does not accept, does not stop the rebuild. The page is built with a visible warning box in the preview, and **Next release** lists it under pages with problems. **Release** refuses while such a page remains: fix the content or the code, then push again.
 
 Mistakes in the content itself, such as an unclosed `:::` block, stay errors. See [preview and publish](/guide/preview-publish#blocks-the-code-does-not-know-yet).
 
@@ -66,7 +66,7 @@ See [accounts, roles and sign-in](/guide/accounts).
 
 The site has one preview, and while new code waits there it shows the future live: the new code with the current pages.
 
-- **Updating the preview keeps the new code.** A preview of a few pages builds them on the new code and keeps the other pages; a preview of every page rebuilds them all on it. The code keeps waiting for its release. A page that is not live yet and that you preview now joins the site with that release (**New code** lists it as new on the site).
+- **Updating the preview keeps the new code.** A preview of a few pages builds them on the new code and keeps the other pages; a preview of every page rebuilds the live pages and those that already joined on it, without the pages that this release removes; it does not add other new pages. The code keeps waiting for its release. A page that is not live yet joins the site with that release when you preview it by name (**Next release** lists it as new on the site).
 - **Publishing a page builds it on the code that is live**, so live never mixes old and new code. The dashboard warns before you confirm: new code is waiting in preview; the page goes live on the current code, not exactly as previewed. Release the new code first to publish it as previewed.
 - **The release still goes ahead after such a publication**, because the preview already holds that page's text. It is refused when live changed in a way the preview does not hold (a page published from text the preview does not have, or any code change on live); prepare the code again then (push again, or `code deploy`).
 - Only an explicit preview with other code (`preview --code`) replaces the waiting release.

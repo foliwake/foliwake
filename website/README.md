@@ -76,7 +76,7 @@ To switch it off, set `DOCS_PUBLISH_ENABLED` to anything else, or remove the `au
 ## Writing rules
 
 - Describe what `main` does. Check commands and feature claims against the code before publishing. Describe unmerged work as planned, without PR numbers.
-- Do not link to the source repository: it is private, so readers cannot open those links. Link to pages of this site instead.
+- Prefer a page of this site to a file of the source repository: readers should not have to read code.
 - Keep secrets, server names and private infrastructure details out of the pages.
 - The command sections of `reference/cli.md` are generated (`pnpm cli:reference`); edit only the text outside the markers.
 - Writing blocks, `@foliwake/site-check`, embedding pages and the package reference live on the SDK docs site,
