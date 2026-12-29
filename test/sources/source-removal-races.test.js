@@ -215,6 +215,8 @@ describe('a stop after each step, and the command again', () => {
     const enable = site.core((caller) => caller.sources.enable({ site: 'a', source: 'drive' }));
     assert.equal((await failureOf(enable)).code, 'SOURCE_RETIRED');
     await dashboardKnows(site);
+    await succeeded(site.startPreview([site.idsOf('git')[0]]), 'an update of one page');
+    assert.equal(Object.keys(await site.pages('preview')).length, 5, 'it does not carry the old pages on');
     await succeeded(site.startPreview(), 'a preview in between');
     assert.equal(Object.keys(await site.pages('preview')).length, 5);
 
