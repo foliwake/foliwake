@@ -89,7 +89,7 @@ Drupal forms, search, comments, user sessions and personalised pages do not beco
 
 <Diagram name="preview-publish-flow" alt="Six steps with two edited articles: edit A and B; sync and preview show both; review and select only A; publish A, the version you reviewed, refused if anything changed since; the new live version holds A's new text, B unchanged and the same code; A is cleared from the cache and visitors see it." />
 
-For commands and the failure/recovery diagram, see [preview and publish](/guide/preview-publish#when-does-a-visitor-see-the-new-version).
+For commands, see [preview and publish](/guide/preview-publish#commands); for the failure/recovery diagram, see [operate a site](/guide/operate#when-does-a-visitor-see-the-new-version).
 
 ## Follow one article
 
@@ -252,7 +252,7 @@ Foliwake records the cache/no-cache decision before the live pointer changes. Re
 
 If the state database is lost or restored from an older backup, that evidence may be missing. Recovery conservatively retains an all-HTML refresh for unexplained committed history, even when no cache is configured now. Both phases wait for a configured cache; repeated recovery does not duplicate the work. This differs from an ordinary publication with an intact, explicit no-cache record.
 
-See the [state recovery diagram](/guide/preview-publish#recovery-after-losing-or-restoring-state) and [operator steps](/reference/troubleshooting#cache-work-after-a-state-restore). There is currently no command to retire retained jobs explicitly.
+See the [state recovery diagram](/guide/operate#recovery-after-losing-or-restoring-state) and [operator steps](/reference/troubleshooting#cache-work-after-a-state-restore). There is currently no command to retire retained jobs explicitly.
 
 
 ## What rollback restores
@@ -283,6 +283,6 @@ Start by reproducing one useful journey: article list → article → images →
 
 ## Where to go deeper
 
-For operating instructions, continue with [preview and publish](/guide/preview-publish) and [configuration and storage](/guide/configuration-storage).
+For operating instructions, continue with [preview and publish](/guide/preview-publish), [operate a site](/guide/operate) and [configuration and storage](/guide/configuration-storage).
 For the site's code and apps that embed pages, read
 [Concepts](https://sdk.foliwake.org/concepts) on the SDK docs site.

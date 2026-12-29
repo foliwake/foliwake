@@ -105,6 +105,7 @@ export default defineConfig({
         items: [
           { text: 'Install with Docker', link: '/guide/docker-installation' },
           { text: 'Run Foliwake for a team', link: '/guide/run-for-a-team' },
+          { text: 'Operate a site', link: '/guide/operate' },
           { text: 'Configuration and storage', link: '/guide/configuration-storage' },
           { text: 'Accounts, roles and sign-in', link: '/guide/accounts' },
           { text: 'Deploy the Cloudflare Worker delivery service', link: '/guide/deploy-cloudflare-worker' },
