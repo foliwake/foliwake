@@ -30,15 +30,21 @@ async function send(api: AdminApi, path: string, init: RequestInit): Promise<Res
   throw new ApiError(response.status, body?.error);
 }
 
-/** Stores the original in the site's private storage; sending the same bytes again changes nothing. */
+/**
+ * Stores the original in the site's private storage; sending the same bytes again changes nothing. Whether they were
+ * stored now: false when the storage had them.
+ */
 export async function sendOriginal(
   api: AdminApi,
   site: string,
   file: StoredFile,
   body: Blob,
   signal: AbortSignal,
-): Promise<void> {
-  await send(api, `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`, { method: 'PUT', body, signal });
+): Promise<boolean> {
+  const path = `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`;
+  const response = await send(api, path, { method: 'PUT', body, signal });
+  const answer = (await shortJson(response)) as { created?: boolean } | null;
+  return answer?.created === true;
 }
 
 const versionPath = ({ site, item, version }: PictureOf): string =>

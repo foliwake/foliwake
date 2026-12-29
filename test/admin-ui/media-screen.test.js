@@ -7,6 +7,8 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
 
+import { bucketAdmin } from '../../dist/store/bucket-admin.js';
+import { openStore } from '../../dist/store/index.js';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, newRequest } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
@@ -336,6 +338,8 @@ describe('Media', { timeout: 280_000 }, () => {
     await file.setInputFiles(fileFor('same.jpg', await picture('dunes', { format: 'jpeg' })));
     await dialog.getByText('This is the current picture.').waitFor();
     assert.equal(await dialog.getByRole('button', { name: 'Replace with version 2' }).isDisabled(), true);
+    await dialog.getByRole('button', { name: 'store it again' }).click();
+    await dialog.getByText('The storage has the file of this picture.').waitFor();
     await file.setInputFiles(fileFor('market.png', await picture('market')));
     await dialog.getByText(/market.png/).waitFor();
     await shot('08-replace-light');
@@ -350,6 +354,32 @@ describe('Media', { timeout: 280_000 }, () => {
     await versions.getByText('Version 3').waitFor();
     const { versions: kept, current } = await catalogItem('trips/desert/dunes');
     assert.deepEqual([kept.length, current, kept[2].sha256], [3, 3, kept[0].sha256]);
+    await closeDrawer();
+  });
+
+  test('the file of a picture that the storage lost is brought back with the same file, under its version', async () => {
+    const before = await catalogItem('trips/desert/dunes');
+    const { sha256, ext } = before.versions.at(-1);
+    const { store: config } = await t.runtime.siteSettings('a');
+    const store = openStore(config);
+    const key = `private/${sha256}.${ext}`;
+    await bucketAdmin(config).remove([key]);
+    await openItem('trips/desert/dunes');
+    await drawer().getByRole('button', { name: 'Replace…' }).click();
+    const dialog = page.getByTestId('media-replace');
+    const dunes = fileFor('dunes.jpg', await picture('dunes', { format: 'jpeg' }));
+    await dialog.getByLabel('New picture', { exact: true }).setInputFiles(dunes);
+    const again = dialog.getByRole('button', { name: 'store it again' });
+    await page.route('**/api/sites/a/files/**', (route) => route.abort(), { times: 1 });
+    await again.click();
+    await dialog.getByText('The file was not stored.').waitFor();
+    assert.equal((await store.get(key)).status, 'missing');
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByText('The file was brought back.').waitFor();
+    assert.equal((await store.get(key)).status, 'ok');
+    assert.deepEqual(await catalogItem('trips/desert/dunes'), before, 'the item and its versions are as they were');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
     await closeDrawer();
   });
 

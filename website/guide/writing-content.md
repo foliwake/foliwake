@@ -225,7 +225,7 @@ is here. When a file does not come, the terminal says why, and so does its addre
 | It says | What to do |
 | --- | --- |
 | … is not on this computer, and files over 200 MB are not downloaded by themselves | Run the command it names, `foliwake asset fetch --item <name>`, and ask for the file again. It needs a [newer command line](/reference/limitations#media-downloads) than `@foliwake/cli` 0.26.0. |
-| … cannot be sent: the storage of this site no longer holds its file | Upload the file again as a new version. |
+| … cannot be sent: the storage of this site no longer holds its file | A picture: **Replace…** in Media, choose the same file and **store it again**. Another kind of file: upload a changed file as a new version. |
 | … cannot be sent: the server sends as many files as it can already | Try again in a moment. |
 | … cannot be sent, with another reason | Check the connection to the server, then load the page again. |
 | `CONTENT_ASSET_UNCHECKED` | Nobody could be asked about the names: the message says whether to link the folder or to sign in. The links lead nowhere until then. |

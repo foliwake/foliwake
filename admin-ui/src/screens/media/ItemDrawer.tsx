@@ -154,6 +154,8 @@ export function ItemDrawer(props: ItemDrawerProps) {
   const [holds, setHolds] = useState<FormHolds>(null);
   /** Another number is another form: one that starts from the saved words. */
   const [form, setForm] = useState(0);
+  /** Another number reads the picture again: its file is back in the storage. */
+  const [face, setFace] = useState(0);
   const using = useUses(core, site, item, pages);
   const isBusy = dialog !== null || looking !== null;
   useNewer(item, using.uses, isBusy, () => {
@@ -214,7 +216,7 @@ export function ItemDrawer(props: ItemDrawerProps) {
       {item && change ? (
         <>
           {item.trashed ? <InTrash trashed={item.trashed} /> : null}
-          <Face site={site} item={item} onLook={setLooking} />
+          <Face key={`face-${face}`} site={site} item={item} onLook={setLooking} />
           <Names item={item} />
           <div ref={where}>
             <Uses site={site} item={item} using={using} />
@@ -241,7 +243,13 @@ export function ItemDrawer(props: ItemDrawerProps) {
         {dialog?.kind === 'trash' && change ? <TrashDialog {...change} using={using} onClose={closeDialog} /> : null}
         {dialog?.kind === 'untrash' && change ? <RestoreItemDialog {...change} onClose={closeDialog} /> : null}
         {dialog?.kind === 'replace' && change ? (
-          <ReplaceDialog {...change} api={api} using={using} dropped={dialog.file} onClose={closeDialog} />
+          <ReplaceDialog
+            {...change}
+            {...{ api, using }}
+            dropped={dialog.file}
+            onBroughtBack={() => setFace((n) => n + 1)}
+            onClose={closeDialog}
+          />
         ) : null}
         {dialog?.kind === 'restore' && change ? (
           <RestoreDialog {...change} version={dialog.version} using={using} onClose={closeDialog} />

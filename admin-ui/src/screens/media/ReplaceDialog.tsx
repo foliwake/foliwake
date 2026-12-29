@@ -7,6 +7,7 @@ import { sendOriginal } from '../../api/media-files';
 import type { StoredFile } from '../../api/media-types';
 import { formatBytes } from '../storage/summary-texts';
 import { useHold } from '../../shell/leave-guard';
+import { BringBack } from './BringBack';
 import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
@@ -61,10 +62,12 @@ interface ReplaceDialogProps extends ItemDialogProps {
   using: Using;
   /** The file that was dropped on the details and opened this dialog; null for none. */
   dropped: File | null;
+  /** The storage had lost the file of the current version and has it again. */
+  onBroughtBack: () => void;
 }
 
 export function ReplaceDialog(props: ReplaceDialogProps) {
-  const { api, core, site, item, using, dropped, onSaved, onClose } = props;
+  const { api, core, site, item, using, dropped, onBroughtBack, onSaved, onClose } = props;
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);
@@ -87,6 +90,11 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
   const take = (picked: File) => {
     void choose(picked);
     changing.clear();
+  };
+  const [thumb, setThumb] = useState(0);
+  const broughtBack = () => {
+    setThumb((n) => n + 1);
+    onBroughtBack();
   };
   const { target, tooMany } = useOneFile(take);
   useEffect(() => {
@@ -132,6 +140,7 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
       <div className="grid grid-cols-2 gap-4">
         <Side title={`In the catalog · version ${current.n}`} facts={factsOf(current)}>
           <Thumb
+            key={thumb}
             of={{ site, item: item.id, version: current.n }}
             alt="The current picture"
             className="h-40 rounded-md"
@@ -148,7 +157,14 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
       {file ? <div>{pick}</div> : null}
       <div role="status" className="grid gap-3">
         {file && stored === null && problem === null ? <p>Reading the file…</p> : null}
-        {isSame ? <Note title="This is the current picture.">There is nothing to replace.</Note> : null}
+        {isSame && stored && file ? (
+          <BringBack
+            key={`${file.name}:${file.lastModified}`}
+            {...{ api, site, file, stored }}
+            version={current.n}
+            onBack={broughtBack}
+          />
+        ) : null}
         {problem ? (
           <Note title="This file cannot be used." warning>
             {problem}
