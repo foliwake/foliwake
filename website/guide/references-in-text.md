@@ -39,5 +39,5 @@ it.
 - A scoped collection reads the page field it names (`region: xa` in the front matter), and a localized value
   follows the page's `lang`. See [structured content](/guide/structured-content#scope).
 - A reviewed publication (`foliwake publish … --expect <preview release>`) publishes the page with the values you saw
-  in that preview, even when the table changed since; a publication without `--expect` takes the values of now. A
-  rollback brings back the values the page had. See [structured content](/guide/structured-content#publish).
+  in that preview, even when the table changed since; in a linked project folder `foliwake publish`
+  names your last preview by itself. A rollback brings back the values the page had. See [structured content](/guide/structured-content#publish).

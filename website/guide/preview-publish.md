@@ -2,13 +2,19 @@
 
 ## The idea {#from-an-edit-to-a-live-page}
 
-An edit changes nothing for your visitors. First you make a **preview**: a copy of the site with all the edits, which
-only people with access to it see. You look at it, choose the pages that are ready and **publish** them. What you
+An edit alone changes nothing for your visitors. First you make a **preview**: a copy of the site with all the edits,
+which only people with access to it see. You look at it, choose the pages that are ready and **publish** them. What you
 reviewed is what goes live, and every other edit waits.
 
 <Diagram name="preview-publish-flow" alt="Six steps with two edited articles: edit A and B; sync and preview show both; review and select only A; publish A, the version you reviewed, refused if anything changed since; the new live version holds A's new text, B unchanged and the same code; A is cleared from the cache and visitors see it." />
 
 If the preview changes after you looked at it, the publication is refused. You look again, and publish then.
+
+::: warning Unfinished text on a page that is already live
+A release of [new site code](/guide/code-rollout) builds the live pages again from their current text, so it can take an
+edit live that nobody published. On many sites such a release starts by itself. Keep an unfinished edit of a live page
+out of the source until it is ready.
+:::
 
 There are two ways to work, and both do the same: the [dashboard](#use-the-dashboard) and the
 [command line](#commands). In Drupal [the editor](#publish-from-drupal) has buttons for it, and in Google Docs
@@ -63,6 +69,10 @@ elsewhere, name it: `foliwake publish --expect <sr_…>`. In a script, add `--ye
 and releases it for the whole site, also when you named one file. In a script that needs `--yes --with-code`. See
 [roll out frontend code](/guide/code-rollout).
 
+The preview's address goes on using the live code until then: it does not show a new style, and a page with a new
+component may not open there. Look at new code with `foliwake dev` first, or
+[put it into the preview](/guide/operate#review-new-code).
+
 ### From the connected sources of a server {#connected-sources}
 
 Pages from Git, Google Drive or Drupal come to the server with a sync:
@@ -91,7 +101,7 @@ foliwake publish content/watering.md
 foliwake publish content/garden/
 ```
 
-The others stay in the preview until you publish them. Four things to know:
+The others stay in the preview. Four things to know:
 
 - **Pages that belong together.** A list of articles is a page of its own. When you publish a new article, publish the
   list too, or nobody finds it.
@@ -117,7 +127,7 @@ In a terminal:
 
 ```bash
 foliwake release diff
-foliwake release diff --page /watering   # one page, by its address or id
+foliwake release diff --page /watering   # shows one page, by its address or id
 ```
 
 It changes nothing. It prints, in this order:
@@ -128,6 +138,10 @@ It changes nothing. It prints, in this order:
 3. **Publishing**: the command that publishes exactly this preview, or the reason why there is none.
 
 Read the warnings first: a picture that is gone is easy to miss on the page itself.
+
+::: warning `--page` shows one page, but the printed command publishes all
+To publish only the page you looked at, name its file: `foliwake publish content/watering.md`.
+:::
 
 ## Undo {#undo-a-publication-take-a-page-off-live}
 
@@ -145,15 +159,18 @@ Every publication makes a new version of the site, and the earlier ones stay in 
 This brings back the whole site as it was, all pages and the code. One page cannot go back alone: undo the edit in its
 file and publish the page.
 
-The return is a new version too. So a second `release rollback` undoes the first one. To go further back, name the
-version, and the live one that you saw:
+The return is a new version too. So a second `release rollback` undoes the first one. In a script, add `--yes`; with
+`--json` and without `--yes` it only prints the plan.
+
+To go further back, name the version, and the live one that you saw. **This acts at once**: it shows no plan and does
+not ask, also with `--json`.
 
 ```bash
 foliwake release rollback <sr_…> --expect <live sr_…>
 ```
 
 `foliwake site status --json` prints these names. If live has changed since you looked, nothing happens, here and in
-the dashboard. In a script, `release rollback` needs `--yes`; with `--json` alone it only prints the plan.
+the dashboard.
 
 ### Take a page off live {#take-off-live}
 
@@ -201,8 +218,8 @@ Admins and developers then work with the command line. An author previews and pu
 
 | You see | What it means | What to do |
 | --- | --- | --- |
-| **Preview not updated**, or `Reading the pages did not succeed` | A page has an error. The former preview and live are unchanged. | Correct the page and line that are named ([usual errors](/guide/writing-content#check)), then preview again. |
-| **Not published**, or `The preview changed since your last foliwake preview` | Somebody changed the preview or live after you looked. Live is unchanged. | Make a new preview, look at it and publish. |
+| **Preview not updated**, or `Reading the pages did not succeed` | A page has an error, or a source could not be read. The former preview and live are unchanged. | Read the reason. Correct the page and line it names ([usual errors](/guide/writing-content#check)), or the [source](/guide/sources#check-a-source), then preview again. |
+| **Not published**, or `The preview changed since your last foliwake preview` | Most often the preview, a source or the site code changed after you looked. | Read the reason, make a new preview, look at it and publish. |
 | **published — cache update pending** | The page is live. Some visitors may see the former version for a short time. | Nothing. |
 | **Cache update not confirmed yet** | The page is live, but the cache was not told in time. | Run `foliwake operation recover --wait`. |
 | The connection broke, and you do not know what happened | The work may have finished on the server. | Look at **History** › **Activity**, or run `foliwake operation list` and `foliwake site status`. |
@@ -225,8 +242,8 @@ Mistakes in the Markdown itself, such as a missing `:::` or a block inside a blo
 ## Publish from Drupal {#publish-from-drupal}
 
 With the Drupal module, an editor has **Save and update preview**, a review page for that version and a form to confirm.
-The link **Publish to live** in the preview's toolbar opens the form; it does not publish by itself. Lists of related
-articles are selected in the form.
+The link **Publish to live** in the preview's toolbar opens the form; it does not publish by itself. Related
+pages, such as a list of articles, are not ticked in the form: tick those that should go live too.
 
 See the [walkthrough for authors](/guide/drupal-publishing) and the [setup for developers](/guide/drupal-integration).
 The dashboard works for these pages too.

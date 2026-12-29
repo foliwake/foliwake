@@ -85,4 +85,5 @@ Markers need their own lines, with blank lines around the enclosed content. A no
 ## `blocks-v2` {#blocks-v2}
 
 A page with `authoring: blocks-v2` uses the blocks of the site like a new page, but it has no sections: a line `---`
-draws a horizontal rule there. Changing such a page to `blocks-v3` turns each of these lines into a section break.
+draws a horizontal rule there. In `blocks-v3` a line that is exactly `---`,
+with a blank line above it, starts a section instead; `***` still draws a rule.

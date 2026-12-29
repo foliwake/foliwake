@@ -25,8 +25,8 @@ A key issued to `foliwake-extension` is an **extension key**:
   `operations.get` and `operations.wait`. Any other call is refused with `KEY_FORBIDS` (403);
 - what it may do on a site is its account's grant, read on every call: an author previews and publishes, a developer
   publishes only with the live permission, a CI role does neither;
-- the person sees it among their keys (`account keys list`, the dashboard's People → keys) as kind `extension`, and
-  revokes it there like any other.
+- the person sees it on **Signed-in computers** in the dashboard's account menu, with the name of the client, and ends
+  it there with **Revoke**. `foliwake account keys list` shows it too.
 
 ## Calls
 
@@ -83,7 +83,8 @@ sign-in hand-over there.
 
 #### See a document as a page {#author-view}
 
-An author who edits a Google Docs document can see it as a page **now**, before any sync or preview:
+An author who edits a Google Docs document can see it as a page **now**, before any sync or preview. The
+site needs live code for it, so its first release must be there:
 
 ```text
 https://<site>.<preview domain>/_foliwake/view/<document id>

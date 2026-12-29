@@ -48,7 +48,17 @@ foliwake migration prepare cd_… --rev <sha>          # every live page rebuilt
 foliwake migration commit --expect sr_…@cd_…         # code and pages live as one release
 ```
 
+On a site that has nothing live yet, `code prepare` makes release 1: the code goes live, without pages.
+
 See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch previews](/guide/branch-previews) for branches. Review the preview between the last two steps; the dashboard's **Code** screen shows the waiting code, its commit, the pages whose text changed since live (they go live with the release) and a **Release…** button. Once it is turned on, the workflow of a frontend repository does this on every push to `main`. **By default it also releases**: when the automatic checks pass, the new code goes live at once, with the current text of every live page, also edits nobody published. Set `codeRelease` to `manual` to release by hand ([automatic or by hand](/guide/code-rollout#automatic-or-by-hand)). `code release <cd_id> --latest-live` still switches code alone while keeping live content, for emergencies. `foliwake code rollback <previous_cd_id> --latest-live` restores earlier code without changing content. `foliwake branch bootstrap` and `foliwake branch update <branch> --rev <branch> --latest-selection` create code-specific branch previews; the branch's preview still uses the current saved draft content.
+
+### Look at new code before it goes live {#review-new-code}
+
+`foliwake preview` prints the code release `cd_…` of your last commit, but the preview's address still shows the pages
+with the live code. A page with a component that only the new code has answers `409` there. To see the pages with the
+new code, run `foliwake migration prepare cd_…` and open the preview again. Then release exactly that with the
+`migration commit` command it prints. Pages that are not live yet join with `--add <page id>`. A
+[branch preview](/guide/branch-previews) shows new code as well.
 
 ## Move the whole site to new code or a new default dialect
 
@@ -65,7 +75,7 @@ foliwake migration commit --expect sr_…@cd_…   # prints the release to roll 
 
 On a site with connected sources, if a sync rejects content that is valid only under the new code, run `foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` checks against live code and can refuse the same content. `preview` uses live code only until `migration prepare` has made its preview; after that it keeps building on the new code.
 
-`migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If live or the preview changes before the commit, the commit is refused: prepare and review again.
+`migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If the preview changes before the commit, or live gets something that the preview does not hold, the commit is refused: prepare and review again.
 
 To go back, run `foliwake release rollback` right after the commit (one step back, asked first), or `foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a default change is refused.
 

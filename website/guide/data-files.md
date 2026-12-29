@@ -31,7 +31,7 @@ block. It names the file, its kind and the setting to write.
 
 ## Indexed files {#indexed-files}
 
-A `.fwix` file holds many records sorted by key, built from CSV or JSONL with `foliwake index build` ([commands](/reference/cli)). Code on the page reads the index and then single blocks with byte-range requests, so a lookup costs a few kilobytes, not the file. Link it like any data file: `[All games](./data/games.fwix)` becomes a link with `type="application/vnd.foliwake.fwix" data-file="indexed" data-file-name="games.fwix"`. Foliwake reads every block before it accepts the file, so a damaged one is a page problem; `foliwake index verify` runs the same check on its own. Of a file over 64 MiB `page check` compares only the size and SHA-256 with the pointer and checks the first 64 KiB, and it says so: the server checks the whole file when you add it, and `foliwake index verify` does on your computer. A published file is public as a whole: anyone with its address can read every record. Raise `maxReleaseBytes` when a file and the other data files of a release pass 50 MB, or put the file behind a pointer. A file over 64 MiB always goes behind one: run `foliwake asset add data/games.fwix`, wait while the server checks all of it (minutes for gigabytes), and commit `games.fwix.ptr`; above 100 MB raise `files.limits.indexed.maxBytes` first. If the site is delivered by a Cloudflare Worker, deploy the Worker of this version before you allow the kind.
+A `.fwix` file holds many records sorted by key, built from CSV or JSONL with `foliwake index build` ([commands](/reference/cli)). Code on the page reads the index and then single blocks with byte-range requests, so a lookup costs a few kilobytes, not the file. Link it like any data file: `[All games](./data/games.fwix)` becomes a link with `type="application/vnd.foliwake.fwix" data-file="indexed" data-file-name="games.fwix"`. Foliwake reads every block before it accepts the file, so a damaged one is a page problem; `foliwake index verify` runs the same check on its own. Of a file over 64 MiB `page check` compares only the size and SHA-256 with the pointer and checks the first 64 KiB, and it says so: the server checks the whole file when you add it, and `foliwake index verify` does on your computer. A published file is public as a whole: anyone with its address can read every record. Raise `maxReleaseBytes` when a file and the other data files of a release pass 50 MB, or put the file behind a pointer. A file over 64 MiB always goes behind one: run `foliwake asset add content/data/games.fwix`, wait while the server checks all of it (minutes for gigabytes), and commit `games.fwix.ptr`; above 100 MB raise `files.limits.indexed.maxBytes` first. If the site is delivered by a Cloudflare Worker, deploy the Worker of this version before you allow the kind.
 
 ### Read records on a page {#read-indexed-files}
 
@@ -53,6 +53,7 @@ console.log(page.rows);
 Without a checkout, run them in a container of the image, in your project folder:
 
 ```sh
+mkdir -p content/data     # the folder of the new file must exist
 docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/project" -w /project \
   ghcr.io/foliwake/foliwake:main \
   index build games.csv --dataset games.dataset.json --file games --out content/data/games.fwix

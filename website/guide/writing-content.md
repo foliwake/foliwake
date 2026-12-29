@@ -40,8 +40,8 @@ To see the page while you write, run this in the project folder and open `http:/
 foliwake dev --watch
 ```
 
-The page reloads each time you save. Nobody else sees it: a page goes live only when you
-[preview and publish](/guide/preview-publish) it.
+The page reloads each time you save. Nobody else sees it until you [preview and publish](/guide/preview-publish) it.
+Once it is live, do not leave [unfinished edits](/guide/preview-publish#from-an-edit-to-a-live-page) in it.
 
 ### The lines at the top {#front-matter}
 
@@ -83,7 +83,7 @@ A table has a header row, a row of dashes, then its rows:
 ```
 
 A colon in the row of dashes aligns the column: `:---` left, `:---:` center, `---:` right. Cells may hold bold text,
-code and links. Write `\|` for a `|` inside a cell.
+code and links. Write `\|` for a `|` inside a cell. Cells beyond the header are not shown.
 
 <a id="labels-articles-and-other-references-in-text"></a><a id="entity-references"></a>Some sites also have short
 codes for things such as road signs, articles of a law or rows of a table. See
@@ -127,16 +127,16 @@ Three rules:
   a list.
 - Links to pages, tables, numbered lists and other blocks do not fit inside a block. Put them before or after it.
 
-A line `---` alone, outside a block, starts a new section of the page. What a section looks like is up to the site.
+A line `---` alone, outside a block, starts a new section of the page. Leave a blank line above it, or it turns the text
+there into a heading. What a section looks like is up to the site.
 
 ### Find the blocks of your site {#find-blocks}
 
 Every site has its own blocks. The catalog shows each one with the Markdown to copy and how it looks:
 
 - while `foliwake dev` runs, at `http://127.0.0.1:3000/_dev/blocks`;
-- on the preview of your site, at the path `/_foliwake/blocks`.
-
-A block without an [example](/guide/block-examples) is listed there by its name only.
+- on the preview of your site, at the path `/_foliwake/blocks`, if its developer wrote
+  [examples](/guide/block-examples). If there are none, ask which blocks there are.
 
 ### When a block is wrong {#wrong-block}
 
@@ -184,10 +184,10 @@ Foliwake does not connect the languages of a page. Link them yourself, as above.
 While `foliwake dev --watch` runs, a page with an error shows the message. The list of all messages, warnings too, is
 at `http://127.0.0.1:3000/_dev/diagnostics`.
 
-An **error** in one page stops the preview of all of them: `foliwake preview` or the sync names the page and the line,
-and the last preview stays as it was. A **warning** stops nothing, but look at it: something is probably not as you
-meant it. A block that the site does not know, or whose content does not fit, is an error here and only a warning in
-the preview, where the [box](#wrong-block) stands in its place.
+An **error** usually stops the preview of all pages, and the last one stays as it was. Sometimes the preview is built
+without the page that has the error. The result names the page either way, so read it. A **warning** stops nothing,
+but look at it: something is probably not as you meant it. A block that the site does not know, or whose content does
+not fit, is an error here and only a warning in the preview, where the [box](#wrong-block) stands in its place.
 
 | Message | What to do |
 | --- | --- |
@@ -199,8 +199,8 @@ the preview, where the [box](#wrong-block) stands in its place.
 | `CONTENT_LINK_UNKNOWN_PATH` (warning) | No page has this path. Correct it, or add the page. |
 | `CONTENT_IMAGE_NOT_FOUND` | Check the folder and the name of the picture, capital letters too. |
 | `CONTENT_IMAGE_ALT_MISSING` (warning) | Describe the picture. If it only decorates, put a space between the brackets: `![ ](./images/line.png)`. |
-| `CONTENT_LINK_UNNAMED` (warning) | A picture is all there is in the link. Say where it leads: `[![Our tools](./images/can.png)](/tools)`. |
-| `CONTENT_TABLE_RAGGED` (warning) | Give every row as many cells as the header has. |
+| `CONTENT_LINK_UNNAMED` (warning) | A picture is all there is in the link. Say where it leads: `[![Our tools](./images/can.png)](/tools)`. Or write text beside a picture that only decorates: `[![ ](./images/can.png) Our tools](/tools)`. |
+| `CONTENT_TABLE_RAGGED` (warning) | Give every row as many cells as the header has. Missing cells stay empty, extra ones are left out. |
 | `MARKDOWN_BLOCK_UNCLOSED` | Add the line `:::` after the block. |
 | `BLOCKS_UNKNOWN` | Correct the name of the block. The message lists the names there are. |
 | `BLOCKS_CONTENT_UNEXPECTED` | Something in the block does not fit, or a part is missing. Compare with the example in the catalog. |
