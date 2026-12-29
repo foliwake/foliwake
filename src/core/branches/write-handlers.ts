@@ -116,7 +116,7 @@ export const branchUpdateHandler: Handler = async (work) => {
   let steps = (select: Step['state']): Step[] => [{ name: 'select', state: select }];
   if ('rev' in from) {
     work.steps([{ name: 'prepare', state: 'running' }, { name: 'select', state: 'pending' }]);
-    const { engine, result } = await withCheckout(work.settings.stateDir, () => prepare(work, branch, from.rev));
+    const { engine, result } = await withCheckout(work.settings, () => prepare(work, branch, from.rev));
     prepared = result;
     steps = (select) => [{ name: 'prepare', state: 'succeeded' }, { name: 'select', state: select }];
     if (engine.state !== 'done' || !engine.codeRelease || !engine.sourceRevision) {

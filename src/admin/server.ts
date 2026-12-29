@@ -344,7 +344,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = openPeople({ accounts: serverAuth.accounts, accountsFile: serverAuth.accountsFile, mail: serverAuth.mail === noMail ? null : serverAuth.mail, signIn: `${publicOrigin}${serverAuth.adapter.signInUrl('/')}` });
   coreRuntime.people = people;
-  const background = startBackgroundWork(configFile, async () => usableSites(await project()));
+  const background = startBackgroundWork(configFile, options.dataDir ?? null, async () => usableSites(await project()));
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});
   if (historyOptions) {
@@ -366,8 +366,9 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     origin,
     signInUrl: `${publicOrigin}${accounts.signInUrl('/')}`,
     // Its work first (./server-stop.ts), then what that work uses.
+    stopCleaning: background.stopCleaning,
     close: async () => {
-      await stopWork(server, requests, operations);
+      await stopWork(server, requests, operations, background.stopCleaning);
       await Promise.all([history?.close(), background.stop()]);
       people.close();
       await serverAuth?.close();

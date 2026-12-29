@@ -1,31 +1,55 @@
 // One user of a site's checkout at a time: a preview replaces it with the commit it brings; `code prepare`, a
 // deploy and a branch preview fetch into it and capture from it; the server cleans it. Whoever comes second sees
 // what the first one made, release 1 included.
-import { mkdir, readdir } from 'node:fs/promises';
+import { access, constants, mkdir, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 import { PublishError } from '../../publish/errors.js';
 import { quietEnv, runGit } from '../../publish/git-fetch.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
+import { realPlace } from '../../sites/real-place.js';
 import { refusal } from '../errors.js';
 
 const WAIT_MS = 120_000;
 const CHECKOUT_BUSY = 'Other code of this site is being prepared; try again.';
 
-const checkoutLockOf = (stateDir: string): string => path.join(stateDir, 'checkout.lock');
+/** What a lock needs to know of a site: its settings have both. */
+export interface CheckoutOf {
+  codeRoot: string;
+  stateDir: string;
+}
 
-/** Runs `use` while nothing else of this installation reads or replaces the site's checkout. */
-export async function withCheckout<T>(stateDir: string, use: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
+const isUnwritable = (error: unknown): boolean =>
+  ['EACCES', 'EROFS', 'EPERM'].includes(String((error as NodeJS.ErrnoException).code));
+
+/**
+ * The lock of a checkout lies beside its folder, not in it (a preview replaces the folder), so everyone who uses the
+ * folder takes the same one: sites that share it, other processes and containers. Beside a folder whose parent
+ * cannot be written (a mounted one) there is no place, and nobody can replace such a folder: the site's own state then.
+ */
+async function checkoutLockOf({ codeRoot, stateDir }: CheckoutOf): Promise<string> {
+  const folder = await realPlace(path.resolve(codeRoot));
+  const parent = path.dirname(folder);
+  const problem: unknown = await access(parent, constants.W_OK).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  if (problem !== null && isUnwritable(problem)) return path.join(stateDir, 'checkout.lock');
+  return path.join(parent, `.${path.basename(folder)}.checkout.lock`);
+}
+
+/** Runs `use` while nothing else reads or replaces the site's checkout. */
+export async function withCheckout<T>(site: CheckoutOf, use: () => Promise<T>, waitMs = WAIT_MS): Promise<T> {
   try {
-    return await withFileLock(checkoutLockOf(stateDir), use, { waitMs });
+    return await withFileLock(await checkoutLockOf(site), use, { waitMs });
   } catch (error) {
     throw error instanceof FileLockBusy ? refusal('CHECKOUT_BUSY', 'busy', CHECKOUT_BUSY) : error;
   }
 }
 
 /** The same without waiting: rejects with FileLockBusy when the checkout is in use. */
-export function withFreeCheckout<T>(stateDir: string, use: () => Promise<T>): Promise<T> {
-  return withFileLock(checkoutLockOf(stateDir), use, { waitMs: 0 });
+export async function withFreeCheckout<T>(site: CheckoutOf, use: () => Promise<T>): Promise<T> {
+  return withFileLock(await checkoutLockOf(site), use, { waitMs: 0 });
 }
 
 /** The names in the folder; none when there is no folder. */

@@ -21,12 +21,14 @@ function refreshRetrySiteOf(configFile: string, site: Site): RefreshRetrySite {
 }
 
 /** What runs beside the requests for as long as the server does: owed cache refreshes, small code checkouts. */
-export function startBackgroundWork(configFile: string, sites: () => Promise<Site[]>) {
+export function startBackgroundWork(configFile: string, dataDir: string | null, sites: () => Promise<Site[]>) {
   const refreshRetry = startRefreshRetry({
     sites: async () => (await sites()).filter(needsRefreshRunner).map((site) => refreshRetrySiteOf(configFile, site)),
   });
-  const cleaning = startCheckoutCleaning({ sites });
+  const cleaning = startCheckoutCleaning({ dataDir, sites });
   return {
+    /** First of all when the server ends: a request may be waiting for the checkout that is being cleaned. */
+    stopCleaning: () => cleaning.stop(),
     stop: async (): Promise<void> => void (await Promise.all([refreshRetry.stop(), cleaning.stop()])),
   };
 }

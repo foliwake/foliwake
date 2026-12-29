@@ -47,6 +47,28 @@ test('a missing origin is added; one naming the previous repository is replaced;
   }
 });
 
+test('no password reaches the configuration of a checkout', async () => {
+  const { dir, root } = await checkout();
+  try {
+    const forms = [
+      ['https://someone:not-real@github.com/example/site?key=not-real#x', SITE],
+      ['ssh://git:not-real@github.com/example/other', 'ssh://git@github.com/example/other'],
+      ['git:not-real@github.com:example/third', 'github.com:example/third'],
+      ['git@github.com:example/fourth', 'git@github.com:example/fourth'],
+    ];
+    let previous = null;
+    for (const [repository, written] of forms) {
+      await alignCheckoutOrigin({ codeRoot: root, repository, previous });
+      // As it is in the file: `remote get-url` applies the person's own rewrites of addresses.
+      assert.equal(await git(root, 'config', '--get', 'remote.origin.url'), written);
+      assert.equal((await verifyRepositoryBinding({ codeRoot: root, repository })).mode, 'remote');
+      previous = repository;
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("sites.update with a new code.repository gives the site's checkout its origin", async () => {
   const { dir, file, env } = await hostedServer();
   const root = path.join(dir, 'late', 'code');

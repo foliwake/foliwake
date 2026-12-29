@@ -1,10 +1,15 @@
-// Keeps the code checkouts of the sites small for as long as the server runs: every hour, one site after the other,
-// a checkout with many packs is cleaned (src/publish/git-clean.ts). Only while nothing else uses the checkout: one
+// Keeps the code checkouts of the sites small for as long as `foliwake server` runs. Only those in its data folder:
+// nobody but the server puts a checkout there, while any other place may be a person's own repository, which is never
+// cleaned. The place is the sign, so checkouts of earlier versions count too. Every hour, one site after the other, a
+// checkout with many packs is cleaned (src/publish/git-clean.ts). Only while nothing else uses the checkout: one
 // that is in use waits for the next hour. A release that comes meanwhile waits for the cleaning, which has at most a
 // minute. A checkout that could not be cleaned is left alone for a day.
+import path from 'node:path';
+
 import { FileLockBusy } from '../shared/file-lock.js';
-import { type CleanOptions, type Cleaning, cleanCheckout, needsCleaning } from '../publish/git-clean.js';
+import { type CleanOptions, type Cleaning, cleanCheckout, needsCleaning, packFolderOf } from '../publish/git-clean.js';
 import { withFreeCheckout } from '../core/code/checkout.js';
+import { realPlace } from '../sites/real-place.js';
 
 const FIRST_AFTER_MS = 5 * 60 * 1000;
 const EVERY_MS = 60 * 60 * 1000;
@@ -19,11 +24,13 @@ export interface CleanedSite {
 }
 
 export interface CheckoutCleaningOptions {
+  /** The data folder of `foliwake server`; null for a server without one, which cleans nothing. */
+  dataDir: string | null;
   /** The sites to look after, asked for on every pass: the configuration can change. */
   sites(): Promise<CleanedSite[]>;
   log?: (text: string) => void;
   now?: () => number;
-  clean?: (codeRoot: string, options: CleanOptions) => Promise<Cleaning>;
+  clean?: (codeRoot: string, options: CleanOptions) => Promise<Cleaning | null>;
 }
 
 export interface CheckoutCleaning {
@@ -32,11 +39,17 @@ export interface CheckoutCleaning {
   stop(): Promise<void>;
 }
 
+/** Whether `place` is really below `folder`, with all links followed. */
+async function isInside(folder: string, place: string): Promise<boolean> {
+  const relative = path.relative(await realPlace(folder), await realPlace(place));
+  return relative !== '' && relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative);
+}
+
 const megabytes = (bytes: number): string => `${Math.ceil(bytes / 1e6)} MB`;
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export function startCheckoutCleaning(options: CheckoutCleaningOptions): CheckoutCleaning {
-  const { sites, log = console.error, now = Date.now, clean = cleanCheckout } = options;
+  const { dataDir, sites, log = console.error, now = Date.now, clean = cleanCheckout } = options;
   const stopping = new AbortController();
   const failedAt = new Map<string, number>();
   let running: Promise<void> | null = null;
@@ -46,10 +59,12 @@ export function startCheckoutCleaning(options: CheckoutCleaningOptions): Checkou
     return at !== undefined && now() - at < AFTER_FAILURE_MS;
   };
 
-  async function cleanSite({ id, codeRoot, stateDir }: CleanedSite): Promise<void> {
-    if (!(await needsCleaning(codeRoot))) return;
-    const done = await withFreeCheckout(stateDir, () => clean(codeRoot, { signal: stopping.signal }));
+  async function cleanSite(site: CleanedSite, folder: string): Promise<void> {
+    const { id, codeRoot } = site;
+    if (!(await isInside(folder, packFolderOf(codeRoot))) || !(await needsCleaning(codeRoot))) return;
+    const done = await withFreeCheckout(site, () => clean(codeRoot, { signal: stopping.signal }));
     failedAt.delete(id);
+    if (done === null || done.bytesAfter === done.bytesBefore) return;
     const [before, after] = [megabytes(done.bytesBefore), megabytes(done.bytesAfter)];
     log(`[code] site ${id}: its Git checkout was cleaned, ${before} to ${after}`);
   }
@@ -61,10 +76,11 @@ export function startCheckoutCleaning(options: CheckoutCleaningOptions): Checkou
   }
 
   async function pass(): Promise<void> {
+    if (dataDir === null) return;
     for (const site of await sites()) {
       if (stopping.signal.aborted) return;
       if (site.repository === null || isResting(site)) continue;
-      await cleanSite(site).catch((error: unknown) => noteFailure(site.id, error));
+      await cleanSite(site, dataDir).catch((error: unknown) => noteFailure(site.id, error));
     }
   }
 

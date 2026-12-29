@@ -10,6 +10,8 @@ import { spawn } from 'node:child_process';
 import { readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 
+import { runGit } from './git-fetch.js';
+
 /** More packs than this are made one. A fetch adds one pack. */
 const MAX_PACKS = 5;
 const CLEAN_TIMEOUT_MS = 60_000;
@@ -40,7 +42,9 @@ export interface Cleaning {
   bytesAfter: number;
 }
 
-const packFolderOf = (codeRoot: string): string => path.join(codeRoot, '.git', 'objects', 'pack');
+const gitEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' });
+
+export const packFolderOf = (codeRoot: string): string => path.join(codeRoot, '.git', 'objects', 'pack');
 
 /** The files of the pack folder; none when the folder is no Git repository of its own. */
 const packFiles = (codeRoot: string): Promise<string[]> => readdir(packFolderOf(codeRoot)).catch(() => []);
@@ -82,9 +86,13 @@ function endGroup(pid: number | undefined, signal: NodeJS.Signals): void {
 /** `git gc --auto` to its end, or to the end of its time; rejects with the reason when it did not finish. */
 function collect(codeRoot: string, stop: AbortSignal): Promise<void> {
   const args = [...SETTINGS.flatMap((setting) => ['-c', setting]), 'gc', '--auto', '--cruft', '--quiet'];
-  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
   return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd: codeRoot, env, detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn('git', args, {
+      cwd: codeRoot,
+      env: gitEnv(),
+      detached: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
     let said = '';
     let killer: NodeJS.Timeout | undefined;
     const end = () => {
@@ -110,8 +118,15 @@ function collect(codeRoot: string, stop: AbortSignal): Promise<void> {
   });
 }
 
-/** Cleans the checkout; answers the size of its packs before and after. */
-export async function cleanCheckout(codeRoot: string, options: CleanOptions = {}): Promise<Cleaning> {
+/** Whether `gc.auto` of the checkout, its user or the computer says that Git shall not clean by itself. */
+async function isTurnedOff(codeRoot: string): Promise<boolean> {
+  const set = await runGit(codeRoot, ['config', '--type=int', '--get', 'gc.auto'], gitEnv());
+  return set.code === 0 && Number(set.stdout) <= 0;
+}
+
+/** Cleans the checkout; answers the size of its packs before and after, or null when its cleaning is turned off. */
+export async function cleanCheckout(codeRoot: string, options: CleanOptions = {}): Promise<Cleaning | null> {
+  if (await isTurnedOff(codeRoot)) return null;
   const { signal, timeoutMs = CLEAN_TIMEOUT_MS } = options;
   const late = AbortSignal.timeout(timeoutMs);
   const bytesBefore = await packBytes(codeRoot);

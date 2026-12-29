@@ -2,7 +2,7 @@
 // ones, and when not.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
@@ -18,17 +18,22 @@ before(() => {
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 function siteWith(id, packs, repository = 'https://github.com/acme/site') {
-  const codeRoot = path.join(dir, id, 'frontend');
+  const codeRoot = path.join(dir, 'data', id, 'frontend');
   const folder = path.join(codeRoot, '.git', 'objects', 'pack');
   mkdirSync(folder, { recursive: true });
   for (let i = 0; i < packs; i++) writeFileSync(path.join(folder, `pack-${i}.pack`), 'x');
-  return { id, codeRoot, stateDir: path.join(dir, id, 'state'), repository };
+  return { id, codeRoot, stateDir: path.join(dir, 'data', id, 'state'), repository };
 }
 
 /** A cleaning of `sites` with a stand-in for Git; what it cleaned and said. */
-function cleaningOf(sites, clean = async () => ({ bytesBefore: 482e6, bytesAfter: 64e6 })) {
+function cleaningOf(
+  sites,
+  clean = async () => ({ bytesBefore: 482e6, bytesAfter: 64e6 }),
+  dataDir = path.join(dir, 'data'),
+) {
   const seen = { cleaned: [], said: [], time: 0 };
   const cleaning = startCheckoutCleaning({
+    dataDir,
     sites: async () => sites,
     log: (text) => seen.said.push(text),
     now: () => seen.time,
@@ -53,7 +58,7 @@ test('a checkout with many packs is cleaned and the log says what it gave; the o
 test('a checkout in use is not touched and not waited for; the next pass cleans it', async () => {
   const site = siteWith('busy', 6);
   const { cleaning, seen } = cleaningOf([site]);
-  await withCheckout(site.stateDir, () => cleaning.runOnce());
+  await withCheckout(site, () => cleaning.runOnce());
   assert.deepEqual(seen, { cleaned: [], said: [], time: 0 });
   await cleaning.runOnce();
   await cleaning.stop();
@@ -65,7 +70,7 @@ test('a release that comes during a cleaning waits for its end', async () => {
   const order = [];
   let release;
   const { cleaning } = cleaningOf([site], async () => {
-    release = withCheckout(site.stateDir, async () => order.push('release'));
+    release = withCheckout(site, async () => order.push('release'));
     await new Promise((resolve) => setTimeout(resolve, 200));
     order.push('cleaned');
     return { bytesBefore: 1, bytesAfter: 1 };
@@ -103,4 +108,29 @@ test('the end of the server stops a cleaning, without a complaint', async () => 
   await cleaning.stop();
   await pass;
   assert.deepEqual(seen.said, []);
+});
+
+test("a person's checkout is never cleaned: outside the data folder, linked into it, or on a server without one", async () => {
+  const site = siteWith('own', 6);
+  const outside = path.join(dir, 'data', 'own');
+  const elsewhere = path.join(dir, 'other-data');
+  const linked = { ...site, codeRoot: path.join(elsewhere, 'linked') };
+  mkdirSync(elsewhere);
+  symlinkSync(path.join(outside, 'frontend'), linked.codeRoot);
+  for (const dataDir of [elsewhere, site.codeRoot + '-2', null]) {
+    const { cleaning, seen } = cleaningOf([site, linked], undefined, dataDir);
+    await cleaning.runOnce();
+    await cleaning.stop();
+    assert.deepEqual(seen.cleaned, [], String(dataDir));
+  }
+});
+
+test('a cleaning that is turned off or gave nothing is not in the log', async () => {
+  for (const answer of [null, { bytesBefore: 5, bytesAfter: 5 }]) {
+    const { cleaning, seen } = cleaningOf([siteWith('quiet', 6)], async () => answer);
+    await cleaning.runOnce();
+    await cleaning.stop();
+    assert.equal(seen.cleaned.length, 1);
+    assert.deepEqual(seen.said, []);
+  }
 });

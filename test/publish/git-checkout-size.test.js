@@ -2,16 +2,32 @@
 // (src/publish/git-kept.ts, src/publish/git-clean.ts), and everything a release needs still works afterwards.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 
+// First: the handlers and the executor import one another, and this is the way in that the server takes.
+import '../../dist/core/index.js';
 import { branchUpdateHandler } from '../../dist/core/branches/write-handlers.js';
-import { withCheckout } from '../../dist/core/code/checkout.js';
+import { withCheckout, withFreeCheckout } from '../../dist/core/code/checkout.js';
 import { ensureRevision } from '../../dist/core/code/fetch-revision.js';
+import { initializeSite } from '../../dist/admin/initialize.js';
+import { FileLockBusy } from '../../dist/shared/file-lock.js';
+import { createHandler } from '../../dist/core/sites/create.js';
 import { captureRevision } from '../../dist/publish/git.js';
 import { cleanCheckout, needsCleaning } from '../../dist/publish/git-clean.js';
 import { fetchCommit, hasCommit } from '../../dist/publish/git-fetch.js';
@@ -118,6 +134,25 @@ describe('the size of a server checkout', () => {
     return shas;
   }
 
+  /** The settings of a site with this checkout, and a state folder of its own. */
+  const siteOf = (state, codeRoot = checkout) => ({ id: 'mysite', codeRoot, stateDir: path.join(dir, state) });
+
+  /** Another process that holds the checkout until it is killed; it has it when this resolves. */
+  async function holder() {
+    const module = new URL('../../dist/core/code/checkout.js', import.meta.url).href;
+    const code = `import { withCheckout } from ${JSON.stringify(module)};
+      const hold = () => { console.log('held'); return new Promise(() => setInterval(() => {}, 1000)); };
+      await withCheckout(${JSON.stringify(siteOf('state-of-another'))}, hold);`;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', code], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    await new Promise((resolve, reject) => {
+      child.stdout.once('data', resolve);
+      child.once('exit', () => reject(new Error('it ended before it had the checkout')));
+    });
+    return child;
+  }
+
   const assertWhole = () => git(checkout, 'fsck', '--full', '--strict', '--no-dangling');
 
   test('ten releases one after the other take the room of the repository, not a multiple of it', async () => {
@@ -208,7 +243,7 @@ describe('the size of a server checkout', () => {
     const feature = commit();
     git(source, 'checkout', '-q', 'main');
     const main = commit();
-    const released = (rev, use) => withCheckout(dir, () => ensureRevision(runtime, site, rev, use));
+    const released = (rev, use) => withCheckout(siteOf('state'), () => ensureRevision(runtime, site, rev, use));
     await Promise.all([released(main, DEPLOY), released(feature, { branch: 'feature' }), released(main, DEPLOY)]);
     assert.deepEqual(new Set(keptShas(checkout)), new Set([main, feature]));
     assertWhole();
@@ -219,7 +254,7 @@ describe('the size of a server checkout', () => {
     const stopped = new Error('far enough');
     const work = {
       input: { site: 'mysite', branch: 'feature', from: { rev: 'a'.repeat(40) }, expect: { sequence: 1 } },
-      settings: { stateDir: dir },
+      settings: siteOf('state-of-preview'),
       site,
       steps: () => {},
       runtime: {
@@ -230,7 +265,7 @@ describe('the size of a server checkout', () => {
       },
     };
     let update;
-    await withCheckout(dir, async () => {
+    await withCheckout(siteOf('state'), async () => {
       update = branchUpdateHandler(work).catch((error) => error);
       await new Promise((resolve) => setTimeout(resolve, 300));
       assert.equal(asked, false, 'it did not touch the checkout that another one uses');
@@ -241,7 +276,15 @@ describe('the size of a server checkout', () => {
   test('a cleaning that is stopped does no harm, and the next one does the work', async () => {
     const shas = bloat(8);
     await ensureRevision(runtime, site, shas.at(-1), DEPLOY);
-    for (const timeoutMs of [1, 15, 40]) await cleanCheckout(checkout, { timeoutMs }).catch(() => {});
+    for (const timeoutMs of [1, 15, 40]) {
+      // It may be done before its time is over; nothing else but its stop may end it.
+      const error = await cleanCheckout(checkout, { timeoutMs }).then(
+        () => null,
+        (reason) => reason,
+      );
+      if (error !== null) assert.match(error.message, /stopped before it was done/);
+      assertWhole();
+    }
     await assert.rejects(cleanCheckout(checkout, { signal: AbortSignal.abort() }), /stopped before it was done/);
     assertWhole();
     const [old, fresh] = ['tmp_pack_killed', '.tmp-1-pack-running'].map((name) =>
@@ -257,11 +300,104 @@ describe('the size of a server checkout', () => {
     assert.equal(await ensureRevision(runtime, site, shas[2], DEPLOY), shas[2]);
   });
 
+  test('a stopped cleaning is over only when every process of Git has ended', async () => {
+    const bin = path.join(dir, 'bin');
+    const note = path.join(dir, 'helper.pid');
+    mkdirSync(bin);
+    // A Git whose cleaning starts a helper and never ends by itself.
+    const script = `#!/bin/sh\n[ "$1" = config ] && exit 1\nsleep 60 &\necho $! > '${note}'\nwait\n`;
+    writeFileSync(path.join(bin, 'git'), script, { mode: 0o755 });
+    const { PATH } = process.env;
+    process.env.PATH = `${bin}:${PATH}`;
+    try {
+      const stopping = new AbortController();
+      const cleaning = assert.rejects(cleanCheckout(checkout, { signal: stopping.signal }), /stopped/);
+      while (!existsSync(note) || readFileSync(note, 'utf8') === '') {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      stopping.abort();
+      await cleaning;
+      assert.throws(() => process.kill(Number(readFileSync(note, 'utf8')), 0), { code: 'ESRCH' });
+    } finally {
+      process.env.PATH = PATH;
+    }
+  });
+
   test('a checkout whose owner turned the cleaning of Git off is not cleaned', async () => {
     bloat(6);
     git(checkout, 'config', 'gc.auto', '0');
-    const { bytesBefore, bytesAfter } = await cleanCheckout(checkout);
-    assert.equal(bytesAfter, bytesBefore);
+    const old = path.join(packFolder(checkout), 'tmp_pack_mine');
+    writeFileSync(old, 'half a pack');
+    utimesSync(old, 1_000_000_000, 1_000_000_000);
+    const names = readdirSync(packFolder(checkout));
+    assert.equal(await cleanCheckout(checkout), null);
+    assert.deepEqual(readdirSync(packFolder(checkout)), names, 'nothing went, the old temporary file neither');
+  });
+
+  test('one checkout has one lock: for sites with other state, through a link, and for another process', async () => {
+    const link = path.join(dir, 'link');
+    symlinkSync(checkout, link);
+    const other = siteOf('state-b', link);
+    const free = () => withFreeCheckout(other, async () => 'free');
+    await withCheckout(siteOf('state-a'), () => assert.rejects(free(), FileLockBusy));
+    assert.equal(await free(), 'free');
+    const child = await holder();
+    const ended = new Promise((resolve) => child.once('exit', resolve));
+    try {
+      await assert.rejects(free(), FileLockBusy);
+    } finally {
+      child.kill('SIGKILL');
+      await ended;
+    }
+    assert.equal(await free(), 'free', 'the lock ends with its process');
+  });
+
+  test('the first code of a site and the initialization in the dashboard wait for the checkout', async () => {
+    const settings = { ...siteOf('state-new'), missingCredentials: ['A_KEY'], configFile: 'x' };
+    const ended = [];
+    const note = (name) => () => ended.push(name);
+    const creation = {
+      settings,
+      site,
+      input: null,
+      runtime: { siteSettings: async () => ({ ...settings, missingCredentials: [] }) },
+    };
+    let both;
+    await withCheckout(siteOf('state'), async () => {
+      both = [createHandler(creation).catch(note('create')), initializeSite(settings).catch(note('initialize'))];
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual(ended, []);
+    });
+    await Promise.all(both);
+    assert.deepEqual(ended.sort(), ['create', 'initialize']);
+  });
+
+  /** Asks for a release with other settings of the site; answers the refusal's code. */
+  async function refusalWith(changed) {
+    const settings = { ...(await runtime.siteSettings('mysite')), ...changed };
+    const error = await ensureRevision({ ...runtime, siteSettings: async () => settings }, site, 'main', DEPLOY).then(
+      () => null,
+      (reason) => reason,
+    );
+    return error.coreError?.code ?? error.code;
+  }
+
+  test('an address with a password is refused before anything is made', async () => {
+    rmSync(checkout, { recursive: true });
+    const repository = 'https://someone:not-a-real-secret@example.com/acme/site.git';
+    assert.equal(await refusalWith({ repository }), 'CODE_FETCH_UNAVAILABLE');
+    assert.equal(existsSync(checkout), false);
+  });
+
+  test("another repository's checkout, or a folder inside one, gets nothing", async () => {
+    const before = [git(checkout, 'for-each-ref'), readFileSync(path.join(checkout, '.git', 'config'), 'utf8')];
+    commit();
+    const elsewhere = `${server.url}/another/repository`;
+    assert.equal(await refusalWith({ repository: elsewhere }), 'CODE_REPOSITORY_MISMATCH');
+    const inside = path.join(checkout, 'components');
+    assert.equal(await refusalWith({ codeRoot: inside }), 'CODE_ROOT_NOT_REPOSITORY_ROOT');
+    const now = [git(checkout, 'for-each-ref'), readFileSync(path.join(checkout, '.git', 'config'), 'utf8')];
+    assert.deepEqual(now, before);
   });
 
   test('a repository that serves only the tips of its branches: a tip is fetched, another commit refused', async () => {

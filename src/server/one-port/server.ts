@@ -58,9 +58,10 @@ function historyOptions(settings: ServerSettings): HistoryListenerOptions {
   return { port: 0, domain, fallbackDomain: settings.historyDomain, scheme: settings.scheme, publicPort };
 }
 
-/** What the dashboard gets of the server's settings: its history listener and the local storage folder. */
-function adminSettings(settings: ServerSettings): { history: HistoryListenerOptions; localStorageRoot: string } {
-  return { history: historyOptions(settings), localStorageRoot: localStorageEndpoint(settings.dataDir) };
+/** What the dashboard gets of the server's settings: its history listener, the data folder and the storage in it. */
+function adminSettings(settings: ServerSettings) {
+  const { dataDir } = settings;
+  return { history: historyOptions(settings), localStorageRoot: localStorageEndpoint(dataDir), dataDir };
 }
 
 /**
@@ -158,12 +159,15 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
       auth,
       historyDomain: admin.history?.domain ?? null,
       integration,
-      // No new connections; then the parts close, each after its own work (the dashboard's requests,
+      // No new connections, and no cleaning, which a request may be waiting for;
+      // then the parts close, each after its own work (the dashboard's requests,
       // jobs and their traces; the API's core operations); then the remaining connections and the shared
       // resources. `foliwake server` bounds the wait.
       close: async () => {
         const listener = stopAccepting(server);
+        const cleaningEnds = admin.stopCleaning();
         for (const close of parts.reverse()) await close();
+        await cleaningEnds;
         await listener.end();
         await auth.close();
         closeLocalStores();

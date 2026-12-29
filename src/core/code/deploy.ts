@@ -193,8 +193,12 @@ async function run(runtime: CoreRuntime, site: CoreSite, grant: Grant, input: z.
   if (await isFreshSite(config)) return { ...answer, code: 'DEPLOY_NO_LIVE', reason: 'The site has no live release yet: create it first (`code prepare` makes release 1). Nothing was changed.' };
 
   const prepareAlone = () =>
-    withCheckout(config.stateDir, () => prepareCode(runtime, site, grant, input.rev, scrub), LOCK_WAIT_MS);
-  const code = await step(fence, 'deploy.code-prepare', prepareAlone).catch(async (error: unknown) => ({ state: 'failed', ...(await failureOf(error)), codeRelease: null, sourceRevision: null }));
+    withCheckout(config, () => prepareCode(runtime, site, grant, input.rev, scrub), LOCK_WAIT_MS);
+  const notPrepared = async (error: unknown) => {
+    const failure = await failureOf(error);
+    return { state: 'failed', ...failure, codeRelease: null, sourceRevision: null };
+  };
+  const code = await step(fence, 'deploy.code-prepare', prepareAlone).catch(notPrepared);
   if (code.state !== 'done' || !code.codeRelease) return { ...answer, code: code.code ?? 'CODE_PREPARE_FAILED', reason: `code prepare failed: ${code.message ?? 'no message'} Live and preview are unchanged.` };
   if (code.sourceRevision !== `git:${input.rev}`) return { ...answer, codeRelease: code.codeRelease, code: 'CODE_REVISION_MISMATCH', reason: `code prepare captured ${code.sourceRevision ?? 'no commit'}, not git:${input.rev}. Live and preview are unchanged.` };
   answer.codeRelease = code.codeRelease;

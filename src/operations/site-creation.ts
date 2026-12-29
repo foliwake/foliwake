@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { SITE_BINDING_KEY, readSiteBinding, stateBindingPath } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { ProvisioningError } from '../sites/provisioning.js';
+import { originAddress } from '../sites/repository.js';
 import { bucketAdmin, bucketClient } from '../store/bucket-admin.js';
 import { ensureBucket, isLocalStore, openStore, removeLocalBucket } from '../store/index.js';
 
@@ -269,7 +270,7 @@ export async function checkoutFromBundle({ codeRoot, bundle, commit, repository 
     await mkdir(path.dirname(codeRoot), { recursive: true });
     await git(home, ['clone', '--quiet', '--no-checkout', '--no-hardlinks', repo, staging]);
     await git(home, ['checkout', '--quiet', '-B', 'main', commit], staging);
-    if (repository) await git(home, ['remote', 'set-url', 'origin', repository], staging);
+    if (repository) await git(home, ['remote', 'set-url', 'origin', originAddress(repository)], staging);
     else await git(home, ['remote', 'remove', 'origin'], staging);
     await rm(codeRoot, { recursive: true, force: true });
     await rename(staging, codeRoot);

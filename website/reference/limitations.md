@@ -1049,15 +1049,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     the preview checks it with the code. Kinds named `data` or `file` do not pass that push.
 - Everything that uses the server's checkout of a site takes turns: a preview that brings code, `code prepare`,
   `code deploy`, branch previews (`branch update`) and the server's own cleaning. A deploy waits up to 10 minutes for
-  its turn, the others 2 minutes, and are then refused (`CHECKOUT_BUSY`): run them again.
-- The checkout remembers the last 20 branch tips it fetched, so a fetch brings only what is new, and the running server
-  cleans it (`git gc`) when it has more than five packs: it looks 5 minutes after its start and then every hour, and
-  the log says what a cleaning gave (`[code] site …: its Git checkout was cleaned, …`).
-  - Commits that nothing refers to any more stay up to about two weeks before a cleaning removes them.
-  - A cleaning has at most a minute; one that did not finish changes nothing and is tried again after a day. None of
+  its turn, the others 2 minutes, and are then refused (`CHECKOUT_BUSY`): run them again. The lock is a small hidden
+  file beside the checkout's folder (`.<folder>.checkout.lock`); beside a folder whose parent cannot be written it is in
+  the site's state folder, and then two sites that share the folder do not wait for each other.
+- The checkout remembers the last 20 branch tips it fetched, so a fetch brings only what is new, and
+  `foliwake server` cleans it (`git gc`) when it has more than five packs: it looks 5 minutes after its start and then
+  every hour, and the log says what a cleaning gave (`[code] site …: its Git checkout was cleaned, …`).
+  - Commits that nothing refers to any more are kept for at least two weeks and go with a later cleaning; there is no
+    date by which they are gone.
+  - A cleaning has at most a minute. One that was stopped loses no code, but may leave temporary files or part of its
+    work; the next one, after a day, goes on and removes temporary files older than an hour. None of
     these numbers has a setting; `git config gc.auto 0` in the checkout turns its cleaning off.
-  - Only a running server cleans, and only sites with a repository. A project used with commands alone is cleaned by the
-    Git commands its owner runs there.
+  - Only checkouts in the data folder of `foliwake server` are cleaned, and only of sites with a repository. One at any
+    other place may be a person's own: the Git commands its owner runs clean it. `foliwake admin` cleans none.
   - A preview that brings code replaces the checkout, so the next fetch after it brings the whole branch once more.
 - A checkout that is missing is made again from the site's repository by the next `code deploy`, `code prepare --rev` or
   `branch update`. One that is damaged is not repaired: delete its folder (`sites/<site>/frontend` in the data folder)

@@ -9,7 +9,7 @@ import { codePrepareInput, codeReleaseInput, codeRollbackInput } from './schemas
 
 /** Alone with the checkout: a preview that brings code replaces it, and makes release 1 as this does. */
 export const codePrepareHandler: Handler = (work) =>
-  withCheckout(work.settings.stateDir, () => prepareOrInitialize(work));
+  withCheckout(work.settings, () => prepareOrInitialize(work));
 
 async function prepareOrInitialize(work: WorkContext): Promise<Work> {
   const input = codePrepareInput.parse(work.input);

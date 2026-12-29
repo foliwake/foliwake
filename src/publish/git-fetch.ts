@@ -136,7 +136,7 @@ function firstLine(stderr: string, token: string | null): string {
 }
 
 /** The URL and Git environment of one request to the repository; refuses an unusable repository URL. */
-function remoteOf(repository: string, token: string | null): { url: string; env: NodeJS.ProcessEnv } {
+export function remoteOf(repository: string, token: string | null): { url: string; env: NodeJS.ProcessEnv } {
   const url = fetchUrlOf(repository);
   if (url === null) {
     const message = 'The site\'s code repository cannot be fetched: it needs an https:// URL (or git@host:owner/repo).';

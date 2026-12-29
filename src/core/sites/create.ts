@@ -9,6 +9,7 @@ import { committedFact } from '../../operations/delivery.js';
 import { refreshTimeoutMs, settleCommitted } from '../../operations/content-operation.js';
 import { bundleFile, checkoutFromBundle, claimFolders, clearBundles, sweepStaging, entryHash, hasLive, keepBundle, prepareBucket, readCreation, sha256, undoCreation, writeCreation } from '../../operations/site-creation.js';
 import type { PublishResult } from '../../publish/index.js';
+import { withCheckout } from '../code/checkout.js';
 import { FileLockBusy, withFileLock } from '../../shared/file-lock.js';
 import { normalizeRepository } from '../../sites/repository.js';
 import { ProvisioningError } from '../../sites/provisioning.js';
@@ -93,10 +94,14 @@ function stepsOf(done: number, current: 'running' | 'failed' | null, skipped: Re
   return CREATE_STEPS.map((name, i) => ({ name, state: skipped.has(name) ? 'skipped' : i < done ? 'succeeded' : i === done && current ? current : 'pending' }));
 }
 
-/** The work of `sites.create`, once the site is registered. */
+/** The work of `sites.create`, once the site is registered; alone with the checkout it makes. */
 export const createHandler: Handler = async (work) => {
-  const input = siteCreateWork.parse(work.input);
   const site = await credentialedSite(work.runtime, work.site.id);
+  return withCheckout(site, () => createAlone(work, site));
+};
+
+async function createAlone(work: WorkContext, site: CredentialedSite): Promise<Work> {
+  const input = siteCreateWork.parse(work.input);
   const registry = work.runtime.siteRegistry;
   const entry = registry ? await registry.registered(site.id) : null;
   const scrub = scrubberFor(work.site.privateValues);
@@ -107,7 +112,7 @@ export const createHandler: Handler = async (work) => {
   } finally {
     await clearBundles(site.stateDir).catch(() => {}); // the bundle is no use once this attempt ended
   }
-};
+}
 
 async function createWork(work: WorkContext, input: SiteCreateWork, site: CredentialedSite, entry: string, skipped: ReadonlySet<string>, scrub: Scrub): Promise<Work> {
   const registry = work.runtime.siteRegistry;

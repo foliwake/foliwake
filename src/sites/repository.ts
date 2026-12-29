@@ -60,6 +60,19 @@ export function redactRemote(url: unknown): string {
   return String(url).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1').replace(/\s+/g, '');
 }
 
+// What is written into a checkout's configuration as its `origin`: never a password, a user of an HTTP address or a
+// query. The address only says which repository it is; a fetch uses the site's setting and its stored token.
+export function originAddress(repository: string): string {
+  const text = repository.trim();
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return text.replace(/^[^@/\s]*:[^@/\s]*@/, '');
+  const url = new URL(text);
+  if (/^https?:$/.test(url.protocol)) url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
 // `signal` kills the git process when it fires (admin repository check).
 async function gitAbortable(cwd: string, signal: AbortSignal | undefined, args: string[]): Promise<string> {
   return (await promisify(execFile)('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }, ...(signal ? { signal } : {}) })).stdout.trim();
@@ -132,12 +145,12 @@ export async function alignCheckoutOrigin(input: {
   if (wanted === null || !(await isCheckoutRoot(input.codeRoot))) return 'no-checkout';
   const origin = await originOf(input.codeRoot);
   if (origin === null) {
-    await gitAbortable(input.codeRoot, undefined, ['remote', 'add', 'origin', input.repository]);
+    await gitAbortable(input.codeRoot, undefined, ['remote', 'add', 'origin', originAddress(input.repository)]);
     return 'added';
   }
   const actual = normalizeRepository(origin);
   if (actual === wanted) return 'kept';
   if (input.previous == null || actual !== normalizeRepository(input.previous)) return 'foreign';
-  await gitAbortable(input.codeRoot, undefined, ['remote', 'set-url', 'origin', input.repository]);
+  await gitAbortable(input.codeRoot, undefined, ['remote', 'set-url', 'origin', originAddress(input.repository)]);
   return 'changed';
 }

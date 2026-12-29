@@ -88,7 +88,7 @@ async function prepareRelease(work: WorkContext, commit: string): Promise<Previe
 export function pushedCode(work: WorkContext, site: CredentialedSite, code: PushedCode): Promise<PreviewCode> {
   work.stage('preparing-code');
   const bundle = previewBundle(site.stateDir, code.bundleId);
-  return withCheckout(site.stateDir, async () => {
+  return withCheckout(site, async () => {
     const released = await hasRelease(site);
     await checkoutFromBundle({ codeRoot: site.codeRoot, bundle, commit: code.commit, repository: site.repository });
     return released ? prepareRelease(work, code.commit) : makeReleaseOne(work, code.commit);
