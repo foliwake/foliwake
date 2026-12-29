@@ -40,7 +40,7 @@ async function isMadeAfter({ store, source }: ComparisonJob, release: string): P
 }
 
 /**
- * The page IDs of the sources the preview was made from: by the manifests of its snapshots, and by its own record,
+ * The page IDs of the sources a full preview was made from: by the manifests of its snapshots, and by its own record,
  * which alone has the pages of local folders as they were then. No folder is opened or copied.
  */
 async function sourcePages({ site }: ComparisonJob, made: RecordedPreview): Promise<Set<string>> {
@@ -79,6 +79,7 @@ export async function comparePreview(job: ComparisonJob): Promise<PreviewCompari
   const shown = new Set(preview.entries.map((entry) => entry.page_id));
   const made = await recordedPreview(site.dbPath, release);
   if (made === null) return answer('The preview was not made with this state database.');
+  if (!made.isFull) return answer('The preview was not made as one of every page.');
   if (!sameInputs(made.inputs ?? {}, await readSourceInputs(site))) {
     return answer('The preview was made from other snapshots than the sources have now.');
   }

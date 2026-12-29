@@ -246,6 +246,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made
     after it, nothing tells that the source had been removed: run the removal again.
   - The folder that keeps the pushed files of a `cli-push` source is not deleted.
+  - When the provenance record of the newest release is lost from the storage after a sync or preview had checked it,
+    no other release is made after it, also no rollback and no unpublish (`SOURCE_PROVENANCE_MISSING`): without the
+    record nobody can tell which sources had been removed. Restore the record from a backup of the bucket. Without one,
+    only `foliwake site reset-storage` helps.
   - A removal does not see an editor integration that runs, nor its connections. Stop it first and start it again after:
     until then it works with its old list of sources and may read the old snapshots of the removed one. It cannot
     bring its pages back to preview or live. It does not start while a connection names the removed source.

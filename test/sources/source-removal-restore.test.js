@@ -86,6 +86,29 @@ describe('an older copy put back', () => {
     });
   }
 
+  test('of the state, after a rollback put its pages live again: the mark is written back first', async (t) => {
+    const site = await movedSite(t);
+    await copyState(site, 'older.sqlite');
+    await removeWhole(site, 'drive');
+    const before = { live: await site.liveNow() };
+    await site.done((c) => c.channels.rollback({ site: 'a', to: site.wholeRelease, expect: before }), 'rollback');
+    await restoreState(site, 'older.sqlite');
+    const pages = site.idsOf('drive');
+    const expect = { live: await site.liveNow() };
+    const unpublish = () => site.run((c) => c.channels.unpublish({ site: 'a', pages, expect }));
+    assert.equal((await unpublish()).error.code, 'SOURCE_RETIREMENT_LOST');
+
+    const plan = await site.plan('drive');
+    assert.deepEqual([plan.next, plan.refusals, plan.pages.live], ['remove', [], 3]);
+    const codes = plan.warnings.map((warning) => warning.code);
+    assert.ok(codes.includes('SOURCE_REMOVE_REPAIR') && codes.includes('SOURCE_RETIRED_PAGES_LIVE'));
+    const repaired = await site.remove('drive', plan.expect);
+    assert.deepEqual([repaired.next, repaired.preview.checked], ['preview', false], 'the files wait as ever');
+    assert.equal((await unpublish()).state, 'succeeded');
+    await succeeded(site.startPreview(), 'preview');
+    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).next, 'wait');
+  });
+
   test('a release between two repairs is refused, so it cannot hide the one that is left', async (t) => {
     const site = await movedSite(t);
     const olderSettings = await readFile(site.file, 'utf8');

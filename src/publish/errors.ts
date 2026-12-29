@@ -56,6 +56,8 @@
 //                                 good after this work read its content (retired-pages.ts); no reference moves
 //   SOURCE_RETIREMENT_LOST        the release this one stands on was made after a source had been removed for good, and
 //                                 this (restored) state database does not know that; no reference moves
+//   SOURCE_PROVENANCE_MISSING, _INVALID  the release this one stands on must have a provenance record and has none, or
+//                                 the marker of the first release with records was lost or changed; no reference moves
 //   AUTHORING_DEFAULT_CHANGED     code promotion / rollback: the code's default dialect (site.yaml)
 //                                 differs from live code's on a site with live pages, which needs a
 //                                 whole-site rebuild; live is unchanged
@@ -110,6 +112,8 @@ export type PublishErrorCode =
   | 'PUBLISH_INDEX_INVALID'
   | 'PUBLISH_SOURCE_RETIRED'
   | 'SOURCE_RETIREMENT_LOST'
+  | 'SOURCE_PROVENANCE_MISSING'
+  | 'SOURCE_PROVENANCE_INVALID'
   | 'RELEASE_RECORD_TOO_LARGE'
   | TemplateCode
   | `CODE_${string}`;

@@ -2,7 +2,7 @@
 // that go before a real new preview, traces of a plan, and the editor integration (src/operations/source-removal/).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdir, stat, utimes } from 'node:fs/promises';
+import { mkdir, readdir, stat, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
@@ -12,6 +12,7 @@ import { openIntegrationStore } from '../../dist/integration/store.js';
 import { contentFolderRoot } from '../../dist/operations/site-content.js';
 import { finishRemoval } from '../../dist/operations/source-removal/removal.js';
 import { openStore } from '../../dist/store/index.js';
+import { pageText } from './helpers.js';
 import {
   failureOf,
   jobOf,
@@ -75,6 +76,16 @@ describe('the page ledger', () => {
   });
 });
 
+test('a plan of a site whose storage folder is empty makes no store in it', async (t) => {
+  const site = await removalSite(t, { sources: ['git'] });
+  const bucket = path.join(site.root, 'storage', 'site-a');
+  await mkdir(bucket, { recursive: true, mode: 0o700 }); // as the engine makes it
+  const plan = await site.plan('git');
+  assert.equal(plan.next, 'blocked');
+  assert.equal((await failureOf(site.remove('git', plan.expect))).code, plan.refusals[0].code);
+  assert.deepEqual(await readdir(bucket), []);
+});
+
 describe('the comparison with the new preview', () => {
   useFixturePlugins();
 
@@ -101,6 +112,20 @@ describe('the comparison with the new preview', () => {
     assert.match(answer.preview.problem, /was made before the removal/);
     assert.deepEqual(checkedOf(site), [null]);
     await succeeded(site.startPreview(), 'preview');
+    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).preview.checked, true);
+  });
+
+  test('a preview of selected pages is not taken: it may miss a page of a local folder', async (t) => {
+    const site = await movedSite(t, { folder: true, old: ['drive'], sources: ['git', 'drive'] });
+    await site.remove('drive', (await site.plan('drive')).expect);
+    const added = pageText({ id: 'added', pagePath: '/broken' });
+    await writeFile(path.join(site.root, 'a-content', 'added.md'), added);
+    await succeeded(site.startPreview([site.idsOf('git')[0]]), 'a preview of one page');
+    const answer = await site.remove('drive', (await site.plan('drive')).expect);
+    assert.deepEqual([answer.next, answer.preview.checked], ['preview', false]);
+    assert.match(answer.preview.problem, /not made as one of every page/);
+    assert.ok(!(await site.pages('preview'))['/broken'], 'the page that is missing');
+    await succeeded(site.startPreview(), 'a full preview');
     assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).preview.checked, true);
   });
 
@@ -148,6 +173,45 @@ describe('the comparison with the new preview', () => {
     await finishRemoval(await jobOf(site, 'drive', { store: watched }), { retired: null });
     assert.ok(holders.length > 0 && holders.every((command) => command === 'finish the removal of drive'));
     assert.deepEqual(checkedOf(site), [await site.previewNow()]);
+  });
+});
+
+describe('the cleanup of an old, compared removal', () => {
+  useFixturePlugins();
+
+  /** As if everything of it were over: marked long ago, its preview compared. */
+  async function agedSite(t) {
+    const site = await movedSite(t);
+    await mark(site, 'drive');
+    site.age('drive');
+    site.sql("UPDATE retired_sources SET checked_preview = 'sr_x'");
+    return site;
+  }
+
+  test('the newest preview still holds its snapshot', async (t) => {
+    const site = await agedSite(t);
+    assert.equal((await site.gc()).kept.preview > 0, true);
+    assert.ok(await site.hasFolder('drive'));
+    await succeeded(site.startPreview(), 'a preview without it');
+    await site.gc();
+    assert.equal(await site.hasFolder('drive'), false);
+  });
+
+  test('an operation that has not finished still holds its snapshot', async (t) => {
+    const site = await agedSite(t);
+    const snapshot = site.sql("SELECT snapshot FROM source_selections WHERE source = 'drive'")[0].snapshot;
+    await succeeded(site.startPreview(), 'a preview without it');
+    const intent = JSON.stringify({ inputs: { drive: { snapshot } } });
+    site.sql(
+      'INSERT INTO operations (operation_id, kind, state, intent, created_at, updated_at) ' +
+        "VALUES ('op_open', 'content_publish', 'prepared', ?, 't', 't')",
+      intent,
+    );
+    assert.equal((await site.gc()).kept.operations, 1);
+    assert.ok(await site.hasFolder('drive'));
+    site.sql("UPDATE operations SET state = 'failed' WHERE operation_id = 'op_open'");
+    await site.gc();
+    assert.equal(await site.hasFolder('drive'), false);
   });
 });
 

@@ -77,12 +77,17 @@ const NO_UNDO =
   'A removal cannot be undone. The ids of its pages are never used again, and the source cannot be added again under ' +
   'its id. What it read stays with its provider; make a backup of this server first if anything exists only here.';
 
+const REPAIR =
+  'This source was removed before; this state database does not know it. The removal only writes that back, whatever ' +
+  'is live now. Its files go under the same conditions as after any removal.';
+
 function warningsOf({ site }: RemovalJob, facts: RemovalFacts): RemovalWarning[] {
-  const { retired, live, lost, plugin } = facts;
+  const { retired, live, lost, plugin, isRepair } = facts;
   const warnings: RemovalWarning[] = [];
-  if (!retired) warnings.push({ code: 'SOURCE_REMOVE_FINAL', message: NO_UNDO });
+  if (!retired && !isRepair) warnings.push({ code: 'SOURCE_REMOVE_FINAL', message: NO_UNDO });
+  if (isRepair) warnings.push({ code: 'SOURCE_REMOVE_REPAIR', message: REPAIR });
   if (lost) warnings.push({ code: 'SOURCE_RETIREMENT_LOST', message: lostRetirementText(lost) });
-  if (retired && live.length > 0) {
+  if ((retired || isRepair) && live.length > 0) {
     const message =
       `${live.length} page(s) of the removed source are live, from a release before the removal. They can be read ` +
       'and taken off live, not edited.';

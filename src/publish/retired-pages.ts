@@ -7,9 +7,10 @@
 // or taking it off, goes on. A rollback itself puts back what was live before.
 //
 // The same place refuses any release, a rollback too, that would stand on one made after a retirement this state
-// database does not know (it was restored from an older copy): the set of retired sources never shrinks on a chain.
+// database does not know (it was restored from an older copy), or on one that lost its provenance record: the set of
+// retired sources never shrinks on a chain.
 import type { IntentTarget, PublishIntent } from './db.js';
-import { PublishError } from './errors.js';
+import { PublishError, type PublishErrorCode } from './errors.js';
 import { asLiveEntry } from './preview-entries.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -22,7 +23,7 @@ import {
   siteReleaseKey,
 } from './records.js';
 import { readRetiredSources } from '../sources/identity-read.js';
-import { provenanceIdentity, provenanceKey } from '../sources/provenance.js';
+import { readProvenance } from '../sources/identity-check.js';
 import { lostRetirement, lostRetirementText, retiredPages } from '../sources/retirement.js';
 
 const SHOWN_PAGES = 20;
@@ -57,14 +58,16 @@ function refused(pages: readonly string[], owners: ReadonlyMap<string, string>):
 }
 
 export function retiredPagesCheck({ store, db, site, readRecord }: PublisherCore) {
-  /** The release this one stands on, in its channel, names no retirement that this database does not know. */
+  /**
+   * The release this one stands on, in its channel, names no retirement that this database does not know, and has the
+   * record that would.
+   */
   async function refuseLost({ channel, base }: PublishIntent): Promise<void> {
-    if (!channel || !base?.site_release || provenanceIdentity(db.raw, site) === null) return;
-    const found = await store.get(provenanceKey(channel, base.site_release));
-    if (found.status !== 'ok') return; // made before there were records
-    const provenance: unknown = JSON.parse(found.body.toString('utf8'));
-    const release = { channel, site_release: base.site_release, provenance };
-    const lost = lostRetirement([release], readRetiredSources(db.raw, site));
+    if (!channel || !base?.site_release) return;
+    const standsOn = { channel, site_release: base.site_release, generation: base.generation };
+    const { provenance, refusal } = await readProvenance(store, db.raw, site, standsOn);
+    if (refusal) throw new PublishError(refusal.code as PublishErrorCode, refusal.message);
+    const lost = lostRetirement([{ ...standsOn, provenance }], readRetiredSources(db.raw, site));
     if (lost) throw new PublishError('SOURCE_RETIREMENT_LOST', `${lostRetirementText(lost)} Nothing was changed.`);
   }
 

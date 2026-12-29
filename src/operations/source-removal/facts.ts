@@ -23,7 +23,8 @@ import {
   checkIdentity,
 } from '../../sources/identity.js';
 import { hasTable } from '../../sources/identity-read.js';
-import { lostRetirement } from '../../sources/retirement.js';
+import { provenanceIdentity } from '../../sources/provenance.js';
+import { lostRetirement, retiredBefore } from '../../sources/retirement.js';
 import { FINISHED } from '../../sources/snapshot-uses.js';
 import { readingState } from '../../sources/state-db.js';
 import { sourceBusy } from '../../sources/sync-wait.js';
@@ -68,6 +69,11 @@ export interface RemovalFacts {
   retired: RetiredSource | null;
   /** What a release says was removed before, and this state database does not know; null: nothing. */
   lost: ReturnType<typeof lostRetirement>;
+  /**
+   * A release of this site, checked against this database, was made after the source had been taken out: the removal
+   * only writes back a mark that was lost.
+   */
+  isRepair: boolean;
   /** The sources that stay, without those taken out before. */
   remaining: ListedSource[];
   /** The published releases were read completely. */
@@ -152,6 +158,8 @@ export async function removalFacts(
   const { state, verified } = checkIdentity(db, job.site.id, read, [], { marking: true });
   const retired = state.retired.find((row) => row.source === job.source) ?? null;
   const entry = settings.sources.find((one) => one.id === job.source) ?? null;
+  // Without an identity of its own this database cannot tell whose releases they are.
+  const checked = verified && provenanceIdentity(db, job.site.id) !== null ? (read?.releases ?? []) : [];
   const bound = state.sourceIds.find((row) => row.source === job.source);
   const gone = new Set([job.source, ...state.retired.map((row) => row.source)]);
   return {
@@ -162,6 +170,7 @@ export async function removalFacts(
     settings,
     retired,
     lost: lostRetirement(read?.releases ?? [], state.retired),
+    isRepair: !retired && checked.some(({ provenance }) => retiredBefore(provenance).includes(job.source)),
     remaining: settings.sources.filter((one) => !gone.has(one.id)),
     verified,
     ...(await channelFacts(job, state)),

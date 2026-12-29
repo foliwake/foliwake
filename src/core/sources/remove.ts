@@ -14,7 +14,7 @@ import { type CredentialedSite, assertCredentials } from '../../sites/config.js'
 import { DEFAULT_ORG } from '../../sites/org.js';
 import type { JsonObject } from '../../sites/store/types.js';
 import { loadRegistry } from '../../sources/registry.js';
-import { openStore } from '../../store/index.js';
+import { openStoreToRead } from '../../store/index.js';
 import { credentialUses } from '../credentials/uses.js';
 import { CoreFailure, refusal } from '../errors.js';
 import type { Grant } from '../grants.js';
@@ -58,7 +58,7 @@ async function jobOf(runtime: CoreRuntime, siteId: string, source: string) {
   return {
     site,
     source,
-    store: openStore(site.store),
+    store: openStoreToRead(site.store),
     publishedPages: publishedPagesReader(site),
     settings: () => settingsNow(runtime, siteId),
     now: () => new Date(),

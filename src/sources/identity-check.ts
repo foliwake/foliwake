@@ -3,15 +3,19 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { type SourceConfig, SourceError } from './config.js';
-import { identityIn, publisherHasHistory } from './identity-read.js';
+import { hasTable, identityIn, integer, isRecord, publisherHasHistory } from './identity-read.js';
 import type { IdentityState, PublishedPages } from './identity-schema.js';
 import {
   type ProvenanceProblem,
   type ProvenanceProblemCode,
+  type ReleaseObservation,
   checkProvenance,
   provenanceIdentity,
+  provenanceKey,
+  transitionKey,
 } from './provenance.js';
 import { refuseLostRetirement, refuseRetired } from './retirement.js';
+import type { Store } from '../store/types.js';
 
 /** True when `read` is older than what the ledger already verified (a stale replica or cache). */
 export function readIsStale(state: IdentityState, read: PublishedPages): boolean {
@@ -27,7 +31,8 @@ export function readIsStale(state: IdentityState, read: PublishedPages): boolean
 const LOST_RECORD =
   'If the provenance object, the transition marker or the manifest was lost or changed, restore it from a backup of ' +
   'the bucket. If a release never got a record (it was made by an older engine or another database after the ' +
-  'transition), there is no automatic recovery yet. Do not write with older engine versions after the transition.';
+  'transition), there is no automatic recovery yet. Do not write with older engine versions after the transition. ' +
+  'Without a backup of the bucket, the storage has to be made anew: foliwake site reset-storage.';
 
 const REMEDIES: Readonly<Partial<Record<ProvenanceProblemCode, string>>> = {
   SOURCE_STATE_STALE: 'Restore the newest backup of this state database.',
@@ -47,9 +52,50 @@ function provenanceError(problems: readonly ProvenanceProblem[]): SourceError {
   return new SourceError(code, `${told.join('; ')}${more}. ${REMEDIES[code] ?? LOST_RECORD} ${blocked}`);
 }
 
+type NamedRelease = Pick<ReleaseObservation, 'channel' | 'site_release' | 'generation'>;
+
+/** Whether a verification has passed the release: the next ones start after it and never read it again. */
+function isPassed(db: DatabaseSync, site: string, { channel, generation }: NamedRelease): boolean {
+  if (!hasTable(db, 'ledger_heads')) return false;
+  const query = 'SELECT 1 FROM ledger_heads WHERE site = ? AND channel = ? AND generation >= ?';
+  return db.prepare(query).get(site, channel, generation) !== undefined;
+}
+
+/**
+ * The provenance record of the release the next one stands on, or the refusal when it must have one (by the rule of
+ * checkProvenance()) and has lost it since a verification passed it: nothing would read that release again, and what
+ * its record said would be forgotten. One not passed yet refuses the next verification, so a rollback over it goes on.
+ */
+export async function readProvenance(
+  store: Pick<Store, 'get'>,
+  db: DatabaseSync,
+  site: string,
+  release: NamedRelease,
+): Promise<{ provenance: unknown; refusal: SourceError | null }> {
+  const read = async (key: string): Promise<unknown> => {
+    const object = await store.get(key);
+    return object.status === 'ok' ? JSON.parse(object.body.toString('utf8')) : null;
+  };
+  const { channel, site_release } = release;
+  const provenance = await read(provenanceKey(channel, site_release));
+  const local = provenanceIdentity(db, site);
+  if (provenance !== null || local === null || !isPassed(db, site, release)) return { provenance, refusal: null };
+  const marker = await read(transitionKey(channel));
+  const from = isRecord(marker) ? integer(marker.from_generation) : null;
+  const without = { site_release_digest: '', content_release: '', content_release_digest: '' };
+  const problems = checkProvenance({
+    site,
+    releases: [{ ...release, ...without, content_release_valid: true, provenance }],
+    transitions: { ...local.transitions, [channel]: from },
+    local,
+    ledgerOwner: () => undefined,
+  });
+  return { provenance, refusal: problems.length === 0 ? null : provenanceError(problems) };
+}
+
 const NO_STATE =
-  'has published releases in its store, but this state database has no identity ledger and no publisher history — it ' +
-  "is not the site's state database (lost, replaced or new). Restore the site's state database from backup (the " +
+  'has published releases in its store, but this state database has no identity ledger and no publisher history — ' +
+  "it is not the site's state database (lost, replaced or new). Restore the site's state database from backup (the " +
   'ledger is part of the mandatory backup). Delivery keeps working; nothing was changed.';
 
 const PARTIAL_READ =

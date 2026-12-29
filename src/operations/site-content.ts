@@ -67,10 +67,10 @@ export const fixedRoot = (root: string): ContentRoot => ({
 export function publishedPagesReader(config: Site, records: OperationRecords | null = null): PublishedPagesReader {
   return async (stopAt) => {
     if (!hasUsableStorage(config)) return null;
-    const { openStore } = await import('../store/index.js');
+    const { openStoreToRead } = await import('../store/index.js');
     const { storePagesReader } = await import('../sources/provenance.js');
     return phase('store.published-pages', () =>
-      storePagesReader(openStore(config.store), config.id, { records })(stopAt),
+      storePagesReader(openStoreToRead(config.store), config.id, { records })(stopAt),
     );
   };
 }
