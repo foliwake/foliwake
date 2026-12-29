@@ -110,7 +110,7 @@ test('the end of the server stops a cleaning, without a complaint', async () => 
   assert.deepEqual(seen.said, []);
 });
 
-test("a person's checkout is never cleaned: outside the data folder, linked into it, or on a server without one", async () => {
+test("a person's checkout is never cleaned: outside the data folder, or linked into it", async () => {
   const site = siteWith('own', 6);
   const outside = path.join(dir, 'data', 'own');
   const elsewhere = path.join(dir, 'other-data');
