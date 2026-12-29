@@ -20,6 +20,7 @@ import { withStateLease } from '../../dist/sources/snapshots.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanup, fakeCode, readJson, sha, tempDb } from '../branches/helpers.js';
 import { operator } from './helpers.js';
+import { recoverUnderLock } from './publisher-recovery.js';
 
 after(cleanup);
 
@@ -39,7 +40,12 @@ beforeEach(async () => {
   selection = selected.selection;
 });
 
-const fakePublisher = { recover: async () => ({ operations: [], invalidations: { processed: 0, pending: 0 } }), runInvalidations: async () => ({ processed: 0, pending: 0 }), status: async () => ({ live: null, pendingInvalidations: 0 }), close: () => {} };
+const fakePublisher = {
+  recover: (options) => recoverUnderLock({ dbPath, lockWaitMs: 5000 }, options),
+  runInvalidations: async () => ({ processed: 0, pending: 0 }),
+  status: async () => ({ live: null, pendingInvalidations: 0 }),
+  close: () => {},
+};
 const runtime = () => ({
   logDetail: () => {},
   sites: async () => [site],

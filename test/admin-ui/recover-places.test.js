@@ -206,10 +206,11 @@ describe('every place that says it stopped halfway', () => {
     };
     const lastAttempt = { at: LATER, outcome: 'failed', step: null, code: job.code, message: 'x', release: null };
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: [job] } }));
+    let attempt = { ...lastAttempt, origin: 'dashboard' };
     await page.route('**/api/sites/learn/release', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      await route.fulfill({ response, json: { ...body, lastAttempt: { ...lastAttempt, origin: 'dashboard' } } });
+      await route.fulfill({ response, json: { ...body, lastAttempt: attempt } });
     });
     engine.commits = [commit({ kind: 'preview' })];
     await page.reload();
@@ -223,6 +224,21 @@ describe('every place that says it stopped halfway', () => {
     assert.doesNotMatch(await notice.innerText(), /Not known yet|failed/i, 'no older line contradicts it');
     assert.equal(await page.getByTestId('recover-confirm').count(), 0);
     assert.equal(engine.sent, 1);
+
+    // A newer update from the command line failed: that is the last one now.
+    const at = new Date().toISOString();
+    attempt = {
+      ...lastAttempt,
+      at,
+      code: 'PUBLISH_CONTENT_INVALID',
+      message: 'A page has no title',
+      origin: 'recorded',
+    };
+    await page.getByTestId('check-now').click();
+    const failed = page.getByTestId('attempt-failed');
+    await failed.waitFor();
+    assert.match(await failed.innerText(), /A page has no title/);
+    assert.equal(await notice.count(), 0, 'the earlier result does not stand for it');
     await context.close();
   });
 
@@ -294,11 +310,12 @@ describe('every place that says it stopped halfway', () => {
       operation({ state: 'succeeded', finishedAt: LATER, result: { state: 'done', generation: 9 } }),
     ];
     await rpc('operations.list', () => ({ site: 'learn', operations: [operation()] }));
+    const pages = ['a', 'b', 'c', 'd', 'e', 'last-one'];
     let release;
     const held = new Promise((resolve) => (release = resolve));
     await rpc('sites.status', async () => {
       await held;
-      return { site: 'learn', live: null, operations: [commit()] };
+      return { site: 'learn', live: null, operations: [commit({ pages })] };
     });
     await go(page, '#/sites/learn/history/activity');
     await page.getByTestId('recover-button').click();
@@ -308,6 +325,10 @@ describe('every place that says it stopped halfway', () => {
     release();
     await go(page, '#/sites/learn/history/activity');
     await page.getByTestId('recover-button').click();
+    const all = page.getByTestId('recover-all-pages');
+    assert.doesNotMatch(await page.getByTestId('recover-goes-live').innerText(), /last-one/);
+    await all.getByText('Show all 6 pages').click();
+    assert.match(await all.innerText(), /a, b, c, d, e, last-one/, 'what is confirmed can be read whole');
     await page.getByTestId('recover-confirm-button').click();
     await page.getByTestId('recover-result').waitFor();
     assert.equal(engine.sent, 1);

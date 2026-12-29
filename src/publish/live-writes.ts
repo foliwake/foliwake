@@ -8,7 +8,10 @@ type Intents = Pick<PublisherDatabase, 'intentsInStates'>;
 /** Refuses when a write of live is open that is not among `confirmed`. Undefined: nobody was asked, all may go. */
 export function refuseUnconfirmed(db: Intents, confirmed: readonly string[] | undefined): void {
   if (confirmed === undefined) return;
-  const open = db.intentsInStates(['commit_pending', 'commit_unknown']).filter((intent) => intent.channel === 'live');
+  // Only a preview needs no yes: an intent without a channel is written to live (commit-ref.ts).
+  const open = db
+    .intentsInStates(['commit_pending', 'commit_unknown'])
+    .filter((intent) => intent.channel !== 'preview');
   const unasked = open.filter((intent) => !confirmed.includes(intent.operation_id));
   if (unasked.length === 0) return;
   throw new PublishError(

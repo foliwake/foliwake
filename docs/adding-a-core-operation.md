@@ -42,6 +42,8 @@ A long mutation (sync, publish, unpublish, rollback, …) does not answer with i
   - **What may go live.** An interrupted write of live is resolved, and so may go live. A caller that asked a person
     first passes `liveWrites`, the `operation_id`s of `sites.status` that were confirmed: when another one is open, the
     call is refused (`RECOVERY_NOT_CONFIRMED`) before anything is touched. Without it every open one is resolved.
+    One lock covers this check, the claims and the publisher's recovery (`onConfirmed` of `publisher.recover`), so a
+    refused or busy call leaves the claims of a slow worker as they were.
   - **`abandoned: true`** in a read is a hint: the lease of an unfinished row ran out by the reader's clock. Its worker
     may be paused, or the clocks may differ. Only recovery decides.
 - **Writes need `expect`.** A long write states what it expects to change (the reviewed preview, the live release it saw) and is refused when that changed.

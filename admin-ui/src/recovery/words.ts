@@ -66,3 +66,7 @@ function changeText(write: EngineOperation, status: EngineStatus): string {
 /** «Publication of 2 pages: help, about (started today 10:14)». */
 export const goesLiveText = (write: EngineOperation, status: EngineStatus): string =>
   `${changeText(write, status)} (started ${when(write.created_at)})`;
+
+/** Every page of a change whose text names only the first few; null: the text names all of them, or none. */
+export const unnamedPages = ({ kind, pages }: EngineOperation): string[] | null =>
+  (kind === 'content_publish' || kind === 'unpublish') && pages.length > NAMED ? pages : null;

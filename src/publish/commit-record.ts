@@ -18,6 +18,18 @@ export type CacheDecision = Pick<
   activeTarget: string | null;
 };
 
+/** The caches a commit owes its refresh, as its intent records them: one by its target, several also one by one. */
+export function decidedCaches({
+  activeTarget,
+  activeMembers,
+  hasSeveralCaches,
+}: Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'>): Pick<
+  IntentInvalidation,
+  'cache' | 'caches'
+> {
+  return { cache: activeTarget, ...(hasSeveralCaches ? { caches: activeMembers.map(purgerTarget) } : {}) };
+}
+
 /** Commits with nothing to purge: done at once. */
 export function commitAtOnce(
   { db, ts }: PublisherCore,

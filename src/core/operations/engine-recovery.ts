@@ -34,6 +34,8 @@ export interface EngineRecoveryOptions {
   waitMs: number | null;
   scrub: Scrub;
   liveWrites?: readonly string[] | undefined;
+  /** Runs under the publisher's lock, once `liveWrites` holds and before anything changes. */
+  onConfirmed: () => Promise<void>;
 }
 
 /** The publisher is done and the branches could not start: part of the work happened, and the answer says so. */
@@ -54,12 +56,12 @@ async function recoverBranches(runtime: CoreRuntime, siteId: string): Promise<nu
 export async function recoverEngine(
   runtime: CoreRuntime,
   siteId: string,
-  { waitMs, scrub, liveWrites }: EngineRecoveryOptions,
+  { waitMs, scrub, liveWrites, onConfirmed }: EngineRecoveryOptions,
 ): Promise<EngineRecovery> {
   const scrubMessage = messageScrub(scrub);
   const publisher = await runtime.openPublisher(siteId, {});
   try {
-    const recovered = await publisher.recover({ liveWrites });
+    const recovered = await publisher.recover({ liveWrites, onConfirmed });
     const settledBranches = await recoverBranches(runtime, siteId);
     const refresh = waitMs === null ? null : await publisher.runInvalidations({ wait: true, timeoutMs: waitMs });
     const status = await publisher.status();

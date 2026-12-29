@@ -240,6 +240,8 @@ export interface InvalidationSettlement {
 export interface RecoverOptions {
   /** The open writes of live (operation IDs) that were confirmed; absent: all of them may be resolved. */
   liveWrites?: readonly string[] | undefined;
+  /** Runs under the same state lock, once `liveWrites` was checked and before anything is changed. */
+  onConfirmed?: (() => Promise<void>) | undefined;
 }
 
 export interface RecoverResult {

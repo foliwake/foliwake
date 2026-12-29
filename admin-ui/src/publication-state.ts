@@ -1,7 +1,7 @@
 // Where a preview or a publication stands, read from its job and the durable state of live: past its
 // deadline, committed, delivered, not known. Pure (no React).
 import { provenRefreshComplete } from '../../src/operations/delivery';
-import type { Job, LiveDelivery, PublishDelivery } from './api/types';
+import type { Job, LiveDelivery, PreviewAttempt, PublishDelivery } from './api/types';
 
 // Seconds matter here: the final refresh follows the commit by the settle delay (15 s by default).
 export const clock = (iso: string | null | undefined): string => {
@@ -47,6 +47,17 @@ export function overdueLine(job: Job): { committed: boolean; text: string } | nu
 /** The job ended without knowing whether its commit arrived: the storage did not answer (`commit_unknown`). */
 export const isCommitUnknown = (job: Pick<Job, 'state' | 'result'>): boolean =>
   job.state === 'failed' && job.result?.state === 'commit_unknown';
+
+/**
+ * The last preview update, when it is this server's and ended without an answer. A newer one that the site recorded
+ * (the command line, another server) is the last one then, whatever became of it.
+ */
+export function unknownPreview(jobs: readonly Job[], attempt: PreviewAttempt | null): Job | null {
+  const newest = jobs.find((job) => job.kind === 'preview');
+  if (!newest || !isCommitUnknown(newest)) return null;
+  const isOlder = attempt?.origin === 'recorded' && attempt.at > (newest.finishedAt ?? newest.startedAt);
+  return isOlder ? null : newest;
+}
 
 /** What a job says whose commit is not known. */
 export function commitUnknownText(kind: Job['kind']): string {

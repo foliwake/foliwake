@@ -65,33 +65,40 @@ async function takeRow(table: OperationTable, settings: Site, found: OperationRo
   return take();
 }
 
-/** The site's abandoned rows, taken. Call it under the state lock. */
-export async function takeAbandoned(table: OperationTable, settings: Site, clock: ClaimClock): Promise<TakenRow[]> {
-  const { now, leaseMs = DEFAULT_LEASE_MS } = clock;
-  const taken: TakenRow[] = [];
-  for (const found of table.unfinished(settings.id)) {
-    if (!isAbandoned(found, now().getTime())) continue;
-    const claimed = await takeRow(table, settings, found, { now, leaseMs });
-    if (claimed) taken.push(claimed);
-  }
-  return taken;
+export const abandonedRows = (table: OperationTable, site: string, now: () => Date): OperationRow[] =>
+  table.unfinished(site).filter((row) => isAbandoned(row, now().getTime()));
+
+/** The claims of one recovery. None is taken before `take`, which is called under the site's state lock. */
+export interface Claims {
+  readonly taken: readonly TakenRow[];
+  /** Whether `take` was called, also when no row was abandoned. */
+  areTaken: () => boolean;
+  take: () => Promise<void>;
 }
 
-/** Runs `work` while the claims are renewed; those it did not settle are given back at the end, for a next run. */
+/** Runs `work` while what it takes is renewed; what it did not settle is given back at the end, for a next run. */
 export async function whileClaimed<T>(
   table: OperationTable,
-  taken: readonly TakenRow[],
+  settings: Site,
   { now, leaseMs = DEFAULT_LEASE_MS }: ClaimClock,
-  work: () => Promise<T>,
+  work: (claims: Claims) => Promise<T>,
 ): Promise<T> {
+  const taken: TakenRow[] = [];
+  let areTaken = false;
+  const take = async () => {
+    areTaken = true;
+    for (const found of abandonedRows(table, settings.id, now)) {
+      const claimed = await takeRow(table, settings, found, { now, leaseMs });
+      if (claimed) taken.push(claimed);
+    }
+  };
   const renew = () => {
     for (const { row, generation } of taken) table.renew(row.operation.id, generation, now().getTime() + leaseMs);
   };
-  renew();
   const heartbeat = setInterval(renew, Math.floor(leaseMs / 3));
   heartbeat.unref();
   try {
-    return await work();
+    return await work({ taken, areTaken: () => areTaken, take });
   } finally {
     clearInterval(heartbeat);
     for (const { row, generation } of taken) table.giveBack(row.operation.id, generation, row.operation.state);

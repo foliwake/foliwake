@@ -154,6 +154,33 @@ describe('a place that goes away', () => {
     assert.equal(recovery.state().step, 'ready');
   });
 
+  test('the place stays and shows another target: the open question is withdrawn, and the new one can be asked', async () => {
+    const { recovery, seen, leave } = made({ status: async () => statusOf(onItsWay()) });
+    await recovery.start(OPERATION, HERE);
+    leave();
+    recovery.mount(HERE, CACHE);
+    await turn();
+    assert.equal(recovery.state().step, 'ready');
+    await recovery.start(CACHE, HERE);
+    assert.deepEqual([recovery.state().step, recovery.state().target], ['confirm', CACHE]);
+    assert.equal(seen.sent.length, 0);
+  });
+
+  test('the place shows another target while it runs: the new list is not asked there', async () => {
+    let refuse;
+    const recover = () => new Promise((resolve, reject) => (refuse = reject));
+    const { recovery, leave } = made({ recover });
+    const started = recovery.start(OPERATION, HERE);
+    await turn();
+    leave();
+    recovery.mount(HERE, CACHE);
+    recovery.mount('other', OPERATION);
+    await turn();
+    refuse(Object.assign(new Error('x'), { status: 409, code: 'RECOVERY_NOT_CONFIRMED' }));
+    await started;
+    assert.deepEqual([recovery.state().step, recovery.state().outcome.kind], ['ended', 'failed']);
+  });
+
   test('while it runs: a new question has nobody to answer it, so the result says to ask again', async () => {
     let refuse;
     const recover = () => new Promise((resolve, reject) => (refuse = reject));

@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { durableDeliveryState } from '../operations/delivery.js';
-import { parseIntentBody } from '../publish/db.js';
-import { purgedWholeSite } from '../publish/purge-scope.js';
+import { type InvalidationRow, parseIntentBody } from '../publish/db.js';
+import { refreshStands } from '../publish/purge-scope.js';
 import { messageText } from './message-text.js';
 import type { Site } from '../sites/config.js';
 import { isObject } from './config-file.js';
@@ -37,13 +37,12 @@ interface OperationRecord {
   intent: string;
 }
 
-/** A purge of the whole site that the cache acknowledged: its last phase was sent, with everything in its scope. */
-const wasAcknowledged = (db: DatabaseSync, operationId: string): boolean =>
+type PurgeRow = Pick<InvalidationRow, 'phase' | 'state' | 'all_mutable'>;
+
+const purgesOf = (db: DatabaseSync, operationId: string): PurgeRow[] =>
   db
-    .prepare(
-      "SELECT 1 FROM invalidations WHERE operation_id = ? AND phase = 'final' AND state = 'acked' AND all_mutable = 1",
-    )
-    .get(operationId) !== undefined;
+    .prepare('SELECT phase, state, all_mutable FROM invalidations WHERE operation_id = ?')
+    .all(operationId) as unknown as PurgeRow[];
 
 /**
  * The recovery that queued a refresh of the whole site for `release`: a live release this database has no
@@ -59,8 +58,7 @@ function recoveryOf(db: DatabaseSync, release: string): OperationRecord | undefi
     .all(release) as unknown as OperationRecord[];
   return rows.find((row) => {
     const { invalidation } = parseIntentBody(row.intent);
-    if (!purgedWholeSite(invalidation)) return false;
-    return row.state !== 'done' || (invalidation?.state === 'acknowledged' && wasAcknowledged(db, row.operation_id));
+    return refreshStands({ state: row.state, invalidation }, purgesOf(db, row.operation_id));
   });
 }
 

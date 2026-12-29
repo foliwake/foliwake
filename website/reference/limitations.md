@@ -122,6 +122,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
     hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
     the site; one without a lock that comes back later stops, for its claim is gone.
+  - Claims are compared by the clock of whoever reads them. Finishing holds no lock while it waits for the cache between
+    two attempts, so another recovery whose clock runs fast may take its operation then. The first one stops writing to
+    that operation, and the other one closes it.
   - A live version from before the state database was restored counts as refreshed only after a purge of the whole
     site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
   - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.

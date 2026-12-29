@@ -1795,7 +1795,8 @@ describe('admin dashboard (fixture API)', () => {
     const action = page.locator('[data-testid="live-delivery"][data-delivery="pending"]').getByTestId('live-delivery-action');
     await action.waitFor();
     const why = await action.innerText();
-    assert.match(why, /^This website has no cache purge token, so the update cannot be sent\. Set a purge token variable in /);
+    assert.match(why, /^This website has no cache purge token, so the update cannot be sent\. /);
+    assert.match(why, /\. Set a purge token variable in /);
     assert.match(why, /Settings › Addresses & access › Cache purge; then you can finish the update here\.$/);
     assert.equal(await page.getByTestId('recover-button').count(), 0, 'finishing would not send it');
     assert.equal(await action.getByRole('link', { name: 'Settings › Addresses & access › Cache purge' }).getAttribute('href'), '#/sites/learn/settings/addresses');
@@ -1927,8 +1928,8 @@ describe('admin dashboard (fixture API)', () => {
     await first.waitFor();
     assert.equal(await card.locator('p').first().getAttribute('data-testid'), 'overdue', 'it is the first line');
     const overdueText =
-      'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or fail on ' +
-      'its own. If it does not end, it cannot be finished from here, because this server still works on it: whoever ' +
+      'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or ' +
+      'fail on its own. If it does not end, it cannot be finished from here, because this server still works on it: whoever ' +
       'runs the server restarts it, then runs foliwake operation recover --wait there.';
     assert.equal(await first.innerText(), overdueText);
     await openDetails(page, 'recent-activity');

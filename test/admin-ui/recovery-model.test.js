@@ -10,7 +10,8 @@ process.env.TZ = 'Europe/Berlin';
 const { cacheOf, commitOf, commitOfJob, keyOf, mayGoLive } = await importSource('recovery/target.ts');
 const outcomes = await importSource('recovery/outcome.ts');
 const { cacheOutcome, commitOutcome, isSettled, mayRetry, operationOutcome, provenCache, refusalOutcome } = outcomes;
-const { goesLiveText } = await importSource('recovery/words.ts');
+const { goesLiveText, unnamedPages } = await importSource('recovery/words.ts');
+const { unknownPreview } = await importSource('publication-state.ts');
 const { isActive, isStopped } = await importSource('operation-state.ts');
 
 const commit = (over) => ({
@@ -90,6 +91,13 @@ describe('the confirmation names what goes live', () => {
     assert.equal(two, 'Publication of 2 pages: help, about (started today 10:14)');
     const many = text({ kind: 'unpublish', pages: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] });
     assert.equal(many, 'Taking off live 7 pages: a, b, c, d, e and 2 more (started today 10:14)');
+  });
+
+  test('a line that names only the first pages comes with all of them', () => {
+    const pages = ['a', 'b', 'c', 'd', 'e', 'f'];
+    assert.deepEqual(unnamedPages(commit({ pages })), pages);
+    assert.equal(unnamedPages(commit({ pages: pages.slice(1) })), null, 'the line names them all');
+    assert.equal(unnamedPages(commit({ kind: 'code_release', pages })), null, 'the line is not about pages');
   });
 
   test('a rollback: to which version', () => {
@@ -199,4 +207,23 @@ test('«nothing was changed» only where the engine refused before anything; els
     assert.equal(outcome.text, 'It is not finished. The storage did not answer.');
     assert.match(outcome.next, /Part of it may be done/);
   }
+});
+
+describe('the last preview update', () => {
+  const result = { state: 'commit_unknown', operationId: 'op_1' };
+  const [startedAt, finishedAt] = ['2026-12-05T10:00:00.000Z', '2026-12-05T10:01:00.000Z'];
+  const job = { id: 'job_1', kind: 'preview', state: 'failed', startedAt, finishedAt, result };
+  const attempt = (origin, at) => ({ origin, at, outcome: 'failed' });
+
+  test('without an answer it is not known, until a newer one is recorded by somebody else', () => {
+    assert.equal(unknownPreview([job], null), job);
+    assert.equal(unknownPreview([job], attempt('dashboard', finishedAt)), job);
+    assert.equal(unknownPreview([job], attempt('recorded', '2026-12-05T10:05:00.000Z')), null);
+  });
+
+  test('a recorded one from before it changes nothing, and neither does an older job', () => {
+    assert.equal(unknownPreview([job], attempt('recorded', '2026-12-05T09:00:00.000Z')), job);
+    const newer = { ...job, id: 'job_2', state: 'succeeded', result: { state: 'done' } };
+    assert.equal(unknownPreview([newer, job], null), null);
+  });
 });

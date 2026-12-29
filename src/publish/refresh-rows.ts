@@ -73,7 +73,10 @@ export function cacheMembers({
     if (exact) return exact;
     const kind = kindOfTarget(target);
     if (kind === 'app') return null;
-    return activeMembers.find((member) => kindOfMember(member) === kind) ?? null;
+    const sameKind = activeMembers.find((member) => kindOfMember(member) === kind);
+    if (sameKind || target !== null) return sameKind ?? null;
+    // A row that names no cache is owed to whichever is configured now.
+    return activeMembers.find((member) => kindOfMember(member) !== 'app') ?? null;
   }
 
   function isSinglePurge(target: string | null): boolean {

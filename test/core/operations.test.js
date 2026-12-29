@@ -17,6 +17,7 @@ import { beginAttempt, finishAttempt } from '../../dist/sources/attempts.js';
 import { selectWithEvidence } from '../../dist/sources/selection-evidence.js';
 import { withStateLease } from '../../dist/sources/snapshots.js';
 import { coreErrorOf, memberOf, operator } from './helpers.js';
+import { recoverUnderLock } from './publisher-recovery.js';
 
 let dir;
 let dbPath;
@@ -31,7 +32,10 @@ beforeEach(async () => {
 const site = { id: 'acme', org: 'acme-org', privateValues: { words: [] } };
 const publisherCalls = [];
 const fakePublisher = {
-  recover: async () => (publisherCalls.push('recover'), { operations: [], invalidations: { processed: 0, pending: 0 } }),
+  recover: (options) => {
+    publisherCalls.push('recover');
+    return recoverUnderLock({ dbPath, lockWaitMs: 2000 }, options);
+  },
   runInvalidations: async () => ({ processed: 0, pending: 0 }),
   status: async () => ({ live: null, pendingInvalidations: 0 }),
   close: () => {},

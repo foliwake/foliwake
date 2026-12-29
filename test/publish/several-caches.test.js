@@ -52,6 +52,36 @@ function rowsOf(ws) {
   }
 }
 
+function change(ws, sql) {
+  const db = new DatabaseSync(dbIn(ws));
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+/** Live is explained only by a recovery of an older version, which purged pages and nothing else. */
+function forgetScope(ws) {
+  change(
+    ws,
+    `UPDATE operations SET kind = 'recovery_purge', intent = json_remove(
+       json_set(intent, '$.kind', 'recovery_purge', '$.reconciled_through', json_extract(intent, '$.target.site_release')),
+       '$.target')`,
+  );
+}
+
+/** A site with a release whose state database is gone. */
+async function lostHistory() {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const first = await open(ws, store, { purger: null });
+  await first.init({});
+  await first.close();
+  await rm(dbIn(ws));
+  return { ws, store };
+}
+
 test('a publication purges Varnish in two phases and Cloudflare once, each recorded', async (t) => {
   const caches = fakeCaches();
   const { publisher } = await publishedSite(t, caches.set);
@@ -166,6 +196,52 @@ test('a recovery purge with no decision on record owes every cache', async (t) =
   assert.ok(caches.calls.some((call) => call.kind === 'cloudflare'));
   assert.ok(caches.calls.some((call) => call.kind === 'varnish'));
   assert.equal((await recovering.status()).pendingInvalidations, 0);
+});
+
+for (const [name, only, kinds] of [
+  ['Varnish', 'varnish', ['varnish', 'varnish']],
+  ['Cloudflare alone', 'cloudflare', ['cloudflare']],
+  ['both', 'set', ['varnish', 'cloudflare', 'varnish']],
+]) {
+  test(`a purge of pages alone is queued again by name: ${name}`, async (t) => {
+    const caches = fakeCaches();
+    const { ws, publisher } = await publishedSite(t, caches[only]);
+    forgetScope(ws);
+    caches.calls.length = 0;
+    const { operations } = await publisher.recover();
+    assert.deepEqual(operations.map((o) => o.kind), ['recovery_purge']);
+    await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+    assert.deepEqual(caches.calls.map((call) => call.kind).sort(), [...kinds].sort());
+    const recorded = publisher.invalidations(operations[0].operationId);
+    assert.ok(recorded.every((row) => row.target !== null && row.state === 'acked'), JSON.stringify(recorded));
+    assert.equal((await publisher.status()).pendingInvalidations, 0);
+    assert.equal((await publisher.recover()).operations.length, 0, 'it is not queued a third time');
+  });
+}
+
+test('a whole refresh whose last phase was skipped is queued again; one that was purged is not', async (t) => {
+  const caches = fakeCaches();
+  const { ws, publisher } = await publishedSite(t, caches.varnish);
+  forgetScope(ws);
+  await publisher.recover();
+  await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+  change(ws, "UPDATE invalidations SET state = 'skipped' WHERE phase = 'final'");
+  assert.deepEqual((await publisher.recover()).operations.map((o) => o.kind), ['recovery_purge']);
+  await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+  assert.equal((await publisher.recover()).operations.length, 0);
+});
+
+test('a recovery purge queued without any cache is run by the one connected later, Cloudflare too', async (t) => {
+  const caches = fakeCaches();
+  const { ws, store } = await lostHistory();
+  const bare = await open(ws, store, { purger: null, settleDelayMs: 0 });
+  await bare.recover();
+  await bare.close();
+  const connected = await open(ws, store, { purger: caches.cloudflare, settleDelayMs: 0 });
+  t.after(() => connected.close());
+  await connected.runInvalidations({ wait: true, timeoutMs: 2000 });
+  assert.ok(caches.calls.length > 0);
+  assert.equal((await connected.status()).pendingInvalidations, 0);
 });
 
 test('a state database from a one-cache site moves to several caches and keeps its rows and their ids', async (t) => {

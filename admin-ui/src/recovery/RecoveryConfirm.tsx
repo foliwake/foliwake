@@ -5,6 +5,18 @@ import type { LiveWrite } from './run';
 import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
 
+/** What is confirmed can be read whole, also when the line names only the first pages. */
+function AllPages({ pages }: { pages: string[] }) {
+  return (
+    <details className="text-sm" data-testid="recover-all-pages">
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer">
+        Show all {pages.length} pages
+      </summary>
+      <p>{pages.join(', ')}</p>
+    </details>
+  );
+}
+
 export function RecoveryConfirm({
   writes,
   isAgain,
@@ -42,7 +54,10 @@ export function RecoveryConfirm({
       <p>This stopped on its way to live, and whether it arrived is not known:</p>
       <ul className="list-disc pl-5 wrap-anywhere" data-testid="recover-goes-live">
         {writes.map((write) => (
-          <li key={write.id}>{write.text}</li>
+          <li key={write.id}>
+            {write.text}
+            {write.pages ? <AllPages pages={write.pages} /> : null}
+          </li>
         ))}
       </ul>
       <p>

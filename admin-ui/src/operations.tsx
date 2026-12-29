@@ -113,8 +113,8 @@ export const REFUSAL: Record<string, string> = {
     'The versions this preview was prepared from are not recorded, so the reviewed version cannot be proven.',
   PUBLISH_CODE_CHANGED: 'The site code changed after this preview was prepared.',
   SOURCE_SYNC_REJECTED:
-    'The latest update of a source failed; its pages are only published from the previously accepted version when you ' +
-    'say so.',
+    'The latest update of a source failed; its pages are only published from the previously accepted version when ' +
+    'you say so.',
   // W5 (scoped Drupal updates): a selected page was kept from an earlier read, not read again; publishing it would not prove its current version.
   SOURCE_PAGE_NOT_REREAD:
     'A selected page was not read again from its source by the latest update, so the version you reviewed cannot be ' +

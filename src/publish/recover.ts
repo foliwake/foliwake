@@ -4,7 +4,8 @@
 import type { OperationRow, PublishIntent } from './db.js';
 import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
-import { purgedWholeSite } from './purge-scope.js';
+import { refreshStands } from './purge-scope.js';
+import { type CacheDecision, decidedCaches } from './commit-record.js';
 import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
 import { refuseUnconfirmed } from './live-writes.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -21,9 +22,10 @@ import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 
-export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> & {
-  commit: (intent: PublishIntent) => Promise<PublishResult>;
-};
+export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> &
+  Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> & {
+    commit: (intent: PublishIntent) => Promise<PublishResult>;
+  };
 
 /** §11 reconciliation of the store with this state database, and the pending invalidations per cache. */
 export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: ReconciliationSteps) {
@@ -38,7 +40,10 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
       const intent = parseIntentBody(row.intent);
       if (intent.target?.site_release) explained.add(intent.target.site_release);
       // An older purge of pages alone does not explain the indexes and cached 404s of those releases.
-      if (intent.reconciled_through && purgedWholeSite(intent.invalidation)) explained.add(intent.reconciled_through);
+      const { reconciled_through: through, invalidation } = intent;
+      if (!through) continue;
+      const rows = db.invalidationsFor(row.operation_id);
+      if (refreshStands({ state: row.state, invalidation }, rows)) explained.add(through);
     }
     const unexplained: SiteReleaseId[] = [];
     for (let id: SiteReleaseId | null = live.ref.site_release; id && !explained.has(id);) {
@@ -50,11 +55,14 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
     intent.reconciled_through = live.ref.site_release;
     intent.unexplained = unexplained;
     // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
-    // lost or restored database, another publisher's). commit() queues both purge-all phases with no
-    // target, as a real cache's refresh (pending until a cache is configured); the intent commits in
-    // the same transaction as its rows, so a repeat neither re-reconciles nor duplicates them.
+    // lost or restored database, another publisher's). The purge is owed to the caches configured now, by
+    // name, as a publication's is; with none, commit() queues it with no target, as a real cache's refresh
+    // (pending until a cache is configured). The intent commits in the same transaction as its rows, so a
+    // repeat neither re-reconciles nor duplicates them.
     // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
-    intent.invalidation = { urls: [], all_html: true, all_mutable: true, state: 'not_started', attempts: 0 };
+    const decision = steps.activeTarget === null ? {} : decidedCaches(steps);
+    const wholeSite = { urls: [], all_html: true, all_mutable: true };
+    intent.invalidation = { ...wholeSite, state: 'not_started', attempts: 0, ...decision };
     db.saveIntent(
       intent,
       ts(),
@@ -91,8 +99,9 @@ export function recoverOp({ db, ts }: PublisherCore, steps: RecoverSteps) {
   const { terminal, guarded, resolveUnknown, reconcileWithStore, runInvalidations } = steps;
 
   /** `liveWrites`: the open writes of live the caller confirmed; another one refuses it all, before any change. */
-  async function recover({ liveWrites }: RecoverOptions = {}): Promise<RecoverResult> {
+  async function recover({ liveWrites, onConfirmed }: RecoverOptions = {}): Promise<RecoverResult> {
     refuseUnconfirmed(db, liveWrites);
+    await onConfirmed?.();
     const operations: PublishResult[] = [];
     // Intents that stopped before their CAS was sent are marked failed (live unchanged, uploads are
     // harmless orphans); the author re-runs the request (§6.5 "MAY be marked failed").

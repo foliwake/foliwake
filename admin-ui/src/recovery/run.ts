@@ -19,7 +19,7 @@ import {
   wasUntouched,
 } from './outcome';
 import { type RecoveryTarget, keyOf, mayGoLive } from './target';
-import { goesLiveText } from './words';
+import { goesLiveText, unnamedPages } from './words';
 
 /** How long the request waits for the cache: a purge that failed often is tried again after a minute at most. */
 export const CACHE_WAIT_MS = 75_000;
@@ -27,13 +27,17 @@ export const CACHE_WAIT_MS = 75_000;
 export const ANSWER_LIMIT_MS = 120_000 + CACHE_WAIT_MS + 20_000;
 export const ASK_EVERY_MS = 2_000;
 
-/** A write of live that was interrupted, and what it brings. */
+/** A write of live that was interrupted, and what it brings. `pages`: all of them, when `text` names only some. */
 export interface LiveWrite {
   id: string;
   text: string;
+  pages: string[] | null;
 }
 
-/** `place`: the place on the screen that asked (null: before a reload); the question and the focus belong to it. */
+/**
+ * `place`: the place on the screen that asked (null: before a reload). The question belongs to it as long as it shows
+ * `target`; the focus belongs to it too.
+ */
 export type RecoveryState =
   | { step: 'ready' }
   | { step: 'checking'; target: RecoveryTarget; place: string | null }
@@ -57,6 +61,13 @@ export interface RecoveryPorts {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
 }
+
+const writesOf = (status: EngineStatus): LiveWrite[] =>
+  mayGoLive(status).map((write) => ({
+    id: write.operation_id,
+    text: goesLiveText(write, status),
+    pages: unnamedPages(write),
+  }));
 
 const errorOf = (error: unknown) => ({
   code: (error as { code?: string }).code ?? 'ERROR',
@@ -93,7 +104,9 @@ async function judge(ports: RecoveryPorts, target: RecoveryTarget, answer: Recov
 function placesOf(onGone: () => void, soon: () => Promise<void>) {
   const places = new Map<string, string>();
   return {
-    has: (place: string | null): boolean => place !== null && places.has(place),
+    /** Whether the place is there and still shows this target: a place may be given another one while it stays. */
+    has: (place: string | null, target: RecoveryTarget): boolean =>
+      place !== null && places.get(place) === keyOf(target),
     show: (target: RecoveryTarget): boolean => [...places.values()].includes(keyOf(target)),
     mount(place: string, target: RecoveryTarget): () => void {
       places.set(place, keyOf(target));
@@ -110,7 +123,7 @@ function placesOf(onGone: () => void, soon: () => Promise<void>) {
 interface Screen {
   state: () => RecoveryState;
   show: (next: RecoveryState) => void;
-  has: (place: string | null) => boolean;
+  has: (place: string | null, target: RecoveryTarget) => boolean;
 }
 
 /** One run: the plan, the request, and what became of it. */
@@ -135,7 +148,7 @@ function recoveryWork(ports: RecoveryPorts, screen: Screen) {
     const { target } = sent;
     if (error.code === 'RECOVERY_NOT_CONFIRMED') {
       ports.keep.clear();
-      return screen.has(place) ? plan(target, place, true) : end(target, place, ASK_AGAIN);
+      return screen.has(place, target) ? plan(target, place, true) : end(target, place, ASK_AGAIN);
     }
     // Part of the work may be done: what is recorded now comes before the error.
     const now = wasUntouched(error) ? null : await settledNow(ports, target);
@@ -162,7 +175,7 @@ function recoveryWork(ports: RecoveryPorts, screen: Screen) {
     const asked: RecoveryState = { step: 'checking', target, place };
     screen.show(asked);
     const read = await ports.status().then(
-      (status) => ({ writes: mayGoLive(status).map((c) => ({ id: c.operation_id, text: goesLiveText(c, status) })) }),
+      (status) => ({ writes: writesOf(status) }),
       (error: unknown) => ({ reason: errorOf(error).message }),
     );
     if (screen.state() !== asked) return; // withdrawn while it was read
@@ -188,7 +201,7 @@ export function createRecovery(ports: RecoveryPorts) {
   const places = placesOf(
     () => {
       const isAsking = state.step === 'checking' || state.step === 'confirm';
-      if (isAsking && 'place' in state && !places.has(state.place)) show({ step: 'ready' });
+      if (isAsking && 'place' in state && !places.has(state.place, state.target)) show({ step: 'ready' });
       if (state.step === 'ended' && !places.show(state.target)) show({ step: 'ready' });
     },
     () => ports.sleep(0),

@@ -15,7 +15,7 @@ import { CoreClient } from '../../api/core';
 import type { Job, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { PageHeader } from '../../components/page-header';
-import { isCommitUnknown } from '../../publication-state';
+import { unknownPreview } from '../../publication-state';
 import { CacheRefreshWarning, ProblemNotice } from '../shared';
 import { pendingByPage, sourceLabel } from '../path/path-state';
 import { ReadError } from '../path/ReadError';
@@ -43,15 +43,11 @@ import { usePageRoute } from './usePageRoute';
 import { usePublishFlow } from './use-publish-flow';
 import { usePublishFollow } from './usePublishFollow';
 
-/** The last preview update of this server ended without an answer, and none runs now. */
-function unknownPreview(path: SitePath): Job | null {
-  const newest = path.ops.jobs.find((job) => job.kind === 'preview');
-  return newest && isCommitUnknown(newest) ? newest : null;
-}
+const unknownPreviewOf = (path: SitePath): Job | null => unknownPreview(path.ops.jobs, path.view?.lastAttempt ?? null);
 
 /** The last preview update failed, and none runs now. */
 function previewFailed(path: SitePath): boolean {
-  if (unknownPreview(path)) return false;
+  if (unknownPreviewOf(path)) return false;
   const attempt = path.view?.lastAttempt;
   return Boolean(attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !path.runningPreview);
 }
@@ -112,7 +108,7 @@ function stripOf(
 
 /** The last preview update, when it did not end well: what came of it is not known, or it failed. */
 function PreviewTrouble({ path, onSettled }: { path: SitePath; onSettled: () => void }) {
-  const unknown = unknownPreview(path);
+  const unknown = unknownPreviewOf(path);
   if (unknown) {
     const attrs = { 'data-testid': 'attempt-unknown' };
     return <CommitNotKnown job={unknown} dismiss={null} onSettled={onSettled} attrs={attrs} />;
@@ -162,7 +158,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         site={site}
         view={view}
         rollout={code.rollout}
-        failed={unknownPreview(path) || previewFailed(path) ? failed : null}
+        failed={unknownPreviewOf(path) || previewFailed(path) ? failed : null}
       />
       <ReadError
         error={path.loadError}

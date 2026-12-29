@@ -903,7 +903,19 @@ Guarantee: after commit, the origin is immediately correct. CDN copies converge 
   - a target: both refresh rows are queued for that target — also when no cache is configured at recovery; they are then kept pending (below), never acknowledged or resolved without a purge;
   - absent (an intent written by an engine before this field, left at `commit_pending`/`commit_unknown`): both rows are queued with no target and treated as a real cache's refresh (below), never assumed not required.
   A rebase prepares a new CAS and records the decision again; a resent identical CAS keeps the stored one.
-- **The §11 recovery purge has no decision** (amended 2026-10-22, second review fix): `recovery_purge` covers committed releases this database cannot explain (fresh, lost or restored database, or another publisher's database). Whether they were published with a cache is unknown, and the recovering publisher's configuration does not tell. It records no `invalidation.cache`: both purge-all phases are queued with no target and kept pending while no cache is configured (`operation recover --wait` reports them at once, exit 3). The next configured purger runs them, and the final acknowledgement completes the operation. The intent with `reconciled_through` and both rows commit in one transaction, so a repeated `recover` neither reconciles again nor duplicates them. An ordinary publication's stored `null` (no cache) is unaffected.
+- **The §11 recovery purge is owed to the caches configured at recovery** (amended 2026-10-22 and 2026-12-29):
+  `recovery_purge` covers committed releases this database cannot explain (fresh, lost or restored database, or another
+  publisher's database). Whether they were published with a cache is unknown, so it is never `not_required`.
+  - With a cache configured, the intent stores `invalidation.cache` (and `invalidation.caches`, §8.6.5) as a
+    publication does, and the rows name their cache, with the phases of that cache.
+  - With none, it stores no decision: both purge-all phases are queued with no target and kept pending
+    (`operation recover --wait` reports them at once, exit 3). The next configured cache runs them, of whatever kind.
+  - The final acknowledgement completes the operation. The intent with `reconciled_through` and its rows commit in one
+    transaction, so a repeated `recover` neither reconciles again nor duplicates them.
+  - It explains those releases while it waits, and afterwards only when every cache acknowledged its final phase with
+    the all-mutable scope. A purge of HTML alone, as older engines recorded it, or one whose final row was skipped does
+    not: the next `recover` queues a new one.
+  - An ordinary publication's stored `null` (no cache) is unaffected.
 - **Refresh rows record their cache target** (`varnish <endpoint>`, never a credential). When the configuration changes:
   - rows recorded for a cache are kept while no cache is configured: never acknowledged without a purge, reported by `site status`/`recover` as kept, and run once a cache is configured again — also when its address changed (the same site's pages are purged on the cache configured now);
   - a site that names `cache.purgeTokenEnv` whose variable is not set still has a configured cache: its purges fail with that reason and stay pending (retried durably), never silently skipped;
@@ -1028,7 +1040,7 @@ A refresh of a Cloudflare cache is one purge per commit, with no settle delay: t
 
 After a switch to the Worker, Varnish keeps running as a reserve in case the Worker fails. A reserve that misses purges would serve stale pages when it is needed, so while it is the reserve both are purged on every publication.
 
-- Before the CAS the intent stores `invalidation.caches`, each cache's target, and `invalidation.cache` naming them together. Whichever publisher completes the commit queues rows from that decision. A recovery purge, which has no decision, owes every cache configured.
+- Before the CAS the intent stores `invalidation.caches`, each cache's target, and `invalidation.cache` naming them together. Whichever publisher completes the commit queues rows from that decision. A recovery purge names every cache configured at recovery; one queued while none was configured has no decision.
 - Each cache has its own rows. Varnish keeps its two phases and settle delay (§8.2). Cloudflare keeps its single purge.
 - A row is discharged by its own cache only. A failure keeps that cache's row pending, and the other cache's row is discharged. The operation stays `invalidation_pending` until the last final row is acknowledged, and each acknowledgement writes its own `purge_log` row.
 - A listed cache whose settings are missing fails its purges and stays pending. It never means "no cache".

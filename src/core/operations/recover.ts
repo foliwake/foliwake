@@ -2,10 +2,11 @@
 // gone, and finishes the engine's interrupted work. It never runs an operation
 // again.
 //
-// 1. Under the site's state lock: a caller that names the writes of live it confirmed is refused when another
-//    one is open, and nothing is touched. Then the rows whose lease ran out, or whose owner is a process on this
-//    host that is gone, are taken (claims.ts), so a worker that is only slow can no longer write.
-// 2. The engine recovers: the publisher's verdict settles every interrupted
+// 1. Under the site's state lock, as the publisher's recovery holds it: a caller that names the writes of live it
+//    confirmed is refused when another one is open. Then the rows whose lease ran out, or whose owner is a process on
+//    this host that is gone, are taken (claims.ts), so a worker that is only slow can no longer write. A refusal or a
+//    busy lock therefore leaves every claim as it was.
+// 2. Under that same lock the publisher's verdict settles every interrupted
 //    intent (rolled back before the commit, checked against the intent after).
 // 3. Each taken row gets the verdict of its links (verdict.ts).
 // 4. A pending cache refresh of a finished row is updated from the intent.
@@ -17,7 +18,7 @@ import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { toCoreFailure } from '../errors.js';
 import { scrubberFor } from '../scrub.js';
 import { type EngineRecovery, recoverEngine } from './engine-recovery.js';
-import { type ClaimClock, type TakenRow, takeAbandoned, whileClaimed } from './claims.js';
+import { type ClaimClock, type Claims, abandonedRows, whileClaimed } from './claims.js';
 import type { Operation } from './schemas.js';
 import { type OperationRow, type OperationTable, openOperationTable } from './table.js';
 import { deployInterrupted, intentDelivery, moveInterrupted, resetInterrupted, verdict } from './verdict.js';
@@ -71,18 +72,9 @@ export async function recoverSite(
   const settings = await runtime.siteSettings(site.id);
   const table = await openOperationTable(settings.dbPath);
   try {
-    // 1. What may go live is as it was confirmed, or nothing is touched; then the claims, under the same lock.
-    const taken = await withStateLease(settings, 'recover', now, async () => {
-      const engineDb = openDatabase(settings.dbPath);
-      try {
-        refuseUnconfirmed(engineDb, liveWrites);
-      } finally {
-        engineDb.close();
-      }
-      return takeAbandoned(table, settings, { now, leaseMs });
-    });
-    const work = () => settleTaken(runtime, site, { settings, table, taken, waitMs, liveWrites, now });
-    return await whileClaimed(table, taken, { now, leaseMs }, work);
+    return await whileClaimed(table, settings, { now, leaseMs }, (claims) =>
+      settleTaken(runtime, site, { settings, table, claims, waitMs, liveWrites, now }),
+    );
   } finally {
     table.close();
   }
@@ -91,31 +83,57 @@ export async function recoverSite(
 interface Settling {
   settings: Site;
   table: OperationTable;
-  taken: readonly TakenRow[];
+  claims: Claims;
   waitMs: number | null;
   liveWrites: readonly string[] | undefined;
   now: () => Date;
 }
 
-/** The engine's recovery, then each taken row's verdict and the refreshes that ended since. */
-async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settling): Promise<RecoveryAnswer> {
-  const { settings, table, taken, waitMs, liveWrites, now } = options;
-  const scrub = scrubberFor(site.privateValues);
-  // 2. The engine's own recovery.
-  const engine = await recoverEngine(runtime, site.id, { waitMs, scrub, liveWrites }).catch(async (error: unknown) => {
-    // A site whose creation stopped before release 1 has no bucket or bindings yet: nothing of the engine's to recover.
-    const code = toCoreFailure(error).coreError.code;
-    if (
-      taken.some(({ row }) => row.operation.kind === 'create') &&
-      (code === 'SITE_NOT_ADOPTED' || code === 'STORE_MISSING')
-    )
-      return NOTHING_TO_RECOVER;
-    // A storage reset stopped before it bound the site again: what the engine kept is archived, and only the reset,
-    // run again, goes on.
-    if (code === 'SITE_NOT_ADOPTED' && (await isResetUnbound(settings.stateDir))) return NOTHING_TO_RECOVER;
-    // A storage move stopped between its fence and its commit: no writer runs until it is resumed.
-    return moveFencedOnly(code, settings).then((fenced) => (fenced ? NOTHING_TO_RECOVER : Promise.reject(error)));
+/** Whether the engine did not run because it has nothing of the site to recover yet; any other failure is one. */
+async function hasNothingOfEngine(code: string, { settings, table, claims, now }: Settling): Promise<boolean> {
+  const rows = claims.areTaken() ? claims.taken.map(({ row }) => row) : abandonedRows(table, settings.id, now);
+  // A site whose creation stopped before release 1 has no bucket or bindings yet.
+  const isBeingCreated = rows.some((row) => row.operation.kind === 'create');
+  if (isBeingCreated && (code === 'SITE_NOT_ADOPTED' || code === 'STORE_MISSING')) return true;
+  // A storage reset stopped before it bound the site again: what the engine kept is archived, and only the reset,
+  // run again, goes on.
+  if (code === 'SITE_NOT_ADOPTED' && (await isResetUnbound(settings.stateDir))) return true;
+  // A storage move stopped between its fence and its commit: no writer runs until it is resumed.
+  return moveFencedOnly(code, settings);
+}
+
+/** The claims without the engine, whose lock was never held: checked and taken under one lock here too. */
+async function takeWithoutEngine({ settings, claims, liveWrites, now }: Settling): Promise<void> {
+  await withStateLease(settings, 'recover', now, async () => {
+    const engineDb = openDatabase(settings.dbPath);
+    try {
+      refuseUnconfirmed(engineDb, liveWrites);
+    } finally {
+      engineDb.close();
+    }
+    await claims.take();
   });
+}
+
+/** The engine's recovery. It takes the claims under its lock, once nothing refuses it any more. */
+async function recoverUnderOneLock(runtime: CoreRuntime, site: CoreSite, options: Settling): Promise<EngineRecovery> {
+  const { waitMs, liveWrites, claims } = options;
+  const scrub = scrubberFor(site.privateValues);
+  try {
+    return await recoverEngine(runtime, site.id, { waitMs, scrub, liveWrites, onConfirmed: claims.take });
+  } catch (error) {
+    if (!(await hasNothingOfEngine(toCoreFailure(error).coreError.code, options))) throw error;
+    if (!claims.areTaken()) await takeWithoutEngine(options);
+    return NOTHING_TO_RECOVER;
+  }
+}
+
+/** The claims and the engine's recovery, then each taken row's verdict and the refreshes that ended since. */
+async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settling): Promise<RecoveryAnswer> {
+  const { settings, table, claims, now } = options;
+  const scrub = scrubberFor(site.privateValues);
+  // 1 and 2. The claims, and the engine's own recovery.
+  const engine = await recoverUnderOneLock(runtime, site, options);
   const resolveBranch = async (branch: string) => {
     const branches = await runtime.openBranches(site.id);
     try {
@@ -135,7 +153,7 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
   const engineDb = openDatabase(settings.dbPath);
   const changed = new Set<string>();
   try {
-    for (const { row, generation } of taken) {
+    for (const { row, generation } of claims.taken) {
       // A deploy links no engine record (its steps are the engine's own operations): it stopped before it answered.
       const links = table.links(row.operation.id);
       const loadIntent = (id: string) => engineDb.loadIntent(id);
