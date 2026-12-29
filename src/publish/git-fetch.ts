@@ -2,7 +2,8 @@
 // release code that CI names by its SHA (`code deploy --rev`, `branch update --rev`) without a person
 // pushing it there first. Only the named commit is fetched; no branch, tag or remote is changed, and the
 // capture (./git.ts) still reads the inputs from that exact commit. branchTips() and isAncestor() let the
-// caller fetch a branch's tip instead and check that the commit is on that branch.
+// caller fetch a branch's tip instead and check that the commit is on that branch. The caller then remembers what
+// it fetched (./git-kept.ts), or the next fetch would bring all of it again.
 //
 // Over HTTPS only (the image has Git but no SSH client): a repository named as git@host:owner/repo or
 // ssh://… is fetched from https://host/owner/repo.git. Plain HTTP is accepted for a loopback host only.
@@ -35,18 +36,27 @@ interface GitResult {
   stderr: string;
 }
 
-function runGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<GitResult> {
+/** One Git command in `cwd`, `input` on its standard input; answers how it ended, never rejects. */
+export function runGit(
+  cwd: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  input?: string,
+): Promise<GitResult> {
   return new Promise((resolve) => {
     const options = { cwd, env, timeout: FETCH_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 };
-    execFile('git', args, options, (error, stdout, stderr) => {
+    const child = execFile('git', args, options, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) });
     });
+    // Git may end before it has read everything: its exit code tells.
+    child.stdin?.on('error', () => {});
+    if (input !== undefined) child.stdin?.end(input);
   });
 }
 
 /** Git without prompts, pager, helpers or system/global configuration. */
-function quietEnv(): NodeJS.ProcessEnv {
+export function quietEnv(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     GIT_TERMINAL_PROMPT: '0',
@@ -100,6 +110,8 @@ function fetchConfig(url: string, token: string | null): Array<[string, string]>
     ['protocol.allow', 'never'],
     [`protocol.${scheme}.allow`, 'always'],
     ['http.followRedirects', 'initial'],
+    // One pack per fetch, visible only when complete: a fetch that is killed leaves no half of a commit.
+    ['fetch.unpackLimit', '1'],
   ];
   if (token !== null) {
     const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
@@ -140,7 +152,9 @@ function remoteOf(repository: string, token: string | null): { url: string; env:
 export async function fetchCommit({ cwd, repository, sha, token }: FetchCommitInput): Promise<void> {
   if (!SHA.test(sha)) throw new PublishError('PUBLISH_BAD_REQUEST', 'A commit is fetched by its full 40-hex SHA.');
   const { url, env } = remoteOf(repository, token);
-  const args = ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', url, sha];
+  // Git would clean in the background after a fetch, without our lock: ./git-clean.ts does it instead.
+  const quiet = ['--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--no-auto-maintenance'];
+  const args = ['fetch', ...quiet, url, sha];
   const result = await runGit(cwd, args, env);
   if (result.code !== 0) {
     const reason = firstLine(result.stderr, token);

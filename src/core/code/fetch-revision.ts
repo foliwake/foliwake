@@ -20,10 +20,12 @@
 import { CredentialStoreError } from '../../credentials/provider.js';
 import { PublishError } from '../../publish/errors.js';
 import { branchTips, commitOfPrefix, fetchCommit, hasCommit, isAncestor } from '../../publish/git-fetch.js';
+import { keepCommits } from '../../publish/git-kept.js';
 import { alignCheckoutOrigin } from '../../sites/repository.js';
 import { credentialsOfRuntime } from '../credentials/uses.js';
 import { refusal } from '../errors.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
+import { makeMissingCheckout } from './checkout.js';
 import { scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import type { Site } from '../../sites/config.js';
@@ -78,6 +80,15 @@ async function fetchTips({ cwd, repository, branches, token }: TipsInput): Promi
   return tips;
 }
 
+/** Remembers the tips, so the next fetch is small. A release does not fail for it: that costs only disk space. */
+async function rememberTips(runtime: CoreRuntime, cwd: string, tips: Map<string, string>): Promise<void> {
+  try {
+    await keepCommits(cwd, tips.values());
+  } catch (error) {
+    runtime.logDetail(`the fetched commits were not kept: ${String(error instanceof Error ? error.stack : error)}`);
+  }
+}
+
 /** The full SHA `rev` names: a full SHA as it is, a short one among the checkout's commits; else null. */
 async function commitOf(cwd: string, rev: string): Promise<string | null> {
   return SHA.test(rev) ? rev : commitOfPrefix(cwd, rev);
@@ -105,7 +116,8 @@ function notOnBranch(rev: string, branches: readonly string[], use: RevisionUse)
 /**
  * Makes sure the site's checkout has the commit `rev` names and that it is on a branch `use` allows, fetched
  * from `code.repository` with that branch; answers its full SHA, the revision to prepare. A local-only site:
- * `rev` as it is (the capture reads its own checkout).
+ * `rev` as it is (the capture reads its own checkout). Called alone with the checkout (./checkout.ts withCheckout),
+ * which is made again from the repository when it is missing.
  */
 export async function ensureRevision(
   runtime: CoreRuntime,
@@ -115,7 +127,8 @@ export async function ensureRevision(
 ): Promise<string> {
   const settings = await credentialedSite(runtime, site.id);
   if (settings.repository === null) return rev;
-  // A checkout made from a bundle before the site named its repository has no `origin`: it gets one.
+  await makeMissingCheckout(settings.codeRoot).catch((error: unknown) => fetchRefusal(error, site));
+  // A checkout without `origin` gets one: a new one, or one made from a bundle before the site named its repository.
   await alignCheckoutOrigin({ codeRoot: settings.codeRoot, repository: settings.repository });
   const branches = allowedBranches(settings, use);
   const token = await tokenOf(runtime, site.id);
@@ -123,6 +136,7 @@ export async function ensureRevision(
   let sha: string | null = null;
   try {
     const tips = await fetchTips({ cwd, repository: settings.repository, branches, token });
+    await rememberTips(runtime, cwd, tips);
     sha = await revisionOnBranch(cwd, rev, tips);
   } catch (error) {
     fetchRefusal(error, site);

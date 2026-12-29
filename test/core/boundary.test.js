@@ -73,7 +73,7 @@ const LONGEST_FUNCTIONS = {
   'src/accounts/people.ts': 145,
   'src/admin/account-session.ts': 110,
   'src/admin/release.ts': 133,
-  'src/admin/server.ts': 313,
+  'src/admin/server.ts': 307,
   'src/auth/builtin.ts': 101,
   'src/branches/db.ts': 103,
   'src/branches/deletion.ts': 103,
