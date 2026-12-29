@@ -11,9 +11,9 @@ A picture that belongs to one page can stay [beside that page](/guide/writing-co
 **Choose the storage of the site first.** Once Media has its first file, the storage can be neither moved nor reset,
 also when every file is in the trash. The later way out is a new site with [a copy of the catalog](#copy).
 
-**For large videos, choose S3.** Videos and indexed files over 64 MiB need an S3-compatible storage with multipart
-uploads. The local folder, which the Docker package uses unless you [set another storage](/guide/docker-installation),
-refuses them.
+**For large videos, choose S3.** Videos and indexed files over 64 MiB need an S3-compatible storage whose multipart
+uploads can be told never to replace a file. The local folder, which the Docker package uses unless you [set another
+storage](/guide/docker-installation), refuses them.
 
 **Videos have to be allowed.** The operator follows [this order](/guide/configuration-storage#videos) before the first
 one. **The first video in Media cannot be undone**: from then on an older Foliwake engine cannot read the catalog of
@@ -43,8 +43,9 @@ The upload takes at most 100 files at a time, and it needs a secure address: `ht
 
 ### Recordings, videos and other files {#other-files}
 
-The dashboard uploads pictures only. Add any other file, and each new version of it, from the [command
-line](#add-file). After that you can look at it, rename it and put it in the trash here.
+The dashboard uploads pictures only. Add any other file from the [command line](#add-file) with
+`foliwake asset add <file> --as <name>`, and a new version of it with `--update`. After that you can look at it,
+rename it and put it in the trash here.
 
 ### Kinds, sizes and checks {#kinds}
 
@@ -61,8 +62,8 @@ line](#add-file). After that you can look at it, rename it and put it in the tra
 An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused.
 `foliwake asset add … --as-file` keeps it all the same, as a file that is only downloaded.
 
-The operator can [change these limits](/guide/configuration-storage#data-files), except the 5 GB. A picture never has
-more than 64 MB.
+The operator can [change these limits](/guide/configuration-storage#data-files), except the 5 GB and the 40
+megapixels. A picture never has more than 64 MB.
 
 ### Look at a file {#look}
 
@@ -116,9 +117,9 @@ A link to a video or a recording opens it in the browser, and the code of your s
 it. A file of the kind "Other files" is only saved by the browser.
 
 ::: warning A published file is public
-Anyone who has the address of a linked file can download it, also when the page that links it is restricted. The
-result of a preview names such pages. The originals of pictures stay private: visitors get copies in the sizes a page
-needs, without the metadata of the original.
+Any file but a picture is public once a page that links it is published, also when that page is restricted: anyone who
+has the address can download it. The result of a preview names such pages. The originals of pictures stay private:
+visitors get copies in the sizes a page needs, without the metadata of the original.
 :::
 
 ## Change a file {#change}
@@ -131,8 +132,8 @@ you save. The path, title, alt text and tags stay, and so does the earlier versi
 1. The new version is the current one in Media. **The live site and the preview do not change.**
 2. **Pages** marks the pages that use the file with **Data updated**, also after a change of an alt text they took
    from Media. A page with another mark, such as **Changed**, keeps that one.
-3. Preview these pages again: open each one from **Where it stands** and press **Update this page**. For all pages of
-   a source, open **Sources** and choose **Update** in the menu of the source. (**Update preview** in Pages stays grey
+3. Preview these pages again: open each one from **Where it stands** and press **Update this page**. If the menu of a
+   source in **Sources** offers **Update**, that does it for all its pages. (**Update preview** in Pages can be grey
    when no source has a new edit.)
 4. Publish the pages. Visitors now see the new version.
 
@@ -151,9 +152,9 @@ change the picture on one page only, add it under a new name and use that name t
 
 ### Where a file is used {#uses}
 
-**Where it stands**, in the details, names the pages of the live site and of the preview that use the file, and the
-version each one shows. It marks a page that is no longer in its source, since a new preview does not change it. It
-does not know pages that were never previewed, nor drafts on a computer.
+**Where it stands**, in the details, names the pages of the live site and of the preview that use the file, at most
+200, and the version each one shows. It marks a page that is no longer in its source, since a new preview does not
+change it. It does not know pages that were never previewed, nor drafts on a computer.
 
 ### Files on no page {#on-no-page}
 
@@ -243,7 +244,7 @@ It prints the state of each draft and the command that sends it:
 
 ### Send drafts {#send}
 
-Before you replace a picture, see which pages use it. For a name that is new, skip this.
+<a id="usage"></a>Before you replace a picture, see which pages use it. For a name that is new, skip this.
 
 ```bash
 foliwake asset usage signs/left-arm
@@ -251,8 +252,8 @@ foliwake asset usage signs/left-arm
 
 This names the pages of the live site and the preview. It cannot see pages that were never previewed.
 
-**One picture**: run the command that `asset drafts` printed. If the server knows several pages with the picture, it
-names them and asks first. For a single page it does not ask.
+**One picture**: run the command that `asset drafts` printed. It asks first when it knows that several pages use the
+picture, but do not rely on that: look at the usage yourself.
 
 **Several pictures**: look at them side by side in your browser.
 
@@ -264,19 +265,19 @@ It shows each draft beside the version it replaces, on this computer only. Choos
 a title, an alt text and tags. Then it writes the list `batch.json` and shows the command that sends it. Copy that
 command as it is: it has the SHA-256 of the list, and `--all-pages` where not every page could be known.
 
-The command looks again before it sends. When a draft or a picture in Media changed, or a new page uses the picture,
-it sends nothing and says why. If one picture fails later, during the sending, the others stay sent. Run the same
-command again for the rest.
+The command looks again before it sends. When a draft or a picture in Media changed, or it finds another page that
+uses the picture, it sends nothing and says why. If one picture fails later, during the sending, the others stay sent.
+Run the same command again for the rest.
 
 Drafts stay in their folder until you remove them. Now [preview and publish](/guide/preview-publish) the pages.
 
 ### In a script {#scripts}
 
 - `asset drafts` exits with 0 only when every draft is in Media.
-- `asset send --list batch.json --approved <SHA-256>` exits with 0 only when Media shows every picture of the list.
-  `asset send --save batch.json` writes such a list without a browser, and `--dry-run` checks one. Both send nothing,
-  also when they exit with 0.
-- `asset add --update` needs `--all-pages` when several pages use the file, since nobody can be asked.
+- `asset send --list batch.json --approved <SHA-256>` exits with 0 only when Media shows every picture of the list. To
+  replace pictures with the command from npm it needs `--all-pages` too. `asset send --save batch.json` writes such a
+  list without a browser, and `--dry-run` checks one. Both send nothing, also when they exit with 0.
+- `asset add --update` can need `--all-pages`, since nobody can be asked.
 
 Each command has `--json`. All flags are in the [CLI reference](/reference/cli).
 
@@ -329,7 +330,8 @@ A link to a file is an ordinary `<a>` that says what it leads to:
 ```
 
 - A [data file](/guide/writing-content#data-files) beside a page gets the same link, so one code serves both. A video
-  has `type="video/mp4" data-file="video"`. Only videos need a `files` setting.
+  has `type="video/mp4" data-file="video"`. In Media only videos have to be allowed; data files beside pages need the
+  [`files` setting](/guide/configuration-storage#data-files).
 - Go by `data-file`, and take the address from `href`: `foliwake dev` has addresses of another form.
 - The file name is the last part of the name on the page, with the extension of the file, also after a rename in
   Media.
@@ -347,11 +349,9 @@ A link to a file is an ordinary `<a>` that says what it leads to:
 | `PUBLISH_BINDING_UNAVAILABLE` | Preview the page again. If the message says that the storage no longer holds a file, see below. |
 | `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
 
-**A file is gone from the storage.** It can stop the publication of other pages too. Adding the same file under its
-name again does nothing, since Media takes it for unchanged. Add it once under another name,
-`foliwake asset add arm.png --as repair/left-arm --allow-duplicate`: this stores the file again for both names. Then
-move the second name to the trash. Without the original file, add a different one as a new version, and preview the
-pages that use it.
+**A file is gone from the storage.** It can stop the publication of other pages too, and adding the same file again
+does not repair it. Whoever runs the server can restore the object from a backup of the bucket. Or add a different
+file as a new version, for example the picture saved again, and preview the pages that use it.
 
 ## With the engine from a checkout {#checkout}
 
@@ -362,11 +362,12 @@ folder. It does more than the command from npm:
   page lists the drafts in use. It fetches a linked file when the browser first asks for it. For a file over 200 MB,
   run `foliwake asset fetch --item <name>` first.
 - `foliwake asset usage` also names the places in your folder, with file and line.
-- `foliwake asset check` looks up every `asset:` name in your pages, and prints each wrong or former one with its
-  places. Run it after you sent your drafts and before a preview. It exits with 0 when no name is wrong and everything
-  was checked.
-- `foliwake asset unused` lists the files on no page of the live site, the preview and your folder. As with [On no
-  page](#on-no-page), it is no list of files that can go. It exits with 0 when all these pages were read.
+- <a id="check"></a>`foliwake asset check` looks up every `asset:` name in your pages, and prints each wrong or former
+  one with its places. Run it after you sent your drafts and before a preview. It exits with 0 when no name is wrong
+  and everything was checked.
+- <a id="unused"></a>`foliwake asset unused` lists the files on no page of the live site, the preview and your folder.
+  As with [On no page](#on-no-page), it is no list of files that can go. It exits with 1 when it could not look at
+  everything.
 
 With the command from npm, `asset check` checks nothing and `asset unused` knows the pages of the server only. Both
 exit with 1.
