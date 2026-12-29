@@ -30,7 +30,10 @@ async function keptRefs(cwd: string): Promise<KeptRef[]> {
 const refsFor = (shas: Iterable<string>, now: number): KeptRef[] =>
   [...new Set(shas)].map((sha) => ({ name: `${NAMESPACE}${now}-${sha}`, sha }));
 
-/** Remembers `shas`, commits the checkout has, as the newest ones, and forgets all but KEPT_COMMITS; one transaction. */
+/**
+ * Remembers `shas`, commits the checkout has, as the newest ones, and forgets all but KEPT_COMMITS, in one
+ * transaction.
+ */
 export async function keepCommits(cwd: string, shas: Iterable<string>, now = Date.now()): Promise<void> {
   const added = refsFor(shas, now);
   if (added.length === 0) return;

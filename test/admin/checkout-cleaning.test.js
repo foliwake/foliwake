@@ -1,4 +1,5 @@
-// The server cleans the code checkouts of its sites by itself (src/admin/checkout-cleaning.ts): which ones, and when not.
+// The server cleans the code checkouts of its sites by itself (src/admin/checkout-cleaning.ts): which
+// ones, and when not.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -94,7 +95,8 @@ test('a cleaning that fails is said once and tried again after a day; the other 
 test('the end of the server stops a cleaning, without a complaint', async () => {
   const { cleaning, seen } = cleaningOf(
     [siteWith('ending', 6)],
-    (_, { signal }) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')))),
+    (_, { signal }) =>
+      new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped')))),
   );
   const pass = cleaning.runOnce();
   while (seen.cleaned.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));

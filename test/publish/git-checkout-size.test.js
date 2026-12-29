@@ -39,7 +39,8 @@ function objectBytes(repository) {
   return files.filter((info) => info.isFile()).reduce((sum, info) => sum + info.size, 0);
 }
 
-const keptShas = (checkout) => git(checkout, 'for-each-ref', '--format=%(objectname)', KEPT).split('\n').filter(Boolean);
+const keptShas = (checkout) =>
+  git(checkout, 'for-each-ref', '--format=%(objectname)', KEPT).split('\n').filter(Boolean);
 
 const refusedOffBranch = (error) => {
   assert.equal(error.coreError?.code, 'CODE_REVISION_NOT_ON_BRANCH');
@@ -89,7 +90,8 @@ describe('the size of a server checkout', () => {
     commits += 1;
     const folder = path.join(source, 'components', `block-${commits}`);
     mkdirSync(folder, { recursive: true });
-    for (let i = 0; i < FILES; i++) writeFileSync(path.join(folder, `${i}.js`), `// ${randomBytes(3000).toString('base64')}`);
+    for (let i = 0; i < FILES; i++)
+      writeFileSync(path.join(folder, `${i}.js`), `// ${randomBytes(3000).toString('base64')}`);
     git(source, 'add', '.');
     git(source, 'commit', '-q', '-m', `commit ${commits}`);
     return git(source, 'rev-parse', 'HEAD');
@@ -101,7 +103,17 @@ describe('the size of a server checkout', () => {
     for (let i = 0; i < count; i++) {
       shas.push(commit());
       // Not from the server: it answers in this process, which waits for Git here.
-      git(checkout, '-c', 'fetch.unpackLimit=1', 'fetch', '-q', '--no-write-fetch-head', '--no-auto-maintenance', `file://${source}`, shas.at(-1));
+      git(
+        checkout,
+        '-c',
+        'fetch.unpackLimit=1',
+        'fetch',
+        '-q',
+        '--no-write-fetch-head',
+        '--no-auto-maintenance',
+        `file://${source}`,
+        shas.at(-1),
+      );
     }
     return shas;
   }
@@ -122,7 +134,9 @@ describe('the size of a server checkout', () => {
   test('only the last commits stay known, each once', async () => {
     const parent = git(source, 'rev-parse', 'HEAD');
     const tree = git(checkout, 'rev-parse', 'HEAD^{tree}');
-    const shas = Array.from({ length: KEPT_COMMITS + 5 }, (_, i) => git(checkout, 'commit-tree', tree, '-p', parent, '-m', `${i}`));
+    const shas = Array.from({ length: KEPT_COMMITS + 5 }, (_, i) =>
+      git(checkout, 'commit-tree', tree, '-p', parent, '-m', `${i}`),
+    );
     for (const [i, sha] of shas.entries()) await keepCommits(checkout, [sha], 1_800_000_000_000 + i);
     assert.deepEqual(keptShas(checkout), shas.slice(5));
     await keepCommits(checkout, [shas[10], shas[10]], 1_900_000_000_000);
@@ -181,7 +195,7 @@ describe('the size of a server checkout', () => {
     }
   });
 
-  test('a large checkout is cleaned before the first commit is kept, too: the next release fetches what it needs', async () => {
+  test('a large checkout with no kept commit is cleaned too, and the next release works', async () => {
     const shas = bloat(8);
     await cleanCheckout(checkout);
     assert.ok((await captureRevision({ cwd: checkout })).files.size > 0, 'the commit it was made with stays');
@@ -230,7 +244,9 @@ describe('the size of a server checkout', () => {
     for (const timeoutMs of [1, 15, 40]) await cleanCheckout(checkout, { timeoutMs }).catch(() => {});
     await assert.rejects(cleanCheckout(checkout, { signal: AbortSignal.abort() }), /stopped before it was done/);
     assertWhole();
-    const [old, fresh] = ['tmp_pack_killed', '.tmp-1-pack-running'].map((name) => path.join(packFolder(checkout), name));
+    const [old, fresh] = ['tmp_pack_killed', '.tmp-1-pack-running'].map((name) =>
+      path.join(packFolder(checkout), name),
+    );
     for (const file of [old, fresh]) writeFileSync(file, 'half a pack');
     const twoHoursAgo = Date.now() / 1000 - 7200;
     utimesSync(old, twoHoursAgo, twoHoursAgo);
@@ -264,7 +280,7 @@ describe('the size of a server checkout', () => {
     }
   });
 
-  test('a missing checkout is made again from the repository; a folder with something in it is left alone', async () => {
+  test('a missing checkout is made again; a folder with something in it is left alone', async () => {
     const sha = commit();
     rmSync(checkout, { recursive: true });
     assert.equal(await ensureRevision(runtime, site, sha, DEPLOY), sha);

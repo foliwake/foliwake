@@ -50,7 +50,8 @@ export function startCheckoutCleaning(options: CheckoutCleaningOptions): Checkou
     if (!(await needsCleaning(codeRoot))) return;
     const done = await withFreeCheckout(stateDir, () => clean(codeRoot, { signal: stopping.signal }));
     failedAt.delete(id);
-    log(`[code] site ${id}: its Git checkout was cleaned, ${megabytes(done.bytesBefore)} to ${megabytes(done.bytesAfter)}`);
+    const [before, after] = [megabytes(done.bytesBefore), megabytes(done.bytesAfter)];
+    log(`[code] site ${id}: its Git checkout was cleaned, ${before} to ${after}`);
   }
 
   function noteFailure(id: string, error: unknown): void {
