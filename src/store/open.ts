@@ -92,7 +92,9 @@ const READER_BUSY_MS = 5000;
 function reader(root: string): FilesystemStore | ReadOnlyFilesystemStore | null {
   const known = opened.get(root) ?? readers.get(root);
   if (known) return known;
-  if (!existsSync(root)) throw new StoreError('missing_bucket', `The storage folder ${root} does not exist.`, { status: 404 });
+  if (!existsSync(root)) {
+    throw new StoreError('missing_bucket', `The storage folder ${root} does not exist.`, { status: 404 });
+  }
   if (!existsSync(path.join(root, DATABASE_FILE))) return null;
   const options = { root, databaseFile: DATABASE_FILE, busyTimeoutMs: READER_BUSY_MS };
   const store = openFilesystemStoreReadOnly(options);

@@ -4,8 +4,8 @@
 // that build says. No draft counts, since only `foliwake dev` shows one. Nothing is written.
 //
 // One rule keeps silence from meaning "all is well". The folder is read once. Every name in that reading is either
-// checked to the end by the build (PageAssets `checked`) or told as not read, and so is whatever else the build refused:
-// it went no further there, and may have missed a name. No text is searched for names here.
+// checked to the end by the build (PageAssets `checked`) or told as not read. So is whatever else the build refused: it
+// went no further there, and may have missed a name. No text is searched for names here.
 import path from 'node:path';
 
 import { type AssetLink, type ItemsOf, LocalAssets } from '../catalog/index.js';
