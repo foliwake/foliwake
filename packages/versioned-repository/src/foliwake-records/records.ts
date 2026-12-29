@@ -8,9 +8,11 @@ import type { Store } from '../store/types.js';
 import type { ContentEntryMetadata } from './entry-metadata.js';
 
 import type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+import type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 export type { ContentEntryMetadata, EntryDataFile, EntryStoredFile } from './entry-metadata.js';
 export type { IndexManifestEntry, SiteReleaseEligibility, SitemapManifestEntry } from './release-fields.js';
+export type { SourceRepository, SiteReleaseOperationKind } from './release-fields.js';
 
 // ---------------------------------------------------------------- IDs
 // Serialized strings are unchanged; the prefixes keep the kinds apart at
@@ -63,15 +65,6 @@ export interface CodeReleaseRecord {
   files: Record<string, Digest>;
 }
 
-/** The verified repository binding of a pinned revision. */
-export interface SourceRepository {
-  mode: 'remote' | 'local';
-  identity: string;
-}
-
-/** Operation kinds recorded on site releases (`preview` for the preview channel). */
-export type SiteReleaseOperationKind = 'content_publish' | 'unpublish' | 'code_release' | 'rollback_full' | 'rollback_code' | 'preview' | 'site_migration';
-
 /** site-releases/<sr>.json and preview/site-releases/<sr>.json (contract §3.3). Optional fields are absent, not null. */
 export interface SiteReleaseRecord {
   schema: 'site-release/1';
@@ -111,6 +104,8 @@ export interface SiteReleaseRecord {
    * sequence is superseded (src/publish/index.ts codeSequenceMark).
    */
   code_sequence?: number;
+  /** Private exact redirects. An older release with no manifest has no redirects. */
+  redirects?: import('./release-fields.js').RedirectManifest;
   /**
    * Query indexes by target path (query-index.md §2), built with the release
    * (a full rollback copies them). Absent: the code release has no query.yaml,

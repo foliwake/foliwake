@@ -126,7 +126,12 @@ test('right before a live write a branch review is refused again when new code w
     const core = { store: {}, db, site: 'local', readRecord: async () => reviewed(codeRelease) };
     const readRef = async () => ({ ref: { site_release: preview } });
     const forEachBounded = async (items, fn) => void (await Promise.all(items.map(fn)));
-    const { recheckReviewed } = reviewRecheck(core, { liveCode: { beforeCas: async () => {} }, readRef, forEachBounded });
+    const { recheckReviewed } = reviewRecheck(core, {
+      liveCode: { beforeCas: async () => {} },
+      readRef,
+      forEachBounded,
+      requireRedirectDelivery: async () => {},
+    });
     return recheckReviewed({ kind: 'content_publish', snapshot: [], expect: { preview, ...expect } }, { code_release: liveCode });
   };
   for (const code of [liveCode, waiting]) {

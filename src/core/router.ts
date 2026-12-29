@@ -10,6 +10,7 @@ import { mediaRouter } from './media/router.js';
 import { operationsRouter } from './operations/router.js';
 import { migrationRouter } from './migration/router.js';
 import { pagesRouter } from './pages/router.js';
+import { redirectsRouter } from './redirects.js';
 import { sitesRouter } from './sites/router.js';
 import { sourcesRouter } from './sources/router.js';
 import { procedure, router } from './trpc.js';
@@ -27,6 +28,7 @@ export const coreRouter = router({
   media: mediaRouter,
   migration: migrationRouter,
   pages: pagesRouter,
+  redirects: redirectsRouter,
   sites: sitesRouter,
   sources: sourcesRouter,
   whoami: procedure.output(grantSchema).query(({ ctx }) => requireGrant(ctx.grant)),

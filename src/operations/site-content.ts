@@ -12,7 +12,7 @@ import type { OperationRecords } from '../publish/records.js';
 import { phase } from '../observability/timings.js';
 import type { BindingIntent, BindingReport } from '../sites/binding.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
-import { hasUsableStorage } from '../sites/local-project.js';
+import { publishedPagesReader, syncReaders } from './sync-readers.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
 import { siteBlobLookup } from '../files/site-blobs.js';
 import { dataSyncOptions } from '../sites/file-settings.js';
@@ -21,7 +21,7 @@ import { assetSyncOptions } from '../catalog/index.js';
 import type { SiteContext } from '../sites/context.js';
 import { StoreError } from '../store/errors.js';
 import type { Store } from '../store/types.js';
-import type { IdentityState, PublishedPagesReader } from '../sources/identity.js';
+import type { IdentityState } from '../sources/identity.js';
 import { loadRegistry } from '../sources/registry.js';
 import type { NotReread } from '../sources/scoped.js';
 import { type StaleSource, resolveContentRoot } from '../sources/snapshots.js';
@@ -61,22 +61,11 @@ export const fixedRoot = (root: string): ContentRoot => ({
   dispose: async () => {},
 });
 
-// The site's published releases from its bucket (src/sources/provenance.ts storePagesReader).
-// `records` (W2): the operation's shared immutable records (the publisher reuses what this read verified).
-// A local project (no storage) has no published pages to read: null, as without credentials.
-export function publishedPagesReader(config: Site, records: OperationRecords | null = null): PublishedPagesReader {
-  return async (stopAt) => {
-    if (!hasUsableStorage(config)) return null;
-    const { openStoreToRead } = await import('../store/index.js');
-    const { storePagesReader } = await import('../sources/provenance.js');
-    return phase('store.published-pages', () =>
-      storePagesReader(openStoreToRead(config.store), config.id, { records })(stopAt),
-    );
-  };
-}
+export { publishedPagesReader } from './sync-readers.js';
 
 /** What a sync reads from the live code release. */
 export interface LiveSiteCode {
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   pack: BlockPack | null;
   problem?: string;
   /** The default dialect of its site.yaml; absent with no default. */
@@ -114,11 +103,13 @@ async function readLiveSiteCode(store: Pick<Store, 'get'>): Promise<LiveSiteCode
       };
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
     const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
-    const { authoring: authoringDefault, externalLinks } = await readCodeSiteConfig(store, release.code_release);
+    const settings = await readCodeSiteConfig(store, release.code_release);
+    const { authoring: authoringDefault, externalLinks, redirects } = settings;
     // What pages are compiled with besides the blocks: the default dialect, external links and reference tables.
     const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
     const references = await liveReferences(store, release.code_release, json);
-    const authoring = { ...dialect, ...references, codeRelease: release.code_release };
+    const tables = redirects ? { redirects } : {};
+    const authoring = { ...dialect, ...references, ...tables, codeRelease: release.code_release };
     return pack
       ? { pack, ...authoring }
       : {
@@ -187,16 +178,17 @@ export function liveSiteBlocksReader(config: CredentialedSite): () => Promise<Li
         soft: true,
       };
     const { openStore } = await import('../store/index.js');
-    const live = await readLiveSiteBlocks(openStore(config.store), { collections: config.collections === true });
-    return { ...live, soft: true };
+    const store = openStore(config.store);
+    const live = await readLiveSiteBlocks(store, { collections: config.collections === true });
+    const { syncRedirects } = await import('../redirects/sync.js');
+    return { ...live, ...(await syncRedirects(store, live)), soft: true };
   };
 }
 
 /** What a sync of the live site reads besides the source: its published pages, its live code's blocks, its hosts. */
 export function liveSyncInputs(config: CredentialedSite) {
   return {
-    publishedPages: publishedPagesReader(config),
-    siteBlocks: liveSiteBlocksReader(config),
+    ...syncReaders(config, liveSiteBlocksReader(config)),
     siteHosts: siteHostsOf(config),
     ...dataSyncOptions(config.data),
     ...(config.data ? { pointerBlobs: siteBlobLookup(config) } : {}),
@@ -217,7 +209,10 @@ export async function readMigrationSiteBlocks(
   options: SiteCodeOptions = {},
 ): Promise<LiveSiteCode & { soft: true }> {
   const code = await migrationSiteCode(store, codeRelease, sourcePlugins);
-  return namingCollections(store, code, options.collections === true);
+  if (!code.redirects?.length) return namingCollections(store, code, options.collections === true);
+  const { syncRedirects } = await import('../redirects/sync.js');
+  const tables = await syncRedirects(store, await readLiveSiteCode(store), code.redirects);
+  return namingCollections(store, { ...code, ...tables }, options.collections === true);
 }
 
 async function migrationSiteCode(
@@ -247,7 +242,8 @@ async function migrationSiteCode(
   const authoringDefault = artifact.authoring;
   const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
   const references = await readCodeReferences(store, codeRelease, artifact.record);
-  const authoring = { ...dialect, references, codeRelease };
+  const tables = artifact.redirects ? { redirects: artifact.redirects } : {};
+  const authoring = { ...dialect, ...tables, references, codeRelease };
   // The code artifact is checked strictly above; the pages against it softly, as every sync.
   if (artifact.blocks) return { pack: artifact.blocks, ...authoring, soft: true };
   return {

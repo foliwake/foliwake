@@ -30,6 +30,9 @@ export const logToStderr: Log = (text) => process.stderr.write(text + '\n');
  * path, as it always has.
  */
 export interface AccessControl {
+  /** Broker-backed delivery receives one authorized result, never the table. */
+  redirectReady?: () => Promise<boolean>;
+  redirect?: import('./redirect-lookup.js').RedirectLookup;
   verifyToken(token: string, claim: { site: string; path: string }): Promise<boolean>;
   /**
    * Emergency restrictions, set outside any release so that no rollback can undo them: matching paths
@@ -53,7 +56,7 @@ export interface AssetStreams {
 
 /** Single-site origin (createOrigin/startOrigin). */
 export interface OriginOptions {
-  store: Pick<Store, 'get'>;
+  store: Pick<Store, 'get' | 'getStream' | 'readBounded'>;
   site?: string;
   channel?: Channel;
   /** Preview only: require HTTP Basic credentials preview:<token>. */
@@ -97,7 +100,7 @@ export interface StartOriginOptions extends OriginOptions {
  */
 export interface OriginSite {
   id: string;
-  store: Pick<Store, 'get'>;
+  store: Pick<Store, 'get' | 'getStream' | 'readBounded'>;
   liveHosts?: string[];
   previewBaseHost?: string | null;
   /** Preview listener only. */

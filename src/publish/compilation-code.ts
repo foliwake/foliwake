@@ -23,6 +23,7 @@ import { PublishError } from './errors.js';
 import { type CodeReleaseId, type ContentEntry, codeReleaseKey, optionalPropertyOf } from './records.js';
 
 export interface CompilationCode {
+  redirectsOf(codeRelease: CodeReleaseId): Promise<import('@foliwake/release-formats/site-config').RedirectSource[]>;
   blocksOf(codeRelease: CodeReleaseId): Promise<BlockPack | null>;
   templatesOf(codeRelease: CodeReleaseId): Promise<TemplateRegistry | null>;
   authoringOf(codeRelease: CodeReleaseId): Promise<string | null>;
@@ -161,6 +162,7 @@ export function compilationCodeReader(
     templatesOf: cached((codeRelease, record) => readCodeTemplates(store, codeRelease, record)),
     authoringOf: async (codeRelease) => (await siteConfigOf(codeRelease)).authoring,
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
+    redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,
     referencesOf: cached((codeRelease, record) => readCodeReferences(store, codeRelease, record)),
   };

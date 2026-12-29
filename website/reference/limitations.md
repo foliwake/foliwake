@@ -1276,6 +1276,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Delivery
 
+- [Redirects](/guide/redirects) use exact paths in up to 32 CSV files or Sheet tabs. The combined limit is
+  20,000 rows and 4 MiB of compiled data. Only local page targets and 410 are supported. There are no prefix
+  rules, regular expressions, external targets or automatic moves. Assets and engine routes are reserved.
+- The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
+  these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
+- The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
+  missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
+- A 4 MiB table of 20,000 rows uses about 15.7 MiB of the Worker broker's 32 MiB record cache. At around
+  14,500 pages in a measured site, the table and the content record could evict each other. A miss can then
+  read both again. The threshold depends on the size of each page entry. Parsing a 1.3 MB table of 20,000
+  rows took 65 to 100 ms of CPU in a local test. Each cold isolate pays that cost. These figures describe
+  cache accounting and local measurements, not a guarantee of available memory or CPU on a deployed Worker.
+
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
   `deploy/docker/compose.yaml` (by hand) has no Varnish service; use `foliwake docker` for it.

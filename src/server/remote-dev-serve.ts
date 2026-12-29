@@ -115,6 +115,7 @@ export function pageAnswerStep(
     const status = response.status;
     const html = bytes.toString('utf8');
     const isHtml = /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+    if (status === 410) return sendHtml(res, 410, '', method, remote);
     if (status !== 200) return answerPageError(res, url, status, html, isHtml, method, remote);
     if (!isHtml)
       return sendError(res, 502, method, 'Not an HTML page', [

@@ -85,6 +85,14 @@
       "types": "./dist/page-csp.d.ts",
       "default": "./dist/page-csp.js"
     },
+    "./redirect-object": {
+      "types": "./dist/redirect-object.d.ts",
+      "default": "./dist/redirect-object.js"
+    },
+    "./redirects": {
+      "types": "./dist/redirects.d.ts",
+      "default": "./dist/redirects.js"
+    },
     "./query": {
       "types": "./dist/query.d.ts",
       "default": "./dist/query.js"

@@ -31,6 +31,8 @@ export interface ContentOperationRequest {
   pages: string[] | null;
   /** Publish: the reviewed version (required by the dashboard API). */
   expect?: ExpectedVersion | null;
+  includeRedirects?: boolean;
+  acceptRedirectOmissions?: boolean;
   useSelected?: string[];
   requestedBy: string;
   onProgress?: (event: PublishProgress) => void;
@@ -152,11 +154,8 @@ export async function runContentOperation(config: CredentialedSite, request: Con
     refusePublishedPathClashes(content, requested, request.kind === 'publish' ? 'live' : 'preview');
     endGuards();
     const { publisher } = await phase('publisher.open', () => retryBusy(() => openSitePublisher({ config, contentRoot: content.root, sourceRoots: content.sourceRoots, pinWithLinks: content.pinWithLinks ?? null, mapper: content.mapper, onProgress: request.onProgress, intent: 'use', records, ...(request.linkIntent ? { linkIntent: request.linkIntent } : {}) })));
-    const precommit = request.precommit ? { precommit: request.precommit, ...(request.precommitTimeoutMs !== undefined ? { precommitTimeoutMs: request.precommitTimeoutMs } : {}) } : {};
     try {
-      const result = await phase(`publisher.${request.kind}`, async () => request.kind === 'publish'
-        ? await publisher.publish({ pages: request.pages ?? [], requestedBy: request.requestedBy, inputs, ...(request.expect ? { expect: request.expect } : {}), ...precommit })
-        : await publisher.preview({ pages: request.pages ?? undefined, requestedBy: request.requestedBy, inputs, ...precommit, ...(pinnedBase !== undefined ? { pinnedBase } : {}), ...(request.compilationCode ? { compilationCode: request.compilationCode } : {}) }));
+      const result = await publishContent(publisher, request, inputs, pinnedBase);
       timingLabel('operation', result.operationId);
       // The publisher's own warnings too, e.g. a publication rebased onto code whose site
       // block definitions differ from those the pages were compiled with.
@@ -191,4 +190,36 @@ export async function runContentOperation(config: CredentialedSite, request: Con
       afterResult('removing the pinned content', error);
     }
   }
+}
+
+function publishContent(
+  publisher: Publisher,
+  request: ContentOperationRequest,
+  inputs: SourceInputs,
+  pinnedBase: string | null | undefined,
+) {
+  const timeout = request.precommitTimeoutMs;
+  const limit = timeout !== undefined ? { precommitTimeoutMs: timeout } : {};
+  const precommit = request.precommit ? { precommit: request.precommit, ...limit } : {};
+  const common = {
+    requestedBy: request.requestedBy,
+    inputs,
+    ...precommit,
+    ...(request.includeRedirects ? { includeRedirects: true } : {}),
+  };
+  return phase(`publisher.${request.kind}`, () =>
+    request.kind === 'publish'
+      ? publisher.publish({
+          ...common,
+          pages: request.pages ?? [],
+          ...(request.expect ? { expect: request.expect } : {}),
+          ...(request.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
+        })
+      : publisher.preview({
+          ...common,
+          pages: request.pages ?? undefined,
+          ...(pinnedBase !== undefined ? { pinnedBase } : {}),
+          ...(request.compilationCode ? { compilationCode: request.compilationCode } : {}),
+        }),
+  );
 }

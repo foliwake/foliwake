@@ -32,6 +32,11 @@ pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # or a release yo
 
 Without a release, `release rollback` undoes the latest change to live, like **Undo** in the dashboard: the release that was live before the current one becomes live again, as a new release. It lists the pages that come back, are taken off live, change or move, and whether the code changes, then asks; `--yes` acts without asking (required in scripts) and `--json` without `--yes` only prints that plan. Because it undoes the latest change, running it again after a rollback undoes the rollback. It expects the live release it showed, so it is refused if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). With a release, name the earlier one (`site status --json` and **History** show them); `--expect` is the live release you saw, so a rollback never drops a release nobody looked at. A full rollback restores that release's content **and** code; it does not edit working source files.
 
+## Keep old addresses
+
+A full preview includes the [redirect table](/guide/redirects) when the site has one. Publishing selected pages
+keeps live rules that still have a destination and do not hide a page. Use the core API to publish table edits.
+
 ## Remove a page from the preview
 
 `page unpreview` takes one page out of the preview by its path; live is never touched:

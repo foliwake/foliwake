@@ -1,14 +1,25 @@
 // The work of `channels.unpublish`, `channels.unpreview` and `channels.rollback`: the publisher's own
 // operations, with the live (or, for unpreview, preview) release the request expected.
+import { readSourceInputs } from '../../operations/source-inputs.js';
 import { readManifest, readSelection } from '../../sources/snapshots.js';
 import type { Handler } from '../operations/executor.js';
 import { credentialedSite } from '../sites/settings.js';
 import { publisherWork } from './publisher-work.js';
 import { rollbackInput, unpreviewInput, unpublishInput } from './schemas.js';
 
-export const unpublishHandler: Handler = (work) => {
-  const { pages, expect } = unpublishInput.parse(work.input);
-  return publisherWork(work, (publisher) => publisher.unpublish({ pages, expectLive: expect.live, requestedBy: work.principal }));
+export const unpublishHandler: Handler = async (work) => {
+  const { pages, expect, includeRedirects, acceptRedirectOmissions } = unpublishInput.parse(work.input);
+  const changes = includeRedirects && expect.preview
+    ? {
+        includeRedirects,
+        expect: { preview: expect.preview },
+        inputs: await readSourceInputs(await credentialedSite(work.runtime, work.site.id)),
+        ...(acceptRedirectOmissions ? { acceptRedirectOmissions } : {}),
+      }
+    : {};
+  return publisherWork(work, (publisher) =>
+    publisher.unpublish({ pages, expectLive: expect.live, requestedBy: work.principal, ...changes }),
+  );
 };
 
 /** A fixed text: the page is still in a source, so a preview of every page brings it back. */

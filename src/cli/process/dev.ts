@@ -141,7 +141,13 @@ export async function startDev(options: DevOptions, log: (line: string) => void,
     const collections = devCollections(config, options.content ? contentRoot : null);
     const assetSource = await devAssetSource(config);
     const drafts = (await import('../../catalog/index.js')).draftsFolderOf(config);
-    const inputs = { ...roots, collections, assetSource, drafts };
+    const { siteReading } = await import('../../collections/reading.js');
+    const redirectReading = siteReading(config);
+    if (options.content) {
+      const { folderTables } = await import('../../collections/table-source.js');
+      redirectReading.tables = () => folderTables(contentRoot);
+    }
+    const inputs = { ...roots, collections, assetSource, drafts, redirectReading };
     const server = await startDevServer({ cwd: config.codeRoot, ...inputs, ...watching });
     const actual = propertyOf(server.address(), 'port');
     log(`Working files: http://${DEFAULT_HOST}:${actual}/  (diagnostics: http://${DEFAULT_HOST}:${actual}/_dev/diagnostics, blocks: http://${DEFAULT_HOST}:${actual}/_dev/blocks)`);

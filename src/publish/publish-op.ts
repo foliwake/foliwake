@@ -76,14 +76,16 @@ export function precommitSteps({ db, ts }: PublisherCore) {
 type BuildTarget = { buildTarget: (intent: PublishIntent, live: LiveState) => Promise<void> };
 
 export type UnpublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guarded' | 'requireLive' | 'setBase'> &
-  Pick<PublisherSteps, 'commitLoop'> &
+  Pick<PublisherSteps, 'commitLoop' | 'selectRedirects'> &
+  ReturnType<typeof expectedPreview> &
   BuildTarget;
 
 /** `unpublish`: pages taken off live. */
 export function unpublishOp(steps: UnpublishSteps) {
   const { newIntent, progress, guarded, requireLive, setBase, buildTarget, commitLoop } = steps;
 
-  async function unpublish({ pages, requestedBy, expectLive }: PagesRequest = {}): Promise<PublishResult> {
+  async function unpublish(request: PagesRequest = {}): Promise<PublishResult> {
+    const { pages, requestedBy, expectLive } = request;
     const intent = newIntent('unpublish', { requestedBy, pages: Array.isArray(pages) ? [...new Set(pages)] : [] });
     progress(intent, 'validating');
     return guarded(intent, async () => {
@@ -91,6 +93,14 @@ export function unpublishOp(steps: UnpublishSteps) {
       const live = await requireLive();
       refuseOtherLive(intent, expectLive, live);
       setBase(intent, live);
+      if (request.includeRedirects === true) {
+        const expect = checkExpect(request.expect);
+        if (expect) {
+          intent.expect = expect;
+          await steps.checkExpectedPreview(expect, checkInputs(request.inputs), live);
+        }
+        await steps.selectRedirects(intent, live, request.acceptRedirectOmissions === true);
+      }
       for (const pageId of intent.pages) {
         if (!findEntry(live.cr, pageId))
           throw new PublishError('PUBLISH_NOT_LIVE', `Page "${pageId}" is not live; nothing to unpublish.`);
@@ -132,7 +142,8 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
       }
       if (
         found.record.content_release === live.sr.content_release &&
-        found.record.code_release === live.sr.code_release
+        found.record.code_release === live.sr.code_release &&
+        found.record.redirects?.digest === live.sr.redirects?.digest
       ) {
         return terminal(intent, 'noop', null, `Live already serves the (content, code) pair of ${to}.`);
       }
@@ -233,6 +244,7 @@ export type PublishSteps = Pick<PublisherSteps, 'newIntent' | 'progress' | 'guar
   Pick<PublisherSteps, 'setBase' | 'uploadSession' | 'forEachBounded' | 'commitLoop' | 'checkDataLimit'> &
   Pick<ReturnType<typeof precommitSteps>, 'precommits' | 'registerPrecommit'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'comparePreviewed'> &
+  Pick<PublisherSteps, 'selectRedirects'> &
   ReturnType<typeof expectedPreview> &
   ReturnType<typeof reviewedBindings> &
   ReturnType<typeof pinPrepare> &
@@ -249,6 +261,8 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
     pages,
     requestedBy,
     expect: expectRequest,
+    includeRedirects,
+    acceptRedirectOmissions,
     inputs: inputsRequest,
     precommit,
     precommitTimeoutMs,
@@ -260,7 +274,8 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
     progress(intent, 'validating');
     return guarded(intent, async () => {
       registerPrecommit(intent, precommit, precommitTimeoutMs);
-      intent.pages = checkPages(pages);
+      const onlyTable = includeRedirects === true && Array.isArray(pages) && pages.length === 0;
+      intent.pages = onlyTable ? [] : checkPages(pages);
       const expect = checkExpect(expectRequest);
       const inputs = checkInputs(inputsRequest);
       if (expect) intent.expect = expect;
@@ -270,12 +285,12 @@ export function publishOp({ db, ts }: PublisherCore, steps: PublishSteps) {
       const reviewed = expect
         ? await timings.phase('expect.check', () => checkExpectedPreview(expect, inputs, live))
         : null;
+      if (includeRedirects === true) await steps.selectRedirects(intent, live, acceptRedirectOmissions === true);
       const compilation = live.sr.code_release;
       // A reviewed page with a binding is built from the versions it was reviewed with, checked first (§6.7).
       const pins = reviewed && expect ? await pinReviewed(reviewed, expect, intent.pages, compilation) : null;
-      const { prepared } = await timings.phase('content.prepare', () =>
-        pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, ...pins }),
-      );
+      const prepare = () => pinAndPrepare(intent, { pageIds: intent.pages, keyPrefix: '', compilation, ...pins });
+      const { prepared } = onlyTable ? { prepared: [] } : await timings.phase('content.prepare', prepare);
       if (expect && reviewed) comparePreviewed(prepared, reviewed, expect);
 
       recordSelection(intent, live, prepared);

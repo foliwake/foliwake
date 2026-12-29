@@ -1,5 +1,6 @@
 // The types of the publisher's shared steps, as index.ts builds them from their factories, so that an
 // operation module names exactly the steps it uses: `Pick<PublisherSteps, 'guarded' | 'terminal'>`.
+import type { redirectSteps } from './redirect-steps.js';
 import type { CompilationCode } from './compilation-code.js';
 import type { dataLimit } from './data-limit.js';
 import type { catalogFileChecks } from './catalog-file-checks.js';
@@ -19,6 +20,7 @@ export type PublisherSteps = ReturnType<typeof intentResults> &
   ReturnType<typeof liveStateSteps> &
   ReturnType<typeof writeReceipts> &
   ReturnType<typeof boundedUploads> &
+  ReturnType<typeof redirectSteps> &
   ReturnType<typeof indexBuilds> &
   ReturnType<typeof indexObjects> &
   ReturnType<typeof dataLimit> &

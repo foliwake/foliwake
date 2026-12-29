@@ -133,6 +133,7 @@
     "RATE_LIMITED": "busy",
     "RECOVERY_INCOMPLETE": "busy",
     "RECOVERY_NOT_CONFIRMED": "conflict",
+    "REDIRECTS_NO_RELEASE": "not_found",
     "REPOSITORY_INVALID": "invalid",
     "RESET_CONFIRMATION_MISMATCH": "invalid",
     "RESET_STEP_UNFINISHED": "unavailable",

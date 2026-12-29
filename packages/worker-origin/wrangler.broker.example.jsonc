@@ -16,6 +16,7 @@
     "S3_BUCKET": "<BUCKET_NAME>",
     "S3_REGION": "auto",
     "SITE": "<SITE_ID>",
+    "EMERGENCY_DENY": "[]",
     "TOKEN_ISSUER": "<TOKEN_ISSUER>",
     "TOKEN_PUBLIC_JWK": "<PUBLIC_JWK_SET_AS_JSON_TEXT>"
   }

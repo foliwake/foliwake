@@ -302,6 +302,9 @@ Provenance (Git revision, author) is recorded on the operation and site release,
 
 ### 3.3 Site release
 
+A site release may also pin a private [redirect table](redirects.md). Older records have no redirects.
+The table is checked on page misses. It is independent of the page record and query indexes.
+
 `site-releases/sr_example_02.json`:
 
 ~~~json
@@ -801,6 +804,7 @@ Preview saving is **not** checked against the live code: a component may exist o
 | Response | Headers | Meaning |
 |---|---|---|
 | Live HTML 200 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=300, stale-if-error=86400`<br>`ETag: "h1-…"`<br>tag header (8.4) | Browsers revalidate every navigation (cheap 304 via ETag). The CDN may reuse a copy for 300 s without contacting the origin; this bounds staleness if a purge never succeeds. During origin 5xx the CDN may serve a stale copy for up to 24 h. |
+| Site move or withdrawal | `Cache-Control: no-store` | [Redirects](redirects.md) carry the site generation. |
 | Live HTML 404 | `Cache-Control: public, max-age=0`<br>`CDN-Cache-Control: max-age=60` | Short negative caching. Publishing a new path invalidates that URL too. |
 | Origin cannot read store, uncached | `503`, `Cache-Control: no-store`, `Retry-After: 30` | Controlled error page with no code-release dependency. |
 | Live query index / sitemap 200, 304 (§3.7) | as live HTML 200; `Content-Type: application/json; charset=utf-8` (sitemap `application/xml`)<br>`ETag: "q1-…"` per representation (index digest, `offset`, `limit`, serializer version; sitemap `"s1-<hex>"`)<br>`X-Index-Digest` (indexes), `X-Site-Generation`, `Cache-Tag: fw:<site>:mutable,fw:<site>:p:<path hash>,fw:<site>:index:<target>`, `nosniff` | EDS sheet `{total, offset, limit, columns, data, ":type": "sheet"}`; `offset` `^[0-9]{1,9}$` (default 0), `limit` 1–1000 (default 1000); repeated or malformed → `400 no-store`; unknown parameters ignored. RFC 9110 `If-None-Match`; the object is digest-checked before a 304. |
