@@ -54,7 +54,11 @@ test('a recording: the batch check answers `missing` for a file the catalog has,
   const file = fileOf(bytes, 'mp3');
   const ask = async () => {
     const objects = [{ sha256: file.sha256, bytes: file.bytes, ext: 'mp3' }];
-    const answer = await request('POST', '/api/sites/a/media/files/batch', JSON.stringify({ operation: 'upload', objects }));
+    const answer = await request(
+      'POST',
+      '/api/sites/a/media/files/batch',
+      JSON.stringify({ operation: 'upload', objects }),
+    );
     assert.equal(answer.status, 200, JSON.stringify(answer.json));
     return answer.json.objects[0];
   };
