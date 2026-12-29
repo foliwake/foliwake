@@ -15,7 +15,11 @@ import type { CoreRuntime } from '../runtime.js';
 const WAIT_MS = 120_000;
 const CHECKOUT_BUSY = 'Other code of this site is being prepared; try again.';
 const SETTINGS_CHANGED =
-  "The site's code folder or repository was changed in its settings meanwhile. Nothing was fetched; start it again.";
+  "The site's code folder, repository or branch rules were changed in its settings meanwhile. Nothing was fetched; " +
+  'start it again.';
+
+/** What the work goes by: where the code is, and which branches it may come from. */
+const CODE_SETTINGS = ['codeRoot', 'repository', 'deployBranch', 'buildPrefix'] as const;
 
 /** What a lock needs to know of a site: its settings have both. */
 export interface CheckoutOf {
@@ -53,7 +57,7 @@ export async function withCheckout<T>(site: CheckoutOf, use: () => Promise<T>, w
 
 /**
  * The same for work that goes on with `site` as it was read before the wait: its folder is the one that is locked. The
- * work is refused when the settings name another folder or repository by then.
+ * work is refused when the settings name another folder, repository or branch by then.
  */
 export function withSiteCheckout<T>(
   runtime: Pick<CoreRuntime, 'freshSiteSettings'>,
@@ -63,7 +67,7 @@ export function withSiteCheckout<T>(
 ): Promise<T> {
   const unchanged = async (): Promise<T> => {
     const now = await runtime.freshSiteSettings(site.id);
-    const isSame = now !== null && now.codeRoot === site.codeRoot && now.repository === site.repository;
+    const isSame = now !== null && CODE_SETTINGS.every((name) => now[name] === site[name]);
     if (!isSame) throw refusal('CODE_SETTINGS_CHANGED', 'conflict', SETTINGS_CHANGED);
     return use();
   };

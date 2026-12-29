@@ -1054,10 +1054,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the site's state folder. Two users of one folder do not wait for each other when they take different locks: two sites
   that share such a folder, or, also for one site, a host and a container of which only one may write the parent. A
   lock that another system user made may be closed to you; the request then fails.
-  - A request whose site got another code folder or repository in its settings while it waited is refused
-    (`CODE_SETTINGS_CHANGED`): start it again. A new repository address reaches the checkout's `origin` after the same
-    wait of at most 2 minutes; when the checkout is busy for longer, the server's log says so and `origin` stays: set
-    the repository back and again.
+  - A request whose site got another code folder, repository, `code.deployBranch` or `code.buildPrefix` in its settings
+    while it waited is refused (`CODE_SETTINGS_CHANGED`): start it again. A new repository address
+    reaches the checkout's `origin` after the same wait of at most 2 minutes; when the checkout is busy for longer, the
+    server's log says so and `origin` stays: set the repository back and again.
 - An address of a code repository with a password, a query or a fragment is refused (`CODE_REPOSITORY_INVALID`, for a
   fetch `CODE_FETCH_UNAVAILABLE`), in every form. Git's own variables (`GIT_*`) around the server or a command do not
   reach the Git commands that work on a site's checkout.

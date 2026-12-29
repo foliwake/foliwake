@@ -11,11 +11,12 @@ import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 
 import { createOperatorCaller } from '../../dist/core/index.js';
+import { fetchUrlOf } from '../../dist/publish/git-fetch.js';
 import { withCheckout } from '../../dist/core/code/checkout.js';
 import { followRepository } from '../../dist/core/sites/repository-origin.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { writeSites } from '../../dist/sites/site-writes.js';
-import { alignCheckoutOrigin, verifyRepositoryBinding } from '../../dist/sites/repository.js';
+import { alignCheckoutOrigin, originAddress, verifyRepositoryBinding } from '../../dist/sites/repository.js';
 import { closeSiteStores, openServerSiteStore } from '../../dist/sites/store/open.js';
 import { hostedServer, plainSite } from './sites-database-helpers.js';
 
@@ -66,6 +67,22 @@ test('the origin of a checkout never gets a secret', async () => {
     await assert.rejects(git(root, 'config', '--get', 'remote.origin.url'), 'nothing was written');
     await alignCheckoutOrigin({ codeRoot: root, repository: 'https://not-real@github.com/example/site' });
     assert.equal(await git(root, 'config', '--get', 'remote.origin.url'), SITE);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('an `@` in the path of a repository is no user, and an address without a secret stays as it is', async () => {
+  const { dir, root } = await checkout();
+  const repository = 'git@host.example:team@company/project.git';
+  try {
+    assert.equal(await alignCheckoutOrigin({ codeRoot: root, repository }), 'added');
+    assert.equal(await git(root, 'config', '--get', 'remote.origin.url'), repository);
+    assert.equal(fetchUrlOf(repository), 'https://host.example/team@company/project.git');
+    const plain = 'https://host.example/team/project.git';
+    assert.equal(originAddress('https:///reader@host.example/team/project.git'), plain);
+    const ssh = 'ssh://git@host.example:2222/team/project';
+    assert.equal(originAddress(ssh), ssh);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

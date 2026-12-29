@@ -270,7 +270,14 @@ describe('the size of a server checkout', () => {
     const settings = { ...(await runtime.siteSettings('mysite')), stateDir: path.join(dir, 'state') };
     const before = git(checkout, 'for-each-ref');
     const other = path.join(dir, 'other-checkout');
-    for (const change of [{ codeRoot: other }, { repository: 'https://example.com/acme/other' }, null]) {
+    const changes = [
+      { codeRoot: other },
+      { repository: 'https://example.com/acme/other' },
+      { deployBranch: 'release' },
+      { buildPrefix: 'builds/' },
+      null,
+    ];
+    for (const change of changes) {
       const changed = change === null ? null : { ...settings, ...change };
       const work = previewWork(settings, {
         ...runtime,
@@ -492,6 +499,9 @@ describe('the size of a server checkout', () => {
       'git@example.com:acme/site?token=not-real',
       'git@example.com:acme/site#not-real',
       'git:not-real@example.com:acme/site',
+      'https:///someone:not-real@example.com/acme/site.git',
+      'https:someone:not-real@example.com/acme/site.git',
+      'https://someone:not-real@example.com:port/acme/site.git',
     ]) {
       assert.equal(fetchUrlOf(repository), null, repository);
       assert.equal(await refusalWith({ repository }), 'CODE_FETCH_UNAVAILABLE');

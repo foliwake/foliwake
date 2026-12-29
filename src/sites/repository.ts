@@ -56,19 +56,36 @@ export function normalizeRepository(url: unknown): string | null {
   return `${host.toLowerCase()}/${repoPath}`;
 }
 
+/** An address that Git or a reader takes for a URL, and not for the short form `user@host:path`. */
+const isUrl = (address: string): boolean => /^(?:https?:|[a-z][a-z0-9+.-]*:\/\/)/i.test(address);
+
+/** Whether a URL has a password. One that cannot be read may have one. */
+function urlHasPassword(address: string): boolean {
+  try {
+    return new URL(address).password !== '';
+  } catch {
+    return true;
+  }
+}
+
+/** The same for `user@host:path`: the user ends at the first `@`, and one in the path is no user's. */
+const shortFormHasPassword = (address: string): boolean => /^[^@/]*:[^@/]*@/.test(address);
+
 /**
  * Whether an address, in any form, has a place where secrets are put: a password, a query or a fragment. The address
  * of a site's repository has none: a read token is stored as the site's credential.
  */
 export function hasSecretPart(repository: string): boolean {
-  const user = /^(?:[a-z][a-z0-9+.-]*:\/\/)?([^/]*)@/i.exec(repository.trim());
-  return /[?#]/.test(repository) || user?.[1].includes(':') === true;
+  const address = repository.trim();
+  if (/[?#]/.test(address)) return true;
+  return isUrl(address) ? urlHasPassword(address) : shortFormHasPassword(address);
 }
 
 /** Refuses such an address; the message does not repeat it. */
 export function refuseSecretPart(repository: string | null): void {
   if (repository === null || !hasSecretPart(repository)) return;
-  const message = 'The code repository\'s address has a password, a query or a fragment; name it without.';
+  const message =
+    "The code repository's address has a password, a query or a fragment, or cannot be read. Name it without them.";
   throw new RepositoryError('CODE_REPOSITORY_INVALID', message);
 }
 
@@ -82,7 +99,12 @@ export function redactRemote(url: unknown): string {
 // token. The address only says which repository it is; a fetch uses the site's setting and its stored token.
 export function originAddress(repository: string): string {
   refuseSecretPart(repository);
-  return repository.trim().replace(/^(https?:\/\/)[^/]*@/i, '$1');
+  const address = repository.trim();
+  if (!/^https?:/i.test(address)) return address;
+  const url = new URL(address);
+  if (url.username === '') return address;
+  url.username = '';
+  return url.href;
 }
 
 // `signal` kills the git process when it fires (admin repository check).
