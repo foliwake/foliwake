@@ -63,7 +63,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Feature | What it does today |
 | --- | --- |
 | Docker package | `foliwake docker install` starts a server with dashboard, API, preview and live on one address. See [install with Docker](/guide/docker-installation). |
-| Dashboard | Pages, media, sources, code, history and settings of every site, for accounts with authority over the installation. An organisation's admin manages members there and sites with the command line; authors see only their own computers. See [who sees what](/guide/accounts#the-dashboard). |
+| Dashboard | Pages, media, sources, code, history and settings of every site, for accounts with authority over the installation. An organisation's admin manages members there and sites with the command line; authors manage only their own computers there. See [who sees what](/guide/accounts#the-dashboard). |
 | Accounts and roles | Organisations with the roles `admin`, `developer` and `author`, invitations, and sign-in by e-mail link. See [accounts](/guide/accounts). |
 | Mail | The server sends sign-in links through Resend; without mail, an operator prints them. See [accounts](/guide/accounts). |
 | Several sites | One server runs many sites, each with its own storage, state and addresses. See [run Foliwake for a team](/guide/run-for-a-team). |
@@ -89,7 +89,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | `foliwake` on npm | The command line for servers and projects; it needs no checkout of the engine. See the [CLI reference](/reference/cli). |
 | `foliwake create` | A new site project with sample pages, tests and GitHub workflows; `npm create foliwake` makes the same site code without a server. See [create a site](/guide/create-a-site). |
 | `foliwake dev` | Shows your pages and code while you edit, with local, preview or live content. See [develop a frontend](/guide/frontend-development). |
-| Code releases from CI | With a CI key, a pipeline releases and rolls back code and updates branch previews. A release also puts the current text of the live pages live. The key cannot publish chosen pages alone or roll back the whole site. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
+| Code releases from CI | With a CI key, a pipeline releases and rolls back code and updates branch previews. A deploy also puts the current text of the live pages live. The key cannot publish chosen pages alone or roll back the whole site. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
 | npm packages | Packages to write and check blocks and to show pages in React, Next.js or another app. See the [SDK docs](https://sdk.foliwake.org/reference/). |
 
 ## In draft

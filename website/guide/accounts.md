@@ -29,7 +29,7 @@ In detail:
 no pages, so visitors see no content. It needs the right to prepare code, not live access: a developer without live
 access can make it, with `code prepare` or with the first `foliwake preview` of a site created without code.
 
-<a id="ci-keys"></a>**CI keys** belong to no person: an organisation's admin makes one for named sites (`foliwake account keys create --site …`). Its role, `ci`, reads those sites, prepares, releases and rolls back their code, and updates their branch previews. A release of code also puts the current text of the live pages live, and can add or remove pages. The key cannot publish chosen pages alone, roll back the whole site, or manage people and keys. Whoever has the key can change the live site: keep it secret. A CI key expires after 365 days unless made with another time (at most 730); see [CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation). See [release code from CI](/guide/docker-installation#release-code-from-ci).
+<a id="ci-keys"></a>**CI keys** belong to no person: an organisation's admin makes one for named sites (`foliwake account keys create --site …`). Its role, `ci`, reads those sites, prepares, releases and rolls back their code, and updates their branch previews. `code deploy`, and a release prepared with `migration prepare`, also put the current text of the live pages live, and can add or remove pages; `code release` and `code rollback` change the code alone. The key cannot publish chosen pages alone, roll back the whole site, or manage people and keys. Whoever has the key can change the live site: keep it secret. A CI key expires after 365 days unless made with another time (at most 730); see [CI key expiry and rotation](/guide/docker-installation#ci-key-expiry-and-rotation). See [release code from CI](/guide/docker-installation#release-code-from-ci).
 
 **Live access** is a flag on a developer's membership: `account invite --live`. A membership can also be limited to some sites of the organisation (`--site`, repeat for several). Without `--site`, it covers every site of the organisation.
 
@@ -72,7 +72,8 @@ foliwake org create acme --name "Acme Ltd"
 The id is at most 12 lowercase letters, digits and single inner hyphens, starting with a letter: it is part of
 branch preview hosts (`<branch>--<site>--<org>`) and of bucket names. A site belongs to one organisation for
 good: its bucket, branch addresses and linked folders name it, so `site set org` is refused (`SITE_ORG_FIXED`).
-To have it in another organisation, create it there again; the new site starts empty, and nothing is moved.
+To have it in another organisation, create a site with another id there, or [delete](#delete-a-site) this one first: an
+id exists once on a server. The new site starts empty, and nothing is moved.
 
 ### What an organisation admin may change
 

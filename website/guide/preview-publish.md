@@ -26,7 +26,7 @@ when the preview changed since; `--expect <sr_…>` names a preview you reviewed
 **New code goes live with the pages.** When your last commit has site code that is not live yet, `publish` asks once and
 releases that code for the whole site, also when you named one file. It refuses if another live page has edits that you did
 not choose. When code from a push to `main` [waits in the preview](/guide/code-rollout#while-new-code-waits), only the pages
-go live, on the current live code, so they can differ from the preview.
+go live, on the current live code, so they can differ from the preview; `--with-code` releases both.
 
 `foliwake preview` needs the role `admin` or `developer`, because it sends code. Authors have other ways: see
 [what authors can use](/guide/accounts#what-authors-can-use).
@@ -58,7 +58,7 @@ Without a release, `release rollback` undoes the latest change to live, like **U
 ## Keep old addresses
 
 A full preview includes the [redirect table](/guide/redirects) when the site has one. Publishing selected pages
-keeps live rules that still have a destination and do not hide a page. To publish table edits alone, use the server's API: the dashboard and the command line have no control for it. A release of new code also puts a changed table live, if the person who releases may publish pages; check the redirects before you release.
+keeps live rules that still have a destination and do not hide a page. To publish table edits alone, use the server's API: the dashboard and the command line have no control for it. A release of new code can put a changed table live too, when the preview shows no open question about it and the person may publish pages; check the redirects before you release.
 
 ## Remove a page from the preview
 

@@ -62,7 +62,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Other accounts see **Signed-in computers** and, except authors, the list of **Members**. Authors cannot preview
   through the CLI either ([what authors can use](/guide/accounts#what-authors-can-use)).
 - A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`). Create
-  it again in the other organisation instead; it starts empty. Only the installation's owner creates an organisation (`foliwake org create`).
+  a site with another id there, or delete this one first: an id exists once on a server. The new site starts empty. Only the installation's owner creates an organisation (`foliwake org create`).
   `foliwake site delete` (see [delete a site](/guide/accounts#delete-a-site)) never touches the bucket. Only a new
   site that uses the same bucket (by default: the same id in the same organisation) needs it emptied first, which
   destroys the old site's versions and media.

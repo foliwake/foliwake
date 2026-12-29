@@ -63,7 +63,7 @@ them with the current starter's `.github/workflows/`.
 
 A server from the [Docker package](/guide/docker-installation) serves branch previews under its own preview domain. With a domain, send `*.preview.<your domain>` to it ([DNS and proxy](/guide/docker-installation#on-a-server-with-a-domain)). A site with a preview host of its own needs `branchHostDomain` as well.
 
-**Before you open that domain to the internet, check that each site has a preview token** (**Settings › Preview token**). Sites made with `foliwake create` or `foliwake site create` have one, and only signed-in members see their previews. A site without a token shows its preview and its branches to everybody; the server's log names such sites.
+**Before you open that domain to the internet, check that each site has a preview token** (**Settings › Preview token**). Sites made with `foliwake create` or `foliwake site create` have one: their previews open for signed-in members and for whoever has the token. A site without a token shows its preview and its branches to everybody; the server's log names such sites.
 
 ## Branch commands
 
