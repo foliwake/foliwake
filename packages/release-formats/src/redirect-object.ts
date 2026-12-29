@@ -1,0 +1,98 @@
+import { digestBytes, hexOf } from '@foliwake/versioned-repository/canonical';
+import type { KeyPrefix, RedirectManifest } from '@foliwake/versioned-repository/foliwake-records';
+import { PATH_MAX_LENGTH, PATH_PATTERN } from './constants.js';
+import { parts, redirectDestination, redirectPath, type RedirectRule } from './redirects.js';
+import type { RedirectSource } from './redirect-settings.js';
+
+export const REDIRECT_LIMITS = Object.freeze({ rows: 20_000, bytes: 4 * 1024 * 1024 });
+export const REDIRECT_SCHEMA = 'foliwake-redirects/1';
+
+export interface StoredRule extends RedirectRule {
+  at: RedirectSource & { row: number };
+}
+
+export function redirectKey(digest: string, prefix: KeyPrefix = '') {
+  return prefix + 'redirects/sha256/' + hexOf(digest);
+}
+
+function inRange(value: unknown, limit: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= limit;
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function validRedirectManifest(value: unknown): value is RedirectManifest {
+  return (
+    record(value) &&
+    value.format === REDIRECT_SCHEMA &&
+    typeof value.digest === 'string' &&
+    /^sha256:[0-9a-f]{64}$/.test(value.digest) &&
+    inRange(value.rows, REDIRECT_LIMITS.rows) &&
+    inRange(value.bytes, REDIRECT_LIMITS.bytes) &&
+    value.bytes > 0
+  );
+}
+
+function tableSource(value: unknown): value is RedirectSource {
+  if (!record(value)) return false;
+  const { source, path, tab } = value;
+  return (
+    typeof source === 'string' &&
+    /^[a-z][a-z0-9-]{0,39}$/.test(source) &&
+    typeof path === 'string' &&
+    path.length > 0 &&
+    path.length <= 512 &&
+    (tab === null || (typeof tab === 'string' && tab.length <= 100))
+  );
+}
+
+function ruleOf(row: unknown, tables: RedirectSource[]): StoredRule | null {
+  if (!Array.isArray(row) || row.length !== 6) return null;
+  const [source, destination, status, exact, table, line] = row;
+  if (typeof source !== 'string' || source !== redirectPath(source)) return null;
+  if (typeof exact !== 'boolean' || !inRange(table, tables.length - 1) || !inRange(line, Number.MAX_SAFE_INTEGER)) {
+    return null;
+  }
+  if (line < 2) return null;
+  if (status === 410) {
+    if (destination !== null) return null;
+  } else {
+    if (status !== 301 && status !== 302 && status !== 308) return null;
+    if (typeof destination !== 'string' || redirectDestination(destination) !== destination) return null;
+    const { path } = parts(destination);
+    if (path.length > PATH_MAX_LENGTH || !PATH_PATTERN.test(path) || source === path) return null;
+  }
+  const at = { ...tables[table], row: line };
+  return { source, destination, status, at, ...(exact ? { exactOnly: true } : {}) };
+}
+
+/** A damaged object cannot be treated as a shorter table. No lookup occurs until all rows have been checked. */
+export function parseRedirectObject(bytes: Uint8Array, manifest: RedirectManifest): Map<string, StoredRule> | null {
+  if (!validRedirectManifest(manifest) || bytes.byteLength !== manifest.bytes) return null;
+  if (digestBytes(bytes) !== manifest.digest) return null;
+  let object: unknown;
+  try {
+    object = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  }
+  if (!record(object) || object.schema !== REDIRECT_SCHEMA) return null;
+  const { tables, rows } = object;
+  if (!Array.isArray(tables) || tables.length > 32 || !tables.every(tableSource)) return null;
+  if (!Array.isArray(rows) || rows.length !== manifest.rows) return null;
+  const rules = new Map<string, StoredRule>();
+  let previous = '';
+  for (const row of rows) {
+    const rule = ruleOf(row, tables);
+    if (!rule || rule.source <= previous) return null;
+    rules.set(rule.source, rule);
+    previous = rule.source;
+  }
+  // An active source cannot be another active row's final page.
+  for (const { destination } of rules.values()) {
+    if (destination && rules.has(parts(destination).path)) return null;
+  }
+  return rules;
+}

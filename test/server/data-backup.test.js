@@ -4,28 +4,36 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
+import fs, {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { writeArchive } from '../../dist/server/backup/archive.js';
+import { withBackupLock } from '../../dist/server/backup/data-locks.js';
 import { backupDataDir, isRebuiltCache, restoreDataDir } from '../../dist/server/data-backup.js';
 
 const MODULE = fileURLToPath(new URL('../../dist/server/data-backup.js', import.meta.url));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-data-backup-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** What is in a data folder but for the lock file of the backups, which stays. */
+const contentOf = (data) => readdirSync(data).filter((name) => !/^\.(backup|first-start)\.lock$/.test(name));
 
 function put(root, rel, text) {
   mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -40,7 +48,7 @@ function dataFolder() {
   put(data, 'state/mytest/cache/media/x.webp', 'variant');
   put(data, 'state/mytest/cache/purge-token', 'token-file');
   put(data, 'state/mytest/sources/content/acquisition/objects/1', 'cached');
-  put(data, '.first-start.lock', 'lock');
+  put(data, '.first-start.lock', '');
   put(data, '.foliwake.config.json.auth/secret', 'sign-in secret');
   chmodSync(path.join(data, '.foliwake.config.json.auth'), 0o700);
   const db = new DatabaseSync(path.join(data, 'state/mytest/state.sqlite'));
@@ -50,12 +58,17 @@ function dataFolder() {
 }
 
 describe('data backup and restore', () => {
-  test('what counts as a cache', () => {
-    assert.equal(isRebuiltCache('state/s/cache/media/a.webp'), true);
-    assert.equal(isRebuiltCache('state/s/cache/originals/ab/a.png'), true);
-    assert.equal(isRebuiltCache('state/s/sources/content/acquisition/objects/1'), true);
-    assert.equal(isRebuiltCache('state/s/cache/purge-token'), false);
-    assert.equal(isRebuiltCache('storage/b/objects/ab'), false);
+  test('what counts as a cache: exact places in the state of a site, no name alone', () => {
+    const caches = ['cache/media', 'cache/originals', 'cache/pages', 'sources/c/acquisition', 'sources/c/item-cache'];
+    for (const cache of caches) assert.equal(isRebuiltCache(`state/s/${cache}`), true, cache);
+    const kept = [
+      'state/s/cache',
+      'sites/s/cache/media',
+      'sites/s/frontend/cache/media',
+      'cache/media',
+      'state/s/archive/x/cache/media',
+    ];
+    for (const folder of kept) assert.equal(isRebuiltCache(folder), false, folder);
   });
 
   test('a backup while the database is open, restored into an empty folder', async () => {
@@ -70,6 +83,8 @@ describe('data backup and restore', () => {
     }
     assert.equal(statSync(out).mode & 0o777, 0o600);
     assert.equal(existsSync(path.join(data, '.backup-snapshots')), false, 'no staging left behind');
+    const { stdout: names } = spawnSync('tar', ['-tzf', out], { encoding: 'utf8' });
+    assert.doesNotMatch(names, /\.lock/);
     const target = path.join(tmp, 'restored');
     await restoreDataDir(target, out);
     const copy = new DatabaseSync(path.join(target, 'state/mytest/state.sqlite'), { readOnly: true });
@@ -86,7 +101,6 @@ describe('data backup and restore', () => {
     for (const gone of [
       'state/mytest/cache/media/x.webp',
       'state/mytest/sources/content/acquisition/objects/1',
-      '.first-start.lock',
       '.backup-snapshots',
     ]) {
       assert.equal(existsSync(path.join(target, gone)), false, gone);
@@ -115,7 +129,7 @@ describe('data backup and restore', () => {
     assert.deepEqual(JSON.parse(ran.stdout), { files: 20_000, databases: 0 });
   });
 
-  test('an open folder is closed before the archive is unpacked: a failed restore leaves it private', async () => {
+  test('an archive that is refused changes nothing, not even the mode of the folder', async () => {
     const source = mkdtempSync(path.join(tmp, 'other-'));
     put(source, 'foliwake.env', 'FOLIWAKE_PREVIEW_SECRET=test-value\n');
     const archive = path.join(tmp, 'no-manifest.tar.gz');
@@ -123,8 +137,8 @@ describe('data backup and restore', () => {
     const target = mkdtempSync(path.join(tmp, 'open-'));
     chmodSync(target, 0o711); // an empty /data of the image
     await assert.rejects(restoreDataDir(target, archive), /not a Foliwake data backup/);
-    assert.ok(existsSync(path.join(target, 'foliwake.env')), 'the archive was unpacked');
-    assert.equal(statSync(target).mode & 0o777, 0o700);
+    assert.deepEqual(contentOf(target), []);
+    assert.equal(statSync(target).mode & 0o777, 0o711);
   });
 
   /** Runs `work` with a `tar` that runs `script` first (`$count`: which call it is), then the real one. */
@@ -141,6 +155,149 @@ describe('data backup and restore', () => {
       process.env.PATH = PATH;
     }
   }
+
+  test('the data is unpacked in a private folder, and a full disk leaves nothing of it', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const archive = path.join(tmp, 'fails.tar.gz');
+    await backupDataDir(data, archive);
+    const target = mkdtempSync(path.join(tmp, 'open-'));
+    chmodSync(target, 0o711);
+    const real = fs.utimesSync;
+    let seen = null;
+    fs.utimesSync = () => {
+      seen = statSync(path.join(target, '.restore')).mode & 0o777;
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(restoreDataDir(target, archive), /disk full/);
+    } finally {
+      fs.utimesSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.equal(seen, 0o700);
+    assert.deepEqual(contentOf(target), []);
+  });
+
+  test('the archive is private while it is written, also over a file that others could read', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const out = path.join(tmp, 'open.tar.gz');
+    writeFileSync(out, 'older', { mode: 0o644 });
+    const seen = path.join(tmp, 'archive-mode');
+    await withTar(`ls -l '${out}' | cut -c1-10 > '${seen}'`, () => backupDataDir(data, out));
+    assert.equal(readFileSync(seen, 'utf8').trim(), '-rw-------');
+  });
+
+  test('two backups of one folder exclude each other', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    let end;
+    const isHeld = Promise.withResolvers();
+    const first = withBackupLock(data, () => {
+      isHeld.resolve();
+      return new Promise((resolve) => (end = resolve));
+    });
+    await isHeld.promise;
+    const second = path.join(tmp, 'second.tar.gz');
+    await assert.rejects(backupDataDir(data, second), /Another backup or restore of this data runs/);
+    assert.equal(existsSync(second), false);
+    end();
+    await first;
+    await backupDataDir(data, second);
+  });
+
+  test('files whose names only begin like those of the locks are data', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const names = ['.backup.lock.notes', '.first-start.lock.d/file', '.backup-snapshots.left-overs'];
+    for (const name of names) put(data, name, name);
+    const left = '.backup.lock.123.0123456789ab.tmp';
+    put(data, left, '');
+    const out = path.join(tmp, 'names.tar.gz');
+    await backupDataDir(data, out);
+    const target = path.join(tmp, 'names');
+    await restoreDataDir(target, out);
+    for (const name of names) assert.equal(readFileSync(path.join(target, name), 'utf8'), name);
+    assert.equal(existsSync(path.join(target, left)), false);
+  });
+
+  test('links as site creation and the engine make them, chains too, are kept', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const links = {
+      'sites/s/frontend/assets': 'version', // through which the next one goes
+      'sites/s/frontend/logo.svg': 'assets/logo.svg',
+      'sites/s/frontend/docs/logo.svg': '../logo.svg',
+      'sites/s/frontend/nothing': 'not-there',
+      'sites/s/frontend/loop': 'loop',
+      'state/s/pushed/content': 'v-0123', // the current version of pushed pages
+    };
+    put(data, 'sites/s/frontend/version/logo.svg', '<svg/>');
+    put(data, 'sites/s/frontend/docs/page.md', '# Page');
+    put(data, 'state/s/pushed/v-0123/index.md', '# Pushed');
+    for (const [name, target] of Object.entries(links)) symlinkSync(target, path.join(data, name));
+    const out = path.join(tmp, 'links.tar.gz');
+    await backupDataDir(data, out);
+    const target = path.join(tmp, 'links');
+    await restoreDataDir(target, out);
+    for (const [name, to] of Object.entries(links)) assert.equal(readlinkSync(path.join(target, name)), to);
+    assert.equal(readFileSync(path.join(target, 'sites/s/frontend/docs/logo.svg'), 'utf8'), '<svg/>');
+    assert.equal(readFileSync(path.join(target, 'state/s/pushed/content/index.md'), 'utf8'), '# Pushed');
+  });
+
+  test('a link that leaves the data, also through another link, is named with what to do', async () => {
+    for (const [name, to] of Object.entries({ out: 'up/../../x', there: '/etc/hosts' })) {
+      const { data, db } = dataFolder();
+      db.close();
+      symlinkSync('state/..', path.join(data, 'up'));
+      symlinkSync(to, path.join(data, name));
+      const message = new RegExp(`The link "${name}" .* Remove it.* docker update --no-backup`);
+      await assert.rejects(backupDataDir(data, path.join(tmp, 'leaves.tar.gz')), message);
+    }
+  });
+
+  test('an archive that no restore would take is no backup', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const out = path.join(tmp, 'unusable.tar.gz');
+    const cut = `for last in "$@"; do :; done; '/usr/bin/tar' "$@" && : > '${out}'; exit 0`;
+    await assert.rejects(
+      withTar(cut, () => backupDataDir(data, out)),
+      /damaged/,
+    );
+    assert.equal(existsSync(out), false);
+    const files = Array.from({ length: 1_000_001 }, (_, i) => `f${i}`);
+    const content = { databases: [], plain: { folders: [], files, links: [] }, stage: () => ['foliwake-backup.json'] };
+    await assert.rejects(writeArchive(data, out, content), /more than 1000000 files and folders/);
+  });
+
+  test('an archive that release 0.29.0 made is restored', async () => {
+    const released = fileURLToPath(new URL('../fixtures/backup/data-backup-0.29.0.tar.gz', import.meta.url));
+    const target = path.join(tmp, 'released');
+    assert.deepEqual(await restoreDataDir(target, released), { files: 4, databases: 3, instance: null });
+    const databases = {
+      '.foliwake.config.json.auth/accounts.sqlite': 'accounts',
+      'state/mytest/publisher.sqlite': 'state',
+      'storage/mytest/foliwake-store.sqlite': 'storage',
+    };
+    for (const [name, value] of Object.entries(databases)) {
+      const copy = new DatabaseSync(path.join(target, name), { readOnly: true });
+      assert.equal(copy.prepare('SELECT v FROM t').get().v, value);
+      copy.close();
+      assert.equal(statSync(path.join(target, name)).mode & 0o777, 0o600);
+    }
+    assert.deepEqual(contentOf(target).sort(), [
+      '.foliwake.config.json.auth',
+      'foliwake.config.json',
+      'foliwake.env',
+      'sites',
+      'state',
+      'storage',
+    ]);
+    assert.equal(readFileSync(path.join(target, 'sites/mytest/frontend/site.yaml'), 'utf8'), 'title: Example\n');
+  });
 
   test('a checkout that is cleaned during the backup: the backup looks again, once', async () => {
     const { data, db } = dataFolder();

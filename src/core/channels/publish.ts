@@ -49,6 +49,7 @@ export async function submitPublish(
   input: z.output<typeof publishInput>,
 ): Promise<Operation | PublishAnswer> {
   const site = await requireSiteAccess(ctx, input.site, 'publish.live');
+  if (input.includeRedirects) requireDetailKey(ctx);
   if (!runsContent(ctx.runtime, 'publish'))
     throw refusal('PUBLISH_UNAVAILABLE', 'refused', 'This server does not publish through core.');
   const { idempotencyKey = null, ...request } = input;
@@ -62,10 +63,12 @@ export async function submitPublish(
 }
 
 export const publishHandler: Handler = async (work) => {
-  const { pages, expect } = publishWork.parse(work.input);
+  const { pages, expect, ...options } = publishWork.parse(work.input);
   const scrub = scrubberFor(work.site.privateValues);
   const outcome = await work.runtime.runContent!(work.site.id, {
     kind: 'publish',
+    ...(options.includeRedirects ? { includeRedirects: true } : {}),
+    ...(options.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
     pages,
     expect: { preview: expect.preview },
     requestedBy: work.principal,

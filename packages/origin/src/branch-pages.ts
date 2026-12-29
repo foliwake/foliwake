@@ -13,6 +13,7 @@ import {
 } from './branch-hosts.js';
 import { walkBranch } from './eligibility.js';
 import type { HandlerState } from './handler-state.js';
+import { answerRedirect } from './redirect-route.js';
 import { entryAt, respondPage } from './pages.js';
 import {
   readChannelRef,
@@ -149,10 +150,11 @@ async function serveBranchPage(
   label: BranchLabel,
   found: unknown,
   hostName: string | null,
+  pinned?: SiteRefRecord,
 ): Promise<void> {
   await walkBranch(state, label, found); // validates the ref and makes its history eligible
   const branchRef = found as BranchRefRecord; // validated by walkBranch() above (it throws otherwise)
-  const previewRef = await readChannelRef(state);
+  const previewRef = pinned ?? (await readChannelRef(state));
   if (!previewRef) return answerNotPublished(state, exchange);
   const selection = await readSelection(state, label, branchRef.selection);
   const codeReleaseId = selection.code_release;
@@ -174,6 +176,7 @@ async function serveBranchPage(
   const { entries } = records.contentRelease;
   const entry = entryAt(entries, pathname);
   const isFragment = isFragmentPage(records.shell.chrome, entries, pathname);
+  if (!entry && !isFragment && (await answerRedirect(state, exchange, pathname, previewRef, records, headers))) return;
   if (!entry || isFragment) return send(state, exchange, 404, { ...HTML_404_HEADERS, ...headers }, NOT_FOUND_PAGE);
   return respondPage(state, exchange, {
     path: pathname,
@@ -196,8 +199,9 @@ export async function serveBranchHostPage(
   exchange: Exchange,
   pathname: string,
   branch: RequestBranch & { host: ExplicitBranchHost },
+  pinned?: SiteRefRecord,
 ): Promise<void> {
   const branchRef = await readActiveBranchRef(state, branch.label);
   if (!branchRef) return unknownBranch(state, exchange, branch.host);
-  return serveBranchPage(state, exchange, pathname, branch.label, branchRef, branch.hostName);
+  return serveBranchPage(state, exchange, pathname, branch.label, branchRef, branch.hostName, pinned);
 }

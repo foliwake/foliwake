@@ -32,6 +32,11 @@ pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # or a release yo
 
 Without a release, `release rollback` undoes the latest change to live, like **Undo** in the dashboard: the release that was live before the current one becomes live again, as a new release. It lists the pages that come back, are taken off live, change or move, and whether the code changes, then asks; `--yes` acts without asking (required in scripts) and `--json` without `--yes` only prints that plan. Because it undoes the latest change, running it again after a rollback undoes the rollback. It expects the live release it showed, so it is refused if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). With a release, name the earlier one (`site status --json` and **History** show them); `--expect` is the live release you saw, so a rollback never drops a release nobody looked at. A full rollback restores that release's content **and** code; it does not edit working source files.
 
+## Keep old addresses
+
+A full preview includes the [redirect table](/guide/redirects) when the site has one. Publishing selected pages
+keeps live rules that still have a destination and do not hide a page. Use the core API to publish table edits.
+
 ## Remove a page from the preview
 
 `page unpreview` takes one page out of the preview by its path; live is never touched:
@@ -118,6 +123,15 @@ phone the rail opens from the menu button.
   - The list is ordered **By name** or **Newest first**: by the time each picture was added,
     replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
     among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
+    **Every kind** narrows the list to pictures, recordings, videos or another kind of file.
+  - <a id="media-on-no-page"></a>**On no page** shows the files that no page of the live site and no page of the preview
+    shows or links, the largest first. Those with a current version of the last seven days stand apart: their page may
+    not be previewed yet. It goes together with a folder, a kind and a tag, and is kept in the address; the search,
+    **No alt text** and the trash do not go with it. The line above the list says how many pages were looked at, and
+    **What was not looked at** names the places where such a file may still be in use: collections, data fields,
+    narration, the code of the site, branch previews, drafts, former releases, addresses written by hand. To
+    stand on no page does not mean to be of no use. When the live site or the preview cannot be read, there is no list.
+    The filter needs the right to read the pages of the site ([limits](/reference/limitations#media-unused)).
   - **Move to trash…** takes a picture out of the lists, as long as no page of the live site or the preview shows it; else
     those pages are named. Below the folders, **Trash** shows what is there, and **Restore from the trash…** brings a
     picture back with its names and versions ([more](/guide/writing-content#media-trash)).

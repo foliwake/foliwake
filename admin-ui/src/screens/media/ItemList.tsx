@@ -26,11 +26,11 @@ function Face({ site, item, className }: { site: string; item: MediaRow; classNa
   return <Thumb of={pictureOf(site, item)} alt="" className={className} />;
 }
 
-const LINK = 'outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]';
-const HEAD = 'text-muted-foreground h-10 px-3 text-left text-xs font-medium';
-const CELL = 'px-3 py-2 align-middle';
+export const LINK = 'outline-none focus-visible:ring-ring/50 focus-visible:ring-[3px]';
+export const HEAD = 'text-muted-foreground h-10 px-3 text-left text-xs font-medium';
+export const CELL = 'px-3 py-2 align-middle';
 /** Below 768 px the name cell says the rest. */
-const WIDE_ONLY = 'max-md:hidden';
+export const WIDE_ONLY = 'max-md:hidden';
 
 function AltBadge({ item }: { item: MediaRow }) {
   const { tone, label } = altState(item.alt);

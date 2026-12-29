@@ -91,7 +91,7 @@ export function selectSheetColumns(headers: readonly string[], requests: readonl
   const read = new Set<number>();
   for (const request of requests) {
     const named = [...new Set(headers.filter((h) => h !== '' && isRequested(h, request)))];
-    if (named.length === 0) throw missing(headers, request);
+    if (!request.optional && named.length === 0) throw missing(headers, request);
     for (const header of named) read.add(onlyColumn(headers, header));
   }
   return [...read].sort((a, b) => a - b);

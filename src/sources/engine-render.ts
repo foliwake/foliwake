@@ -15,6 +15,7 @@ import { type KindLimit, imageLimitsOf } from '../files/size-limits.js';
 
 /** What pages are compiled with in a sync: the live code's block definitions, default dialect and reference tables. */
 export type LiveCompilation = ProcessPageOptions['siteBlocks'] & {
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   authoringDefault?: string;
   /** The `links.external` globs of its site.yaml: links to those pages are not reported. */
   externalLinks?: string[];

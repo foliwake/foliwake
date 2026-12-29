@@ -58,6 +58,7 @@ export interface SiteCodeIssue {
 }
 
 export interface SiteCode {
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   /** null when no block folder has a definition */
   pack: BlockPack | null;
   /** the parsed definitions by block name (the pack's `blocks`); null with `pack` */
@@ -248,6 +249,7 @@ export async function siteCodeOf(tree: CodeTree, htmlContract: number): Promise<
     templates,
     authoringDefault,
     externalLinks,
+    ...(settings.redirects ? { redirects: settings.redirects } : {}),
     headFields: settings.headFields,
     chrome: settings.chrome,
     head: settings.head,

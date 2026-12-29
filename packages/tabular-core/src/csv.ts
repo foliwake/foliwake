@@ -29,7 +29,12 @@ export class CsvParser {
   private started = false;
   private records = 0;
 
-  constructor(private readonly delimiter: CsvDelimiter = ',') {}
+  private line = 1;
+
+  constructor(
+    private readonly delimiter: CsvDelimiter = ',',
+    private readonly physicalLines = false,
+  ) {}
 
   /** Parses the next piece of text; returns the records it completed. */
   push(text: string): string[][] {
@@ -39,7 +44,10 @@ export class CsvParser {
       this.started = true;
       if (text.charCodeAt(0) === 0xfeff) start = 1;
     }
-    for (let i = start; i < text.length; i += 1) this.step(text[i]!, out);
+    for (let i = start; i < text.length; i += 1) {
+      this.step(text[i]!, out);
+      if (this.physicalLines && text[i] === '\n') this.line += 1;
+    }
     return out;
   }
 
@@ -53,6 +61,7 @@ export class CsvParser {
   }
 
   private error(rule: string): TabularError {
+    if (this.physicalLines) return new TabularError('INPUT_INVALID', `CSV line ${this.line}: ${rule}`);
     return new TabularError('INPUT_INVALID', `CSV record ${this.records + 1}: ${rule}`);
   }
 

@@ -46,7 +46,7 @@ export function SiteScreen({ route, site }: { route: SiteRoute; site: SiteView }
       }
       return <PagesScreen site={site} pageId={route.sub} />;
     case 'media':
-      return <MediaScreen key={site.id} siteId={site.id} open={route.sub} />;
+      return <MediaScreen key={site.id} siteId={site.id} open={route.sub} noPage={route.noPage ?? null} />;
     case 'sources':
       return <SourcesScreen site={site} focus={route.sub} />;
     case 'code':

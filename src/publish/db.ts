@@ -202,6 +202,13 @@ export interface PublishIntent {
    * (the live-plus-prepared rebuild). Absent: an intent written before this
    * field existed; it is never rebased (a lost CAS ends in `conflict`).
    */
+  refresh_redirects?: boolean;
+  previous_redirects?: string;
+  redirect_activation?: true;
+  redirect_urls?: string[];
+  redirect_base?: string | null;
+  redirect_report?: import('./redirect-steps.js').RedirectReport;
+  redirect_selection?: import('./redirect-steps.js').RedirectSelection;
   preview_mode?: 'selected' | 'full' | 'migration';
   /** Preview `selected`: page IDs of every page in the pinned content root (see `preview_pinned_base` for when an absent page is dropped). */
   source_pages?: string[];

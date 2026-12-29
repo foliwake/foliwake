@@ -12,7 +12,6 @@
 // file: never stale, it ends with its process), and every generated file is published whole.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 
 import { AccountsError } from '../../accounts/accounts.js';
@@ -22,10 +21,14 @@ import { authDir } from '../../auth/server-auth.js';
 import { loadProjectConfig } from '../../sites/config.js';
 import { PREVIEW_SECRET_ENV } from './preview-tokens.js';
 import { ensureDataEnv, loadDataEnv, publishFile } from './data-env.js';
+import { FileLockBusy } from '../../shared/file-lock.js';
+import { DataBackupError, RESTORE } from '../backup/data-files.js';
+import { withStartLock } from '../backup/data-locks.js';
+import { finishSwap, isRestoreUnfinished, isSwapDecided } from '../backup/swap.js';
+import { recordServerStart } from './server-start.js';
 import { SettingsError, type ServerSettings } from './settings.js';
 
 export const CONFIG_FILE = 'foliwake.config.json';
-const LOCK_FILE = '.first-start.lock';
 
 /**
  * The configuration a new server starts with: server mode (no "sites" in the file), managed addresses,
@@ -39,23 +42,6 @@ export function serverConfigTemplate(settings: ServerSettings): Record<string, u
     siteStore: { kind: 'sqlite' },
     provisioning: { sitesDir: 'sites', stateDir: 'state', storage: settings.storage, previewTokenEnv: '{SITE}__PREVIEW_TOKEN' },
   };
-}
-
-/** Runs `work` while this process holds the data folder's start lock (waits up to `waitMs` for another start). */
-export async function withStartLock<T>(dataDir: string, work: () => Promise<T>, { waitMs = 60_000 }: { waitMs?: number } = {}): Promise<T> {
-  const db = new DatabaseSync(path.join(dataDir, LOCK_FILE));
-  try {
-    chmodSync(path.join(dataDir, LOCK_FILE), 0o600);
-    db.exec(`PRAGMA busy_timeout = ${waitMs}`);
-    db.exec('BEGIN EXCLUSIVE');
-    try {
-      return await work();
-    } finally {
-      db.exec('COMMIT');
-    }
-  } finally {
-    db.close();
-  }
 }
 
 const STORAGE_FIELDS = ['endpoint', 'bucket', 'region', 'accessKeyEnv', 'secretKeyEnv', 'createBucket'] as const;
@@ -127,12 +113,42 @@ export async function applyStorageSettings(configFile: string, settings: ServerS
   );
 }
 
+/** A restore that was stopped is finished, when its data was complete; a server never starts on the half of one. */
+function finishRestore(dataDir: string, configFile: string): void {
+  if (!isRestoreUnfinished(dataDir)) return finishSwap(dataDir);
+  if (existsSync(configFile)) return; // the data from before that restore is whole; the next restore cleans up
+  throw new SettingsError(
+    `A restore into ${dataDir} was stopped before its data was complete. Run the restore again; to begin with an empty ` +
+      `server instead, delete ${path.join(dataDir, RESTORE)}.`,
+  );
+}
+
+/** Another process holds the start lock: another start is waited for, a restore is not. */
+function refuseDuringRestore(dataDir: string): void {
+  if (!isRestoreUnfinished(dataDir) && !isSwapDecided(dataDir)) return;
+  throw new SettingsError(`A restore into ${dataDir} runs. The server does not start before it is done.`);
+}
+
+/** What keeps a server from its data is for the operator to correct, like a wrong setting. */
+async function asSettingsError<T>(work: Promise<T>, dataDir: string): Promise<T> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof DataBackupError) throw new SettingsError(error.message);
+    if (!(error instanceof FileLockBusy)) throw error;
+    throw new SettingsError(`Another start of a server, or a restore, has held ${dataDir} for a minute.`);
+  }
+}
+
 /** The data folder, its secrets (loaded into `env` where unset) and, when absent, the server configuration. */
 export async function prepareDataDir(settings: ServerSettings, env: NodeJS.ProcessEnv = process.env): Promise<{ configFile: string; created: boolean; warnings: string[] }> {
   mkdirSync(settings.dataDir, { recursive: true, mode: 0o700 });
   chmodSync(settings.dataDir, 0o700);
   const configFile = path.join(settings.dataDir, CONFIG_FILE);
-  return withStartLock(settings.dataDir, async () => {
+  const { dataDir } = settings;
+  const prepare = async () => {
+    finishRestore(settings.dataDir, configFile);
+    recordServerStart(settings.dataDir, new Date(), env);
     ensureDataEnv(settings.dataDir);
     loadDataEnv(settings.dataDir, env);
     // Stored credentials live in this data folder (src/credentials/file-backend.ts); --data names it too.
@@ -152,7 +168,9 @@ export async function prepareDataDir(settings: ServerSettings, env: NodeJS.Proce
       throw error;
     }
     return { configFile, created: true, warnings: [] };
-  });
+  };
+  const onWait = (): void => refuseDuringRestore(dataDir);
+  return asSettingsError(withStartLock(dataDir, prepare, { onWait }), dataDir);
 }
 
 /** The owner account: made at the first start; until it has signed in once, a fresh link at every start. */

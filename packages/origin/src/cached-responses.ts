@@ -1,6 +1,6 @@
 // Answering from a live response cache, and marking a response to be stored in it.
 import { ifNoneMatchMatches } from './indexes.js';
-import { answerTokenRequired, tokenAccepted } from './access.js';
+import { answerTokenRequired, bearerTokenOf, tokenAccepted } from './access.js';
 import type { HandlerState } from './handler-state.js';
 import { type Exchange, send, sendStream } from './responses.js';
 import { routeTags } from './cache-tags.js';
@@ -43,7 +43,9 @@ export async function answerRouteFromCache(
   const { req, res } = exchange;
   const now = Date.now();
   const entry = await state.responseCache.match(key);
-  if (entry && isFresh(entry)) {
+  // An anonymous miss can conceal a redirect whose destination this token may read.
+  const retryWithToken = entry?.retryWithToken && bearerTokenOf(req) !== null;
+  if (entry && !retryWithToken && isFresh(entry)) {
     // Anything but an entry known to be open needs a token.
     if (entry.closed !== false) {
       if (!(await tokenAccepted(state, req, pathname))) {

@@ -1,6 +1,7 @@
 // What Media shows in place of the pictures: nothing there yet, nothing that fits, loading, and why it cannot be read.
 import { CloudOff, ShieldAlert } from 'lucide-react';
 
+import { KINDS } from './file-kind';
 import type { Failure } from './use-answer';
 import { type MediaFilter, isWhole } from './use-media';
 
@@ -42,11 +43,22 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
   );
 }
 
+/** One of what the filter looks for: a video, a recording; without a kind a picture, and on no page any file. */
+function nounOfFilter({ kind, onNoPage }: MediaFilter): string {
+  if (kind === '') return onNoPage ? 'file' : 'picture';
+  return KINDS[kind]?.[0].toLowerCase() ?? 'file';
+}
+
 /** Why the list is empty. That nothing lacks an alt text is good news, and said as such. */
-export function emptyText({ withoutAlt, isTrash, folder, tag, text }: MediaFilter): string {
-  const isNarrowed = [folder, tag, text].some((value) => value !== '');
-  if (isTrash) return isNarrowed || withoutAlt ? 'No picture in the trash fits.' : 'The trash is empty.';
-  if (!withoutAlt) return isNarrowed ? 'No picture fits.' : 'No picture here now. Pictures put in the trash are there.';
+export function emptyText(filter: MediaFilter): string {
+  const { withoutAlt, isTrash, folder, kind, tag, text } = filter;
+  const isNarrowed = [folder, kind, tag, text].some((value) => value !== '');
+  if (isTrash)
+    return isNarrowed || withoutAlt ? `No ${nounOfFilter(filter)} in the trash fits.` : 'The trash is empty.';
+  if (!withoutAlt)
+    return isNarrowed
+      ? `No ${nounOfFilter(filter)} fits.`
+      : 'No picture here now. Pictures put in the trash are there.';
   if (isNarrowed) return 'None of the pictures that fit is without an alt text.';
   return 'Nothing left to describe: every picture has an alt text or is marked as decoration.';
 }
@@ -57,7 +69,7 @@ export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear:
       {emptyText(filter)}{' '}
       {isWhole(filter) ? null : (
         <button type="button" className={textButtonClass} onClick={onClear}>
-          Show all pictures
+          Show all {filter.kind === '' && !filter.onNoPage ? 'pictures' : 'files'}
         </button>
       )}
     </EmptyState>
@@ -66,10 +78,10 @@ export function NothingFits({ filter, onClear }: { filter: MediaFilter; onClear:
 
 const ROWS = [0, 1, 2, 3, 4, 5];
 
-export function LoadingPictures() {
+export function LoadingPictures({ text = 'Loading pictures…' }: { text?: string }) {
   return (
     <div className="bg-card rounded-xl border" role="status" data-testid="media-loading">
-      <span className="sr-only">Loading pictures…</span>
+      <span className="sr-only">{text}</span>
       {ROWS.map((row) => (
         <div key={row} className="flex items-center gap-3 border-b px-3 py-2 last:border-0" aria-hidden="true">
           <span className="bg-muted h-11 w-16 rounded-md motion-safe:animate-pulse" />
@@ -96,7 +108,8 @@ function failureText({ code, message }: Failure): { title: string; text: string;
   return { title: 'Media cannot be read right now', text: message, again: true };
 }
 
-export function MediaFailed({ failure, onRetry }: { failure: Failure; onRetry: () => void }) {
+/** `onRetry` null: the way to try again is beside it. */
+export function MediaFailed({ failure, onRetry }: { failure: Failure; onRetry: (() => void) | null }) {
   const { title, text, again } = failureText(failure);
   const Icon = again ? CloudOff : ShieldAlert;
   return (
@@ -107,7 +120,7 @@ export function MediaFailed({ failure, onRetry }: { failure: Failure; onRetry: (
       <p className="text-muted-foreground text-xs">
         Code <code className={codeClass}>{failure.code}</code>
       </p>
-      {again ? (
+      {again && onRetry ? (
         <Button type="button" variant="outline" onClick={onRetry}>
           Try again
         </Button>

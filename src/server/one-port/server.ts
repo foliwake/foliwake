@@ -20,6 +20,7 @@ import type { CoreRuntime } from '../../core/index.js';
 import { newFilesLimits } from '../../http/files-limits.js';
 import { startApiServer } from '../../http/server.js';
 import { closeLocalStores } from '../../store/index.js';
+import { registerRedirectListener, startingRedirectListener } from '../../sites/redirect-delivery.js';
 import { startOriginSet } from './origins.js';
 import { createPreviewGate } from './preview-gate.js';
 import { type ServerIntegration, startServerIntegration } from './integration.js';
@@ -114,7 +115,11 @@ function vclWriter(settings: ServerSettings, log: (line: string) => void): (proj
 export async function startOnePortServer({ settings, configFile, runtime, log = (line) => console.log(line) }: OnePortOptions): Promise<OnePortServer> {
   const { publicOrigin, slices } = settings;
   // One sign-in state for the dashboard and the API: the same accounts, sessions and cookies.
-  const auth = await openServerAuth({ configFile, publicOrigin });
+  const finishStart = startingRedirectListener(configFile);
+  const auth = await openServerAuth({ configFile, publicOrigin }).catch((error: unknown) => {
+    finishStart();
+    throw error;
+  });
   const shared = async (): Promise<ServerAuth> => ({ ...auth, close: async () => {} });
   const parts: Array<() => Promise<void>> = [];
   try {
@@ -153,6 +158,10 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
       });
     });
     const address = server.address();
+    if (address && typeof address === 'object') {
+      server.once('close', registerRedirectListener(configFile, address));
+    }
+    finishStart();
     return {
       server,
       port: typeof address === 'object' && address ? address.port : settings.port,
@@ -174,6 +183,8 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
       },
     };
   } catch (error) {
+    // Release any waiting recovery before shutdown waits for the worker.
+    finishStart();
     for (const close of parts.reverse()) await close().catch(() => {});
     await auth.close();
     throw error;

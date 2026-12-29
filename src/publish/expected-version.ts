@@ -206,25 +206,31 @@ export function reviewedPreviews({ db }: PublisherCore) {
   return { previewIntentOf, previewRecorded, comparePreviewed: comparePrepared };
 }
 
+type TableChange = (source: string, reviewed: string, now: string) => Promise<boolean>;
+
+// A table-only sync leaves the page inputs alone. Bound pages use the versions in the reviewed preview.
+async function onlyTables(
+  change: TableChange | null | undefined,
+  source: string,
+  recorded?: SourceInput,
+  now?: SourceInput,
+): Promise<boolean> {
+  if (!change || !recorded || !now) return false;
+  return change(source, recorded.snapshot, now.snapshot);
+}
+
 export type ExpectedPreviewSteps = Pick<PublisherSteps, 'readRef'> &
   Pick<ReturnType<typeof reviewedPreviews>, 'previewIntentOf'> & {
     /** Whether two snapshots of a source differ in their tables only (structured-content.md §6.7); null: never. */
-    tableOnlyChange?: ((source: string, reviewed: string, now: string) => Promise<boolean>) | null;
+    tableOnlyChange?: TableChange | null;
+    redirectChange?: TableChange | null;
   };
 
 /** Before a publication prepares anything: the reviewed preview and its source snapshots. */
 export function expectedPreview(
   { readRecord }: PublisherCore,
-  { readRef, previewIntentOf, tableOnlyChange = null }: ExpectedPreviewSteps,
+  { readRef, previewIntentOf, tableOnlyChange, redirectChange }: ExpectedPreviewSteps,
 ) {
-  // A sync since the review that changed only tables: the pages are as reviewed, and bound pages are built from the
-  // versions they were reviewed with, never from the new tables (structured-content.md §6.7).
-  const onlyTables = async (source: string, recorded?: SourceInput, now?: SourceInput): Promise<boolean> =>
-    tableOnlyChange !== null &&
-    recorded !== undefined &&
-    now !== undefined &&
-    (await tableOnlyChange(source, recorded.snapshot, now.snapshot));
-
   // The reviewed preview must still be the current one, built from the same source snapshots.
   async function checkExpectedPreview(
     expect: ExpectedVersion,
@@ -254,10 +260,11 @@ export function expectedPreview(
         );
       }
     } else {
+      const change = tableOnlyChange ?? (made?.redirect_report ? redirectChange : null);
       const sources = [...new Set([...Object.keys(recorded), ...Object.keys(now)])].sort();
       for (const source of sources) {
         if (recorded[source]?.snapshot === now[source]?.snapshot) continue;
-        if (!(await onlyTables(source, recorded[source], now[source]))) {
+        if (!(await onlyTables(change, source, recorded[source], now[source]))) {
           throw new PublishError(
             'PUBLISH_PREVIEW_CHANGED',
             `Source "${source}" changed since the preview: preview ${expect.preview} was built from ${describeInput(recorded[source])}; ${describeInput(now[source])} is selected now. ${REVIEW_AGAIN}`,
@@ -287,7 +294,10 @@ export function expectedPreview(
   return { checkExpectedPreview };
 }
 
-export type RecheckSteps = Pick<PublisherSteps, 'liveCode' | 'readRef' | 'forEachBounded'> & {
+export type RecheckSteps = Pick<
+  PublisherSteps,
+  'liveCode' | 'readRef' | 'forEachBounded' | 'requireRedirectDelivery'
+> & {
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
 
@@ -344,6 +354,7 @@ export function reviewRecheck(core: PublisherCore, steps: RecheckSteps) {
   // have previewed meanwhile) and the release goes live with the
   // reviewed code (the CAS then proves live did not change since).
   async function recheckReviewed(intent: PublishIntent, target: IntentTarget): Promise<void> {
+    await steps.requireRedirectDelivery(intent);
     await refuseRetiredPages(intent, target);
     await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
     if (intent.kind === 'site_migration') {
@@ -353,7 +364,7 @@ export function reviewRecheck(core: PublisherCore, steps: RecheckSteps) {
       return;
     }
     if (intent.kind === 'rollback_full') return checkRollback(intent, target);
-    if (intent.kind !== 'content_publish') return;
+    if (intent.kind !== 'content_publish' && !(intent.kind === 'unpublish' && intent.redirect_selection)) return;
     await refuseUnavailableBindings(
       store,
       preparedOf(intent).map((p) => p.entry),

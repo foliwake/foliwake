@@ -651,7 +651,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       of the site, and it does not say where on a page the picture is. Whether a page is still in its source is told from
       the last sync; a page in a working folder is not told. That a page has its source does not mean that it still
       names the picture: only a new preview shows that. At most 200 pages are named; all are counted. The list of
-      pictures has no such count, and no filter for pictures no page shows.
+      pictures has no such count; the filter **On no page** has those that no page shows.
     - <a id="media-unused"></a>The server tells which items of Media no page shows (`media.unused` of the API). It means
       that no reference was found on the pages of the live site and the preview, not that an item can be removed. It
       does not look at:
@@ -663,6 +663,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       Items in the trash are not told. One answer has at most 5,000 items and says when there are more; narrow it by
       folder, kind or tag. The sizes are those of the current versions, not the space that would be freed. When the live
       site or the preview cannot be read, no item is told.
+
+      The filter **On no page** of Media in the dashboard shows this answer. It does not combine with the search, with
+      **No alt text** or with another order. It is one reading: it is made again after a change in Media, a preview or a
+      publication in the same dashboard, while one from the command line or by another person needs **Read again**. For
+      a file that is neither a picture nor only downloaded it says the kind, not the extension, which the answer does
+      not have. Only this filter is kept in the address, with the folder, the kind and the tag beside it; the other
+      filters of Media are not.
     - The engine checks the `asset:` references of the working files of a project for the open CLI (`assetReferences` of
       its local runtime), by the rules of `foliwake page check`. It reads the pages of sources that are folders on the
       computer, and names other sources as not read. It does not check examples of blocks, collections, narration files
@@ -1266,6 +1273,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Delivery
 
+- [Redirects](/guide/redirects) use exact paths in up to 32 CSV files or Sheet tabs. The combined limit is
+  20,000 rows and 4 MiB of compiled data. Only local page targets and 410 are supported. There are no prefix
+  rules, regular expressions, external targets or automatic moves. Assets and engine routes are reserved.
+- The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
+  these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
+- The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
+  missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
+- A 4 MiB table of 20,000 rows uses about 15.7 MiB of the Worker broker's 32 MiB record cache. At around
+  14,500 pages in a measured site, the table and the content record could evict each other. A miss can then
+  read both again. The threshold depends on the size of each page entry. Parsing a 1.3 MB table of 20,000
+  rows took 65 to 100 ms of CPU in a local test. Each cold isolate pays that cost. These figures describe
+  cache accounting and local measurements, not a guarantee of available memory or CPU on a deployed Worker.
+
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
   `deploy/docker/compose.yaml` (by hand) has no Varnish service; use `foliwake docker` for it.
@@ -1329,11 +1349,28 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the `foliwake site preview-token` command belongs to the open `@foliwake/cli` and works here once the engine pins
   a release that has it. A server without accounts (a local project) refuses it: read the variable there. The hosted
   dev server's proxy still names its sites by hand.
-- `foliwake docker backup` copies the data volume only, not an S3 or R2 bucket. Its databases are each consistent,
+- `foliwake docker backup` copies the data volume only, not the instance's settings and not an S3 or R2 bucket. Its databases are each consistent,
   not consistent with one another; there are no scheduled backups or retention (old archives stay until you delete
   them), and a restore on another computer needs an installed instance there first. It holds each site's code checkout
   with its Git history, also when the site has a repository. When the server cleans a checkout during the backup,
   the backup starts once more by itself; when that happens twice, it fails and is run again.
+- An archive of a whole instance (`foliwake data backup --instance`, `data restore --settings`, `data compare`) is a command
+  of the engine: `foliwake docker backup` and `foliwake docker restore` do not have it yet, so it is run with `docker run`.
+  - The archive is not encrypted and is not sent anywhere. There is no schedule, no status and no rehearsal of a restore.
+  - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
+    from the bucket: a site that was adopted and never published from this server has none there.
+  - It and a whole `foliwake docker update` do not exclude each other. An update stops at its own backup while this one
+    runs, but not with `--no-backup`, nor when the image is the same. An update writes `.env` before it downloads the
+    image, so a backup made in just that time has the new settings beside the old data; the manifest names the image
+    that the server recorded at its start. A server of an older engine records nothing, and its start ends no backup.
+  - A command that was killed while it held a site's state looks like one that runs, also to a backup. It says which
+    one; `foliwake operation recover --break-lock` removes it.
+  - A backup needs room for a copy of every database and of the included files in the data volume while it runs.
+  - An archive has at most 1,000,000 files and folders. A link that leaves the data, a socket or a pipe stops a backup,
+    also the one of `foliwake docker update`; the [guide](/guide/docker-installation#back-up-and-restore) says how to go on.
+  - A restore keeps a server from starting on its data, but does not see one that already runs: stop it first. An image
+    from before this can start on a restore that was stopped halfway; a newer one then only says where both copies are.
+  - A state that is older than its bucket is told by `data compare`, not repaired.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site
   whose descriptor the engine generates from its block folders, in `site.yaml` (`blocks: {entry, contract,

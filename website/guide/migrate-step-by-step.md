@@ -208,9 +208,10 @@ its pages. Choose one:
 - **Sitemap.** Served at `/news/sitemap.xml` with addresses on `https://www.example.com`. Add it to the
   CMS's `robots.txt`: `Sitemap: https://www.example.com/news/sitemap.xml`, and remove the section's
   pages from the CMS sitemap.
-- **Same addresses.** Keep the old paths. Foliwake serves `/news/a` only: no `/news/a.html` and no
-  `/news/a/`. If the old addresses had either, add redirects or rewrites at the CDN.
-- **Redirects** for pages that moved or were dropped live at the CDN or in the CMS; Foliwake has none.
+- **Old addresses.** Route the old paths to Foliwake as well as the new ones. For a page now at
+  `/news/a`, add rows from `/news/a.html` and `/news/a/` to `/news/a` in the
+  [redirect table](/guide/redirects). Use 410 for a withdrawn page. Keep any cross-site moves at the CDN.
+  Request an old address before the switch and again after cache refresh to check that a cached 404 is gone.
 
 ## 8. Links between the old and the new
 
@@ -252,8 +253,8 @@ These are the gaps today. Each has a workaround above or at the CDN.
 | Limit | What to do |
 |---|---|
 | Only `GET` and `HEAD`; anything else answers `405`. | Forms post to a CMS path. |
-| No `.html` addresses and no trailing slash. | Rewrites or redirects at the CDN. |
-| No redirects in Foliwake. | Redirects at the CDN or in the CMS. |
+| Old `.html` or slash spelling. | Add the old spelling to the redirect table. |
+| Destination outside the site or a whole path prefix. | Keep that rule at the CDN. |
 | The missing page is a plain one, kept 60 seconds. | A custom error page at the CDN for `/news/*`. |
 | No place for another system's header and footer. | [Step 6](#_6-header-and-footer). |
 | One live host is one site on the Docker delivery service; one Worker serves one site. | One site for all moved sections. |

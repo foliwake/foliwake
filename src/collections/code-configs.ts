@@ -79,7 +79,7 @@ export async function readCodeCollections(
 }
 
 /** The code waiting in preview, or null when the preview holds no new code. */
-async function waitingCode(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CodeReleaseId | null> {
+export async function waitingCode(store: Pick<Store, 'get'>, liveCode: CodeReleaseId): Promise<CodeReleaseId | null> {
   const preview = await previewSiteRelease(store);
   return preview === null || !isPendingCode(preview, liveCode) ? null : preview.code_release;
 }

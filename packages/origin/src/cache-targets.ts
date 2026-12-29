@@ -39,6 +39,7 @@ export function rememberResponse(
     freshUntil: target.freshUntil,
     closed: state.closedResponses.has(res),
     tags: target.tags,
+    ...(target.retryWithToken ? { retryWithToken: true } : {}),
   };
   responseCache.put(target.key, entry, siteRef && (() => refIsStillCurrent(state, siteRef)));
 }

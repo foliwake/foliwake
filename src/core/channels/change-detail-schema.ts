@@ -5,6 +5,7 @@
 // files, and source revisions are the authors' or a plugin's, scrubbed of the site's private values.
 import { CHROME_SLOTS } from '@foliwake/release-formats/site-chrome';
 import { z } from 'zod';
+import { redirectChangesSchema } from './redirect-changes.js';
 
 /** Pages in one answer, at most and by default: each may cost two reads of the store. */
 export const DETAIL_PAGES_MAX = 100;
@@ -143,6 +144,7 @@ export const WARNING_CODES = [
 ] as const;
 
 export const changeDetailSchema = z.object({
+  redirects: redirectChangesSchema.optional(),
   releases: z.object({ preview: release, live: release.nullable() }),
   /** Null: nothing is live. */
   sameCode: z.boolean().nullable(),

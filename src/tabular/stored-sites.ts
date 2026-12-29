@@ -32,13 +32,18 @@ export function readStoredSites(file: string): unknown[] {
     throw refusal(`the site store ${file} cannot be opened read-only`);
   }
   try {
-    const known = tables(db);
-    if (!known.has('sites') || !known.has('site_store') || schemaVersion(db) !== SCHEMA_VERSION) {
-      throw refusal(`${file} is not an initialized Foliwake site store`);
-    }
-    const rows = db.prepare('SELECT entry FROM sites ORDER BY rowid').all() as Row[];
-    return rows.map((row) => JSON.parse(String(row.entry)) as unknown);
+    return storedSitesIn(db, file);
   } finally {
     db.close();
   }
+}
+
+/** The same from an open connection to `file`. */
+export function storedSitesIn(db: DatabaseSync, file: string): unknown[] {
+  const known = tables(db);
+  if (!known.has('sites') || !known.has('site_store') || schemaVersion(db) !== SCHEMA_VERSION) {
+    throw refusal(`${file} is not an initialized Foliwake site store`);
+  }
+  const rows = db.prepare('SELECT entry FROM sites ORDER BY rowid').all() as Row[];
+  return rows.map((row) => JSON.parse(String(row.entry)) as unknown);
 }

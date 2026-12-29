@@ -31,10 +31,13 @@ export type PrecommitCheck = (context: PrecommitContext) => unknown;
 
 /** Request fields are validated at run time (CLI and JS callers). */
 export interface PagesRequest {
+  /** Publish the table of expect.preview alongside the selected pages, or alone with pages: []. */
+  includeRedirects?: boolean;
+  acceptRedirectOmissions?: boolean;
   pages?: string[];
   requestedBy?: string | null;
   /**
-   * (publish only): the reviewed version. When given, publish is
+   * The reviewed version for publish or for unpublish with redirects. When given, publish is
    * refused unless refs/preview.json still names `expect.preview`, the
    * source snapshots recorded for that preview equal `inputs` (and
    * `expect.sources`, when given), and every selected page renders exactly
@@ -52,6 +55,8 @@ export interface PagesRequest {
 }
 
 export interface PreviewRequest {
+  /** Refresh the table even in a selected-page preview. */
+  includeRedirects?: boolean;
   /** Omitted or null: every page without errors. */
   pages?: string[] | null;
   /**
@@ -93,6 +98,9 @@ export interface PrepareMigrationRequest {
 
 /** The second step: the reviewed preview goes live as it is, or not at all. */
 export interface CommitMigrationRequest {
+  /** A code-only grant cannot replace the live redirect table. */
+  mayPublishRedirects?: boolean;
+  acceptRedirectOmissions?: boolean;
   /** The site release `prepareMigration` answered, as reviewed. */
   preview?: string;
   /** `git:<40 hex>` or a bare 40-hex SHA; required when several revisions prepared the code. */

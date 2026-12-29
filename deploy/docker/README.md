@@ -38,6 +38,13 @@ The dashboard, the API and the history also bind a free loopback port each, unus
 
 With `foliwake docker`, the `FOLIWAKE_STORAGE_*` lines belong inside the block of the instance's `.env` that is marked `managed by foliwake docker`: `foliwake docker install --storage s3` writes them there. A line outside the block that sets one of them makes every command that reads the file (`foliwake docker configure`, `update` and `status`, and `backup` and `restore` when the instance has no server container) refuse it, with the line's number; `start`, `stop`, `restart`, `logs`, `link` and `exec` do not read it. `foliwake docker configure` has no storage flags yet, so to change the storage of an installed instance, edit or add these lines between the two markers, each as `NAME=value`, or as `NAME='value'` when the value has characters such as `{`, `}`, `$` or a space (the default bucket name is `'foliwake-{org}-{site}'`), and run `foliwake docker update`, which recreates the container; `restart` does not read the file again.
 
+## Redirects
+
+The server checks its own hosts automatically. Set `FOLIWAKE_REDIRECT_ORIGINS` in the container environment
+only to include additional listeners such as Workers or reserves. Compose passes it through. See the
+[setup example](../../website/guide/redirects.md#delivery-setup) and
+[probe contract](../../docs/contracts/redirects.md).
+
 ## Build and smoke test
 
 ```sh
@@ -62,4 +69,5 @@ docker pull ghcr.io/foliwake/foliwake:main
 
 ```sh
 FOLIWAKE_DOCKER_IT_IMAGE=foliwake:test node --test test/docker/docker-integration.test.js
+FOLIWAKE_DOCKER_IT_IMAGE=foliwake:test node --test test/docker/instance-backup-it.test.js   # a lost instance from one archive
 ```

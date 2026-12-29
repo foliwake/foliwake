@@ -8,9 +8,16 @@ import { isPicture } from '../file-kind';
 import { failureOf } from '../use-answer';
 import { type Shown, next } from './shown-model';
 
+/** What the viewer needs of a picture in a list. */
+export interface ListedPicture {
+  id: string;
+  title: string | null;
+  current: Pick<MediaRow['current'], 'n'>;
+}
+
 /** The list a picture was opened from, as far as it is read. */
 export interface Listing {
-  items: readonly MediaRow[];
+  items: readonly ListedPicture[];
   total: number;
   /** Reads the next page of it; null when all is there. */
   more: (() => void) | null;
@@ -44,7 +51,7 @@ export function useShown(core: CoreClient, site: string, start: { item: MediaIte
   }, [at, items.length, cursor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => reading.current?.abort(), []);
 
-  function open({ id, current }: MediaRow) {
+  function open({ id, current }: ListedPicture) {
     asked.current += 1;
     const mine = asked.current;
     reading.current?.abort();

@@ -4,7 +4,8 @@ import { refreshTimeoutMs, settleCommitted } from '../../operations/content-oper
 import { openPublisherFor } from '../../operations/site-publishers.js';
 import type { PublishProgress } from '../../publish/index.js';
 import { refusal } from '../errors.js';
-import type { Grant } from '../grants.js';
+import { type Grant, membershipFor } from '../grants.js';
+import { roleAllows } from '../permissions.js';
 import { operationResult } from '../operation-result.js';
 import type { CoreRuntime, CoreSite } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
@@ -40,7 +41,16 @@ export async function commitMigration(runtime: CoreRuntime, site: CoreSite, gran
     const current = await opened.publisher.previewVersion();
     if (current?.site_release !== input.expect.preview) throw refusal('PUBLISH_PREVIEW_CHANGED', 'conflict', 'The preview changed since it was reviewed. Live is unchanged.');
     if (current.code_release !== input.expect.code) throw refusal('PUBLISH_CODE_CHANGED', 'conflict', 'The preview was built with other code than the one reviewed. Live is unchanged.');
-    const result = await opened.publisher.commitMigration({ preview: input.expect.preview, requestedBy: grant.principal, ...(input.sequence !== undefined ? { sequence: input.sequence } : {}) });
+    const member = membershipFor(grant, site);
+    const mayPublishRedirects =
+      grant.installation || !!(member && roleAllows(member.role, member.live, 'publish.live'));
+    const result = await opened.publisher.commitMigration({
+      preview: input.expect.preview,
+      requestedBy: grant.principal,
+      mayPublishRedirects,
+      ...(input.acceptRedirectOmissions ? { acceptRedirectOmissions: true } : {}),
+      ...(input.sequence !== undefined ? { sequence: input.sequence } : {}),
+    });
     const settled = result.state === 'committed' ? await settleCommitted(opened.publisher, result, refreshTimeoutMs(config)) : { result, refresh: null };
     return operationResult(settled.result, { scrub: scrubberFor(site.privateValues), live: true, refresh: settled.refresh });
   } finally {

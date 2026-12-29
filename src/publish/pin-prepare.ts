@@ -1,6 +1,7 @@
 // Pinning the content root and preparing its pages, moved from index.ts: the compilation inputs of a code
 // release, the pinned copy of the working directory, the chosen pages (every page without errors, or the
 // requested ones, which must all be valid) and their prepared entries (bodies and image variants).
+import { reservedRedirects } from '../redirects/requests.js';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import type { CollectionSite, LeaksSecret } from '@foliwake/tabular-core';
 
@@ -105,7 +106,7 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
 }
 
 export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot' | 'askForFile'> &
-  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'externalLinksOf' | 'referencesOf'>;
+  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'redirectsOf' | 'externalLinksOf' | 'referencesOf'>;
 
 /**
  * Whether the pinned copy stays until the operation ends: only when a prepared upload streams a data file from it
@@ -126,10 +127,12 @@ async function reservedData(
   core: Pick<PublisherCore, 'store' | 'readStoredRecord'>,
   pin: Pick<PinSettings, 'data' | 'sourceRoots'>,
   compilation: CodeReleaseId,
+  steps: PinPrepareSteps,
 ) {
   if (!pin.data) return {};
   const reserved = await reservedInputs(core.store, compilation, pin.sourceRoots ?? null, core.readStoredRecord);
-  return { data: withReserved(pin.data, reserved) };
+  const paths = reservedRedirects(await steps.redirectsOf(compilation), pin.sourceRoots ?? null);
+  return { data: withReserved(pin.data, [...reserved, ...paths]) };
 }
 
 /** How the entities of a preparation are bound: by a preview, by live, or from versions pinned per page. */
@@ -266,7 +269,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     const templates = await templatesOf(compilation);
     const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
     const references = await referencesOf(compilation);
-    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation);
+    const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation, steps);
     const entities = await compiledEntities(core, collections, intent, mode);
     const snapshot = await pinSnapshot({
       ...pinOptions,

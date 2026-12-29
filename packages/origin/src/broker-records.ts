@@ -3,6 +3,7 @@
 import type { SiteRefRecord } from '@foliwake/versioned-repository/foliwake-records';
 import type { GetResult, Store } from '@foliwake/versioned-repository/store';
 
+import { redirectTables } from './redirect-lookup.js';
 import { BoundedMap } from './bounded-map.js';
 import { createSharedReads } from './broker-signals.js';
 import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits } from './read-limits.js';
@@ -17,6 +18,7 @@ const RECORDS_KEPT = 500;
 export class ReadRefused extends Error {}
 
 export interface BrokerRecords {
+  table: ReturnType<typeof redirectTables>;
   /** An immutable record; one read at a time per key. Throws ReadRefused when it is missing. */
   readImmutable<T>(key: string): Promise<T>;
   /** The reference of live as stored now; null before the first publication. */
@@ -29,7 +31,7 @@ function costOfRecord(limits: ReadLimits | null, recordBytes: number): number {
   return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
 }
 
-export function brokerRecords(store: Pick<Store, 'get'>, limits: ReadLimits | null): BrokerRecords {
+export function brokerRecords(store: Pick<Store, 'get'>, limits: ReadLimits | null, raw = store): BrokerRecords {
   // Release records never change, so they can be kept; eviction only costs another read.
   const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? RECORDS_KEPT, () => 1);
   const sharedRecord = createSharedReads<unknown>();
@@ -43,6 +45,7 @@ export function brokerRecords(store: Pick<Store, 'get'>, limits: ReadLimits | nu
   }
 
   return {
+    table: redirectTables(raw, immutableRecords, !!limits),
     // One read at a time per record: a burst of misses would otherwise hold one copy each.
     async readImmutable<T>(key: string): Promise<T> {
       if (immutableRecords.has(key)) return immutableRecords.get(key) as T;
