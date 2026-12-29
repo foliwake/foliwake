@@ -65,6 +65,8 @@ function isPassed(db: DatabaseSync, site: string, { channel, generation }: Named
  * The provenance record of the release the next one stands on, or the refusal when it must have one (by the rule of
  * checkProvenance()) and has lost it since a verification passed it: nothing would read that release again, and what
  * its record said would be forgotten. One not passed yet refuses the next verification, so a rollback over it goes on.
+ * So does what a database without an identity makes: it writes no records (a site with one local folder needs none, and
+ * reads nothing more here), and a site that has them refuses a release without one.
  */
 export async function readProvenance(
   store: Pick<Store, 'get'>,
@@ -77,9 +79,10 @@ export async function readProvenance(
     return object.status === 'ok' ? JSON.parse(object.body.toString('utf8')) : null;
   };
   const { channel, site_release } = release;
-  const provenance = await read(provenanceKey(channel, site_release));
   const local = provenanceIdentity(db, site);
-  if (provenance !== null || local === null || !isPassed(db, site, release)) return { provenance, refusal: null };
+  if (local === null) return { provenance: null, refusal: null };
+  const provenance = await read(provenanceKey(channel, site_release));
+  if (provenance !== null || !isPassed(db, site, release)) return { provenance, refusal: null };
   const marker = await read(transitionKey(channel));
   const from = isRecord(marker) ? integer(marker.from_generation) : null;
   const without = { site_release_digest: '', content_release: '', content_release_digest: '' };

@@ -146,17 +146,3 @@ test('a release from before there were records needs none', async () => {
   assert.ok(COMMITTED.includes(first.state), JSON.stringify(first));
   publisher.close();
 });
-
-test('a database without an identity still reads the retirement a release names', async () => {
-  const { ws, store, publisher } = await setup({ site: SITE });
-  await writeContent(ws, 'help.md', helpPage('First.'));
-  const first = await publisher.publish({ pages: ['help'], requestedBy: 't' });
-  publisher.close();
-  const named = `provenance/${first.siteRelease}.json`;
-  const body = Buffer.from(JSON.stringify({ retired_sources: ['old'] }));
-  const naming = { ...store, get: async (key) => (key === named ? { status: 'ok', body } : store.get(key)) };
-  const next = await open(ws, naming, { site: SITE });
-  const refused = await next.unpublish({ pages: ['help'], requestedBy: 't' });
-  assert.deepEqual([refused.state, refused.code], ['failed', 'SOURCE_RETIREMENT_LOST']);
-  next.close();
-});
