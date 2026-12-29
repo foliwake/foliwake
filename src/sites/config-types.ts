@@ -172,8 +172,10 @@ export interface Site extends Omit<PublishConfig, 'store'> {
    * content root with resolveContentRoot() (src/sources/snapshots.ts).
    */
   contentRoot: string;
-  /** The site's content sources. */
+  /** The site's content sources, without those taken out of it for good (src/sites/retired-sources.ts). */
   sources: SourceConfig[];
+  /** The IDs of the sources taken out for good, in the settings or not: none is used again. Absent: none. */
+  retired?: readonly string[];
   /** Repository URL the checkout's `origin` must name; null for a local-only site. */
   repository: string | null;
   /** The branch of `repository` whose commits `code deploy --rev <sha>` may release (`code.deployBranch`). */

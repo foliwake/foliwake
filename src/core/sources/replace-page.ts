@@ -113,7 +113,7 @@ export async function replacePage(runtime: CoreRuntime, site: CoreSite, input: z
   const read = await readPublishedPages(config, publishedPagesReader(config));
   const now = () => new Date();
   return withStateLease(config, 'replace the source item of a page', now, async (db) => {
-    const { state, verified } = verifyIdentity(db, config.id, read, now);
+    const { state, verified } = verifyIdentity(db, config.id, read, now, config.sources);
     if (!verified) throw refusal('SOURCE_IDENTITY_UNVERIFIED', 'unavailable', 'The published releases of this site could not be read completely from the store; a page is only rebound against a verified history. Nothing was changed.');
     const { plan, warnings, replacement } = await planOf(config, state, input.path, input.with);
     if (!input.confirm) return { site: config.id, applied: false, plan, warnings };

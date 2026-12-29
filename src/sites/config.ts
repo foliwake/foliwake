@@ -24,6 +24,7 @@ import { CLOUDFLARE_PLAN_NAMES, cacheProblems } from './cache-providers.js';
 import { snapshotSettingProblems } from '../sources/snapshot-retention.js';
 import { draftPicturesDirProblems, draftPlaceProblems } from './draft-pictures-dir.js';
 import { realPlace } from './real-place.js';
+import { withoutRetiredSources } from './retired-sources.js';
 
 export type { RawCacheProvider } from './cache-providers.js';
 
@@ -356,7 +357,8 @@ export async function parseProjectConfig({ raw: parsed, file, env = process.env,
     sitePort,
     fileCeilings: fileCeilingsOf(raw.files),
   };
-  const sites = new Map(sitesOf.map((site, i) => [site.id, siteRuntime({ site, addresses: resolved[i] as ResolvedSiteAddresses, dir, env, top })]));
+  const written = sitesOf.map((site, i) => siteRuntime({ site, addresses: resolved[i] as ResolvedSiteAddresses, dir, env, top }));
+  const sites = new Map((await Promise.all(written.map(withoutRetiredSources))).map((site) => [site.id, site]));
   const draftProblems = await draftPlaceProblems(sites.values(), allowNoSites); // only a database may have no sites yet
   if (draftProblems.length) throw new ConfigError(absolute, draftProblems);
   return { file: absolute, dir, version: 1, livePort: top.livePort, previewPort: top.previewPort, cacheUrl: top.cacheUrl, addresses: parseAddressDefaults(raw.addresses), sites, siteStore: null, sitesRevision: null };

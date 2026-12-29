@@ -47,6 +47,22 @@ export interface Acceptance {
   accepted_by: string;
 }
 
+/**
+ * A source taken out of the site for good (retirement.ts). Its rows in the other tables stay: a page ID it had is
+ * never given to another page.
+ */
+export interface RetiredSource {
+  source: string;
+  /** The plugin it was bound with. */
+  plugin: string;
+  /** 1 for the first retirement of the site, then one more each time: a release names the ones it was made after. */
+  version: number;
+  retired_at: string;
+  retired_by: string;
+  /** The preview that was compared after it (exactly the pages of the other sources); null: none yet. */
+  checked_preview: string | null;
+}
+
 export interface LedgerHead {
   channel: 'live' | 'preview';
   site_release: string;
@@ -81,6 +97,8 @@ export interface IdentityState {
   ledger: LedgerRow[];
   acceptances: Acceptance[];
   heads: LedgerHead[];
+  /** The sources taken out for good: every reader treats them as absent. */
+  retired: RetiredSource[];
   /** When the ledger was first filled from the store (every rollback-reachable release); null: never. */
   backfilledAt: string | null;
 }
@@ -142,6 +160,16 @@ CREATE TABLE IF NOT EXISTS page_paths (
   first_generation INTEGER NOT NULL,
   last_generation INTEGER NOT NULL,
   PRIMARY KEY (site, page_id, path)
+);
+CREATE TABLE IF NOT EXISTS retired_sources (
+  site TEXT NOT NULL,
+  source TEXT NOT NULL,
+  plugin TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  retired_at TEXT NOT NULL,
+  retired_by TEXT NOT NULL,
+  checked_preview TEXT,
+  PRIMARY KEY (site, source)
 );
 CREATE TABLE IF NOT EXISTS source_meta (
   site TEXT NOT NULL,

@@ -215,10 +215,14 @@ export function checkCombinedPages(
  * (live for publish, preview for preview), unless that page leaves the path
  * in the same publication. Only the requested pages are checked
  * (`requested` null = every page of the content root), so a pending move
- * elsewhere never blocks an unrelated update.
+ * elsewhere never blocks an unrelated update. A path that only a retired
+ * source has in the preview is free: the next preview has none of its pages.
  */
 export function refusePublishedPathClashes(
-  content: { pages: ReadonlyMap<string, string> | null; identity: Pick<IdentityState, 'ledger'> },
+  content: {
+    pages: ReadonlyMap<string, string> | null;
+    identity: Pick<IdentityState, 'ledger'> & Partial<Pick<IdentityState, 'retired'>>;
+  },
   requested: readonly string[] | null,
   channel: 'live' | 'preview',
 ): void {
@@ -227,9 +231,11 @@ export function refusePublishedPathClashes(
   const ids = requested ?? [...pages.keys()];
   const chosen = new Set(ids);
   const holderAt = new Map<string, string>();
+  const retired = new Set((content.identity.retired ?? []).map((row) => row.source));
   for (const row of content.identity.ledger) {
+    const isLeft = channel === 'preview' && row.live_path === null && row.owner !== null && retired.has(row.owner);
     const now = channel === 'live' ? row.live_path : row.preview_path;
-    if (now !== null) holderAt.set(now, row.page_id);
+    if (now !== null && !isLeft) holderAt.set(now, row.page_id);
   }
   const problems: string[] = [];
   for (const id of ids) {

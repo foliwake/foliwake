@@ -22,6 +22,7 @@ import type { Env } from '@foliwake/release-formats/brand';
 import type { Site } from '../sites/config.js';
 import { type SourceConfig, type SourceProblem, checkSourcesWithRegistry } from '../sources/config.js';
 import { checkSourceConnection } from '../sources/coordinator.js';
+import { boundEditProblems, retiredEntryDiagnostics } from './bound-source-edits.js';
 import { EMPTY_IDENTITY, type IdentityState, boundSourceProblems, readIdentityFile } from '../sources/identity.js';
 import { LOCAL_MARKDOWN_ID } from '../sources/local-markdown/index.js';
 import { type PluginRegistry, loadRegistry } from '../sources/registry.js';
@@ -234,6 +235,7 @@ export async function siteSources(raw: JsonObject, site: Site | null, { registry
     }
     for (const p of boundSourceProblems(identity, site.sources)) diagnostics.push({ code: p.code, severity: 'error', source: null, message: `${p.message} Sync, preview and publish of this site refuse until it is fixed; delivery is not affected.` });
   }
+  diagnostics.push(...retiredEntryDiagnostics(site, rawSourcesOf(raw)));
   const resolved = new Map<string, SourceConfig>((site?.sources ?? []).map((s) => [s.id, s]));
   const pushed = await pushedSources(site?.sources ?? []);
   const states = await credentialStates(rawSourcesOf(raw), env);
@@ -289,7 +291,7 @@ export async function siteSources(raw: JsonObject, site: Site | null, { registry
       acceptances: identity.acceptances.length,
       backfilledAt: identity.backfilledAt,
       verifiedHeads: identity.heads,
-      boundSources: identity.sourceIds.filter((row) => identity.bindings.some((b) => b.source === row.source)).map((row) => ({ source: row.source, plugin: row.plugin, pages: identity.bindings.filter((b) => b.source === row.source).length })),
+      boundSources: identity.sourceIds.filter((row) => !site?.retired?.includes(row.source) && identity.bindings.some((b) => b.source === row.source)).map((row) => ({ source: row.source, plugin: row.plugin, pages: identity.bindings.filter((b) => b.source === row.source).length })),
     },
     diagnostics,
   };
@@ -358,7 +360,7 @@ export function mergeSources(current: unknown, requested: unknown): SourcesMerge
   const listed = new Set(requested.filter(isObject).map((s) => s.id));
   const removed = before.map((s) => (typeof s.id === 'string' ? s.id : '')).filter((id) => id && !listed.has(id));
   for (const id of removed) {
-    fields[`sources.${id}`] = `Removing or renaming source "${id}" is CLI-only (edit the file; a bound source cannot be removed or renamed at all — disable it instead with enabled: false).`;
+    fields[`sources.${id}`] = `Removing or renaming source "${id}" is CLI-only (foliwake source remove, once it is disabled; a source is never renamed).`;
     code ??= 'SOURCE_REMOVAL_CLI_ONLY';
   }
   return { sources: out, fields, code, removed };
@@ -409,20 +411,8 @@ export async function validateSiteSources({ site, afterRaw, beforeRaw, registry 
     if (problem.code === 'SOURCE_PLUGIN_UNAVAILABLE') code = 'SOURCE_PLUGIN_UNAVAILABLE';
     else code ??= 'SOURCE_CONFIG_INVALID';
   }
-  // Bound sources: refuse only what this edit introduces.
-  let identity: IdentityState = EMPTY_IDENTITY;
-  try {
-    identity = await readIdentityFile(site.dbPath, site.id);
-  } catch {
-    identity = EMPTY_IDENTITY;
-  }
-  const beforePicks = before.map((s) => ({ id: String(s.id), plugin: String(s.plugin) }));
-  const existing = new Set(boundSourceProblems(identity, beforePicks).map((p) => p.message));
-  for (const problem of boundSourceProblems(identity, site.sources)) {
-    if (beforeRaw && existing.has(problem.message)) continue;
-    const id = /source "([^"]+)"/.exec(problem.message)?.[1] ?? '';
-    fields[problem.code === 'SOURCE_BOUND_PLUGIN_CHANGED' ? `sources.${id}.plugin` : `sources.${id}`] = problem.message;
-    code = problem.code === 'SOURCE_BOUND_ID_REMOVED' || problem.code === 'SOURCE_BOUND_PLUGIN_CHANGED' ? problem.code : code;
-  }
+  const bound = await boundEditProblems(site, beforeRaw ? before : null, after);
+  Object.assign(fields, bound.fields);
+  code = bound.code ?? code;
   return { code, fields, problems };
 }

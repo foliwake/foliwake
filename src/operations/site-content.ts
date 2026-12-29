@@ -39,7 +39,7 @@ export interface ContentRoot {
   /** Pages of the pinned snapshots not read by the selecting sync (W5): refused for live publication. */
   notReread: NotReread[];
   /** Page IDs ↔ sources (persisted bindings) and the ledger. */
-  identity: Pick<IdentityState, 'bindings' | 'ledger'>;
+  identity: Pick<IdentityState, 'bindings' | 'ledger' | 'retired'>;
   /** New page IDs were not verified against the store (read-only commands). */
   provisional: boolean;
   /** Page ID → path of the content root (null: no published-path check needed). */
@@ -54,7 +54,7 @@ export const fixedRoot = (root: string): ContentRoot => ({
   sourceRoots: null,
   stale: [],
   notReread: [],
-  identity: { bindings: [], ledger: [] },
+  identity: { bindings: [], ledger: [], retired: [] },
   provisional: false,
   pages: null,
   mapper: null,

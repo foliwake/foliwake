@@ -9,6 +9,7 @@ import type {
   LedgerHead,
   LedgerRow,
   LedgerState,
+  RetiredSource,
   SourceIdRow,
 } from './identity-schema.js';
 import { openStateReadOnly } from './state-db.js';
@@ -114,6 +115,27 @@ function toHead(value: unknown): LedgerHead {
   return { channel: value.channel, site_release: value.site_release, generation };
 }
 
+function toRetired(value: unknown): RetiredSource {
+  const version = isRecord(value) ? integer(value.version) : null;
+  if (
+    !isRecord(value) ||
+    typeof value.source !== 'string' ||
+    typeof value.plugin !== 'string' ||
+    version === null ||
+    typeof value.retired_at !== 'string' ||
+    typeof value.retired_by !== 'string'
+  )
+    throw new Error('retired_sources row is malformed');
+  return {
+    source: value.source,
+    plugin: value.plugin,
+    version,
+    retired_at: value.retired_at,
+    retired_by: value.retired_by,
+    checked_preview: nullableString(value.checked_preview),
+  };
+}
+
 /** The page's current paths (live and preview now), else its last known path. */
 export function currentPaths(row: Pick<LedgerRow, 'path' | 'live_path' | 'preview_path'>): string[] {
   const now = [...new Set([row.live_path, row.preview_path].filter((p): p is string => p !== null))];
@@ -122,6 +144,25 @@ export function currentPaths(row: Pick<LedgerRow, 'path' | 'live_path' | 'previe
 
 export const hasTable = (db: DatabaseSync, name: string): boolean =>
   db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+
+/** Page ID → the source item it is bound to. */
+export function bindingsByPage(db: DatabaseSync, site: string): Map<string, { source: string; native_id: string }> {
+  if (!hasTable(db, 'source_bindings')) return new Map();
+  const rows = db.prepare('SELECT source, native_id, page_id FROM source_bindings WHERE site = ?').all(site);
+  return new Map(
+    rows.map((row) => [String(row.page_id), { source: String(row.source), native_id: String(row.native_id) }]),
+  );
+}
+
+/** The sources of the site taken out for good, oldest first; none in a database from before there were any. */
+export function readRetiredSources(db: DatabaseSync, site: string): RetiredSource[] {
+  if (!hasTable(db, 'retired_sources')) return [];
+  const columns = 'source, plugin, version, retired_at, retired_by, checked_preview';
+  return db
+    .prepare(`SELECT ${columns} FROM retired_sources WHERE site = ? ORDER BY version`)
+    .all(site)
+    .map(toRetired);
+}
 
 /** The identity state of a site (the tables must exist). */
 export function readIdentityState(db: DatabaseSync, site: string): IdentityState {
@@ -160,6 +201,7 @@ export function readIdentityState(db: DatabaseSync, site: string): IdentityState
     ledger,
     acceptances,
     heads,
+    retired: readRetiredSources(db, site),
     backfilledAt: isRecord(marker) && typeof marker.value === 'string' ? marker.value : null,
   };
 }
@@ -170,6 +212,7 @@ export const EMPTY_IDENTITY: IdentityState = Object.freeze({
   ledger: [],
   acceptances: [],
   heads: [],
+  retired: [],
   backfilledAt: null,
 });
 

@@ -10,6 +10,9 @@
 // A snapshot is renamed before it is deleted: it is whole or it is gone, and a run that stops halfway leaves a
 // `removing-*` directory that the next one deletes.
 //
+// The files of a source taken out of the site for good go by rules of their own (retired-cleanup.ts), in the same
+// runs: also in the one after a sync of another source, because no sync of its own follows.
+//
 // Runs under the state lease (the selection and the objects' interning run under it too), after every sync that
 // selected another snapshot, and as `foliwake source gc` (a dry run unless --apply). Each run that removes
 // something is journaled in the state database (`source_gc`).
@@ -18,6 +21,9 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { count, phase } from '../observability/timings.js';
+import type { RetiredSource } from './identity-schema.js';
+import { readRetiredSources } from './identity-read.js';
+import { mayBeCleaned } from './retired-cleanup.js';
 import { type SnapshotId, type SourceSite, readManifest, readSelection, sourceDir } from './snapshot-records.js';
 import { FOREVER, type SnapshotRetention, type SnapshotSetting, retentionOf } from './snapshot-retention.js';
 import { entriesOf, fileKey, filesUnder, groupBytes } from './snapshot-sizes.js';
@@ -28,7 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const REMOVING = 'removing-';
 
 /** Why a snapshot is kept, in the order asked: one snapshot counts once, under its first reason. */
-export const KEPT_REASONS = ['selected', 'operations', 'preview', 'recent', 'young'] as const;
+export const KEPT_REASONS = ['selected', 'operations', 'preview', 'retired', 'recent', 'young'] as const;
 export type KeptReason = (typeof KEPT_REASONS)[number];
 
 type GcSite = Pick<SourceSite, 'id' | 'stateDir' | 'snapshots' | 'configFile'>;
@@ -70,6 +76,8 @@ interface GcPlan {
   skipped: string[];
   /** Directories an interrupted run renamed and did not finish deleting. */
   leftovers: string[];
+  /** Sources taken out for good of which nothing is held any more: their whole folder goes. */
+  emptied: string[];
 }
 
 /** What the rules ask about the snapshots of one source. */
@@ -78,6 +86,8 @@ interface Rules {
   uses: OperationUses;
   retention: SnapshotRetention;
   now: number;
+  /** The source was taken out for good; null: it was not. */
+  retired: RetiredSource | null;
 }
 
 const snapshotsDir = (site: GcSite, source: string): string => path.join(sourceDir(site, source), 'snapshots');
@@ -115,11 +125,12 @@ async function snapshotsOf(
 
 /** The first reason that keeps the snapshot; null: none does. `index`: its place in the order of use. */
 function reasonFor({ snapshot, usedAt }: Candidate, index: number, rules: Rules): KeptReason | null {
-  const { selected, uses, now } = rules;
+  const { selected, uses, now, retired } = rules;
   const { keepDays, keepLast } = rules.retention;
   if (snapshot === selected) return 'selected';
   if (uses.unfinished.has(snapshot)) return 'operations';
   if (uses.preview.has(snapshot)) return 'preview';
+  if (retired) return mayBeCleaned(retired, now) ? null : 'retired';
   if (index < keepLast.value) return 'recent';
   return keepDays.value === FOREVER || now - usedAt < keepDays.value * DAY_MS ? 'young' : null;
 }
@@ -134,20 +145,27 @@ async function currentSetting({ id, configFile, snapshots }: GcSite): Promise<Sn
   return chooseSite(await loadProjectConfig({ file: configFile }), id).snapshots;
 }
 
-async function sourcesOf(site: GcSite, only: string | null): Promise<string[]> {
+type Retired = ReadonlyMap<string, RetiredSource>;
+
+/** The sources with a folder here: all, or `only` that one and those taken out for good. */
+async function sourcesOf(site: GcSite, only: string | null, retired: Retired): Promise<string[]> {
   const names = (await entriesOf(path.join(site.stateDir, 'sources'))).map(({ name }) => name);
-  return names.filter((name) => !name.startsWith('.') && (only === null || name === only));
+  return names.filter((name) => !name.startsWith('.') && (only === null || name === only || retired.has(name)));
 }
+
+/** What the selections of a source taken out for good hold: nothing. */
+const NO_USES: ReadonlyMap<string, SelectedUse> = new Map();
 
 /** Which snapshots go (no rule holds them), and which each rule keeps. Throws when that cannot be told. */
 async function gcPlan(site: GcSite, db: DatabaseSync, now: number, only: string | null): Promise<GcPlan> {
   const uses = operationUses(db);
   const retention = retentionOf(await currentSetting(site));
-  const keep: GcPlan['keep'] = { selected: [], operations: [], preview: [], recent: [], young: [] };
-  const plan: GcPlan = { retention, remove: [], keep, skipped: [], leftovers: [] };
-  for (const source of await sourcesOf(site, only)) {
-    const current = await readSelection(site, source);
-    const selections = selectedUses(db, site.id, source, current);
+  const retired = new Map(readRetiredSources(db, site.id).map((row) => [row.source, row]));
+  const keep: GcPlan['keep'] = { selected: [], operations: [], preview: [], retired: [], recent: [], young: [] };
+  const plan: GcPlan = { retention, remove: [], keep, skipped: [], leftovers: [], emptied: [] };
+  for (const source of await sourcesOf(site, only, retired)) {
+    const current = retired.has(source) ? null : await readSelection(site, source);
+    const selections = retired.has(source) ? NO_USES : selectedUses(db, site.id, source, current);
     if (selections === null) {
       plan.skipped.push(source);
       continue;
@@ -155,12 +173,16 @@ async function gcPlan(site: GcSite, db: DatabaseSync, now: number, only: string 
     const names = (await entriesOf(snapshotsDir(site, source))).map(({ name }) => name);
     const left = names.filter((name) => name.startsWith(REMOVING));
     plan.leftovers.push(...left.map((name) => path.join(snapshotsDir(site, source), name)));
-    const rules: Rules = { selected: current?.snapshot ?? null, uses, retention, now };
+    const retirement = retired.get(source) ?? null;
+    const rules: Rules = { selected: current?.snapshot ?? null, uses, retention, now, retired: retirement };
     const candidates = await snapshotsOf(site, source, names, selections, uses);
+    const reasons = candidates.map((candidate, index) => reasonFor(candidate, index, rules));
     candidates.forEach((candidate, index) => {
-      const reason = reasonFor(candidate, index, rules);
+      const reason = reasons[index];
       (reason === null ? plan.remove : keep[reason]).push(candidate);
     });
+    const isHeld = reasons.some((reason) => reason !== null);
+    if (retirement && !isHeld && mayBeCleaned(retirement, now)) plan.emptied.push(source);
   }
   return plan;
 }
@@ -200,22 +222,30 @@ async function removeSnapshot(folder: string): Promise<void> {
   await rm(leaving, { recursive: true, force: true });
 }
 
-async function removePlanned(site: GcSite, { remove, leftovers }: GcPlan): Promise<void> {
+async function removePlanned(site: GcSite, { remove, leftovers, emptied }: GcPlan): Promise<void> {
   for (const leftover of leftovers) await rm(leftover, { recursive: true, force: true });
   for (const candidate of remove) await removeSnapshot(folderOf(site, candidate));
+  for (const source of emptied) await rm(sourceDir(site, source), { recursive: true, force: true });
+}
+
+/** Every folder that goes, each once: a source's whole folder in place of what is in it. */
+function goingFolders(site: GcSite, { remove, leftovers, emptied }: GcPlan): string[] {
+  const whole = emptied.map((source) => sourceDir(site, source));
+  const single = [...leftovers, ...remove.map((one) => folderOf(site, one))];
+  return [...whole, ...single.filter((folder) => !whole.some((dir) => folder.startsWith(dir + path.sep)))];
 }
 
 /** The links that go with the plan, counted before anything is removed. */
-async function plannedLinks(site: GcSite, { remove, leftovers }: GcPlan): Promise<Map<string, number>> {
+async function plannedLinks(site: GcSite, plan: GcPlan): Promise<Map<string, number>> {
   const taken = new Map<string, number>();
-  for (const folder of [...leftovers, ...remove.map((one) => folderOf(site, one))]) await linksIn(folder, taken);
+  for (const folder of goingFolders(site, plan)) await linksIn(folder, taken);
   return taken;
 }
 
 async function plannedBytes(site: GcSite, plan: GcPlan): Promise<NonNullable<GcReport['bytes']>> {
   const folders = (candidates: readonly Candidate[]) => candidates.map((one) => folderOf(site, one));
   const kept = KEPT_REASONS.map((name) => ({ name, folders: folders(plan.keep[name]) }));
-  const removed = { name: 'removed', folders: [...plan.leftovers, ...folders(plan.remove)] };
+  const removed = { name: 'removed', folders: goingFolders(site, plan) };
   const bytes = await groupBytes([...kept, removed], objectsDir(site.stateDir));
   return bytes as NonNullable<GcReport['bytes']>;
 }
@@ -228,7 +258,7 @@ function countsOf(keep: GcPlan['keep']): GcReport['kept'] {
 export interface GcOptions {
   dryRun: boolean;
   now?: number;
-  /** One source's snapshots (after its selection), and the objects only when one of them went. */
+  /** One source's snapshots (after its selection) and retired ones', and the objects only when one of them went. */
   only?: string | null;
   /** Also measure the disk space of each group: it reads the size of every file. */
   measure?: boolean;
@@ -244,7 +274,7 @@ export async function collectSnapshots(
   const bytes = measure ? { bytes: await plannedBytes(site, plan) } : {};
   const taken = dryRun ? await plannedLinks(site, plan) : new Map<string, number>();
   if (!dryRun) await removePlanned(site, plan);
-  const isNothingToSweep = only !== null && plan.remove.length === 0 && plan.leftovers.length === 0;
+  const isNothingToSweep = only !== null && goingFolders(site, plan).length === 0;
   const report: GcReport = {
     dryRun,
     retention: plan.retention,

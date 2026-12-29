@@ -318,7 +318,7 @@ export async function syncSource(site: SourceSite, sourceId: string, options: Sy
     let verification: { state: IdentityState; verified: boolean };
     let refusal: { code: string; message: string } | null = null;
     try {
-      verification = ledger ? verifyIdentity(db, site.id, fresh, now) : { state: (ensureIdentityTables(db, site.id), readIdentityState(db, site.id)), verified: true };
+      verification = ledger ? verifyIdentity(db, site.id, fresh, now, site.sources) : { state: (ensureIdentityTables(db, site.id), readIdentityState(db, site.id)), verified: true };
     } catch (error) {
       if (!(error instanceof SourceError)) throw error;
       // Every verification failure keeps its own code (lost DB, foreign DB, stale backup, provenance, history limit).

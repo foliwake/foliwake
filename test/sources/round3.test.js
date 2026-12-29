@@ -222,7 +222,7 @@ describe('acceptance, --content, plugin exceptions, addresses, freshness, limits
     await put('refs/live.json', { schema: 'site-ref/1', site: site.id, channel: 'live', generation: 3, site_release: 'sr_3', operation: 'o', committed_at: 't' });
     const limited = storePagesReader(store, site.id, { maxChain: 2 });
     await withStateLease(site, 'test', () => new Date(), async (db) => {
-      assert.throws(() => verifyIdentity(db, site.id, { heads: { live: null, preview: null }, pages: [], error: { code: 'SOURCE_HISTORY_LIMIT', message: 'x' } }, () => new Date()), (e) => e.code === 'SOURCE_HISTORY_LIMIT');
+      assert.throws(() => verifyIdentity(db, site.id, { heads: { live: null, preview: null }, pages: [], error: { code: 'SOURCE_HISTORY_LIMIT', message: 'x' } }, () => new Date(), site.sources), (e) => e.code === 'SOURCE_HISTORY_LIMIT');
     });
     const read = await limited({ live: null, preview: null });
     assert.equal(read.error.code, 'SOURCE_HISTORY_LIMIT');
