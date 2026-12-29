@@ -6,6 +6,7 @@
 import { type Dirent, closeSync, lstatSync, openSync, readSync, readdirSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 
+import { TEMPORARY } from '../../shared/publish-file.js';
 import { isRebuiltCacheFolder } from '../../sites/rebuilt-caches.js';
 
 /** A backup, or an archive given to a restore, that cannot be used; the message is for the operator. */
@@ -35,13 +36,20 @@ export const SQLITE_MAGIC = 'SQLite format 3\0';
 /** Entries in one archive, at most: a restore holds the name of each in memory. */
 export const MAX_ENTRIES = 1_000_000;
 
+const LOCKS = [BACKUP_LOCK, START_LOCK];
+/** A folder of copies that was moved out of the way (archive.ts). */
+export const isLeftFolder = (name: string): boolean => /^\.backup-snapshots\.left-[0-9a-f]{8}$/.test(name);
+
 export const isThere = (file: string): boolean => lstatSync(file, { throwIfNoEntry: false }) !== undefined;
 
 /** Whether an entry directly in the data folder belongs to the tools that work on it, and is no data. */
-export const isToolEntry = (name: string): boolean =>
-  [SNAPSHOTS, BACKUP_LOCK, RESTORE, START_LOCK].includes(name.replace(SIDE_FILE, '')) ||
-  // A folder of copies out of the way, and a lock file that was not finished.
-  [LEFT_SNAPSHOTS, `${BACKUP_LOCK}.`, `${START_LOCK}.`].some((beginning) => name.startsWith(beginning));
+export function isToolEntry(name: string): boolean {
+  if (name === SNAPSHOTS || isLeftFolder(name)) return true;
+  return isReserved(name) || (TEMPORARY.test(name) && LOCKS.includes(name.replace(TEMPORARY, '')));
+}
+
+/** The locks, with the files that SQLite keeps beside them, and the folder of a restore: no archive may bring them. */
+export const isReserved = (name: string): boolean => name === RESTORE || LOCKS.includes(name.replace(SIDE_FILE, ''));
 
 /** Whether a folder of the data folder is a cache the server rebuilds: `state/<site>/…`, where a server keeps them. */
 export function isRebuiltCache(relative: string): boolean {

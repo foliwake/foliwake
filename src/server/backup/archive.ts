@@ -17,6 +17,7 @@ import {
   SNAPSHOTS,
   WITHOUT_BACKUP,
   foldersOf,
+  isLeftFolder,
 } from './data-files.js';
 import { giveToOwnerOf } from './owner.js';
 
@@ -105,7 +106,7 @@ function clearStaging(dataDir: string): void {
   } catch {
     renameSync(staging, path.join(dataDir, `${LEFT_SNAPSHOTS}${randomBytes(4).toString('hex')}`));
   }
-  const left = readdirSync(dataDir).filter((name) => name.startsWith(LEFT_SNAPSHOTS));
+  const left = readdirSync(dataDir).filter(isLeftFolder);
   for (const name of left) {
     try {
       rmSync(path.join(dataDir, name), { recursive: true, force: true });

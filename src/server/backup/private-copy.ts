@@ -76,13 +76,8 @@ export class PrivateCopies {
   add(source: string, name: string): void {
     const target = path.join(this.root, name);
     this.#folder(path.dirname(target));
-    // Its own name, so that a run that is killed leaves at most this one file, and the next one replaces it.
-    const temp = `${target}.restoring`;
-    if (isSameFile(source, target)) {
-      rmSync(temp, { force: true });
-      return chmodSync(target, PRIVATE_FILE);
-    }
-    copyPrivately(source, target, { temp, prepare: () => giveToOwnerOf(this.root, temp) });
+    if (isSameFile(source, target)) return chmodSync(target, PRIVATE_FILE);
+    copyPrivately(source, target, { prepare: (temp) => giveToOwnerOf(this.root, temp) });
     this.#made.push(() => rmSync(target, { force: true }));
   }
 

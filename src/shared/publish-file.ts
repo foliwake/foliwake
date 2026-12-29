@@ -21,9 +21,13 @@ export interface PublishOptions {
   isNew?: boolean;
   /** Called with the complete temporary file, before it is put in its place: its owner, for example. */
   prepare?: (temp: string) => void;
-  /** A name for the temporary file, so that the next run replaces what a killed one left. */
-  temp?: string;
 }
+
+/** How the name of a temporary file ends: one that a killed process left is known by it. */
+export const TEMPORARY = /\.\d+\.[0-9a-f]{12}\.tmp$/;
+
+/** What a system answers that cannot sync a folder. */
+const CANNOT_SYNC = new Set(['EINVAL', 'EPERM', 'EACCES', 'EISDIR', 'EBADF', 'ENOTSUP', 'EOPNOTSUPP']);
 
 /** Puts `temp` in the place of `file` if nothing is there. Some mounted folders have no links between files. */
 export function moveToNew(temp: string, file: string): void {
@@ -46,8 +50,8 @@ function syncFolder(folder: string): void {
   try {
     fd = openSync(folder, 'r');
     fsyncSync(fd);
-  } catch {
-    // The file itself is synced.
+  } catch (error) {
+    if (!CANNOT_SYNC.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
   } finally {
     if (fd !== null) closeSync(fd);
   }
@@ -55,10 +59,9 @@ function syncFolder(folder: string): void {
 
 /** Writes `file` (0600) completely or not at all. `write` returns how many bytes the file must have. */
 export function publishWhole(file: string, write: (fd: number) => number, options: PublishOptions = {}): void {
-  const temp = options.temp ?? `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  if (options.temp !== undefined) rmSync(temp, { force: true });
+  const temp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const fd = openSync(temp, 'wx', 0o600);
   try {
-    const fd = openSync(temp, 'wx', 0o600);
     try {
       const expected = write(fd);
       fsyncSync(fd);

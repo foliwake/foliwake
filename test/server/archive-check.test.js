@@ -296,12 +296,103 @@ describe('where an instance is restored', () => {
       [outside, { settingsDir: path.join(data, 'settings') }, /lie in one another/],
       [outside, { settingsDir: path.join(other, 'link', 'settings') }, /lie in one another/],
       [outside, { settingsDir: root }, /lie in one another/],
-      [outside, { settingsDir: path.dirname(outside) }, /lies in the settings folder/],
     ];
     for (const [archive, options, message] of refused) {
       await assert.rejects(restoreDataDir(data, archive, options), message);
       assert.deepEqual([readdirSync(data), readdirSync(path.dirname(kept))], [['.restore'], ['backup.tar.gz']]);
     }
+  });
+
+  /** An archive of an instance with these included files, by their names below `include/`. */
+  function archiveWith(included) {
+    const { '.backup-snapshots/.instance/include/proxy.conf': _proxy, ...files } = FILES;
+    for (const [name, text] of Object.entries(included)) {
+      files[`.backup-snapshots/.instance/include/${name}`] = Buffer.from(text);
+    }
+    const include = Object.keys(included).map((name) => ({ path: `/${name}`, name }));
+    return archiveOf({ files, listed: files, manifest: { ...instanceManifest(), include } });
+  }
+
+  const foldersIn = (root) => ['data', 'settings', 'outside'].map((name) => path.join(root, name));
+
+  test('no file is removed for its name: neither an included one nor one of the operator', T, async () => {
+    const [data, settingsDir] = foldersIn(mkdtempSync(path.join(tmp, 'named-')));
+    mkdirSync(settingsDir);
+    writeFileSync(path.join(settingsDir, '.env.restoring'), 'mine');
+    const archive = archiveWith({ 'x.restoring': 'first', x: 'second' });
+    // With a slash at the end, as a shell completes it.
+    await restoreDataDir(`${data}/`, archive, { settingsDir: `${settingsDir}/` });
+    const read = (name) => readFileSync(path.join(settingsDir, name), 'utf8');
+    assert.deepEqual(['.env.restoring', 'include/x.restoring', 'include/x'].map(read), ['mine', 'first', 'second']);
+  });
+
+  test('an archive in the settings folder is restored from there, and stays', T, async () => {
+    const [data, settingsDir] = foldersIn(mkdtempSync(path.join(tmp, 'beside-')));
+    const archive = path.join(settingsDir, 'backups', 'backup.tar.gz');
+    mkdirSync(path.dirname(archive), { recursive: true });
+    copyFileSync(archiveOf({}), archive);
+    await restoreDataDir(data, archive, { settingsDir });
+    assert.deepEqual(readdirSync(settingsDir).sort(), ['.env', 'backups', 'compose.yaml', 'include']);
+    assert.ok(existsSync(archive));
+  });
+
+  test('a file outside, below a link in the settings folder, is not even read', T, async () => {
+    const [data, settingsDir, outside] = foldersIn(mkdtempSync(path.join(tmp, 'unread-')));
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, 'proxy.conf'), 'proxy');
+    mkdirSync(path.join(settingsDir, 'include'), { recursive: true });
+    symlinkSync(outside, path.join(settingsDir, 'include/deep'));
+    const real = fs.readFileSync;
+    const reads = [];
+    fs.readFileSync = (file, ...rest) => {
+      reads.push(String(file));
+      return real(file, ...rest);
+    };
+    syncBuiltinESMExports();
+    try {
+      const archive = archiveWith({ 'deep/proxy.conf': 'proxy' });
+      await assert.rejects(restoreDataDir(data, archive, { settingsDir }), /exists already/);
+    } finally {
+      fs.readFileSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual(
+      reads.filter((file) => file.includes('include/deep') && file.startsWith(settingsDir)),
+      [],
+    );
+  });
+
+  test('one folder mounted at two places is one folder', T, async () => {
+    const [data, settingsDir] = foldersIn(mkdtempSync(path.join(tmp, 'mounted-')));
+    for (const folder of [data, settingsDir]) mkdirSync(folder);
+    const real = fs.statSync;
+    // As two mounts of a folder answer: other paths, the same device and number.
+    fs.statSync = (file, ...rest) => real(String(file).replace(settingsDir, data), ...rest);
+    syncBuiltinESMExports();
+    try {
+      for (const place of [settingsDir, path.join(settingsDir, 'not/there')]) {
+        await assert.rejects(restoreDataDir(data, archiveOf({}), { settingsDir: place }), /lie in one another/);
+      }
+    } finally {
+      fs.statSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.deepEqual([readdirSync(data), readdirSync(settingsDir)], [[], []]);
+  });
+
+  test('an archive brings no lock and no restore of its own', T, async () => {
+    for (const name of ['.first-start.lock', '.backup.lock', '.backup.lock-journal', '.restore/swap.json']) {
+      const options = { last: [file(name, 'x')], manifest: dataOnly() };
+      await assertRefused(archiveOf(options), /has a reserved name/, { settings: false });
+    }
+    // An older engine archives the empty lock file of this one as data.
+    const [data] = foldersIn(mkdtempSync(path.join(tmp, 'locks-')));
+    const archive = archiveOf({ last: [file('.backup.lock', '')], manifest: dataOnly() });
+    await restoreDataDir(data, archive);
+    const locks = () => ['.backup.lock', '.first-start.lock'].map((name) => fs.statSync(path.join(data, name)).ino);
+    const before = locks();
+    await restoreDataDir(data, archive, { replace: true });
+    assert.deepEqual(locks(), before);
   });
 
   test('settings are not written through a link out of their folder', T, async () => {
@@ -359,10 +450,12 @@ describe('where an instance is restored', () => {
       const isDone = /The restore that was stopped is finished now|is not empty/.test(again);
       assert.ok(again === null || isDone, again);
       assert.deepEqual(contentOf(data).sort(), ['foliwake.env', 'state']);
-      assert.deepEqual(readdirSync(settingsDir).sort(), ['.env', 'compose.yaml', 'include'], `killed before ${nth}`);
+      // A temporary file of the killed run may stay; it has a name that no file of the operator has.
+      const whole = (folder) => readdirSync(folder).filter((name) => !/\.\d+\.[0-9a-f]{12}\.tmp$/.test(name));
+      assert.deepEqual(whole(settingsDir).sort(), ['.env', 'compose.yaml', 'include'], `killed before ${nth}`);
       const env = readFileSync(path.join(settingsDir, '.env'));
       assert.deepEqual(env, FILES['.backup-snapshots/.instance/.env']);
-      assert.deepEqual(readdirSync(path.join(settingsDir, 'include')), ['proxy.conf']);
+      assert.deepEqual(whole(path.join(settingsDir, 'include')), ['proxy.conf']);
     }
     assert.ok(nth > 15, `${nth} moments`);
   });

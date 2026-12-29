@@ -10,8 +10,8 @@ import { readArchive } from './archive-reader.js';
 import type { BackupSummary } from './archive.js';
 import { withBackupLock, withoutStarts } from './data-locks.js';
 import { doOverlap } from './places.js';
-import { DataBackupError, PRIVATE_FILE, PRIVATE_FOLDER, SNAPSHOTS, listData } from './data-files.js';
-import { INCLUDED, INSTANCE, type ReadInstanceManifest } from './manifest.js';
+import { DataBackupError, PRIVATE_FILE, PRIVATE_FOLDER, SNAPSHOTS, foldersOf, listData } from './data-files.js';
+import { INSTANCE, type ReadInstanceManifest } from './manifest.js';
 import { giveToOwnerOf } from './owner.js';
 import { PrivateCopies, isSameFile } from './private-copy.js';
 import { dataEntries, decideSwap, finishSwap, isSwapDecided, newDataFolder, settleRestore } from './swap.js';
@@ -69,12 +69,13 @@ function instanceOf(manifest: Awaited<ReturnType<typeof readArchive>>, wantsSett
 function placeSettings(fresh: string, settingsDir: string, { settingsNames }: ReadInstanceManifest): PrivateCopies {
   const from = path.join(fresh, SNAPSHOTS, INSTANCE);
   const names = settingsNames.map((name) => path.relative(INSTANCE, name));
-  const isTaken = (name: string) => {
-    const stats = lstatSync(path.join(settingsDir, name), { throwIfNoEntry: false });
-    if (!stats) return false;
-    return name === INCLUDED ? !stats.isDirectory() : !isSameFile(path.join(from, name), path.join(settingsDir, name));
-  };
-  const taken = [INCLUDED, ...names].find(isTaken);
+  const statsOf = (name: string) => lstatSync(path.join(settingsDir, name), { throwIfNoEntry: false });
+  const isNoFolder = (name: string) => statsOf(name)?.isDirectory() === false;
+  // Every folder on the way first: a file below a link is never looked at.
+  const isTaken = (name: string) =>
+    foldersOf([name]).some(isNoFolder) ||
+    (statsOf(name) !== undefined && !isSameFile(path.join(from, name), path.join(settingsDir, name)));
+  const taken = names.find(isTaken);
   if (taken !== undefined) throw settingsExist(path.join(settingsDir, taken));
   const copies = new PrivateCopies(settingsDir);
   try {
@@ -97,9 +98,6 @@ async function checkPlaces(dataDir: string, fromFile: string, settingsDir: strin
   if (settingsDir === null) return;
   if (await doOverlap(dataDir, settingsDir)) {
     throw new DataBackupError(`The data folder ${dataDir} and the settings folder ${settingsDir} lie in one another.`);
-  }
-  if (await doOverlap(settingsDir, fromFile)) {
-    throw new DataBackupError(`${fromFile} lies in the settings folder ${settingsDir}: move it out of it first.`);
   }
 }
 
@@ -135,6 +133,7 @@ async function restoreInto(dataDir: string, fromFile: string, options: RestoreOp
     finishSwap(dataDir);
     return { files, databases: manifest.databases.length, instance };
   } catch (error) {
+    isDecided ||= isSwapDecided(dataDir);
     // A swap that was decided is finished by the next restore, backup or start of the server.
     if (!isDecided) {
       settings?.undo();
@@ -145,19 +144,23 @@ async function restoreInto(dataDir: string, fromFile: string, options: RestoreOp
 }
 
 /**
- * Restores a backup into `dataDir`, which must be empty (or absent); `replace` puts it in place of what is there. The
+ * Restores a backup into `dataFolder`, which must be empty (or absent); `replace` puts it in place of what is there. The
  * present data stays until the new data is complete, so both must fit on the disk for a moment.
  */
 export async function restoreDataDir(
-  dataDir: string,
-  fromFile: string,
-  options: RestoreOptions = {},
+  dataFolder: string,
+  archive: string,
+  { replace = false, settingsDir: settingsFolder = null }: RestoreOptions = {},
 ): Promise<RestoreSummary> {
+  const [dataDir, fromFile] = [path.resolve(dataFolder), path.resolve(archive)];
+  const settingsDir = settingsFolder === null ? null : path.resolve(settingsFolder);
   if (!existsSync(fromFile)) throw new DataBackupError(`${fromFile} does not exist.`);
-  if (options.replace && options.settingsDir) {
+  if (replace && settingsDir) {
     throw new DataBackupError('An instance is restored into an empty folder only.');
   }
-  await checkPlaces(dataDir, fromFile, options.settingsDir ?? null);
+  await checkPlaces(dataDir, fromFile, settingsDir);
   mkdirSync(dataDir, { recursive: true, mode: PRIVATE_FOLDER });
-  return withBackupLock(dataDir, () => withoutStarts(dataDir, () => restoreInto(dataDir, fromFile, options)));
+  return withBackupLock(dataDir, () =>
+    withoutStarts(dataDir, () => restoreInto(dataDir, fromFile, { replace, settingsDir })),
+  );
 }

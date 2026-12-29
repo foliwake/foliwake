@@ -208,6 +208,21 @@ describe('data backup and restore', () => {
     await backupDataDir(data, second);
   });
 
+  test('files whose names only begin like those of the locks are data', async () => {
+    const { data, db } = dataFolder();
+    db.close();
+    const names = ['.backup.lock.notes', '.first-start.lock.d/file', '.backup-snapshots.left-overs'];
+    for (const name of names) put(data, name, name);
+    const left = '.backup.lock.123.0123456789ab.tmp';
+    put(data, left, '');
+    const out = path.join(tmp, 'names.tar.gz');
+    await backupDataDir(data, out);
+    const target = path.join(tmp, 'names');
+    await restoreDataDir(target, out);
+    for (const name of names) assert.equal(readFileSync(path.join(target, name), 'utf8'), name);
+    assert.equal(existsSync(path.join(target, left)), false);
+  });
+
   test('links as site creation and the engine make them, chains too, are kept', async () => {
     const { data, db } = dataFolder();
     db.close();

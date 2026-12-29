@@ -340,7 +340,7 @@ docker run --rm --network none --user 0 \
   <the image of the backup> data restore --from /backup/<archive>.tar.gz --settings /instance
 ```
 
-The data, the settings folder and the archive must lie apart from one another. It never writes over data or settings, puts the settings back as private files (0600, the included files below
+The data and the settings folder must lie apart from one another, and the archive outside of the data. It never writes over data or settings, puts the settings back as private files (0600, the included files below
 `include/`), and does not start the server. Before you do, read `.env` (addresses, ports, `FOLIWAKE_IMAGE`), and make sure
 that the old server does not run any more: two servers must not publish into the same buckets. Then compare each site with
 its bucket, and start:

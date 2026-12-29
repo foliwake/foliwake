@@ -13,12 +13,14 @@ import { createGunzip } from 'node:zlib';
 import { AcquisitionError } from '../../sources/acquisition/errors.js';
 import { type EntryHeader, type Sink, type TarLimits, parseTar } from '../../sources/acquisition/tar.js';
 import {
+  BACKUP_LOCK,
   DataBackupError,
   FILE_LIST,
   MANIFEST,
   SNAPSHOTS,
   SQLITE_MAGIC,
   isInside,
+  isReserved,
   linkProblem,
   MAX_ENTRIES,
 } from './data-files.js';
@@ -98,6 +100,9 @@ class Reading {
   ) {}
 
   async enter(header: EntryHeader): Promise<Sink | null> {
+    // An engine from before this lock takes the empty file for data: it is left out.
+    if (header.path === BACKUP_LOCK && header.kind === 'file' && header.size === 0) return null;
+    if (isReserved(header.path.split('/')[0]!)) throw damaged(`${quoted(header.path)} has a reserved name`);
     this.space?.take(header.size);
     if (header.kind === 'file') return this.#file(header);
     if (header.kind === 'dir') {
