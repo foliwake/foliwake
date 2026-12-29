@@ -153,6 +153,8 @@ foliwake publish              # http://mytest.live.localhost:8080/
 
 `preview` sends the pages of `content/` and the code of your last commit to the server and builds a preview. The
 preview is for signed-in accounts of the site; open it in the browser you signed in with.
+It shows your new text, still with the styles that are live; the orange accent comes with `publish`
+([see new code before it goes live](/guide/operate#review-new-code)).
 
 `publish` lists the pages it will put live and asks first. When the preview has new site code (your style change),
 it says so and asks once to release the code together with the pages, because new code changes every page of the
