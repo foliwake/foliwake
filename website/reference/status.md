@@ -89,7 +89,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | `foliwake` on npm | The command line for servers and projects; it needs no checkout of the engine. See the [CLI reference](/reference/cli). |
 | `foliwake create` | A new site project with sample pages, tests and GitHub workflows; `npm create foliwake` makes the same site code without a server. See [create a site](/guide/create-a-site). |
 | `foliwake dev` | Shows your pages and code while you edit, with local, preview or live content. See [develop a frontend](/guide/frontend-development). |
-| Code releases from CI | With a CI key, a pipeline releases and rolls back code and updates branch previews. A deploy also puts the current text of the live pages live. The key cannot publish chosen pages alone or roll back the whole site. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
+| Code releases from CI | With a CI key, a pipeline releases and rolls back code and updates branch previews. A deploy that goes live also puts the current text of the live pages live. The key cannot publish chosen pages alone or roll back the whole site. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
 | npm packages | Packages to write and check blocks and to show pages in React, Next.js or another app. See the [SDK docs](https://sdk.foliwake.org/reference/). |
 
 ## In draft
