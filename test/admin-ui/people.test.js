@@ -74,7 +74,9 @@ test('invite → accept by signing in → change the role → remove', async () 
   await owner.getByTestId('invite-form').getByTestId('narrow').check();
   await owner.getByTestId('invite-send').click();
   await owner.getByTestId('invite-sent').waitFor();
-  assert.match(await owner.getByTestId('invite-link').innerText(), /\/auth\/sign-in/, 'no mail here: the address to pass on');
+  // No mail here: an address to sign in at would not help, a link printed on the server does.
+  const command = await owner.getByTestId('invite-link').innerText();
+  assert.equal(command, 'foliwake account link --email dev@example.com');
   await owner.locator('[data-testid="invitations"] tr[data-email="dev@example.com"]').waitFor();
 
   // The invited person signs in: in with that role, without the installation's screens.

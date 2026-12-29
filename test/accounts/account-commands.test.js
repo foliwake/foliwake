@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 
+import { openServerAuth } from '../../dist/auth/server-auth.js';
 import { createAcceptanceEnv } from '../acceptance/helpers.js';
 
 let acc;
@@ -29,7 +30,7 @@ test('link: for an existing account only; it needs the public origin', async () 
   assert.equal((await acc.cli('account', 'link', '--email', 'owner@example.com')).code, 2);
 });
 
-test('invite: prints where to sign in; without mail it says so', async () => {
+test('invite: prints where to sign in; without mail it names the command that prints a link', async () => {
   const invited = await acc.cliJson('account', 'invite', '--email', 'author@example.com', '--role', 'author', ...ORIGIN);
   assert.equal(invited.email, 'author@example.com');
   assert.equal(invited.role, 'author');
@@ -38,4 +39,53 @@ test('invite: prints where to sign in; without mail it says so', async () => {
   const again = await acc.cli('account', 'invite', '--email', 'owner@example.com', '--role', 'author', ...ORIGIN);
   assert.equal(again.code, 1);
   assert.match(again.stderr, /already a member/);
+  const shown = await acc.cli('account', 'invite', '--email', 'dev@example.com', '--role', 'developer', ...ORIGIN);
+  assert.match(shown.stdout, /no invitation mail was sent.*foliwake account link --email dev@example\.com/is);
+});
+
+/** The server's accounts, as another process on this server opens them. */
+async function withAuth(work) {
+  const auth = await openServerAuth({ configFile: acc.env.FOLIWAKE_CONFIG, publicOrigin: ORIGIN[1] });
+  try {
+    return await work(auth);
+  } finally {
+    await auth.close();
+  }
+}
+
+const linkOf = (email) => acc.cli('account', 'link', '--email', email, ...ORIGIN);
+
+test('link: an address with an open invitation gets one too; following it once makes the account as invited', async () => {
+  const { link, account } = await acc.cliJson('account', 'link', '--email', 'Author@Example.com', ...ORIGIN);
+  assert.equal(account, null, 'the account is made at the sign-in, not by the command');
+  await withAuth(async ({ accounts, adapter }) => {
+    assert.equal(accounts.store.accountByEmail('author@example.com'), null);
+    const signedIn = await adapter.handle(new Request(link), '10.0.0.1');
+    const cookie = signedIn.headers.get('set-cookie').split(';')[0];
+    const identity = await adapter.identify(new Request(ORIGIN[1], { headers: { cookie } }));
+    const { id } = accounts.accountFor(identity);
+    assert.deepEqual(accounts.grantOf(id).memberships, [{ org: 'default', role: 'author', live: false, sites: null }]);
+    const again = await adapter.handle(new Request(link), '10.0.0.1');
+    assert.equal(again.headers.get('set-cookie'), null, 'a link works once');
+  });
+});
+
+test('link: refused in the same words for a stranger, a revoked and an expired invitation, a disabled account', async () => {
+  await withAuth(async ({ accounts }) => {
+    const { store } = accounts;
+    const invited = { org: 'default', role: 'author', live: false, sites: null, invitedBy: null };
+    store.createInvitation({ ...invited, email: 'late@example.com', expiresAt: Date.now() - 1000 });
+    const gone = store.createInvitation({ ...invited, email: 'gone@example.com', expiresAt: Date.now() + 60_000 });
+    store.revokeInvitation(gone.id);
+    store.disableAccount(store.createAccount({ email: 'off@example.com' }).id);
+    store.createInvitation({ ...invited, email: 'off@example.com', expiresAt: Date.now() + 60_000 });
+  });
+  const answers = [];
+  for (const name of ['nobody', 'late', 'gone', 'off']) {
+    const { code, stdout, stderr } = await linkOf(`${name}@example.com`);
+    assert.deepEqual([code, stdout], [1, ''], name);
+    answers.push(stderr);
+  }
+  assert.match(answers[0], /no active account and no open invitation/);
+  assert.equal(new Set(answers).size, 1);
 });

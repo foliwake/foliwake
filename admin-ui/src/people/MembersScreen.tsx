@@ -214,7 +214,8 @@ function SentNotice({ sent }: { sent: InvitationSent }) {
         <p className="text-muted-foreground">An invitation mail is on its way.</p>
       ) : (
         <p>
-          No mail was sent from this server. Pass this on: sign in with that address at <code data-testid="invite-link">{sent.signIn}</code>
+          No mail was sent from this server. Whoever runs it prints a one-time sign-in link for this address and passes it
+          on: <code data-testid="invite-link">foliwake account link --email {sent.invitation.email}</code>
         </p>
       )}
     </div>

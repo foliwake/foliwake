@@ -1,7 +1,10 @@
 import { Command, Flags } from '@oclif/core';
 
+/** One answer for every address that gets no link, whatever the reason. */
+const NO_LINK = 'There is no active account and no open invitation with this e-mail address on this server.';
+
 export default class AccountLink extends Command {
-  static description = 'Print a one-time sign-in link for an existing account (a server without mail)';
+  static description = 'Print a one-time sign-in link for an account or an invited address (a server without mail)';
 
   static examples = ['<%= config.bin %> account link --email author@example.com'];
 
@@ -9,7 +12,7 @@ export default class AccountLink extends Command {
 
   static flags = {
     config: Flags.string({ description: 'project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder)' }),
-    email: Flags.string({ description: 'e-mail address of the account', required: true }),
+    email: Flags.string({ description: 'e-mail address of the account, or one with an open invitation', required: true }),
     'public-origin': Flags.string({ description: 'where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN)' }),
     'return-to': Flags.string({ description: 'path to open after signing in', default: '/' }),
   };
@@ -17,13 +20,15 @@ export default class AccountLink extends Command {
   async run(): Promise<unknown> {
     const { flags } = await this.parse(AccountLink);
     const { serverAuthFromFlags } = await import('../../account-server.js');
+    const { normaliseEmail } = await import('../../../accounts/store.js');
     const auth = await serverAuthFromFlags(this, flags);
     try {
-      const account = auth.accounts.store.accountByEmail(flags.email);
-      if (!account || account.disabled) this.error('There is no active account with this e-mail address on this server.', { exit: 1 });
-      const link = await auth.adapter.issueSignInLink(account.email, flags['return-to']);
-      this.log(`One-time sign-in link for ${account.email} (15 minutes): ${link}`);
-      return { account: account.id, link };
+      const email = normaliseEmail(flags.email);
+      // The rule of a mailed link: an invited address has no account until it signs in the first time.
+      if (!auth.accounts.mayReceiveLink(email)) this.error(NO_LINK, { exit: 1 });
+      const link = await auth.adapter.issueSignInLink(email, flags['return-to']);
+      this.log(`One-time sign-in link for ${email} (15 minutes): ${link}`);
+      return { account: auth.accounts.store.accountByEmail(email)?.id ?? null, link };
     } finally {
       await auth.close();
     }

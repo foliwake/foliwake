@@ -36,7 +36,11 @@ export default class AccountInvite extends Command {
         mailed = false;
       }
       this.log(`Invited ${invitation.email} to ${invitation.org} as ${invitation.role} until ${new Date(invitation.expiresAt).toISOString()}.`);
-      this.log(`They accept by signing in with that address at ${signIn}${mailed ? '' : ' (no invitation mail was sent; pass this on)'}.`);
+      this.log(`They accept by signing in with that address at ${signIn}.`);
+      if (!mailed) {
+        const command = `${this.config.bin} account link --email ${invitation.email}`;
+        this.log(`No invitation mail was sent. Print a one-time sign-in link and pass it on: ${command}`);
+      }
       return { invitation: invitation.id, email: invitation.email, org: invitation.org, role: invitation.role, signIn, mailed };
     } catch (error) {
       if (error instanceof AccountsError || error instanceof TypeError) this.error(error.message, { exit: 1 });
