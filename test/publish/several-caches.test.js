@@ -93,16 +93,6 @@ async function lostHistory() {
   return { ws, store };
 }
 
-/** Recovery with no cache configured: its purge names none and waits. */
-async function queueWithoutCache(ws, store, settleDelayMs = 0) {
-  const bare = await open(ws, store, { purger: null, settleDelayMs });
-  const { operations } = await bare.recover();
-  await bare.runInvalidations();
-  assert.deepEqual((await bare.status()).pendingByCache.map((row) => [row.target, row.pending]), [[null, 2]]);
-  await bare.close();
-  return operations[0].operationId;
-}
-
 test('a publication purges Varnish in two phases and Cloudflare once, each recorded', async (t) => {
   const caches = fakeCaches();
   const { publisher } = await publishedSite(t, caches.set);
@@ -257,56 +247,16 @@ test('a whole refresh whose last phase was skipped is queued again; one that was
   assert.equal((await publisher.recover()).operations.length, 0);
 });
 
-for (const [name, only, kinds] of [
-  ['both', 'set', ['cloudflare', 'varnish', 'varnish']],
-  ['Cloudflare alone', 'cloudflare', ['cloudflare']],
-  ['Varnish alone', 'varnish', ['varnish', 'varnish']],
-]) {
-  test(`a purge queued without a cache is owed to each one connected afterwards: ${name}`, async (t) => {
-    const caches = fakeCaches();
-    const { ws, store } = await lostHistory();
-    const operationId = await queueWithoutCache(ws, store);
-    const connected = await open(ws, store, { purger: caches[only], settleDelayMs: 0 });
-    t.after(() => connected.close());
-    await connected.recover();
-    await connected.runInvalidations({ wait: true, timeoutMs: 2000 });
-    assert.deepEqual(caches.calls.map((call) => call.kind).sort(), kinds);
-    const rows = connected.invalidations(operationId);
-    assert.ok(rows.every((row) => row.target !== null && row.state === 'acked'), JSON.stringify(rows));
-    assert.equal((await connected.status()).operations.at(-1).state, 'done');
-    assert.equal((await connected.recover()).operations.length, 0);
-  });
-}
-
-test('one of the two fails after a purge without a cache is given to both: only it is still owed', async (t) => {
-  const caches = fakeCaches();
+test('recovery without a cache names none, also when an app subscriber is all there is', async (t) => {
   const { ws, store } = await lostHistory();
-  await queueWithoutCache(ws, store);
-  caches.failing.add('cloudflare');
-  const connected = await open(ws, store, { purger: caches.set, settleDelayMs: 0 });
-  t.after(() => connected.close());
-  await connected.runInvalidations();
-  const status = await connected.status();
-  assert.deepEqual(status.pendingByCache.map(({ target }) => target), ['cloudflare zone z']);
-  assert.equal(status.operations.at(-1).state, 'invalidation_pending');
-});
-
-test('Varnish got the first phase and Cloudflare replaces it: the last phase waits for Varnish', async (t) => {
-  const caches = fakeCaches();
-  const { ws, store } = await lostHistory();
-  await queueWithoutCache(ws, store, 3600000);
-  const varnish = await open(ws, store, { purger: caches.varnish });
-  await varnish.runInvalidations();
-  await varnish.close();
-  assert.deepEqual(caches.calls.map((call) => [call.kind, call.phase]), [['varnish', 'immediate']]);
-  change(ws, 'UPDATE invalidations SET due_at = 0');
-  const cloudflare = await open(ws, store, { purger: caches.cloudflare });
-  t.after(() => cloudflare.close());
-  await cloudflare.runInvalidations();
-  assert.equal(caches.calls.length, 1, 'Cloudflare does not settle what Varnish is owed');
-  const status = await cloudflare.status();
-  assert.deepEqual(status.pendingByCache.map(({ target }) => target), ['varnish http://v']);
-  assert.equal(status.operations.at(-1).state, 'invalidation_pending');
+  const app = { kind: 'app', target: 'app shop', after: 'caches', purge: async () => {} };
+  const publisher = await open(ws, store, { purger: app, settleDelayMs: 0 });
+  t.after(() => publisher.close());
+  const { operations } = await publisher.recover();
+  const { operationId } = operations[0];
+  assert.equal('cache' in decisionOf(ws, operationId), false);
+  const rows = publisher.invalidations(operationId);
+  assert.ok(rows.length > 0 && rows.every((row) => row.target === null && row.state === 'pending'));
 });
 
 test('a whole refresh without the last row of one of its two caches is queued again', async (t) => {

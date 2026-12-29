@@ -3,7 +3,7 @@
 // leads; and the wiring of the commit steps (commit-record.ts, commit-unknown.ts, content-rebase.ts).
 import { prepareRefWrite, writeRefOnce } from '@foliwake/versioned-repository/foliwake-records';
 
-import { commitAtOnce, commitRecord } from './commit-record.js';
+import { type CacheDecision, commitAtOnce, commitRecord, decideCaches } from './commit-record.js';
 import { redirectRecovery } from './redirect-recovery.js';
 import { refPrecondition } from './commit-ref.js';
 import { casReview, unknownCas } from './commit-unknown.js';
@@ -17,7 +17,6 @@ import type { precommitSteps } from './publish-op.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { liveRefRecord } from './records.js';
-import { type CacheDecision, decideCaches } from './refresh-queue.js';
 import type { recordSizeGate } from './size-gate.js';
 import type { PublisherSteps } from './step-types.js';
 import { toldFailure } from './told-failure.js';

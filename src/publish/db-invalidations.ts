@@ -16,7 +16,6 @@ type InvalidationQueries = Pick<
   | 'ackInvalidation'
   | 'retryInvalidation'
   | 'skipPendingInvalidations'
-  | 'dropUnnamedInvalidations'
   | 'allowRefreshRowsPerCache'
   | 'resolvePendingNotRequired'
 >;
@@ -69,9 +68,6 @@ export function invalidationQueries(
         operationId,
         target,
       );
-    },
-    dropUnnamedInvalidations(operationId) {
-      q("DELETE FROM invalidations WHERE operation_id = ? AND state = 'pending' AND target IS NULL").run(operationId);
     },
     allowRefreshRowsPerCache() {
       const indexes = db

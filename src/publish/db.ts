@@ -287,8 +287,6 @@ export interface PublisherDatabase {
   retryInvalidation(id: number, dueAt: number, error: string): void;
   /** The rows of one cache for this operation: its final purge covers its earlier one. */
   skipPendingInvalidations(operationId: string, target: string | null): void;
-  /** Removes the waiting rows that name no cache, for the named ones that take their place in the same transaction. */
-  dropUnnamedInvalidations(operationId: string): void;
   /** Lets one operation hold a row per cache. Rebuilds the table once; only a site with several caches needs it. */
   allowRefreshRowsPerCache(): void;
   /** Marks every pending row of the operation `not_required` (no purge is sent). */

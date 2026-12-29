@@ -96,7 +96,7 @@ export function cacheMembers({
     return row.target === NO_CACHE_TARGET && activePurger?.kind !== 'recording';
   }
 
-  return { activeMembers, hasSeveralCaches, hasCaches, memberFor, isSinglePurge, finalDueAt, recordedWithoutCache };
+  return { activeMembers, hasSeveralCaches, memberFor, isSinglePurge, finalDueAt, recordedWithoutCache };
 }
 
 // ---- app subscribers (contract §8.7) ----

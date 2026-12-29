@@ -20,18 +20,16 @@ const heldReason = (count: number): string =>
 export type InvalidationSteps = Pick<ReturnType<typeof createRowRunner>, 'processRows' | 'recordedWithoutCache'> & {
   activePurger: Purger | null;
   settleDelayMs: number;
-  /** Gives the refreshes that name no cache their caches (refresh-queue.ts); every pass does it first. */
-  nameWaiting: () => void;
   /** The state lease of the operations (an unbounded run waits for it as they do). */
   lock: StateLock;
   /** The same lease, waited for at most a few seconds per pass. */
   refreshLock: StateLock;
 };
 
-/** One pass over the due rows. */
-export function passSteps(
+/** The rows a pass runs. */
+export function runnableSteps(
   { db, nowMs }: PublisherCore,
-  { recordedWithoutCache, processRows, nameWaiting }: InvalidationSteps,
+  { recordedWithoutCache }: Pick<InvalidationSteps, 'recordedWithoutCache'>,
 ) {
   // Due rows, plus rows recorded while no cache was configured (resolved at
   // once: they never wait for a settle delay).
@@ -40,20 +38,14 @@ export function passSteps(
     return db.pendingInvalidations().filter((row) => filter(row) && (row.due_at <= at || recordedWithoutCache(row)));
   }
 
-  /** Call it under the state lease. */
-  function runDue(filter?: (row: InvalidationRow) => boolean) {
-    nameWaiting();
-    return processRows(runnableRows(filter));
-  }
-
-  return { runDue };
+  return { runnableRows };
 }
 
-type RunSteps = InvalidationSteps & ReturnType<typeof passSteps>;
+type RunSteps = InvalidationSteps & ReturnType<typeof runnableSteps>;
 
 /** runInvalidations: every due refresh row, once or until nothing is pending. */
 export function invalidationRun({ db, nowMs }: PublisherCore, steps: RunSteps) {
-  const { runDue, activePurger, lock, refreshLock } = steps;
+  const { processRows, activePurger, lock, refreshLock, runnableRows } = steps;
 
   // `wait` without `timeoutMs`: until nothing is pending (lease errors throw).
   // With `timeoutMs` (review 2, `operation recover --wait`): bounded; each pass waits at
@@ -74,7 +66,7 @@ export function invalidationRun({ db, nowMs }: PublisherCore, steps: RunSteps) {
       let held = 0;
       try {
         // The lease is held per pass, never while sleeping until the next one.
-        const pass = await (bounded ? refreshLock : lock).run('cache refresh', () => runDue());
+        const pass = await (bounded ? refreshLock : lock).run('cache refresh', () => processRows(runnableRows()));
         processed += pass.processed;
         notRequired += pass.notRequired;
         pending = db.pendingInvalidations();
@@ -130,7 +122,7 @@ export function invalidationRun({ db, nowMs }: PublisherCore, steps: RunSteps) {
 
 /** settleInvalidation: one operation's refresh rows after its commit, bounded in time. */
 export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps) {
-  const { runDue, activePurger, settleDelayMs, refreshLock } = steps;
+  const { processRows, activePurger, settleDelayMs, refreshLock, runnableRows } = steps;
 
   // after a commit, wait for this operation's own
   // refresh rows only (not every pending one), bounded in time. The commit has
@@ -150,7 +142,9 @@ export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps
         };
       let pending: InvalidationRow[] | null = null;
       try {
-        await refreshLock.run('cache refresh', () => runDue((row) => row.operation_id === operationId));
+        await refreshLock.run('cache refresh', () =>
+          processRows(runnableRows((row) => row.operation_id === operationId)),
+        );
         pending = db.invalidationsFor(operationId).filter((row) => row.state === 'pending');
         const failed = pending.find((row) => row.last_error);
         reason =
@@ -192,8 +186,8 @@ export function invalidationSettle({ db, nowMs }: PublisherCore, steps: RunSteps
 
 /** The refresh runs of one publisher. */
 export function invalidationSteps(core: PublisherCore, steps: InvalidationSteps) {
-  const { runDue } = passSteps(core, steps);
-  const { runInvalidations } = invalidationRun(core, { ...steps, runDue });
-  const { settleInvalidation } = invalidationSettle(core, { ...steps, runDue });
+  const { runnableRows } = runnableSteps(core, steps);
+  const { runInvalidations } = invalidationRun(core, { ...steps, runnableRows });
+  const { settleInvalidation } = invalidationSettle(core, { ...steps, runnableRows });
   return { runInvalidations, settleInvalidation };
 }

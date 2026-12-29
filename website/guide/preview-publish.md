@@ -271,7 +271,7 @@ While no cache is configured, `operation recover --wait` reports retained work p
 
 The published releases live in object storage, but pending refresh jobs live in the local state database. A new database or an older backup may not know about releases already committed to storage.
 
-Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. With a cache configured, the refresh is recorded for that cache, or for each of several. Both refresh phases remain pending if no cache is configured. They are given once to the caches you configure next, to each of them, and from then on belong to those.
+Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. With a cache configured, the refresh is recorded for that cache, or for each of several. Both refresh phases remain pending if no cache is configured.
 
 <Diagram name="state-recovery-flow" alt="Recovery compares Foliwake's records with the bucket and records one refresh of every page, now and once more a little later. While no cache is configured the work stays pending and repeating recovery adds nothing; once a cache is configured, recovery sends both refreshes, and afterwards nothing is left to send. Starting over on purpose (Reset storage) is different: it archives the state." />
 

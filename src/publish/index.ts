@@ -53,7 +53,6 @@ import type { PublisherCore } from './publisher-core.js';
 import type { Purger } from './purge-types.js';
 import { reconciliation, recoverOp, statusOp } from './recover.js';
 import { createRecordingPurger } from './recording-purger.js';
-import { refreshQueue } from './refresh-queue.js';
 import { createRowRunner, purgerTarget } from './refresh-rows.js';
 import { recordSizeGate } from './size-gate.js';
 import { type StateLock, createStateLock } from '../shared/state-lock.js';
@@ -216,10 +215,14 @@ export async function createPublisher(options: PublisherOptions = {}): Promise<P
   const ops = migrationOperations(core, previewOperations(core, contentOperations(core, code, settings)));
   const sizeGate = recordSizeGate(core, settings.maxRecordBytes);
   const commitPoint = commitSteps(core, { ...ops, ...rows, ...sizeGate, activeTarget });
-  const { nameWaiting } = refreshQueue(db, nowMs, { ...rows, activeTarget });
-  const refreshSteps = { ...rows, nameWaiting, activePurger, settleDelayMs, lock, refreshLock };
+  const refreshSteps = { ...rows, activePurger, settleDelayMs, lock, refreshLock };
   const invalidation = invalidationSteps(core, refreshSteps);
-  const { reconcileWithStore, pendingByCache } = reconciliation(core, { ...ops, commit: commitPoint.commit });
+  const { reconcileWithStore, pendingByCache } = reconciliation(core, {
+    ...ops,
+    ...rows,
+    activeTarget,
+    commit: commitPoint.commit,
+  });
   const recovery = { ...ops, ...invalidation, ...commitPoint, reconcileWithStore, pendingByCache };
   const runs = {
     ...invalidation,

@@ -5,6 +5,7 @@ import type { OperationRow, PublishIntent } from './db.js';
 import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
 import { refreshStands } from './purge-scope.js';
+import { type CacheDecision, decideCaches } from './commit-record.js';
 import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
 import { refuseUnconfirmed } from './live-writes.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -21,9 +22,10 @@ import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 
-export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> & {
-  commit: (intent: PublishIntent) => Promise<PublishResult>;
-};
+export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> &
+  Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> & {
+    commit: (intent: PublishIntent) => Promise<PublishResult>;
+  };
 
 /** §11 reconciliation of the store with this state database, and the pending invalidations per cache. */
 export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: ReconciliationSteps) {
@@ -53,11 +55,14 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
     intent.reconciled_through = live.ref.site_release;
     intent.unexplained = unexplained;
     // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
-    // lost or restored database, another publisher's). So the intent stores no decision: commit()
-    // gives the purge to the caches configured now, by name; with none, it waits until one is. The intent
-    // commits in the same transaction as its rows, so a repeat neither re-reconciles nor duplicates them.
+    // lost or restored database, another publisher's). The purge names the caches configured now, as a
+    // publication does; with none (an app subscriber is none), commit() queues it with no target, as a real
+    // cache's refresh (pending until a cache is configured). The intent commits in the same transaction as
+    // its rows, so a repeat neither re-reconciles nor duplicates them.
     // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
-    intent.invalidation = { urls: [], all_html: true, all_mutable: true, state: 'not_started', attempts: 0 };
+    const wholeSite = { urls: [], all_html: true, all_mutable: true, state: 'not_started' as const, attempts: 0 };
+    const hasCache = steps.activeMembers.some((member) => member.after !== 'caches');
+    intent.invalidation = hasCache ? decideCaches(wholeSite, steps) : wholeSite;
     db.saveIntent(
       intent,
       ts(),
