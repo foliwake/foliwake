@@ -30,7 +30,7 @@ interface Operation {
 
 const COMMITTED = new Set(['committed', 'invalidation_pending', 'done']);
 /** Any other state, also one this version does not know, is an operation that has not finished. */
-const FINISHED = new Set([...COMMITTED, 'failed', 'conflict', 'superseded', 'noop']);
+export const FINISHED: ReadonlySet<string> = new Set([...COMMITTED, 'failed', 'conflict', 'superseded', 'noop']);
 
 // One JSON list per row: SQLite parses the body, and its page entries never reach this process.
 const OPERATIONS = `SELECT operation_id, kind, state, updated_at,

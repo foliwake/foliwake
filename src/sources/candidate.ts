@@ -59,6 +59,11 @@ function ownershipAgainst(others: readonly SourceConfig[], source: SourceConfig,
   }
 }
 
+/** Why the ID of a source taken out for good names no new one: the pages it had keep their IDs, and its owner. */
+export function retiredIdText(id: string): string {
+  return `Source "${id}" was removed from this site for good, and its id is not used again; choose another id.`;
+}
+
 function pluginSettings(source: SourceConfig, registry: PluginRegistry, fields: Record<string, string>): void {
   if (!registry.get(source.plugin)) {
     const why = (registry.unavailableReason(source.plugin) ?? `plugin "${source.plugin}" is not available`).replace(
@@ -89,6 +94,7 @@ export function checkCandidate(
   if (site.sources.some((source) => source.id === id)) {
     addProblem(fields, `sources.${id}.id`, `Source "${id}" already exists in this site; choose another id.`);
   }
+  if (site.retired?.includes(id)) addProblem(fields, `sources.${id}.id`, retiredIdText(id));
   const source = resolveEntryAlone(site, entry, fields);
   if (source !== null) {
     ownershipAgainst(site.sources, source, fields);

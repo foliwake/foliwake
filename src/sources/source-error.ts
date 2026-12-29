@@ -31,6 +31,12 @@ export type EngineSourceCode =
   | 'SOURCE_PROVENANCE_MISSING'
   | 'SOURCE_PROVENANCE_INVALID'
   | 'SOURCE_HISTORY_LIMIT'
+  /** A source removed for good is still among the sources of this work (retirement.ts). */
+  | 'SOURCE_RETIRED'
+  /** Only a local folder would be left on a site with a page ledger, and such a site keeps none. */
+  | 'SOURCE_ONLY_FOLDER_LEFT'
+  /** A release was made after a source had been removed for good, and the state database does not know it. */
+  | 'SOURCE_RETIREMENT_LOST'
   /** A snapshot asked for by its ID is not there any more: old ones are removed (snapshot-gc.ts). */
   | 'SOURCE_SNAPSHOT_GONE'
   /** A snapshot's folder is there without its manifest: something else than the cleanup removed it. */

@@ -39,6 +39,16 @@ export async function* filesUnder(folder: string): AsyncGenerator<string> {
 /** What tells one file on the disk from another: an inode number alone repeats on another file system. */
 export const fileKey = ({ dev, ino }: { dev: number; ino: number }): string => `${dev}:${ino}`;
 
+/** The bytes of the files under `folder`, each file once; other folders may share some of them. */
+export async function folderBytes(folder: string): Promise<number> {
+  const sizes = new Map<string, number>();
+  for await (const file of filesUnder(folder)) {
+    const found = await stat(file);
+    sizes.set(fileKey(found), found.size);
+  }
+  return [...sizes.values()].reduce((sum, size) => sum + size, 0);
+}
+
 async function meet(uses: Map<string, FileUse>, group: string, folder: string): Promise<void> {
   for await (const file of filesUnder(folder)) {
     const found = await stat(file);

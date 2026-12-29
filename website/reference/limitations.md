@@ -237,6 +237,34 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `foliwake site set … sources.<n>.enabled`, the dashboard or core `sources.disable` / `sources.enable`. A local
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
   preview» with the sync's reason. The dashboard calls a disabled source *paused*.
+- [Removing a source for good](/guide/sources#remove-a-source-for-good) works for a disabled source with a remote
+  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, no
+  command in the CLI yet (use core `sources.removePlan` and `sources.remove`), and no button in the dashboard, which
+  only names a removed source that the settings still have.
+  - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
+    Update every engine of the site first; going back needs the state folder and the settings from before the removal.
+  - When both the settings and the state folder are restored from before the removal, and no preview or release was made
+    after it, nothing tells that the source had been removed: run the removal again.
+  - The folder that keeps the pushed files of a `cli-push` source is not deleted.
+  - A state folder from before the site had connected sources (one local folder then), restored over a newer storage,
+    knows nothing of a removal, and such a site does not look. A rollback can bring pages of the removed source back to
+    live, and the removal cannot be repeated: the old state folder does not know the source. Restore the newest backup
+    of the state folder and of the settings before anything is released. A release made in between has no provenance
+    record, and no newer state folder closes that gap (`SOURCE_PROVENANCE_MISSING`).
+  - While a state database has lost a removal, a preview or publication is refused. One exception: when the storage
+    does not answer completely just then, one without new pages may go on and bring pages of the source back. The next
+    complete check refuses again until the removal is repeated.
+  - A provenance record that is lost or changed in the storage stops syncs, previews, publications and removals
+    (`SOURCE_PROVENANCE_MISSING`, `SOURCE_PROVENANCE_INVALID`) when it is read: until a check has passed it, or when
+    lost removals are written back, which reads the whole history. Restore it from a backup of the bucket. Without one,
+    only new storage helps (`foliwake site reset-storage`). A site with a media catalog refuses that: it has no way out
+    but a backup of the bucket.
+  - Lost removals cannot be written back on a site with more than 100,000 releases in live or in preview: restore the
+    newest backup of the state folder there.
+  - A removal does not see an editor integration that runs, nor its connections. Stop it first and start it again after:
+    until then it works with its old list of sources and may read the old snapshots of the removed one. It cannot
+    bring its pages back to preview or live. It does not start while a connection names the removed source.
+  - After the source with the ID `content` was removed, no other source gets page IDs without a prefix.
 - An enabled source that has never been fetched successfully (no selected snapshot, for example after a Git host's
   rate limit) makes every preview of its site fail with `SOURCE_NOT_SYNCED`, also the source previews of the other
   sources. The dashboard says so and offers «Pause this source»; once it is paused, the preview is built from the
@@ -1160,7 +1188,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   After a sync that selected a new snapshot, the old ones of that source are removed, unless one of these holds: it is
   selected; an operation that has not finished may need it; the newest preview was built from it; it is among the last
   3 used; it was used in the last 30 days. The [site setting `snapshots`](/guide/configuration-storage#snapshots)
-  changes the two numbers. Then the objects no snapshot links go. A paused source has no syncs, so only
+  changes the two numbers. Then the objects no snapshot links go. The files of a source that was removed for good go
+  a week after its removal, whatever the setting says, also `"forever"`. A paused source has no syncs, so only
   `foliwake source gc --apply` cleans it; without `--apply` that command shows, for every source, what would go, and
   how many bytes each reason keeps.
 - The source files of old versions are kept on the server for that limited time only, also those of pages that are

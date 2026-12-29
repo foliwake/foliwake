@@ -7,6 +7,8 @@ import type { SkippedPage } from '../publish/db.js';
 import type { SourceInputs } from './source-inputs.js';
 
 export interface RecordedPreview {
+  /** A preview of every page on the live code; false for one of selected pages, a page taken off, or new code. */
+  isFull: boolean;
   pages: string[];
   inputs: SourceInputs | null;
   /** Pages the preview operation omitted (page IDs or source files). */
@@ -26,6 +28,7 @@ const strings = (value: unknown): string[] =>
 function recordedOf(intent: Json): RecordedPreview {
   const problems = Array.isArray(intent.skipped_problems) ? intent.skipped_problems.filter(isObject) : [];
   return {
+    isFull: intent.preview_mode === 'full',
     pages: strings(intent.pages),
     inputs: isObject(intent.inputs) ? (intent.inputs as SourceInputs) : null,
     skipped: strings(intent.skipped),

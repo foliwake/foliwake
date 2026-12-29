@@ -27,6 +27,8 @@ const problem = z.object({ code: z.string(), package: z.string().nullable(), plu
 export const sourceListSchema = z.object({
   site: z.string(),
   sources: z.array(source),
+  /** Sources taken out of the site for good (`sources.remove`); absent: none. Their page IDs stay taken. */
+  retired: z.array(z.object({ id: z.string(), plugin: z.string(), at: z.string() })).optional(),
   identity: z.object({
     ledger: z.object({ observed: z.number(), bound: z.number(), published: z.number() }),
     acceptances: z.number(),

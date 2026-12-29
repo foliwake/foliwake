@@ -36,6 +36,8 @@ export interface SourceSite {
   /** The publisher database: its state lease serializes selections with preview/publish. */
   dbPath: string;
   sources: readonly SourceConfig[];
+  /** The IDs of the sources taken out of the site for good (retirement.ts); absent: none. */
+  retired?: readonly string[];
   lockWaitMs?: number | undefined;
   /** How long its snapshots stay (snapshot-retention.ts); absent: the defaults. */
   snapshots?: SnapshotSetting;

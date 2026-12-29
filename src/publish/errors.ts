@@ -52,6 +52,8 @@
 //                                 nothing further is written and nothing is committed
 //   PUBLISH_INDEX_INVALID         query index: an index object a full rollback reuses is missing or does
 //                                 not match its digest, or a code release's query.yaml cannot be read
+//   PUBLISH_SOURCE_RETIRED        the release would bring back a page of a source that was removed from the site for
+//                                 good after this work read its content (retired-pages.ts); no reference moves
 //   AUTHORING_DEFAULT_CHANGED     code promotion / rollback: the code's default dialect (site.yaml)
 //                                 differs from live code's on a site with live pages, which needs a
 //                                 whole-site rebuild; live is unchanged
@@ -104,6 +106,7 @@ export type PublishErrorCode =
   | 'PUBLISH_PREVIEW_IS_LIVE'
   | 'PUBLISH_INDEX_LIMIT'
   | 'PUBLISH_INDEX_INVALID'
+  | 'PUBLISH_SOURCE_RETIRED'
   | 'RELEASE_RECORD_TOO_LARGE'
   | TemplateCode
   | `CODE_${string}`;

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 
 import { reviewRecheck } from '../../dist/publish/expected-version.js';
@@ -121,7 +122,8 @@ test('right before a live write a branch review is refused again when new code w
   const preview = `sr_${'1'.repeat(32)}`;
   const reviewed = (codeRelease) => ({ preview_update: 'migration', code_release: codeRelease });
   const recheck = (codeRelease, expect) => {
-    const core = { store: {}, readRecord: async () => reviewed(codeRelease) };
+    const db = { raw: new DatabaseSync(':memory:') }; // a site with no retired source
+    const core = { store: {}, db, site: 'local', readRecord: async () => reviewed(codeRelease) };
     const readRef = async () => ({ ref: { site_release: preview } });
     const forEachBounded = async (items, fn) => void (await Promise.all(items.map(fn)));
     const { recheckReviewed } = reviewRecheck(core, { liveCode: { beforeCas: async () => {} }, readRef, forEachBounded });

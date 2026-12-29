@@ -8,7 +8,8 @@
 //   <prefix>provenance/<site_release>.json   (prefix `preview/` for preview)
 //   { schema: "release-provenance/1", site, channel, site_release, generation,
 //     site_release_digest, content_release, content_release_digest,
-//     db_instance, ledger_seq, pages: { <page_id>: { source, native_id } | null } }
+//     db_instance, ledger_seq, pages: { <page_id>: { source, native_id } | null },
+//     retired_sources?: [<source>] }     (retirement.ts)
 //
 // The digests bind the record to the exact bytes of the site-release and
 // content-release objects. A per-channel format-transition marker
@@ -26,6 +27,8 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { canonicalBytes, digestBytes, digestRecord, hexOf } from '../shared/canonical.js';
 import { count } from '../observability/timings.js';
+import { bindingsByPage, hasTable, integer, isRecord } from './identity-read.js';
+import { retirementEvidence } from './retirement.js';
 
 /** The content-addressed ID of a content-release object (as src/publish/records.ts computes it). */
 export const contentReleaseIdOf = (record: unknown): string => `cr_${hexOf(digestRecord(record))}`;
@@ -48,6 +51,8 @@ export interface ProvenanceRecord {
   db_instance: string;
   ledger_seq: number;
   pages: Record<string, { source: string; native_id: string } | null>;
+  /** The sources that had been taken out for good before this release; absent: none. */
+  retired_sources?: string[];
 }
 
 export interface TransitionMarker {
@@ -61,10 +66,6 @@ export interface TransitionMarker {
 const prefixOf = (channel: Channel): string => (channel === 'preview' ? 'preview/' : '');
 export const provenanceKey = (channel: Channel, siteRelease: string): string => `${prefixOf(channel)}provenance/${siteRelease}.json`;
 export const transitionKey = (channel: Channel): string => `${prefixOf(channel)}provenance/transition.json`;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
-const integer = (value: unknown): number | null => (typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : null);
-const hasTable = (db: DatabaseSync, name: string): boolean => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
 
 function meta(db: DatabaseSync, site: string, key: string): string | null {
   if (!hasTable(db, 'source_meta')) return null;
@@ -104,15 +105,6 @@ export function provenanceIdentity(db: DatabaseSync, site: string): { instance: 
     return value === null ? null : Number(value);
   };
   return { instance, seq: Number(meta(db, site, 'ledger_seq') ?? '0'), transitions: { live: transition('live'), preview: transition('preview') } };
-}
-
-function bindingsByPage(db: DatabaseSync, site: string): Map<string, { source: string; native_id: string }> {
-  const out = new Map<string, { source: string; native_id: string }>();
-  if (!hasTable(db, 'source_bindings')) return out;
-  for (const row of db.prepare('SELECT source, native_id, page_id FROM source_bindings WHERE site = ?').all(site)) {
-    if (isRecord(row) && typeof row.page_id === 'string' && typeof row.source === 'string' && typeof row.native_id === 'string') out.set(row.page_id, { source: row.source, native_id: row.native_id });
-  }
-  return out;
 }
 
 async function bytesOf(store: Pick<Store, 'get'>, key: string): Promise<Buffer> {
@@ -169,6 +161,7 @@ export async function writeProvenance({ store, db, site, channel, siteRelease, c
     db_instance: identity.instance,
     ledger_seq: identity.seq,
     pages,
+    ...retirementEvidence(db, site),
   };
   await putOnce(store, provenanceKey(channel, siteRelease), canonicalBytes(record));
   if (identity.transitions[channel] === null) {
@@ -235,18 +228,13 @@ export function checkProvenance({ site, releases, transitions, local, ledgerOwne
       problems.push({ code: 'SOURCE_PROVENANCE_INVALID', message: `${where}: its content release ${release.content_release} does not match its content-addressed name (the manifest was changed)` });
       continue;
     }
-    if (from === null || release.generation < from) {
-      if (release.provenance !== null) {
-        // A record before the transition is still checked for the database it names.
-        if (isRecord(release.provenance) && release.provenance.db_instance !== local.instance) problems.push({ code: 'SOURCE_FOREIGN_STATE', message: `${where} was published from another state database` });
-      }
-      continue;
-    }
     const p = release.provenance;
     if (p === null) {
+      if (from === null || release.generation < from) continue; // from before there were records
       problems.push({ code: 'SOURCE_PROVENANCE_MISSING', message: `${where} has no provenance record although provenance is required from generation ${from}` });
       continue;
     }
+    // A record that is there is checked whole, also one before the transition.
     if (!isRecord(p) || p.schema !== PROVENANCE_SCHEMA || p.site !== site || p.channel !== release.channel || p.site_release !== release.site_release || p.site_release_digest !== release.site_release_digest || p.content_release !== release.content_release || p.content_release_digest !== release.content_release_digest || typeof p.db_instance !== 'string' || integer(p.ledger_seq) === null || !isRecord(p.pages) || integer(p.generation) !== release.generation) {
       problems.push({ code: 'SOURCE_PROVENANCE_INVALID', message: `${where}: its provenance record does not match the release's exact content or its position in the chain` });
       continue;

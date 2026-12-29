@@ -91,7 +91,7 @@ describe('identity: the re-review scenarios', () => {
     const gen3 = pagesReader([{ page_id: 'home', path: '/', generation: 3 }, { page_id: 'news', path: '/blog/news', generation: 3 }]);
     await assert.rejects(pin(site, gen3), (e) => e.code === 'SOURCE_OWNERSHIP_UNACCEPTED', 'blog must accept the legacy page explicitly');
     await withStateLease(site, 'test accept', () => new Date(), async (db) => {
-      verifyIdentity(db, site.id, await gen3(), () => new Date());
+      verifyIdentity(db, site.id, await gen3(), () => new Date(), site.sources);
       assert.deepEqual(acceptOwnership(db, site.id, { toSource: 'blog', ownership: site.sources[1].ownership, otherSources: site.sources, acceptedBy: 'test', now: () => new Date() }).accepted, ['news']);
     });
     await pin(site, gen3);
@@ -132,7 +132,7 @@ describe('identity: the re-review scenarios', () => {
     assert.match(blocked.message + JSON.stringify(blocked.diagnostics), /source adopt-pages git/);
     assert.equal(await readSelection(site, 'git'), null, 'nothing renamed, nothing selected');
     await withStateLease(site, 'test accept', () => new Date(), async (db) => {
-      verifyIdentity(db, site.id, await live({ live: null, preview: null }), () => new Date());
+      verifyIdentity(db, site.id, await live({ live: null, preview: null }), () => new Date(), site.sources);
       acceptOwnership(db, site.id, { toSource: 'git', ownership: site.sources[0].ownership, otherSources: site.sources, acceptedBy: 'test', now: () => new Date() });
     });
     const accepted = await syncSource(site, 'git', { registry, env, publishedPages: live });

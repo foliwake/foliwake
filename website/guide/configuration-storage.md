@@ -130,7 +130,7 @@ time that you can set per site:
 
 | Setting | Default | Values | Meaning |
 |---|---|---|---|
-| `snapshots.keepDays` | `30` | 7 to 3650, or `"forever"` | A snapshot stays for this many days after its last use. `"forever"` keeps every one. |
+| `snapshots.keepDays` | `30` | 7 to 3650, or `"forever"` | A snapshot stays for this many days after its last use. `"forever"` keeps every one, except those of a source that was [removed for good](/guide/sources#remove-a-source-for-good). |
 | `snapshots.keepLast` | `3` | 1 to 1000 | The last used snapshots of each source stay, however old. |
 
 A snapshot is in use while it is the selected one of its source, and when a preview or publication is made from it. The
