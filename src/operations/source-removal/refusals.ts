@@ -37,13 +37,16 @@ function layoutReasons({ source, remaining }: RemovalFacts): Reason[] {
   return [{ code: 'SOURCE_ONLY_FOLDER_LEFT', category: 'refused', message }];
 }
 
-function entryReasons({ source, plugin, entry }: RemovalFacts): Reason[] {
+function entryReasons({ site, source, plugin, entry, settings }: RemovalFacts): Reason[] {
   if (plugin === LOCAL_MARKDOWN_ID) {
     const message = `Source "${source}" is a local folder; only a source with a remote upstream is removed this way.`;
     return [{ code: 'SOURCE_WORKING_FOLDER', category: 'refused', message }];
   }
   if (!entry?.enabled) return [];
-  const message = `Source "${source}" is enabled. Disable it first: foliwake source disable ${source}`;
+  const index = settings.sources.indexOf(entry);
+  const message =
+    `Source "${source}" is enabled. Pause it first, on the Sources screen of the dashboard or with ` +
+    `foliwake site set --site ${site} sources.${index}.enabled false`;
   return [{ code: 'SOURCE_REMOVE_ENABLED', category: 'refused', message }];
 }
 

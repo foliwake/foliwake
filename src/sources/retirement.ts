@@ -16,7 +16,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import { inTransaction } from '../shared/sqlite-transaction.js';
-import { retiredSourceProblems } from './bound-sources.js';
+import { boundSourceError, retiredSourceProblems } from './bound-sources.js';
 import type { SourceConfig } from './config.js';
 import { hasTable, integer, isRecord, readRetiredSources } from './identity-read.js';
 import type { RetiredSource } from './identity-schema.js';
@@ -79,8 +79,7 @@ export function refuseRetired(
 ): void {
   const problems = retiredSourceProblems(retired, sources);
   if (problems.length === 0) return;
-  const message = `${problems.map((problem) => problem.message).join(' ')} Nothing was changed.`;
-  throw new SourceError(problems[0].code, message, message);
+  throw boundSourceError(problems);
 }
 
 /** The pages whose IDs a retired source owns → that source. */

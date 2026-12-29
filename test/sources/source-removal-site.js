@@ -99,7 +99,12 @@ export async function removalSite(t, { sources = Object.keys(NAMES), folder = fa
   const raw = JSON.parse(await readFile(project.file, 'utf8'));
   const [entry] = raw.sites;
   entry.storage = { endpoint: pathToFileURL(path.join(project.root, 'storage')).href, bucket: 'site-a' };
-  const local = { id: 'content', plugin: 'local-markdown', owns: ['=/', '=/broken'], settings: { root: './a-content' } };
+  const local = {
+    id: 'content',
+    plugin: 'local-markdown',
+    owns: ['=/', '=/broken'],
+    settings: { root: './a-content' },
+  };
   entry.sources = [...(folder ? [local] : []), ...sources.map(entryOf)];
   const home = path.join(project.root, 'a-content');
   await rm(home, { recursive: true, force: true });

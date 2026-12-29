@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, test } from 'node:test';
 
+import { boundEditProblems, retiredEntryDiagnostics } from '../../dist/admin/bound-source-edits.js';
 import { openSiteContentRoot, openSitePublisher, publishedPagesReader } from '../../dist/operations/site-content.js';
 import { pinWithInputs } from '../../dist/operations/source-inputs.js';
 import { markRetired } from '../../dist/operations/source-removal/removal.js';
@@ -184,6 +185,20 @@ async function writeCollection(site) {
   await writeFile(path.join(code, 'collections', 'terms.json'), JSON.stringify(collection));
 }
 
+/** The dashboard says that the entry is left, and takes no new one under the id of the source. */
+async function dashboardKnows(site) {
+  const settings = await site.settings();
+  const [entry] = (await site.readSettings()).sites;
+  assert.deepEqual(
+    retiredEntryDiagnostics(settings, entry.sources).map((one) => one.source),
+    ['drive'],
+  );
+  const others = entry.sources.filter((source) => source.id !== 'drive');
+  const { code, fields } = await boundEditProblems(settings, others, entry.sources);
+  assert.equal(code, 'SOURCE_CONFIG_INVALID');
+  assert.match(fields['sources.drive.id'], /its id is not used again/);
+}
+
 describe('a stop after each step, and the command again', () => {
   useFixturePlugins();
 
@@ -199,6 +214,7 @@ describe('a stop after each step, and the command again', () => {
     assert.equal((await failureOf(sync)).code, 'SOURCE_UNKNOWN');
     const enable = site.core((caller) => caller.sources.enable({ site: 'a', source: 'drive' }));
     assert.equal((await failureOf(enable)).code, 'SOURCE_RETIRED');
+    await dashboardKnows(site);
     await succeeded(site.startPreview(), 'a preview in between');
     assert.equal(Object.keys(await site.pages('preview')).length, 5);
 
@@ -223,9 +239,9 @@ describe('a stop after each step, and the command again', () => {
     const site = await movedSite(t);
     await site.remove('drive', (await site.plan('drive')).expect);
     await succeeded(site.startPreview(), 'preview');
+    site.age('drive');
     await site.upstream('git', 2);
     await site.sync('git');
-    site.age('drive');
     const answer = await site.remove('drive', (await site.plan('drive')).expect);
     assert.equal(answer.next, 'preview');
     assert.match(answer.preview.problem, /other snapshots/);
@@ -319,6 +335,7 @@ describe('an older copy put back', () => {
       assert.equal(state, 'failed');
       const expected = settings === newerSettings ? 'SOURCE_BOUND_ID_REMOVED' : 'SOURCE_RETIREMENT_LOST';
       assert.equal(error.code, expected);
+      assert.match(error.message, /`foliwake source remove drive` again/, 'the way out, also over a server');
       assert.deepEqual(await site.pages('preview'), before);
 
       const plan = await site.plan('drive');

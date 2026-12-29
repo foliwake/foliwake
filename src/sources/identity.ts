@@ -66,7 +66,7 @@ export type {
   SourceIdRow,
 } from './identity-schema.js';
 export { IDENTITY_SCHEMA } from './identity-schema.js';
-export { boundSourceProblems, needsLedger } from './bound-sources.js';
+export { boundSourceProblems, needsLedger, refuseBoundProblems } from './bound-sources.js';
 export { EMPTY_IDENTITY, currentPaths, publisherHasHistory, readIdentityFile, readIdentityState } from './identity-read.js';
 export { acceptOwnership, applyPublishedPages, commitBindings, ensureIdentityTables } from './identity-write.js';
 

@@ -1,6 +1,7 @@
 // Whether the configured sources still fit the identity state of the site: no bound source is missing or names
 // another plugin, no source taken out for good is back, and the ledger is not left behind.
 import type { SourceConfig, SourceProblem } from './config.js';
+import { SourceError } from './source-error.js';
 import type { IdentityState, RetiredSource } from './identity-schema.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
 
@@ -76,4 +77,16 @@ export function boundSourceProblems(state: IdentityState, sources: readonly List
     }
   }
   return problems;
+}
+
+/** The refusal of such problems. It names sources only, so whoever does not sit at this computer reads it too. */
+export function boundSourceError(problems: readonly SourceProblem[]): SourceError {
+  const message = `${problems.map((problem) => problem.message).join(' ')} Nothing was changed.`;
+  return new SourceError(problems[0].code, message, message);
+}
+
+/** Throws the problems of boundSourceProblems(), before anything is read or written. */
+export function refuseBoundProblems(state: IdentityState, sources: readonly ListedSource[]): void {
+  const problems = boundSourceProblems(state, sources);
+  if (problems.length > 0) throw boundSourceError(problems);
 }

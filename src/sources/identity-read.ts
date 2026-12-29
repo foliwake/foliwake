@@ -158,10 +158,7 @@ export function bindingsByPage(db: DatabaseSync, site: string): Map<string, { so
 export function readRetiredSources(db: DatabaseSync, site: string): RetiredSource[] {
   if (!hasTable(db, 'retired_sources')) return [];
   const columns = 'source, plugin, version, retired_at, retired_by, checked_preview';
-  return db
-    .prepare(`SELECT ${columns} FROM retired_sources WHERE site = ? ORDER BY version`)
-    .all(site)
-    .map(toRetired);
+  return db.prepare(`SELECT ${columns} FROM retired_sources WHERE site = ? ORDER BY version`).all(site).map(toRetired);
 }
 
 /** The identity state of a site (the tables must exist). */

@@ -26,12 +26,12 @@ import {
   type IdentityState,
   bindKey,
   bindPageIds,
-  boundSourceProblems,
   commitBindings,
   newBindingRows,
   readIdentityFile,
   readIdentityState,
   readIsStale,
+  refuseBoundProblems,
   verifyIdentity,
 } from './identity.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
@@ -114,8 +114,7 @@ export async function withStateLease<T>(site: Pick<SourceSite, 'dbPath' | 'lockW
 export async function resolveContentRoot(site: SourceSite, { registry, persistIdentity, publishedPages: reader, now = () => new Date() }: ContentRootOptions): Promise<ResolvedContentRoot> {
   const sources = site.sources;
   const before = await readIdentityFile(site.dbPath, site.id);
-  const bound = boundSourceProblems(before, sources);
-  if (bound.length) throw new SourceError(bound[0].code, `${bound.map((p) => p.message).join(' ')} Nothing was changed.`);
+  refuseBoundProblems(before, sources);
   const stale = await staleSources(site);
   if (sources.length === 1) {
     const single = await singleSourceRoot(site, sources[0], { registry, persistIdentity, reader, now, before, stale });

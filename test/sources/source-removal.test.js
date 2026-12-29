@@ -6,6 +6,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import { createCaller } from '../../dist/core/index.js';
+import { closeSiteStores } from '../../dist/sites/store/open.js';
+import { moveSitesIntoStore } from '../sites/sites-database-helpers.js';
 import { pageText } from './helpers.js';
 import { failureOf, movedSite, removalSite, removeWhole, succeeded, useFixturePlugins } from './source-removal-site.js';
 
@@ -94,23 +96,46 @@ describe('after a removal', () => {
     assert.equal(Object.keys(await site.pages('live')).length, 3);
   });
 
-  test('its id names no new source; its addresses are free, and its page ids are not', async (t) => {
+  test('its id names no new source; its addresses are free at once, and its page ids never', async (t) => {
     const site = await movedSite(t);
     const oldIds = site.idsOf('drive');
-    await removeWhole(site, 'drive');
+    await site.remove('drive', (await site.plan('drive')).expect);
     const { sources } = (await site.readSettings()).sites[0];
     const again = { ...sources[0], id: 'drive', owns: ['/drive'], settings: { file: './upstream/drive/pages.json' } };
     const add = async (entry) => {
-      const { expect } = await site.plan('drive');
-      return site.core((caller) => caller.sources.add({ site: 'a', entry, expect: { revision: expect.revision } }));
+      const { revision } = (await site.plan('drive')).expect;
+      return site.core((caller) => caller.sources.add({ site: 'a', entry, expect: { revision } }));
     };
     const refused = await failureOf(add(again));
     assert.match(refused.fields[0].message, /was removed from this site for good, and its id is not used again/);
     await add({ ...again, id: 'drive2' });
     await site.sync('drive2');
     await succeeded(site.startPreview(), 'preview');
-    assert.equal(Object.values(await site.pages('preview')).filter((e) => oldIds.includes(e.page_id)).length, 0);
-    assert.ok((await site.pages('preview'))['/drive/d1'], 'the address is used again');
+    const preview = await site.pages('preview');
+    assert.ok(preview['/drive/d1'], 'the address is used again');
+    assert.equal(Object.values(preview).filter((entry) => oldIds.includes(entry.page_id)).length, 0);
+    assert.equal((await site.remove('drive', (await site.plan('drive')).expect)).next, 'wait');
+  });
+
+  test('a site kept in the site database, and one process for every step', async (t) => {
+    const site = await movedSite(t);
+    await moveSitesIntoStore(site.file, process.env);
+    t.after(closeSiteStores);
+    await site.core(async (caller) => {
+      const input = { site: 'a', source: 'drive' };
+      const step = async () =>
+        caller.sources.remove({ ...input, expect: (await caller.sources.removePlan(input)).expect });
+      assert.equal((await step()).next, 'preview');
+      const { entry } = await caller.sites.get({ site: 'a' });
+      assert.deepEqual(
+        entry.sources.map((source) => source.id),
+        ['git', 'docs'],
+      );
+      const expect = { preview: (await caller.sites.status({ site: 'a' })).preview.site_release };
+      const { id } = await caller.channels.preview({ site: 'a', pages: null, expect });
+      await caller.operations.wait({ site: 'a', id, until: 'commit', timeoutMs: 120_000 });
+      assert.equal((await step()).next, 'wait');
+    });
   });
 
   test('a rollback to a release with its pages works, says so, and other pages go on beside them', async (t) => {
@@ -204,7 +229,7 @@ describe('refused, with a way out, and nothing changed', () => {
 
   test('it is enabled; it is not known; the only source; only a local folder would be left', async (t) => {
     const site = await movedSite(t, { old: ['drive'] });
-    await refusesWith(site, 'docs', 'SOURCE_REMOVE_ENABLED', /foliwake source disable docs/);
+    await refusesWith(site, 'docs', 'SOURCE_REMOVE_ENABLED', /foliwake site set --site a sources\.2\.enabled false/);
     await refusesWith(site, 'nope', 'SOURCE_UNKNOWN', /no such content source/);
 
     const raw = await site.readSettings();

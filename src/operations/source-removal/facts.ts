@@ -55,6 +55,7 @@ export interface PageRef {
 }
 
 export interface RemovalFacts {
+  site: string;
   source: string;
   /** The plugin of the source: of its entry, else the one it was bound with. */
   plugin: string;
@@ -140,6 +141,7 @@ export async function removalFacts(
   const bound = state.sourceIds.find((row) => row.source === job.source);
   const gone = new Set([job.source, ...state.retired.map((row) => row.source)]);
   return {
+    site: job.site.id,
     source: job.source,
     plugin: retired?.plugin ?? entry?.plugin ?? bound?.plugin ?? '',
     entry,
