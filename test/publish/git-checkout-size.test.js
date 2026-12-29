@@ -397,22 +397,27 @@ describe('the size of a server checkout', () => {
 
   test('a stopped cleaning is over only when every process of Git has ended', BOUNDED, async () => {
     const bin = path.join(dir, 'bin');
-    const note = path.join(dir, 'helper.pid');
+    const [ready, last] = ['ready', 'last'].map((name) => path.join(dir, name));
     mkdirSync(bin);
-    // A Git whose cleaning starts a helper and never ends by itself.
-    const script = `#!/bin/sh\n[ "$1" = config ] && exit 1\n[ "$1" = rev-parse ] && echo "$PWD/.git" && exit\nsleep 60 &\necho $! > '${note}'\nwait\n`;
-    writeFileSync(path.join(bin, 'git'), script, { mode: 0o755 });
+    // A Git whose cleaning starts a helper: Git itself ends at once when it is stopped, the helper a moment later.
+    const helper = `trap 'sleep 0.4; echo > "${last}"; exit' TERM; echo > "${ready}"; while :; do sleep 0.05; done`;
+    const script = [
+      '#!/bin/sh',
+      '[ "$1" = config ] && exit 1',
+      '[ "$1" = rev-parse ] && echo "$PWD/.git" && exit',
+      `( ${helper} ) &`,
+      'wait',
+    ];
+    writeFileSync(path.join(bin, 'git'), script.join('\n'), { mode: 0o755 });
     const { PATH } = process.env;
     process.env.PATH = `${bin}:${PATH}`;
     try {
       const stopping = new AbortController();
       const cleaning = assert.rejects(cleanCheckout(checkout, { signal: stopping.signal }), /stopped/);
-      while (!existsSync(note) || readFileSync(note, 'utf8') === '') {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      while (!existsSync(ready)) await new Promise((resolve) => setTimeout(resolve, 10));
       stopping.abort();
       await cleaning;
-      assert.throws(() => process.kill(Number(readFileSync(note, 'utf8')), 0), { code: 'ESRCH' });
+      assert.equal(existsSync(last), true, "the helper's last act came first");
     } finally {
       process.env.PATH = PATH;
     }
