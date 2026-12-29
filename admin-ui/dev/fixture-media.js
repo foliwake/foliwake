@@ -52,11 +52,16 @@ const rowOf = ({ aliases: _aliases, created: _created, versions: [current], ...f
 /** @param {string} name */
 const folderOf = (name) => ({ name, path: name, items: 1, folders: 0 });
 
+/** @param {{ folder?: string, trashed?: boolean }} filters */
+function listed({ folder, trashed = false }) {
+  const ofState = PICTURES.filter(({ state }) => (state === 'trashed') === trashed);
+  return ofState.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
+}
+
 /** @type {Record<string, (input: any) => unknown>} */
 export const FIXTURE_MEDIA_PROCEDURES = {
-  'media.list': ({ folder, trashed = false }) => {
-    const listed = PICTURES.filter(({ state }) => (state === 'trashed') === trashed);
-    const items = listed.filter(({ path }) => folder === undefined || path.startsWith(`${folder}/`)).map(rowOf);
+  'media.list': (input) => {
+    const items = listed(input);
     return { items, total: items.length, cursor: null };
   },
   'media.get': ({ item }) => PICTURES.find(({ id, path }) => item === `~${id}` || item === path),
@@ -69,9 +74,9 @@ export const FIXTURE_MEDIA_PROCEDURES = {
   },
   // As `media.uses` above says of each of them, no page shows any.
   'media.unused': ({ folder }) => {
-    const { items } = FIXTURE_MEDIA_PROCEDURES['media.list']({ folder });
     const release = { state: 'read', release: 'sr_fixture', pages: 12 };
-    const rows = items.map(({ id, path, kind, title, current }) => {
+    const rows = listed({ folder }).map(({ id, path, kind, title, current }) => {
+      if (current === undefined) throw new Error(`${path} has no version.`);
       const { n, bytes, at, original } = current;
       return { id, path, kind, title, original, current: { n, bytes, at } };
     });
