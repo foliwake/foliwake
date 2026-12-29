@@ -1,30 +1,45 @@
-// One recovery of a site at a time, for every place of the dashboard that offers it. It reads first what may go
-// live and asks before it does; sends the request once; and when the answer is lost, it asks what became of the
-// target instead of sending again. Pure (no React): test/admin-ui/recovery-run.test.js runs it in node.
+// One recovery of a site at a time, for every place of the dashboard that offers it. What was confirmed is what is
+// done: it reads what may go live, asks, and sends exactly those writes; when another one stopped meanwhile, core
+// refuses and it asks again. The request goes once; when its answer is lost, it asks what became of the target.
+// Pure (no React): test/admin-ui/recovery-run.test.js runs it in node.
 import type { CoreOperation } from '../api/core';
-import type { EngineOperation, EngineStatus, RecoveryAnswer } from '../api/recovery-types';
-import { isActive, isStopped } from '../operation-state';
-import { type Outcome, cacheOutcome, commitOutcome, noAnswer, operationOutcome, refusalOutcome } from './outcome';
-import { type RecoveryTarget, commitOf, isOpen, mayGoLive } from './target';
+import type { EngineStatus, RecoveryAnswer } from '../api/recovery-types';
+import type { LiveForSettle } from '../publication-state';
+import {
+  ASK_AGAIN,
+  NO_ANSWER,
+  type Outcome,
+  cacheOutcome,
+  commitOutcome,
+  isSettled,
+  operationOutcome,
+  provenCache,
+  refusalOutcome,
+  unreadOutcome,
+  wasUntouched,
+} from './outcome';
+import { type RecoveryTarget, keyOf, mayGoLive } from './target';
+import { goesLiveText } from './words';
 
 /** How long the request waits for the cache: a purge that failed often is tried again after a minute at most. */
 export const CACHE_WAIT_MS = 75_000;
-/** By then the server has answered or given up: it waits up to 60 s for the site, then for the cache. */
-export const ANSWER_LIMIT_MS = 60_000 + CACHE_WAIT_MS + 20_000;
+/** By then the server has answered or given up: it waits up to 60 s for the site, twice, then for the cache. */
+export const ANSWER_LIMIT_MS = 120_000 + CACHE_WAIT_MS + 20_000;
 export const ASK_EVERY_MS = 2_000;
 
-/** What finishing may bring live: the commits, or why they could not be read. */
-export interface GoesLive {
-  commits: EngineOperation[];
-  unread: string | null;
+/** A write of live that was interrupted, and what it brings. */
+export interface LiveWrite {
+  id: string;
+  text: string;
 }
 
+/** `place`: the place on the screen that asked (null: before a reload); the question and the focus belong to it. */
 export type RecoveryState =
   | { step: 'ready' }
-  | { step: 'checking'; target: RecoveryTarget }
-  | { step: 'confirm'; target: RecoveryTarget; goesLive: GoesLive }
-  | { step: 'running'; target: RecoveryTarget; since: number }
-  | { step: 'ended'; target: RecoveryTarget; outcome: Outcome };
+  | { step: 'checking'; target: RecoveryTarget; place: string | null }
+  | { step: 'confirm'; target: RecoveryTarget; place: string | null; writes: LiveWrite[]; isAgain: boolean }
+  | { step: 'running'; target: RecoveryTarget; place: string | null; since: number }
+  | { step: 'ended'; target: RecoveryTarget; place: string | null; outcome: Outcome };
 
 /** A sent request, kept for a reload of the page. */
 export interface SentRecovery {
@@ -33,11 +48,11 @@ export interface SentRecovery {
 }
 
 export interface RecoveryPorts {
-  recover: (waitMs: number) => Promise<RecoveryAnswer>;
+  recover: (waitMs: number, liveWrites: string[]) => Promise<RecoveryAnswer>;
   status: () => Promise<EngineStatus>;
   operation: (id: string) => Promise<CoreOperation>;
-  /** Whether live still waits for its cache update. */
-  cacheWaits: () => Promise<boolean>;
+  /** The live release and the durable state of its cache update; null: nothing is live. */
+  live: () => Promise<LiveForSettle | null>;
   keep: { read: () => SentRecovery | null; write: (sent: SentRecovery) => void; clear: () => void };
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -54,34 +69,109 @@ function isLost(error: unknown): boolean {
   return code === 'NETWORK' || (typeof code === 'string' && /^HTTP_5\d\d$/.test(code) && (status ?? 0) >= 500);
 }
 
+/** What the engine recorded about the target now. */
+async function look(ports: RecoveryPorts, target: RecoveryTarget): Promise<Outcome | null> {
+  if (target.kind === 'cache') return provenCache(target, await ports.live());
+  if (target.kind === 'commit') return commitOutcome(await ports.status(), target);
+  return operationOutcome(await ports.operation(target.id));
+}
+
+/** The same, once it is settled; null: not yet, or not readable now. */
+async function settledNow(ports: RecoveryPorts, target: RecoveryTarget): Promise<Outcome | null> {
+  const outcome = await look(ports, target).catch(() => null);
+  return outcome && isSettled(outcome) ? outcome : null;
+}
+
 /** What became of the target after an answer. */
-async function judge(ports: RecoveryPorts, target: RecoveryTarget, answer: RecoveryAnswer): Promise<Outcome> {
-  if (target.kind === 'cache') return cacheOutcome(answer);
-  if (target.kind === 'commit') return commitOutcome(await ports.status(), target, answer.engine.interrupted > 0);
-  const settled = answer.operations.find((operation) => operation.id === target.id);
-  return settled ? operationOutcome(settled, true) : operationOutcome(await ports.operation(target.id), false);
+async function judge(ports: RecoveryPorts, target: RecoveryTarget, answer: RecoveryAnswer): Promise<Outcome | null> {
+  if (target.kind === 'cache') return cacheOutcome(target, await ports.live(), answer);
+  const settled = answer.operations.find((operation) => target.kind === 'operation' && operation.id === target.id);
+  return settled ? operationOutcome(settled) : look(ports, target);
 }
 
-/** Asks what became of the target; null: it still looks unfinished. */
-async function ask(ports: RecoveryPorts, target: RecoveryTarget): Promise<Outcome | null> {
-  if (target.kind === 'cache') {
-    return (await ports.cacheWaits()) ? null : { kind: 'done', text: 'Cache update complete.' };
-  }
-  if (target.kind === 'commit') {
-    const status = await ports.status();
-    const commit = commitOf(status, target);
-    return commit && isOpen(commit) ? null : commitOutcome(status, target, true);
-  }
-  const operation = await ports.operation(target.id);
-  return isStopped(operation) || isActive(operation) ? null : operationOutcome(operation, true);
+/** The places on the screen, by what they show; tells the recovery when one is gone. */
+function placesOf(onGone: () => void, soon: () => Promise<void>) {
+  const places = new Map<string, string>();
+  return {
+    has: (place: string | null): boolean => place !== null && places.has(place),
+    show: (target: RecoveryTarget): boolean => [...places.values()].includes(keyOf(target)),
+    mount(place: string, target: RecoveryTarget): () => void {
+      places.set(place, keyOf(target));
+      return () => {
+        places.delete(place);
+        // A place that takes over in the same render keeps the result.
+        void soon().then(onGone);
+      };
+    },
+  };
 }
 
-async function readGoesLive(ports: RecoveryPorts): Promise<GoesLive> {
-  try {
-    return { commits: mayGoLive(await ports.status()), unread: null };
-  } catch (error) {
-    return { commits: [], unread: errorOf(error).message };
+/** What the work shows, and to whom. */
+interface Screen {
+  state: () => RecoveryState;
+  show: (next: RecoveryState) => void;
+  has: (place: string | null) => boolean;
+}
+
+/** One run: the plan, the request, and what became of it. */
+function recoveryWork(ports: RecoveryPorts, screen: Screen) {
+  function end(target: RecoveryTarget, place: string | null, outcome: Outcome) {
+    ports.keep.clear();
+    screen.show({ step: 'ended', target, place, outcome });
   }
+
+  /** After a lost answer or a reload: asks until the target is settled, or the server must have given up. */
+  async function follow({ target, since }: SentRecovery, place: string | null) {
+    screen.show({ step: 'running', target, place, since });
+    while (ports.now() < since + ANSWER_LIMIT_MS) {
+      const outcome = await settledNow(ports, target);
+      if (outcome) return end(target, place, outcome);
+      await ports.sleep(ASK_EVERY_MS);
+    }
+    end(target, place, NO_ANSWER);
+  }
+
+  async function refused(error: { code: string; message: string }, sent: SentRecovery, place: string | null) {
+    const { target } = sent;
+    if (error.code === 'RECOVERY_NOT_CONFIRMED') {
+      ports.keep.clear();
+      return screen.has(place) ? plan(target, place, true) : end(target, place, ASK_AGAIN);
+    }
+    // Part of the work may be done: what is recorded now comes before the error.
+    const now = wasUntouched(error) ? null : await settledNow(ports, target);
+    end(target, place, now ?? refusalOutcome(error));
+  }
+
+  async function send(target: RecoveryTarget, place: string | null, liveWrites: string[]) {
+    const sent = { target, since: ports.now() };
+    screen.show({ step: 'running', place, ...sent });
+    ports.keep.write(sent);
+    let answer: RecoveryAnswer;
+    try {
+      answer = await ports.recover(CACHE_WAIT_MS, liveWrites);
+    } catch (error) {
+      return isLost(error) ? follow(sent, place) : refused(errorOf(error), sent, place);
+    }
+    // The answer came, but what it did to the target may need one more read: lost, it is asked for again.
+    const outcome = await judge(ports, target, answer).catch(() => null);
+    return outcome ? end(target, place, outcome) : follow(sent, place);
+  }
+
+  /** Reads what may go live and asks, or sends at once when nothing can. */
+  async function plan(target: RecoveryTarget, place: string | null, isAgain: boolean): Promise<void> {
+    const asked: RecoveryState = { step: 'checking', target, place };
+    screen.show(asked);
+    const read = await ports.status().then(
+      (status) => ({ writes: mayGoLive(status).map((c) => ({ id: c.operation_id, text: goesLiveText(c, status) })) }),
+      (error: unknown) => ({ reason: errorOf(error).message }),
+    );
+    if (screen.state() !== asked) return; // withdrawn while it was read
+    if ('reason' in read) return end(target, place, unreadOutcome(read.reason));
+    if (read.writes.length > 0) return screen.show({ step: 'confirm', target, place, writes: read.writes, isAgain });
+    return send(target, place, []);
+  }
+
+  return { plan, send, follow };
 }
 
 export type Recovery = ReturnType<typeof createRecovery>;
@@ -94,36 +184,17 @@ export function createRecovery(ports: RecoveryPorts) {
     for (const view of views) view();
   };
 
-  function end(target: RecoveryTarget, outcome: Outcome) {
-    ports.keep.clear();
-    show({ step: 'ended', target, outcome });
-  }
+  /** A question nobody can answer any more is withdrawn; a result nobody shows is forgotten. */
+  const places = placesOf(
+    () => {
+      const isAsking = state.step === 'checking' || state.step === 'confirm';
+      if (isAsking && 'place' in state && !places.has(state.place)) show({ step: 'ready' });
+      if (state.step === 'ended' && !places.show(state.target)) show({ step: 'ready' });
+    },
+    () => ports.sleep(0),
+  );
 
-  /** After a lost answer or a reload: asks until the target is settled, or the server must have given up. */
-  async function follow({ target, since }: SentRecovery) {
-    show({ step: 'running', target, since });
-    while (ports.now() < since + ANSWER_LIMIT_MS) {
-      const outcome = await ask(ports, target).catch(() => null);
-      if (outcome) return end(target, outcome);
-      await ports.sleep(ASK_EVERY_MS);
-    }
-    end(target, noAnswer());
-  }
-
-  async function send(target: RecoveryTarget) {
-    const sent = { target, since: ports.now() };
-    show({ step: 'running', ...sent });
-    ports.keep.write(sent);
-    let answer: RecoveryAnswer;
-    try {
-      answer = await ports.recover(CACHE_WAIT_MS);
-    } catch (error) {
-      return isLost(error) ? follow(sent) : end(target, refusalOutcome(errorOf(error)));
-    }
-    // The answer came, but what it did to the target may need one more read: lost, it is asked for again.
-    const outcome = await judge(ports, target, answer).catch(() => null);
-    return outcome ? end(target, outcome) : follow(sent);
-  }
+  const { plan, send, follow } = recoveryWork(ports, { state: () => state, show, has: places.has });
 
   return {
     state: () => state,
@@ -131,21 +202,25 @@ export function createRecovery(ports: RecoveryPorts) {
       views.add(view);
       return () => views.delete(view);
     },
+    mount: places.mount,
     /** Asks what may go live, then sends, or waits for a yes. A second click while anything is open does nothing. */
-    async start(target: RecoveryTarget): Promise<void> {
-      if (state.step !== 'ready' && state.step !== 'ended') return;
-      show({ step: 'checking', target });
-      const goesLive = await readGoesLive(ports);
-      if (goesLive.commits.length > 0 || goesLive.unread !== null) show({ step: 'confirm', target, goesLive });
-      else await send(target);
+    async start(target: RecoveryTarget, place: string): Promise<void> {
+      if (state.step === 'ready' || state.step === 'ended') await plan(target, place, false);
     },
+    /** Sends exactly the writes that were shown. */
     async confirm(): Promise<void> {
-      if (state.step === 'confirm') await send(state.target);
+      if (state.step !== 'confirm') return;
+      const { target, place, writes } = state;
+      await send(
+        target,
+        place,
+        writes.map((write) => write.id),
+      );
     },
     cancel(): void {
       if (state.step === 'confirm') show({ step: 'ready' });
     },
-    /** Forgets a result that no place shows any more. */
+    /** Forgets a result (Dismiss). */
     forget(): void {
       if (state.step === 'ended') show({ step: 'ready' });
     },
@@ -153,7 +228,7 @@ export function createRecovery(ports: RecoveryPorts) {
     async resume(): Promise<void> {
       const sent = state.step === 'ready' ? ports.keep.read() : null;
       if (!sent) return;
-      if (ports.now() < sent.since + ANSWER_LIMIT_MS) await follow(sent);
+      if (ports.now() < sent.since + ANSWER_LIMIT_MS) await follow(sent, null);
       else ports.keep.clear();
     },
   };

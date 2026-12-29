@@ -66,7 +66,7 @@ export interface CoreOperation {
   /** What it does now, in words ("rebuild: 120 of 900 pages"). */
   stage?: string;
   steps?: { name: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled' }[];
-  /** Its worker is gone: only recovery settles it (recovery/). */
+  /** A hint: its claim ran out, so it seems to have stopped (recovery/). Recovery decides under the site's locks. */
   abandoned?: true;
   cancellable: boolean;
   cancelRequested: boolean;
@@ -251,11 +251,11 @@ export class CoreClient {
   /** One recorded operation of the site. */
   operation = (site: string, id: string) => this.call<CoreOperation>('query', 'operations.get', { site, id });
   /**
-   * Settles what stopped halfway on the site: every abandoned operation, the engine's interrupted commits and
-   * the cache updates still due, waiting `waitMs` for those. It may bring an interrupted commit live.
+   * Settles what stopped halfway on the site, waiting `waitMs` for the cache updates still due. `liveWrites`: the
+   * interrupted writes of live that were confirmed; with another one open it is refused and nothing is touched.
    */
-  recover = (site: string, waitMs: number) =>
-    this.call<RecoveryAnswer>('mutation', 'operations.recover', { site, waitMs });
+  recover = (site: string, waitMs: number, liveWrites: string[]) =>
+    this.call<RecoveryAnswer>('mutation', 'operations.recover', { site, waitMs, liveWrites });
   /** Live and the engine's own operations with their states, from the site's state database. */
   engineStatus = (site: string) => this.call<EngineStatus>('query', 'sites.status', { site, operations: 'all' });
   /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */

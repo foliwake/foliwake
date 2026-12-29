@@ -10,8 +10,11 @@ import { isCommitUnknown } from '../../publication-state';
 import { type RecoveryTarget, commitOfJob } from '../../recovery/target';
 import { dayLabel } from '../history/version-text';
 
-/** `unknown`: it ended without knowing what came of it; `stopped`: its worker is gone. Recovery settles both. */
-export type RowState = 'running' | 'done' | 'failed' | 'cancelled' | 'unknown' | 'stopped';
+/**
+ * `unknown`: it ended without knowing what came of it; `stopped`: its claim ran out; `unanswered`: the commit of a
+ * job got no answer, which stays true when recovery finds out what came of it.
+ */
+export type RowState = 'running' | 'done' | 'failed' | 'cancelled' | 'unknown' | 'stopped' | 'unanswered';
 
 export interface ActivityStep {
   name: string;
@@ -127,7 +130,8 @@ export function plainMessage(text: string): string {
 }
 
 function titleOf(kind: string, state: RowState): string {
-  if (state === 'stopped' || state === 'unknown') return UNFINISHED_TITLES[kind] ?? TITLES[kind] ?? kind;
+  if (state === 'stopped' || state === 'unknown' || state === 'unanswered')
+    return UNFINISHED_TITLES[kind] ?? TITLES[kind] ?? kind;
   if (state === 'failed') return FAILED_TITLES[kind] ?? `${TITLES[kind] ?? kind}: failed`;
   return TITLES[kind] ?? kind;
 }
@@ -214,7 +218,7 @@ function jobFailure(job: Job, steps: ActivityStep[]): ActivityFailure {
 /** One job of this admin as a row. */
 export function jobRow(job: Job, sourceName: (id: string) => string = (id) => id): ActivityRow {
   const unknown = isCommitUnknown(job);
-  const state = unknown ? 'unknown' : JOB_STATE[job.state];
+  const state = unknown ? 'unanswered' : JOB_STATE[job.state];
   const steps = job.steps.map((s) => ({ name: s.source ? `${s.kind} ${s.source}` : s.kind, state: s.state }));
   return {
     key: `job:${job.id}`,

@@ -30,6 +30,11 @@ export interface EngineOperation {
   created_at: string;
   message: string | null;
   generation: number | null;
+  site_release: string | null;
+  /** A rollback: the site or code release asked for. */
+  rollback_to: string | null;
+  code_release: string | null;
+  source_revision: string | null;
 }
 
 export interface EngineStatus {

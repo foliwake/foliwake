@@ -9,7 +9,7 @@ import { Spinner } from '@/components/spinner';
 
 import { when } from '@/lib/time';
 import { RecoverAction } from '../../recovery/RecoverAction';
-import type { RecoveryTarget } from '../../recovery/target';
+import type { CommitTarget } from '../../recovery/target';
 import type { CodeRollout, Run } from './use-code-rollout';
 
 const OK_STATES = ['done', 'committed', 'invalidation_pending', 'noop'];
@@ -51,12 +51,11 @@ function outcomeOf(run: Run, liveSha: string | null): Outcome | null {
 /** The commit was sent and its answer never came. */
 const isUnknown = (run: Run): boolean => run.result?.state === 'commit_unknown';
 
-const commitOfRun = (run: Run): RecoveryTarget => ({
+const commitOfRun = (run: Run): CommitTarget => ({
   kind: 'commit',
   id: `code ${run.startedAt}`,
+  operation: run.result?.operationId ?? null,
   of: 'live',
-  from: run.startedAt,
-  to: run.finishedAt ?? new Date().toISOString(),
 });
 
 /** The commit live runs now, short. */
@@ -83,6 +82,7 @@ function UnknownRun({ siteId, rollout }: { siteId: string; rollout: CodeRollout 
       siteId={siteId}
       target={commitOfRun(last.current)}
       needed={needed}
+      title={<p data-testid="rollout-result">{outcomeOf(last.current, null)?.text}</p>}
       onSettled={() => void rollout.reread()}
       announces={false}
       className="basis-full"
@@ -98,11 +98,11 @@ export function ResultSlot({ siteId, rollout, onUndo }: { siteId: string; rollou
   const undo = outcome?.tone === 'ok' && run?.kind === 'release' && ready?.rollbackTarget;
   return (
     <div className="code-slot" role="status" data-tone={outcome?.tone}>
-      {outcome ? (
+      {outcome && outcome.tone !== 'unknown' ? (
         <>
           {outcome.tone === 'running' ? <Spinner /> : null}
           {outcome.tone === 'ok' ? <CircleCheck className="text-success size-4 shrink-0" aria-hidden="true" /> : null}
-          {outcome.tone === 'failed' || outcome.tone === 'unknown' ? (
+          {outcome.tone === 'failed' ? (
             <CircleAlert className="text-destructive size-4 shrink-0" aria-hidden="true" />
           ) : null}
           <p data-testid={outcome.tone === 'running' ? 'rollout-running' : 'rollout-result'}>{outcome.text}</p>

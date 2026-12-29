@@ -237,6 +237,11 @@ export interface InvalidationSettlement {
   reason: string | null;
 }
 
+export interface RecoverOptions {
+  /** The open writes of live (operation IDs) that were confirmed; absent: all of them may be resolved. */
+  liveWrites?: readonly string[] | undefined;
+}
+
 export interface RecoverResult {
   operations: PublishResult[];
   invalidations: InvalidationRun;
@@ -334,7 +339,7 @@ export interface Publisher {
   reviewMigration(preview: string): Promise<MigrationReview>;
   /** `operations` (default `all`): which operations the answer lists (StatusOptions). */
   status(options?: StatusOptions): Promise<PublisherStatus>;
-  recover(): Promise<RecoverResult>;
+  recover(options?: RecoverOptions): Promise<RecoverResult>;
   runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
   /**
    * Runs only `operationId`'s own pending cache refreshes until they are done

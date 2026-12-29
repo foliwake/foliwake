@@ -52,7 +52,7 @@ export function LiveChangeResult({
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>
           <p>
-            <strong>Not known yet whether live changed.</strong> It stopped halfway. {dismiss}
+            <strong>Not known yet whether live changed.</strong> It seems to have stopped. {dismiss}
           </p>
           <RecoverAction
             siteId={operation.site}

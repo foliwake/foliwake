@@ -48,7 +48,8 @@ function DeliveredNote({ delivery, release }: { delivery: PublishDelivery | null
     <p className="text-muted-foreground text-xs" data-testid="refresh-not-required">
       Live is {release}.{' '}
       {cacheConfigured
-        ? 'The cache was not updated: no cache purge token was configured for this website, so visitors may see the previous version until cached copies expire.'
+        ? 'The cache was not updated: no cache purge token was configured for this website, so visitors may see the ' +
+          'previous version until cached copies expire.'
         : 'No cache is configured, so there is nothing to update.'}
     </p>
   );

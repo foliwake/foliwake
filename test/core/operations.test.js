@@ -209,10 +209,20 @@ function abandoned(table, kind) {
   return { id: row.operation.id, generation };
 }
 
-test('get, list and wait: a row past its lease says its worker is gone, until recovery settles it', async () => {
+test('get, list and wait: a row past its lease seems to have stopped, until recovery settles it', async () => {
   const table = await openOperationTable(dbPath);
   const gone = abandoned(table, 'unpublish');
-  const { row: alive } = table.accept({ kind: 'unpublish', org: 'acme-org', site: 'acme', input: {}, principal: 'operator:cli', idempotencyKey: null, requestHash: 'h', leaseUntil: Date.now() + 60_000, now: new Date() });
+  const { row: alive } = table.accept({
+    kind: 'unpublish',
+    org: 'acme-org',
+    site: 'acme',
+    input: {},
+    principal: 'operator:cli',
+    idempotencyKey: null,
+    requestHash: 'h',
+    leaseUntil: Date.now() + 60_000,
+    now: new Date(),
+  });
   table.close();
   const caller = createOperatorCaller(runtime());
   const read = (id) => caller.operations.get({ site: 'acme', id });
@@ -220,7 +230,8 @@ test('get, list and wait: a row past its lease says its worker is gone, until re
   assert.equal('abandoned' in (await read(alive.operation.id)), false, 'a live lease');
   const { operations } = await caller.operations.list({ site: 'acme' });
   assert.deepEqual(operations.filter((operation) => operation.abandoned).map((operation) => operation.id), [gone.id]);
-  assert.equal((await caller.operations.wait({ site: 'acme', id: gone.id, until: 'commit', timeoutMs: 0 })).abandoned, true);
+  const waited = await caller.operations.wait({ site: 'acme', id: gone.id, until: 'commit', timeoutMs: 0 });
+  assert.equal(waited.abandoned, true);
   await caller.operations.recover({ site: 'acme', waitMs: null });
   assert.deepEqual([(await read(gone.id)).state, 'abandoned' in (await read(gone.id))], ['failed', false]);
 });

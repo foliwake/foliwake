@@ -32,5 +32,16 @@ A long mutation (sync, publish, unpublish, rollback, …) does not answer with i
 
 - **Accept, then run.** The procedure checks the input and the grant, then the executor accepts a row: with an `idempotencyKey`, the same key and request give the same operation and another request with that key is `IDEMPOTENCY_CONFLICT`. The executor claims the row (owner, lease, a new `claim_generation`), checks the grant again, runs the kind's handler, and writes progress and the outcome only while it holds the claim. After a commit it owns the bounded cache refresh; what it leaves goes to recovery.
 - **Links.** A handler passes `work.linkIntent` to the publisher (`linkIntent`) and `work.linkAttempt` to the sync coordinator: the link to the engine's intent or source attempt is written in the transaction that creates it, and a worker that lost its claim cannot create one. A sync passes `work.commitBoundary` to the coordinator, and a branch deletion calls it in the branch manager's `begin`: under the state lock, before the first write that cannot be undone, it checks the claim and any cancel request and makes the operation non-cancellable; a deletion links its evidence (`work.linkBranchDelete`) in the same transaction.
-- **Recovery.** `operations.recover` looks only at rows whose lease ran out or whose owner is a process on this host that is gone. It takes the claim (for a sync or a branch deletion under the state lock), runs the engine's own recovery, and gives each row the verdict of its links: no link is `NOT_STARTED`; an intent says what the publisher's recovery found; a source attempt says whether its snapshot was selected; a branch deletion succeeded only when the ref carries its own retirement, or a later revival started from it. It never runs an operation again. A read says `abandoned: true` for an unfinished row past its lease: that is the row recovery would take, and what the dashboard offers to finish.
+- **Recovery.** `operations.recover` works under the site's state lock: while a worker holds it, the call is refused
+  (`STATE_LOCKED`) and nothing is touched. It looks only at rows whose lease ran out or whose owner is a process on this
+  host that is gone; one whose worker holds its own lock (a deploy, a storage reset) is left alone. It takes the claims,
+  renews them while it works, runs the engine's own recovery, and gives each row the verdict of its links: no link is
+  `NOT_STARTED`; an intent says what the publisher's recovery found; a source attempt says whether its snapshot was
+  selected; a branch deletion succeeded only when the ref carries its own retirement, or a later revival started from
+  it. It never runs an operation again. What it did not settle is given back.
+  - **What may go live.** An interrupted write of live is resolved, and so may go live. A caller that asked a person
+    first passes `liveWrites`, the `operation_id`s of `sites.status` that were confirmed: when another one is open, the
+    call is refused (`RECOVERY_NOT_CONFIRMED`) before anything is touched. Without it every open one is resolved.
+  - **`abandoned: true`** in a read is a hint: the lease of an unfinished row ran out by the reader's clock. Its worker
+    may be paused, or the clocks may differ. Only recovery decides.
 - **Writes need `expect`.** A long write states what it expects to change (the reviewed preview, the live release it saw) and is refused when that changed.

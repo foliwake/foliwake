@@ -54,6 +54,15 @@ const recoverInput = z.strictObject({
     .min(0)
     .max(60 * 60 * 1000)
     .nullable(),
+  /**
+   * The interrupted writes of live a person confirmed: `operation_id`s of `sites.status`, none allowed. When another
+   * one is open, the call is refused (`RECOVERY_NOT_CONFIRMED`) and nothing is touched. Absent: every open one may
+   * be resolved, and so may go live.
+   */
+  liveWrites: z
+    .array(z.string().regex(/^op_[0-9a-f]{32}$/))
+    .max(1000)
+    .optional(),
 });
 
 const cacheRefresh = z.object({
@@ -128,6 +137,9 @@ export const operationsRouter = router({
     .input(recoverInput)
     .output(recoverySchema)
     .mutation(async ({ ctx, input }) =>
-      recoverSite(ctx.runtime, await requireSiteAccess(ctx, input.site, 'preview'), { waitMs: input.waitMs }),
+      recoverSite(ctx.runtime, await requireSiteAccess(ctx, input.site, 'preview'), {
+        waitMs: input.waitMs,
+        liveWrites: input.liveWrites,
+      }),
     ),
 });

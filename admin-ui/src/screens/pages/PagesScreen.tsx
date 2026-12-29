@@ -12,9 +12,10 @@
 import { useCallback, useMemo } from 'react';
 
 import { CoreClient } from '../../api/core';
-import type { SiteView } from '../../api/types';
+import type { Job, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { PageHeader } from '../../components/page-header';
+import { isCommitUnknown } from '../../publication-state';
 import { CacheRefreshWarning, ProblemNotice } from '../shared';
 import { pendingByPage, sourceLabel } from '../path/path-state';
 import { ReadError } from '../path/ReadError';
@@ -32,6 +33,7 @@ import { ProofStrip, type StripActionProps } from './ProofStrip';
 import { AttemptFailed, PublishBanners, SiteNotices } from './PublishBanners';
 import { BlockedReasonList, StaleSources } from './PublishBlocks';
 import { PublishConfirm } from './PublishConfirm';
+import { CommitNotKnown } from './PublishUnfinished';
 import { liveSegment, sourcesSegment, stripAction } from './strip-state';
 import { useGraphPick } from './use-graph-pick';
 import { usePagesData } from './use-pages-data';
@@ -41,8 +43,15 @@ import { usePageRoute } from './usePageRoute';
 import { usePublishFlow } from './use-publish-flow';
 import { usePublishFollow } from './usePublishFollow';
 
+/** The last preview update of this server ended without an answer, and none runs now. */
+function unknownPreview(path: SitePath): Job | null {
+  const newest = path.ops.jobs.find((job) => job.kind === 'preview');
+  return newest && isCommitUnknown(newest) ? newest : null;
+}
+
 /** The last preview update failed, and none runs now. */
 function previewFailed(path: SitePath): boolean {
+  if (unknownPreview(path)) return false;
   const attempt = path.view?.lastAttempt;
   return Boolean(attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !path.runningPreview);
 }
@@ -101,6 +110,17 @@ function stripOf(
   };
 }
 
+/** The last preview update, when it did not end well: what came of it is not known, or it failed. */
+function PreviewTrouble({ path, onSettled }: { path: SitePath; onSettled: () => void }) {
+  const unknown = unknownPreview(path);
+  if (unknown) {
+    const attrs = { 'data-testid': 'attempt-unknown' };
+    return <CommitNotKnown job={unknown} dismiss={null} onSettled={onSettled} attrs={attrs} />;
+  }
+  const { view, runningPreview, followedPreview, ops } = path;
+  return <AttemptFailed {...{ view, runningPreview, followedPreview, ops }} />;
+}
+
 export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string | null }) {
   const app = useApp();
   const core = useMemo(() => new CoreClient(app.api), [app.api]);
@@ -130,15 +150,7 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
   const choosingForGraph = graphPick?.on ?? false;
   const strip = stripOf(site, path, rules, { onPublish: openConfirm, stamp, blocked, choosingForGraph });
   const sources = site.sources.map((s) => ({ id: s.id, name: s.displayName }));
-  const failed = previewFailed(path) ? (
-    <AttemptFailed
-      view={view}
-      runningPreview={path.runningPreview}
-      followedPreview={path.followedPreview}
-      ops={ops}
-      onSettled={onStale}
-    />
-  ) : null;
+  const failed = <PreviewTrouble path={path} onSettled={onStale} />;
 
   return (
     <>
@@ -146,7 +158,12 @@ export function PagesScreen({ site, pageId }: { site: SiteView; pageId: string |
         title="Pages"
         actions={graphPick && !graphPick.on && view?.preview ? <GraphPickStart pick={graphPick} /> : null}
       />
-      <NeedsAttention site={site} view={view} rollout={code.rollout} failed={failed} />
+      <NeedsAttention
+        site={site}
+        view={view}
+        rollout={code.rollout}
+        failed={unknownPreview(path) || previewFailed(path) ? failed : null}
+      />
       <ReadError
         error={path.loadError}
         okAt={path.releaseOkAt}

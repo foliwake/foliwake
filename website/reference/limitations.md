@@ -119,7 +119,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
     nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
     first when it may go live) or by `foliwake operation recover --wait`.
-  - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out.
+  - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
+    hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
+    the site; one without a lock that comes back later stops, for its claim is gone.
+  - A live version from before the state database was restored counts as refreshed only after a purge of the whole
+    site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
   - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.
   - Nothing is offered while the server that runs an operation still works on it, and for a site whose lock another
     host holds the command stays: `foliwake operation recover --break-lock --wait`.

@@ -5,9 +5,8 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import type { Job, ReleasePage, SiteView } from '../../api/types';
 import { ProblemList, problemSummary } from '../../components/problem-list';
 import type { Outcome } from '../../recovery/outcome';
-import { CACHE, commitOfJob } from '../../recovery/target';
+import { cacheOf } from '../../recovery/target';
 import { useRecovery } from '../../recovery/use-recovery';
-import { RecoverAction } from '../../recovery/RecoverAction';
 import { isCommitUnknown } from '../../publication-state';
 import { SiteDiagnostics, whenPrepared } from '../shared';
 import { PreviewProgress } from '../path/PreviewProgress';
@@ -191,7 +190,7 @@ function DurableDelivery({
   runningPublish: Job | null;
   onSettled: () => void;
 }) {
-  const { mine, recovery } = useRecovery(site.id, CACHE);
+  const { mine, recovery } = useRecovery(site.id, cacheOf(view?.live ?? { release: '', generation: 0 }));
   const delivery = view?.live?.delivery;
   // The followed publication's own result says that its commit is not known.
   if (delivery?.state === 'unknown' && followedPublish && isCommitUnknown(followedPublish)) return null;
@@ -206,7 +205,7 @@ function DurableDelivery({
     <LiveDeliveryNote
       site={site}
       delivery={delivery}
-      generation={view.live.generation}
+      live={view.live}
       finishing={Boolean(runningPublish)}
       onSettled={onSettled}
     />
@@ -219,17 +218,13 @@ export function AttemptFailed({
   runningPreview,
   followedPreview,
   ops,
-  onSettled,
 }: {
   view: SitePath['view'];
   runningPreview: Job | null;
   followedPreview: Job | null;
   ops: SitePath['ops'];
-  onSettled: () => void;
 }) {
   const attempt = view?.lastAttempt ?? null;
-  const newest = ops.jobs.find((job) => job.kind === 'preview');
-  const unknown = newest && isCommitUnknown(newest) ? newest : null;
   const attemptFailed = attempt && (attempt.outcome === 'failed' || attempt.outcome === 'cancelled') && !runningPreview;
   return (
     <>
@@ -261,20 +256,10 @@ export function AttemptFailed({
               </p>
             )}
             <p>
-              {unknown
-                ? 'Live is unchanged; whether the preview changed is not known yet.'
-                : view?.preview
-                  ? `The preview and live are unchanged: the older preview prepared ${whenPrepared(view.preview.at)} stays.`
-                  : 'The preview and live are unchanged.'}
+              {view?.preview
+                ? `The preview and live are unchanged: the older preview prepared ${whenPrepared(view.preview.at)} stays.`
+                : 'The preview and live are unchanged.'}
             </p>
-            {unknown ? (
-              <RecoverAction
-                siteId={unknown.site}
-                target={commitOfJob(unknown)}
-                onSettled={onSettled}
-                announces={false}
-              />
-            ) : null}
             {followedPreview && followedPreview.state !== 'running' && followedPreview.state !== 'succeeded' ? (
               <PreviewProgress job={followedPreview} jobs={ops.jobs} />
             ) : null}

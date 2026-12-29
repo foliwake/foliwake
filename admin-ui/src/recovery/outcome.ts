@@ -1,28 +1,34 @@
-// What came of a recovery, in words, for the place that asked: closed, nothing left to do, refused because the
-// site is busy, or not finished with the reason and the next step. Pure (no React).
+// What came of a recovery, in words, for the place that asked. Every text rests on what the engine recorded about
+// that very target; without a record it says that it is not known. Pure (no React).
+import { provenRefreshComplete } from '../../../src/operations/delivery';
 import type { CoreOperation } from '../api/core';
 import type { EngineOperation, EngineStatus, RecoveryAnswer } from '../api/recovery-types';
-import { isActive, isStopped } from '../operation-state';
-import { type RecoveryTarget, commitOf, isOpen, wentThrough } from './target';
+import type { LiveForSettle } from '../publication-state';
+import { isActive } from '../operation-state';
+import { nextText, settledText } from './operation-words';
+import { type CacheTarget, type CommitTarget, commitOf, isOpen, wasRefused, wentThrough } from './target';
 
 export interface Outcome {
   /**
-   * `done`: settled, whatever it came to; `nothing`: it had been settled already; `busy`: refused, the site is in
-   * use; `failed`: still unfinished; `lost`: no answer came, and it still looks unfinished.
+   * `done`: settled, whatever it came to; `unknown`: no record says what came of it; `unread`: what would go live
+   * could not be read, so nothing was sent; `busy`: refused, the site is in use; `failed`: still unfinished; `lost`:
+   * no answer came, and it still looks unfinished.
    */
-  kind: 'done' | 'nothing' | 'busy' | 'failed' | 'lost';
+  kind: 'done' | 'unknown' | 'unread' | 'busy' | 'failed' | 'lost';
   text: string;
   /** The next step, when there is one. */
   next?: string;
 }
 
-/** Whether the place may ask again. */
-export const mayRetry = (outcome: Outcome): boolean => outcome.kind !== 'done' && outcome.kind !== 'nothing';
+/** Whether it is known what came of it: nothing is left to finish, and an older line saying otherwise goes. */
+export const isSettled = (outcome: Outcome): boolean => outcome.kind === 'done';
 
-const version = (generation: number | null | undefined): string =>
-  typeof generation === 'number' ? ` Live is version ${generation}.` : '';
+/** Whether the place may ask again. */
+export const mayRetry = ({ kind }: Outcome): boolean => kind === 'busy' || kind === 'failed' || kind === 'lost';
 
 const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
+const withReason = (text: string, reason: string | null | undefined): string =>
+  reason ? `${text} ${sentence(reason)}` : text;
 
 const STILL_UNKNOWN: Outcome = {
   kind: 'failed',
@@ -30,113 +36,133 @@ const STILL_UNKNOWN: Outcome = {
   next: 'Check the storage on Settings, then finish it again.',
 };
 
-const NO_ANSWER: Outcome = {
+export const NO_ANSWER: Outcome = {
   kind: 'lost',
   text: 'The server’s answer was lost, and this still looks unfinished.',
   next: 'Finish it again; what is settled already stays as it is.',
 };
 
-export const noAnswer = (): Outcome => NO_ANSWER;
+const NO_RECORD: Outcome = {
+  kind: 'unknown',
+  text: 'It is not known what came of it: this server has no record of it.',
+  next: 'History shows what is live, and Pages what is in the preview.',
+};
 
-/** A recorded operation as it is now. `settledHere`: this recovery settled it, not somebody before. */
-export function operationOutcome(operation: CoreOperation, settledHere: boolean): Outcome {
+/** The question had to be asked again, and its place on the screen is gone. */
+export const ASK_AGAIN: Outcome = {
+  kind: 'failed',
+  text: 'Something else stopped on its way to live meanwhile, so nothing was changed.',
+  next: 'Finish it again to see what may go live.',
+};
+
+export const unreadOutcome = (reason: string): Outcome => ({
+  kind: 'unread',
+  text: withReason('What may go live could not be read, so nothing was started.', reason),
+  next: 'Reload this page when the reason is gone.',
+});
+
+/** A recorded operation as it is now. */
+export function operationOutcome(operation: CoreOperation): Outcome {
   if (operation.state === 'unknown') return STILL_UNKNOWN;
-  if (isStopped(operation)) return { ...NO_ANSWER, kind: 'failed', text: 'It is still unfinished.' };
-  if (isActive(operation)) {
+  if (operation.abandoned || isActive(operation)) {
     return {
-      kind: 'nothing',
-      text: 'It is marked as running, so it was left alone.',
-      next: 'If it stops, finish it here.',
+      kind: 'failed',
+      text: 'It was left alone: it may still be running.',
+      next: 'If it does not end, finish it again.',
     };
   }
-  const kind = settledHere ? 'done' : 'nothing';
-  const lead = settledHere ? 'Finished' : 'It was finished already';
   if (operation.state === 'succeeded') {
     const cache = operation.delivery?.state === 'pending' ? ' Its cache update is not complete yet.' : '';
-    return { kind, text: `${lead}: it had gone through.${version(operation.result?.generation)}${cache}` };
+    return { kind: 'done', text: `${settledText(operation)}${cache}` };
   }
-  const why = operation.error ? ` ${sentence(operation.error.message)}` : '';
   return {
-    kind,
-    text: `${lead}: it did not go through.${why}`,
-    next: 'It was not started again. Start it again if you still need it.',
+    kind: 'done',
+    text: withReason(settledText(operation), operation.error?.message),
+    next: nextText(operation),
   };
 }
 
-function refreshPending(refresh: RecoveryAnswer['engine']['cacheRefresh']): Outcome {
-  if (refresh.held > 0) {
+/** What the durable state of live proves about the cache update of this release; null: nothing yet. */
+export function provenCache(target: CacheTarget, live: LiveForSettle | null): Outcome | null {
+  if (!live?.delivery) return null;
+  const own = { siteRelease: target.release, generation: target.generation };
+  const now = { release: live.release, generation: live.generation, delivery: live.delivery };
+  const proof = provenRefreshComplete(own, now);
+  if (proof?.supersededBy != null) {
+    const text = `Live has moved on to version ${proof.supersededBy}, and no cache update is waiting any more.`;
+    return { kind: 'done', text };
+  }
+  if (proof) return { kind: 'done', text: `Cache update complete for version ${target.generation}.` };
+  const isOwn = live.release === target.release && live.generation === target.generation;
+  if (isOwn && live.delivery.state === 'not_required') {
+    return { kind: 'done', text: `Version ${target.generation} needs no cache update.` };
+  }
+  return null;
+}
+
+/** After an answer: proven, or why it is not complete. */
+export function cacheOutcome(target: CacheTarget, live: LiveForSettle | null, answer: RecoveryAnswer): Outcome {
+  const proven = provenCache(target, live);
+  if (proven) return proven;
+  const { cacheRefresh } = answer.engine;
+  if (cacheRefresh.held > 0) {
     return {
       kind: 'failed',
       text: 'The cache update could not be sent: this website has no cache, or no purge token for it, now.',
       next: 'Set it in Settings › Addresses & access, then finish it again. The update stays recorded.',
     };
   }
-  const why = refresh.reason ? `: ${refresh.reason}` : '';
+  if (cacheRefresh.state === 'pending') {
+    const why = cacheRefresh.reason ? `: ${cacheRefresh.reason}` : '';
+    return {
+      kind: 'failed',
+      text: sentence(`The cache update is not complete yet${why}`),
+      next: 'It stays recorded. Check that the cache runs, then finish it again.',
+    };
+  }
   return {
-    kind: 'failed',
-    text: sentence(`The cache update is not complete yet${why}`),
-    next: 'It stays recorded. Check that the cache runs, then finish it again.',
+    kind: 'unknown',
+    text: `It is not known whether the cache has version ${target.generation}: no record says so.`,
+    next: 'Open live, and look at it through the cache.',
   };
 }
 
-export function cacheOutcome(answer: RecoveryAnswer): Outcome {
-  const { cacheRefresh, live } = answer.engine;
-  if (cacheRefresh.state === 'pending') return refreshPending(cacheRefresh);
-  if (cacheRefresh.processed === 0) {
-    return {
-      kind: 'nothing',
-      text: `Nothing was left to finish: no cache update is waiting.${version(live?.generation)}`,
-    };
+function closedCommit(commit: EngineOperation, of: 'live' | 'preview'): Outcome {
+  if (commit.state === 'noop') return { kind: 'done', text: 'Nothing had to change: it was like that already.' };
+  if (wentThrough(commit)) {
+    const version = typeof commit.generation === 'number' ? ` as version ${commit.generation}` : '';
+    return { kind: 'done', text: of === 'live' ? `It went live${version}.` : 'The preview was updated.' };
   }
-  return { kind: 'done', text: `Cache update complete.${version(live?.generation)}` };
-}
-
-function closedCommit(commit: EngineOperation, of: 'live' | 'preview', live: string): string {
-  if (wentThrough(commit)) return of === 'live' ? `it went live.${live}` : 'the preview was updated.';
-  const where = of === 'live' ? 'it did not go live' : 'the preview was not updated';
-  return `${where}.${live}`;
+  const text = of === 'live' ? 'It did not go live.' : 'The preview was not updated.';
+  return { kind: 'done', text: withReason(text, commit.message), next: 'Start it again on Pages if you need it.' };
 }
 
 /** A commit of this server, from the engine's record of it. */
-export function commitOutcome(
-  status: EngineStatus,
-  target: Extract<RecoveryTarget, { kind: 'commit' }>,
-  settledHere: boolean,
-): Outcome {
+export function commitOutcome(status: EngineStatus, target: CommitTarget): Outcome {
   const commit = commitOf(status, target);
-  if (commit && isOpen(commit)) return STILL_UNKNOWN;
-  const kind = settledHere ? 'done' : 'nothing';
-  const lead = settledHere ? 'Finished' : 'It was settled since';
-  const live = target.of === 'live' ? version(status.live?.generation) : '';
-  if (!commit) return { kind, text: `${lead}.${live}` };
-  const text = `${lead}: ${closedCommit(commit, target.of, live)}`;
-  return wentThrough(commit)
-    ? { kind, text }
-    : { kind, text, next: 'Look at Pages and start it again if you need it.' };
+  if (!commit) return NO_RECORD;
+  if (isOpen(commit)) return STILL_UNKNOWN;
+  if (wentThrough(commit) || wasRefused(commit)) return closedCommit(commit, target.of);
+  return { kind: 'failed', text: 'It has not ended yet.', next: 'Look again in a moment.' };
 }
 
-/** Core's refusals that say another operation holds the site: nothing was changed. */
-const BUSY = new Set(['STATE_LOCKED', 'STORAGE_MOVE_BUSY', 'BUSY']);
-
-const REFUSED: Readonly<Record<string, string>> = {
-  ROLE_FORBIDS: 'Your role does not allow this; nothing was changed.',
-  FORBIDDEN: 'Your account does not cover this site; nothing was changed.',
+/** Refused before anything was touched: the lock was not free, or the role may not. */
+const UNTOUCHED: Readonly<Record<string, Outcome>> = {
+  STATE_LOCKED: {
+    kind: 'busy',
+    text: 'Another operation of this site is using it, so nothing was changed.',
+    next: 'Wait until that one ends, then finish this again.',
+  },
+  ROLE_FORBIDS: { kind: 'failed', text: 'Your role does not allow this; nothing was changed.' },
+  FORBIDDEN: { kind: 'failed', text: 'Your account does not cover this site; nothing was changed.' },
 };
 
-/** The request was answered with an error. */
-export function refusalOutcome(error: { code: string; message: string }): Outcome {
-  if (BUSY.has(error.code)) {
-    return {
-      kind: 'busy',
-      text: 'Another operation of this site is using it, so nothing was changed.',
-      next: 'Wait until that one ends, then finish this again.',
-    };
-  }
-  const refused = REFUSED[error.code];
-  if (refused) return { kind: 'failed', text: refused };
-  return {
+export const wasUntouched = (error: { code: string }): boolean => error.code in UNTOUCHED;
+
+/** The request was answered with an error. Only the refusals above say that nothing was changed. */
+export const refusalOutcome = (error: { code: string; message: string }): Outcome =>
+  UNTOUCHED[error.code] ?? {
     kind: 'failed',
-    text: `It could not be finished. ${sentence(error.message)}`,
-    next: 'It stays recorded. When the reason is gone, finish it again.',
+    text: withReason('It is not finished.', error.message),
+    next: 'Part of it may be done. When the reason is gone, finish it again.',
   };
-}

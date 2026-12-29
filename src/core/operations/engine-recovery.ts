@@ -2,6 +2,8 @@
 // settles interrupted intents and runs due cache refreshes, the branch manager
 // finishes interrupted selections; with a wait, the refreshes still pending are
 // awaited until a deadline and those left stay recorded for the next run.
+import { StateLockedError } from '../../shared/state-lock.js';
+import { refusal } from '../errors.js';
 import type { CoreRuntime } from '../runtime.js';
 import type { Scrub } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
@@ -28,18 +30,37 @@ export interface EngineRecovery {
   pendingInvalidations: number;
 }
 
-export async function recoverEngine(runtime: CoreRuntime, siteId: string, { waitMs, scrub }: { waitMs: number | null; scrub: Scrub }): Promise<EngineRecovery> {
+export interface EngineRecoveryOptions {
+  waitMs: number | null;
+  scrub: Scrub;
+  liveWrites?: readonly string[] | undefined;
+}
+
+/** The publisher is done and the branches could not start: part of the work happened, and the answer says so. */
+async function recoverBranches(runtime: CoreRuntime, siteId: string): Promise<number> {
+  const branches = await runtime.openBranches(siteId);
+  try {
+    return (await branches.recover()).length;
+  } catch (error) {
+    if (!(error instanceof StateLockedError)) throw error;
+    const message =
+      'Recovery did part of its work, then another operation took the site. Look at its state, then run it again.';
+    throw refusal('RECOVERY_INCOMPLETE', 'busy', message);
+  } finally {
+    branches.close();
+  }
+}
+
+export async function recoverEngine(
+  runtime: CoreRuntime,
+  siteId: string,
+  { waitMs, scrub, liveWrites }: EngineRecoveryOptions,
+): Promise<EngineRecovery> {
   const scrubMessage = messageScrub(scrub);
   const publisher = await runtime.openPublisher(siteId, {});
   try {
-    const recovered = await publisher.recover();
-    const branches = await runtime.openBranches(siteId);
-    let settledBranches: number;
-    try {
-      settledBranches = (await branches.recover()).length;
-    } finally {
-      branches.close();
-    }
+    const recovered = await publisher.recover({ liveWrites });
+    const settledBranches = await recoverBranches(runtime, siteId);
     const refresh = waitMs === null ? null : await publisher.runInvalidations({ wait: true, timeoutMs: waitMs });
     const status = await publisher.status();
     // Counts cover the whole run: recover() already ran every due refresh before the wait.

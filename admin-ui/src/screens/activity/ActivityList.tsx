@@ -87,7 +87,8 @@ function Failed({ row }: { row: ActivityRow }) {
 const STATE_WORDS: Partial<Record<ActivityRow['state'], string>> = {
   cancelled: 'Cancelled',
   unknown: 'Outcome unknown',
-  stopped: 'Stopped halfway',
+  stopped: 'Seems to have stopped',
+  unanswered: 'No answer',
 };
 
 function End({ siteId, row, open, toggle, onCancel }: EndProps) {
@@ -176,7 +177,7 @@ function Problem({ row }: { row: ActivityRow }) {
   );
 }
 
-/** «Finish it» under a row that stopped halfway, and its result once it is finished. */
+/** «Finish it» under a row that seems to have stopped, and its result once it is finished. */
 function Unfinished({ siteId, row, onSettled }: { siteId: string; row: ActivityRow; onSettled: () => void }) {
   const shown = useShownRecovery(siteId);
   if (!row.recovery || (!row.unfinished && shown !== keyOf(row.recovery))) return null;

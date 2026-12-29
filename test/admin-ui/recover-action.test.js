@@ -217,7 +217,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     const dialog = page.getByTestId('recover-confirm');
     await dialog.waitFor();
     assert.match(await dialog.getByTestId('recover-goes-live').innerText(), /^Publication of 1 page: help \(started/);
-    assert.match(await dialog.innerText(), /it may go live now/);
+    assert.match(await dialog.innerText(), /What did not arrive may go live now/);
     assert.equal(await dialog.locator('[data-cancel]').evaluate((e) => e === document.activeElement), true);
     await shoot(page, 'pages-confirm');
     await page.keyboard.press('Escape');
@@ -235,10 +235,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     await outcome.waitFor({ timeout: 60_000 });
     const now = await live();
     assert.equal(now.generation, before.generation + 1, 'the publication went live');
-    assert.match(
-      await outcome.innerText(),
-      new RegExp(`^Finished: it went live\\. Live is version ${now.generation}\\.`),
-    );
+    assert.match(await outcome.innerText(), new RegExp(`^It went live as version ${now.generation}\\.`));
     assert.equal(await outcome.evaluate((e) => e === document.activeElement), true, 'the keyboard is on the result');
     assert.equal(await result.getByTestId('recover-button').count(), 0, 'nothing is left to finish');
     assert.doesNotMatch(await result.innerText(), /Not known yet/, 'the title does not contradict the result');
@@ -253,20 +250,17 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     const { page, context, sent } = await open('#/sites/a/history/activity');
     const row = page.locator('li[data-kind="unpublish"][data-state="stopped"]');
     await row.waitFor();
-    assert.match(await row.innerText(), /Stopped halfway/);
+    assert.match(await row.innerText(), /Seems to have stopped/);
     assert.equal(await page.getByTestId('recover-button').count(), 1, 'only the row that stopped offers it');
     await shoot(page, 'activity-stopped');
     await row.getByTestId('recover-button').focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByTestId('recover-confirm');
-    assert.match(await dialog.getByTestId('recover-goes-live').innerText(), /^Taking 1 page off live: help/);
+    assert.match(await dialog.getByTestId('recover-goes-live').innerText(), /^Taking off live 1 page: help/);
     await dialog.getByTestId('recover-confirm-button').dblclick();
     const done = page.locator('li[data-kind="unpublish"][data-state="succeeded"]').first();
     await done.getByTestId('recover-result').waitFor({ timeout: 60_000 });
-    assert.match(
-      await done.getByTestId('recover-result').innerText(),
-      /^Finished: it had gone through\. Live is version/,
-    );
+    assert.match(await done.getByTestId('recover-result').innerText(), /^It went live as version \d+\./);
     assert.equal((await live()).generation, before.generation + 1);
     assert.equal(sent.length, 1, 'a double click sends once');
     await shoot(page, 'activity-finished');
@@ -305,7 +299,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     await page.reload();
     hide = false;
     await row.getByTestId('recover-result').waitFor({ timeout: 30_000 });
-    assert.match(await row.getByTestId('recover-result').innerText(), /^Finished: it had gone through/);
+    assert.match(await row.getByTestId('recover-result').innerText(), /^It went live as version \d+\./);
     assert.equal(sent.length, 1, 'sent once, also over the reload');
     await context.close();
   });
@@ -340,7 +334,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     await note.getByTestId('recover-button').click();
     const finished = page.getByTestId('live-delivery-finished');
     await finished.waitFor({ timeout: 60_000 });
-    assert.match(await finished.innerText(), new RegExp(`^Cache update complete\\. Live is version ${generation}\\.`));
+    assert.match(await finished.innerText(), new RegExp(`^Cache update complete for version ${generation}\\.`));
     assert.equal(await page.getByTestId('live-cache').innerText(), 'Cache updated');
     assert.equal((await live()).generation, generation, 'nothing was published again');
     assert.equal(sent.length, 2);
@@ -368,8 +362,45 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
       /foliwake operation recover --break-lock --wait/,
     );
     assert.equal((await live()).generation, before.generation);
+    assert.equal(await row.getAttribute('data-state'), 'stopped', 'the row is not taken either');
     await shoot(page, 'activity-busy');
     inDatabase((db) => db.exec("DELETE FROM state_lock WHERE owner = 'x'"));
+    await context.close();
+  });
+
+  test('another publication stops while the question is open: nothing is done, and it asks again', async () => {
+    const before = await live();
+    const { page, context, sent } = await open('#/sites/a/history/activity');
+    await page.locator('li[data-state="stopped"]').getByTestId('recover-button').click();
+    const list = page.getByTestId('recover-goes-live').locator('li');
+    await list.first().waitFor();
+    assert.equal(await list.count(), 1);
+    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'home', '--latest-live');
+    await page.getByTestId('recover-confirm-button').click();
+    await page.getByTestId('recover-again').waitFor();
+    assert.equal(await list.count(), 2);
+    assert.match(await list.allInnerTexts().then((texts) => texts.join(' ')), /help.*home|home.*help/);
+    assert.equal((await live()).generation, before.generation, 'the first yes changed nothing');
+    await shoot(page, 'confirm-again');
+    await page.getByTestId('recover-confirm-button').click();
+    await page.getByTestId('recover-result').waitFor({ timeout: 60_000 });
+    assert.ok((await live()).generation > before.generation);
+    assert.equal(sent.length, 2);
+    await context.close();
+  });
+
+  test('what may go live cannot be read: nothing is sent, no button, the reason and the command', async () => {
+    await killedWhileGoingLive({ arrives: false }, 'publish', 'help');
+    const { page, context, sent } = await open('#/sites/a/history/activity');
+    s3.faults.override = () => 'reset';
+    await page.getByTestId('recover-button').click();
+    const unread = page.locator('[data-testid="recover-result"][data-outcome="unread"]');
+    await unread.waitFor({ timeout: 60_000 });
+    assert.match(await unread.innerText(), /^What may go live could not be read, so nothing was started\./);
+    assert.match(await unread.getByTestId('recover-command').innerText(), /foliwake operation recover --wait/);
+    assert.deepEqual([await page.getByTestId('recover-button').count(), sent.length], [0, 0]);
+    await shoot(page, 'activity-unread');
+    storeIsBack();
     await context.close();
   });
 

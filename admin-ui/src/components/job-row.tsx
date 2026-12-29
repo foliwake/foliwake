@@ -1,5 +1,7 @@
 // A dashboard job (sync / preview / publish, operations.tsx) as an OperationRow: the plain summary, the
 // steps as chips, Cancel while it may be cancelled, the engine's messages (with release IDs) under Details.
+import type { ReactNode } from 'react';
+
 import type { Job } from '../api/types';
 import { Elapsed, KIND, jobStatus, jobSummary, useElapsed } from '../operations';
 
@@ -19,6 +21,15 @@ const STEP_STATE: Record<string, string> = {
   skipped: 'waiting',
   cancelled: 'waiting',
 };
+
+/** A job whose commit got no answer: its summary, until it is known what came of it, and the way to finish it. */
+function Unfinished({ job, children }: { job: Job; children: ReactNode }) {
+  if (!isCommitUnknown(job)) return children;
+  const target = commitOfJob(job);
+  return (
+    <RecoverAction siteId={job.site} target={target} title={children} onSettled={() => undefined} announces={false} />
+  );
+}
 
 export function JobRow({
   job,
@@ -68,17 +79,9 @@ export function JobRow({
             <ProblemList problems={job.problems} testId="job-problems" />
           </div>
         ) : (
-          <>
+          <Unfinished job={job}>
             <p data-testid="job-summary">{jobSummary(job, jobs, seconds)}</p>
-            {isCommitUnknown(job) ? (
-              <RecoverAction
-                siteId={job.site}
-                target={commitOfJob(job)}
-                onSettled={() => undefined}
-                announces={false}
-              />
-            ) : null}
-          </>
+          </Unfinished>
         )
       }
       onCancel={job.state === 'running' && job.cancellable && onCancel ? () => onCancel(job) : undefined}

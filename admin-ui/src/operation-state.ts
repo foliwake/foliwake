@@ -7,5 +7,5 @@ type Shown = Pick<CoreOperation, 'state' | 'abandoned'>;
 export const isActive = (operation: Shown): boolean =>
   (operation.state === 'queued' || operation.state === 'running') && !operation.abandoned;
 
-/** Whether it stopped halfway: its worker is gone, or ended without knowing what came of it. */
+/** Whether it seems to have stopped halfway: its claim ran out, or it ended without knowing what came of it. */
 export const isStopped = (operation: Shown): boolean => Boolean(operation.abandoned) || operation.state === 'unknown';

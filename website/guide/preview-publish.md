@@ -109,7 +109,7 @@ phone the rail opens from the menu button.
 - **History** › **Versions**: every published version, numbered (version 1, 2, …); **Open website** shows the whole
   site as it was. **Make this version live** makes an earlier version live again, its pages and its frontend code,
   as a new version. **History** › **Activity**: what runs and ran on the site (syncs, previews, publications, code
-  deploys and releases). One that stopped halfway has [**Finish it**](#finish-what-stopped-halfway).
+  deploys and releases). One that seems to have stopped has [**Finish it**](#finish-what-stopped-halfway).
 - **Code**: the live frontend code, new code waiting for **Release**, the release policy, and **Roll back one
   step**.
 - **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
@@ -190,21 +190,28 @@ See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch
 ### Finish what stopped halfway
 
 An operation can stop before its end: the server restarted, a command was killed, the storage did not answer while
-live was being written, the cache refused its update. Wherever the dashboard says so (**Pages**, **Code**,
-**History** and its **Activity**), it offers **Finish it** to everybody who may update the preview:
+live was being written, the cache refused its update. Wherever the dashboard says that one seems to have stopped
+(**Pages**, **Code**, **History** and its **Activity**), it offers **Finish it** to everybody who may update the
+preview:
 
 - It finds out how far the operation got, closes it, and sends the cache updates that still wait. No operation is
   started again. One that did not go through is closed as failed, with the reason.
-- **It can change live.** When a publication, a rollback or a release stopped on its way to live, nobody knows yet
-  whether it arrived. If it did not, finishing may bring it live now, as it was confirmed then. The dashboard asks
-  first, and names what may go live.
-- It covers the whole site: everything else of the site that stopped is closed too.
-- It goes on when you close the page. When the site is in use by another operation, nothing is changed: wait until
-  that one ends, and try again.
+- **It can change live.** When a publication, a rollback, an unpublish or a release stopped on its way to live, nobody
+  knows yet whether it arrived. If it did not, finishing may bring it live now, as it was confirmed then. The
+  dashboard asks first and names each of them: the pages, the version, the commit of the site code.
+- Your yes covers exactly that list. When another one stops meanwhile, nothing is done, and you are asked again with
+  the new list. When the list cannot be read, the dashboard offers no button and says why.
+- It covers the whole site: everything else of the site that stopped is closed too. An operation that still holds the
+  site is left alone, also when it looks stopped.
+- It goes on when you close the page. If another operation holds the site from the start, nothing is changed: wait
+  until that one ends, and try again. If something gets in the way later, part of the work may be done; the dashboard
+  reads again what is recorded and tells you that.
 
-On the server, `pnpm foliwake operation recover --wait` does the same with the same configuration. Two cases need
-it, because the dashboard cannot decide them safely:
+On the server, `pnpm foliwake operation recover --wait` does the same with the same configuration, but it does not
+ask: whatever stopped on its way to live may go live. Three cases need it, because the dashboard cannot decide them
+safely:
 
+- What may go live cannot be read.
 - The site stays in use although nothing runs: its lock is held by a process on another host name, for example in a
   container that was replaced. Make sure that process is gone, then run `operation recover --break-lock --wait`.
 - A preview or publication of this server is past its deadline and does not end. The server itself still holds the

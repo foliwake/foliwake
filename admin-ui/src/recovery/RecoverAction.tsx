@@ -1,12 +1,12 @@
 // «Finish it»: one button for whatever stopped halfway, wherever the dashboard says so. It says what it does,
 // asks before live may change (RecoveryConfirm.tsx), shows that it runs and what came of it, all in one place.
 // Core decides who may (`preview`); others read who can. What cannot be finished from here keeps its command.
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useCore } from '../screens/live-change/use-live-change';
-import { type Outcome, commitOutcome, mayRetry } from './outcome';
+import { type Outcome, commitOutcome, isSettled, mayRetry } from './outcome';
 import { RecoveryConfirm } from './RecoveryConfirm';
-import { type RecoveryTarget, commitOf, isOpen, keyOf } from './target';
+import { type RecoveryTarget, keyOf } from './target';
 import { useFocusKept } from './use-focus-kept';
 import { type RecoveryView, useRecovery } from './use-recovery';
 import { HINT, RUNNING, WHO_MAY } from './words';
@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { codeClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
-type Standing = { step: 'reading' } | { step: 'open' } | { step: 'settled'; outcome: Outcome };
+type Standing = { step: 'reading' } | { step: 'open' } | { step: 'known'; outcome: Outcome };
 
 /** Whether there is still something to finish: only a `commit` has to be looked up, the others say so themselves. */
 function useStanding(siteId: string, target: RecoveryTarget): Standing {
@@ -27,10 +27,8 @@ function useStanding(siteId: string, target: RecoveryTarget): Standing {
     if (target.kind !== 'commit') return undefined;
     let mounted = true;
     const read = async (): Promise<Standing> => {
-      const status = await core.engineStatus(siteId);
-      const commit = commitOf(status, target);
-      if (commit && isOpen(commit)) return { step: 'open' };
-      return { step: 'settled', outcome: commitOutcome(status, target, false) };
+      const outcome = commitOutcome(await core.engineStatus(siteId), target);
+      return mayRetry(outcome) ? { step: 'open' } : { step: 'known', outcome };
     };
     // Not readable: the button is offered, and says itself why it cannot finish.
     read()
@@ -74,12 +72,30 @@ function BusyAdvice() {
   );
 }
 
-function Result({ outcome }: { outcome: Outcome }) {
+/** What could not be read cannot be confirmed: a person at the server decides, knowing that live may change. */
+function UnreadAdvice() {
   return (
-    <div className="grid gap-1" data-testid="recover-result" data-outcome={outcome.kind} data-focus tabIndex={-1}>
-      <p className={mayRetry(outcome) ? 'text-destructive font-medium' : 'font-medium'}>{outcome.text}</p>
+    <p className="text-muted-foreground" data-testid="recover-command">
+      On the server, <code className={codeClass}>foliwake operation recover --wait</code> finishes it without this
+      question: whatever stopped on its way to live may then go live.
+    </p>
+  );
+}
+
+function Result({ outcome }: { outcome: Outcome }) {
+  const isFailure = mayRetry(outcome) || outcome.kind === 'unread';
+  return (
+    <div
+      className="grid min-w-0 gap-1 wrap-anywhere"
+      data-testid="recover-result"
+      data-outcome={outcome.kind}
+      data-focus
+      tabIndex={-1}
+    >
+      <p className={isFailure ? 'text-destructive font-medium' : 'font-medium'}>{outcome.text}</p>
       {outcome.next ? <p>{outcome.next}</p> : null}
       {outcome.kind === 'busy' ? <BusyAdvice /> : null}
+      {outcome.kind === 'unread' ? <UnreadAdvice /> : null}
     </div>
   );
 }
@@ -93,15 +109,9 @@ function StatusLine({ target, view }: { target: RecoveryTarget; view: RecoveryVi
   return null;
 }
 
-function FinishButton({ target, view, onPress }: { target: RecoveryTarget; view: RecoveryView; onPress: () => void }) {
-  const { mine, othersRun, recovery } = view;
-  const works = mine.step === 'running' || mine.step === 'checking';
-  const blocked = works || othersRun;
-  const press = () => {
-    if (blocked) return;
-    onPress();
-    void recovery.start(target);
-  };
+function FinishButton({ view }: { view: RecoveryView }) {
+  const works = view.mine.step === 'running' || view.mine.step === 'checking';
+  const blocked = works || view.othersRun;
   return (
     <Button
       type="button"
@@ -111,7 +121,7 @@ function FinishButton({ target, view, onPress }: { target: RecoveryTarget; view:
       data-testid="recover-button"
       // Not `disabled`: the keyboard stays on it while it works.
       aria-disabled={blocked || undefined}
-      onClick={press}
+      onClick={() => (blocked ? undefined : view.start())}
     >
       {works ? <Spinner /> : null}
       {works ? 'Finishing…' : 'Finish it'}
@@ -124,6 +134,8 @@ export interface RecoverActionProps {
   target: RecoveryTarget;
   /** The place still says it stopped halfway; false: only a result that was asked for here is shown. */
   needed?: boolean;
+  /** What the place says about it until it is known what came of it: it goes then, for the result says it better. */
+  title?: ReactNode;
   /** Reads the place's own state again, once a recovery ended. */
   onSettled: () => void;
   /** False inside a block that announces its changes itself (an Alert with a status role). */
@@ -132,26 +144,26 @@ export interface RecoverActionProps {
 }
 
 export function RecoverAction(props: RecoverActionProps) {
-  const { siteId, target, needed = true, onSettled, announces = true, className } = props;
+  const { siteId, target, needed = true, title = null, onSettled, announces = true, className } = props;
   const view = useRecovery(siteId, target);
   const standing = useStanding(siteId, target);
   const may = useMayFinish(siteId);
   const box = useRef<HTMLDivElement>(null);
-  // Two places may show the same target: the question and the focus belong to the one that was pressed.
-  const askedHere = useRef(false);
   const settled = useRef(onSettled);
   settled.current = onSettled;
-  const { mine, recovery } = view;
+  const { mine, isHere, recovery } = view;
   const ended = mine.step === 'ended' ? mine.outcome : null;
-  useFocusKept(box, mine.step, askedHere);
+  useFocusKept(box, mine.step, isHere);
   useEffect(() => {
     if (ended) settled.current();
   }, [ended]);
 
-  if (mine.step === 'ready' && (may === null || standing.step === 'reading')) return null;
-  if (mine.step === 'ready' && !needed) return null;
-  const known = mine.step === 'ready' && standing.step === 'settled' ? standing.outcome : null;
-  const offers = may !== false && !known && (ended ? mayRetry(ended) : true);
+  const isReady = mine.step === 'ready';
+  if (isReady && !needed) return null;
+  if (isReady && (may === null || standing.step === 'reading')) return title;
+  const known = isReady && standing.step === 'known' ? standing.outcome : null;
+  const outcome = ended ?? known;
+  const offers = may !== false && (outcome === null || mayRetry(outcome));
   return (
     <div
       ref={box}
@@ -159,15 +171,17 @@ export function RecoverAction(props: RecoverActionProps) {
       data-testid="recover-action"
       data-step={mine.step}
     >
+      {outcome && isSettled(outcome) ? null : title}
       {offers && mine.step !== 'running' && !ended ? <p>{HINT[target.kind]}</p> : null}
-      {may === false && !ended && !known ? <p data-testid="recover-who">{WHO_MAY}</p> : null}
-      {offers ? <FinishButton target={target} view={view} onPress={() => (askedHere.current = true)} /> : null}
+      {may === false && !outcome ? <p data-testid="recover-who">{WHO_MAY}</p> : null}
+      {offers ? <FinishButton view={view} /> : null}
       <div role={announces ? 'status' : undefined}>
         {known ? <Result outcome={known} /> : <StatusLine target={target} view={view} />}
       </div>
-      {mine.step === 'confirm' && askedHere.current ? (
+      {mine.step === 'confirm' && isHere ? (
         <RecoveryConfirm
-          goesLive={mine.goesLive}
+          writes={mine.writes}
+          isAgain={mine.isAgain}
           onConfirm={() => void recovery.confirm()}
           onCancel={recovery.cancel}
         />

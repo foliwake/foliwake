@@ -40,8 +40,8 @@ const STATE: Record<
   unknown: { row: 'cancelled', label: 'Outcome unknown', badge: 'warning' },
 };
 
-/** Its worker is gone, whatever the row said last. */
-const STOPPED = { row: 'cancelled', label: 'Stopped halfway', badge: 'warning' } as const;
+/** Its claim ran out, whatever the row said last. */
+const STOPPED = { row: 'cancelled', label: 'Seems to have stopped', badge: 'warning' } as const;
 
 type CoreStep = NonNullable<CoreOperation['steps']>[number];
 

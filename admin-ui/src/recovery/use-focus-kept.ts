@@ -29,24 +29,22 @@ function placeOf(box: HTMLElement): Place | null {
 const standsThere = ({ block, parent, index }: Place): Element | null | undefined =>
   block.isConnected ? block : parent?.children[index];
 
-/** `asked`: the recovery was asked for in this place. */
-export function useFocusKept(
-  box: RefObject<HTMLElement | null>,
-  step: RecoveryState['step'],
-  asked: RefObject<boolean>,
-): void {
+/** `isHere`: the recovery was asked for in this place. */
+export function useFocusKept(box: RefObject<HTMLElement | null>, step: RecoveryState['step'], isHere: boolean): void {
   const place = useRef<Place | null>(null);
+  const asked = useRef(false);
   useEffect(() => {
     if (!box.current) return;
+    asked.current = isHere;
     place.current = placeOf(box.current);
-    if (step === 'ended' && asked.current && nowhere()) focusOn(box.current.querySelector('[data-focus]'));
-  }, [box, step, asked]);
+    if (step === 'ended' && isHere && nowhere()) focusOn(box.current.querySelector('[data-focus]'));
+  }, [box, step, isHere]);
   useEffect(
     () => () => {
       window.setTimeout(() => {
         if (asked.current && place.current && nowhere()) focusOn(standsThere(place.current));
       });
     },
-    [asked],
+    [],
   );
 }

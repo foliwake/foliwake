@@ -245,7 +245,8 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     assert.match(await result.innerText(), /^1 page published\. Open live/);
     assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is version \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
     // The recovery action is visible in the main view (not only in the closed Troubleshooting); the raw reason is in Troubleshooting.
-    assert.match(await result.getByTestId('recover-action').innerText(), /^Finishing sends the cache update again .* It publishes no pages again\.\s+Finish it$/);
+    const offer = await result.getByTestId('recover-action').innerText();
+    assert.match(offer, /^Finishing sends the cache update again .* It publishes no pages again\.\s+Finish it$/);
     assert.equal(await result.getByTestId('delivery-troubleshooting').getAttribute('open'), null, 'Troubleshooting stays closed');
     assert.match((await result.getByTestId('refresh-reason').textContent()) ?? '', /^Reason: .+$/);
     const seen = (await phases()).slice(mark);
@@ -287,7 +288,9 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
     await note.waitFor();
     assert.match(await note.innerText(), new RegExp(`^Live version ${generation} is published — cache update pending\\.`));
-    assert.match(await note.getByTestId('live-delivery-action').innerText(), /^No publication of this server is finishing it: it was published elsewhere, or the server restarted\. It stays recorded\.$/);
+    const action = await note.getByTestId('live-delivery-action').innerText();
+    assert.match(action, /^No publication of this server is finishing it: it was published elsewhere, /);
+    assert.match(action, / or the server restarted\. It stays recorded\.$/);
 
     // Past the time the final refresh was due, it is still pending: the restarted admin does not finish it.
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, killedAt + SETTLE_MS + 1500 - Date.now())));

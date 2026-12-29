@@ -25,7 +25,11 @@ const commit = (over) => ({
   pages: [],
   created_at: DURING,
   message: null,
-  generation: null,
+  generation: 9,
+  site_release: null,
+  rollback_to: null,
+  code_release: null,
+  source_revision: null,
   ...over,
 });
 const operation = (over) => ({
@@ -84,8 +88,9 @@ async function open() {
     live: { generation: engine.generation, site_release: 'sr_live' },
     operations: engine.commits,
   }));
-  await rpc('operations.recover', () => {
+  await rpc('operations.recover', ({ liveWrites }) => {
     engine.sent += 1;
+    engine.confirmed = liveWrites;
     const isOpen = (c) => c.state === 'commit_unknown';
     const interrupted = engine.commits.filter(isOpen).length;
     engine.commits = engine.commits.map((c) => (isOpen(c) ? { ...c, state: engine.settlesAs } : c));
@@ -108,7 +113,7 @@ describe('every place that says it stopped halfway', () => {
     let now = operation();
     await rpc('channels.rollback', () => now);
     await rpc('operations.get', () => now);
-    engine.commits = [commit({ kind: 'rollback_full' })];
+    engine.commits = [commit({ kind: 'rollback_full', rollback_to: 'sr_3' })];
     engine.onRecover = () => {
       const result = { state: 'done', siteRelease: 'sr_9', generation: 9, previousSiteRelease: null };
       now = operation({ state: 'succeeded', finishedAt: LATER, result });
@@ -123,13 +128,13 @@ describe('every place that says it stopped halfway', () => {
     assert.doesNotMatch(await result.innerText(), /operation recover/, 'no command where the button does it');
     await result.getByTestId('recover-button').click();
     const named = page.getByTestId('recover-goes-live');
-    assert.match(await named.innerText(), /^An earlier version made live again \(started/);
+    assert.match(await named.innerText(), /^Making version sr_3 live again, its pages and its code \(started/);
     await page.getByTestId('recover-confirm-button').click();
     await page.locator('[data-testid="live-change-result"][data-state="succeeded"]').waitFor();
     assert.match(await page.getByTestId('live-change-result').innerText(), /^Version 9 is live: version 3 is back/);
     const onResult = () => document.activeElement?.getAttribute('data-testid') === 'live-change-result';
     await page.waitForFunction(onResult, null, { timeout: 5_000 });
-    assert.equal(engine.sent, 1);
+    assert.deepEqual([engine.sent, engine.confirmed], [1, ['op_1']]);
     await context.close();
   });
 
@@ -139,7 +144,13 @@ describe('every place that says it stopped halfway', () => {
     const view = { available: true, live, pending: null, lastAttempt: null, lastDeploy: null, rollbackTarget: null };
     const rest = { previewOnOtherCode: false, rollbackTo: null, liveIsRollback: false, mode: 'manual', pages: null };
     const back = { siteRelease: 'sr_0', codeRelease: 'cd_0', sourceRevision: null, createdAt: AT };
-    const lost = { state: 'commit_unknown', code: 'PUBLISH_COMMIT_UNKNOWN', message: 'run recover()', delivery: null };
+    const lost = {
+      operationId: 'op_1',
+      state: 'commit_unknown',
+      code: 'PUBLISH_COMMIT_UNKNOWN',
+      message: 'run recover()',
+      delivery: null,
+    };
     const run = { kind: 'rollback', startedAt: AT, finishedAt: LATER, result: lost };
     let ran = null;
     await page.route('**/api/sites/learn/code-rollout', (route) =>
@@ -149,7 +160,7 @@ describe('every place that says it stopped halfway', () => {
       ran = run;
       return route.fulfill({ status: 202, json: run });
     });
-    engine.commits = [commit({ kind: 'rollback_full' })];
+    engine.commits = [commit({ kind: 'rollback_full', rollback_to: 'sr_3' })];
     await go(page, '#/sites/learn/code');
     await page.getByRole('button', { name: /Make .*live again…|Make previous code live/ }).click();
     await page.getByTestId('rollback-confirm').click();
@@ -162,13 +173,21 @@ describe('every place that says it stopped halfway', () => {
     await page.getByTestId('recover-confirm-button').click();
     const outcome = page.locator('.code-slot').getByTestId('recover-result');
     await outcome.waitFor();
-    assert.match(await outcome.innerText(), /^Finished: it did not go live\. Live is version 8\./);
+    assert.match(await outcome.innerText(), /^It did not go live\./);
+    assert.doesNotMatch(await page.locator('.code-slot').innerText(), /Not known yet/, 'the older line is gone');
     await context.close();
   });
 
-  test('Pages: a preview update that got no answer is finished without a question, for live cannot change', async () => {
+  test('Pages: a preview update without an answer is finished unasked, for live cannot change', async () => {
     const { page, context, engine } = await open();
-    const result = { state: 'commit_unknown', siteRelease: null, generation: null, inputs: null, warnings: [] };
+    const result = {
+      operationId: 'op_1',
+      state: 'commit_unknown',
+      siteRelease: null,
+      generation: null,
+      inputs: null,
+      warnings: [],
+    };
     const times = { startedAt: AT, finishedAt: LATER };
     const job = {
       id: 'job_preview',
@@ -194,10 +213,14 @@ describe('every place that says it stopped halfway', () => {
     });
     engine.commits = [commit({ kind: 'preview' })];
     await page.reload();
-    const notice = page.getByTestId('attempt-failed');
+    const notice = page.getByTestId('attempt-unknown');
+    await notice.waitFor();
+    assert.match(await notice.innerText(), /^Not known yet whether the preview changed\./);
+    assert.equal(await page.getByTestId('attempt-failed').count(), 0, 'it is not said to have failed');
     await notice.getByTestId('recover-button').click();
     await notice.getByTestId('recover-result').waitFor();
-    assert.match(await notice.getByTestId('recover-result').innerText(), /^Finished: the preview was updated\./);
+    assert.match(await notice.getByTestId('recover-result').innerText(), /^The preview was updated\./);
+    assert.doesNotMatch(await notice.innerText(), /Not known yet|failed/i, 'no older line contradicts it');
     assert.equal(await page.getByTestId('recover-confirm').count(), 0);
     assert.equal(engine.sent, 1);
     await context.close();
@@ -226,7 +249,10 @@ describe('every place that says it stopped halfway', () => {
     engine.onRecover = () => (state = 'complete');
     await note.getByTestId('recover-button').click();
     await page.getByTestId('live-delivery-finished').waitFor();
-    assert.match(await page.getByTestId('live-delivery-finished').innerText(), /^Cache update complete\./);
+    assert.match(
+      await page.getByTestId('live-delivery-finished').innerText(),
+      /^Cache update complete for version \d+\./,
+    );
     const onNote = () => document.activeElement?.getAttribute('data-testid') === 'live-delivery-finished';
     await page.waitForFunction(onNote, null, { timeout: 5_000 });
 
@@ -236,6 +262,55 @@ describe('every place that says it stopped halfway', () => {
     await note.waitFor();
     await page.waitForLoadState('networkidle');
     assert.equal(await page.getByTestId('recover-button').count(), 0, 'without a cache there is nothing to finish');
+    await context.close();
+  });
+
+  test('Pages: a later publication waits for its own update, and does not inherit the result before it', async () => {
+    const { page, context, engine } = await open();
+    const live = { release: 'sr_fixture_live_0002', generation: 2, state: 'pending' };
+    await page.route('**/api/sites/learn/release', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const { release, generation, state } = live;
+      const delivery = { operation: null, state, pending: 0, pendingAll: 0, lastError: null, finalDueAt: null };
+      await route.fulfill({ response, json: { ...body, live: { ...body.live, release, generation, delivery } } });
+    });
+    await page.reload();
+    engine.onRecover = () => (live.state = 'complete');
+    await page.getByTestId('recover-button').click();
+    await page.getByTestId('live-delivery-finished').waitFor();
+    Object.assign(live, { release: 'sr_fixture_live_0003', generation: 3, state: 'pending' });
+    await page.getByTestId('check-now').click();
+    const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
+    await note.getByTestId('recover-button').waitFor();
+    assert.match(await note.innerText(), /^Live version 3 is published/);
+    assert.equal(await page.getByTestId('recover-result').count(), 0);
+    await context.close();
+  });
+
+  test('leaving the screen during the check withdraws it: the next place can finish', async () => {
+    const { page, context, engine, rpc } = await open();
+    engine.operations = [
+      operation({ state: 'succeeded', finishedAt: LATER, result: { state: 'done', generation: 9 } }),
+    ];
+    await rpc('operations.list', () => ({ site: 'learn', operations: [operation()] }));
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await rpc('sites.status', async () => {
+      await held;
+      return { site: 'learn', live: null, operations: [commit()] };
+    });
+    await go(page, '#/sites/learn/history/activity');
+    await page.getByTestId('recover-button').click();
+    await page.locator('[data-testid="recover-action"][data-step="checking"]').waitFor();
+    await go(page, '#/sites/learn/settings');
+    await page.getByTestId('recover-action').waitFor({ state: 'detached' });
+    release();
+    await go(page, '#/sites/learn/history/activity');
+    await page.getByTestId('recover-button').click();
+    await page.getByTestId('recover-confirm-button').click();
+    await page.getByTestId('recover-result').waitFor();
+    assert.equal(engine.sent, 1);
     await context.close();
   });
 
@@ -254,12 +329,12 @@ describe('every place that says it stopped halfway', () => {
     await page.locator('#reset-storage-confirm').fill('learn');
     await page.getByRole('button', { name: 'Delete storage and reset' }).click();
     const row = page.getByTestId('reset-storage-operation');
-    await row.getByText('Stopped halfway').waitFor();
+    await row.getByText('Seems to have stopped', { exact: true }).waitFor();
     await row.getByTestId('recover-button').click();
     await row.getByTestId('recover-result').waitFor();
     assert.match(
       await row.getByTestId('recover-result').innerText(),
-      /it did not go through\. The storage reset stopped/,
+      /^It was closed before its end\. The storage reset stopped/,
     );
     assert.equal(await row.getByText('Failed', { exact: true }).count(), 1);
     assert.equal(await row.getByTestId('recover-button').count(), 0);

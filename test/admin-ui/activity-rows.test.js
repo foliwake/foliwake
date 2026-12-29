@@ -52,7 +52,7 @@ describe('Activity rows', () => {
     );
     assert.deepEqual(
       [lost.state, lost.unfinished, lost.failure, lost.recovery.kind],
-      ['unknown', true, null, 'commit'],
+      ['unanswered', true, null, 'commit'],
     );
     assert.deepEqual([lost.title, lost.detail], ['Publication', '1 page'], 'named, not said to be done');
     const failed = jobRow(job({ state: 'failed', code: 'PREVIEW_FAILED' }));

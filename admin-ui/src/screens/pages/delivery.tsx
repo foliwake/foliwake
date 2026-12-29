@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import type { LiveDelivery, SiteView } from '../../api/types';
 import { useApp } from '../../app-context';
 import { RecoverAction } from '../../recovery/RecoverAction';
-import { CACHE } from '../../recovery/target';
+import { cacheOf } from '../../recovery/target';
 import { siteHash } from '../../routes';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -32,13 +32,13 @@ export function DeliveryTroubleshooting({ children }: { children?: ReactNode }) 
 export function LiveDeliveryNote({
   site,
   delivery,
-  generation,
+  live,
   finishing,
   onSettled,
 }: {
   site: SiteView;
   delivery: LiveDelivery | null | undefined;
-  generation: number | null;
+  live: { release: string; generation: number };
   finishing: boolean;
   /** Reads live again, after a recovery. */
   onSettled: () => void;
@@ -46,7 +46,8 @@ export function LiveDeliveryNote({
   const cacheConfigured = useApp().cdn.current !== 'none';
   if (!delivery) return null;
   const canPurge = cacheConfigured && site.cachePurgeToken !== 'none';
-  const release = generation !== null ? `Live version ${generation}` : 'Live';
+  const release = `Live version ${live.generation}`;
+  const target = cacheOf(live);
   if (delivery.state === 'pending') {
     return (
       <Alert variant="warning" className="mb-4" role="status" data-testid="live-delivery" data-delivery="pending">
@@ -79,7 +80,7 @@ export function LiveDeliveryNote({
                 No publication of this server is finishing it: it was published elsewhere, or the server restarted. It
                 stays recorded.
               </p>
-              <RecoverAction siteId={site.id} target={CACHE} onSettled={onSettled} announces={false} />
+              <RecoverAction siteId={site.id} target={target} onSettled={onSettled} announces={false} />
             </>
           )}
           <DeliveryTroubleshooting>
@@ -103,7 +104,7 @@ export function LiveDeliveryNote({
             publication itself is live; whether visitors already get it through the cache is not known here.
             {canPurge ? ' Finishing clears every page from the cache once.' : ''}
           </p>
-          {canPurge ? <RecoverAction siteId={site.id} target={CACHE} onSettled={onSettled} announces={false} /> : null}
+          {canPurge ? <RecoverAction siteId={site.id} target={target} onSettled={onSettled} announces={false} /> : null}
         </AlertDescription>
       </Alert>
     );

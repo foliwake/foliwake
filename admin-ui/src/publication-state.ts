@@ -31,11 +31,16 @@ export function overdueLine(job: Job): { committed: boolean; text: string } | nu
   return committed
     ? {
         committed,
-        text: `${what} is past its deadline but already committed: the change is in place and still finishing. This entry is updated when it ends.`,
+        text:
+          `${what} is past its deadline but already committed: the change is in place and still finishing. ` +
+          'This entry is updated when it ends.',
       }
     : {
         committed,
-        text: `${what} is past its deadline and still running. It cannot be stopped safely; it will commit or fail on its own. If it does not end, it cannot be finished from here, because this server still works on it: whoever runs the server restarts it, then runs foliwake operation recover --wait there.`,
+        text:
+          `${what} is past its deadline and still running. It cannot be stopped safely; it will commit or fail on ` +
+          'its own. If it does not end, it cannot be finished from here, because this server still works on it: ' +
+          'whoever runs the server restarts it, then runs foliwake operation recover --wait there.',
       };
 }
 
@@ -46,7 +51,7 @@ export const isCommitUnknown = (job: Pick<Job, 'state' | 'result'>): boolean =>
 /** What a job says whose commit is not known. */
 export function commitUnknownText(kind: Job['kind']): string {
   const what = kind === 'publish' ? 'live changed' : 'the preview changed';
-  return `Not known yet whether ${what}: the storage did not answer in time.`;
+  return `Not known yet whether ${what}.`;
 }
 
 /** The live part of the release view that can settle a finished publication's pending refresh. */
@@ -97,7 +102,8 @@ export function settledNote(delivery: PublishDelivery | null | undefined): strin
   if (!settled) return '';
   return settled.supersededBy === null
     ? `It finished after this operation ended; confirmed at ${clock(settled.at)}.`
-    : `Live has since moved on to version ${settled.supersededBy} and no cache update is pending any more; confirmed at ${clock(settled.at)}.`;
+    : `Live has since moved on to version ${settled.supersededBy} and no cache update is pending any more; ` +
+        `confirmed at ${clock(settled.at)}.`;
 }
 
 /**

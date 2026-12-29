@@ -84,7 +84,10 @@ export function operationSchemaOf<R extends z.ZodType>(result: R) {
     state: z.enum(OPERATION_STATES),
     stage: z.string().optional(),
     steps: z.array(stepSchema).optional(),
-    /** Its worker is gone (its lease ran out): it goes no further until `operations.recover` settles it. */
+    /**
+     * A hint: its claim ran out, so it seems to have stopped. Not a proof: its worker may be paused, or the clocks
+     * differ. `operations.recover` decides under the site's locks, and leaves a worker that holds one alone.
+     */
     abandoned: z.literal(true).optional(),
     cancellable: z.boolean(),
     cancelRequested: z.boolean(),

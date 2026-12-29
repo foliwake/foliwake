@@ -1,40 +1,19 @@
-// Asked before a recovery that may change live: which commits were on their way, and that they may arrive now.
-import type { GoesLive } from './run';
-import { goesLiveText } from './words';
+// Asked before a recovery that may change live: which writes were on their way, and that they may arrive now.
+// Exactly these are sent with the yes; when another one stopped meanwhile, it is asked again with the new list.
+import type { LiveWrite } from './run';
 
 import { Modal } from '@/components/modal';
 import { Button } from '@/components/ui/button';
 
-function Commits({ goesLive }: { goesLive: GoesLive }) {
-  if (goesLive.unread !== null) {
-    return (
-      <p>
-        What stopped could not be read ({goesLive.unread}). A change to live that stopped on its way{' '}
-        <strong>may go live now</strong>.
-      </p>
-    );
-  }
-  return (
-    <>
-      <p>This stopped on its way to live, and whether it arrived is not known:</p>
-      <ul className="list-disc pl-5 wrap-anywhere" data-testid="recover-goes-live">
-        {goesLive.commits.map((commit) => (
-          <li key={commit.operation_id}>{goesLiveText(commit)}</li>
-        ))}
-      </ul>
-      <p>
-        Finishing looks first. If it did not arrive, <strong>it may go live now</strong>, as it was confirmed then.
-      </p>
-    </>
-  );
-}
-
 export function RecoveryConfirm({
-  goesLive,
+  writes,
+  isAgain,
   onConfirm,
   onCancel,
 }: {
-  goesLive: GoesLive;
+  writes: LiveWrite[];
+  /** The list changed after a yes: nothing was done yet. */
+  isAgain: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -55,7 +34,20 @@ export function RecoveryConfirm({
         </>
       }
     >
-      <Commits goesLive={goesLive} />
+      {isAgain ? (
+        <p role="status" data-testid="recover-again">
+          <strong>Something else stopped meanwhile, so nothing was done yet.</strong> This is the list now.
+        </p>
+      ) : null}
+      <p>This stopped on its way to live, and whether it arrived is not known:</p>
+      <ul className="list-disc pl-5 wrap-anywhere" data-testid="recover-goes-live">
+        {writes.map((write) => (
+          <li key={write.id}>{write.text}</li>
+        ))}
+      </ul>
+      <p>
+        Finishing looks first. What did not arrive <strong>may go live now</strong>, as it was confirmed then.
+      </p>
       <p className="text-muted-foreground">
         Everything else of this website that stopped halfway is closed too. Nothing is started again.
       </p>

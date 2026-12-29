@@ -94,11 +94,13 @@ export function jobStatus(job: Job): { label: string; kind: 'good' | 'info' | 'n
   // W3: a committed publication is never shown as merely "Running" or as failed while its cache update continues.
   if (job.kind === 'publish' && job.delivery?.settled)
     return { label: 'Published · cache update complete', kind: 'good' };
-  if (job.kind === 'publish' && job.delivery?.state === 'pending')
-    return { label: `Published · cache update ${job.state === 'running' ? 'pending' : 'not confirmed'}`, kind: 'good' };
+  if (job.kind === 'publish' && job.delivery?.state === 'pending') {
+    const update = job.state === 'running' ? 'pending' : 'not confirmed';
+    return { label: `Published · cache update ${update}`, kind: 'good' };
+  }
   if (job.state === 'running') return { label: `Running${job.stage ? ` · ${job.stage}` : ''}`, kind: 'info' };
   if (job.state === 'succeeded') return { label: 'Done', kind: 'good' };
-  if (isCommitUnknown(job)) return { label: 'Outcome unknown', kind: 'warning' };
+  if (isCommitUnknown(job)) return { label: 'No answer', kind: 'warning' };
   if (job.state === 'cancelled') return { label: 'Cancelled', kind: 'neutral' };
   return { label: 'Failed', kind: 'warning' }; // the code is under Details
 }
@@ -111,10 +113,12 @@ export const REFUSAL: Record<string, string> = {
     'The versions this preview was prepared from are not recorded, so the reviewed version cannot be proven.',
   PUBLISH_CODE_CHANGED: 'The site code changed after this preview was prepared.',
   SOURCE_SYNC_REJECTED:
-    'The latest update of a source failed; its pages are only published from the previously accepted version when you say so.',
+    'The latest update of a source failed; its pages are only published from the previously accepted version when you ' +
+    'say so.',
   // W5 (scoped Drupal updates): a selected page was kept from an earlier read, not read again; publishing it would not prove its current version.
   SOURCE_PAGE_NOT_REREAD:
-    'A selected page was not read again from its source by the latest update, so the version you reviewed cannot be proven current. Update that page (or the whole source) first.',
+    'A selected page was not read again from its source by the latest update, so the version you reviewed cannot be ' +
+    'proven current. Update that page (or the whole source) first.',
 };
 
 /** Why a sync or preview failed, in plain words (`: …`), for the codes that have them; the code is under Details. */
@@ -168,8 +172,10 @@ export function jobSummary(job: Job, jobs: readonly Job[] = [], seconds: number 
   if (job.state === 'running') {
     // A sync that reads (alone, or first in an «Update preview»): how far it is.
     const reading = job.steps.find((s) => s.kind === 'sync' && s.state === 'running' && s.progress);
-    if (reading?.progress)
-      return `Fetching ${reading.source ?? sources}: ${reading.progress.done} of ${reading.progress.total} files read…`;
+    if (reading?.progress) {
+      const { done, total } = reading.progress;
+      return `Fetching ${reading.source ?? sources}: ${done} of ${total} files read…`;
+    }
     if (job.kind === 'sync') return `Fetching ${sources}…`;
     const overdue = overdueLine(job);
     if (overdue) return overdue.text;
@@ -178,7 +184,9 @@ export function jobSummary(job: Job, jobs: readonly Job[] = [], seconds: number 
         ? startingLine(job, jobs, seconds).text
         : 'Preparing the preview…';
     if (job.delivery?.state === 'pending')
-      return `${count(pages, 'page')} published — cache update pending. Visitors may briefly see the previous version.`;
+      return (
+        `${count(pages, 'page')} published — cache update pending. ` + 'Visitors may briefly see the previous version.'
+      );
     return `Publishing ${count(pages, 'page')}…`;
   }
   if (job.state === 'cancelled') return 'Cancelled; nothing was changed by this operation.';
@@ -191,8 +199,10 @@ export function jobSummary(job: Job, jobs: readonly Job[] = [], seconds: number 
           ? 'The preview was already up to date.'
           : 'Preview updated. Live is unchanged.';
     if (job.result?.state === 'noop') return 'Already published: live already has this version; nothing was changed.';
-    if (job.delivery?.state === 'complete')
-      return `${count(pages, 'page')} published. Cache update complete.${job.delivery.settled ? ` ${settledNote(job.delivery)}` : ''}`;
+    if (job.delivery?.state === 'complete') {
+      const note = job.delivery.settled ? ` ${settledNote(job.delivery)}` : '';
+      return `${count(pages, 'page')} published. Cache update complete.${note}`;
+    }
     return `${count(pages, 'page')} published.${job.result?.refresh === 'pending' || job.delivery?.state === 'pending' ? ' Cache update not confirmed yet; visitors may still see the previous version.' : ''}`;
   }
   if (isCommitUnknown(job)) return commitUnknownText(job.kind);
