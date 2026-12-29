@@ -224,7 +224,7 @@ In 1825 `events:van-diemens-land-1825`. See [how Queensland began](events:queens
 - `[how Queensland began](events:queensland-1859)` keeps your text.
 - An unknown key is an error. The page is left out of the preview, and the message repeats your reference.
 
-[Writing content](/guide/writing-content#entity-references) has the details of both forms.
+[References in text](/guide/references-in-text#entity-references) has the details of both forms.
 
 ## Pictures, links between collections and languages {#fields}
 

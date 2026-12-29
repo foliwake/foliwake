@@ -65,9 +65,12 @@ export default defineConfig({
           { text: 'Writing content', link: '/guide/writing-content' },
           { text: 'Media', link: '/guide/media' },
           { text: 'Preview and publish', link: '/guide/preview-publish' },
+          { text: 'Data files', link: '/guide/data-files' },
+          { text: 'References in text', link: '/guide/references-in-text' },
           { text: 'Redirects', link: '/guide/redirects' },
           { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
+          { text: 'Older page forms', link: '/guide/older-page-forms' },
         ],
       },
       {

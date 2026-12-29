@@ -28,8 +28,8 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Header, footer and page templates | One header and footer for all pages, and a style and allowed blocks for a group of pages. See [header and footer](/guide/header-and-footer) and [page templates](/guide/templates). |
 | Collections | Pages show entries of a table (CSV, JSON, JSONL) by reference. Off until the site has the setting `collections`. See [structured content](/guide/structured-content). |
 | Google Sheets | A tab of a Sheet in a connected Drive folder can be the table of a collection. See [Google Sheets](/guide/structured-content#google-sheets). |
-| Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/writing-content#data-files). |
-| Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/writing-content#data-files). |
+| Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/data-files). |
+| Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/data-files). |
 | Videos | Pages link `.mp4` files once the site allows them; Foliwake does not convert them. See [videos](/guide/configuration-storage#videos). |
 | Redirects | A table of old and new addresses is previewed, published and rolled back with the site. You publish it through the server's API; the dashboard and the command line have no control for it. See [redirects](/guide/redirects). |
 
@@ -37,13 +37,13 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 
 | Feature | What it does today |
 | --- | --- |
-| Files by name | Pictures, recordings, videos, tables, map data and other files have a name, folders and tags, and pages use them as `asset:<name>`. See [pictures from the media catalog](/guide/writing-content#media-catalog). |
-| Upload | The **Media** screen takes pictures; `foliwake asset add` takes every kind. See [files from the media catalog](/guide/writing-content#media-files). |
-| Versions | A new file under the same name is a new version; earlier ones stay, and you can restore them. See [the dashboard](/guide/preview-publish#use-the-dashboard). |
-| Viewers | The **Media** screen shows pictures, 3D models (`.glb`), drawings, texts and PDFs, and plays recordings and videos. See [files from the media catalog](/guide/writing-content#media-files). |
-| Where a file is used | You see which pages use a file, and which files no page uses. See [the dashboard](/guide/preview-publish#media-on-no-page). |
-| Drafts | You try a picture on your computer, compare it with the current version and send the ones you choose. See [try a picture before you upload it](/guide/writing-content#draft-pictures). |
-| Trash | A file that no page shows can go to the trash and come back; nothing is deleted. See [the trash](/guide/writing-content#media-trash). |
+| Files by name | Pictures, recordings, videos, tables, map data and other files have a name, folders and tags, and pages use them as `asset:<name>`. See [put a file on a page](/guide/media#on-a-page). |
+| Upload | The **Media** screen takes pictures; `foliwake asset add` takes every kind. See [other files](/guide/media#other-files). |
+| Versions | A new file under the same name is a new version; earlier ones stay, and you can restore them. See [change a file](/guide/media#change). |
+| Viewers | The **Media** screen shows pictures, 3D models (`.glb`), drawings, texts and PDFs, and plays recordings and videos. See [look at a file](/guide/media#look). |
+| Where a file is used | You see which pages use a file, and which files no page uses. See [where a file is used](/guide/media#uses). |
+| Drafts | You try a picture on your computer, compare it with the current version and send the ones you choose. See [try a picture before you upload it](/guide/media#draft-pictures). |
+| Trash | A file that no page shows can go to the trash and come back; nothing is deleted. See [the trash](/guide/media#trash). |
 
 ### Preview and publish
 

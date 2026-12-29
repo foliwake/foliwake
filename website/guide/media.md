@@ -382,7 +382,7 @@ A link to a file is an ordinary `<a>` that says what it leads to:
    download="engine.pdf">The manual (PDF)</a>
 ```
 
-- It is the link that a [data file](/guide/writing-content#data-files) beside a page gets, so the same code works with
+- It is the link that a [data file](/guide/data-files) beside a page gets, so the same code works with
   both. A video has `type="video/mp4" data-file="video"`. Media needs no `files` setting for the other kinds.
 - Go by `data-file`, and take the address from `href`: `foliwake dev` has addresses of another form.
 - The file name is the last part of the name on the page, with the extension of the file. It stays the same when the

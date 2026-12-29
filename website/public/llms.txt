@@ -16,11 +16,14 @@ in apps) are documented at https://sdk.foliwake.org.
 
 ## Write content
 
-- [Writing content](https://docs.foliwake.org/guide/writing-content): Markdown pages, front matter, sections and blocks
+- [Writing content](https://docs.foliwake.org/guide/writing-content): a first page, front matter, text, blocks, languages and the messages of the check
 - [Media](https://docs.foliwake.org/guide/media): pictures and files under names, their versions, drafts from a working folder
 - [Preview and publish](https://docs.foliwake.org/guide/preview-publish): from an edit to a live page, and rollback
+- [Data files](https://docs.foliwake.org/guide/data-files): recordings, map data, tables, videos and indexed files beside a page; large files behind a pointer
+- [References in text](https://docs.foliwake.org/guide/references-in-text): labels, articles and rows of a table by a short code
 - [Redirects](https://docs.foliwake.org/guide/redirects): a table of old and new addresses, reviewed and released with the site
 - [Structured content](https://docs.foliwake.org/guide/structured-content): models, collections and table files; references to entities in text, published as previewed
+- [Older page forms](https://docs.foliwake.org/guide/older-page-forms): `component` fences, `blocks-v1` and `blocks-v2`, for sites that have such pages
 
 ## Content sources
 
