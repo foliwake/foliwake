@@ -65,9 +65,15 @@ function changeText(write: EngineOperation, status: EngineStatus): string {
   return `A change to live (${kind})`;
 }
 
-/** «Publication of 2 pages: help, about (started today 10:14)». */
+/** The redirects that go live with a change; a publication without pages is about nothing else. */
+function redirectsText({ kind, pages, redirects }: EngineOperation): string {
+  if (!redirects || (kind === 'content_publish' && pages.length === 0)) return '';
+  return kind === 'content_publish' ? ', and redirects' : ', with a change of redirects';
+}
+
+/** «Publication of 2 pages: help, about, and redirects (started today 10:14)». */
 export const goesLiveText = (write: EngineOperation, status: EngineStatus): string =>
-  `${changeText(write, status)} (started ${when(write.created_at)})`;
+  `${changeText(write, status)}${redirectsText(write)} (started ${when(write.created_at)})`;
 
 /** Every page of a change whose text names only the first few; null: the text names all of them, or none. */
 export const unnamedPages = ({ kind, pages }: EngineOperation): string[] | null =>

@@ -203,7 +203,7 @@ preview:
   started again. One that did not go through is closed as failed, with the reason.
 - **It can change live.** When a publication, a rollback, an unpublish or a release stopped on its way to live, nobody
   knows yet whether it arrived. If it did not, finishing may bring it live now, as it was confirmed then. The
-  dashboard asks first and names each of them: the pages, the version, the commit of the site code.
+  dashboard asks first and names each of them: the pages, the version, the commit of the site code, and whether redirects change with it.
 - Your yes covers exactly that list. When another one stops meanwhile, nothing is done, and you are asked again with
   the new list. When the list cannot be read, the dashboard offers no button and says why.
 - It covers the whole site: everything else of the site that stopped is closed too. An operation that still holds the
@@ -271,7 +271,7 @@ While no cache is configured, `operation recover --wait` reports retained work p
 
 The published releases live in object storage, but pending refresh jobs live in the local state database. A new database or an older backup may not know about releases already committed to storage.
 
-Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. With a cache configured, the refresh is recorded for that cache, or for each of several. Both refresh phases remain pending if no cache is configured, and the next cache you configure receives them.
+Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. With a cache configured, the refresh is recorded for that cache, or for each of several. Both refresh phases remain pending if no cache is configured. They are given once to the caches you configure next, to each of them, and from then on belong to those.
 
 <Diagram name="state-recovery-flow" alt="Recovery compares Foliwake's records with the bucket and records one refresh of every page, now and once more a little later. While no cache is configured the work stays pending and repeating recovery adds nothing; once a cache is configured, recovery sends both refreshes, and afterwards nothing is left to send. Starting over on purpose (Reset storage) is different: it archives the state." />
 

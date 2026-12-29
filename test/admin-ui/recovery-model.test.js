@@ -94,6 +94,17 @@ describe('the confirmation names what goes live', () => {
     assert.equal(many, 'Taking off live 7 pages: a, b, c, d, e and 2 more (started today 10:14)');
   });
 
+  test('redirects that go live with it are named, also beside pages and for every other change', () => {
+    const redirects = true;
+    assert.equal(
+      text({ pages: ['help'], redirects }),
+      'Publication of 1 page: help, and redirects (started today 10:14)',
+    );
+    assert.equal(text({ redirects }), 'Publication of redirects only (started today 10:14)');
+    assert.match(text({ kind: 'rollback_full', rollback_to: 'sr_2', redirects }), /, with a change of redirects \(/);
+    assert.doesNotMatch(text({ pages: ['help'] }), /redirects/);
+  });
+
   test('a line that names only the first pages comes with all of them', () => {
     const pages = ['a', 'b', 'c', 'd', 'e', 'f'];
     assert.deepEqual(unnamedPages(commit({ pages })), pages);

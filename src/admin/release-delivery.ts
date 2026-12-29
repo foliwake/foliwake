@@ -37,11 +37,11 @@ interface OperationRecord {
   intent: string;
 }
 
-type PurgeRow = Pick<InvalidationRow, 'phase' | 'state' | 'all_mutable'>;
+type PurgeRow = Pick<InvalidationRow, 'phase' | 'state' | 'target' | 'all_mutable'>;
 
 const purgesOf = (db: DatabaseSync, operationId: string): PurgeRow[] =>
   db
-    .prepare('SELECT phase, state, all_mutable FROM invalidations WHERE operation_id = ?')
+    .prepare('SELECT phase, state, target, all_mutable FROM invalidations WHERE operation_id = ?')
     .all(operationId) as unknown as PurgeRow[];
 
 /**

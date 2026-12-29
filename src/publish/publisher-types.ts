@@ -294,6 +294,8 @@ export interface PublisherStatus {
     block_warnings: BlockDefinitionWarning[];
     /** Previews: `migration` when it rebuilt every page against prepared code. */
     preview_mode: 'selected' | 'full' | 'migration' | null;
+    /** A write of live whose outcome is open brings other redirects (`true` only). */
+    redirects?: true;
   }>;
   pendingInvalidations: number;
   /** The cache this publisher purges (`configured: false`: none; refreshes are then not required). */

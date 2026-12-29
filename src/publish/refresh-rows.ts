@@ -73,10 +73,7 @@ export function cacheMembers({
     if (exact) return exact;
     const kind = kindOfTarget(target);
     if (kind === 'app') return null;
-    const sameKind = activeMembers.find((member) => kindOfMember(member) === kind);
-    if (sameKind || target !== null) return sameKind ?? null;
-    // A row that names no cache is owed to whichever is configured now.
-    return activeMembers.find((member) => kindOfMember(member) !== 'app') ?? null;
+    return activeMembers.find((member) => kindOfMember(member) === kind) ?? null;
   }
 
   function isSinglePurge(target: string | null): boolean {
@@ -99,7 +96,7 @@ export function cacheMembers({
     return row.target === NO_CACHE_TARGET && activePurger?.kind !== 'recording';
   }
 
-  return { activeMembers, hasSeveralCaches, memberFor, isSinglePurge, finalDueAt, recordedWithoutCache };
+  return { activeMembers, hasSeveralCaches, hasCaches, memberFor, isSinglePurge, finalDueAt, recordedWithoutCache };
 }
 
 // ---- app subscribers (contract §8.7) ----

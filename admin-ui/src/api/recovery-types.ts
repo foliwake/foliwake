@@ -35,6 +35,8 @@ export interface EngineOperation {
   rollback_to: string | null;
   code_release: string | null;
   source_revision: string | null;
+  /** An open write of live that brings other redirects (absent: it does not, or an older server). */
+  redirects?: true;
 }
 
 export interface EngineStatus {

@@ -3,7 +3,7 @@
 // leads; and the wiring of the commit steps (commit-record.ts, commit-unknown.ts, content-rebase.ts).
 import { prepareRefWrite, writeRefOnce } from '@foliwake/versioned-repository/foliwake-records';
 
-import { type CacheDecision, commitAtOnce, commitRecord, decidedCaches } from './commit-record.js';
+import { commitAtOnce, commitRecord } from './commit-record.js';
 import { redirectRecovery } from './redirect-recovery.js';
 import { refPrecondition } from './commit-ref.js';
 import { casReview, unknownCas } from './commit-unknown.js';
@@ -17,6 +17,7 @@ import type { precommitSteps } from './publish-op.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { liveRefRecord } from './records.js';
+import { type CacheDecision, decideCaches } from './refresh-queue.js';
 import type { recordSizeGate } from './size-gate.js';
 import type { PublisherSteps } from './step-types.js';
 import { toldFailure } from './told-failure.js';
@@ -89,12 +90,10 @@ export function casLoop({ store, db, site, ts }: PublisherCore, steps: CasLoopSt
     // Contract §8.4: the cache decision of this CAS (the cache's target, or
     // null: no cache) is durable with the intent before the CAS, so a
     // recovering publisher completes the commit with it, whatever cache it
-    // has configured itself (never a credential).
+    // has configured itself (never a credential). A write prepared again is
+    // another CAS: its decision is made again as a whole.
     if (intent.channel === 'live') {
-      intent.invalidation = {
-        ...required(intent.invalidation, 'invalidation', intent),
-        ...decidedCaches(steps),
-      };
+      intent.invalidation = decideCaches(required(intent.invalidation, 'invalidation', intent), steps);
     }
     db.saveIntent(intent, ts(), 'commit_pending'); // durable BEFORE the CAS (§3.5)
     progress(intent, 'committing');

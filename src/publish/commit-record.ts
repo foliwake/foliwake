@@ -2,33 +2,12 @@
 // transaction moves the intent to `committed` and `invalidation_pending` and queues its refresh rows for
 // the caches decided before the CAS; the first purges run at once. A preview, or a live commit decided
 // with no cache, is done at once.
-import type { IntentInvalidation, InvalidationRow, PublishIntent } from './db.js';
+import type { InvalidationRow, PublishIntent } from './db.js';
 import { required } from './facts.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
-import { type createRowRunner, purgerTarget } from './refresh-rows.js';
+import { type CacheDecision, refreshQueue } from './refresh-queue.js';
 import type { PublisherSteps } from './step-types.js';
-
-/** The publisher's caches, and the refresh rows it runs for them (refresh-rows.ts). */
-export type CacheDecision = Pick<
-  ReturnType<typeof createRowRunner>,
-  'activeMembers' | 'hasSeveralCaches' | 'isSinglePurge' | 'finalDueAt' | 'processRows'
-> & {
-  /** The target a live commit records before its CAS (null: no cache). */
-  activeTarget: string | null;
-};
-
-/** The caches a commit owes its refresh, as its intent records them: one by its target, several also one by one. */
-export function decidedCaches({
-  activeTarget,
-  activeMembers,
-  hasSeveralCaches,
-}: Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'>): Pick<
-  IntentInvalidation,
-  'cache' | 'caches'
-> {
-  return { cache: activeTarget, ...(hasSeveralCaches ? { caches: activeMembers.map(purgerTarget) } : {}) };
-}
 
 /** Commits with nothing to purge: done at once. */
 export function commitAtOnce(
@@ -78,15 +57,8 @@ type CommitRecordSteps = Pick<PublisherSteps, 'progress' | 'result'> & CacheDeci
 /** commit: the committed state, the queued refresh rows and the first purges, in one place. */
 export function commitRecord({ db, ts, nowMs }: PublisherCore, steps: CommitRecordSteps) {
   const { progress, result, commitWithoutCache, commitPreview } = steps;
-  const { activeMembers, hasSeveralCaches, isSinglePurge, finalDueAt, processRows } = steps;
-
-  // The caches a commit queues refreshes for: as decided before its CAS. With no decision on record, a
-  // site with several caches owes all of them; otherwise one row with no target, as ever.
-  function refreshTargetsOf(invalidation: IntentInvalidation): Array<string | null> {
-    if (invalidation.caches) return invalidation.caches;
-    if (invalidation.cache === undefined && hasSeveralCaches) return activeMembers.map(purgerTarget);
-    return [invalidation.cache ?? null];
-  }
+  const { isSinglePurge, processRows } = steps;
+  const queue = refreshQueue(db, nowMs, steps);
 
   async function commit(
     intent: PublishIntent,
@@ -96,45 +68,20 @@ export function commitRecord({ db, ts, nowMs }: PublisherCore, steps: CommitReco
     // The decision stored before the CAS, not this publisher's configuration:
     // null — no cache was configured, nothing is queued; a target — rows are
     // queued for that cache (kept pending while no cache is configured now);
-    // absent — an intent from before the decision was stored: queued with no
-    // target, treated as a real cache's refresh (never assumed not required).
-    const decision = required(intent.invalidation, 'invalidation', intent).cache;
-    if (decision === null) return commitWithoutCache(intent, { superseded });
-    const targets = refreshTargetsOf(required(intent.invalidation, 'invalidation', intent));
+    // absent — a recovery's purge, or an intent from before the decision was
+    // stored: a real cache's refresh (never assumed not required), owed to the
+    // caches configured now, or queued with no target until one is.
+    const invalidation = queue.decided(required(intent.invalidation, 'invalidation', intent));
+    if (invalidation.cache === null) return commitWithoutCache(intent, { superseded });
     const at = ts();
     const nowValue = nowMs();
-    db.transaction(() => {
-      const invalidation: IntentInvalidation = {
-        ...required(intent.invalidation, 'invalidation', intent),
-        state: 'pending',
-      };
-      intent.invalidation = invalidation;
+    const finalAt = db.transaction(() => {
+      intent.invalidation = { ...invalidation, state: 'pending' };
       db.saveIntent(intent, at, 'committed', superseded ? 'committed; later superseded by another release' : null);
-      for (const target of targets) {
-        if (!isSinglePurge(target)) {
-          db.enqueueInvalidation({
-            operationId: intent.operation_id,
-            phase: 'immediate',
-            urls: invalidation.urls,
-            allHtml: invalidation.all_html,
-            allMutable: invalidation.all_mutable === true,
-            dueAt: nowValue,
-            target,
-          });
-        }
-        db.enqueueInvalidation({
-          operationId: intent.operation_id,
-          phase: 'final',
-          urls: invalidation.urls,
-          allHtml: invalidation.all_html,
-          allMutable: invalidation.all_mutable === true,
-          dueAt: finalDueAt(target, nowValue),
-          target,
-        });
-      }
+      const lastDueAt = queue.enqueue(intent.operation_id, invalidation, nowValue);
       db.saveIntent(intent, at, 'invalidation_pending');
+      return lastDueAt;
     });
-    const finalAt = Math.max(...targets.map((target) => finalDueAt(target, nowValue)));
     progress(intent, 'committed', { committedAt: nowValue, finalDueAt: finalAt });
     progress(intent, 'purging');
     const isFirst = (row: InvalidationRow) => row.phase === 'immediate' || isSinglePurge(row.target);

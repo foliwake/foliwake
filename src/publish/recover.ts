@@ -5,7 +5,6 @@ import type { OperationRow, PublishIntent } from './db.js';
 import { parseIntentBody } from './db.js';
 import { required } from './facts.js';
 import { refreshStands } from './purge-scope.js';
-import { type CacheDecision, decidedCaches } from './commit-record.js';
 import { COMMITTED_STATES, toldWarnings } from './intent-lifecycle.js';
 import { refuseUnconfirmed } from './live-writes.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -22,10 +21,9 @@ import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js
 import type { PublisherSteps } from './step-types.js';
 import { StoreError } from '../store/errors.js';
 
-export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> &
-  Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'> & {
-    commit: (intent: PublishIntent) => Promise<PublishResult>;
-  };
+export type ReconciliationSteps = Pick<PublisherSteps, 'readLiveRef' | 'newIntent' | 'result'> & {
+  commit: (intent: PublishIntent) => Promise<PublishResult>;
+};
 
 /** §11 reconciliation of the store with this state database, and the pending invalidations per cache. */
 export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: ReconciliationSteps) {
@@ -55,14 +53,11 @@ export function reconciliation({ db, ts, readRecord }: PublisherCore, steps: Rec
     intent.reconciled_through = live.ref.site_release;
     intent.unexplained = unexplained;
     // Contract §8.4/§11: whether those releases were published with a cache is unknown here (fresh,
-    // lost or restored database, another publisher's). The purge is owed to the caches configured now, by
-    // name, as a publication's is; with none, commit() queues it with no target, as a real cache's refresh
-    // (pending until a cache is configured). The intent commits in the same transaction as its rows, so a
-    // repeat neither re-reconciles nor duplicates them.
+    // lost or restored database, another publisher's). So the intent stores no decision: commit()
+    // gives the purge to the caches configured now, by name; with none, it waits until one is. The intent
+    // commits in the same transaction as its rows, so a repeat neither re-reconciles nor duplicates them.
     // query-index.md §5: recovery purges every mutable response (index JSON, sitemaps, negative 404s).
-    const decision = steps.activeTarget === null ? {} : decidedCaches(steps);
-    const wholeSite = { urls: [], all_html: true, all_mutable: true };
-    intent.invalidation = { ...wholeSite, state: 'not_started', attempts: 0, ...decision };
+    intent.invalidation = { urls: [], all_html: true, all_mutable: true, state: 'not_started', attempts: 0 };
     db.saveIntent(
       intent,
       ts(),
@@ -143,6 +138,12 @@ export type StatusSteps = Pick<PublisherSteps, 'loadLive' | 'readRef'> &
     activeTarget: string | null;
   };
 
+/** An open write of live that brings other redirects: recovery may bring them live, so whoever confirms it is told. */
+const bringsRedirects = (intent: PublishIntent, state: OperationRow['state']): boolean =>
+  (state === 'commit_pending' || state === 'commit_unknown') &&
+  intent.channel !== 'preview' &&
+  intent.changes_redirects === true;
+
 /** One operation as `status` lists it. */
 function statusOperation(row: OperationRow): PublisherStatus['operations'][number] {
   const intent = parseIntentBody(row.intent);
@@ -163,6 +164,7 @@ function statusOperation(row: OperationRow): PublisherStatus['operations'][numbe
     source_repository: intent.source_repository ?? null,
     block_warnings: toldWarnings(intent, row.state),
     preview_mode: intent.preview_mode ?? null,
+    ...(bringsRedirects(intent, row.state) ? { redirects: true as const } : {}),
   };
 }
 

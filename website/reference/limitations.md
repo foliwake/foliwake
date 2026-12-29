@@ -127,7 +127,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     that operation, and the other one closes it.
   - A live version from before the state database was restored counts as refreshed only after a purge of the whole
     site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
-  - The question names the pages of an interrupted publication, not the redirects that go live with them.
+  - The question says that redirects go live with an interrupted change, not which ones.
   - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.
   - Nothing is offered while the server that runs an operation still works on it, and for a site whose lock another
     host holds the command stays: `foliwake operation recover --break-lock --wait`.
