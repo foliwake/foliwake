@@ -1,82 +1,109 @@
 # Feature status
 
-Foliwake is an **early beta**: everything below may still change between versions.
+Foliwake is an **early beta**. It runs real sites, and everything below may still change between versions.
 
-"Available" means the feature is in `main` and covered by its tests. It does not mean a particular server runs it.
+"Available" means the feature is on `main` and covered by its tests. It does not mean that a particular server runs it.
+What each feature cannot do yet is in the [current limitations](/reference/limitations).
 
 ## Available on main
 
-### Content
+### Where content comes from
 
-| Feature | Notes |
+| Feature | What it does today |
 | --- | --- |
-| Local Markdown pages and images | Front matter, CommonMark plus GFM tables, local raster images with generated sizes. See [writing content](/guide/writing-content). |
-| Site blocks | Blocks defined by the site's frontend code and written as `:::name` in Markdown, checked against the block's fields. |
-| Git Markdown connector | Markdown and images from GitHub or GitLab. GitLab deploy tokens are not supported. See [connect a Git repository](/guide/connect-git). |
-| Google Docs connector | Explicitly mapped documents. Not every Docs element is supported. |
-| Drupal connector | Published article nodes in the configured languages, with images and a generated list per language. Other Drupal content types are not read. |
-| Google Drive Markdown connector | Markdown files and images from a Drive folder. In use on a live site. Installed but off until an operator turns it on. See [connect a Google Drive folder](/guide/connect-google-drive). |
-| Several sources in one site | Each source owns URL paths; each page has one owning source. |
-| Structured content | Models and collections in the site's code; CSV, JSON and JSONL tables from Git or a Markdown folder; references to entities in text, published as previewed. Off until a site turns on `collections`. See [structured content](/guide/structured-content). |
-| Drupal editor integration | **Save and update preview**, a review page and publication from Drupal. Needs the module and the integration service. See [publish from Drupal](/guide/drupal-publishing). |
+| Project folder | Markdown pages and pictures in `content/` go to the server with `foliwake preview`. See [writing content](/guide/writing-content). |
+| Git | Reads Markdown, pictures and data files from a GitHub or GitLab branch; GitLab deploy tokens do not work. See [connect a Git repository](/guide/connect-git). |
+| Google Drive folder | Reads Markdown files and pictures and, when you turn it on, Google Docs documents of a folder. On by default. See [connect a Google Drive folder](/guide/connect-google-drive). |
+| Google Docs | Reads the documents you name, each as one page; not every Docs element is supported. See [content sources](/guide/sources). |
+| Drupal | Reads published articles in the languages you name, with pictures; no other content types. See [content sources](/guide/sources). |
+| Several sources in one site | Each source owns its page paths, and each page has one source. See [content sources](/guide/sources). |
+| Removal of a source | `foliwake source remove` takes a paused source out of a site for good; the dashboard can only pause one. See [remove a source](/guide/sources#remove-a-source-for-good). |
 
-### Publishing
+### Pages, tables and data
 
-| Feature | Notes |
+| Feature | What it does today |
 | --- | --- |
-| Preview and selected-page publication | Publication is bound to the preview you reviewed (`--expect`). |
-| Unpublish and whole-site rollback | `page unpublish`, `release rollback`. |
-| Code rollout through preview | A push to `main` rebuilds every page in preview; **Release** makes code and pages live together. See [roll out frontend code](/guide/code-rollout). |
-| Soft checks | A block the code cannot build shows a warning in preview; publication and release refuse it. |
-| Branch previews | Branch code with the shared preview content, at `<branch>--<site>--<org>` hosts. See [branch previews](/guide/branch-previews). |
-| Organisation in host names | Live `<site>--<org>.<live domain>`; the earlier forms stay served as aliases. |
-| Multiple sites | Separate storage, state and hosts per site. |
-| Read-only website history | Earlier releases on their own hosts `r-<release>--<site>.<history domain>`, for signed-in admins; served by `foliwake server` on its one port (also on `localhost`). |
+| Blocks | Your site's code defines blocks, and authors write them as `:::name`; content that does not fit is reported. See [write a block](/guide/write-a-block). |
+| Block catalog | Developers and authors see each block with its examples and the Markdown to write. See [block examples](/guide/block-examples). |
+| Header, footer and page templates | One header and footer for all pages, and a style and allowed blocks for a group of pages. See [header and footer](/guide/header-and-footer) and [page templates](/guide/templates). |
+| Collections | Pages show entries of a table (CSV, JSON, JSONL) by reference. Off until the site has the setting `collections`. See [structured content](/guide/structured-content). |
+| Google Sheets | A tab of a Sheet in a connected Drive folder can be the table of a collection. See [Google Sheets](/guide/structured-content#google-sheets). |
+| Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/writing-content#data-files). |
+| Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/writing-content#data-files). |
+| Videos | Pages link `.mp4` files once the site allows them; Foliwake does not convert them. See [videos](/guide/configuration-storage#videos). |
+| Redirects | A table of old and new addresses is previewed, published and rolled back with the site. You publish it through the server's API; the dashboard and the command line have no control for it. See [redirects](/guide/redirects). |
 
-### People and tools
+### Media catalog
 
-| Feature | Notes |
+| Feature | What it does today |
 | --- | --- |
-| Accounts, organisations and roles | `admin`, `developer`, `author`; invitations by e-mail; sign-in by e-mail link. See [accounts, roles and sign-in](/guide/accounts). |
-| Mail | Resend, or no mail with sign-in links printed on the server. |
-| CLI sign-in | `foliwake login`, `logout`, `whoami` against a server: `foliwake server` and every Docker install serve the API on the dashboard's address; a dashboard run on its own needs `foliwake api serve` beside it. |
-| `foliwake create` | A new frontend project with sample content, tests and GitHub workflows. See [create a site frontend](/guide/create-a-site). |
-| Local development | `foliwake dev` with local, preview or live content. See [develop a frontend](/guide/frontend-development). |
-| Dashboard | Configuration, sources, preview, publication and new code, behind account sign-in. |
-| Docker package | `foliwake docker install`: dashboard, CLI API (`foliwake login` works against it), live, preview, website history and the Drupal editor integration on one address (local or behind your own HTTPS proxy); optional Jaeger traces and Varnish; `docker backup`/`restore`; one archive with the settings that brings a lost server back (`data backup --instance`, run with `docker run`); `update` backs up first and drops cached HTML after. Image published to `ghcr.io/foliwake/foliwake` (public, amd64 and arm64). See [install with Docker](/guide/docker-installation). |
-| Code releases from CI | `code deploy --server` with a CI key (`account keys create`, role `ci`: code and branch previews of named sites only); the server fetches the commit from the site's repository with a read token. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
+| Files by name | Pictures, recordings, videos, tables, map data and other files have a name, folders and tags, and pages use them as `asset:<name>`. See [pictures from the media catalog](/guide/writing-content#media-catalog). |
+| Upload | The **Media** screen takes pictures; `foliwake asset add` takes every kind. See [files from the media catalog](/guide/writing-content#media-files). |
+| Versions | A new file under the same name is a new version; earlier ones stay, and you can restore them. See [the dashboard](/guide/preview-publish#use-the-dashboard). |
+| Viewers | The **Media** screen shows pictures, 3D models (`.glb`), drawings, texts and PDFs, and plays recordings and videos. See [files from the media catalog](/guide/writing-content#media-files). |
+| Where a file is used | You see which pages use a file, and which files no page uses. See [the dashboard](/guide/preview-publish#media-on-no-page). |
+| Drafts | You try a picture on your computer, compare it with the current version and send the ones you choose. See [try a picture before you upload it](/guide/writing-content#draft-pictures). |
+| Trash | A file that no page shows can go to the trash and come back; nothing is deleted. See [the trash](/guide/writing-content#media-trash). |
 
-### Delivery
+### Preview and publish
 
-| Feature | Notes |
+| Feature | What it does today |
 | --- | --- |
-| Delivery service (origin) | Serves the selected release from S3-compatible storage. |
-| Varnish cache | Purges after publication; pending refresh is retried by `operation recover`. |
-| Cloudflare purge by tag | A purge adapter for an edge cache in front of the Worker origin. |
-| Worker origin, first stage | The origin as Cloudflare Workers: delivery and a read broker. Built and configured by the operator. |
-| Images resized by a CDN | `media.resize: "cdn"`: one stored copy, sizes from Cloudflare Images. See [configuration and storage](/guide/configuration-storage). |
-| Lazy content images | `media.loading: "lazy"` (default): `loading="lazy"` on images after the first section; `"eager"` turns it off. See [configuration and storage](/guide/configuration-storage). |
+| Preview, then publish | You publish the pages you choose, exactly as the preview showed them. See [preview and publish](/guide/preview-publish). |
+| Release diff | `foliwake release diff` shows how the preview differs from live before you publish. See [the command](/reference/cli#foliwake-release-diff). |
+| Undo and rollback | You take a page off live, or make an earlier version of the whole site live again; one page cannot be rolled back alone. See [undo a publication](/guide/preview-publish#undo-a-publication-take-a-page-off-live). |
+| Website history | Accounts with authority over the installation open every published version at its own address. See [website history](/guide/docker-installation#website-history). |
+| New site code | A push to `main` rebuilds every page in the preview; code and pages then go live together. See [roll out frontend code](/guide/code-rollout). |
+| Branch previews | The code of a Git branch, with the shared preview content, has its own address. See [branch previews](/guide/branch-previews). |
+| Publish from Drupal | Editors update the preview and publish an article inside Drupal; it needs a Drupal module and the integration service. See [publish from Drupal](/guide/drupal-publishing). |
+| Author extension | The server lets a browser extension preview and publish the page of a Google Docs document. See [author extension](/guide/author-extension). |
 
-These Cloudflare parts are available in the code. This page does not say that any site uses them in production.
+### Run a server
+
+| Feature | What it does today |
+| --- | --- |
+| Docker package | `foliwake docker install` starts a server with dashboard, API, preview and live on one address. See [install with Docker](/guide/docker-installation). |
+| Dashboard | Pages, media, sources, code, history and settings of every site, for accounts with authority over the installation; other accounts see only members and their own computers. See [who sees what](/guide/accounts#the-dashboard). |
+| Accounts and roles | Organisations with the roles `admin`, `developer` and `author`, invitations, and sign-in by e-mail link. See [accounts](/guide/accounts). |
+| Mail | The server sends sign-in links through Resend; without mail, an operator prints them. See [accounts](/guide/accounts). |
+| Several sites | One server runs many sites, each with its own storage, state and addresses. See [run Foliwake for a team](/guide/run-for-a-team). |
+| Sites on the server | The server keeps the settings of its sites, with their history; `foliwake site` creates, links, changes and deletes them. See [create a site](/guide/docker-installation#create-a-site-on-it). |
+| Backup of the data | `foliwake docker backup` and `restore` save and bring back the data volume; an S3 or R2 bucket is not in it. See [back up and restore](/guide/docker-installation#back-up-and-restore). |
+| One archive for a lost server | The engine puts the data and the server's settings into one archive. Today you run it with `docker run`, not with `foliwake docker`. See [bring a lost server back](/guide/docker-installation#bring-a-lost-server-back-from-one-archive). |
+| Storage move | The owner moves a site to another disk or bucket under **Settings › Storage**. It is refused once the site has a media catalog, and for files over 256 MiB. See [limitations](/reference/limitations#storage-move-large-files). |
+| Storage graph | An admin sees which stored files a page uses and whether one is missing: on **Pages** in the dashboard, or with `foliwake inspect page`. See [the storage graph](/guide/configuration-storage#storage-graph). |
+
+### Deliver the live site
+
+| Feature | What it does today |
+| --- | --- |
+| Delivery service | It serves live pages from your storage alone: a folder on the server or an S3-compatible bucket. See [how Foliwake works](/guide/how-foliwake-works). |
+| Varnish | The Docker package can run a Varnish cache, cleared for the changed pages after each publication. See [a Varnish of the instance](/guide/docker-installation#a-varnish-of-the-instance). |
+| Cloudflare Worker | Live pages from Cloudflare Workers and an R2 bucket, cleared by tag; you build and deploy the Workers yourself. No production site uses it yet. See [the Worker guide](/guide/deploy-cloudflare-worker). |
+| Picture sizes | Foliwake stores each picture in several widths, or Cloudflare Images resizes it. See [configuration and storage](/guide/configuration-storage). |
+
+### Tools for developers
+
+| Feature | What it does today |
+| --- | --- |
+| `foliwake` on npm | The command line for servers and projects; it needs no checkout of the engine. See the [CLI reference](/reference/cli). |
+| `foliwake create` | A new site project with sample pages, tests and GitHub workflows; `npm create foliwake` makes the same site code without a server. See [create a site](/guide/create-a-site). |
+| `foliwake dev` | Shows your pages and code while you edit, with local, preview or live content. See [develop a frontend](/guide/frontend-development). |
+| Code releases from CI | A CI key that can only deploy code and update branch previews. See [release code from CI](/guide/docker-installation#release-code-from-ci). |
+| npm packages | Packages to write and check blocks and to show pages in React, Next.js or another app. See the [SDK docs](https://sdk.foliwake.org/reference/). |
 
 ## In draft
 
-Work in progress, not in `main`:
+Work in progress, not on `main`:
 
-- Create and link a site from the CLI (`site create`, `site link`), replacing `foliwake init`.
-- Preview and publish straight from a linked project folder.
-- Sites kept in a database instead of the configuration file, with history.
-- A block catalog: each block rendered from its Markdown examples, for developers and authors.
-- The remaining commands moved to the new command line (with `--server` and `--json`).
+- Removing a source in the dashboard.
+- Finishing interrupted work from the dashboard.
+- One archive for a lost server, made and restored by `foliwake docker` itself.
+- Moving a site's storage from the command line.
 
 ## Planned
 
-- A dashboard for owners of organisations (members, roles, sites), beyond today's installation dashboard.
-- Path-based addresses as an alternative to host names per site and branch.
-- `npm create foliwake` and published npm packages.
-- Sign-in with Google.
+- Work on pages in the dashboard for accounts without authority over the installation.
 - Branch previews with their pages rebuilt against the branch's code.
-- Other CDN adapters (Fastly, CloudFront, Akamai).
-- A visual page editor.
-
-See [current limitations](/reference/limitations) for what to keep in mind today.
+- More content sources, such as Notion, WordPress and Microsoft Word.
+- More caches: Fastly and Akamai.

@@ -61,7 +61,7 @@ them with the current starter's `.github/workflows/`.
 - A preview domain for branch hosts, with wildcard DNS for it and a gateway that routes those names to Foliwake with HTTPS. A wildcard certificate needs the ACME DNS challenge.
 - Access protection for preview and branch hosts, when they are reachable from the internet.
 
-The [Docker package](/guide/docker-installation) does not set up branch previews yet. Its first-run wizard configures exact host names only.
+A server from the [Docker package](/guide/docker-installation) serves branch previews under its own preview domain, for signed-in members. With a domain, send `*.preview.<your domain>` to it ([DNS and proxy](/guide/docker-installation#on-a-server-with-a-domain)); no other setting is needed.
 
 ## Branch commands
 
@@ -75,4 +75,4 @@ foliwake branch delete <branch> --latest-selection
 
 A branch write names the selection it expects: `--expect sel_…` (from `branch list --json`), `--expect none` for a branch without a preview, `--latest-selection` to read it once now, or `--sequence <n>` (what the deployment commands pass: the workflow run, so an older run never overwrites a newer one).
 
-`branch list` and `branch history` can run against a server (`--server`, see [accounts and sign-in](/guide/accounts#which-commands-go-to-the-server)). `bootstrap`, `update` and `delete` run with the server's local configuration; the workflows call them through the deployment commands. Branch previews need the `admin` or `developer` role.
+All five commands run against a server (`--server`, see [accounts and sign-in](/guide/accounts#which-commands-go-to-the-server)); the workflows call `update` and `delete` the same way, with the CI key. `bootstrap`, `update` and `delete` need the `admin` or `developer` role, or a CI key of the site; every role may read the list and the history.

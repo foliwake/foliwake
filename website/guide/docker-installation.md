@@ -156,7 +156,7 @@ Browsers resolve `*.localhost` to your computer, so no DNS is needed. The previe
 
 ## Website history
 
-Every published version of a site stays readable for the site's admins. In the dashboard, **History** lists the versions; **Open** gives a one-time link to that version on its own host, `r-<release>--<site>.<history domain>`, served by the same container on the same port. Without a signed-in admin session the hosts answer 401; a link works once.
+Every published version of a site stays readable for accounts with authority over the installation. In the dashboard, **History** lists the versions; **Open** gives a one-time link to that version on its own host, `r-<release>--<site>.<history domain>`, served by the same container on the same port. Without such a signed-in session the hosts answer 401; a link works once.
 
 - **On this computer** the history domain is `history.localhost`: `http://r-<release>--mytest.history.localhost:8080/`.
 - **With a domain** it is `history.<FOLIWAKE_DOMAIN>` (or `FOLIWAKE_HISTORY_DOMAIN`): add `*.history.example.com` to your DNS and proxy ([below](#on-a-server-with-a-domain)).
@@ -176,7 +176,7 @@ The same holds for `<site>.live.localhost` and `<site>.preview.localhost`.
 
 ## Drupal editor on the instance
 
-The integration service that lets authors update previews and publish from Drupal runs inside the container: put the connections file in the volume as `/data/foliwake.connections.json` and restart. Its host is `review.<FOLIWAKE_DOMAIN>` on the same port (`FOLIWAKE_REVIEW_HOST` for another name); the start log names it. The connection's secrets go into the instance's `.env`; Drupal must be reachable from the container (not `127.0.0.1`). Step by step: [connect the Drupal editor](/guide/drupal-integration#4-start-and-expose-the-integration-service). Drupal itself, its database and cron run outside the package.
+The integration service that lets authors update previews and publish from Drupal runs inside the container: put the connections file in the volume as `/data/foliwake.connections.json` and restart. Its host is `review.<FOLIWAKE_DOMAIN>` on the same port (`FOLIWAKE_REVIEW_HOST` for another name); the start log names it. The connection's secrets go into the instance's `.env`; Drupal must be reachable from the container (not `127.0.0.1`). Step by step: [connect the Drupal editor](/guide/drupal-integration#_4-start-and-expose-the-integration-service). Drupal itself, its database and cron run outside the package.
 
 ## Release code from CI
 
@@ -375,13 +375,13 @@ one.
 | `FOLIWAKE_TRUST_PROXY` | — | `1` behind a reverse proxy that sets `X-Forwarded-For`. |
 | `FOLIWAKE_SLICES` | — (off) | `16k`: live sites also offer each indexed file over 8 MiB in slices of 16,384 bytes that browsers and caches may keep. No other value is accepted. Behind the server's own Varnish it needs `FOLIWAKE_CACHE_SLICE_STORAGE`, else the server refuses to start. Foliwake's web reader does not use slices yet ([limitations](/reference/limitations#indexed-file-slices)). |
 | `FOLIWAKE_CACHE_SLICE_STORAGE` | — | The name of a storage that the Varnish in front was started with for slices alone, such as `slices` in `varnishd … -s slices=malloc,256M`. The server then writes Varnish rules that keep slices there and pages where they were. Start such a Varnish new, with these rules from its first moment, and only then set `FOLIWAKE_SLICES` ([the five steps](https://github.com/foliwake/foliwake/blob/main/docs/contracts/releases-delivery.md#869-slices-of-a-large-indexed-file-added-2026-12-16-off-by-default)). `--cache varnish` starts no such storage yet. |
+| `FOLIWAKE_MAIL`, `FOLIWAKE_MAIL_FROM`, `FOLIWAKE_RESEND_API_KEY` | no mail | Send sign-in links by e-mail instead of `account link`. |
 | `FOLIWAKE_AUTH_SECRET`, `FOLIWAKE_PREVIEW_SECRET` | generated into `/data` | The sign-in secret and the secret sites' preview tokens are derived from; set them (at least 32 characters each) to manage them yourself. |
 | `<SITE>__PREVIEW_TOKEN` | derived | One site's preview token, for scripts (HTTP Basic `preview:<token>`). Set by hand, it needs at least 32 characters: with a shorter one the server does not start. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | — (no traces) | Send traces of operations to an OTLP/HTTP collector (see [Traces with Compose by hand](#traces-with-compose-by-hand); with `foliwake docker`, [Traces](#traces)). |
 | `FOLIWAKE_TRACE_URL_TEMPLATE` | — (trace IDs only) | The address of a trace in your collector's UI, with `{traceId}` once, e.g. `http://127.0.0.1:16686/trace/{traceId}`. |
 
 **Rotating preview tokens.** The derived tokens are computed when the server starts and when a site is added or changed. To rotate all of them, set a new `FOLIWAKE_PREVIEW_SECRET` (at least 32 characters; or edit it in `/data/foliwake.env`) and restart the container. A token you set yourself (`<SITE>__PREVIEW_TOKEN`) is never derived: change it in the environment and restart. Open browser previews then pass through the sign-in hand-over again.
-| `FOLIWAKE_MAIL`, `FOLIWAKE_MAIL_FROM`, `FOLIWAKE_RESEND_API_KEY` | no mail | Send sign-in links by e-mail instead of `account link`. |
 
 The storage settings become `provisioning.storage` of `/data/foliwake.config.json` at the first start, and every site created afterwards (by `sites.create`) takes its storage from there. The environment wins: when a `FOLIWAKE_STORAGE_*` setting (endpoint, bucket, region, create-buckets) is set and the file's `provisioning.storage` differs, the next start replaces it with the environment's and logs which fields changed (names, endpoints and buckets only). So changing those variables (in `docker run -e`, your Compose file or the instance's `.env`) and recreating the container changes the storage of new sites; you never edit the file in the volume. `foliwake docker configure` has no storage flags yet: with `foliwake docker`, change these lines inside the block of the instance's `.env` that is marked `managed by foliwake docker` (outside it, `configure`, `update` and `status` refuse the file), then run `foliwake docker update`. With no `FOLIWAKE_STORAGE_*` set, the file's `provisioning.storage` stays as it is. Existing sites keep their endpoint, bucket and region either way: they are part of the site's entry in the site database. The key is not part of that: a site stores the names of the key variables, so existing S3 sites also use the current `FOLIWAKE_STORAGE_ACCESS_KEY_ID` and `FOLIWAKE_STORAGE_SECRET_ACCESS_KEY`, and a replaced key must still open their buckets.
 

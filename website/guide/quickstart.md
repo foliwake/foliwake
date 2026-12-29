@@ -5,8 +5,8 @@ the change back. Everything stays on your computer: the server runs in Docker an
 You need no cloud account, no S3 bucket and no sign-up with us.
 
 ::: warning Early beta
-Foliwake is an early beta: commands, settings and storage formats still change between versions. Good for trying
-it out; not ready for production. See [feature status](/reference/status) and
+Foliwake is an early beta. It runs real sites, but commands, settings and storage formats may change between versions,
+sometimes without a migration. Before you put a site of your own on it, see [feature status](/reference/status) and
 [current limitations](/reference/limitations).
 :::
 
@@ -39,7 +39,7 @@ it out; not ready for production. See [feature status](/reference/status) and
 
 ```sh
 npm install -g foliwake
-foliwake --version            # 0.12.0 or newer
+foliwake --version            # 0.14.0 or newer
 ```
 
 No global install? Use `npx foliwake` instead of `foliwake` in every command below.
@@ -58,9 +58,13 @@ The image `ghcr.io/foliwake/foliwake` is public: no `docker login` is needed. `i
 the container and prints a one-time sign-in link for the owner (valid 15 minutes). Open it: you are in the dashboard
 at `http://localhost:8080`. A new link at any time: `foliwake docker link`.
 
-This quickstart uses commands, but authors and reviewers usually work in the **dashboard**: once the site exists
+This quickstart uses commands. You own this server, so you can also work in the **dashboard**: once the site exists
 (step 3), it shows the site's pages, its preview and live versions, publishes the pages you pick, lists every
-published version and connects content sources. Each step below says where to find it there.
+published version and connects content sources. The steps below say where to find it there.
+
+People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
+computers** and, except for authors, **Members**; they work on the site with the `foliwake` command
+([who sees what](/guide/accounts#the-dashboard)).
 
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
 `foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an
