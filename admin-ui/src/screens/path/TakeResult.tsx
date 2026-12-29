@@ -1,6 +1,6 @@
 // The result banner of «Update preview» (design 2026-11-13 §3 result.*): the pages the finished preview
 // job changed against what the site showed before it (`result.changes`, `against`), why files the check
-// counted changed no page, the files still being saved (deferred) with a way to update again, a cleared
+// counted changed no page, what the preview warns of (blocks shown as text…), the files still being saved (deferred) with a way to update again, a cleared
 // selection, and that live is unchanged. role="status"; focus moves here only when this tab started it.
 import { Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -22,10 +22,12 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
   }, [job.id]);
   if (!summary) return null;
   const deferred = job.result?.changes?.deferred ?? [];
+  const warnings = job.result?.warnings ?? [];
+  const worthALook = deferred.length > 0 || warnings.length > 0;
   const link = (pageId: string) => pages.find((p) => p.pageId === pageId)?.links.preview ?? null;
   return (
-    <Alert ref={ref} tabIndex={-1} variant={deferred.length ? 'warning' : 'info'} className="mb-4 outline-none" role="status" data-testid="take-result" data-noop={String(summary.noop)}>
-      {deferred.length ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
+    <Alert ref={ref} tabIndex={-1} variant={worthALook ? 'warning' : 'info'} className="mb-4 outline-none" role="status" data-testid="take-result" data-noop={String(summary.noop)}>
+      {worthALook ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
       <AlertTitle data-testid="take-result-title">{summary.title}</AlertTitle>
       <AlertDescription>
         {summary.basis ? <p className="text-muted-foreground text-xs" data-testid="take-result-basis">{summary.basis}</p> : null}
@@ -56,6 +58,11 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
             </p>
           );
         })}
+        {warnings.map((warning) => (
+          <p key={warning} className="break-words" data-testid="take-result-warning">
+            {warning}
+          </p>
+        ))}
         {cleared ? <p data-testid="selection-cleared">Your selection was reset: every page to publish is ticked again. Review them before you publish.</p> : null}
         <p>
           Live is unchanged. {summary.noop ? '' : 'Select pages, then Publish…. '}

@@ -30,7 +30,7 @@ const golden = JSON.parse(await readFile(path.join(REPO, 'test/fixtures/compat-e
 // asserts that page itself.
 const VOLATILE = new Set(['f10/symlink.md']);
 // Pages whose result changed on purpose; each is asserted in its own test below.
-const DELIBERATE = new Set(['f14/unknown-key.md']);
+const DELIBERATE = new Set(['f14/unknown-key.md', 'authoring/literal-not-opted-in.md']);
 
 // A contract 1 body with the contract 2 block root: every <section> of the golden is a block root.
 function withDivRoots(body) {
@@ -165,4 +165,17 @@ test('deliberate change: an unknown lower-case front matter key is a page field'
   assert.deepEqual(page.diagnostics, []);
   assert.deepEqual(page.fields, { slug: 'x' });
   assert.equal(page.body, '<h1>T</h1>');
+});
+
+// A block on a page without `authoring` is still text; since 2026-12-30 a warning says so (content-components.md §7).
+test('deliberate change: a block on a page without `authoring` keeps its HTML and gets a warning', async () => {
+  const page = (await collect(REPO)).fixtures.authoring['literal-not-opted-in.md'];
+  const recorded = golden.fixtures.authoring['literal-not-opted-in.md'];
+  assert.strictEqual(page.body, withDivRoots(recorded.body));
+  assert.deepEqual(page.components, recorded.components);
+  assert.deepEqual(recorded.diagnostics, []);
+  assert.deepEqual(
+    page.diagnostics.map((d) => [d.code, d.severity, d.line]),
+    [['MARKDOWN_BLOCK_AS_TEXT', 'warning', 8]],
+  );
 });

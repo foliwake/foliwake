@@ -37,6 +37,8 @@ const WARNING_CODES = new Set([
   'CONTENT_LINK_UNNAMED',
   'CONTENT_IMAGE_ALT_MISSING',
   'COMPONENT_FENCE_CASE',
+  // A block marker that the page shows as text (unread-blocks.ts).
+  'MARKDOWN_BLOCK_AS_TEXT',
   'CODE_ASSET_UNDECLARED',
   'SECTION_SETEXT_HEADING',
   'SECTION_RULE_NOT_SEPARATOR',

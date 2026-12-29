@@ -111,6 +111,14 @@ function printBlockWarnings(warnings: readonly BlockDefinitionWarning[] | undefi
   }
 }
 
+// Blocks the previewed pages show as text, grouped by page like the errors of pages left out.
+function printPageWarnings(warnings: readonly Diagnostic[] = [], verbose = false): void {
+  const problems = contentProblems(warnings);
+  if (problems.length === 0) return;
+  console.log(headerLine(['Blocks shown as text'], problems));
+  for (const line of problemLines(problems, { verbose, indent: '  ', dim: canDim() })) console.log(line);
+}
+
 // What a failed operation did not change, for its header line.
 const UNCHANGED: Readonly<Record<string, string>> = {
   preview: 'Preview not updated · published pages unchanged',
@@ -197,6 +205,7 @@ async function finishOperation({ publisher, store, config, result, options, verb
     } else if (result.message) console.log(`Note: ${result.message}`);
     // Live pages compiled with site block definitions this code changes or lacks.
     printBlockWarnings(result.blockWarnings);
+    if (channel === 'preview') printPageWarnings(result.warnings, options.verbose);
   }
   let final: PublishResult & { cacheRefresh?: CacheRefresh } = result;
   const fact = committedFact(result);
