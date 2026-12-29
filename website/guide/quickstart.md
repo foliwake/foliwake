@@ -62,7 +62,8 @@ This quickstart uses commands. You own this server, so you can also work in the 
 (step 3), it shows the site's pages, its preview and live versions, publishes the pages you pick, lists every
 published version and connects content sources. The steps below say where to find it there.
 
-People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
+People you invite as `admin`, `developer` or `author` (your server must [send mail](/guide/accounts#sign-in-links-and-mail)
+for that) do not see these screens. Their dashboard has **Signed-in
 computers** and, except for authors, the list of **Members**. Admins and developers work with the `foliwake` command as
 here; authors cannot run `foliwake preview` and use the author extension or Drupal
 ([what authors can use](/guide/accounts#what-authors-can-use)).
@@ -105,7 +106,9 @@ is a *block*. The author marks it in the page with `:::` and its name:
 
 ```md
 :::note
+
 Don't forget to commit your changes.
+
 :::
 ```
 

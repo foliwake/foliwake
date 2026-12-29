@@ -16,10 +16,13 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   first file in the trash of [Media](#media-catalog), [removing a source](#remove-a-source) and the first file over 4
   MiB in a storage on the server's disk all write what an older engine refuses. Update every engine of the site first,
   and keep a backup from before.
-- **Update the engine and the Worker before you use new settings.** An older Worker refuses a `site.yaml` with a setting
-  it does not know, such as `chrome` or `head`, and answers `503` for live pages.
-- The server does not refuse an old command line by its version. When a command behaves oddly, update it: `npm install
-  -g foliwake@latest`.
+- **Update what delivers the site before you use something new**: the server, and the Worker with its read broker. An
+  older Worker answers `503` for live pages when `site.yaml` has a setting it does not know, such as `chrome` or `head`.
+  An older one also does not send indexed files, or files that are only downloaded, as it should.
+- **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
+  previews as missing.
+- The server does not refuse an old command line by its version. When a command behaves oddly, update it:
+  `npm install -g foliwake@latest`.
 - The `foliwake` command from npm has no `collection`, `data`, `index`, `blocks`, `drive` or `art` commands. Those that
   work on a server's site run in its container (`foliwake docker exec -- <command>`). For the others, use [a container
   with your folder](/guide/writing-content#index-build-in-docker) or a checkout of the repository.
@@ -27,8 +30,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - `foliwake docker configure` cannot change the storage of new sites. Edit the `FOLIWAKE_STORAGE_*` lines inside the
   managed block of the instance's `.env`; a line outside the block is refused.
 - `foliwake create --template <demo>` does not check that your engine image is new enough. When `foliwake dev` refuses
-  the configuration, run `docker pull ghcr.io/foliwake/foliwake:main` and then `foliwake dev --image
-  ghcr.io/foliwake/foliwake:main`.
+  the configuration, run `docker pull ghcr.io/foliwake/foliwake:main` and then
+  `foliwake dev --image ghcr.io/foliwake/foliwake:main`.
 - On a site domain with a port other than 80 or 443, the dashboard's links leave the port out. Set the public addresses
   in **Settings**. Commands inside the container print the container's own ports.
 
@@ -37,19 +40,22 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **`foliwake docker backup` saves the data volume only**: not the instance's settings, and not an S3 or R2 bucket. Back
   the bucket up with your provider, at the same time as the server's data. The guide has [one archive with the
   settings](/guide/docker-installation#bring-a-lost-server-back-from-one-archive), today with `docker run`.
+- **A backup of a running server is not one moment of it.** Each database is whole in itself, but a publication
+  meanwhile may be in one and not in another. Back up between publications. The whole archive does not have this
+  problem.
 - **No backup is encrypted, scheduled, sent anywhere or tidied up.** An archive holds the server's secrets. Copy it to
   another place yourself, and try a restore.
 - **A state upgrade can be undone only with the backup from before it.**
 - **The whole archive and `foliwake docker update` do not exclude each other.** A backup made in the moment of an update
   can have the new settings beside the old data. Do not run them together.
 - **A restore does not see a server that already runs on the data.** Stop it first. Finish a stopped restore with the
-  image that began it, or a newer one.
+  image that began it, or a newer one. On another computer, `foliwake docker restore` needs an installed instance first.
 - **A server state that is older than its bucket is reported (`data compare`), not repaired.**
 - **Stop every server of a site with a media catalog before you restore its storage**, and start them again after.
 - A backup needs room on the disk for a copy of every database. It stops at a link that leaves the data, a socket or a
   pipe, and when the server cleans a code checkout twice meanwhile: run it again.
-- After a command was killed, a backup may say that it still runs. `foliwake operation recover --break-lock` removes the
-  lock.
+- After a command was killed, a backup may say that it still runs. Make sure that its process is gone. Then remove the
+  lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
 - The record of every operation is kept for good. After months the state database can reach hundreds of megabytes; there
   is no command to shorten it.
 
@@ -64,35 +70,44 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   `--bind 0.0.0.0` it stays off, since the header could be forged. Keep the proxy on the same computer.
 - **Serve sites from another domain than the dashboard** where you can. On https, sign-in cookies are protected from
   sibling hosts; on plain http a site on a sibling host could plant one.
+- **Whoever has a CI key can change the live site.** It cannot publish chosen pages alone, but it releases and rolls
+  back code, and a release can add and remove pages ([what a CI key may do](/guide/accounts#ci-keys)). It works for 365
+  days. Another time is set through the API (`expiresInDays`, at most 730), not by the command, and `account keys list`
+  shows the end only with `--json`. A key from before keys had an end never lapses: [rotate
+  it](/guide/docker-installation#ci-key-expiry-and-rotation). There is no rotate command, and no screen for CI keys.
+- **A removed member can still open previews for up to 12 hours** in a browser that has them open already. Commands stop
+  at once.
 - Sign-in is by e-mail link only. Without mail on the server, an operator prints a link for an account that exists, but
   a newly invited person has none yet and cannot sign in: [set up mail](/guide/accounts#sign-in-links-and-mail) before
   you invite.
-- A CI key works for 365 days. Another time is set through the API (`expiresInDays`, at most 730), not by the command,
-  and `account keys list` shows the end only with `--json`. A key from before keys had an end never lapses: [rotate
-  it](/guide/docker-installation#ci-key-expiry-and-rotation). There is no rotate command, and no screen for CI keys.
-- A site belongs to one organisation for good. To move it, delete it and create it again. Only the owner of the
-  installation creates an organisation.
-- `foliwake site delete` leaves the bucket as it is. The operator empties it before the same site ID is used again.
+- A site belongs to one organisation for good. You can create it again in another one, where it starts empty. Only the
+  owner of the installation creates an organisation.
+- `foliwake site delete` leaves the bucket as it is. Do not empty it unless a new site must use that same bucket, by
+  default one with the same ID in the same organisation: emptying destroys all versions and media of the old site.
 
 ## Dashboard {#dashboard}
 
-- **The site screens are for accounts with authority over the whole installation only.** Admins, developers and authors
-  of an organisation work with the `foliwake` command, the author extension or Drupal.
-- These have no screen: deleting a site, CI keys, removing a source, comparing the whole preview with live (`foliwake
-  release diff`), and [cancelling a storage move](#storage).
-- One page at a time goes off live. For several in one step use `foliwake page unpublish a b c --expect <live sr_…>`
-  ([#44](https://github.com/foliwake/foliwake/issues/44)).
-- What was done elsewhere, by the command line or another person, shows after up to a minute, or at **Check now**. Edits
-  in a local folder that nobody sent are not known.
+- **The site screens are for accounts with authority over the whole installation only.** Admins and developers of an
+  organisation work with the `foliwake` command. Authors cannot run `foliwake preview`; they use the author extension or
+  Drupal ([what authors can use](/guide/accounts#what-authors-can-use)).
 - **Add site** accepts a site ID that the server then refuses: at most 12 characters, a letter first, single hyphens
   ([#41](https://github.com/foliwake/foliwake/issues/41)). When you run the dashboard and the delivery service as
   separate processes, restart the delivery service after you add a site.
 - **History › Activity** forgets the dashboard's jobs when the server restarts. `foliwake operation list` has them all.
+- These have no screen: deleting a site, CI keys, removing a source, comparing the whole preview with live
+  (`foliwake release diff`), and [cancelling a storage move](#storage).
+- One page at a time goes off live. For several in one step use `foliwake page unpublish a b c --expect <live sr_…>`
+  ([#44](https://github.com/foliwake/foliwake/issues/44)).
+- What was done elsewhere, by the command line or another person, shows after up to a minute, or at **Check now**. Edits
+  in a local folder that nobody sent are not known.
 
 ## Writing pages and blocks {#content}
 
-- A block takes no ordinary links, no tables, no numbered lists, no code and no nested blocks. Put a link, such as the
-  buttons of a hero, outside the block.
+- **A block written wrongly can be published as plain text, without a message.** This happens when the lines `:::name`
+  and `:::` have no blank line before and after them, and on a page without `authoring: blocks-v3` in its front matter
+  (or as the default in `site.yaml`). Look at the page before you publish.
+- A block takes no ordinary links, no tables, no numbered lists, no code blocks and no nested blocks. Put a link, such
+  as the buttons of a hero, outside the block.
 - A block of repeated groups, such as cards with several fields each, or with free Markdown inside does not exist yet:
   the field kinds `items`, `content` and `link` are refused (`Unknown field type`).
 - Pictures are JPEG, PNG, WebP, GIF or AVIF. SVG and pictures at other addresses are refused.
@@ -105,6 +120,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 ## Content sources {#sources}
 
+- **Check a new address of a source before you save it.** The first request already sends the source's credential there;
+  only then does Foliwake notice that the source is another one (`SOURCE_BINDING_CHANGED`) and stop.
 - **A source that was never fetched blocks every preview of its site** (`SOURCE_NOT_SYNCED`). Repair it, or pause it
   ([#32](https://github.com/foliwake/foliwake/issues/32)).
 - **The source files of old versions are kept for a limited time**, 30 days by default, also those of live pages. Live
@@ -116,8 +133,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - The pages of the project folder that `site create` links own every address of the site. Before you add another source,
   give it [a part of the addresses](/guide/sources#second-source).
 - `foliwake preview` is the only way to send a project folder, and it always builds a preview too.
-- There is no `foliwake source disable`. Pause a source in the dashboard, or set `sources.<n>.enabled` with `foliwake
-  site set`. A local Markdown folder cannot be paused.
+- There is no `foliwake source disable`. Pause a source in the dashboard, or set `sources.<n>.enabled` with
+  `foliwake site set`. A local Markdown folder cannot be paused.
 - To sync single pages, use the dashboard's **Update this page** or `foliwake source sync --input`; `source sync` has no
   flag for it. A page that is new in the source needs a sync of the whole source.
 - `foliwake source pending` does not see a changed table or Sheet in Google Drive. Sync the source to be sure.
@@ -126,16 +143,20 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 - **[Removing a source](/guide/sources#remove-a-source-for-good) cannot be undone**, and its pages cannot be handed to
   another source. It works for a paused source with a remote upstream, not for a local folder, and only from the command
-  line.
-- **Never go back to an older engine or an older state folder afterwards** without restoring the settings from the same
-  time. Otherwise pages of the removed source can come back to live. When previews are refused with
-  `SOURCE_RETIREMENT_LOST`, run the removal again.
+  line. Its files on the server go about a week later, even with `keepDays` set to `"forever"`: save what you need
+  first.
+- **Do not go back to an older engine or an older state folder afterwards.** Pages of the removed source can come back
+  to live. If you must restore, take the newest backup of the state folder and of the settings, and release nothing
+  before that. With a state folder from before the site had connected sources, nothing warns you, the removal cannot be
+  repeated, and a release made meanwhile leaves a gap that no backup of the state closes.
 - **When a source record in the bucket is lost or changed** (`SOURCE_PROVENANCE_MISSING`, `SOURCE_PROVENANCE_INVALID`),
   syncs, previews and publications stop. Only a backup of the bucket helps, or new storage, which a site with a media
   catalog cannot have.
+- When previews are refused with `SOURCE_RETIREMENT_LOST`, run the removal again.
 - A site with more than 100,000 releases cannot write a lost removal back. Restore the newest backup of the state
   folder.
-- Stop an editor integration before a removal and start it again after, else it goes on with the old list of sources.
+- Stop an editor integration before a removal, else it goes on with the old list of sources. Take the connection that
+  names the source out of its file before you start it again.
 
 ### Google Drive and Google Docs {#google-docs}
 
@@ -194,14 +215,19 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - A collection has at most 5,000 entities or 5 MiB. A Sheet has at most 200,001 rows and 256 columns, and 100,000 cells
   in the columns that are read: delete the empty ones.
 - A table of a project folder counts against the 500 KB that one `foliwake preview` may send.
+- A Google Docs connection made with an OAuth token from before Sheets needs [a new
+  consent](/guide/structured-content#google-sheets-consent).
+- A sync of single pages reads no table and keeps the old one. Sync the whole source for new data.
+- A table that a collection reads cannot be offered as a download too. `foliwake dev` does not say so; the sync, the
+  preview and the publication refuse it.
 - After a change of a model, sync with `--code` first when the table needs new columns ([changing a
   model](/guide/structured-content#changing-a-model)).
 
 ## Media {#media-catalog}
 
 - **The storage of a site with a media catalog can be neither moved nor reset** (`STORAGE_MOVE_CATALOG`,
-  `RESET_STORAGE_CATALOG`). The first upload starts the catalog, so choose the storage before. To start over, create a
-  new site; do not empty the bucket by hand and use it again.
+  `RESET_STORAGE_CATALOG`). The first upload starts the catalog, also when it fails halfway, so choose the storage
+  before. To start over, create a new site; do not empty the bucket by hand and use it again.
 - <a id="image-originals"></a>**Nothing in Media is ever deleted, and no quota bounds it.** Every version stays in the
   storage and is paid for, and so does an upload that was never finished or named. Watch the size of the bucket.
 - <a id="media-trash"></a>**The [trash](/guide/writing-content#media-trash) is never emptied**, and the names in it stay
@@ -212,11 +238,18 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   the preview. It does not look at pages never previewed, drafts, branch previews, earlier versions, collections, data
   fields, narration, the site's code or addresses written by hand. It names at most 5,000 files, and none when live or
   the preview cannot be read.
+- **A published file that is no picture is public**: whoever has its address can download it, also when the page that
+  links it is restricted. Only the originals of pictures are private.
 - **A file that is only downloaded is not checked**: not for viruses, and its type is what its author called it.
+- **Several servers may change one catalog only from the same state folder.** Otherwise their changes are not kept
+  apart.
+- **A server that was restarted cannot tell that the catalog's records in the bucket are older, replaced or lost.** It
+  may begin a new catalog. Never restore or replace a part of the bucket alone.
 - **After a damaged entry the catalog of a site is refused as a whole**, reading included. There is no repair: restore
   the bucket from a backup and restart every server.
-- <a id="asset-references"></a>A release of new code shows the current version of every picture, not the one that is
-  live. The preview names the pages, and an automatic release waits for a person.
+- <a id="asset-references"></a>When new code goes live through the preview (`code deploy`, `migration prepare`), its
+  pages take the current version of every picture, not the one that is live. The preview names them, and an automatic
+  release waits for a person. `code release` alone keeps the pages as they are.
 - A page cannot name a version of a picture, or the library of another site. No focus point is used.
 - There are no rights by folder, and no credit or licence for a file.
 - Several files cannot be changed or put in the trash at once. The Media screen uploads at most 100 pictures at a time
@@ -224,10 +257,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - A picture has at most 20 MB unless the site or installation says otherwise, never more than 64 MB, and at most 40
   million pixels. Animated GIF, WebP, AVIF and PNG files are refused: upload one frame.
 - <a id="media-downloads"></a>Files that are no pictures are added with `foliwake asset add <file> --as <name>` or the
-  API only, and need `@foliwake/cli` 0.28.0 or newer. At most 16 are sent to signed-in people at once (8 of them to
-  players); one more is asked to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media screen
-  downloads up to 200 MB; use `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that size was
-  never tried on a real storage service.
+  API only. Update the command line first: `asset add` takes downloads since `@foliwake/cli` 0.27.0,
+  `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a video since 0.29.0. An older
+  one adds it as a download. At most 16 are sent to signed-in people at once (8 of them to players); one more is asked
+  to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media screen downloads up to 200 MB; use
+  `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that size was never tried on a real storage
+  service.
 - Whether the host can deliver a large file is checked only for a site whose `cache` names Cloudflare.
 - <a id="media-models"></a>3D models are shown as `.glb` files up to 50 MB, at rest and without their own lights. Draco
   and KTX2 compression, very large models and parts in other files are refused with the reason. Foliwake has no block
@@ -249,15 +284,15 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - A file may begin to be used between the question and the change of `asset add --update`. Look at the preview.
 - `foliwake dev` in Docker does not know your sign-in: it shows placeholders for pictures of Media, and links to its
   files lead nowhere. Pictures also stay placeholders while the server cannot be reached.
-- `foliwake dev` waits until a file is here in full and does not fetch one over 200 MB by itself: run `foliwake asset
-  fetch --item <name>`. Its cache has no limit; you may delete it.
+- `foliwake dev` waits until a file is here in full and does not fetch one over 200 MB by itself: run
+  `foliwake asset fetch --item <name>`. Its cache has no limit; you may delete it.
 - Blocks have no field for a file: link it in a text or list field. Collections and indexed-file readers take no
   `asset:` names.
 
 ## Data files {#data-files}
 
-- **A published data file is public as a whole**, also one of a page with restricted access, and a later release or
-  rollback does not take it off the internet. Publish only what everybody may have.
+- **A published data file is public as a whole**, also when its page is restricted, and a later release or rollback does
+  not take it off the internet. Publish only what everybody may have.
 - **Nothing bounds or cleans up the files in a site's storage.** Large files behind pointers do not count against
   `maxReleaseBytes`, and no longer used ones stay.
 - **Set a rule on an S3 bucket that ends unfinished uploads after 8 days.** Parts of an upload that nobody finished may
@@ -271,8 +306,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   the sync (`SOURCE_MEDIA_INCOMPLETE`). In a Markdown file from Drive, link a file of [Media](#media-catalog) instead.
 - The kinds are GeoJSON, MP3, text (CSV, JSON, plain text), indexed files and videos. Plugins cannot add one. Everything
   else goes through Media as a download.
-- A link to a kind that the site does not allow is only a warning (`CONTENT_DATA_NOT_ALLOWED`). The page can be
-  published, and the link leads nowhere: allow the kind in `files.allow`.
+- In running text, a link to a kind that the site does not allow is only a warning (`CONTENT_DATA_NOT_ALLOWED`): the
+  page can be published, and the link leads nowhere. In a block it is an error. Allow the kind in `files.allow`; for a
+  page from Drive, Google Docs or Drupal that does not help.
 - A sync takes no file over 20 MB, whatever the site's limit. Send it with `foliwake asset add` and a pointer.
 - When you lower a limit below a file that is live, the next publication is refused (`PUBLISH_DATA_LIMIT`). Replace the
   file or raise the limit. An installation's ceiling cannot go below a site's limit.
@@ -290,15 +326,15 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   `.mp4` files are videos.
 - The check reads the structure, not the pictures: a video can pass and still not play in a browser. Look at it in Media
   first.
-- A video over 64 MiB needs a pointer or Media. Nothing over 2 GiB was tried. A Worker sends at most 100 MiB unless its
-  setting says more.
+- A video over 64 MiB needs a pointer or Media, and an S3-compatible storage (`FILE_STORE_NO_MULTIPART` on a local
+  folder). Nothing over 2 GiB was tried. A Worker sends at most 100 MiB unless its setting says more.
 - No block for a video comes with Foliwake. A page has a link, and your site's code makes the player.
 
 ### Indexed files {#indexed-files}
 
 - **Anybody can copy an indexed file piece by piece.** Foliwake does not count requests: limit them in your proxy or
-  CDN. The build warns about column names that look personal, but it cannot see personal data in values. Outside a
-  site's configuration it does not look for secrets.
+  CDN. The build refuses column names that look personal until you name them in `acknowledgePersonal`, but it cannot see
+  personal data in values. Outside a site's configuration it does not look for secrets.
 - **Files over 64 MiB are for uploaders you trust.** One that fails the check stays in the storage, and nothing removes
   it.
 - A file answers lookups by its key only: no filters, no search, no sorting by another column. Build a file for each way
@@ -306,9 +342,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - The format is a draft. You may have to build files again before it is fixed.
 - The writer is not on npm. `foliwake index build` reads CSV and JSONL, no Parquet. It uses one thread, and more memory
   than `--memory` says while it reads and merges.
-- A file over 64 MiB needs an S3-compatible storage (`FILE_STORE_NO_MULTIPART` on a local folder) and `foliwake asset
-  add`. The server checks it afterwards, which takes minutes for gigabytes. After `FILE_CHECK_WAIT_TIMEOUT` run the
-  command again; nothing is sent twice.
+- A file over 64 MiB needs an S3-compatible storage (`FILE_STORE_NO_MULTIPART` on a local folder) and
+  `foliwake asset add`. The server checks it afterwards, which takes minutes for gigabytes. After
+  `FILE_CHECK_WAIT_TIMEOUT` run the command again; nothing is sent twice.
 - A smaller file is checked while the upload waits, for up to 3 minutes. A proxy with a shorter timeout ends the check
   too. On `FILE_CHECK_TIMEOUT` try again or split the file.
 - <a id="indexed-files-in-parts"></a>A file over 8 MiB is [sent in parts
@@ -342,9 +378,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **After an interrupted publication was recovered, its notices are not repeated**, for example which pages got another
   picture ([#223](https://github.com/foliwake/foliwake/issues/223)), and missing files are not looked for again. Look at
   the live pages.
-- A site has one preview, shared by everybody. While new code waits there, pages cannot be previewed on the live code,
-  and pages you publish first are built on the live code, not as you saw them
+- A site has one preview, shared by everybody. While code from a push to `main` waits there, pages cannot be previewed
+  on the live code, and pages you publish first are built on the live code, not as you saw them
   ([more](/guide/code-rollout#while-new-code-waits)).
+- When `foliwake preview` sent new code of your last commit, pages cannot go live without it: `foliwake publish`
+  releases the code for the whole site too, also when you name one file.
 - `foliwake release diff` compares the current preview with live: not a branch, not two versions, and not the texts. The
   page drawer of the dashboard compares texts.
 - Pictures from a source have no names in a release, so `release diff` says only whether the stored files differ. A
@@ -357,6 +395,9 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 ## Releasing code {#code}
 
+- **A push to `main` can put edits live that nobody published.** With `codeRelease: auto`, the default, a deployment
+  builds every live page from its current source and releases it when the checks pass. Changed text does not stop it.
+  Set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand) to look first.
 - **A new site can be stuck when the server stops during its very first push** (`PUSH_BUSY`, `SITE_NOT_ADOPTED`). Run
   `code prepare` on the server and then `foliwake operation recover`. Without code on the server, make a new site.
 - **A site without a repository has its code history only with its author.** Keep it in Git.
@@ -412,13 +453,15 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   that several organisations share.
 - **Deploy the two Workers from the same commit, one right after the other**, and roll back both. While they differ,
   pages answer `503`.
-- A preview's file can be read by its hash through the Worker's read broker if the delivery Worker itself is taken over.
-  Public addresses answer `404` until a page is live.
+- A picture or data file of a preview can be read by its hash through the Worker's read broker if the delivery Worker
+  itself is taken over. Files that are only downloaded cannot. Public addresses answer `404` until a page is live.
 - A Worker serves one site per deployment, no file over 100 MiB unless `MAX_ASSET_BYTES` says more, and needs you to
   build and operate it. No other CDN adapters exist.
 - After a restart, the first request for a picture or file that only an old version has can be slow, and answer `503`
-  once behind Varnish. A Worker answers `503` with `Retry-After: 30` until it has walked the history, 100 versions a
-  request ([#102](https://github.com/foliwake/foliwake/issues/102)). Try again.
+  once behind Varnish. Try again. A Worker looks through 100 versions a request and answers `503` until it has found the
+  file; when it is restarted, or more than 1,000 such files are asked for in turn, it begins again and may answer `503`
+  every time ([#102](https://github.com/foliwake/foliwake/issues/102)). To be sure of an old file, publish a page that
+  links it.
 - A page is cached once for each query string: `/a?x=1` and `/a?x=2` are two copies. Limit floods of invented addresses
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your

@@ -56,7 +56,7 @@ foliwake account invite --email author@example.com --role author
 foliwake account invite --email dev@example.com --role developer --live --org acme --site acme-docs
 ```
 
-An invitation is accepted when that address signs in within 7 days. A new person gets an account at that moment. Inviting someone who is already a member is refused; change their role instead.
+An invitation is accepted when that address signs in within 7 days. A new person gets an account at that moment. The sign-in link comes by e-mail, so the server must [send mail](#sign-in-links-and-mail): without it, a new person cannot sign in. Inviting someone who is already a member is refused; change their role instead.
 
 Admins can do the same in the dashboard, under **Members**: see below.
 
@@ -126,7 +126,7 @@ Mail is off by default. To send mail through Resend, set on the server:
 | `FOLIWAKE_MAIL_FROM` | The sender address |
 | `FOLIWAKE_RESEND_API_KEY` | Your Resend API key; keep it in your secret store |
 
-Without mail, an operator prints a link for an existing account and passes it on (`--public-origin` or `FOLIWAKE_PUBLIC_ORIGIN` as above):
+Without mail, an operator prints a link for an existing account and passes it on (`--public-origin` or `FOLIWAKE_PUBLIC_ORIGIN` as above). This does not work for a person who was only invited: they have no account before their first sign-in.
 
 ```bash
 foliwake account link --email author@example.com
@@ -156,7 +156,7 @@ that needs an admin or a developer.
 
 **Members** (under **Installation** at the foot of the rail) lists the people of your organisation: e-mail, role, live access for developers, and the sites they may act on (all, or some).
 
-- **Invite someone:** e-mail, role, live access, sites. When the server sends mail, the person gets an invitation mail. Without mail, the dashboard shows the sign-in address to pass on. The invitation is accepted when that address signs in within 7 days.
+- **Invite someone:** e-mail, role, live access, sites. When the server sends mail, the person gets an invitation mail. The invitation is accepted when that address signs in within 7 days. **Without mail, a new person cannot sign in**: the dashboard shows the sign-in address, but no link reaches them, and `account link` works only for an account that exists. Set up [mail](#sign-in-links-and-mail) before you invite.
 - **Invitations:** open ones, with who invited and when they expire. **Resend** replaces an invitation with a new one for another 7 days (expired ones stay listed for 30 days, so you can resend them). **Revoke** ends it. To protect the server's mail and the people invited, an admin can send at most 30 invitations an hour in an organisation, and one address gets at most 3 an hour; beyond that the dashboard asks you to try again later.
 - **Change** a member's role, live access or sites. If someone else changed the same member in the meantime, the change is refused and the list shows the current state.
 - **Remove** a member. A changed role or a removed member counts at once, also on computers already signed in.
