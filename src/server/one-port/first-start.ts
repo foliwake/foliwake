@@ -22,6 +22,8 @@ import { authDir } from '../../auth/server-auth.js';
 import { loadProjectConfig } from '../../sites/config.js';
 import { PREVIEW_SECRET_ENV } from './preview-tokens.js';
 import { ensureDataEnv, loadDataEnv, publishFile } from './data-env.js';
+import { RESTORE } from '../backup/data-files.js';
+import { isRestoreUnfinished, finishSwap } from '../backup/swap.js';
 import { recordServerStart } from './server-start.js';
 import { SettingsError, type ServerSettings } from './settings.js';
 
@@ -128,13 +130,24 @@ export async function applyStorageSettings(configFile: string, settings: ServerS
   );
 }
 
+/** A restore that was stopped is finished, when its data was complete; a server never starts on the half of one. */
+function finishRestore(dataDir: string, configFile: string): void {
+  if (!isRestoreUnfinished(dataDir)) return finishSwap(dataDir);
+  if (existsSync(configFile)) return; // the data from before that restore is whole; the next restore cleans up
+  throw new SettingsError(
+    `A restore into ${dataDir} was stopped before its data was complete. Run the restore again; to begin with an empty ` +
+      `server instead, delete ${path.join(dataDir, RESTORE)}.`,
+  );
+}
+
 /** The data folder, its secrets (loaded into `env` where unset) and, when absent, the server configuration. */
 export async function prepareDataDir(settings: ServerSettings, env: NodeJS.ProcessEnv = process.env): Promise<{ configFile: string; created: boolean; warnings: string[] }> {
   mkdirSync(settings.dataDir, { recursive: true, mode: 0o700 });
   chmodSync(settings.dataDir, 0o700);
   const configFile = path.join(settings.dataDir, CONFIG_FILE);
   return withStartLock(settings.dataDir, async () => {
-    recordServerStart(settings.dataDir);
+    finishRestore(settings.dataDir, configFile);
+    recordServerStart(settings.dataDir, new Date(), env);
     ensureDataEnv(settings.dataDir);
     loadDataEnv(settings.dataDir, env);
     // Stored credentials live in this data folder (src/credentials/file-backend.ts); --data names it too.

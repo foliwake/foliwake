@@ -1,7 +1,7 @@
 // A server's data folder with one published site and an instance's settings folder beside it, for the tests of
 // `data backup --instance`, `data restore --settings` and `data compare`. Made with the engine's own first start, site
 // store, state tables and local storage; the records of publications are written by hand.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -138,6 +138,22 @@ export async function whileCopying(tmp, script, work) {
   } finally {
     process.env.PATH = PATH;
   }
+}
+
+/**
+ * A server's connection to a database, open in a process of its own: its commits stay in the WAL. In this process, the
+ * backup's look at the file would drop the locks of the connection, which never happens between two processes.
+ */
+export async function openInServer(file) {
+  const script = `const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(${JSON.stringify(file)});
+    db.exec('PRAGMA wal_autocheckpoint = 0');
+    db.prepare('SELECT count(*) FROM sqlite_master').get();
+    console.log('open');
+    setInterval(() => db, 1000);`;
+  const child = spawn(process.execPath, ['--no-warnings', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((resolve) => child.stdout.once('data', resolve));
+  return { close: () => child.kill('SIGKILL') };
 }
 
 /** A clock whose pauses take no time and are remembered; each reading of it may also move it on. */

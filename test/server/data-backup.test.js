@@ -4,7 +4,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import {
+import fs, {
   chmodSync,
   existsSync,
   mkdirSync,
@@ -15,6 +15,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -27,6 +28,9 @@ import { backupDataDir, isRebuiltCache, restoreDataDir } from '../../dist/server
 const MODULE = fileURLToPath(new URL('../../dist/server/data-backup.js', import.meta.url));
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-data-backup-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** What is in a data folder but for the lock file of the backups, which stays. */
+const contentOf = (data) => readdirSync(data).filter((name) => name !== '.backup.lock');
 
 function put(root, rel, text) {
   mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -51,12 +55,11 @@ function dataFolder() {
 }
 
 describe('data backup and restore', () => {
-  test('what counts as a cache', () => {
-    assert.equal(isRebuiltCache('state/s/cache/media/a.webp'), true);
-    assert.equal(isRebuiltCache('state/s/cache/originals/ab/a.png'), true);
-    assert.equal(isRebuiltCache('state/s/sources/content/acquisition/objects/1'), true);
-    assert.equal(isRebuiltCache('state/s/cache/purge-token'), false);
-    assert.equal(isRebuiltCache('storage/b/objects/ab'), false);
+  test('what counts as a cache: exact places in the state of a site, no name alone', () => {
+    const caches = ['cache/media', 'cache/originals', 'cache/pages', 'sources/c/acquisition', 'sources/c/item-cache'];
+    for (const cache of caches) assert.equal(isRebuiltCache(`state/s/${cache}`), true, cache);
+    const kept = ['state/s/cache', 'sites/s/frontend/cache/media', 'cache/media', 'state/s/archive/x/cache/media'];
+    for (const folder of kept) assert.equal(isRebuiltCache(folder), false, folder);
   });
 
   test('a backup while the database is open, restored into an empty folder', async () => {
@@ -124,7 +127,7 @@ describe('data backup and restore', () => {
     const target = mkdtempSync(path.join(tmp, 'open-'));
     chmodSync(target, 0o711); // an empty /data of the image
     await assert.rejects(restoreDataDir(target, archive), /not a Foliwake data backup/);
-    assert.deepEqual(readdirSync(target), []);
+    assert.deepEqual(contentOf(target), []);
     assert.equal(statSync(target).mode & 0o777, 0o711);
   });
 
@@ -143,21 +146,28 @@ describe('data backup and restore', () => {
     }
   }
 
-  test('the folder is closed before the archive is unpacked, and a failure leaves nothing in it', async () => {
+  test('the data is unpacked in a private folder, and a full disk leaves nothing of it', async () => {
     const { data, db } = dataFolder();
     db.close();
     const archive = path.join(tmp, 'fails.tar.gz');
     await backupDataDir(data, archive);
     const target = mkdtempSync(path.join(tmp, 'open-'));
     chmodSync(target, 0o711);
-    const seen = path.join(tmp, 'seen');
-    const failing = `ls -ld . | cut -c1-10 > '${seen}'; echo half > foliwake.env; echo 'disk full' >&2; exit 1`;
-    await assert.rejects(
-      withTar(failing, () => restoreDataDir(target, archive)),
-      /tar failed: disk full/,
-    );
-    assert.equal(readFileSync(seen, 'utf8').trim(), 'drwx------');
-    assert.deepEqual(readdirSync(target), []);
+    const real = fs.utimesSync;
+    let seen = null;
+    fs.utimesSync = () => {
+      seen = statSync(path.join(target, '.restore')).mode & 0o777;
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    };
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(restoreDataDir(target, archive), /disk full/);
+    } finally {
+      fs.utimesSync = real;
+      syncBuiltinESMExports();
+    }
+    assert.equal(seen, 0o700);
+    assert.deepEqual(contentOf(target), []);
   });
 
   test('the archive is private while it is written, also over a file that others could read', async () => {
@@ -173,10 +183,17 @@ describe('data backup and restore', () => {
   test('two backups of one folder exclude each other', async () => {
     const { data, db } = dataFolder();
     db.close();
-    const first = withBackupLock(data, () => new Promise((resolve) => setTimeout(resolve, 500)));
+    let end;
+    const isHeld = Promise.withResolvers();
+    const first = withBackupLock(data, () => {
+      isHeld.resolve();
+      return new Promise((resolve) => (end = resolve));
+    });
+    await isHeld.promise;
     const second = path.join(tmp, 'second.tar.gz');
-    await assert.rejects(backupDataDir(data, second), /Another backup of this data runs/);
+    await assert.rejects(backupDataDir(data, second), /Another backup or restore of this data runs/);
     assert.equal(existsSync(second), false);
+    end();
     await first;
     await backupDataDir(data, second);
   });

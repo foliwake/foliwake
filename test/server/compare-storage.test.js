@@ -3,7 +3,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 import { watchChanges } from '../../dist/server/backup/change-watch.js';
 import { compareStorage, verdictOf } from '../../dist/server/backup/compare-storage.js';
-import { filesOf, isSqlite } from '../../dist/server/backup/data-files.js';
-import { SITE, STATE, instanceFolder, putRef, releaseId } from './instance-folder.js';
+import { isSqlite, listData } from '../../dist/server/backup/data-files.js';
+import { ACCOUNTS, SITE, STATE, instanceFolder, putRef, releaseId } from './instance-folder.js';
 
 const T = { timeout: 120_000 };
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
@@ -22,8 +22,8 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 /** Watches the whole folder, as a backup does. */
 function watchAll(data) {
-  const files = filesOf(data);
-  return watchChanges(data, { files, databases: files.filter((rel) => isSqlite(path.join(data, rel))), others: [] });
+  const listing = listData(data);
+  return watchChanges(data, { listing, databases: listing.files.filter((rel) => isSqlite(path.join(data, rel))) });
 }
 
 const known = (n, generation = n) => ({ release: releaseId(n), generation });
@@ -41,16 +41,19 @@ describe('data compare', () => {
     assert.equal(verdictOf(known(3, null), known(4)), 'different');
   });
 
-  test('a bucket that went on after the backup is told, by the command too, and nothing is written', T, async () => {
+  test('a bucket that went on after the backup is told by the command, which writes nothing', T, async () => {
     const { data } = await instanceFolder(tmp);
-    const verdicts = async () => (await compareStorage(data))[0].channels.map(({ verdict }) => verdict);
-    assert.deepEqual(await verdicts(), ['same', 'same']);
+    const compare = (...flags) => {
+      const args = [CLI, 'data', 'compare', '--data', data, ...flags];
+      return spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+    };
+    const verdicts = () => JSON.parse(compare('--json').stdout).sites[0].channels.map(({ verdict }) => verdict);
+    assert.equal(compare().status, 0);
     await putRef(data, 'live', 3);
     const watch = watchAll(data);
     try {
-      assert.deepEqual(await verdicts(), ['bucket-newer', 'same']);
-      const args = [CLI, 'data', 'compare', '--data', data];
-      const ran = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 60_000 });
+      assert.deepEqual(verdicts(), ['bucket-newer', 'same']);
+      const ran = compare();
       assert.equal(ran.status, 1, ran.stderr);
       assert.match(ran.stdout, new RegExp(`${SITE} live: the bucket is NEWER.*${releaseId(2)}.*${releaseId(3)}`));
       assert.match(ran.stdout, /SOURCE_STATE_STALE/);
@@ -68,6 +71,20 @@ describe('data compare', () => {
     assert.match(site.problem, /storage of this site does not exist/);
   });
 });
+
+test(
+  'an error is told without its own words, and a server without its database of accounts is no empty one',
+  T,
+  async () => {
+    const { data } = await instanceFolder(tmp);
+    writeFileSync(path.join(data, STATE), 'no database: secret-in-an-error');
+    const [site] = await compareStorage(data);
+    assert.match(site.problem, /^Its state or its storage could not be read( \([A-Z_]+\))?\.$/);
+    rmSync(path.join(data, ACCOUNTS));
+    await assert.rejects(compareStorage(data), /database of accounts and sites cannot be read/);
+    assert.equal(existsSync(path.join(data, ACCOUNTS)), false);
+  },
+);
 
 test('a commit in WAL mode leaves the change counter of the file, and the watch sees it', T, async () => {
   const { data } = await instanceFolder(tmp);

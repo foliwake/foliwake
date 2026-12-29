@@ -38,6 +38,9 @@ process.umask(0o022);
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'foliwake-backup-modes-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
+/** What is in a data folder but for the lock file of the backups, which stays. */
+const contentOf = (data) => readdirSync(data).filter((name) => name !== '.backup.lock');
+
 const modeOf = (file) => (statSync(file).mode & 0o777).toString(8);
 
 /** A data folder with the store of one site, and beside it a private file and one that everyone may read. */
@@ -64,8 +67,8 @@ async function assertStoreReads(data) {
 
 /** The modes of every file and folder below `root`, by their relative paths. */
 function modesBelow(root) {
-  const names = readdirSync(root, { recursive: true }).sort();
-  return Object.fromEntries(names.map((name) => [name, modeOf(path.join(root, name))]));
+  const names = readdirSync(root, { recursive: true }).filter((name) => name !== '.backup.lock');
+  return Object.fromEntries(names.sort().map((name) => [name, modeOf(path.join(root, name))]));
 }
 
 /** The content of `archive` in a new folder, with the modes the archive holds. */
@@ -80,7 +83,8 @@ function changed(archive, change) {
   const unpacked = unpack(archive);
   change(unpacked);
   const result = `${unpacked}.tar.gz`;
-  execFileSync('tar', ['-czf', result, ...readdirSync(unpacked)], { cwd: unpacked });
+  const env = { ...process.env, COPYFILE_DISABLE: '1' }; // no files of macOS's own
+  execFileSync('tar', ['-czf', result, ...readdirSync(unpacked)], { cwd: unpacked, env });
   return result;
 }
 
@@ -127,7 +131,7 @@ describe('file modes after a backup and a restore', () => {
       symlinkSync(outside, path.join(folder, SNAPSHOTS, STORE));
     },
     'a database whose place is below a link to a folder outside': (folder, outside) => {
-      mkdirSync(path.join(folder, 'storage'));
+      rmSync(path.join(folder, STORE), { recursive: true });
       symlinkSync(outside, path.join(folder, STORE));
     },
     'a database whose place is taken by a link': (folder, outside) => {
@@ -191,7 +195,7 @@ describe('file modes after a backup and a restore', () => {
     });
     const into = mkdtempSync(path.join(tmp, 'into-'));
     await assert.rejects(restoreDataDir(into, bad), /"storage\/second.sqlite" is not a database/);
-    assert.deepEqual(readdirSync(into), []);
+    assert.deepEqual(contentOf(into), []);
   });
 
   test('a database with a backslash in its name, outside Windows', { ...T, skip: IS_WINDOWS }, async () => {
@@ -218,7 +222,7 @@ describe('file modes after a backup and a restore', () => {
       });
       const into = mkdtempSync(path.join(tmp, 'into-'));
       await assert.rejects(restoreDataDir(into, bad), /manifest is damaged/, manifest);
-      assert.deepEqual(readdirSync(into), []);
+      assert.deepEqual(contentOf(into), []);
     }
   });
 });

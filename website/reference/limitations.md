@@ -1333,11 +1333,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The archive is not encrypted and is not sent anywhere. There is no schedule, no status and no rehearsal of a restore.
   - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
     from the bucket: a site that was adopted and never published from this server has none there.
-  - `foliwake docker update --no-backup` is not refused while a backup runs. The new server's start ends the backup,
-    when that server's engine records its starts; an older image does not.
+  - It and a whole `foliwake docker update` do not exclude each other. An update stops at its own backup while this one
+    runs, but not with `--no-backup`, nor when the image is the same. An update writes `.env` before it downloads the
+    image, so a backup made in just that time has the new settings beside the old data; the manifest names the image
+    that the server recorded at its start. A server of an older engine records nothing, and its start ends no backup.
   - A command that was killed while it held a site's state looks like one that runs, also to a backup. It says which
     one; `foliwake operation recover --break-lock` removes it.
   - A backup needs room for a copy of every database and of the included files in the data volume while it runs.
+  - An archive has at most 1,000,000 entries. A link that passes through another link, or leaves the data, is refused.
   - A state that is older than its bucket is told by `data compare`, not repaired.
 - Back up the bucket and the state directory together. A state upgrade can be undone only by restoring the backup taken before it.
 - The blocks entry of an embedding app is declared in `components/components.json` (`"blocks"`) or, for a site

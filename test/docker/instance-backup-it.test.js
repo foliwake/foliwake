@@ -3,7 +3,7 @@
 // while it runs and is asked for pages, removed with its data, and restored into a fresh volume with its settings.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -51,14 +51,25 @@ function foliwakeDocker(computer, ...args) {
   return run(process.execPath, [CLI, 'docker', ...args], { env });
 }
 
+/** The same as `run`, while this process goes on. */
+function start(command, args) {
+  return new Promise((resolve) => {
+    execFile(command, args, { encoding: 'utf8', timeout: 300_000 }, (error, stdout, stderr) => {
+      resolve({ code: error ? (error.code ?? 1) : 0, out: `${stdout}${stderr}` });
+    });
+  });
+}
+
 /** `foliwake <args>` in a container of its own: the volume, the settings and the backups, no network. */
-function inHelper(computer, ...args) {
+function helperArgs(computer, args) {
   const mounts = [`${VOLUME}:/data`, `${settingsOn(computer)}:/instance`, `${BACKUPS}:/backup`].flatMap((mount) => [
     '-v',
     mount,
   ]);
-  return run('docker', ['run', '--rm', '--network', 'none', '--user', '0', ...mounts, IMAGE, ...args]);
+  return ['run', '--rm', '--network', 'none', '--user', '0', ...mounts, IMAGE, ...args];
 }
+
+const inHelper = (computer, ...args) => run('docker', helperArgs(computer, args));
 
 const compose = (...args) => run('docker', ['compose', ...args], { cwd: settingsOn(NEW) });
 const isRunning = () =>
@@ -96,21 +107,17 @@ async function installWithSite(target) {
   await assertLive(target);
 }
 
-/** Runs `work` while the live page is asked for again and again; whether every answer was the page. */
+/** Asks for the live page again and again until `work` is done; how many times every answer was the page. */
 async function whileVisited(target, work) {
   let isDone = false;
-  const visits = (async () => {
-    while (!isDone) {
-      await assertLive(target);
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+  let visits = 0;
+  const visiting = (async () => {
+    for (; !isDone; visits++) await assertLive(target);
   })();
-  // The work blocks this process: it runs in turns with the visits.
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  const result = work();
-  isDone = true;
-  await visits;
-  return result;
+  const before = visits;
+  const result = await work().finally(() => (isDone = true));
+  await visiting;
+  return { result, visits: visits - before };
 }
 
 describe('an instance that is lost comes back from one archive', { skip, concurrency: 1, timeout: 900_000 }, () => {
@@ -127,10 +134,11 @@ describe('an instance that is lost comes back from one archive', { skip, concurr
     mkdirSync(BACKUPS);
     mkdirSync(settingsOn(NEW), { recursive: true, mode: 0o700 });
     const flags = ['--instance', '/instance', '--image', IMAGE];
-    const made = await whileVisited(target, () =>
-      inHelper(LOST, 'data', 'backup', '--out', '/backup/one.tar.gz', ...flags),
+    const { result: made, visits } = await whileVisited(target, () =>
+      start('docker', helperArgs(LOST, ['data', 'backup', '--out', '/backup/one.tar.gz', ...flags])),
     );
     assert.equal(made.code, 0, made.out);
+    assert.ok(visits > 5, `the live page was read ${visits} times during the backup`);
     assert.doesNotMatch(made.out, /not used/, 'an idle server that is only read does not disturb the copy');
     const archive = path.join(BACKUPS, 'one.tar.gz');
     assert.equal(statSync(archive).mode & 0o777, 0o600);
@@ -156,6 +164,7 @@ describe('an instance that is lost comes back from one archive', { skip, concurr
     const restored = inHelper(NEW, 'data', 'restore', '--from', '/backup/one.tar.gz', '--settings', '/instance');
     assert.equal(restored.code, 0, restored.out);
     assert.match(restored.out, /The server is NOT started/);
+    assert.ok(restored.out.includes(`in the image ${IMAGE}`), restored.out);
     assert.equal(isRunning(), false);
     assert.equal(readFileSync(path.join(settingsOn(NEW), '.env'), 'utf8'), env);
     assert.equal(statSync(path.join(settingsOn(NEW), '.env')).mode & 0o777, 0o600);

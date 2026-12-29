@@ -1,8 +1,11 @@
 // Work that a process does right now on a data folder, from the databases it writes: a copy made meanwhile could hold
-// one half of it. Every database is asked, whichever site it belongs to.
+// one half of it. Only the databases that a site uses now are asked: a copy that a storage reset archived keeps the
+// lock and the operation of that reset for good.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { integrationDbPath } from '../../integration/engine.js';
 import { TERMINAL_STATES } from '../../integration/store.js';
+import type { ProjectConfig } from '../../sites/config.js';
 import { hasTable } from './site-facts.js';
 
 type Row = Record<string, unknown>;
@@ -36,10 +39,18 @@ function integrationCommands(db: DatabaseSync, nowMs: number): string[] {
   return (db.prepare(sql).all(nowMs) as Row[]).map((row) => `${row.kind} (${row.command_id})`);
 }
 
-export function runningWork(databases: Iterable<DatabaseSync>, nowMs: number): string[] {
-  const found: string[] = [];
-  for (const db of databases) {
-    found.push(...longOperations(db, nowMs), ...stateHolder(db), ...integrationCommands(db, nowMs));
-  }
-  return found;
+/** `databaseOf`: a connection to the database at a path, null without one. */
+export function runningWork(
+  project: ProjectConfig,
+  databaseOf: (file: string) => DatabaseSync | null,
+  nowMs: number,
+): string[] {
+  return [...project.sites.values()].flatMap((site) => {
+    const state = databaseOf(site.dbPath);
+    const integration = databaseOf(integrationDbPath(site));
+    return [
+      ...(state ? [...longOperations(state, nowMs), ...stateHolder(state)] : []),
+      ...(integration ? integrationCommands(integration, nowMs) : []),
+    ];
+  });
 }

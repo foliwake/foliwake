@@ -4,7 +4,7 @@ import { Command, Flags } from '@oclif/core';
 
 import type { restoreDataDir } from '../../../server/data-backup.js';
 
-type Restored = Awaited<ReturnType<typeof restoreDataDir>>;
+type Instance = NonNullable<Awaited<ReturnType<typeof restoreDataDir>>['instance']>;
 
 export default class DataRestore extends Command {
   static description =
@@ -39,7 +39,7 @@ export default class DataRestore extends Command {
       const { databases, files, instance } = summary;
       this.log(`Restored ${flags.from} into ${data}: ${databases} databases, ${files} other files.`);
       if (instance) this.log(this.instanceLines(instance, settingsDir).join('\n'));
-      return { databases, files, instance: instance ? withoutFiles(instance) : null };
+      return { databases, files, instance: instance ? shortOf(instance) : null };
     } catch (error) {
       if (error instanceof DataBackupError) this.error(error.message, { exit: 1 });
       throw error;
@@ -47,9 +47,12 @@ export default class DataRestore extends Command {
   }
 
   /** What the archive says of the server, and what to do next. */
-  private instanceLines(instance: NonNullable<Restored['instance']>, settingsDir: string | null): string[] {
-    const image = [instance.image.ref, instance.image.digest].filter(Boolean).join(' @ ') || 'not recorded';
-    const about = `The backup is of ${instance.madeAt}; the image of its server: ${image}.`;
+  private instanceLines(instance: Instance, settingsDir: string | null): string[] {
+    const { engine, image: recorded } = instance.server ?? { engine: instance.engine, image: null };
+    const named = [instance.image.ref, instance.image.digest].filter(Boolean).join(' @ ');
+    const about =
+      `The backup is of ${instance.madeAt}. Its server ran engine ${engine.version} (build ${engine.build ?? 'unknown'})` +
+      ` in the image ${recorded ?? (named || 'not recorded')}${recorded && named ? `; the backup was told ${named}` : ''}.`;
     if (settingsDir === null) {
       return [about, 'It also holds the settings of the instance; they were not restored (--settings <folder>).'];
     }
@@ -64,7 +67,7 @@ export default class DataRestore extends Command {
   }
 }
 
-/** The manifest for --json, without its list of every file. */
-function withoutFiles({ files: _files, ...rest }: NonNullable<Restored['instance']>): object {
-  return rest;
+/** What --json says of the instance. */
+function shortOf({ madeAt, engine, server, image, sites, include, totals }: Instance): object {
+  return { madeAt, engine, server, image, sites: sites.map(({ id }) => id), include, totals };
 }

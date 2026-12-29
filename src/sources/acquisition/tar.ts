@@ -58,6 +58,8 @@ export interface EntryHeader {
   kind: Kind;
   size: number;
   mode: number;
+  /** Seconds since the epoch. */
+  mtime: number;
   linkname: string | null;
   typeflag: string;
 }
@@ -280,7 +282,7 @@ async function parseLoop(r: Reader, handler: TarHandler, limits: TarLimits, sign
     const mode = numeric(h.subarray(100, 108), 'mode');
     numeric(h.subarray(108, 116), 'uid');
     numeric(h.subarray(116, 124), 'gid');
-    numeric(h.subarray(136, 148), 'mtime');
+    const mtime = numeric(h.subarray(136, 148), 'mtime');
     numeric(h.subarray(329, 337), 'devmajor');
     numeric(h.subarray(337, 345), 'devminor');
     if (typeflag === 'S') throw refuse('GNU sparse entries are refused');
@@ -355,7 +357,7 @@ async function parseLoop(r: Reader, handler: TarHandler, limits: TarLimits, sign
       if (seen.has(path)) throw refuse(`duplicate path ${JSON.stringify(path.slice(0, 200))}`);
       seen.add(path);
     }
-    const header: EntryHeader = Object.freeze({ path, kind, size, mode, linkname, typeflag });
+    const header: EntryHeader = Object.freeze({ path, kind, size, mode, mtime, linkname, typeflag });
     const offered = await handler.onEntry(header);
     const sink = kind === 'file' ? offered : null;
     setOpen(sink);

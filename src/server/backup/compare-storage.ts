@@ -2,15 +2,15 @@
 // state databases and the two channel references of each bucket, and writes nothing. A bucket that went on after the
 // backup was made has releases that the state never saw.
 import { existsSync } from 'node:fs';
-import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { readChannelRef } from '../../operations/preview-changes.js';
-import { type ProjectConfig, type Site, assertCredentials, loadProjectConfig } from '../../sites/config.js';
+import type { CredentialedSite, Site } from '../../sites/config.js';
 import { STORE_FAILURE_TEXTS, storeErrorOf } from '../../store/failure-text.js';
 import { openStoreToRead } from '../../store/open.js';
-import { CONFIG_FILE } from '../one-port/first-start.js';
+import { readStoredSites } from '../../tabular/stored-sites.js';
 import { DataBackupError } from './data-files.js';
+import { readServerProject } from './server-project.js';
 import { EMPTY_STATE, type KnownRelease, type SiteState, readSiteState } from './site-facts.js';
 
 const CHANNELS = ['live', 'preview'] as const;
@@ -56,18 +56,21 @@ function stateOf({ dbPath }: Site): SiteState {
   }
 }
 
-/** The store's own words name keys and addresses with what they were asked: fixed words instead. */
+/** Why a site was not compared, in fixed words: an error's own ones may name keys, addresses and paths. */
 function problemOf(error: unknown): string {
   const failure = storeErrorOf(error);
   if (failure) return STORE_FAILURE_TEXTS[failure.kind];
-  return error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: unknown } | null)?.code;
+  return `Its state or its storage could not be read${typeof code === 'string' ? ` (${code})` : ''}.`;
 }
 
-async function compareSite(project: ProjectConfig, site: Site): Promise<SiteComparison> {
+const hasCredentials = (site: Site): site is CredentialedSite => site.missingCredentials.length === 0;
+
+async function compareSite(site: Site): Promise<SiteComparison> {
   const unread = (problem: string): SiteComparison => ({ site: site.id, channels: [], problem });
   if (!site.store) return unread('It has no storage.');
+  if (!hasCredentials(site)) return unread(`Credentials not set: ${site.missingCredentials.join(', ')}.`);
   try {
-    assertCredentials(project, site);
     const state = stateOf(site);
     const store = openStoreToRead(site.store);
     const channels: ChannelComparison[] = [];
@@ -82,13 +85,18 @@ async function compareSite(project: ProjectConfig, site: Site): Promise<SiteComp
   }
 }
 
+function sitesIn(file: string): unknown[] {
+  try {
+    return readStoredSites(file);
+  } catch {
+    throw new DataBackupError(`The server's database of accounts and sites cannot be read (${file}).`);
+  }
+}
+
 /** Every site of the server whose data folder this is, one after the other. */
 export async function compareStorage(dataDir: string): Promise<SiteComparison[]> {
-  const file = path.join(dataDir, CONFIG_FILE);
-  if (!existsSync(file))
-    throw new DataBackupError(`${dataDir} is not the data folder of a server (no ${CONFIG_FILE}).`);
-  const project = await loadProjectConfig({ file });
+  const project = await readServerProject(dataDir, sitesIn);
   const compared: SiteComparison[] = [];
-  for (const site of project.sites.values()) compared.push(await compareSite(project, site));
+  for (const site of project.sites.values()) compared.push(await compareSite(site));
   return compared;
 }

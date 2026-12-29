@@ -271,8 +271,14 @@ foliwake docker exec -- source gc --site <site> --apply
 
 `restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`, which deletes that data first. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
 
-A restore reads the whole archive before it changes anything. One that is cut off, or that has links, special files or
-names that lead out of the folder, is refused, and the volume stays as it is.
+A restore unpacks and checks the whole archive beside the present data, in the same volume, and only then puts it in
+their place. An archive that is cut off or damaged, that does not fit on the disk, or that has names or links leading out
+of the folder is refused, and the volume stays as it is. When a restore is stopped, the old or the new data is there,
+whole; the next start of the server or the next restore finishes it. So with `--replace` the old and the new data must
+both fit on the disk for a moment.
+
+A backup keeps every file and folder, and links that stay inside the data; only the caches that the server fills again
+are left out. Something else in the volume, such as a link to another place, stops the backup, which names it.
 
 ### Bring a lost server back from one archive
 
@@ -294,17 +300,23 @@ docker run --rm --network none --user 0 \
 `--include <path>` adds a file, as often as you need it: the settings of your proxy, a dump of your CMS. Mount it into the
 container as well (`-v /etc/caddy/Caddyfile:/proxy/Caddyfile:ro … --include /proxy/Caddyfile`).
 
+An included SQLite database is recognised by its content and copied with its last changes, when its folder is mounted and
+not the file alone. If that is not possible, the command asks for a finished dump.
+
 **The server keeps running, and the archive is one moment of it.** The command copies, and then checks that no operation
 ran and that no database, file or setting changed meanwhile. Otherwise it throws the copy away and makes it again, at
-most 5 times within an hour; then it fails with exit code 1 and says what was in the way. Only one backup of a volume
-runs at a time, and `foliwake docker update` stops at its own backup while one runs. A server that is started or updated
-meanwhile ends the backup.
+most 5 times within an hour; then it fails with exit code 1 and says what was in the way.
+
+**Do not run it during `foliwake docker update`.** The two do not exclude each other yet. Only one backup or restore of a
+volume runs at a time, so an update stops at its own backup while this one runs; and a server that starts, or settings
+that change, end this one or make it copy again. But an update writes the new settings before it downloads the image: a
+backup made in just that time has the new `.env` beside the old data. The manifest names the image that really ran.
 
 **The archive holds secrets**, among them the storage keys. It is written private (0600) and is not encrypted: keep it
 where nobody else can read it. A bucket on S3 or R2 is not in it; back that up with your provider. The file
-`.backup-snapshots/foliwake-backup.json` in it is the manifest, without secrets: the time, the engine and the image, each
-site with its storage address and its live and preview release as the server's state knew them, and the size and SHA-256
-of every file.
+`.backup-snapshots/foliwake-backup.json` in it is the manifest, without secrets: the time, the engine, the image
+that the server ran, the sites with their storage addresses and their live and preview releases as the server's state knew them. The size and
+SHA-256 of every file are in `foliwake-files.jsonl` beside it.
 
 To bring the server back, on a computer with Docker, into a volume and a settings folder that do not exist yet:
 

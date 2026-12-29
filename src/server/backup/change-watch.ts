@@ -4,7 +4,7 @@
 // it when another connection commits, in WAL mode too. The change counter in the file's header does not do: in WAL
 // mode a commit leaves the file, and so its header, as it was. The connection's own statements never change it.
 //
-// Other files: their identity, size and times. A file that came or went is a change as well.
+// Other files and links: their identity, size and times. One that came or went is a change as well.
 //
 // The server writes one table while it is idle: about once a minute it renews its row in `site_listeners` (the local
 // ports that hear of a changed site, src/sites/notify.ts). That row means nothing after a restore, and a copy that
@@ -14,7 +14,7 @@ import { type BigIntStats, lstatSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { filesOf } from './data-files.js';
+import { type DataListing, listData, withoutSideFiles } from './data-files.js';
 import { hasTable } from './site-facts.js';
 
 /** Renewed by an idle server; everything else in its database counts. */
@@ -68,7 +68,7 @@ interface WatchedDatabase {
 
 function watchDatabase(file: string): WatchedDatabase {
   const place = placeOf(file);
-  const db = new DatabaseSync(file);
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout = 30000');
     // The version first: a write between the two is then seen as a change, never missed.
@@ -90,54 +90,95 @@ function isDatabaseChanged({ file, db, place, version, content }: WatchedDatabas
 export interface ChangeWatch {
   /** The open connection of each database, by its path in the data folder. No other one is needed to copy it. */
   readonly databases: ReadonlyMap<string, DatabaseSync>;
+  /** Of the files elsewhere that are databases, by their path. */
+  readonly otherDatabases: ReadonlyMap<string, DatabaseSync>;
   /** What changed since the watch began, or null. */
   change(): string | null;
+  /** The same for the files elsewhere alone. */
+  otherChange(): string | null;
   close(): void;
 }
 
-function changedList(before: readonly string[], after: readonly string[]): string | null {
-  const had = new Set(before);
-  const has = new Set(after);
-  const added = after.find((rel) => !had.has(rel));
-  if (added !== undefined) return `${added} is new`;
-  const gone = before.find((rel) => !has.has(rel));
-  return gone === undefined ? null : `${gone} is gone`;
+export interface Watched {
+  /** All of the data folder (listData), and which of its files are databases. */
+  listing: DataListing;
+  databases: readonly string[];
+  /** Files elsewhere that the archive takes too, and which of them are databases. */
+  others?: { files: readonly string[]; databases: readonly string[] };
 }
 
-export interface Watched {
-  /** Every archived file of the folder (filesOf), and which of them are databases. */
-  files: readonly string[];
-  databases: readonly string[];
-  /** Files elsewhere that the archive takes too. */
-  others: readonly string[];
+/** The files and links that count: a side file of a database belongs to it. */
+const namesIn = ({ files, links }: DataListing, databases: ReadonlySet<string>): string[] => [
+  ...withoutSideFiles(files, databases),
+  ...links,
+];
+
+function changedList(before: ReadonlySet<string>, after: readonly string[]): string | null {
+  const added = after.find((rel) => !before.has(rel));
+  if (added !== undefined) return `${added} is new`;
+  if (after.length === before.size) return null;
+  const has = new Set(after);
+  return `${[...before].find((rel) => !has.has(rel))} is gone`;
+}
+
+function openAll(files: readonly string[], fileOf: (name: string) => string): Map<string, WatchedDatabase> {
+  const open = new Map<string, WatchedDatabase>();
+  try {
+    for (const name of files) open.set(name, watchDatabase(fileOf(name)));
+    return open;
+  } catch (error) {
+    closeAll(open);
+    throw error;
+  }
+}
+
+function closeAll(open: ReadonlyMap<string, WatchedDatabase>): void {
+  for (const { db } of open.values()) db.close();
+}
+
+const connectionsOf = (open: ReadonlyMap<string, WatchedDatabase>): Map<string, DatabaseSync> =>
+  new Map([...open].map(([name, { db }]) => [name, db]));
+
+/** The first of these files, or of these databases, that is not as it was. */
+function firstChange(
+  marks: ReadonlyMap<string, string>,
+  markNow: (name: string) => string,
+  open: ReadonlyMap<string, WatchedDatabase>,
+): string | null {
+  for (const [name, mark] of marks) if (markNow(name) !== mark) return `${name} changed`;
+  for (const [name, database] of open) if (isDatabaseChanged(database)) return `the database ${name} changed`;
+  return null;
 }
 
 /** Begins to watch. Whatever is read for the copy is read after this. */
-export function watchChanges(dataDir: string, { files, databases, others }: Watched): ChangeWatch {
-  const isDatabase = new Set(databases);
-  const marks = new Map<string, string>();
-  for (const rel of files) if (!isDatabase.has(rel)) marks.set(rel, fileMark(path.join(dataDir, rel)));
-  const otherMarks = new Map(others.map((file) => [file, namedFileMark(file)]));
-  const open = new Map<string, WatchedDatabase>();
-  const close = (): void => {
-    for (const { db } of open.values()) db.close();
-  };
+export function watchChanges(dataDir: string, { listing, databases, others }: Watched): ChangeWatch {
+  const inData = (rel: string): string => path.join(dataDir, rel);
+  const markInData = (rel: string): string => fileMark(inData(rel));
+  const known = new Set(databases);
+  const names = new Set(namesIn(listing, known));
+  const marks = new Map([...names].filter((rel) => !known.has(rel)).map((rel) => [rel, markInData(rel)]));
+  const isOtherDatabase = new Set(others?.databases);
+  const otherFiles = (others?.files ?? []).filter((file) => !isOtherDatabase.has(file));
+  const otherMarks = new Map(otherFiles.map((file) => [file, namedFileMark(file)]));
+  const open = openAll(databases, inData);
+  let otherOpen: Map<string, WatchedDatabase>;
   try {
-    for (const rel of databases) open.set(rel, watchDatabase(path.join(dataDir, rel)));
+    otherOpen = openAll(others?.databases ?? [], (file) => file);
   } catch (error) {
-    close();
+    closeAll(open);
     throw error;
   }
 
-  function change(): string | null {
-    const list = changedList(files, filesOf(dataDir));
-    if (list !== null) return list;
-    for (const [rel, mark] of marks) if (fileMark(path.join(dataDir, rel)) !== mark) return `${rel} changed`;
-    for (const [file, mark] of otherMarks) if (namedFileMark(file) !== mark) return `${file} changed`;
-    for (const [rel, database] of open) if (isDatabaseChanged(database)) return `the database ${rel} changed`;
-    return null;
-  }
-
-  const connections = new Map([...open].map(([rel, { db }]) => [rel, db]));
-  return { databases: connections, change, close };
+  const otherChange = (): string | null => firstChange(otherMarks, namedFileMark, otherOpen);
+  return {
+    databases: connectionsOf(open),
+    otherDatabases: connectionsOf(otherOpen),
+    otherChange,
+    change: () =>
+      changedList(names, namesIn(listData(dataDir), known)) ?? firstChange(marks, markInData, open) ?? otherChange(),
+    close: () => {
+      closeAll(open);
+      closeAll(otherOpen);
+    },
+  };
 }
