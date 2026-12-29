@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**A page fails validation.** Run `pnpm foliwake page check`. The diagnostic names a file, line, column and fix. Check front matter, component field names and local image paths. In local development, inspect `http://127.0.0.1:3000/_dev/diagnostics`.
+**A page fails validation.** Run `foliwake dev` and open `http://127.0.0.1:3000/_dev/diagnostics`: each problem has a file, line, column and, when there is one, a fix. `foliwake page check` prints them too, but in a folder linked to a site it checks the pages on the server, not your files. Check front matter, component field names and local image paths.
 
 **The content folder of a source is missing (`SOURCE_FOLDER_MISSING`).** The folder of the named `local-markdown`
 source, or a part of it, does not exist, is a file, or cannot be read. `foliwake dev`, `page check`, `page changes`,
@@ -17,9 +17,9 @@ command read it. An empty folder is fine: it is a source without pages yet.
 - When the folder of a site with one source, or a part of it, goes or cannot be read while a preview or a publication
   copies it, the operation fails with `PUBLISH_CONTENT_MISSING`. The earlier preview and the live site stay here too.
 
-**The store cannot be reached.** Start local storage with `pnpm store:up`, or check the configured `storage.endpoint` and credentials. Only release 1 (the first `code prepare` of a site) creates a missing bucket. Run `pnpm foliwake site list` to inspect the configured binding without publishing.
+**The store cannot be reached.** Check the configured `storage.endpoint` and credentials (in an engine checkout, `pnpm store:up` starts the local storage). `foliwake site create` creates a missing bucket when the server may; for a site configured by hand, the first `code prepare` does. No other command creates one. Run `foliwake site list` to inspect the configured binding without publishing.
 
-**A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `pnpm foliwake code prepare` again. This check is separate from editing Markdown drafts.
+**A code release is refused because inputs are dirty.** Commit changes in the site's frontend Git repository, then run `foliwake code prepare` again. This check is separate from editing Markdown drafts.
 
 **A new site has no release yet (`SITE_NO_RELEASE`).** A site created without its code (`site create --no-code`, or a
 project whose Git history was too large to send) has nothing to show pages with. Run `foliwake preview` in the project
@@ -29,9 +29,9 @@ prepare` makes release 1 as well.
 
 **Preview is unavailable from another machine.** Beyond loopback, preview requires HTTPS and a preview token. Keep both draft pages and draft media behind that protection. See [configuration and storage](/guide/configuration-storage).
 
-**An operation was interrupted.** With the same site configuration, run `pnpm foliwake operation recover --wait`, then inspect `pnpm foliwake site status`. If the state directory was lost or restored from an older backup, see [cache work after a state restore](#cache-work-after-a-state-restore). Keep current backups of both state and bucket.
+**An operation was interrupted.** For the same site, run `foliwake operation recover --wait`, then inspect `foliwake site status`. If the state directory was lost or restored from an older backup, see [cache work after a state restore](#cache-work-after-a-state-restore). Keep current backups of both state and bucket.
 
-**Changes do not appear live.** `dev` shows working files, `preview` shows saved drafts, and live shows selected published pages. Check the chosen page ID with `pnpm foliwake page changes --changed`, then publish it explicitly. If a cache is in use, `--wait` waits within a bounded timeout. A successful publication with cache refresh pending is already committed; use `operation recover --wait` to retry the remaining cache work. Exit code 3 from recovery means work is still pending.
+**Changes do not appear live.** `dev` shows working files, `preview` shows saved drafts, and live shows selected published pages. Check the chosen page ID with `foliwake page changes --changed`, then publish it explicitly. If a cache is in use, `--wait` waits within a bounded timeout. A successful publication with cache refresh pending is already committed; use `operation recover --wait` to retry the remaining cache work. Exit code 3 from recovery means work is still pending.
 
 ## Cache work after a state restore
 
@@ -40,8 +40,8 @@ prepare` makes release 1 as well.
 **The state database was lost or restored from an older backup.** Recovery compares its records with committed releases in storage. For unexplained history it records an all-HTML refresh, including the immediate and delayed final phases. With no cache, both remain pending. Repeated recovery does not duplicate the operation. After configuring the site's cache and credentials, run recovery again and check that pending work reaches zero:
 
 ```bash
-pnpm foliwake operation recover --site mysite --wait
-pnpm foliwake site status --site mysite --json
+foliwake operation recover --site mysite --wait
+foliwake site status --site mysite --json
 ```
 
 A successful purge request can still take time to affect cached visitors. Verify the page through the cache as well as directly at the origin. An all-HTML refresh can evict unrelated pages: that is intentional when the missing history prevents a narrower reconstruction.

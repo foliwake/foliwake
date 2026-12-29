@@ -10,24 +10,47 @@ Content publication keeps the current live code selection. If that code no longe
 
 ## Commands
 
-With `FOLIWAKE_CONFIG` set as in the [quickstart](/guide/quickstart), these commands run from the Foliwake checkout:
+The `foliwake` command comes from npm (`npm install -g foliwake`). Run these in the project folder that is linked to your
+site, as in the [quickstart](/guide/quickstart):
 
 ```bash
-pnpm foliwake page changes --changed
-pnpm foliwake preview
-pnpm foliwake publish home --expect <sr_id-from-preview> --wait
-pnpm foliwake site status
-pnpm foliwake serve all
+foliwake preview                    # sends content/ and the code of the last commit; prints the preview's address
+foliwake release diff               # how the preview differs from live; changes nothing
+foliwake publish content/index.md   # that page; without a path, every page the preview changed
+foliwake site status
 ```
 
-`preview` saves valid drafts to the preview channel. `publish home` selects only the page with `id: home`; other edited pages remain drafts. `--expect` binds publication to the preview release you reviewed and the code you saw it with; copy the release ID printed by `preview`, which means the page as the plain preview host shows it. A branch host shows other code, so its pages answer `X-Publish-Expect: sr_…@cd_…` instead: pass that value, and publication is refused unless that code is the code going live. A preview made with `preview --code` is refused too, until that code is live and the preview is prepared again. Snapshot-based sources require this check. `--wait` waits for cache invalidation within a bounded timeout. A confirmed publication can succeed while cache refresh remains pending; visitors may still see the earlier version. The live and preview listeners use the hosts configured for the site. Preview is protected when exposed beyond loopback; use HTTPS and a configured preview token. Keep `dev` local as well.
+`publish` lists the pages and asks first. It publishes the preview that your last `foliwake preview` made, and is refused
+when the preview changed since; `--expect <sr_…>` names a preview you reviewed elsewhere.
+
+**New code goes live with the pages.** When your last commit has site code that is not live yet, `publish` asks once and
+releases that code for the whole site, also when you named one file. It refuses if another live page has edits that you did
+not choose. When code from a push to `main` [waits in the preview](/guide/code-rollout#while-new-code-waits), only the pages
+go live, on the current live code, so they can differ from the preview; `--with-code` releases both.
+
+`foliwake preview` needs the role `admin` or `developer`, because it sends code. Authors have other ways: see
+[what authors can use](/guide/accounts#what-authors-can-use).
+
+**Pages from Git, Google Drive, Google Docs or Drupal** come with a sync. After it, use the
+[dashboard](#use-the-dashboard), or the command line inside the server's container, which takes page IDs:
+
+```bash
+foliwake source sync --site mysite
+foliwake docker exec -- preview --site mysite
+foliwake docker exec -- publish home --site mysite --expect <sr_… from preview> --wait
+```
+
+`foliwake docker exec` works on the computer that runs the server. If you run the engine from a checkout, write
+`pnpm foliwake` for `foliwake docker exec --`.
+
+`preview` saves valid drafts to the preview channel. `publish home` selects only the page with `id: home`; other edited pages remain drafts. `--expect` binds publication to the preview release you reviewed and the code you saw it with; copy the release ID printed by `preview`, which means the page as the plain preview host shows it. A branch host shows other code, so its pages answer `X-Publish-Expect: sr_…@cd_…` instead: pass that value, and publication is refused unless that code is the code going live. A preview made with `preview --code` is refused too, until that code is live and the preview is prepared again. Snapshot-based sources require this check. `--wait` waits for cache invalidation within a bounded timeout. A confirmed publication can succeed while cache refresh remains pending; visitors may still see the earlier version. Preview is protected when exposed beyond loopback; use HTTPS and a configured preview token. Keep `dev` local as well.
 
 To remove a live page or restore an earlier full release:
 
 ```bash
-pnpm foliwake page unpublish home --expect <live sr_id>
-pnpm foliwake release rollback                                 # one step back: shows what changes, then asks
-pnpm foliwake release rollback <sr_id> --expect <live sr_id>   # or a release you name
+foliwake page unpublish home --expect <live sr_id>
+foliwake release rollback                                 # one step back: shows what changes, then asks
+foliwake release rollback <sr_id> --expect <live sr_id>   # or a release you name
 ```
 
 Without a release, `release rollback` undoes the latest change to live, like **Undo** in the dashboard: the release that was live before the current one becomes live again, as a new release. It lists the pages that come back, are taken off live, change or move, and whether the code changes, then asks; `--yes` acts without asking (required in scripts) and `--json` without `--yes` only prints that plan. Because it undoes the latest change, running it again after a rollback undoes the rollback. It expects the live release it showed, so it is refused if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). With a release, name the earlier one (`site status --json` and **History** show them); `--expect` is the live release you saw, so a rollback never drops a release nobody looked at. A full rollback restores that release's content **and** code; it does not edit working source files.
@@ -35,14 +58,14 @@ Without a release, `release rollback` undoes the latest change to live, like **U
 ## Keep old addresses
 
 A full preview includes the [redirect table](/guide/redirects) when the site has one. Publishing selected pages
-keeps live rules that still have a destination and do not hide a page. Use the core API to publish table edits.
+keeps live rules that still have a destination and do not hide a page. To publish table edits alone, use the server's API: the dashboard and the command line have no control for it. A release of new code can put a changed table live too, when the preview shows no open question about it and the person may publish pages; check the redirects before you release.
 
 ## Remove a page from the preview
 
 `page unpreview` takes one page out of the preview by its path; live is never touched:
 
 ```bash
-pnpm foliwake page unpreview --path /old-draft --expect <preview sr_id>   # or --latest-preview
+foliwake page unpreview --path /old-draft --expect <preview sr_id>   # or --latest-preview
 ```
 
 A page that is not live leaves the preview. A live page with an unpublished edit shows its live version in the preview again (the preview follows live wherever it has no edit of its own). A page the preview already shows as it is live is refused: `page unpublish` takes it off both. When a content source still has a file for the page, the result warns that the next full preview brings it back: delete the file in the source, or exclude it with an `ignore` mapping rule. Refused while new code waits in the preview, and when the preview is not the one you expected — also when another preview is saved before this one commits (it is never applied to the newer preview: look again and run it again).
@@ -54,7 +77,7 @@ It is a separate command rather than `page unpublish --preview`: unpublish names
 With file-ID identity (Google Drive), a file deleted and uploaded again is a new file. When it lands at the same place and the old file is gone, the sync keeps the page: the new file feeds the same page ID, address and live version (warning `SOURCE_PAGE_REPLACED`), and you preview and publish it as an ordinary change. When the sync cannot tell (the file went into another folder, or the old one is still there), let the new file feed the published page yourself:
 
 ```bash
-pnpm foliwake page replace --path /lessons/signs/ru --with <Drive file id>
+foliwake page replace --path /lessons/signs/ru --with <Drive file id>
 ```
 
 It shows the plan (the page, the file that feeds it now, the new file and the path it reads as) and asks before it changes anything (`--yes` in scripts). Then sync the source; live changes only when you publish. Every replacement, automatic or by the command, is recorded in the state database (`page_replacements`).
@@ -96,6 +119,11 @@ second and a half (Google's answers), a second view of an unchanged document a f
 The dashboard is part of the server: with the Docker package it is at the server's address (`http://localhost:8080`
 by default; `foliwake docker link` prints a sign-in link). See [accounts, roles and sign-in](/guide/accounts).
 
+**Who sees what.** The screens below manage the whole installation, so only the owner, or another account with authority
+over the installation, sees them. Every other account, also an `admin` of an organisation, has **Signed-in computers**
+and, except authors, **Members**. Admins and developers work with the `foliwake` command, as their
+[role](/guide/accounts#roles) allows; for authors see [what authors can use](/guide/accounts#what-authors-can-use).
+
 A site has six screens in the rail on the left: Pages, Media, Sources, Code, History and Settings. The site switcher at
 the top changes the site and remembers the last one; **All sites** and **Members** are under **Installation** at the
 foot of the rail. The account menu at the top right holds the theme, your signed-in computers and **Sign out**. On a
@@ -115,11 +143,14 @@ phone the rail opens from the menu button.
   site as it was. **Make this version live** makes an earlier version live again, its pages and its frontend code,
   as a new version. **History** › **Activity**: what runs and ran on the site (syncs, previews, publications, code
   deploys and releases).
-- **Code**: the live frontend code, new code waiting for **Release**, the release policy, and **Roll back one
-  step**.
-- **Media**: the site's pictures by name, with folders, tags and every version. **Upload pictures** tells you about
+- **Code**: the live frontend code, new code waiting under **Next release**, the release policy, and **Make previous
+  code live…**.
+- **Media**: the site's pictures, recordings, videos and other files by name, with folders, tags and every version.
+  **Upload pictures** takes pictures only; add other files with `foliwake asset add`. It tells you about
   copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
-  one again as a new version, and **Rename or move…** keeps the old path working. The originals are private.
+  one again as a new version, and **Rename or move…** keeps the old path working. Originals of
+  pictures are private; any other file is public once a page that links it is published: whoever has its address can
+  download it, even if the page is restricted.
   - The list is ordered **By name** or **Newest first**: by the time each picture was added,
     replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
     among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
@@ -171,9 +202,8 @@ A header or footer page (shared by every page) can be taken off live too, but it
 removes the header or footer from every live page and asks you to tick that you understand before the button
 works.
 
-Making an earlier version live needs a role that may roll back (`release.rollback`: an admin, or a developer
-allowed to change live); taking a page off live needs a role that may publish. For other roles the buttons are
-shown disabled, with the reason. The same operations from the command line:
+Accounts that do not see these screens use the command line. Making an earlier version live needs an admin, or a
+developer with live access; taking a page off live needs a role that may publish:
 
 ```bash
 foliwake release rollback                              # the Undo: one step back, asked first
@@ -192,16 +222,16 @@ See the [author walkthrough](/guide/drupal-publishing) and [developer setup](/gu
 Code comes from a clean commit of the configured frontend Git repository. It goes live through the preview, together with every page rebuilt against it:
 
 ```bash
-pnpm foliwake code prepare                                # prints cd_…; nothing changes
-pnpm foliwake migration prepare cd_… --rev <sha>          # every live page rebuilt in preview; live unchanged
-pnpm foliwake migration commit --expect sr_…@cd_…         # code and pages live as one release
+foliwake code prepare --rev <sha>                    # prints cd_…; live and preview unchanged
+foliwake migration prepare cd_… --rev <sha>          # every live page rebuilt in preview; live unchanged
+foliwake migration commit --expect sr_…@cd_…         # code and pages live as one release
 ```
 
-See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch previews](/guide/branch-previews) for branches. Review the preview between the last two steps; the dashboard's **Frontend** screen shows the waiting code, its commit, the pages whose text changed since live (they go live with the release) and a **Release** button. The hosted workflow of a frontend repository runs the first two steps on every push to `main`; nothing goes live without a release. `code release <cd_id> --latest-live` still switches code alone while keeping live content, for emergencies. `pnpm foliwake code rollback <previous_cd_id> --latest-live` restores earlier code without changing content. `pnpm foliwake branch bootstrap` and `pnpm foliwake branch update <branch> --rev <branch> --latest-selection` create code-specific branch previews; the branch's preview still uses the current saved draft content.
+See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch previews](/guide/branch-previews) for branches. Review the preview between the last two steps; the dashboard's **Code** screen shows the waiting code, its commit, the pages whose text changed since live (they go live with the release) and a **Release** button. Once it is turned on, the workflow of a frontend repository does this on every push to `main`. **By default it also releases**: when the automatic checks pass, the new code goes live at once, with the current text of every live page, also edits nobody published. Set `codeRelease` to `manual` to release by hand ([automatic or by hand](/guide/code-rollout#automatic-or-by-hand)). `code release <cd_id> --latest-live` still switches code alone while keeping live content, for emergencies. `foliwake code rollback <previous_cd_id> --latest-live` restores earlier code without changing content. `foliwake branch bootstrap` and `foliwake branch update <branch> --rev <branch> --latest-selection` create code-specific branch previews; the branch's preview still uses the current saved draft content.
 
 `operation recover --wait` has a bounded wait too; exit code 3 means cache work remains pending for a later attempt. You can set `--wait-timeout <seconds>`.
 
-If an operation is interrupted, run `pnpm foliwake operation recover --wait` with the same configuration. See [troubleshooting](/reference/troubleshooting) for state and storage failures.
+If an operation is interrupted, run `foliwake operation recover --wait` for the same site. See [troubleshooting](/reference/troubleshooting) for state and storage failures.
 
 ## Move the whole site to new code or a new default dialect
 
@@ -210,17 +240,17 @@ Most changes are page by page, but changing `authoring` in `site.yaml` on a site
 Update the site code first. Then:
 
 ```bash
-pnpm foliwake code prepare                          # prints cd_…
-pnpm foliwake migration prepare cd_…                # prints sr_…; live does not change
-pnpm foliwake serve preview                         # review the whole site with the new code
-pnpm foliwake migration commit --expect sr_…@cd_…   # prints the release to roll back to
+foliwake code prepare                          # prints cd_…
+foliwake migration prepare cd_…                # prints sr_…; live does not change
+# review the whole site at its preview address
+foliwake migration commit --expect sr_…@cd_…   # prints the release to roll back to
 ```
 
-On a site with connected sources, if a sync rejects content that is valid only under the new code, run `pnpm foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` and `preview` still use live code and can refuse the same content.
+On a site with connected sources, if a sync rejects content that is valid only under the new code, run `foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` checks against live code and can refuse the same content. `preview` uses live code only until `migration prepare` has made its preview; after that it keeps building on the new code.
 
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If live or the preview changes before the commit, the commit is refused: prepare and review again.
 
-To go back, run `pnpm foliwake release rollback` right after the commit (one step back, asked first), or `pnpm foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a default change is refused.
+To go back, run `foliwake release rollback` right after the commit (one step back, asked first), or `foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a default change is refused.
 
 ## When does a visitor see the new version?
 
