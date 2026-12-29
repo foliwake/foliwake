@@ -53,10 +53,16 @@ export function definitionsOf(tree: Root): Map<string, Definition> {
 export const rawImageReferences = (tree: Root): string[] =>
   placedImageReferences(tree).map(({ reference }) => reference);
 
-/** The same, each with its place; a component field has the place of its fence. */
-export function placedImageReferences(tree: Root): Array<SourcePosition & { reference: string }> {
+/** An image reference and its place; `field`: of a component, whose fields have the place of its fence. */
+export interface PlacedImage extends SourcePosition {
+  reference: string;
+  field?: string;
+}
+
+/** The same, each with its place. */
+export function placedImageReferences(tree: Root): PlacedImage[] {
   const definitions = definitionsOf(tree);
-  const references: Array<SourcePosition & { reference: string }> = [];
+  const references: PlacedImage[] = [];
   const add = (node: Nodes, reference: string) => references.push({ ...startOf(node), reference });
   visitParents(tree, (node, ancestors) => {
     if (node.type === 'image') add(node, node.url);
@@ -64,7 +70,8 @@ export function placedImageReferences(tree: Root): Array<SourcePosition & { refe
       const definition = definitions.get(node.identifier);
       if (definition) add(node, definition.url);
     } else if (node.type === 'code') {
-      for (const image of componentOf(node, ancestors)?.images ?? []) add(node, image);
+      const images = componentOf(node, ancestors)?.images ?? [];
+      references.push(...images.map(({ field, value }) => ({ ...startOf(node), reference: value, field })));
     }
   });
   return references;
@@ -72,7 +79,7 @@ export function placedImageReferences(tree: Root): Array<SourcePosition & { refe
 
 /** What a component fence says of images; `problem`: why it cannot be read, so that nobody knows. */
 interface ComponentImages {
-  images: string[];
+  images: Array<{ field: string; value: string }>;
   problem: string | null;
 }
 
@@ -84,14 +91,31 @@ function componentOf(node: Code, ancestors: readonly Nodes[]): ComponentImages |
   if (parsed.issues.length > 0) return { images: [], problem: parsed.issues[0]!.message };
   const { name, images, diagnostics } = validateComponent(parsed.contents, parsed.sourceOf);
   const problem = name === null ? (diagnostics[0]?.message ?? 'The component has no known name.') : null;
-  return { images: images.map(({ value }) => value), problem };
+  return { images: images.map(({ field, value }) => ({ field, value })), problem };
 }
 
-/** The component fences whose images are not known, each with its line. */
-export function unreadComponents(tree: Root): Array<{ line: number; why: string }> {
+const NOT_AT_TOP = 'A component fence must be at the top level of the page, with nothing after `component`.';
+const RAW_HTML = 'It names an item in raw HTML, which a page may not have.';
+const NOT_IN_AN_IMAGE_FIELD = 'It names an item outside of its image fields, or in one that is not written rightly.';
+
+/** How often a text writes the scheme of a reference to an item of the media catalog, with a name after it. */
+const itemsWritten = (value: string): number => value.match(/\basset:(?=\S)/g)?.length ?? 0;
+
+/** Why it is not known which items a component fence or raw HTML names; null: it is, or it names none. */
+function whyUnread(node: Nodes, ancestors: readonly Nodes[]): string | null {
+  if (node.type === 'html') return itemsWritten(node.value) > 0 ? RAW_HTML : null;
+  if (node.type !== 'code' || node.lang !== 'component') return null;
+  const component = componentOf(node, ancestors);
+  if (component === null) return itemsWritten(node.value) > 0 ? NOT_AT_TOP : null;
+  const known = component.images.reduce((sum, { value }) => sum + itemsWritten(value), 0);
+  return component.problem ?? (itemsWritten(node.value) > known ? NOT_IN_AN_IMAGE_FIELD : null);
+}
+
+/** The component fences and raw HTML of which it is not known what they name, each with its line. */
+export function unreadNames(tree: Root): Array<{ line: number; why: string }> {
   const unread: Array<{ line: number; why: string }> = [];
-  visitParents(tree, 'code', (node, ancestors) => {
-    const why = componentOf(node, ancestors)?.problem ?? null;
+  visitParents(tree, (node, ancestors) => {
+    const why = whyUnread(node, ancestors);
     if (why !== null) unread.push({ line: startOf(node).line, why });
   });
   return unread;

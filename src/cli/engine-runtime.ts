@@ -12,7 +12,7 @@ import type {
 } from '@foliwake/cli/local-runtime';
 
 import type { CoreRuntime } from '../core/index.js';
-import type { AssetReferences } from './asset-references.js';
+import type { AssetReferences, AssetReferencesOptions } from './asset-references.js';
 import { folderConfig } from './config-file.js';
 import type { NamedPictures, NamedPicturesOptions } from './named-pictures.js';
 import type { ProjectDrafts, ProjectDraftsOptions } from './project-drafts.js';
@@ -154,7 +154,7 @@ interface EngineRuntime extends LocalRuntime {
   /** Where the working files of a project name items of the media catalog. */
   namedPictures(options: NamedPicturesOptions): Promise<NamedPictures>;
   /** Whether every `asset:` reference in the working files leads to something its place can use. */
-  assetReferences(options: NamedPicturesOptions): Promise<AssetReferences>;
+  assetReferences(options: AssetReferencesOptions): Promise<AssetReferences>;
   /** Where the draft pictures of a project are; null without a configuration. */
   projectDrafts(options: ProjectDraftsOptions): Promise<ProjectDrafts | null>;
 }

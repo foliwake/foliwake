@@ -9,7 +9,7 @@ import type { Store } from '../../store/types.js';
 import { type Grant, membershipFor, organizationOf, requireGrant, requireSiteAccess } from '../grants.js';
 import { roleAllows } from '../permissions.js';
 import type { CoreSite } from '../runtime.js';
-import { boundStoreFor } from '../sites/bound-store.js';
+import { boundStoreFor, readableStoreFor } from '../sites/bound-store.js';
 import { credentialedSite } from '../sites/settings.js';
 import type { CoreContext } from '../trpc.js';
 
@@ -49,12 +49,19 @@ export function mayUse({ grant, site }: Pick<Media, 'grant' | 'site'>, place: It
 
 /**
  * The catalog of the site a call names, for a grant that may do `action` there. Settings a storage move has left behind
- * are refused here as inside a write (STORAGE_MOVED).
+ * are refused here as inside a write (STORAGE_MOVED). `work`: whether the call writes, where that differs from the
+ * right it needs. A query writes nothing, no probe of the storage either.
  */
-export async function openMedia(ctx: CoreContext, siteId: string, action: MediaAction): Promise<Media> {
+export async function openMedia(
+  ctx: CoreContext,
+  siteId: string,
+  action: MediaAction,
+  work: MediaAction = action,
+): Promise<Media> {
   const site = await requireSiteAccess(ctx, siteId, ACTION_OF[action]);
   const config = await credentialedSite(ctx.runtime, site.id);
-  const { store } = await unlessMoved(config, () => boundStoreFor(config));
+  const open = work === 'read' ? readableStoreFor : boundStoreFor;
+  const { store } = await unlessMoved(config, () => open(config));
   const { storageTarget, stateDir, dbPath, lockWaitMs } = config;
   const org = organizationOf(site);
   const catalog = openSiteCatalog({ org, id: site.id, store, storageTarget, stateDir, dbPath, lockWaitMs });

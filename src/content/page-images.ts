@@ -8,8 +8,14 @@ import { SHELL_LANG } from '@foliwake/release-formats/constants';
 import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
 import { type ImageLookupFacts, lookUpImage } from './image-lookup.js';
-import { type AssetPlace, type PageAssets, type ShownAsset, fieldOccurrence, placeKey } from './page-assets.js';
-import { occurrenceId } from '../bindings/occurrences.js';
+import {
+  type AssetPlace,
+  PAGE_IMAGE_OCCURRENCE,
+  type PageAssets,
+  type ShownAsset,
+  fieldOccurrence,
+  placeKey,
+} from './page-assets.js';
 import { ALT_MISSING, markdownAlt } from './image-alt.js';
 import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
@@ -149,7 +155,7 @@ export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
     report('CONTENT_IMAGE_PATH', FRONT_MATTER_START, 'The page image must be one image path, not a list.', fix, extra);
     return;
   }
-  const found = await lookUpImage(facts, reference, { at: BEFORE_BODY, occ: occurrenceId('front', 'image') });
+  const found = await lookUpImage(facts, reference, { at: BEFORE_BODY, occ: PAGE_IMAGE_OCCURRENCE });
   if (!found.ok) return void report(found.code, FRONT_MATTER_START, found.message, found.fix, extra);
   result.image = found.description.src;
 }

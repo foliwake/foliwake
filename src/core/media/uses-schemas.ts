@@ -98,7 +98,7 @@ export const unusedSchema = z.object({
   preview: readChannel,
   /** The catalog as it was read after the releases: the number of its last entry, 0 for an empty one. */
   catalog: z.object({ revision: z.number() }),
-  /** False: `items` does not hold every item that no page shows, because a release was not read or there are too many. */
+  /** False: `items` is not every item that no page shows, because a release was not read or there are too many. */
   complete: z.boolean(),
   /** How many items fit the filters and stand on no page; null when a release was not read, so nobody knows. */
   total: z.number().nullable(),

@@ -1,5 +1,5 @@
-// The items that no page shows (docs/contracts/media-catalog.md §11, `media.unused`): those of the catalog that no entry
-// of the live release and none of the preview binds, in any version. Told from the entries alone, as `media.uses` tells
+// The items that no page shows (docs/contracts/media-catalog.md §11, `media.unused`): those of the catalog that no
+// entry of the live release and none of the preview binds, in any version. Told from the entries alone, as `media.uses` tells
 // where one item stands, so a missing uses record hides nothing. A release that cannot be read may show any item: then
 // no item is told at all.
 import type { z } from 'zod';

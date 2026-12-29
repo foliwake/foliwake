@@ -895,8 +895,10 @@ one before every request is answered, or the question takes 30 seconds, there is
   of its page. A name in a component has the line of the component. The names are those a build reads, from the text alone: no server is asked, no
   picture is opened and nothing is written. The caller compares them with the path, the aliases and the id of an item.
   - What was not read is part of the answer, because it may name any item: a page or folder that cannot be read, front
-    matter or a component that is no valid YAML, a component with no known name, and every source whose pages are not
+    matter or a component that is no valid YAML, a component with no known name, a component or raw HTML that writes
+    `asset:` anywhere but in a valid image field, a page image that is a list, and every source whose pages are not
     files on this computer.
+  - A name in another field of the front matter, or in the metadata of a section, is a plain value and no reference.
   - `--content` stands in for the sources, as in `page check`. The only site of a project is taken whatever its id is; one
     of several is chosen by the id of the site on the server.
 - **Whether the working files name it rightly.** The local runtime also tells the open CLI whether each of these names
@@ -909,13 +911,19 @@ one before every request is answered, or the question takes 30 seconds, there is
     `page check`.
   - A name that only a draft (§6.3) has is a problem, as for a preview. `foliwake dev` alone shows drafts.
   - `former` has each place that uses a former name, with the present path. It works, and is no problem.
-  - `catalog` says who answered, or why nobody did. A folder is asked about as one build, so each has its own question.
-  - `unread` has what `namedPictures` could not read, and each reference that the build did not come to: in a block that
-    the site code cannot build, or in a part that the page leaves out. `complete` is false when there is one, or when
-    nobody answered: then no list of problems is a whole one. Sources whose pages are not on this computer are in
-    `elsewhere`, and do not make it false.
-  - A link that the page leaves out (`CONTENT_ASSET_NOT_LINKED`) is seen in the finished HTML, which a page with another
-    error does not have. It is told once the other errors are gone, by `page check` too.
+  - **A reference is checked only when its check ended**: its problem was reported, or nothing is wrong with it. A folder
+    is read once, and both the names and the build come from that reading. Every name whose check did not end is in
+    `unread`: nobody could be asked what it means, or it stands in a part of the page that was not built. A link is
+    also looked for in the finished HTML (`CONTENT_ASSET_NOT_LINKED`), so a good link of a page with any error is there
+    until the error is gone.
+  - `unread` also has what `namedPictures` could not read, and what the build says of a folder, or of an item without a
+    known place.
+  - `complete` is false when `unread` has anything, or when nobody answered. Then no list of problems is a whole one.
+    Sources whose pages are not on this computer are in `elsewhere`, and do not make it false.
+  - `catalog` says who answered, or why nobody did. Each folder is a build with its own question. The site that is asked
+    about (`site`, and `server` when it is given) must be the one the folder is linked to, or the one whose storage is at
+    hand; what the project calls it does not count. Another one is `other-site`: its catalog is not asked, and
+    `complete` is false, also when the pages name nothing.
 
 ### 6.3 Drafts of pictures
 
@@ -1481,7 +1489,13 @@ its uses record key and its bindings digest.
     does not exist (`none`), or cannot be read (`unread`, with its id). `catalog.revision` is the number of the last
     entry of the catalog that was read. All of it is of one moment, by the rule of `media.uses`.
   - **Unknown is not unused.** A release that cannot be read may show any item. Then `complete` is false, `total` and
-    `bytes` are `null` and `items` is empty. A ref that names no release is an error, for every answer about pages.
+    `bytes` are `null` and `items` is empty.
+  - **A damaged record is not an empty one.** A release cannot be read when it has no list of pages, or when any entry
+    has no page ID, the ID of another entry, no metadata, or an `assets` without readable versions. A ref that is there
+    and names no release is an error. The answers made from the same reading are as strict: `media.uses`, a trash,
+    `pages.list` and the selection in `channels.changes`. Others are not: the comparison of `channels.changes`, the
+    dashboard's own view of releases, delivery and recovery have readers of their own. No reader compares a release
+    with the digest in its name.
   - `items` has at most 5,000 of them, that with the oldest current version first, then by path. `total` counts all, and
     `bytes` adds up their current versions. With more than 5,000 `complete` is false: narrow the question. There is no
     cursor, since two answers would be of two moments.
@@ -1493,6 +1507,8 @@ its uses record key and its bindings digest.
     that an item may be removed. `bytes` is no space that would be freed: earlier versions count for nothing in it, and
     another item may have the same file.
   - An older server does not know the procedure (`NOT_FOUND` of the call itself).
+- **A query writes nothing**, in the storage or the state directory. The conditional writes of the storage are probed
+  before a change only.
 - **A file is named as it is meant.** The caller says whether a file is of a format the catalog knows and checks, or
   only downloaded, and nothing falls back from one to the other:
   - `{sha256, bytes, ext}` with `ext` of a known format (§4.1): an item of the kind of that format;

@@ -35,10 +35,12 @@ export function namesOfSync(
   return { assets, meaning: assets.meaning };
 }
 
+type NamePlace = Omit<NamedAsset, 'occ'>;
+
 /** A problem of a name that the page itself does not tell. */
 export interface NameProblemOnPage {
   page: PageResult;
-  at: NamedAsset;
+  at: NamePlace;
   problem: AssetProblem;
 }
 
@@ -69,7 +71,7 @@ export async function namedItems(pages: readonly PageResult[], { meaning }: Sync
 
 /** An item a page shows or links: how, and where the page names it first. A name of an error-free page has one use. */
 interface ShownItem {
-  at: NamedAsset;
+  at: NamePlace;
   use: AssetUseKind;
   item: string;
 }

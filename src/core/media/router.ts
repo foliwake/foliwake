@@ -74,7 +74,7 @@ export const mediaRouter = router({
   createPlan: procedure
     .input(createPlanInput)
     .output(createPlanSchema)
-    .query(async ({ ctx, input }) => planCreate(await openMedia(ctx, input.site, 'write'), input)),
+    .query(async ({ ctx, input }) => planCreate(await openMedia(ctx, input.site, 'write', 'read'), input)),
   /** What became of a change whose answer was lost. */
   request: procedure
     .input(requestInput)

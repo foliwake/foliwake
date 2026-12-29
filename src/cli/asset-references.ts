@@ -1,15 +1,18 @@
 // Whether every `asset:` reference in the working files of a project leads to something its place can use
 // (docs/contracts/media-catalog.md §6.2, "Whether the working files name it rightly"), for the open CLI. The pages are
 // built as `page check` builds them, by the same code and the same `LocalAssets`: what is said of a reference is what
-// that build says. Only what is about a reference is kept, each with its name, and every reference that the build did
-// not come to is told as not read. No draft counts, since only `foliwake dev` shows one. Nothing is written.
+// that build says. No draft counts, since only `foliwake dev` shows one. Nothing is written.
+//
+// One rule keeps silence from meaning "all is well". The folder is read once. Every name in that reading is either
+// checked to the end by the build (PageAssets `checked`) or told as not read, and so is every problem of a reference or
+// of the folder that belongs to no name.
 import path from 'node:path';
 
-import { type AssetLink, LocalAssets } from '../catalog/index.js';
+import { type AssetLink, type AssetServer, LocalAssets } from '../catalog/index.js';
 import { assetLinkOf } from '../core/content/asset-link.js';
 import { workingCode } from '../core/content/working-code.js';
 import type { Diagnostic } from '../content/diagnostics.js';
-import { buildSite } from '../content/index.js';
+import { type SiteResult, buildSite } from '../content/index.js';
 import { ASSET_SCHEME, type AssetPlace, type PageAssets } from '../content/page-assets.js';
 import type { Site } from '../sites/config.js';
 import { closeLocalStores } from '../store/index.js';
@@ -19,13 +22,20 @@ import {
   type NamedPicture,
   type NamedPictures,
   type NamedPicturesOptions,
+  type NamingPage,
   type PageFolder,
+  addNames,
   eachFolder,
   fromHere,
   nothingFound,
-  readNames,
+  readPages,
 } from './named-pictures.js';
 import { siteOnServer } from './site-on-server.js';
+
+export interface AssetReferencesOptions extends NamedPicturesOptions {
+  /** The address of the server that has `site`; absent: the server is not compared. */
+  server?: string | undefined;
+}
 
 /** Where a name stands. */
 type NamePlace = Pick<NamedPicture, 'name' | 'file' | 'line'>;
@@ -44,8 +54,12 @@ export type CatalogAnswer =
   | { state: 'answered'; by: string }
   /** Nobody could be asked, so no name was looked up. */
   | { state: 'unanswered'; why: string; fix: string }
+  /** The working files here are of another site than the one asked about, so nobody was asked. */
+  | { state: 'other-site'; site: string; by: string }
   /** The pages have no name to ask about. */
   | { state: 'not-asked' };
+
+type Unread = NamedPictures['unread'];
 
 export interface AssetReferences {
   /** How many pages were read. */
@@ -53,84 +67,103 @@ export interface AssetReferences {
   /** How many places name an item. */
   references: number;
   catalog: CatalogAnswer;
-  /** False: something here was not read, or nobody could be asked. `elsewhere` does not count. */
+  /** False: something here was not read or not checked, or nobody was asked. `elsewhere` does not count. */
   complete: boolean;
   problems: ReferenceProblem[];
   former: FormerName[];
-  /** What was not read, and references that were not checked; `line` null: the whole file or folder. */
-  unread: NamedPictures['unread'];
+  /** What was not read, and references that were not checked to the end; `line` null: the whole file or folder. */
+  unread: Unread;
   /** Sources whose pages are not files on this computer. */
   elsewhere: NamedPictures['elsewhere'];
 }
 
-type Compile = Awaited<ReturnType<typeof workingCode>>['compile'];
-
 /** One folder of pages, built. */
-interface CheckedFolder {
-  problems: ReferenceProblem[];
-  former: FormerName[];
-  unchecked: NamePlace[];
-  catalog: CatalogAnswer;
-}
+type CheckedFolder = Pick<AssetReferences, 'problems' | 'former' | 'unread' | 'catalog'>;
 
 /** A place of a page that is being built. */
 type AskedPlace = AssetPlace & Required<Pick<AssetPlace, 'at'>>;
 
-/** The same assets, with each place they are asked about added to `asked`. */
-function recording(assets: LocalAssets, asked: AskedPlace[]): PageAssets {
+/** What a build did with the references of its pages. */
+interface Checks {
+  /** Every place that was looked up, by page. */
+  asked: Map<string, AskedPlace[]>;
+  /** The occurrences that were checked to the end, by page. */
+  done: Map<string, Set<string>>;
+}
+
+function entryOf<T>(entries: Map<string, T>, key: string, empty: () => T): T {
+  const entry = entries.get(key) ?? empty();
+  entries.set(key, entry);
+  return entry;
+}
+
+/** The same assets, with what becomes of each place kept in `checks`. */
+function recording(assets: LocalAssets, { asked, done }: Checks): PageAssets {
   return {
     prepare: (references) => assets.prepare(references),
     resolve: (place) => {
-      const { at } = place;
+      const { at, source } = place;
       if (at === undefined) throw new Error(`${place.reference} was looked up without its position`);
-      asked.push({ ...place, at });
+      entryOf(asked, source, () => []).push({ ...place, at });
       return assets.resolve(place);
     },
     describe: (asset, place) => assets.describe(asset, place),
+    checked: ({ source, occ }) => void entryOf(done, source, () => new Set()).add(occ),
   };
 }
 
-const nameIn = ({ reference }: AssetPlace): string => reference.slice(ASSET_SCHEME.length);
+const nameIn = (reference: string): string => reference.slice(ASSET_SCHEME.length);
 
 /** What is said at the place of a reference beside the codes of the catalog. */
 const AT_REFERENCES = new Set(['CONTENT_IMAGE_ALT_MISSING', 'CONTENT_LINK_NESTED', 'CONTENT_LINK_UNNAMED']);
+
+const isOfCatalog = ({ code }: Diagnostic): boolean => code.startsWith('CONTENT_ASSET_');
 
 const PAGE_IMAGE = 'image';
 const isPageImage = ({ at }: AskedPlace): boolean => at.line === 0;
 
 /** Whether a diagnostic of its page is about this reference. */
-function isAbout({ code, line, column, component, field }: Diagnostic, place: AskedPlace): boolean {
-  if (!code.startsWith('CONTENT_ASSET_') && !AT_REFERENCES.has(code)) return false;
+function isAbout(diagnostic: Diagnostic, place: AskedPlace): boolean {
+  const { code, line, column, component, field } = diagnostic;
+  if (!isOfCatalog(diagnostic) && !AT_REFERENCES.has(code)) return false;
   if (line === place.at.line && column === place.at.column) return !(field === PAGE_IMAGE && component === null);
   return isPageImage(place) && component === null && field === PAGE_IMAGE;
 }
 
-function problemsOf(diagnostics: readonly Diagnostic[], places: readonly AskedPlace[], file: string) {
-  return diagnostics.flatMap((diagnostic): ReferenceProblem[] => {
-    const place = places.find((each) => isAbout(diagnostic, each));
-    if (place === undefined) return [];
-    return [{ ...diagnostic, name: nameIn(place), file, line: Math.max(1, diagnostic.line) }];
-  });
+/** The problems of references with their names, and what else must not be lost of what the build said. */
+function sortedOut({ pages, diagnostics }: SiteResult, { asked }: Checks, { root }: PageFolder, codeRoot: string) {
+  const problems: ReferenceProblem[] = [];
+  const unread: Unread = [];
+  const ofPages = new Set<Diagnostic>();
+  const addUnread = ({ file, line, message }: Diagnostic) =>
+    unread.push({ file: fromHere(path.resolve(codeRoot, file)), line, why: message });
+  for (const page of pages) {
+    const places = asked.get(page.source) ?? [];
+    const file = fromHere(path.join(root, page.source));
+    for (const diagnostic of page.diagnostics) {
+      ofPages.add(diagnostic);
+      const place = places.find((each) => isAbout(diagnostic, each));
+      const line = Math.max(1, diagnostic.line);
+      if (place !== undefined) problems.push({ ...diagnostic, name: nameIn(place.reference), file, line });
+      else if (isOfCatalog(diagnostic)) addUnread(diagnostic);
+    }
+  }
+  diagnostics.filter((diagnostic) => !ofPages.has(diagnostic)).forEach(addUnread);
+  return { problems, unread };
 }
 
-/** Whether the build came to a name of the page's text at `place`: a component field stands below its fence. */
-const isAt = ({ name, line }: NamePlace, place: AskedPlace): boolean =>
-  nameIn(place) === name && (isPageImage(place) || place.at.line === line || isInFence(place, line));
+const NOT_ASKED = 'nobody could be asked what it means.';
+const NOT_REACHED =
+  'it stands in a part of the page that cannot be built, or the page has another error, and then it is not known ' +
+  'whether a link is on it. `foliwake page check` tells the other errors.';
 
-const isInFence = ({ occ, at }: AskedPlace, fence: number): boolean => occ.startsWith('block:') && at.line > fence;
-
-/** The names of one page that the build did not come to; both lists are in the order of the page. */
-function uncheckedOf(named: readonly NamePlace[], places: readonly AskedPlace[]): NamePlace[] {
-  const left = [...places];
-  return named.filter((name) => {
-    const at = left.findIndex((place) => isAt(name, place));
-    if (at === -1) return true;
-    left.splice(at, 1);
-    return false;
+/** The names that the build did not check to the end. */
+function uncheckedIn(naming: readonly NamingPage[], { done }: Checks, why: string): Unread {
+  return naming.flatMap(({ source, file, named }) => {
+    const left = named.filter(({ occ }) => !done.get(source)?.has(occ));
+    return left.map(({ reference, line }) => ({ file, line, why: `"${reference}" was not checked: ${why}` }));
   });
 }
-
-const byPlace = ({ at: a }: AskedPlace, { at: b }: AskedPlace): number => a.line - b.line || a.column - b.column;
 
 function answerIn(assets: LocalAssets): CatalogAnswer {
   const answer = assets.answer();
@@ -139,51 +172,41 @@ function answerIn(assets: LocalAssets): CatalogAnswer {
   return { state: 'unanswered', why: answer.note.message, fix: answer.note.fix };
 }
 
-function formerIn(assets: LocalAssets, named: readonly NamePlace[]): FormerName[] {
+function formerIn(assets: LocalAssets, naming: readonly NamingPage[]): FormerName[] {
   const answer = assets.answer();
   if (answer?.kind !== 'told') return [];
-  return named.flatMap(({ name, file, line }) => {
-    const present = name.startsWith('~') ? null : (answer.names.get(name)?.item?.path ?? null);
-    return present === null || present === name ? [] : [{ name, path: present, file, line }];
+  const placesOf = ({ file, named }: NamingPage) =>
+    named.map(({ reference, line }) => ({ name: nameIn(reference), file, line }));
+  return naming.flatMap(placesOf).flatMap((place) => {
+    const present = place.name.startsWith('~') ? null : (answer.names.get(place.name)?.item?.path ?? null);
+    return present === null || present === place.name ? [] : [{ ...place, path: present }];
   });
-}
-
-function groupedBy<T>(rows: readonly T[], keyOf: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) {
-    const group = groups.get(keyOf(row));
-    if (group === undefined) groups.set(keyOf(row), [row]);
-    else group.push(row);
-  }
-  return groups;
 }
 
 interface CheckedWith {
   site: Site;
-  compile: Compile;
+  compile: Awaited<ReturnType<typeof workingCode>>['compile'];
   source: () => Promise<AssetLink>;
 }
 
+/** Reads one folder, adds what is in it to `found`, and builds its pages from that reading. */
 async function checkFolder(
-  { root, mapper }: PageFolder,
-  named: readonly NamePlace[],
+  found: NamedPictures,
+  folder: PageFolder,
   { site, compile, source }: CheckedWith,
 ): Promise<CheckedFolder> {
+  const reading = await readPages(folder);
+  const naming = addNames(found, folder, reading, compile.authoringDefault);
   const assets = new LocalAssets({ source });
-  const asked: AskedPlace[] = [];
-  const build = { cwd: site.codeRoot, contentRoot: root, mapper, ...compile };
-  const { pages } = await buildSite({ ...build, assets: recording(assets, asked) });
-  const placesOn = groupedBy(asked.sort(byPlace), (place) => place.source);
-  const namedIn = groupedBy(named, ({ file }) => file);
-  const problems: ReferenceProblem[] = [];
-  const unchecked: NamePlace[] = [];
-  for (const { source: page, diagnostics } of pages) {
-    const file = fromHere(path.join(root, page));
-    const places = placesOn.get(page) ?? [];
-    problems.push(...problemsOf(diagnostics, places, file));
-    unchecked.push(...uncheckedOf(namedIn.get(file) ?? [], places));
-  }
-  return { problems, unchecked, former: formerIn(assets, named), catalog: answerIn(assets) };
+  const checks: Checks = { asked: new Map(), done: new Map() };
+  const { root, mapper } = folder;
+  const build = { cwd: site.codeRoot, contentRoot: root, mapper, reading, ...compile };
+  const built = await buildSite({ ...build, assets: recording(assets, checks) });
+  const { problems, unread } = sortedOut(built, checks, folder, site.codeRoot);
+  const catalog = answerIn(assets);
+  const why = catalog.state === 'unanswered' ? NOT_ASKED : NOT_REACHED;
+  unread.push(...uncheckedIn(naming, checks, why));
+  return { problems, former: formerIn(assets, naming), unread, catalog };
 }
 
 /** The answers about several folders as one: nobody asked in one of them is nobody asked. */
@@ -192,41 +215,63 @@ function oneAnswer(answers: readonly CatalogAnswer[]): CatalogAnswer {
   return of('unanswered') ?? of('answered') ?? { state: 'not-asked' };
 }
 
-const notChecked = ({ name, file, line }: NamePlace) => ({
-  file,
-  line,
-  why:
-    `"${ASSET_SCHEME}${name}" was not checked: it stands in a part of the page that cannot be built, or that the page ` +
-    'leaves out. `foliwake page check` tells the other problems of the page.',
+/** Whether the server tells the items of the site that is asked about. A catalog that is read here has no address. */
+function isAsked({ of }: AssetServer, site: string | undefined, origin: string | null): boolean {
+  if (site !== undefined && of.site !== site) return false;
+  return origin === null || of.origin === null || of.origin === origin;
+}
+
+async function originOf(server: string | undefined): Promise<string | null> {
+  if (server === undefined) return null;
+  const { serverOrigin } = await import('@foliwake/cli');
+  return serverOrigin(server);
+}
+
+const otherSite = ({ of, title }: AssetServer): AssetLink => ({
+  kind: 'unasked',
+  why: `The working files here are of another site: ${of.site} of ${title}.`,
+  fix: 'Run the command in the folder of the site, or name the site of this folder.',
 });
 
+/** Who is asked about the names, and only about the site that is meant: looked at anew before each question. */
+async function sourceOf(site: Site, { site: id, server }: AssetReferencesOptions) {
+  const origin = await originOf(server);
+  let other: CatalogAnswer | null = null;
+  const source = async (): Promise<AssetLink> => {
+    const link = await assetLinkOf({ assetLink: projectAssetLink }, site, true);
+    if (link.kind !== 'server' || isAsked(link.server, id, origin)) return link;
+    other = { state: 'other-site', site: link.server.of.site, by: link.server.title };
+    return otherSite(link.server);
+  };
+  await source(); // also of files that name nothing
+  return { source, other: () => other };
+}
+
 /** Checks every `asset:` reference in the working files of a site. */
-export async function assetReferences(options: NamedPicturesOptions): Promise<AssetReferences> {
+export async function assetReferences(options: AssetReferencesOptions): Promise<AssetReferences> {
   const { config, site: id, content } = options;
   const site = siteOnServer(await loadProject(config), id);
   const { compile } = await workingCode(site, content === undefined ? null : path.resolve(content));
-  const source = () => assetLinkOf({ assetLink: projectAssetLink }, site, true);
   const found = nothingFound();
   const checked: CheckedFolder[] = [];
   try {
+    const { source, other } = await sourceOf(site, options);
     await eachFolder(site, content, found, async (folder) => {
-      const before = found.named.length;
-      await readNames(found, folder, compile.authoringDefault);
-      checked.push(await checkFolder(folder, found.named.slice(before), { site, compile, source }));
+      checked.push(await checkFolder(found, folder, { site, compile, source }));
     });
+    const catalog = other() ?? oneAnswer(checked.map((folder) => folder.catalog));
+    const unread = [...found.unread, ...checked.flatMap((folder) => folder.unread)];
+    return {
+      pages: found.pages,
+      references: found.named.length,
+      catalog,
+      complete: (catalog.state === 'answered' || catalog.state === 'not-asked') && unread.length === 0,
+      problems: checked.flatMap((folder) => folder.problems),
+      former: checked.flatMap((folder) => folder.former),
+      unread,
+      elsewhere: found.elsewhere,
+    };
   } finally {
     closeLocalStores();
   }
-  const catalog = oneAnswer(checked.map((folder) => folder.catalog));
-  const unread = [...found.unread, ...checked.flatMap((folder) => folder.unchecked).map(notChecked)];
-  return {
-    pages: found.pages,
-    references: found.named.length,
-    catalog,
-    complete: catalog.state !== 'unanswered' && unread.length === 0,
-    problems: checked.flatMap((folder) => folder.problems),
-    former: checked.flatMap((folder) => folder.former),
-    unread,
-    elsewhere: found.elsewhere,
-  };
 }

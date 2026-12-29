@@ -30,9 +30,18 @@ export async function boundStoreOf(runtime: CoreRuntime, site: Pick<CoreSite, 'i
 
 /** The same for settings already read. */
 export async function boundStoreFor(config: CredentialedSite): Promise<BoundStore> {
+  const bound = await readableStoreFor(config);
+  await requireCapabilities(bound.store, config);
+  return bound;
+}
+
+/**
+ * The store of a site for work that only reads it: bound to the site as above, but not probed. A probe writes and
+ * deletes objects and keeps a record in the state directory.
+ */
+export async function readableStoreFor(config: CredentialedSite): Promise<BoundStore> {
   const store = openStore(config.store);
   await ensureBucket(store, { create: false }); // only initialising a site creates its bucket
   await checkBinding({ store, site: config, intent: 'use' });
-  await requireCapabilities(store, config);
   return { config, store };
 }

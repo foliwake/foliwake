@@ -35,6 +35,7 @@ type SiteWithStorage = Parameters<typeof siteAssetCatalog>[0];
 export function siteAssetServer(site: SiteWithStorage, suggest: boolean) {
   const store = openStore(site.store);
   return ownAssets({
+    site: site.id,
     catalog: siteAssetCatalog(site),
     original: storedOriginals(store, undefined),
     pieces: (version, reading) => openOriginal(store, version, reading),

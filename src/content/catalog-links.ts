@@ -97,8 +97,11 @@ function rewrite({ link, place, asset }: ReadLink): void {
 }
 
 /** What is wrong with a link, or cannot be told here. */
-function reportOne(facts: CatalogLinkFacts, { at, asset }: ReadLink): void {
-  if (asset.kind === 'problem') return void facts.report(asset.code, at, asset.message, asset.fix);
+function reportOne(facts: CatalogLinkFacts, { at, asset, place }: ReadLink): void {
+  if (asset.kind === 'problem') {
+    facts.report(asset.code, at, asset.message, asset.fix);
+    facts.assets.checked?.(place);
+  }
   if (asset.kind === 'draft') throw new Error('Generator bug: a link was given a draft of a picture');
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
 }
@@ -126,6 +129,7 @@ async function recordLinks(facts: CatalogLinkFacts, links: readonly BoundLink[],
   const nested = links.filter(({ place }) => rendered.get(place.occ) === 'nested');
   for (const link of swallowed) reportSwallowed(facts, link);
   for (const link of nested) reportNested(facts, link);
+  for (const { place } of links) facts.assets.checked?.(place);
   if (swallowed.length + nested.length > 0) return; // no page, so no file of it either
   for (const { place, at, asset } of links) facts.assetUses.add(place, at, asset).took.name = nameFor(place, asset);
   await mapBounded(links, AT_ONCE, async ({ place, asset }) => facts.assets.requireFile?.(asset, place));

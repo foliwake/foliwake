@@ -113,6 +113,8 @@ async function assetImage(
   const { source, id, lang } = facts.result;
   const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id, at };
   const asset = await facts.assets.resolve(place);
+  // The caller reports what is returned; a description that fails to be made ends the whole build.
+  if (asset.kind !== 'unchecked') facts.assets.checked?.(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
   const description = await facts.describeAsset(asset, place);

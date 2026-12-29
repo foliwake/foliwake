@@ -1,6 +1,6 @@
 // Whether the `asset:` references of a project's working files lead to something (src/cli/asset-references.ts,
-// docs/contracts/media-catalog.md §6.2), as the open CLI asks the engine through its local runtime: a folder linked to a
-// real server, whose answers are those of `page check` for the same files, with the name each is about.
+// docs/contracts/media-catalog.md §6.2), as the open CLI asks the engine through its local runtime: a folder linked to
+// a real server, whose answers are those of `page check` for the same files, with the name each is about.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import { projectAssetLink } from '../../dist/cli/asset-link.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { engineRuntime } from '../../dist/cli/engine-runtime.js';
 import { createOperatorCaller } from '../../dist/core/index.js';
+import { buildSite } from '../../dist/content/index.js';
 import { page } from '../catalog/asset-site.js';
 import { draft, write } from '../catalog/draft-site.js';
 import { mediaSites, newRequest, placed, png } from './media-site.js';
@@ -63,10 +64,10 @@ const local = (at, more = {}) => ({
 });
 
 /** A project with these sources, linked to site `a` of the server. */
-async function project({ sources = [local('./content')], isLinked = true } = {}) {
+async function project({ sources = [local('./content')], isLinked = true, linkedTo = 'a' } = {}) {
   const site = { id: 'docs', code: { root: '.', repository: null }, sources, stateDir: './.foliwake' };
   const file = await write(folder, 'foliwake.config.json', JSON.stringify({ version: 1, sites: [site] }));
-  const link = { server: t.api.base, site: 'a', org: 'default' };
+  const link = { server: t.api.base, site: linkedTo, org: 'default' };
   if (isLinked) await write(folder, '.foliwake/connection.json', JSON.stringify(link));
   return file;
 }
@@ -80,6 +81,8 @@ async function checked(config, more = {}) {
 }
 const placesOf = (rows) => rows.map(({ name, file, line }) => `${file}:${line} ${name}`);
 const codesOf = ({ problems }) => problems.map(({ code, name, line }) => `${line} ${name} ${code}`);
+
+const unreadIn = ({ unread }) => unread.map(({ file, line }) => `${file}:${line}`);
 
 /** What `page check` says of the same files. */
 async function pageCheck(config) {
@@ -131,11 +134,11 @@ test('each wrong reference is told with its name, as page check tells it', T, as
   assert.deepEqual(own, ofPage, 'the same rows, in the same order');
 });
 
+const V2 = 'authoring: blocks-v2\n';
 const NAME = '![x](asset:signs/arn)';
 const PLACES = {
   'the body': [NAME],
   'a sentence': [`Beside ${NAME} the words.`],
-  'a link to a file': [`[${NAME} Listen](asset:voice/talk)`],
   'a table': [`| A |\n| --- |\n| ${NAME} |`],
   'an image field of a block': [`:::photo\n\n${NAME}\n\n:::`, 'authoring: blocks-v2\n'],
   'the text of a block': [`:::card\n\nBeside ${NAME} the words.\n\n:::`, 'authoring: blocks-v2\n'],
@@ -230,6 +233,8 @@ test('without an answer nothing is called right: no link, no sign-in, no server'
     assert.deepEqual([said.catalog.state, said.complete], ['unanswered', false]);
     assert.match(said.catalog.why, why);
     assert.deepEqual(codesOf(said), ['9 signs/arm CONTENT_ASSET_UNCHECKED', '11 Bad/Name CONTENT_ASSET_INVALID']);
+    assert.deepEqual(unreadIn(said), ['content/a.md:9']);
+    assert.match(said.unread[0].why, /nobody could be asked/);
   };
   await unanswered(await project({ isLinked: false }), /not linked to a site/);
   const config = await project();
@@ -242,6 +247,88 @@ test('pages without a name ask nobody', T, async () => {
   await write(folder, 'content/a.md', page('a', 'No pictures.'));
   const { catalog, complete, references } = await checked(config);
   assert.deepEqual([catalog, complete, references], [{ state: 'not-asked' }, true, 0]);
+});
+
+const HERO = (src) => `\`\`\`component\nname: hero\ntitle: T\nimage:\n  src: ${src}\n  alt: x\n\`\`\``;
+const LESSON = '```component\nname: lesson\ntitle: T\nsteps:\n  - title: S\n    body: "[x](asset:voice/talk)"\n```';
+const LISTEN = '[Listen](asset:voice/talk)';
+/** Body, the rest of the front matter, and the lines of what was not checked. */
+const NOT_CHECKED = {
+  'links of a page that stops, one of them wrong': [
+    `${LISTEN}\n\n[x](asset:Bad/Name)\n\n:::nope\n\nx\n\n:::`,
+    V2,
+    [10, 12],
+  ],
+  'a link of a page with another error': [`${LISTEN}\n\n![x](asset:signs/arn)`, '', [9]],
+  'a link around a wrong picture': [`[![x](asset:signs/arn) Listen](asset:voice/talk)`, '', [9]],
+  'a link in the text of a component': [LESSON, '', [9]],
+  'an image of a component that is no mapping': [
+    '```component\nname: hero\ntitle: T\nimage: asset:signs/arn\n```',
+    '',
+    [9],
+  ],
+  'a component in a list': [`- ${HERO('asset:signs/arn').replaceAll('\n', '\n  ')}`, '', [9]],
+  'a component with more after its name': [HERO('asset:signs/arn').replace('component', 'component hero'), '', [9]],
+  'raw HTML': ['<img src="asset:signs/arn">', '', [9]],
+  'a list of page images': ['Text.', 'image: [asset:signs/arn]\n', [5]],
+};
+
+for (const [what, [body, fields, lines]] of Object.entries(NOT_CHECKED)) {
+  test(`not checked to the end, so told as that: ${what}`, T, async () => {
+    const config = await project();
+    await write(folder, 'content/a.md', page('a', body, fields));
+    const said = await checked(config);
+    const expected = lines.map((line) => `content/a.md:${line}`);
+    assert.deepEqual([unreadIn(said), said.complete], [expected, false], JSON.stringify(said));
+  });
+}
+
+test('a name in a component that was not built is not taken for the same name in a later one', T, async () => {
+  const config = await project();
+  const good = HERO('asset:signs/arm');
+  await write(
+    folder,
+    'content/a.md',
+    page('a', `:::hero\n\n## T\n\n${good}\n\n:::\n\n${good}`, 'authoring: blocks-v1\n'),
+  );
+  const said = await checked(config);
+  assert.deepEqual([unreadIn(said), said.complete], [['content/a.md:14'], false], JSON.stringify(said));
+});
+
+test('pages that were read already are built from that reading, whatever became of the folder', T, async () => {
+  const file = path.join(folder, 'gone/a.md');
+  const reading = new Map([[file, { text: page('a', '![x](asset:signs/arm)') }]]);
+  const { pages } = await buildSite({ cwd: folder, contentRoot: path.join(folder, 'gone'), reading });
+  assert.deepEqual(
+    pages.map(({ source, id, assetNames }) => [source, id, assetNames.map(({ occ }) => occ)]),
+    [['a.md', 'a', ['body:image:1']]],
+  );
+});
+
+test('a folder of another site, or of another server, is no answer about the one that is meant', T, async () => {
+  await write(folder, 'content/a.md', page('a', '![x](asset:signs/arm)'));
+  const other = await project({ linkedTo: 'b' });
+  const said = await checked(other);
+  assert.deepEqual(said.catalog, { state: 'other-site', site: 'b', by: t.api.base });
+  assert.deepEqual([said.complete, unreadIn(said)], [false, ['content/a.md:9']]);
+  const own = await project();
+  const server = 'https://cms.example.com';
+  assert.equal((await checked(own, { server })).catalog.state, 'other-site');
+  assert.equal((await checked(own, { server: `${t.api.base}/` })).complete, true);
+  assert.equal((await checked(own, { site: undefined })).complete, true);
+});
+
+test('another site is told also when the pages name nothing', T, async () => {
+  await write(folder, 'content/a.md', page('a', 'No pictures.'));
+  const { catalog, complete } = await checked(await project({ linkedTo: 'b' }));
+  assert.deepEqual([catalog.state, complete], ['other-site', false]);
+});
+
+test('a site whose storage is at hand answers for itself alone', T, async () => {
+  const config = t.project.file;
+  const own = await checked(config);
+  assert.ok(['answered', 'not-asked'].includes(own.catalog.state), JSON.stringify(own.catalog));
+  assert.equal((await checked(config, { site: 'b' })).catalog.state, 'other-site');
 });
 
 test('nothing is written in the project', T, async () => {

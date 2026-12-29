@@ -37,6 +37,8 @@ export class VersionsUnknown extends Error {}
 export interface AssetServer {
   /** How messages name it. */
   title: string;
+  /** Whose items it tells: the site, and the address of its server; null: the catalog is read here, without one. */
+  of: { site: string; origin: string | null };
   /** The link and the sign-in as one text, to compare: another one is another server. Never shown. */
   signIn: string;
   /** The first of `names`, at least one: as many as one request holds. */
@@ -64,6 +66,7 @@ export type AssetLink = { kind: 'server'; server: AssetServer } | { kind: 'unask
 export type AssetSource = () => Promise<AssetLink>;
 
 export interface OwnAssetsOptions {
+  site: string;
   catalog: AssetCatalog;
   original(version: AssetFacts['version']): Promise<Buffer>;
   pieces(version: AssetFacts['version'], reading: Reading): Promise<AsyncGenerator<Uint8Array>>;
@@ -79,9 +82,10 @@ function toldItem(item: CatalogItem, withVersions: boolean): LocalAsset {
 }
 
 /** The site's own catalog and storage as such a server. */
-export function ownAssets({ catalog, original, pieces, held, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
+export function ownAssets({ site, catalog, original, pieces, held, maxBytes, suggest }: OwnAssetsOptions): AssetServer {
   return {
     title: 'the media catalog of this site',
+    of: { site, origin: null },
     signIn: '',
     firstRequest: (names) => names,
     async resolve(names, { versions }) {

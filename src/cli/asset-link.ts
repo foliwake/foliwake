@@ -163,6 +163,7 @@ async function linkedServer({ origin, site }: Connection, token: string): Promis
   }
   return {
     title: origin,
+    of: { site, origin },
     signIn: JSON.stringify([origin, site, token]),
     firstRequest,
     async resolve(names, { versions }) {

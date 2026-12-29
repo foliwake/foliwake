@@ -6,7 +6,7 @@ import { type SourcePosition, isMap, isScalar, nodeOffset, parseYaml } from '@fo
 
 import { type FrontMatterResult, validateFrontMatter } from './frontmatter.js';
 import { type NamedAsset, namedAssets } from './page-assets.js';
-import { unreadComponents } from './page-image-references.js';
+import { unreadNames } from './page-image-references.js';
 import { type PageMapping, frontMatterOptions, mergeMapping } from './page-mapping.js';
 import { dialectOf, parsePage } from './page.js';
 import { readSections } from './sections.js';
@@ -43,8 +43,12 @@ function pageImageAt(yaml: Yaml | null): SourcePosition {
   return pair === undefined ? FIRST : position(nodeOffset(pair.key));
 }
 
+const NOT_ONE_IMAGE = 'The page image must be one image path.';
+
 /** Why the page image is not known: broken front matter, or an `image` that is no text. */
-function unreadFrontMatter({ diagnostics }: FrontMatterResult): UnreadPart[] {
+function unreadFrontMatter({ diagnostics, fields }: FrontMatterResult, { line }: SourcePosition): UnreadPart[] {
+  const image = fields[PAGE_IMAGE];
+  if (image !== undefined && typeof image !== 'string') return [{ line, why: NOT_ONE_IMAGE }];
   const hides = (code: string, field: string | null) =>
     code.startsWith('YAML_') || code === 'CONTENT_FRONT_MATTER_NOT_MAPPING' || field === PAGE_IMAGE;
   const hiding = diagnostics.filter(({ severity, code, field }) => severity === 'error' && hides(code, field ?? null));
@@ -68,6 +72,6 @@ export function pageAssetNames(text: string, { mapping, authoringDefault }: Page
     id: front.meta.id,
     path: front.meta.path,
     named: namedAssets(tree, front.fields[PAGE_IMAGE], imageAt),
-    unread: [...(isUnclosed ? [UNCLOSED] : []), ...unreadFrontMatter(front), ...unreadComponents(tree)],
+    unread: [...(isUnclosed ? [UNCLOSED] : []), ...unreadFrontMatter(front, imageAt), ...unreadNames(tree)],
   };
 }

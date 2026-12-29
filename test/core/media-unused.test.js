@@ -8,6 +8,7 @@ import { after, afterEach, before, test } from 'node:test';
 import { CATALOG_KINDS, newItemId, openSiteCatalog } from '../../dist/catalog/index.js';
 import { accessTestHooks, openMedia } from '../../dist/core/media/access.js';
 import { unusedIn } from '../../dist/core/media/unused.js';
+import { usesFor } from '../../dist/core/media/uses.js';
 import { UNUSED_MAX } from '../../dist/core/media/uses-schemas.js';
 import { openStore } from '../../dist/store/index.js';
 import { page } from '../catalog/asset-site.js';
@@ -210,12 +211,35 @@ test('the filters are those of a list', T, async () => {
   assert.deepEqual(pathsOf(await unusedInB({ tags: ['old'], kind: 'image' })), ['many/n00004']);
 });
 
+const GOOD = { page_id: 'good', body: 'x', metadata: {} };
+const binds = (assets) => ({ '/good': GOOD, '/bad': { page_id: 'bad', body: 'x', metadata: { assets } } });
+const ONE = `as_${'1'.repeat(20)}`;
+const DAMAGED_ENTRIES = {
+  'an entry that is none': { '/good': GOOD, '/bad': null },
+  'an entry without a page': { '/good': GOOD, '/bad': { body: 'x', metadata: {} } },
+  'an entry with an empty page ID': { '/bad': { ...GOOD, page_id: '' } },
+  'two entries of one page': { '/good': GOOD, '/bad': GOOD },
+  'an entry without metadata': { '/good': GOOD, '/bad': { page_id: 'bad', body: 'x' } },
+  'bindings that are none': binds(null),
+  'bindings without versions': binds({ uses: 'x' }),
+  'versions that are a list': binds({ versions: [`${ONE}@1`] }),
+  'bindings of no version': binds({ versions: {} }),
+  'a version without a number': binds({ versions: { [ONE]: {} } }),
+  'a version of no item': binds({ versions: { [`${ONE}@1`]: {}, 'other@1': {} } }),
+};
+
 const NOTHING = { complete: false, total: null, bytes: null, items: [] };
 
 test('a release that cannot be read is named, and then no item is told', T, async () => {
   const damages = {
     'its pages are gone': (made) => written.set(made.content, 'missing'),
     'its pages are no list': (made) => written.set(made.content, { entries: null }),
+    ...Object.fromEntries(
+      Object.entries(DAMAGED_ENTRIES).map(([name, entries]) => [
+        name,
+        (made) => written.set(made.content, { entries }),
+      ]),
+    ),
     'the storage fails': (made) =>
       written.set(made.content, () => {
         throw new Error('down');
@@ -241,8 +265,20 @@ test('a release that cannot be read is named, and then no item is told', T, asyn
 
 test('a ref that names no release is not a site without one', T, async () => {
   release('preview', {});
-  written.set('refs/live.json', {});
-  await assert.rejects(unusedInB(), /the ref of live names no release/);
+  for (const ref of [{}, null, [], { site_release: '' }, { site_release: 7 }]) {
+    written.set('refs/live.json', ref);
+    await assert.rejects(unusedInB(), /the ref of live names no release/, JSON.stringify(ref));
+  }
+});
+
+test('where one item stands is not told from a damaged entry either', T, async () => {
+  release('preview', {});
+  const made = release('live', {});
+  written.set(made.content, { entries: DAMAGED_ENTRIES['bindings without versions'] });
+  const ctx = { runtime: t.runtime, grant: grantOf('author') };
+  const media = await openMedia(ctx, 'b', 'read');
+  const damaged = { ...media, store: { get: answeredOver(media.store) } };
+  await assert.rejects(usesFor(ctx, damaged, 'many/n00007'), /unreadable item bindings/);
 });
 
 test('without a live release, without a preview, and without both', T, async () => {

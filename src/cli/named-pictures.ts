@@ -7,7 +7,7 @@ import path from 'node:path';
 import { ASSET_SCHEME } from '../content/page-assets.js';
 import { type PageAssetNames, pageAssetNames } from '../content/page-asset-names.js';
 import type { PageMapper } from '../content/page-mapping.js';
-import { readSource } from '../content/page-source.js';
+import { type SourceRead, readSource } from '../content/page-source.js';
 import { readSiteCode } from '../content/site-code.js';
 import type { Site } from '../sites/config.js';
 import { type SourceConfig, SourceError } from '../sources/config.js';
@@ -76,25 +76,45 @@ function addPage(found: NamedPictures, file: string, { id, path: at, named, unre
   found.unread.push(...unread.map((part) => ({ file, ...part })));
 }
 
-/** Adds the names of the pages in one folder. */
-export async function readNames(
+/** Reads the pages of one folder, by their absolute file. */
+export async function readPages({ root, mapper }: PageFolder): Promise<Map<string, SourceRead>> {
+  const pages = new Map<string, SourceRead>();
+  for (const document of await markdownFiles(root)) {
+    if (mapper?.(document)?.kind === 'ignore') continue; // not a page
+    const absolute = path.join(root, ...document.split('/'));
+    pages.set(absolute, await readSource(absolute));
+  }
+  return pages;
+}
+
+/** One page that was read: its file below the root of its folder, as answers name it, and its names. */
+export interface NamingPage {
+  source: string;
+  file: string;
+  named: PageAssetNames['named'];
+}
+
+/** Adds the names of the pages of one folder, and gives them by page too. */
+export function addNames(
   found: NamedPictures,
   { root, mapper }: PageFolder,
+  pages: ReadonlyMap<string, SourceRead>,
   authoringDefault: string | null,
-): Promise<void> {
-  for (const document of await markdownFiles(root)) {
-    const mapping = mapper?.(document) ?? null;
-    if (mapping?.kind === 'ignore') continue; // not a page
-    const absolute = path.join(root, ...document.split('/'));
+): NamingPage[] {
+  const naming: NamingPage[] = [];
+  for (const [absolute, read] of pages) {
     const file = fromHere(absolute);
-    const read = await readSource(absolute);
     if (read.code) {
       found.unread.push({ file, line: null, why: read.message });
       continue;
     }
+    const source = path.relative(root, absolute).split(path.sep).join('/');
+    const names = pageAssetNames(read.text, { mapping: mapper?.(source) ?? null, authoringDefault });
     found.pages += 1;
-    addPage(found, file, pageAssetNames(read.text, { mapping, authoringDefault }));
+    addPage(found, file, names);
+    naming.push({ source, file, named: names.named });
   }
+  return naming;
 }
 
 export const nothingFound = (): NamedPictures => ({ pages: 0, named: [], unread: [], elsewhere: [] });
@@ -132,6 +152,8 @@ export async function namedPictures({ config, site: id, content }: NamedPictures
   const site = siteOnServer(await loadProject(config), id);
   const { authoringDefault } = await readSiteCode(site.codeRoot);
   const found = nothingFound();
-  await eachFolder(site, content, found, (folder) => readNames(found, folder, authoringDefault));
+  await eachFolder(site, content, found, async (folder) => {
+    addNames(found, folder, await readPages(folder), authoringDefault);
+  });
   return found;
 }

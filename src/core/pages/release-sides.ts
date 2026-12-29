@@ -10,6 +10,7 @@ import {
   createRawReader,
 } from '@foliwake/versioned-repository/foliwake-records';
 
+import { isItemIdOf } from '../../catalog/index.js';
 import type { Store } from '../../store/types.js';
 
 type Channel = 'preview' | 'live';
@@ -56,19 +57,20 @@ const isObject = (value: unknown): value is Json =>
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-async function readJson(read: Promise<RawRecordResult>): Promise<unknown> {
+/** The value of a record that is there, whatever it is; null: there is none. */
+async function readJson(read: Promise<RawRecordResult>): Promise<{ value: unknown } | null> {
   const result = await read;
   if (result.status === 'missing') return null;
   if (result.status === 'invalid-json') throw result.error;
-  return result.value;
+  return { value: result.value };
 }
 
 async function refOf(store: Pick<Store, 'get'>, channel: Channel): Promise<string | null> {
   const ref = await readJson(createRawReader(store).readRefRecord(channel));
   if (ref === null) return null;
-  const release = isObject(ref) ? text(ref.site_release) : null;
+  const release = isObject(ref.value) ? text(ref.value.site_release) : null;
   // Not "there is no release": then its pages would be taken for none.
-  if (release === null) throw new Error(`the ref of ${channel} names no release`);
+  if (release === null || release === '') throw new Error(`the ref of ${channel} names no release`);
   return release;
 }
 
@@ -94,35 +96,51 @@ function renderingDigest(body: string, metadata: unknown, media: string[]): stri
     .digest('base64url');
 }
 
+/** `<item id>@<number>`, as an entry names a version of an item. */
+function isItemVersion(key: string): boolean {
+  const [id, n, ...more] = key.split('@');
+  return more.length === 0 && isItemIdOf('site', id) && /^[1-9]\d*$/.test(n ?? '');
+}
+
+/** The items an entry binds. Damaged ones are never taken for none: a trash and `media.unused` go by them. */
+function assetsOf(assets: unknown, path: string): NonNullable<BoundSide['assets']> {
+  const versions = isObject(assets) && isObject(assets.versions) ? Object.keys(assets.versions) : [];
+  if (versions.length > 0 && versions.every(isItemVersion)) return assets as NonNullable<BoundSide['assets']>;
+  throw new Error(`the entry of ${path} has unreadable item bindings`);
+}
+
 /** The bindings of an entry's metadata, and its language: what "data updated" reads of it. */
-function boundOf(metadata: unknown): SideEntry['bound'] {
-  if (!isObject(metadata)) return null;
+function boundOf(metadata: Json, path: string): SideEntry['bound'] {
   const bound: BoundSide = {};
   if (isObject(metadata.entities)) bound.entities = metadata.entities as Bound;
-  if (isObject(metadata.assets)) bound.assets = metadata.assets as NonNullable<BoundSide['assets']>;
+  if (metadata.assets !== undefined) bound.assets = assetsOf(metadata.assets, path);
   if (Object.keys(bound).length === 0) return null;
   return typeof metadata.lang === 'string' ? { lang: metadata.lang, ...bound } : bound;
 }
 
 function entryOf(path: string, raw: Json, prefix: string): SideEntry {
-  const metadata = raw.metadata ?? null;
-  const fields = isObject(metadata) && isObject(metadata.fields) ? metadata.fields : undefined;
+  const { metadata } = raw;
+  if (!isObject(metadata)) throw new Error(`the entry of ${path} has no metadata`);
+  const fields = isObject(metadata.fields) ? metadata.fields : undefined;
   return {
     path,
     title: titleOf(metadata),
     rendering: renderingDigest(String(raw.body), metadata, mediaOf(raw, prefix)),
     sourceDigest: text(raw.source_digest),
     fields,
-    bound: boundOf(metadata),
+    bound: boundOf(metadata, path),
   };
 }
 
+/** Every entry by its page ID, or a failure: one that is left out would hide what its page shows. */
 function entriesOf(all: unknown, prefix: string): Map<string, SideEntry> {
+  if (!isObject(all)) throw new Error('the release has no list of pages');
   const entries = new Map<string, SideEntry>();
-  if (!isObject(all)) return entries;
   for (const [path, raw] of Object.entries(all)) {
-    if (!isObject(raw) || typeof raw.page_id !== 'string') continue;
-    entries.set(raw.page_id, entryOf(path, raw, prefix));
+    const id = isObject(raw) ? text(raw.page_id) : null;
+    if (!isObject(raw) || id === null || id === '') throw new Error(`the entry of ${path} names no page`);
+    if (entries.has(id)) throw new Error(`the entry of ${path} has the page ID of another one`);
+    entries.set(id, entryOf(path, raw, prefix));
   }
   return entries;
 }
@@ -145,12 +163,11 @@ export function sideOfRecords(
 /** The pages of the site release `release` of `channel`; refused (thrown) when its records are unreadable. */
 export async function readSide(store: Pick<Store, 'get'>, channel: Channel, release: string): Promise<Side> {
   const reader = createRawReader(store);
-  const site = await readJson(reader.readSiteReleaseRecord(channel, release as SiteReleaseId));
+  const site = (await readJson(reader.readSiteReleaseRecord(channel, release as SiteReleaseId)))?.value;
   const contentId = isObject(site) ? text(site.content_release) : null;
   const content = contentId
-    ? await readJson(reader.readContentReleaseRecord(channel, contentId as ContentReleaseId))
+    ? (await readJson(reader.readContentReleaseRecord(channel, contentId as ContentReleaseId)))?.value
     : null;
-  if (!isObject(site) || !isObject(content) || !isObject(content.entries))
-    throw new Error(`the release records of ${channel} are unreadable`);
+  if (!isObject(site) || !isObject(content)) throw new Error(`the release records of ${channel} are unreadable`);
   return sideOfRecords(channel, release, { site, content });
 }
