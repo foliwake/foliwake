@@ -17,6 +17,8 @@ import {
   observeDrafts,
 } from '../catalog/index.js';
 import { writeBlockTypes } from '../blocks/types.js';
+import { reservedRedirects } from '../redirects/requests.js';
+import { withReserved } from '../collections/reserved.js';
 import { withEntities } from '../collections/local-entities.js';
 import { type BuildSiteOptions, type SiteResult, buildSite, formatDiagnostic } from '../content/index.js';
 import { localReferences } from '../content/reference-resolve.js';
@@ -246,7 +248,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       mapper,
       sourceRoots,
       references: withEntities(localReferences(code.references), (await collections?.entities()) ?? null),
-      data,
+      data: data && withReserved(data, reservedRedirects(code.redirects ?? [], sourceRoots)),
       assets,
     });
     report(

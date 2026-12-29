@@ -105,6 +105,12 @@ export interface PublisherOptions {
    * references to entities, from the tables of the snapshots each operation pinned. Absent or null: none.
    */
   collections?: CollectionReading | null;
+  redirects?: {
+    /** Raw redirect tables are available independently of the collections setting. */
+    tables?: CollectionReading;
+    /** Prove this channel can serve the private redirect object before making it current. */
+    delivery?: (channel: 'preview' | 'live') => Promise<boolean>;
+  };
   /** How the site's media catalog is read (media-catalog.md §7.4); absent or null: pages cannot name its items. */
   assets?: AssetReading | null;
   /**
@@ -168,6 +174,7 @@ export interface PublisherOptions {
  * release; failures carry `code` (and `diagnostics` for content errors).
  */
 export interface PublishResult {
+  redirects?: import('./redirect-steps.js').RedirectReport;
   operationId: OperationId;
   kind: OperationKind;
   state: OperationState;

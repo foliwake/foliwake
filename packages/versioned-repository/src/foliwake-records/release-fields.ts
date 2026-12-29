@@ -1,6 +1,30 @@
 // Fields of a site release record that are objects of their own (contract §3.3), beside records.ts.
 import type { Digest } from '../canonical.js';
 
+/** Operation kinds recorded on site releases (`preview` for the preview channel). */
+export type SiteReleaseOperationKind =
+  | 'content_publish'
+  | 'unpublish'
+  | 'code_release'
+  | 'rollback_full'
+  | 'rollback_code'
+  | 'preview'
+  | 'site_migration';
+
+/** The verified repository binding of a pinned revision. */
+export interface SourceRepository {
+  mode: 'remote' | 'local';
+  identity: string;
+}
+
+/** A single private table. The format selects the object layout and its reader. */
+export interface RedirectManifest {
+  format: 'foliwake-redirects/1';
+  digest: Digest;
+  rows: number;
+  bytes: number;
+}
+
 /**
  * One query index of a site release (docs/contracts/releases-delivery.md): the
  * digest of the immutable object `<prefix>indexes/sha256/<hex>`, its row count

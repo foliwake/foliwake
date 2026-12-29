@@ -6,7 +6,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  bytesDigest,
   type Collection,
+  type ColumnRequest,
   columnRequests,
   type Model,
   parseRawTable,
@@ -36,15 +38,18 @@ export class CollectionProblem extends Error {
   }
 }
 
-/** Reads the raw table a collection derives from (the columns its model maps). */
+/** A table can be read directly or through a collection model. */
+type TableSource = Pick<Collection, 'from'>;
+
 export interface CollectionTables {
+  raw(from: Collection['from'], columns: ColumnRequest[]): Promise<RawTable>;
   read(collection: Collection, model: Model): Promise<RawTable>;
   /** Where a collection's table is read: a folder, or a source's selected snapshot. */
-  from(collection: Collection): 'folder' | 'snapshot';
+  from(collection: TableSource): 'folder' | 'snapshot';
 }
 
 /** A table file only: a `.csv`, `.json` or `.jsonl` path, and no Sheet tab. A folder holds no Sheets. */
-export function checkTableFile(collection: Collection): void {
+export function checkTableFile(collection: TableSource): void {
   if (tableFormatOf(collection.from.path) === null) {
     const why = `${collection.from.path} is not a .csv, .json or .jsonl file, and a folder holds no Google Sheets`;
     throw new CollectionProblem('COLLECTION_TABLE_INVALID', why);
@@ -54,20 +59,26 @@ export function checkTableFile(collection: Collection): void {
   }
 }
 
-async function folderTable(root: string, sourceId: string, collection: Collection, model: Model) {
+async function folderTable(
+  root: string,
+  sourceId: string,
+  collection: TableSource,
+  columns: ColumnRequest[],
+  physicalLines: boolean,
+) {
   const { path: file } = collection.from;
   const request = { scanId: 'read', path: file, maxBytes: TABLE_LIMITS.maxBytes };
   const result = await readLocalTableFile(sourceId, root, request, [file]);
   if (result.kind !== 'ready') throw new CollectionProblem(result.diagnostic.code, result.diagnostic.message);
-  return readTable(result.bytes, tableFormatOf(file)!, columnRequests(model, collection));
+  return readTable(result.bytes, tableFormatOf(file)!, columns, TABLE_LIMITS, { physicalLines });
 }
 
 /** A snapshot holds table files and Sheet tabs; a file path never names a tab. */
-function checkSnapshotTable(collection: Collection): void {
+function checkSnapshotTable(collection: TableSource): void {
   if (tableFormatOf(collection.from.path) !== null) checkTableFile(collection);
 }
 
-function sourceOf(site: Site, collection: Collection): SourceConfig {
+function sourceOf(site: Site, collection: TableSource): SourceConfig {
   const source = site.sources.find((s) => s.id === collection.from.source);
   if (source) return source;
   throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${collection.from.source}"`);
@@ -75,7 +86,7 @@ function sourceOf(site: Site, collection: Collection): SourceConfig {
 
 type SnapshotId = `ss_${string}`;
 
-async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: Collection) {
+async function snapshotTable(site: Site, source: SourceConfig, snapshot: SnapshotId, collection: TableSource) {
   const manifest = await readManifest(site, source.id, snapshot);
   const digest = manifest.tables?.[tableKey(collection.from)];
   if (digest === undefined) {
@@ -88,6 +99,7 @@ async function snapshotTable(site: Site, source: SourceConfig, snapshot: Snapsho
   const bytes = await readFile(tableFile(folder, digest)).catch(async (error: unknown) => {
     throw await snapshotReadError(folder, source.id, error);
   });
+  if (bytesDigest(bytes) !== digest) throw new CollectionProblem('COLLECTION_TABLE_INVALID', 'table digest mismatch');
   return parseRawTable(bytes);
 }
 
@@ -98,7 +110,7 @@ export type PinnedSnapshots = Readonly<Record<string, { snapshot: string }>>;
  * Whatever else fails while a table is read (a file of the state folder gone, a permission) is reported without
  * its local path: the source and the path inside it, and the system's error code.
  */
-async function safely<T>(collection: Collection, read: () => Promise<T>): Promise<T> {
+async function safely<T>(collection: TableSource, read: () => Promise<T>): Promise<T> {
   try {
     return await read();
   } catch (error) {
@@ -130,11 +142,11 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
     }
     return selections.get(source.id)!;
   };
-  const read = async (collection: Collection, model: Model) => {
+  const read = async (collection: TableSource, columns: ColumnRequest[], physical = false) => {
     const source = sourceOf(site, collection);
     if (isWorkingFolder(source)) {
       checkTableFile(collection);
-      return folderTable(await openWorkingFolder(source), source.id, collection, model);
+      return folderTable(await openWorkingFolder(source), source.id, collection, columns, physical);
     }
     checkSnapshotTable(collection);
     const snapshot = await selected(source);
@@ -145,7 +157,8 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
   };
   return {
     from: (collection) => (isWorkingFolder(sourceOf(site, collection)) ? 'folder' : 'snapshot'),
-    read: (collection, model) => safely(collection, () => read(collection, model)),
+    raw: (from, columns) => safely({ from }, () => read({ from }, columns, true)),
+    read: (collection, model) => safely(collection, () => read(collection, columnRequests(model, collection))),
   };
 }
 
@@ -154,16 +167,18 @@ export function siteTables(site: Site, pinned: PinnedSnapshots | null = null): C
  * nothing from it); a combined one holds each source under `<source>/`.
  */
 export function folderTables(root: string, sourceRoots: readonly string[] | null = null): CollectionTables {
+  const raw = async (from: Collection['from'], columns: ColumnRequest[], physical = true) => {
+    checkTableFile({ from });
+    const { source } = from;
+    if (sourceRoots !== null && !sourceRoots.includes(source)) {
+      throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
+    }
+    const folder = sourceRoots === null ? root : path.join(root, source);
+    return safely({ from }, () => folderTable(folder, source, { from }, columns, physical));
+  };
   return {
     from: () => 'folder',
-    async read(collection, model) {
-      checkTableFile(collection);
-      const { source } = collection.from;
-      if (sourceRoots === null) return safely(collection, () => folderTable(root, source, collection, model));
-      if (!sourceRoots.includes(source)) {
-        throw new CollectionProblem('COLLECTION_SOURCE_UNKNOWN', `the site has no source "${source}"`);
-      }
-      return safely(collection, () => folderTable(path.join(root, source), source, collection, model));
-    },
+    raw,
+    read: (collection, model) => raw(collection.from, columnRequests(model, collection), false),
   };
 }

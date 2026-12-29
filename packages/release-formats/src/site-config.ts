@@ -24,6 +24,8 @@
 import { BLOCKS_ENTRY_RULE, type BlocksEntry, parseBlocksEntry } from './blocks-entry.js';
 import { AUTHORING_DIALECTS, PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN } from './constants.js';
 import { assetPrefixProblem } from './delivery-paths.js';
+import { readRedirects, type RedirectSource } from './redirect-settings.js';
+export type { RedirectSource } from './redirect-settings.js';
 import { globProblem } from './query.js';
 import { CHROME_SLOTS, type SiteChrome, chromePathProblem } from './site-chrome.js';
 import { HEAD_SETTING_KEYS, type SiteHead, readHeadSettings } from './site-head.js';
@@ -47,6 +49,7 @@ export interface DeliverySettings {
 }
 
 export interface SiteConfig {
+  redirects?: RedirectSource[];
   /** The default dialect; null when the file has no `authoring` key. */
   authoring: string | null;
   delivery: DeliverySettings;
@@ -77,7 +80,7 @@ export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { 
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };
 
-const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head', 'chrome'];
+const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head', 'chrome', 'redirects'];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
 const HEAD_KEYS = ['fields', ...HEAD_SETTING_KEYS];
@@ -293,6 +296,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
     externalLinks: readLinks(fields.get('links'), report),
     blocks: readBlocks(fields.get('blocks'), report),
     ...readHead(fields.get('head'), report),
+    ...(fields.has('redirects') ? { redirects: readRedirects(fields.get('redirects')!.value, report) } : {}),
     chrome: readChrome(fields.get('chrome'), report),
   };
   return problems.length > 0 ? { problems } : { config };

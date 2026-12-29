@@ -1,6 +1,9 @@
 // The work of `content.validate`: every page and the component descriptor of the
 // working files, against the site code in the same place, and the block examples
 // (components/<name>/<name>.example.md, src/blocks/render.ts).
+import { workspaceRedirects } from '../../redirects/workspace.js';
+import { withReserved } from '../../collections/reserved.js';
+import { reservedRedirects } from '../../redirects/requests.js';
 import { exampleDiagnostics, presetDiagnostics, renderBlockExamples } from '../../blocks/render.js';
 import { checkDescriptor, checkUsedComponents } from '../../content/descriptor-check.js';
 import { makeDiagnostic } from '../../content/diagnostics.js';
@@ -31,6 +34,8 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, su
   const filesFrom = content.sourceRoots ? content.root : cwd;
   let built: Awaited<ReturnType<typeof buildSite>>;
   try {
+    const reserved = reservedRedirects(siteCode.redirects ?? [], content.sourceRoots);
+    if (compile.data) compile.data = withReserved(compile.data, reserved);
     built = await buildSite({
       cwd: filesFrom,
       contentRoot: content.root,
@@ -49,6 +54,7 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, su
   }
   const sourcesProblem = sectionsSourceProblem(siteCode.authoringDefault, config.sources.map((source) => source.plugin));
   if (sourcesProblem !== null) descriptor.push(makeDiagnostic({ code: 'SITE_CONFIG_INVALID', file: SITE_FILE, message: sourcesProblem }));
+  descriptor.push(...(await workspaceRedirects(config, runtime.contentFolder, siteCode, built.pages)));
   const used = await checkUsedComponents({ cwd, pages: built.pages });
   const rendered = await renderBlockExamples({ codeRoot: cwd, siteCode });
   const examples = [...exampleDiagnostics(rendered), ...presetDiagnostics(rendered, siteCode.pack)];

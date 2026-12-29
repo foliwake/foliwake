@@ -121,7 +121,8 @@ function publisherSettingsOf(site: CredentialedSite, store: Store): PublisherOpt
 function publishFileOptions(site: CredentialedSite) {
   const data = site.data ? { data: site.data } : {};
   const collections = site.collections ? { collections: siteReading(site) } : {};
-  return { ...data, ...(site.fileCeilings ? { fileCeilings: site.fileCeilings } : {}), ...collections };
+  const ceilings = site.fileCeilings ? { fileCeilings: site.fileCeilings } : {};
+  return { ...data, ...ceilings, ...collections, redirects: { tables: siteReading(site) } };
 }
 
 /** The branch manager settings of a site; every mutating call checks the binding inside the lease. */

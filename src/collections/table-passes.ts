@@ -31,7 +31,8 @@ function parsed(
   columns: ColumnRequest[],
   limits: TableLimits,
 ) {
-  return readTable(bytes, request.format, columns, limits, { signal: job.controller.signal });
+  const options = { signal: job.controller.signal, physicalLines: !!request.redirect };
+  return readTable(bytes, request.format, columns, limits, options);
 }
 
 /** A shared table whose union with the waiting code's columns is tried in pass 2. */

@@ -69,6 +69,7 @@ function resultSteps(core: PublisherCore) {
     if (message) out.message = message;
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
+    if (intent.redirect_report) out.redirects = intent.redirect_report;
     if (intent.inputs) out.inputs = intent.inputs;
     if (intent.channel === 'live' && intent.invalidation?.state === 'not_required') out.invalidation = 'not_required';
     if (

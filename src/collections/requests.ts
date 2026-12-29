@@ -37,6 +37,7 @@ export interface WantedCollection {
 }
 
 export interface TableRequest {
+  redirect?: Collection['from'];
   /** What the snapshot manifest keeps the raw table under: a file's path, or a Sheet tab's tableKey. */
   key: string;
   path: string;

@@ -134,7 +134,8 @@ export type Classification =
 // base_path) or conflicting. The entry digest excludes the path, so a
 // concurrent path-only change is caught by base_path alone.
 export function classifySelected(intent: PublishIntent, live: LiveState): Classification {
-  let allSatisfied = true;
+  const selectedTable = intent.redirect_selection;
+  let allSatisfied = !selectedTable || selectedTable.manifest.digest === live.sr.redirects?.digest;
   for (const selected of intent.selected) {
     const found = findEntry(live.cr, selected.page_id);
     const current = found ? entryDigest(found.entry, live.cr.html_contract) : 'absent';
@@ -206,7 +207,7 @@ export function targetCode({ readRecord }: PublisherCore, steps: TargetCodeSteps
 /** The target saved on the intent, and its records uploaded. */
 export function targetRecords(
   core: PublisherCore,
-  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes'>,
+  steps: Pick<PublisherSteps, 'upload' | 'uploadIndexes' | 'verifyIndexes' | 'liveRedirects'>,
 ) {
   const { store, db, site, ts } = core;
   const { upload, uploadIndexes, verifyIndexes } = steps;
@@ -254,6 +255,7 @@ export function targetRecords(
     } else {
       await uploadIndexes(builtIndexes, '');
     }
+    await steps.liveRedirects(intent, srRecord, live, basis.crRecord.entries);
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
@@ -264,7 +266,7 @@ export function targetRecords(
 }
 
 export type ContentTargetSteps = TargetCodeSteps &
-  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf'>;
+  Pick<PublisherSteps, 'upload' | 'prepareIndexes' | 'uploadIndexes' | 'verifyIndexes' | 'chromeOf' | 'liveRedirects'>;
 
 /** buildTarget: the target of a content publish, an unpublish or a full rollback. */
 export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {

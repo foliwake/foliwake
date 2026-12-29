@@ -133,7 +133,7 @@ function objectToLive(
 }
 
 export type MigrationTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'progress' | 'forEachBounded'> &
-  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting'>;
+  Pick<PublisherSteps, 'uploadIndexes' | 'upload' | 'checkDataLimit' | 'verifyExisting' | 'liveRedirects'>;
 
 /** The prepared live site release of a migration: the reviewed preview's pair, copied to live keys. */
 export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: MigrationTargetSteps) {
@@ -192,6 +192,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_revision) srRecord.source_revision = intent.source_revision;
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
+    await steps.liveRedirects(intent, srRecord, live, entries, reviewed.sr);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
@@ -209,6 +210,19 @@ export type CommitMigrationSteps = Pick<PublisherSteps, 'newIntent' | 'progress'
   ReturnType<typeof migrationReview> &
   ReturnType<typeof migrationTarget> &
   ReturnType<typeof pendingStep>;
+
+function checkMigrationTable(
+  db: PublisherCore['db'],
+  intent: PublishIntent,
+  preview: SiteReleaseId,
+  accept: boolean,
+) {
+  const report = db.committedPreview(preview)?.redirect_report;
+  if (report) intent.redirect_report = report;
+  if (report?.accepted && report.omitted && !accept) {
+    throw new PublishError('PUBLISH_BAD_REQUEST', 'Review the omitted redirect rows and confirm their omission.');
+  }
+}
 
 /** `migration commit`: the reviewed migration preview made live. */
 export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSteps) {
@@ -238,6 +252,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
 
   async function commitMigration({
     preview,
+    acceptRedirectOmissions,
     sourceRevision,
     sequence,
     requestedBy,
@@ -262,6 +277,7 @@ export function commitMigrationOp(core: PublisherCore, steps: CommitMigrationSte
       const live = await requireLive();
       setCodeBase(intent, live);
       const reviewed = await readReviewedMigration(preview, live);
+      checkMigrationTable(db, intent, preview, acceptRedirectOmissions === true);
       const codeRelease = reviewed.sr.code_release;
       intent.code_release = codeRelease;
       intent.migration = { preview, live_site_release: live.srId };

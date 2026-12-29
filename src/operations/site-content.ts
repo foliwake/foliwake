@@ -77,6 +77,7 @@ export function publishedPagesReader(config: Site, records: OperationRecords | n
 
 /** What a sync reads from the live code release. */
 export interface LiveSiteCode {
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   pack: BlockPack | null;
   problem?: string;
   /** The default dialect of its site.yaml; absent with no default. */
@@ -114,11 +115,13 @@ async function readLiveSiteCode(store: Pick<Store, 'get'>): Promise<LiveSiteCode
       };
     const release = trustRecord('site-release', await json(siteReleaseKey(trustRecord('site-ref', ref).site_release)));
     const pack = await phase('code.blocks', () => readCodeBlocks(store, release.code_release));
-    const { authoring: authoringDefault, externalLinks } = await readCodeSiteConfig(store, release.code_release);
+    const settings = await readCodeSiteConfig(store, release.code_release);
+    const { authoring: authoringDefault, externalLinks, redirects } = settings;
     // What pages are compiled with besides the blocks: the default dialect, external links and reference tables.
     const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
     const references = await liveReferences(store, release.code_release, json);
-    const authoring = { ...dialect, ...references, codeRelease: release.code_release };
+    const tables = redirects ? { redirects } : {};
+    const authoring = { ...dialect, ...references, ...tables, codeRelease: release.code_release };
     return pack
       ? { pack, ...authoring }
       : {
@@ -247,7 +250,8 @@ async function migrationSiteCode(
   const authoringDefault = artifact.authoring;
   const dialect = authoringDefault === null ? { externalLinks } : { authoringDefault, externalLinks };
   const references = await readCodeReferences(store, codeRelease, artifact.record);
-  const authoring = { ...dialect, references, codeRelease };
+  const tables = artifact.redirects ? { redirects: artifact.redirects } : {};
+  const authoring = { ...dialect, ...tables, references, codeRelease };
   // The code artifact is checked strictly above; the pages against it softly, as every sync.
   if (artifact.blocks) return { pack: artifact.blocks, ...authoring, soft: true };
   return {

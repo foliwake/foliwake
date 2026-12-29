@@ -148,6 +148,7 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
 
   async function preview({
     pages,
+    includeRedirects,
     requestedBy,
     inputs: inputsRequest,
     precommit,
@@ -164,7 +165,10 @@ export function previewOp(core: PublisherCore, steps: PreviewSteps) {
     progress(intent, 'validating');
     return guarded(intent, async () => {
       registerPrecommit(intent, precommit, precommitTimeoutMs);
-      if (explicit) intent.pages = checkPages(pages);
+      if (includeRedirects === true) intent.refresh_redirects = true;
+      if (explicit && !(intent.refresh_redirects && Array.isArray(pages) && pages.length === 0)) {
+        intent.pages = checkPages(pages);
+      }
       intent.preview_mode = explicit ? 'selected' : 'full';
       const inputs = checkInputs(inputsRequest);
       if (inputs) intent.inputs = inputs;

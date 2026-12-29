@@ -35,6 +35,7 @@ export const BLOCKS_FILE = 'blocks.json';
 
 /** A prepared code release, verified against the store (verifyCodeArtifact). */
 export interface CodeArtifact {
+  redirects?: import('@foliwake/release-formats/site-config').RedirectSource[];
   id: CodeReleaseId;
   record: CodeReleaseRecord;
   shell: ShellRecord;
@@ -249,8 +250,12 @@ async function verifyCodeArtifactNow(store: Pick<Store, 'get' | 'getIfNoneMatch'
     blocks,
     templates,
     authoring: siteConfig.authoring,
-    externalLinks: siteConfig.externalLinks,
+    ...tableSettings(siteConfig),
   };
+}
+
+function tableSettings({ externalLinks, redirects }: SiteConfig) {
+  return redirects ? { externalLinks, redirects } : { externalLinks };
 }
 
 // The settings of a release's site.yaml: valid, or CODE_RELEASE_INVALID (damage, never "no settings").

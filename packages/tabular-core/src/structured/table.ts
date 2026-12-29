@@ -26,11 +26,12 @@ export type TableFormat = (typeof TABLE_FORMATS)[number];
 export interface ColumnRequest {
   column: string;
   localized: boolean;
+  optional?: boolean;
 }
 
 /** One data row: its number in the file and one cell per read column, `null` when it has no value there. */
 export interface RawRow {
-  /** CSV: the record number (the header is 1); JSON: the item number; JSONL: the line number. All 1-based. */
+  /** CSV: record number or requested physical line. JSON: item number. JSONL: line number. All 1-based. */
   at: number;
   cells: (string | null)[];
 }
@@ -64,6 +65,8 @@ export interface TableLimits {
 
 /** How a read can be stopped: the signal is checked every `CHECKPOINT_ROWS` rows (structured-content.md §5.4). */
 export interface WorkOptions {
+  /** Use the first physical line of each CSV record when pointing authors to the original file. */
+  physicalLines?: boolean;
   signal?: AbortSignal;
 }
 
@@ -120,6 +123,7 @@ function csvColumns(headers: readonly string[], requests: readonly ColumnRequest
     if (names.length === 0) throw headerProblem(`no column "${request.column}.<language>" in the header row`);
     for (const name of names) {
       const count = headers.filter((h) => h === name).length;
+      if (count === 0 && request.optional) continue;
       if (count === 0) throw headerProblem(`no column "${name}" in the header row`);
       if (count > 1) throw headerProblem(`the header row has the column "${name}" ${count} times`);
       read.add(name);
@@ -142,10 +146,12 @@ class CsvTable {
   private indexes: number[] = [];
   private columns: string[] = [];
   private record = 0;
+  private line = 1;
 
   constructor(
     private readonly requests: readonly ColumnRequest[],
     private readonly sink: RowSink,
+    private readonly physicalLines: boolean,
   ) {}
 
   take(records: string[][]): void {
@@ -154,12 +160,19 @@ class CsvTable {
 
   private takeOne(record: string[]): void {
     this.record += 1;
+    const at = this.physicalLines ? this.line : this.record;
+    if (this.physicalLines) {
+      this.line += 1;
+      for (const field of record) {
+        for (let i = field.indexOf('\n'); i !== -1; i = field.indexOf('\n', i + 1)) this.line += 1;
+      }
+    }
     if (this.headers === null) return this.takeHeader(record);
     if (isBlankRecord(record)) return;
     if (record.length !== this.headers.length) {
-      throw inputInvalid(`row ${this.record} has ${record.length} fields, the header row has ${this.headers.length}`);
+      throw inputInvalid(`row ${at} has ${record.length} fields, the header row has ${this.headers.length}`);
     }
-    this.sink.add({ at: this.record, cells: this.indexes.map((i) => record[i]!) });
+    this.sink.add({ at, cells: this.indexes.map((i) => record[i]!) });
   }
 
   private takeHeader(record: string[]): void {
@@ -176,9 +189,9 @@ class CsvTable {
   }
 }
 
-function readCsv(text: string, requests: readonly ColumnRequest[], sink: RowSink): RawTable {
-  const parser = new CsvParser(',');
-  const table = new CsvTable(requests, sink);
+function readCsv(text: string, requests: readonly ColumnRequest[], sink: RowSink, physical: boolean): RawTable {
+  const parser = new CsvParser(',', physical);
+  const table = new CsvTable(requests, sink, physical);
   for (const piece of piecesOf(text)) table.take(parser.push(piece));
   table.take(parser.end());
   return table.table();
@@ -273,8 +286,14 @@ function readJsonl(text: string, requests: readonly ColumnRequest[], sink: RowSi
 
 // ---- the whole file
 
-function parseTable(text: string, format: TableFormat, requests: readonly ColumnRequest[], sink: RowSink) {
-  if (format === 'csv') return readCsv(text, requests, sink);
+function parseTable(
+  text: string,
+  format: TableFormat,
+  requests: readonly ColumnRequest[],
+  sink: RowSink,
+  physicalLines: boolean,
+) {
+  if (format === 'csv') return readCsv(text, requests, sink, physicalLines);
   if (format === 'json') return readJson(text, requests, sink);
   if (format === 'sheet') return readSheetTable(text, requests, sink);
   return readJsonl(text, requests, sink);
@@ -294,7 +313,8 @@ export function readTable(
 ): RawTable {
   if (bytes.byteLength > limits.maxBytes) throw tooLarge(`the file has more than ${limits.maxBytes} bytes`);
   options.signal?.throwIfAborted();
-  const table = parseTable(utf8(bytes), format, requests, new RowSink(limits, options.signal));
+  const sink = new RowSink(limits, options.signal);
+  const table = parseTable(utf8(bytes), format, requests, sink, options.physicalLines === true);
   const kept = tableBytes(table).byteLength;
   if (kept > limits.maxTableBytes) {
     throw tooLarge(`the columns read hold ${kept} bytes, more than ${limits.maxTableBytes}`);
