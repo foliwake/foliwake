@@ -11,21 +11,13 @@ const ASCII_WHITESPACE_AND_CONTROL = /[\u0000- \u007f]/g;
 const EDGE_C0_AND_SPACE = /^[\u0000- ]+|(?<![\u0000- ])[\u0000- ]+$/g;
 
 /** Result of checkLinkUrl. `pathname` is set for path-absolute links. */
-export type LinkCheck = { ok: true; href: string; pathname: string | null } | LinkRefusal;
-
-/** `isAsset`: the address would name an item of the media catalog, written rightly and in its place. */
-export interface LinkRefusal {
-  ok: false;
-  message: string;
-  fix: string;
-  isAsset?: true;
-}
+export type LinkCheck =
+  { ok: true; href: string; pathname: string | null } | { ok: false; message: string; fix: string };
 
 /** A name of the media catalog where none is read: lesson text, or a scheme in other letters (media-catalog.md §6). */
 function assetLink(url: string): LinkCheck {
   return {
     ok: false,
-    isAsset: true,
     message: `The link ${JSON.stringify(url)} names an item of the media catalog, and a link cannot do that here.`,
     fix: 'Write `[text](asset:<path>)`, in lower case, in the text of the page or in a text or list field of a block.',
   };
@@ -38,7 +30,10 @@ const probeOf = (url: string): string => url.replace(ASCII_WHITESPACE_AND_CONTRO
 const schemeIn = (probe: string): string | null => /^([^:/?#]*):/.exec(probe)?.[1] ?? null;
 
 /** Whether an address has the scheme of the media catalog, in letters of any case. */
-export const hasAssetScheme = (url: string): boolean => schemeIn(probeOf(url))?.toLowerCase() === 'asset';
+const hasAssetScheme = (url: string): boolean => schemeIn(probeOf(url))?.toLowerCase() === 'asset';
+
+/** What a diagnostic about an address is given (DiagnosticInput `asset`): nothing when it names no item. */
+export const aboutAsset = (url: string): { asset?: string } => (hasAssetScheme(url) ? { asset: url.trim() } : {});
 
 /**
  * Checks a Markdown link destination. `url` is the destination after the

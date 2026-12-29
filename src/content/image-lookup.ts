@@ -15,8 +15,7 @@ import {
   isAssetReference,
   placeKey,
 } from './page-assets.js';
-import type { PageIndex, PageResult } from './page.js';
-import { hasAssetScheme } from './urls.js';
+import type { PageResult } from './page.js';
 import type { Report } from './page-walk.js';
 
 /** What looking up the images of a page needs. */
@@ -28,7 +27,6 @@ export interface ImageLookupFacts extends AssetStep {
   describeAsset: (asset: ShownAsset, place: AssetPlace) => Promise<MediaDescription>;
   /** The page result so far: its `country` field picks the variant of an art key, its language an item's alt text. */
   result: Pick<PageResult, 'fields' | 'id' | 'lang' | 'source'>;
-  index: Pick<PageIndex, 'refusedAssets'>;
   /** The folder whose `_art/` the page's art keys resolve in (art-keys.ts artRootOf); absent: `contentRoot`. */
   artRoot?: string | undefined;
 }
@@ -80,11 +78,11 @@ async function fileImage(facts: ImageLookupFacts, reference: string): Promise<Fo
 export function noteOnce(
   { report, assetNotes }: Pick<ImageLookupFacts, 'report' | 'assetNotes'>,
   note: AssetNote,
-  at: SourcePosition,
+  { at, asset }: { at: SourcePosition; asset: string },
 ): void {
   if (assetNotes.has(note.message)) return;
   assetNotes.add(note.message);
-  report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix);
+  report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix, { asset });
 }
 
 const NO_ALT_FIX =
@@ -113,12 +111,12 @@ async function assetImage(
   const occurrence = occ ?? facts.occurrences.images.get(placeKey(at));
   if (occurrence === undefined) throw new Error(`Generator bug: the image at ${placeKey(at)} has no occurrence`);
   const { source, id, lang } = facts.result;
-  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id, at };
+  const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id };
   const asset = await facts.assets.resolve(place);
   // The caller reports what is returned; a description that fails to be made ends the whole build.
   if (asset.kind !== 'unchecked') facts.assets.checked?.(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
-  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, { at, asset: place.reference });
   const description = await facts.describeAsset(asset, place);
   if (!description.ok) return refusedDescription(description);
   if (asset.kind === 'unchecked') return { ok: true, description, altFor: itemAlt(undefined) };
@@ -134,8 +132,5 @@ export function lookUpImage(
   reference: string,
   place: ReferencePlace,
 ): Promise<FoundImage | ImageProblem> {
-  if (isAssetReference(reference)) return assetImage(facts, reference, place);
-  // Refused below as the path of a file.
-  if (hasAssetScheme(reference)) facts.index.refusedAssets.push({ reference, ...place.at });
-  return fileImage(facts, reference);
+  return isAssetReference(reference) ? assetImage(facts, reference, place) : fileImage(facts, reference);
 }

@@ -9,6 +9,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { createFilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
+
 import { siteAssetCatalog } from '../../dist/catalog/index.js';
 import { createCliRuntime } from '../../dist/cli/core-runtime.js';
 import { closeCore, createOperatorCaller } from '../../dist/core/index.js';
@@ -114,7 +116,9 @@ test('a query of a storage folder changes none of its bytes, and sees what is wr
     assert.deepEqual(await readFile(database), before);
     const reading = openStoreToRead(site.store);
     assert.equal((await reading.get('later')).status, 'missing');
-    await openStore(site.store).putCreateOnly('later', Buffer.from('x'));
+    const other = createFilesystemStore({ root: folder }); // a connection of its own, as another process has
+    await other.putCreateOnly('later', Buffer.from('x'));
+    other.close();
     assert.equal((await reading.get('later')).status, 'ok');
     await assert.rejects(reading.putCreateOnly('more', Buffer.from('x')), /read only/);
   } finally {

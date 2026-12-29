@@ -308,6 +308,40 @@ for (const [what, [body, expected]] of Object.entries(REFUSED)) {
   });
 }
 
+/** A lesson whose text is written as `scalar`, a YAML scalar at the indentation of its key. */
+const lessonOf = (scalar) =>
+  `\`\`\`component\nname: lesson\nlessonId: l\nsteps:\n  - id: s\n    title: S\n    body: ${scalar}\n\`\`\``;
+const SCALARS = {
+  quoted: (parts) => `"${parts.join(' ')}"`,
+  folded: (parts) => `>\n${parts.map((part) => `      ${part}\n`).join('')}`,
+  literal: (parts) => `|\n${parts.map((part) => `      ${part}\n`).join('')}`,
+};
+const [A, B, C] = ['[a](asset:voice/a)', '[b](Asset:voice/b)', '[c](asset&#58;voice/c)'];
+const URL = 'CONTENT_URL_SCHEME';
+/** The parts of a text, the names and codes that are told, and what is told as not read. */
+const TEXTS = {
+  'two wrong names': [[A, B], [`voice/a ${URL}`, `voice/b ${URL}`], 0],
+  'three wrong names': [[C, A, B], [`voice/a ${URL}`, `voice/b ${URL}`, `voice/c ${URL}`], 0],
+  'a name and a picture that is no reference': [[A, '![x](./picture.jpg)'], [`voice/a ${URL}`], 1],
+  'a picture that would be one': [
+    [A, '![x](asset:signs/arm)'],
+    ['signs/arm COMPONENT_MARKDOWN_UNSUPPORTED', `voice/a ${URL}`],
+    0,
+  ],
+};
+
+for (const [style, scalarOf] of Object.entries(SCALARS)) {
+  for (const [what, [parts, expected, left]] of Object.entries(TEXTS)) {
+    test(`each name in one text is told as itself: ${what}, ${style}`, T, async () => {
+      const config = await project();
+      await write(folder, 'content/a.md', page('a', lessonOf(scalarOf(parts))));
+      const { problems, unread, references, complete } = await checked(config);
+      assert.deepEqual(problems.map(({ name, code }) => `${name} ${code}`).sort(), expected);
+      assert.deepEqual([unread.length, references, complete], [left, expected.length, left === 0]);
+    });
+  }
+}
+
 test('the word of the scheme in a text of a component is no reference', T, async () => {
   const config = await project();
   await write(

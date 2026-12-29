@@ -3,6 +3,7 @@
 import type { Link, LinkReference, Nodes, Root } from 'mdast';
 import { visitParents } from 'unist-util-visit-parents';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
+import { aboutLink } from './data-link-html.js';
 import { markdownAlt } from './image-alt.js';
 import type { ReferenceNode } from './reference-resolve.js';
 
@@ -37,7 +38,13 @@ export function isLinkUnnamed(link: Link | LinkReference | ReferenceNode): boole
   return !named;
 }
 
-type Report = (code: string, position: SourcePosition, message: string, fix?: string | null) => unknown;
+type Report = (
+  code: string,
+  position: SourcePosition,
+  message: string,
+  fix: string | null,
+  extra: { asset?: string },
+) => unknown;
 
 /** A term with an address, written `[text](kind:value)`: it is rendered as a link around the text of the author. */
 const isTermLink = ({ data }: ReferenceNode): boolean =>
@@ -56,6 +63,7 @@ export function reportUnnamedLinks(tree: Root, report: Report): void {
     const fix = fixOf(node);
     if (fix === null) return;
     const { line = 1, column = 1 } = node.position?.start ?? {};
-    report(LINK_UNNAMED.code, { line, column }, LINK_UNNAMED.message, fix);
+    const about = node.type === 'link' ? aboutLink(node) : {};
+    report(LINK_UNNAMED.code, { line, column }, LINK_UNNAMED.message, fix, about);
   });
 }

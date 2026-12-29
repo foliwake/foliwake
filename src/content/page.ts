@@ -93,8 +93,6 @@ export interface PageResult {
   assets?: PageAssetUse;
   /** every item of the media catalog the page names, also in a block that was not rendered; absent without any */
   assetNames?: NamedAsset[];
-  /** what would name an item and is refused where it stands (`Asset:…`, a component's text); absent without any */
-  refusedAssets?: RefusedAsset[];
   /** every valid local image reference (original source paths), sorted */
   images: string[];
   /** The data files the page links (page-data.ts), by content-root-relative path; absent without any. */
@@ -116,16 +114,7 @@ export interface PageIndex {
   idPosition: SourcePosition | null;
   pathPosition: SourcePosition | null;
   links: PageLink[];
-  refusedAssets: RefusedAsset[];
 }
-
-/** An address that would name an item of the media catalog, as it is written, at the place of its diagnostic. */
-export interface RefusedAsset extends SourcePosition {
-  reference: string;
-}
-
-const refusedIn = ({ refusedAssets }: PageIndex): Pick<PageResult, 'refusedAssets'> =>
-  refusedAssets.length > 0 ? { refusedAssets } : {};
 
 export interface ProcessedPage {
   result: PageResult;
@@ -225,13 +214,13 @@ export async function processPage({
     body: null,
     diagnostics: [],
   };
-  const index: PageIndex = { idPosition: null, pathPosition: null, links: [], refusedAssets: [] };
+  const index: PageIndex = { idPosition: null, pathPosition: null, links: [] };
   const diagnostics: Diagnostic[] = [];
   const report: Report = (code, position, message, fix = null, extra = {}) =>
     diagnostics.push(makeDiagnostic({ code, file, ...position, message, fix, ...extra }));
   const finish = (): ProcessedPage => {
     result.diagnostics = sortDiagnostics(diagnostics);
-    return { result: Object.assign(result, refusedIn(index)), index };
+    return { result, index };
   };
 
   if (mapping?.kind === 'problem') {

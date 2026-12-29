@@ -8,16 +8,13 @@
 // it went no further there, and may have missed a name. No text is searched for names here.
 import path from 'node:path';
 
-import type { SourcePosition } from '@foliwake/release-formats/yaml';
-
 import { type AssetLink, type ItemsOf, LocalAssets } from '../catalog/index.js';
 import { assetLinkOf } from '../core/content/asset-link.js';
 import { workingCode } from '../core/content/working-code.js';
-import type { Diagnostic } from '../content/diagnostics.js';
+import { type Diagnostic, assetOf } from '../content/diagnostics.js';
 import { type SiteResult, buildSite } from '../content/index.js';
-import type { AssetPlace, PageAssets } from '../content/page-assets.js';
+import type { PageAssets } from '../content/page-assets.js';
 import { READ_FIXES } from '../content/page-source.js';
-import type { PageResult } from '../content/page.js';
 import type { Site } from '../sites/config.js';
 import { closeLocalStores } from '../store/index.js';
 import { connectionOf, projectAssetLink } from './asset-link.js';
@@ -84,75 +81,37 @@ export interface AssetReferences {
 /** One folder of pages, built. */
 type CheckedFolder = Pick<AssetReferences, 'references' | 'problems' | 'former' | 'unread' | 'catalog'>;
 
-/** A place of a page that is being built. */
-type AskedPlace = AssetPlace & Required<Pick<AssetPlace, 'at'>>;
+/** The occurrences whose check ended, by page. */
+type Done = Map<string, Set<string>>;
 
-/** What a build did with the references of its pages. */
-interface Checks {
-  /** Every place that was looked up, by page. */
-  asked: Map<string, AskedPlace[]>;
-  /** The occurrences that were checked to the end, by page. */
-  done: Map<string, Set<string>>;
-}
-
-function entryOf<T>(entries: Map<string, T>, key: string, empty: () => T): T {
-  const entry = entries.get(key) ?? empty();
-  entries.set(key, entry);
-  return entry;
-}
-
-/** The same assets, with what becomes of each place kept in `checks`. */
-function recording(assets: LocalAssets, { asked, done }: Checks): PageAssets {
+/** The same assets, with each place whose check ended added to `done`. */
+function recording(assets: LocalAssets, done: Done): PageAssets {
   return {
     prepare: (references) => assets.prepare(references),
-    resolve: (place) => {
-      const { at, source } = place;
-      if (at === undefined) throw new Error(`${place.reference} was looked up without its position`);
-      entryOf(asked, source, () => []).push({ ...place, at });
-      return assets.resolve(place);
-    },
+    resolve: (place) => assets.resolve(place),
     describe: (asset, place) => assets.describe(asset, place),
-    checked: ({ source, occ }) => void entryOf(done, source, () => new Set()).add(occ),
+    checked: ({ source, occ }) => void done.set(source, (done.get(source) ?? new Set()).add(occ)),
   };
 }
 
 /** What is written after the scheme, whose letters may be wrong. */
 const nameIn = (reference: string): string => reference.slice(reference.indexOf(':') + 1).trim();
 
-/** What is said at the place of a reference beside the codes of the catalog. */
-const AT_REFERENCES = new Set(['CONTENT_IMAGE_ALT_MISSING', 'CONTENT_LINK_NESTED', 'CONTENT_LINK_UNNAMED']);
-
-const isOfCatalog = ({ code }: Diagnostic): boolean => code.startsWith('CONTENT_ASSET_');
-
-const PAGE_IMAGE = 'image';
-
-/** Whether a diagnostic of a page stands at this place. The page image is looked up at line 0 and told of at line 1. */
-function isAt({ line, column, component, field }: Diagnostic, at: SourcePosition): boolean {
-  const isPageImage = component === null && field === PAGE_IMAGE;
-  if (line === at.line && column === at.column) return !isPageImage || line === 0;
-  return isPageImage && at.line === 0;
-}
-
-/** The reference of a page that a diagnostic is about: one that was looked up, or that was refused as it stands. */
-function referenceOf(diagnostic: Diagnostic, asked: readonly AskedPlace[], { refusedAssets = [] }: PageResult) {
-  const isAboutNames = isOfCatalog(diagnostic) || AT_REFERENCES.has(diagnostic.code);
-  const place = isAboutNames ? asked.find(({ at }) => isAt(diagnostic, at)) : undefined;
-  const refused = diagnostic.severity === 'error' ? refusedAssets.find((at) => isAt(diagnostic, at)) : undefined;
-  return place?.reference ?? refused?.reference ?? null;
-}
+/** The refusals of what would be a reference and is none where it stands; each address has one of them at most. */
+const NO_REFERENCES = new Set(['CONTENT_URL_SCHEME', 'CONTENT_IMAGE_PATH', 'COMPONENT_MARKDOWN_UNSUPPORTED']);
 
 /** A warning that a component is shown as code: nothing in it was looked at. */
 const SHOWN_AS_CODE = 'COMPONENT_FENCE_CASE';
 
 /** Whether what a diagnostic is about may hold a name nobody looked at: the validator went no further there. */
 const hidesNames = (diagnostic: Diagnostic): boolean =>
-  diagnostic.severity === 'error' || isOfCatalog(diagnostic) || diagnostic.code === SHOWN_AS_CODE;
+  diagnostic.severity === 'error' || diagnostic.code === SHOWN_AS_CODE;
 
 /**
  * What the build said, each thing once: the problems of references with their names, and as not read every other error
  * of a page or of the folder.
  */
-function sortedOut({ pages, diagnostics }: SiteResult, { asked }: Checks, { root }: PageFolder, codeRoot: string) {
+function sortedOut({ pages, diagnostics }: SiteResult, { root }: PageFolder, codeRoot: string) {
   const problems: ReferenceProblem[] = [];
   const unread: Unread = [];
   const ofPages = new Set<Diagnostic>();
@@ -162,7 +121,7 @@ function sortedOut({ pages, diagnostics }: SiteResult, { asked }: Checks, { root
     const file = fromHere(path.join(root, page.source));
     for (const diagnostic of page.diagnostics) {
       ofPages.add(diagnostic);
-      const reference = referenceOf(diagnostic, asked.get(page.source) ?? [], page);
+      const reference = assetOf(diagnostic);
       const line = Math.max(1, diagnostic.line);
       if (reference !== null) problems.push({ ...diagnostic, name: nameIn(reference), file, line });
       else if (hidesNames(diagnostic)) addUnread(file, diagnostic);
@@ -179,7 +138,7 @@ const NOT_REACHED =
   'whether a link is on it. `foliwake page check` tells the other errors.';
 
 /** The names that the build did not check to the end. */
-function uncheckedIn(naming: readonly NamingPage[], { done }: Checks, why: string): Unread {
+function uncheckedIn(naming: readonly NamingPage[], done: Done, why: string): Unread {
   return naming.flatMap(({ source, file, named }) => {
     const left = named.filter(({ occ }) => !done.get(source)?.has(occ));
     return left.map(({ reference, line }) => ({ file, line, why: `"${reference}" was not checked: ${why}` }));
@@ -221,15 +180,15 @@ async function checkFolder(
   const naming = addNames(text, folder, reading, compile.authoringDefault);
   found.pages += text.pages;
   const assets = new LocalAssets({ source });
-  const checks: Checks = { asked: new Map(), done: new Map() };
+  const done: Done = new Map();
   const { root, mapper } = folder;
   const build = { cwd: site.codeRoot, contentRoot: root, mapper, reading, ...compile };
-  const built = await buildSite({ ...build, assets: recording(assets, checks) });
-  const { problems, unread } = sortedOut(built, checks, folder, site.codeRoot);
+  const built = await buildSite({ ...build, assets: recording(assets, done) });
+  const { problems, unread } = sortedOut(built, folder, site.codeRoot);
   const catalog = answerIn(assets);
   const why = catalog.state === 'unanswered' ? NOT_ASKED : NOT_REACHED;
-  unread.push(...uncheckedIn(naming, checks, why));
-  const refused = built.pages.flatMap(({ refusedAssets = [] }) => refusedAssets);
+  unread.push(...uncheckedIn(naming, done, why));
+  const refused = problems.filter(({ code }) => NO_REFERENCES.has(code));
   return {
     references: text.named.length + refused.length,
     problems,

@@ -61,11 +61,6 @@ export interface AssetPlace {
   use: AssetUseKind;
   source: string;
   pageId: string | null;
-  /**
-   * Where the page is told of a problem with it; line 0: the page image, which is told of at the first line. Absent:
-   * a use of a finished page is looked up again, and nothing is told.
-   */
-  at?: SourcePosition;
 }
 
 /** A remark on a page's media, reported once a page (CONTENT_ASSET_UNCHECKED). */

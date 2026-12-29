@@ -111,7 +111,7 @@ function readableBucket(root: string): LocalBucketStore {
   return asLocalBucket({
     kind: 'local',
     root,
-    get: async (key) => reader(root)?.get(key) ?? MISSING,
+    get: async (key, options) => reader(root)?.get(key, options) ?? MISSING,
     head: async (key) => reader(root)?.head!(key) ?? MISSING,
     getStream: async (key, options) => reader(root)?.getStream!(key, options) ?? MISSING,
     heldByStream: async (key) => reader(root)?.heldByStream!(key) ?? 0,

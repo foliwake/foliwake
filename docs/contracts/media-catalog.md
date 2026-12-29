@@ -907,8 +907,8 @@ one before every request is answered, or the question takes 30 seconds, there is
   on the server.
   - `problems` has the diagnostics about references: the `CONTENT_ASSET_*` codes, and a missing alt text, a link in a
     link and a link without a text where the reference is one to an item. It also has the refusal of what would be a
-    reference: the scheme in other letters than `asset:`, or a link in the text of a component. The page's own check
-    says so; no text is searched for names.
+    reference: the scheme in other letters than `asset:`, or a link or a picture in the text of a component. The page's
+    own check gives each diagnostic its reference where it is made; no text is searched for names.
   - A name that only a draft (§6.3) has is a problem, as for a preview. `foliwake dev` alone shows drafts.
   - `former` has each place that uses a former name, with the present path. It works, and is no problem.
   - **A reference is checked only when its check ended**: its problem was reported, or nothing is wrong with it. A folder

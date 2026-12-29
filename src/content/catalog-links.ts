@@ -17,7 +17,7 @@ import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
 import { mapBounded } from '../shared/bounded.js';
 import { isProblemBox } from './block-problems.js';
-import { type DataLinkMark, markDataLink } from './data-link-html.js';
+import { type DataLinkMark, keepAsset, markDataLink } from './data-link-html.js';
 import { linkedFileName } from './file-names.js';
 import { noteOnce } from './image-lookup.js';
 import { nestedLinkIssue } from './markdown-field.js';
@@ -86,6 +86,7 @@ const nameFor = ({ reference }: AssetPlace, { name, version }: BoundAsset): stri
   name ?? linkedFileName(reference, version);
 
 function rewrite({ link, place, asset }: ReadLink): void {
+  keepAsset(link, place.reference);
   if (asset.kind !== 'bound') {
     markDataLink(link, null);
     link.url = NOWHERE;
@@ -99,11 +100,11 @@ function rewrite({ link, place, asset }: ReadLink): void {
 /** What is wrong with a link, or cannot be told here. */
 function reportOne(facts: CatalogLinkFacts, { at, asset, place }: ReadLink): void {
   if (asset.kind === 'problem') {
-    facts.report(asset.code, at, asset.message, asset.fix);
+    facts.report(asset.code, at, asset.message, asset.fix, { asset: place.reference });
     facts.assets.checked?.(place);
   }
   if (asset.kind === 'draft') throw new Error('Generator bug: a link was given a draft of a picture');
-  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, { at, asset: place.reference });
 }
 
 /** A link of the page that is not in its HTML. */
@@ -114,12 +115,13 @@ function reportSwallowed({ report }: CatalogLinkFacts, { at, place }: ReadLink):
     `The link to ${JSON.stringify(place.reference)} is not on the page: what it stands in leaves it out, such as a ` +
       'reference that is shown as a picture, or a cell beyond the columns of its table.',
     'Move the link to a place that the page shows, or remove it.',
+    { asset: place.reference },
   );
 }
 
 function reportNested({ report }: CatalogLinkFacts, { at, place }: ReadLink): void {
   const { code, message, fix } = nestedLinkIssue(place.reference);
-  report(code, at, message, fix);
+  report(code, at, message, fix, { asset: place.reference });
 }
 
 /** Records the links and asks for their files, when the HTML has them all; else reports the missing ones. */
@@ -154,7 +156,7 @@ export async function resolveCatalogLinks(tree: Root, facts: CatalogLinkFacts): 
     const at = startOf(link);
     const occ = facts.occurrences.files.get(placeKey(at));
     if (occ === undefined) throw new Error(`Generator bug: the link at ${placeKey(at)} has no occurrence`);
-    const place: AssetPlace = { reference: link.url.trim(), occ, use: 'file', source, pageId, at };
+    const place: AssetPlace = { reference: link.url.trim(), occ, use: 'file', source, pageId };
     return { link, at, place, asset: await facts.assets.resolve(place) };
   };
   const links = await mapBounded(linksOf(tree, isAssetReference), AT_ONCE, read);
