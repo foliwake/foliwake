@@ -128,6 +128,8 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
       const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
       assert.equal(fits, true, `${name} at ${width}px scrolls sideways`);
       if (!SHOTS) continue;
+      const about = page.locator('[data-testid="recover-action"], [data-testid="live-delivery-finished"]');
+      if ((await about.count()) > 0) await about.first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
       for (const colorScheme of ['light', 'dark']) {
         await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: path.join(SHOTS, `${name}-${width}-${colorScheme}.png`) });

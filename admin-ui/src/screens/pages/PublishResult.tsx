@@ -169,17 +169,14 @@ export function PublishResult({
       </Alert>
     );
   }
-  if (phase === 'unconfirmed' || phase === 'unknown') {
-    const note =
-      phase === 'unconfirmed' ? (
-        <CacheNotUpdated {...{ job, pages, release, openLive, dismiss, onSettled }} />
-      ) : (
-        <CommitNotKnown {...{ job, dismiss, onSettled }} />
-      );
+  if (phase === 'unknown') return <CommitNotKnown {...{ job, dismiss, onSettled, attrs }} />;
+  if (phase === 'unconfirmed') {
     return (
       <Alert variant="warning" className="mb-4" role="status" {...attrs}>
         <TriangleAlert aria-hidden="true" />
-        <AlertDescription>{note}</AlertDescription>
+        <AlertDescription>
+          <CacheNotUpdated {...{ job, pages, release, openLive, dismiss, onSettled }} />
+        </AlertDescription>
       </Alert>
     );
   }
