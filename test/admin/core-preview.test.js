@@ -1,6 +1,6 @@
-// Previews of the dashboard's process through core (`channels.preview` over /api/rpc), against a REAL `foliwake admin` and
-// a real site: they take the place of the preview the caller saw and of no other one, a stopping server waits for
-// them, and nothing is published this way.
+// Previews of the dashboard's process through core (`channels.preview` over /api/rpc), against a REAL `foliwake
+// admin` and a real site: they take the place of the preview the caller saw and of no other one, a stopping server
+// waits for them, and nothing is published this way.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';

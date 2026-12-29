@@ -45,8 +45,9 @@ const hasHistory = ({ identity }: Pick<SiteView, 'identity'>): boolean =>
   !identity || identity.ledger.observed + identity.ledger.bound + identity.ledger.published > 0;
 
 /**
- * Any plan tells the removals that were lost. When both the settings and the state folder are older copies, nothing else
- * does: the source is listed as if it had never been removed. A paused one is asked about first, as it was paused then.
+ * Any plan tells the removals that were lost. When both the settings and the state folder are older copies, nothing
+ * else does: the source is listed as if it had never been removed. A paused one is asked about first, as it was
+ * paused then.
  */
 function probeOf(site: Pick<SiteView, 'sources' | 'identity'>): Candidate[] {
   const { sources } = site;

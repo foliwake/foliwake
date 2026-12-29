@@ -1,5 +1,5 @@
-// The requests of a removal: core for the removal and its preview, and the admin's own jobs only to see one that is made
-// already («Update preview» on Pages).
+// The requests of a removal: core for the removal and its preview, and the admin's own jobs only to see one that is
+// made already («Update preview» on Pages).
 import type { AdminApi } from '../../../api/client';
 import { CoreClient } from '../../../api/core';
 import type { RemovalServer } from './removal-run';

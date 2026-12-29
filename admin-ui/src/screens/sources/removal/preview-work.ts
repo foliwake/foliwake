@@ -1,6 +1,6 @@
-// The preview a removal waits for, in one form: its own is an operation of core, and one that is made already may also be
-// a job of the admin server («Update preview» on Pages). A list that cannot be read whole says nothing: that no preview
-// is being made is never concluded from it.
+// The preview a removal waits for, in one form: its own is an operation of core, and one that is made already may
+// also be a job of the admin server («Update preview» on Pages). A list that cannot be read whole says nothing: that
+// no preview is being made is never concluded from it.
 import type { CoreOperation, OperationDiagnostic } from '../../../api/core';
 import type { Job, Problem } from '../../../api/types';
 import { UnusableAnswer, ifGiven, isExact, isLikeObject, isListOf, isObject, isOneOf, isText, orNull } from './answers';

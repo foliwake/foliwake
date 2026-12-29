@@ -28,8 +28,9 @@ interface Shown {
 }
 
 /**
- * `shownRevision`: the revision the screen was drawn for, for its key. `show` takes everything that was read at once, so
- * the screen never sees a site of other settings. False: another site is open by now, and nothing was shown.
+ * `shownRevision`: the revision the screen was drawn for, for its key. `show` takes everything that was read at
+ * once, so the screen never sees a site of other settings. False: another site is open by now, and nothing was
+ * shown.
  */
 export function useRefreshInPlace(
   api: AdminApi,
