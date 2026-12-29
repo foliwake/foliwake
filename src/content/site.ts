@@ -64,7 +64,11 @@ export interface BuildSiteOptions {
   dataProvider?: DataProvider | undefined;
   /** How `asset:` references are resolved (page.ts `assets`); absent or null: a page that has one is an error. */
   assets?: PageAssets | null;
+  /** The pages by their absolute file, as they were read already: no folder is listed and no page is read again. */
+  reading?: PagesRead | undefined;
 }
+
+export type PagesRead = ReadonlyMap<string, SourceRead>;
 
 /** buildSite result: pages sorted by source, every diagnostic sorted. */
 export interface SiteResult {
@@ -91,6 +95,12 @@ async function listMarkdownFiles(root: string): Promise<string[]> {
   };
   await walk(root);
   return found;
+}
+
+async function pageFiles(root: string, mapper: PageMapper | null, reading: PagesRead | undefined): Promise<string[]> {
+  if (reading !== undefined) return [...reading.keys()];
+  const files = await listMarkdownFiles(root);
+  return mapper ? files.filter((file) => mapper(toPosix(path.relative(root, file)))?.kind !== 'ignore') : files;
 }
 
 function compareText(a: string, b: string): number {
@@ -252,11 +262,16 @@ const compilerOf =
  * out: every page is then made without a catalog first, and the ones that name an item again with the answer, from the
  * same reading of their file.
  */
-async function pagesOf(files: readonly string[], assets: PageAssets | null, compile: CompileFile) {
-  if (assets?.prepare === undefined) return eachFile(files, (file) => compile(file, assets));
+async function pagesOf(
+  files: readonly string[],
+  assets: PageAssets | null,
+  compile: CompileFile,
+  reading: PagesRead | undefined,
+) {
+  if (assets?.prepare === undefined) return eachFile(files, (file) => compile(file, assets, reading?.get(file)));
   const naming = new Map<string, SourceRead>();
   const entries = await eachFile(files, async (file) => {
-    const read = await readSource(file);
+    const read = reading?.get(file) ?? (await readSource(file));
     const page = await compile(file, null, read);
     if (page.result.assetNames !== undefined) naming.set(file, read);
     return page;
@@ -276,7 +291,7 @@ const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.so
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null,
+  assets = null, reading,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -293,8 +308,7 @@ export async function buildSite({
 
   let files: string[];
   try {
-    files = await listMarkdownFiles(root);
-    if (mapper) files = files.filter((file) => mapper(toPosix(path.relative(root, file)))?.kind !== 'ignore');
+    files = await pageFiles(root, mapper, reading);
   } catch (error) {
     const diagnostic = makeDiagnostic({
       code: 'CONTENT_READ_FAILED',
@@ -308,7 +322,7 @@ export async function buildSite({
   const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
   const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
   const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
-  const entries = (await pagesOf(files, assets, compileFile)).sort(bySource);
+  const entries = (await pagesOf(files, assets, compileFile, reading)).sort(bySource);
 
   addDuplicates(entries, 'id', 'idPosition', 'CONTENT_ID_DUPLICATE', (value, others) => ({
     message: `Page ID ${JSON.stringify(value)} is also used by ${others.join(', ')}.`,

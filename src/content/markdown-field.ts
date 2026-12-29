@@ -9,7 +9,7 @@ import remarkParse from 'remark-parse';
 import { visitParents } from 'unist-util-visit-parents';
 import { isNode, type Scalar } from 'yaml';
 import { LESSON_LINK_UNNAMED, isLinkUnnamed } from './link-name.js';
-import { checkLinkUrl } from './urls.js';
+import { aboutAsset, checkLinkUrl } from './urls.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
 
 /** A problem in a Markdown field; `position` is 1-based within the value. */
@@ -18,6 +18,8 @@ export interface MarkdownFieldIssue {
   position: SourcePosition;
   message: string;
   fix: string;
+  /** The address in it that would name an item of the media catalog elsewhere (DiagnosticInput `asset`). */
+  asset?: string;
 }
 
 /** A path-absolute link in a Markdown field (checked against the site's pages). */
@@ -110,15 +112,19 @@ export function checkMarkdownField(value: string): MarkdownFieldCheck {
         position: at(node),
         message: `${NAMES[node.type] ?? `Markdown "${node.type}"`} ${NAMES[node.type] ? 'are' : 'is'} not supported in lesson text.`,
         fix: FIX,
+        ...(node.type === 'image' ? aboutAsset(node.url) : {}),
       });
       return 'skip';
     }
     if (node.type === 'link') {
-      if (isLinkUnnamed(node)) warnings.push({ ...LESSON_LINK_UNNAMED, position: at(node) });
-      if (ancestors.some(isLinkNode)) issues.push({ ...nestedLinkIssue(node.url), position: at(node) });
+      if (isLinkUnnamed(node)) warnings.push({ ...LESSON_LINK_UNNAMED, position: at(node), ...aboutAsset(node.url) });
+      if (ancestors.some(isLinkNode)) {
+        issues.push({ ...nestedLinkIssue(node.url), position: at(node), ...aboutAsset(node.url) });
+      }
       const checked = checkLinkUrl(node.url);
       if (!checked.ok) {
-        issues.push({ code: 'CONTENT_URL_SCHEME', position: at(node), message: checked.message, fix: checked.fix });
+        const { message, fix } = checked;
+        issues.push({ code: 'CONTENT_URL_SCHEME', position: at(node), message, fix, ...aboutAsset(node.url) });
       } else if (checked.pathname !== null) {
         links.push({ pathname: checked.pathname, url: node.url, position: at(node) });
       }

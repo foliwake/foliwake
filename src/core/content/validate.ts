@@ -1,13 +1,11 @@
 // The work of `content.validate`: every page and the component descriptor of the
 // working files, against the site code in the same place, and the block examples
 // (components/<name>/<name>.example.md, src/blocks/render.ts).
-import { withEntities, workingTreeEntities } from '../../collections/local-entities.js';
 import { exampleDiagnostics, presetDiagnostics, renderBlockExamples } from '../../blocks/render.js';
 import { checkDescriptor, checkUsedComponents } from '../../content/descriptor-check.js';
 import { makeDiagnostic } from '../../content/diagnostics.js';
 import { COMPONENT_SCHEMAS, type Diagnostic, HTML_CONTRACT, buildSite } from '../../content/index.js';
-import { readSiteCode, sectionsSourceProblem } from '../../content/site-code.js';
-import { localReferences } from '../../content/reference-resolve.js';
+import { sectionsSourceProblem } from '../../content/site-code.js';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { LocalAssets } from '../../catalog/index.js';
 import { assetLinkOf } from './asset-link.js';
@@ -16,6 +14,7 @@ import { localScrubberFor, scrubberFor } from '../scrub.js';
 import { messageScrub } from '../message-scrub.js';
 import { workspaceSite } from '../sites/settings.js';
 import { pageFileNames } from './page-files.js';
+import { workingCode } from './working-code.js';
 import { openWorkspaceContent } from './workspace.js';
 
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
@@ -26,8 +25,7 @@ function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
 export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, suggest: boolean) {
   const config = await workspaceSite(runtime, site.id);
   const cwd = config.codeRoot;
-  const siteCode = await readSiteCode(cwd);
-  const entities = await workingTreeEntities(config, runtime.contentFolder);
+  const { siteCode, compile } = await workingCode(config, runtime.contentFolder);
   const content = await openWorkspaceContent(runtime, config);
   // A combined root reports files as `<source-id>/<file>`.
   const filesFrom = content.sourceRoots ? content.root : cwd;
@@ -36,14 +34,9 @@ export async function validateWorkspace(runtime: CoreRuntime, site: CoreSite, su
     built = await buildSite({
       cwd: filesFrom,
       contentRoot: content.root,
-      siteBlocks: { pack: siteCode.pack },
-      templates: siteCode.templates,
-      authoringDefault: siteCode.authoringDefault,
-      externalLinks: siteCode.externalLinks,
+      ...compile,
       mapper: content.mapper,
       sourceRoots: content.sourceRoots,
-      references: withEntities(localReferences(siteCode.references), entities),
-      data: config.data,
       assets: new LocalAssets({ source: () => assetLinkOf(runtime, config, suggest) }),
     });
   } finally {

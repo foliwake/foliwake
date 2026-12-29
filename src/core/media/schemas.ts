@@ -4,7 +4,6 @@
 //
 // A change carries a request id the client makes once and sends again unchanged on every retry, so a change whose
 // answer was lost is applied at most once. A change of an item also carries the revision (`rev`) the client saw.
-import { CHROME_SLOTS } from '@foliwake/release-formats/site-chrome';
 import { z } from 'zod';
 
 import { isItemIdOf, isPath, timeOfRequestId } from '../../catalog/index.js';
@@ -97,16 +96,18 @@ export const restoreInput = trashInput;
 
 export const getInput = z.strictObject({ site: siteId, item: itemName });
 
-/** Whose pages are asked for. */
-export const usesInput = getInput;
-
-export const listInput = z.strictObject({
-  site: siteId,
+/** What narrows the items of an answer. */
+export const itemFilters = {
   /** Items below this folder, subfolders included. */
   folder: itemPath.optional(),
   kind: z.enum(ITEM_KINDS).optional(),
   /** Only items with every one of these tags. */
   tags: tags.optional(),
+};
+
+export const listInput = z.strictObject({
+  site: siteId,
+  ...itemFilters,
   /** A text in the path, title, alt or a tag, ignoring case. */
   query: z.string().trim().min(1).max(200).optional(),
   /** Only pictures nobody gave an alt text; one saved empty, as decoration, is not among them. */
@@ -250,62 +251,6 @@ export const requestSchema = z.object({
   reason: z.string().nullable(),
 });
 
-/** The most pages one answer of `media.uses` names; its counts are of all of them. */
-export const USES_MAX = 200;
-
-const channelUses = z.object({
-  /** How many of its pages show the item. */
-  pages: z.number(),
-  /** The versions they show, the newest first; a page that shows two of them counts at both. */
-  versions: z.array(z.object({ n: z.number(), pages: z.number() })),
-});
-
-const sourceState = z.enum(['has', 'gone', 'unknown']);
-
-const usedOnPage = z.object({
-  path: z.string(),
-  /** What it is in this channel: the header or footer of other pages, or null for a page of its own. */
-  shared: z.enum(CHROME_SLOTS).nullable(),
-  /** The versions the page shows there, the earliest first. */
-  versions: z.array(z.number()),
-  /** Where to look at it; null when there is no address. */
-  link: z.string().nullable(),
-});
-
-const usingPage = z.object({
-  id: z.string(),
-  title: z.string().nullable(),
-  /** Its path in the preview; that of the live site when the preview does not have the page. */
-  path: z.string(),
-  /** The site's header or footer, which other pages show; not a page of its own. As `path`, of the preview first. */
-  shared: z.enum(CHROME_SLOTS).nullable(),
-  /**
-   * Whether what its source brought last still has the page: a new preview builds only such a page again. `unknown`: it
-   * may be in a working folder, which is read by the preview itself, or its source cannot be read.
-   */
-  source: sourceState,
-  /** Null: the page is not there, or does not show the item there. */
-  live: usedOnPage.nullable(),
-  preview: usedOnPage.nullable(),
-});
-
-export const usesSchema = z.object({
-  item: z.string(),
-  /** The number of the current version, read after the releases. */
-  current: z.number(),
-  /** The revision of the item at that moment. */
-  rev: z.number(),
-  /** Null: there is no such release yet. */
-  live: channelUses.nullable(),
-  preview: channelUses.nullable(),
-  /** The preview's pages that show it, by whether their source still has them. */
-  sources: z.object({ has: z.number(), gone: z.number(), unknown: z.number() }),
-  /** How many pages show the item on the live site, in the preview or in both. */
-  total: z.number(),
-  /** The first 200 of them, in path order. */
-  pages: z.array(usingPage),
-});
-
 export const createPlanSchema = z.object({
   files: z.array(
     z.object({
@@ -353,11 +298,6 @@ export type TagList = z.infer<typeof tagsSchema>;
 export type ItemRow = z.infer<typeof itemRow>;
 export type ItemView = z.infer<typeof itemSchema>;
 export type ItemList = z.infer<typeof listSchema>;
-export type ItemUses = z.infer<typeof usesSchema>;
-export type ChannelUses = z.infer<typeof channelUses>;
-export type UsingPage = z.infer<typeof usingPage>;
-export type SourceState = z.infer<typeof sourceState>;
-export type UsedOnPage = z.infer<typeof usedOnPage>;
 export type Change = z.infer<typeof changeSchema>;
 export type ResolvedNames = z.infer<typeof resolvedSchema>;
 export type RequestView = z.infer<typeof requestSchema>;

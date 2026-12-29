@@ -30,7 +30,8 @@ function lacksAlt({ kind, fields: { alt } }: CatalogItem): boolean {
   return alt === undefined || (typeof alt !== 'string' && Object.keys(alt).length === 0);
 }
 
-function fits(item: CatalogItem, { folder, kind, tags, query, withoutAlt }: ListInput): boolean {
+/** Whether an item is one of the list that these filters make. */
+export function fits(item: CatalogItem, { folder, kind, tags, query, withoutAlt }: Omit<ListInput, 'site'>): boolean {
   if (folder !== undefined && !item.path.startsWith(`${folder}/`)) return false;
   if (kind !== undefined && item.kind !== kind) return false;
   if (tags !== undefined && !tags.every((tag) => item.tags.includes(tag))) return false;

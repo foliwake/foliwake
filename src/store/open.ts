@@ -13,7 +13,13 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 import { cancelQuietly, readBounded, type StreamPutOptions } from '@foliwake/versioned-repository/store';
-import { createFilesystemStore, type FilesystemStore } from '@foliwake/versioned-repository/store/filesystem';
+import {
+  DATABASE_FILE,
+  createFilesystemStore,
+  type FilesystemStore,
+  openFilesystemStoreReadOnly,
+  type ReadOnlyFilesystemStore,
+} from '@foliwake/versioned-repository/store/filesystem';
 
 import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
 import { type CapabilityReport, checkStoreCapabilities as probeStore, probeKeys as probeKeysOf } from './capabilities.js';
@@ -53,8 +59,15 @@ async function putStreamIn(root: string, key: string, body: ReadableStream<Uint8
   return store.putStreamCreateOnly(key, body, options);
 }
 
+/** Marks a store as the folder it is over. */
+function asLocalBucket(store: LocalBucketStore): LocalBucketStore {
+  Object.defineProperty(store, LOCAL, { enumerable: false, value: true });
+  setStoreIdentity(store, `local:${store.root}`);
+  return store;
+}
+
 function localBucket(root: string): LocalBucketStore {
-  const store: LocalBucketStore = {
+  return asLocalBucket({
     kind: 'local',
     root,
     // async: a missing folder is a rejected promise, as an S3 store's failures are.
@@ -68,10 +81,50 @@ function localBucket(root: string): LocalBucketStore {
     putStreamCreateOnly: async (key, body, options) => putStreamIn(root, key, body, options),
     putIfMatch: async (key, bytes, token, contentType, options) =>
       backing(root).putIfMatch(key, bytes, token, contentType, options),
-  };
-  Object.defineProperty(store, LOCAL, { enumerable: false, value: true });
-  setStoreIdentity(store, `local:${root}`);
+  });
+}
+
+/** Folders opened to be read only (openStoreToRead), kept open as the others are. */
+const readers = new Map<string, ReadOnlyFilesystemStore>();
+const READER_BUSY_MS = 5000;
+
+/** The folder for a read that must change nothing: null when it holds no store yet, and none is made. */
+function reader(root: string): FilesystemStore | ReadOnlyFilesystemStore | null {
+  const known = opened.get(root) ?? readers.get(root);
+  if (known) return known;
+  if (!existsSync(root)) {
+    throw new StoreError('missing_bucket', `The storage folder ${root} does not exist.`, { status: 404 });
+  }
+  if (!existsSync(path.join(root, DATABASE_FILE))) return null;
+  const options = { root, databaseFile: DATABASE_FILE, busyTimeoutMs: READER_BUSY_MS };
+  const store = openFilesystemStoreReadOnly(options);
+  readers.set(root, store);
   return store;
+}
+
+const refuseWrite = async (): Promise<never> => {
+  throw new TypeError('This store was opened to be read only.');
+};
+
+const MISSING = { status: 'missing' } as const;
+
+/** The same folder for reads alone. One without a store answers as an empty bucket does. */
+function readableBucket(root: string): LocalBucketStore {
+  return asLocalBucket({
+    kind: 'local',
+    root,
+    get: async (key, options) => reader(root)?.get(key, options) ?? MISSING,
+    head: async (key) => reader(root)?.head!(key) ?? MISSING,
+    getStream: async (key, options) => reader(root)?.getStream!(key, options) ?? MISSING,
+    heldByStream: async (key) => reader(root)?.heldByStream!(key) ?? 0,
+    readBounded: async (key, maxBytes, options) => {
+      const store = reader(root);
+      return store === null ? MISSING : readBounded(store, key, maxBytes, options);
+    },
+    putCreateOnly: refuseWrite,
+    putStreamCreateOnly: refuseWrite,
+    putIfMatch: refuseWrite,
+  });
 }
 
 /** Whether a store is a local folder (no HEAD bucket, no probe deletion, no request signing). */
@@ -82,6 +135,16 @@ export function isLocalStore(store: Store | null | undefined): store is LocalBuc
 /** The site's store as its configuration names it. */
 export function openStore(config: S3StoreOptions): Store {
   return isFileEndpoint(config.endpoint) ? localBucket(fileBucketRoot(config.endpoint, config.bucket)) : createS3Store(config);
+}
+
+/**
+ * The same store for work that only reads it. A local folder is opened read-only, and one that holds no store yet stays
+ * as it is: opening it to write would make a database in it.
+ */
+export function openStoreToRead(config: S3StoreOptions): Store {
+  return isFileEndpoint(config.endpoint)
+    ? readableBucket(fileBucketRoot(config.endpoint, config.bucket))
+    : createS3Store(config);
 }
 
 /**
@@ -159,14 +222,18 @@ export async function deleteProbeObject(store: Store, key: string): Promise<void
 
 /** Removes a local bucket this process created (sites.create's rollback): closes its database, then deletes the folder. */
 export async function removeLocalBucket(store: LocalBucketStore): Promise<void> {
-  opened.get(store.root)?.close();
-  opened.delete(store.root);
+  for (const stores of [opened, readers]) {
+    stores.get(store.root)?.close();
+    stores.delete(store.root);
+  }
   invalidateStoreCapabilities(store);
   rmSync(store.root, { recursive: true, force: true });
 }
 
 /** Closes the local stores this process opened (tests; a server at exit). */
 export function closeLocalStores(): void {
-  for (const store of opened.values()) store.close();
-  opened.clear();
+  for (const stores of [opened, readers]) {
+    for (const store of stores.values()) store.close();
+    stores.clear();
+  }
 }

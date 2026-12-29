@@ -104,6 +104,7 @@ function checkFenceMarkdown(
           field: item.field,
           message: issue.message,
           fix: issue.fix,
+          asset: issue.asset,
         }),
       );
     }

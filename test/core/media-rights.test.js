@@ -25,6 +25,7 @@ const CALLS = {
   list: () => ({ site: 'a' }),
   get: () => ({ site: 'a', item: item.path }),
   uses: () => ({ site: 'a', item: item.path }),
+  unused: () => ({ site: 'a' }),
   resolve: () => ({ site: 'a', names: [item.path] }),
   tree: () => ({ site: 'a' }),
   tags: () => ({ site: 'a' }),

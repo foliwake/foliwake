@@ -78,11 +78,11 @@ async function fileImage(facts: ImageLookupFacts, reference: string): Promise<Fo
 export function noteOnce(
   { report, assetNotes }: Pick<ImageLookupFacts, 'report' | 'assetNotes'>,
   note: AssetNote,
-  at: SourcePosition,
+  { at, asset }: { at: SourcePosition; asset: string },
 ): void {
   if (assetNotes.has(note.message)) return;
   assetNotes.add(note.message);
-  report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix);
+  report('CONTENT_ASSET_UNCHECKED', at, note.message, note.fix, { asset });
 }
 
 const NO_ALT_FIX =
@@ -113,8 +113,10 @@ async function assetImage(
   const { source, id, lang } = facts.result;
   const place: AssetPlace = { reference: reference.trim(), occ: occurrence, use: 'image', source, pageId: id };
   const asset = await facts.assets.resolve(place);
+  // The caller reports what is returned; a description that fails to be made ends the whole build.
+  if (asset.kind !== 'unchecked') facts.assets.checked?.(place);
   if (asset.kind === 'problem') return { ok: false, code: asset.code, message: asset.message, fix: asset.fix };
-  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, at);
+  if (asset.kind === 'unchecked') noteOnce(facts, asset.note, { at, asset: place.reference });
   const description = await facts.describeAsset(asset, place);
   if (!description.ok) return refusedDescription(description);
   if (asset.kind === 'unchecked') return { ok: true, description, altFor: itemAlt(undefined) };

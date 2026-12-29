@@ -7,7 +7,7 @@ import { checkBinding } from '../sites/binding.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { DEFAULT_ORG } from '../sites/org.js';
 import { type SnapshotId, readManifest } from '../sources/snapshots.js';
-import { openStore } from '../store/index.js';
+import { openStoreToRead } from '../store/index.js';
 import type { Store } from '../store/types.js';
 import type { AssetCatalog, CheckedAssetsOptions, FrozenNames } from './page-assets.js';
 import { openSiteCatalog } from './site-catalog.js';
@@ -25,9 +25,9 @@ const catalogIn = (site: SiteOfCatalog, store: Store) =>
     lockWaitMs: site.lockWaitMs,
   });
 
-/** The site's store, once it is known to be the site's. */
+/** The site's store to read the catalog in, once it is known to be the site's. */
 async function boundStore(site: CredentialedSite): Promise<Store> {
-  const store = openStore(site.store);
+  const store = openStoreToRead(site.store);
   await checkBinding({ store, site, intent: 'use' });
   return store;
 }
