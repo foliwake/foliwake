@@ -4,7 +4,16 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -122,6 +131,10 @@ describe('the manifest of an instance and the files must agree', () => {
     assert.ifError(error);
     assert.deepEqual(readdirSync(data).sort(), ['foliwake.env', 'state']);
     assert.deepEqual(readdirSync(settingsDir).sort(), ['.env', 'compose.yaml', 'include']);
+    // The archive written here gives every file the mode 644.
+    for (const name of ['.env', 'compose.yaml', 'include/proxy.conf']) {
+      assert.equal(statSync(path.join(settingsDir, name)).mode & 0o777, 0o600, name);
+    }
   });
 
   test('a file that is changed, missing, added or cut off', T, async () => {

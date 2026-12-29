@@ -4,6 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -105,6 +106,25 @@ describe('what the archive of an instance holds', () => {
     const state = new DatabaseSync(path.join(target, 'data', STATE), { readOnly: true });
     assert.equal(state.prepare('SELECT count(*) AS n FROM operations').get().n, 4);
     state.close();
+  });
+
+  test('two names of one file, as Git makes them, and a name with special characters come back', T, async () => {
+    const folder = await instanceFolder(tmp);
+    const [one, two, odd] = ['object', 'second name', 'a\nb "c" \\d'].map((name) => path.join(folder.data, name));
+    writeFileSync(one, 'shared');
+    linkSync(one, two);
+    writeFileSync(odd, 'odd');
+    const { error, outFile } = await backup(folder);
+    assert.ifError(error);
+    const target = path.join(mkdtempSync(path.join(tmp, 'names-')), 'data');
+    await restoreDataDir(target, outFile);
+    for (const [file, text] of [
+      [one, 'shared'],
+      [two, 'shared'],
+      [odd, 'odd'],
+    ]) {
+      assert.equal(readFileSync(path.join(target, path.basename(file)), 'utf8'), text);
+    }
   });
 
   test('no secret is in the manifest, the messages or the summary', T, async () => {
