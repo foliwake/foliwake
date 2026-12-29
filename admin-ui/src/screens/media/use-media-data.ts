@@ -1,5 +1,5 @@
-// All that the Media screen reads of a site, and one way to read it again: the list, how many files it has, the
-// folders, the tags, the trash and the files on no page belong together, so no answer is left behind that others are told by.
+// All that the Media screen reads of a site, and one way to read it again. The list, the number of its files, the
+// folders, the tags, the trash and the files on no page belong together: none stays behind when the others are read.
 import { useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
