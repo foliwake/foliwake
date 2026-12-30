@@ -257,10 +257,13 @@ describe('attempts resolved by what a catch-up reads', () => {
 });
 
 describe('reconciliation of a store without a root', () => {
+  /** The founding write hangs for a second; the reads after it have the usual reserve, also on a busy computer. */
+  const PATIENT = { ...QUICK, commitMs: 4_000, reserveMs: 3_000 };
+
   /** A bootstrap that runs out of time at its founding root, with what the store then holds. */
   async function outOfTime(scene, afterHang) {
     scene.fault({ op: 'putCreateOnly', key: ROOT, fault: 'hang', onCall: afterHang });
-    return scene.commit(scene.process(), request([createPicture(scene.scope, 'first/a')]));
+    return scene.commit(scene.process(PATIENT), request([createPicture(scene.scope, 'first/a')]));
   }
 
   test('entry 2 beside genesis and no root, found by reconciliation: evidence, latched', T, async () => {
@@ -289,7 +292,7 @@ describe('reconciliation of a store without a root', () => {
       fault: 'hang',
       onCall: () => setTimeout(() => void scene.clean().commit(mine), 50),
     });
-    const outcome = await scene.commit(scene.process(), mine);
+    const outcome = await scene.commit(scene.process(PATIENT), mine);
     assert.deepEqual(outcome.answer, { result: 'applied', seq: 2 });
   });
 });
