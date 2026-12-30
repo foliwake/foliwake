@@ -22,17 +22,18 @@ export default class OperationGc extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { flags } = await this.parse(OperationGc);
-    const { chooseConfig, requireConfig } = await import('../../config-file.js');
+    const { requireConfigChoice } = await import('../../config-file.js');
     const { chooseSite } = await import('../../../sites/config.js');
     // Not the usual loader: it would make or migrate the database of sites.
     const { readProjectReadOnly } = await import('../../../sites/read-only-project.js');
     const { reportSite } = await import('../../../operations/detail-removal/site-report.js');
     const { detailReportLines } = await import('../../render/operation-gc.js');
-    const project = await readProjectReadOnly(requireConfig(flags.config));
+    const config = requireConfigChoice(flags.config);
+    const project = await readProjectReadOnly(config.file);
     const sites = flags.site === undefined ? [...project.sites.values()] : [chooseSite(project, flags.site)];
     const reports = [];
     for (const site of sites) reports.push(await reportSite(site));
-    const isNamed = chooseConfig(flags.config)?.source !== 'folder';
+    const isNamed = config.source !== 'folder';
     for (const line of detailReportLines(reports, { file: project.file, isNamed })) this.log(line);
     return { dryRun: true, sites: reports };
   }
