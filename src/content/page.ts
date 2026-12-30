@@ -25,7 +25,7 @@ import type { ComponentName } from './schemas.js';
 import { remarkTables } from './tables.js';
 import { checkHeadings, isFragmentField } from './page-headings.js';
 import type { SourcePosition } from '@foliwake/release-formats/yaml';
-import type { MediaProvider } from '../media/index.js';
+import type { ImageVariant, MediaProvider } from '../media/index.js';
 import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
@@ -36,7 +36,7 @@ import {
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
-import { firstPagePicture } from './page-picture.js';
+import { firstPagePicture, setPageImage } from './page-picture.js';
 import { type AssetStep, type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
@@ -72,6 +72,8 @@ export interface PageResult {
   fields?: FrontMatterResult['fields'];
   /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts). */
   image?: string;
+  /** Its candidates, widths ascending, as the media provider describes them. Present exactly when `image` is. */
+  imageSrcset?: ImageVariant[];
   /** The values a source path mapping rule gave this file (page-mapping.ts); absent without one. Part of its input digest. */
   mapped?: MappedValues;
   /**
@@ -330,7 +332,7 @@ async function renderPage(step: RenderStep): Promise<void> {
 function choosePageImage(result: PageResult, body: HastRoot): void {
   if (namesPageImage(result)) return;
   const picture = firstPagePicture(body);
-  if (picture !== null) result.image = picture.src;
+  if (picture !== null) setPageImage(result, picture);
 }
 
 // The prepared HTML of every component in the place of its node.

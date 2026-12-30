@@ -1,5 +1,6 @@
-// A site for the tests of the computed index property `image.src`: one page with a picture of the media catalog, one
-// with a picture of its own folder and one without, and the releases of its code. Not a test file: the tests import it.
+// A site for the tests of the computed index properties `image.src` and `image.srcset`: one page with a picture of the
+// media catalog, one with a picture of its own folder and one without, and the releases of its code. Not a test file:
+// the tests import it.
 import assert from 'node:assert/strict';
 
 import { indexKey, parseIndexObject } from '../../dist/publish/indexes.js';
@@ -44,10 +45,13 @@ export async function releasedCode(site, files) {
   return codeRelease;
 }
 
-/** The site with live `code` files, nothing published yet, and the red picture `garden/mulch` in its catalog. */
-export async function pictureSite({ code = { 'query.yaml': PICTURES }, hooks = {} } = {}) {
+/**
+ * The site with live `code` files, nothing published yet, and the red picture `garden/mulch` in its catalog; `options`:
+ * more settings of its publisher.
+ */
+export async function pictureSite({ code = { 'query.yaml': PICTURES }, hooks = {}, options = {} } = {}) {
   const pages = { cover: 'Text of the cover.', photo: 'Text of the photo.', plain: 'No picture.' };
-  const site = await assetSite({ pages, options: { hooks } });
+  const site = await assetSite({ pages, options: { ...options, hooks } });
   await site.write('cover', pages.cover, COVER);
   await site.write('photo', pages.photo, PHOTO);
   const item = await site.editor.create('garden/mulch', await picture(40, 20, COLOURS.red), { en: 'Mulch.' });

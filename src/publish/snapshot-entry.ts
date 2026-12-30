@@ -61,8 +61,12 @@ async function pageReferenceUploads(
 }
 
 // Page fields and the page image only on pages that have them, so other entries keep their digests.
-function pageFieldsRecord(page: PageResult): Pick<ContentEntry['metadata'], 'fields' | 'image'> {
-  return { ...(page.fields ? { fields: page.fields } : {}), ...(page.image ? { image: page.image } : {}) };
+function pageFieldsRecord(page: PageResult): Pick<ContentEntry['metadata'], 'fields' | 'image' | 'image_srcset'> {
+  return {
+    ...(page.fields ? { fields: page.fields } : {}),
+    ...(page.image ? { image: page.image } : {}),
+    ...(page.imageSrcset ? { image_srcset: page.imageSrcset } : {}),
+  };
 }
 
 // Every entry records its effective dialect, null for none.

@@ -88,7 +88,7 @@ export interface IndexRequest {
 }
 
 /** What a code release gives its indexes: `assetPrefix` is '' unless an index lists a computed property. */
-type CodeIndexInputs = Omit<IndexCodeInputs, 'mediaPrefix'> & { assetPrefix: string };
+type CodeIndexInputs = Omit<IndexCodeInputs, 'pictures'> & { assetPrefix: string };
 
 /** The index inputs of code releases (read once per code ID) and the indexes built from them. */
 export function indexBuilds(core: PublisherCore) {
@@ -150,9 +150,9 @@ export function indexBuilds(core: PublisherCore) {
     const { assetPrefix, ...inputs } = await indexInputsOf(code.id, code.record);
     if (inputs.config === null) return null;
     const rows = typeof entries === 'function' ? await entries() : entries;
-    const mediaPrefix = channel === 'live' ? assetPrefix : '';
+    const pictures = { channel, assetPrefix };
     const sitemapOrigin = intent.sitemap_origin ?? null;
-    return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, mediaPrefix }, sitemapOrigin));
+    return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, pictures }, sitemapOrigin));
   }
 
   return { prepareIndexes };

@@ -83,7 +83,11 @@ test('an index without a computed property has the bytes, the digest and the ETa
     'version: 1\nindices:\n  pages:\n    include: ["/**"]\n    target: /pages.json\n' +
     '    properties: [id, title, description, lang, image, tags]\n';
   const { config } = parseQueryConfig(Buffer.from(query));
-  const [index] = buildIndexes(entries, { config, shellLang: 'en', mediaPrefix: PREFIX }).indexes;
+  const [index] = buildIndexes(entries, {
+    config,
+    shellLang: 'en',
+    pictures: { channel: 'live', assetPrefix: PREFIX },
+  }).indexes;
   // Written by the engine before it had computed properties.
   assert.equal(
     index.bytes.toString('utf8'),
@@ -107,7 +111,9 @@ test('a picture URL over the length of a cell refuses the build and names the in
     () => buildIndexes(entries, { config, shellLang: 'en' }),
     (error) =>
       error.code === 'PUBLISH_INDEX_LIMIT' &&
-      /"pages" \(\/pages\.json\) has a image\.src value of 1008 characters at \/cover/.test(error.message),
+      /"pages" \(\/pages\.json\) has a image\.src value of 1008 characters on page "cover" \(\/cover\)/.test(
+        error.message,
+      ),
   );
 });
 

@@ -120,7 +120,7 @@ async function recovered(site, armed, { channel, start, edit, other, damage = ()
 const promoted = async (site, files) =>
   site.publisher.promoteCode({ ...by, codeRelease: await preparedCode(site, files) });
 const liveRelease = async (site) => (await releaseAt(site, 'live')).id;
-const withoutImage = ({ metadata: { image, ...metadata }, ...entry }) => ({ ...entry, metadata });
+const withoutImage = ({ metadata: { image, image_srcset, ...metadata }, ...entry }) => ({ ...entry, metadata });
 
 /** Runs `refused` and checks that it changed nothing on live; returns its message. */
 async function refusal(site, code, refused) {
@@ -148,6 +148,8 @@ test('on and off by a rebuild: only the image of pages that name none changes, a
       assert.notEqual(entryDigest(on[page], 2), entryDigest(before[page], 2));
     }
     assert.equal(on.mulch.metadata.image, on.named.metadata.image, 'the same picture, chosen and named');
+    assert.deepEqual(on.mulch.metadata.image_srcset, on.named.metadata.image_srcset);
+    assert.equal(on.mulch.metadata.image_srcset[0].url, on.mulch.metadata.image, 'one size: a small picture');
     assert.deepEqual(await column(site, 'live', 'image.src'), { ...(await recorded(site, 'live')), '/plain': '' });
 
     await migrated(site, OFF);

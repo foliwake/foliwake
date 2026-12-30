@@ -194,10 +194,11 @@ for (const [what, [line, code]] of Object.entries(WRONG)) {
 
 test('the setting changes only the image of a page: the body, media, inputs and uses are the same', async () => {
   const body = `:::photo\n\n${road}\n\n:::\n\n![Bound](asset:bound)\n\n${next}`;
-  const { image, ...on } = await pageOf(body);
-  const { image: none, ...off } = await pageOf(body, { pageImage: null });
+  const { image, imageSrcset, ...on } = await pageOf(body);
+  const { image: none, imageSrcset: noSizes, ...off } = await pageOf(body, { pageImage: null });
   assert.match(image, /road/);
-  assert.equal(none, undefined);
+  assert.deepEqual(imageSrcset, [{ width: 24, url: image }]);
+  assert.deepEqual([none, noSizes], [undefined, undefined]);
   assert.equal(on.assets.uses.length, 1);
   assert.deepEqual(on, off);
 });

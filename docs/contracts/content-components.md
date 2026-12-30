@@ -59,7 +59,16 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
 - Anything else is `CONTENT_FRONT_MATTER_FIELD_TYPE`: a number or boolean is not coerced ("quote it"), a mapping or a nested list is refused. (The front matter YAML has no date type: `date: 2026-11-14` is the text `"2026-11-14"`.) A value or list over its limit, or a page with more than 32 page fields, is `CONTENT_FRONT_MATTER_FIELD_LIMIT`.
 - A page field whose name is one edit away from a known key (`descripton`, `templte`), or from a page field a path mapping rule of the page's source writes (`subtopcs` next to a rule's `subtopics`), is kept, with the warning `CONTENT_FRONT_MATTER_FIELD_SUSPECT` naming the key it resembles; the page still renders.
 - Page fields carry no meaning for the engine and are not rendered in the body. Only the fields the code release's `site.yaml` lists in `head.fields` are named in the page's `<head>` when it is served, one `<meta name="foliwake:field:<name>" content="<text>">` per text (releases-delivery.md §7, amendment 2026-11-25); the stored body never changes for them. They are recorded as `entry.metadata.fields` (name → text or list, in front matter order) **only on pages that have some**, so other entries keep their digests, and a query index can list them as columns (releases-delivery.md, `query.yaml` properties). A known key never becomes a page field.
-- **Page image** (amendment 2026-12-05). The page field `image` names the page's link preview image: one path relative to the page, an art key or a catalogue reference (`asset:…`), checked and described exactly like a body image (so it is part of `media`, the source digest and the publication), with the same diagnostics, reported at the front matter with `field: "image"`; a list is `CONTENT_IMAGE_PATH`. The URL of its largest variant (`src`) is recorded as `entry.metadata.image`, only on pages that name one or get one from `pageImage: first` (next item). It is the engine's own `/media/<sha256>.<ext>`, also when a CDN resizes the page's images: the CDN's URLs are in `srcset` only (§4.2). A query index gives it as `image.src` (releases-delivery.md §3.7). It stays a page field as well. Composition: releases-delivery.md §7, amendment 2026-12-05.
+- **Page image** (amendment 2026-12-05). The page field `image` names the page's link preview image: one path relative
+  to the page, an art key or a catalogue reference (`asset:…`), checked and described exactly like a body image (so it
+  is part of `media`, the source digest and the publication), with the same diagnostics, reported at the front matter
+  with `field: "image"`; a list is `CONTENT_IMAGE_PATH`. The URL of its largest variant (`src`) is recorded as
+  `entry.metadata.image`, only on pages that name one or get one from `pageImage: first` (next item). It is the engine's
+  own `/media/<sha256>.<ext>`, also when a CDN resizes the page's images: the CDN's URLs are in `srcset` only (§4.2).
+  Beside it `entry.metadata.image_srcset` records every variant, `{width, url}` with widths ascending, the same
+  candidates that a body image has in `srcset` (since 2026-12-30). A query index gives them as `image.src` and
+  `image.srcset` (releases-delivery.md §3.7). It stays a page field as well. Composition: releases-delivery.md §7,
+  amendment 2026-12-05.
 - **The first picture as the page image** (amendment 2026-12-30). With `pageImage: first` in `site.yaml` of the code a
   page is compiled with, a page without the page field `image` has the first eligible picture of its body as its page
   image: the first `<img>` in document order of the finished body, after all blocks and pictures are placed. A page
@@ -74,8 +83,9 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
   - Eligibility belongs to the place, not to the file: a file that is decorative at one place and content at a later one
     is chosen for the later one.
   - The choice adds no use, upload or input: the body, `media`, the source digest and the bindings of an entry are the
-    same with and without it. Only `metadata.image` differs, and with it the entry digest. (The migration that turns the
-    setting on compiles with other code, so entries that record their code have another `compiled_with` too.)
+    same with and without it. Only `metadata.image` and `metadata.image_srcset` differ, and with them the entry digest.
+    (The migration that turns the setting on compiles with other code, so entries that record their code have another
+    `compiled_with` too.)
   - `page check`, `dev`, preview and publication choose alike. Turning the setting on or off for a site with live pages
     needs a whole-site migration (releases-delivery.md §6.12).
 

@@ -274,17 +274,18 @@ indices:
 |---|---|
 | `id`, `title`, `description` | The page's own. |
 | `lang` | The page's own, else `en`. |
-| `image.src` | The address of the page's picture, or `""` without one. |
+| `image.src` | The address of the page's picture in its largest size, or `""` without one. |
+| `image.srcset` | The addresses of all its sizes with their widths, for the `srcset` of an `<img>`, or `""`. |
 | a page field name: a lower-case letter, then lower-case letters, digits and `_`, at most 32 characters | The [page field](/guide/writing-content) of that name, as the author wrote it. A list is JSON text. |
 
 A long index is read in parts, with `?offset=` and `?limit=` (at most 1,000 rows at a time).
 
-::: warning Update first, then use `image.src` or more than 10 properties
-Either one needs newer versions. Before a code release has `image.src`, or an index with 11 to 20 properties, update
-every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and `@foliwake/site-check`.
-An older server refuses such a code release, and with one live it can neither publish nor preview the site. (An older
-Worker still serves these indexes; it is updated to be on the safe side.) Before you go
-back to an older server, make a code release live that has neither.
+::: warning Update first, then use a picture property or more than 10 properties
+Each of them needs newer versions. Before a code release has `image.src` or `image.srcset`, or an index with 11 to 20
+properties, update every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and
+`@foliwake/site-check`. An older server refuses such a code release, and with one live it can neither publish nor
+preview the site. (An older Worker still serves these indexes; it is updated to be on the safe side.) Before you go back
+to an older server, make a code release live that has none of them.
 :::
 
 ### A catalogue with pictures {#catalogue-with-pictures}
@@ -341,10 +342,49 @@ for (const page of data) {
 - `image` without `.src` is what the author wrote, such as `./images/fern.jpg`. It is no address.
 - Pictures under `/media/` are public once a page that shows them is published. With access control on, an index is open
   only if every page it lists is open: one restricted page closes the whole index.
-- Pages that are live already need no new publication: the column is there with the code release that adds it.
+- Pages that are live already need no new publication for `image.src`: the column is there with the code release that
+  adds it.
 
-Without `pageImage: first`, a page without `image` has no picture here. An index does not give the smaller sizes of a
-picture yet ([limitations](/reference/limitations#head-and-chrome)).
+Without `pageImage: first`, a page without `image` has no picture here.
+
+#### Smaller sizes for small cards {#catalogue-srcset}
+
+`image.src` is the largest size of the picture, which is too much for a small card. Add `image.srcset` to `properties`,
+and the row also has every size: 480, 960 and 1600 pixels wide where the picture is wider than that, and its own width.
+A small picture and a GIF have one.
+
+```json
+{
+  "path": "/plants/fern",
+  "image.src": "/media/3f1c….jpg",
+  "image.srcset": "/media/81aa….jpg 480w, /media/c05e….jpg 960w, /media/3f1c….jpg 1200w"
+}
+```
+
+The browser takes the size that fits. Tell it in `sizes` how wide a card is; only your page knows that. Here a card is
+as wide as the window on a phone, and 300 pixels elsewhere:
+
+```js
+if (page['image.srcset'] !== '') {
+  const resolved = page['image.srcset'].split(', ').map((candidate) => {
+    const [address, width] = candidate.split(' ');
+    return `${new URL(address, index).href} ${width}`;
+  });
+  picture.sizes = '(max-width: 40rem) 100vw, 300px';
+  picture.srcset = resolved.join(', ');
+}
+```
+
+Set `sizes` and `srcset` before `src`, or the browser may load the largest size first. When the page and the index have
+the same host, the text can go into `srcset` as it is.
+
+- **Pages published with an older version have `""` here** until they are published again. A page with a picture then
+  counts as changed even if nobody edited it, because its entry gets the sizes. A preview that was reviewed before the
+  server was updated has to be made and reviewed again for such pages.
+- With a [CDN that resizes the pictures](/guide/configuration-storage) the addresses are those of the CDN on live. A
+  preview has one size, the stored picture.
+- A cell has at most 1,000 characters. Only a CDN with a host name of about 100 characters or more goes over it: the
+  publication is refused then (`PUBLISH_INDEX_LIMIT`). Use a shorter name, or leave `image.srcset` out.
 
 ## `query.yaml`: `sitemap.target`
 

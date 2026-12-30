@@ -9,10 +9,17 @@ import { type MarkdownAlt, isDecorative } from './image-alt.js';
 import type { PlacedImage } from './image-html.js';
 import { imagesOf } from './image-loading.js';
 import type { FoundImage } from './image-lookup.js';
+import type { PageResult } from './page.js';
 
 /** The picture found for a place, with the alt text that the author wrote there. */
 export function placedImage({ description, isStandIn }: FoundImage, written: MarkdownAlt): PlacedImage {
   return { ...description, standsForPage: !isStandIn && !isDecorative(written) };
+}
+
+/** Records the page image of a page: its URL, the largest variant, and its candidates. */
+export function setPageImage(result: PageResult, picture: DescribedImage): void {
+  result.image = picture.src;
+  result.imageSrcset = picture.srcset;
 }
 
 /** The first picture of a finished body, in document order, that may stand for the page; null without one. */
