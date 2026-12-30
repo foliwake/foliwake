@@ -1,9 +1,11 @@
-// The copies must not lie in a bucket that the instance uses itself: whoever breaks the one would take the other with it,
-// and the rules for the copies (locks, expiry) would hold for the site's own objects.
+// The copies must not lie in a bucket that a site is stored in: whoever breaks the one would take the other with it, a
+// reset of the site's storage deletes all that is in its bucket, and the rules for the copies (locks, expiry) would
+// hold for the site's own objects.
 import { z } from 'zod';
 
 import { isFileEndpoint, normalizeEndpoint } from '../../../sites/storage-config.js';
 import { DataBackupError } from '../data-files.js';
+import type { BackupBucket } from './backup-bucket.js';
 
 export interface UsedStorage {
   /** `the site "docs"`, `the default storage of new sites` */
@@ -44,9 +46,30 @@ export function refuseOwnStorage(backup: Bucket, used: readonly UsedStorage[]): 
   const own = used.find((storage) => storage.bucket === backup.bucket && isSamePlace(backup, storage));
   if (!own) return;
   throw new DataBackupError(
-    `The bucket ${backup.bucket} is the storage of ${own.what}. A backup needs a bucket of its own, best with another ` +
-      'provider or account. Nothing was sent.',
+    `The bucket ${backup.bucket} is the storage of ${own.what}. A backup needs a bucket of its own, best with ` +
+      'another provider or account. Nothing was sent.',
   );
+}
+
+/** The storage of a site has one or both: the first once it is bound to the site, the second once it is live. */
+export const SITE_MARKERS = ['site.json', 'refs/live.json'] as const;
+
+/**
+ * Refuses a bucket that has what the storage of a site has, whichever server the site is of. True: it has none of it;
+ * false: this key may not look, so it is not known.
+ */
+export async function refuseSiteStorage(bucket: BackupBucket): Promise<boolean> {
+  let isKnown = true;
+  for (const marker of SITE_MARKERS) {
+    const isThere = await bucket.holds(marker);
+    if (isThere) {
+      throw new DataBackupError(
+        `The bucket is the storage of a site (it has ${marker}). A backup needs a bucket of its own. Nothing was sent.`,
+      );
+    }
+    if (isThere === null) isKnown = false;
+  }
+  return isKnown;
 }
 
 const asPattern = (template: string): RegExp => {
@@ -67,7 +90,8 @@ export function storageWarnings(backup: Bucket, used: readonly UsedStorage[]): s
   return [
     ...elsewhere.map(
       ({ what }) =>
-        `${what} has a bucket of the same name at another address. If both addresses lead to one bucket, take another one.`,
+        `${what} has a bucket of the same name at another address. ` +
+        'If both addresses lead to one bucket, take another one.',
     ),
     ...coming.map(
       ({ what }) => `The name of the bucket fits ${what}: a new site could get this very bucket. Take another name.`,

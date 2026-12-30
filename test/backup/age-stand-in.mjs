@@ -30,6 +30,8 @@ const write = (bytes) => {
 
 async function encrypt() {
   if (mode === 'plain') return void (await copy());
+  if (mode === 'short') return write(Buffer.from(HEADER));
+  if (mode === 'hang') return void setInterval(() => {}, 1000);
   const seed = randomBytes(16).toString('hex');
   write(Buffer.from(`${HEADER}${JSON.stringify({ seed, for: all('--recipient') })}\n`));
   const cipher = createCipheriv('aes-256-gcm', keyOf(seed), Buffer.alloc(12));

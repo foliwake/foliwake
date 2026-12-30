@@ -15,6 +15,7 @@ import { backupDataDir } from '../../dist/server/data-backup.js';
 import { withFileLock } from '../../dist/shared/file-lock.js';
 import { useStandIn } from './age.js';
 import {
+  addSiteIn,
   PART,
   folderIn,
   hurried,
@@ -273,6 +274,15 @@ describe('what leaves the computer', () => {
     assert.deepEqual([s3.count('create'), s3.count('part'), s3.count('put')], [0, 0, 0]);
   });
 
+  test('a program that gives out less than it read, or nothing any more: no copy', T, async () => {
+    age.setMode('short');
+    assert.match(await messageOf(send()), /gave out less than/);
+    assertNothingKept();
+    age.setMode('hang');
+    assert.match(await messageOf(send({ patience: hurried(null, { silenceMs: 200 }) })), /gave out nothing any more/);
+    assertNothingKept();
+  });
+
   test('without the program the message says how to get it, and nothing is asked of the bucket', T, async () => {
     const { PATH } = process.env;
     process.env.PATH = folderIn(tmp, 'empty');
@@ -420,6 +430,14 @@ describe('refused before anything is sent', () => {
     const amazon = [{ what: 'a site', endpoint: 'https://s3.amazonaws.com', bucket: 'site' }];
     const regional = { endpoint: 'https://s3.eu-central-1.amazonaws.com', bucket: 'site' };
     assert.throws(() => refuseOwnStorage(regional, amazon), /is the storage of a site/);
+  });
+
+  test('the storage of a site that the archive knows, by the command', T, async () => {
+    const other = await makeArchive(tmp, { prepare: (data) => addSiteIn(data, s3) });
+    const ran = await runCli(['data', 'backup-send', '--from', other.file, '--settings', settingsFile]);
+    assert.equal(ran.code, 1);
+    assert.match(saidBy(ran), /The bucket copies is the storage of the site "shop"/);
+    assert.equal(s3.calls.length, 0);
   });
 
   test('an archive of the data alone, a damaged one, and no archive', T, async () => {

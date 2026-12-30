@@ -9,12 +9,11 @@ import { type Encrypted, encryptFile, requireAge } from './age.js';
 import { BackupBucket } from './backup-bucket.js';
 import { Journal } from './journal.js';
 import type { CopyKind } from './names.js';
-import { refuseOwnStorage, storagesOf } from './own-storage.js';
+import { refuseOwnStorage, refuseSiteStorage, storagesOf } from './own-storage.js';
 import { type Patience, patience } from './patience.js';
 import { type Copy, type CopySource, hasMonthly, isInFuture, sourceOf } from './record.js';
 import { type BackupSettings, readBackupSettings, requireRecipients } from './settings.js';
 import { StateFile } from './state-file.js';
-import { partBytesFor } from './upload.js';
 
 export interface SendRequest {
   archive: string;
@@ -60,12 +59,12 @@ async function manifestIn(file: string) {
 function encrypted({ file, facts }: Archive, recipients: readonly string[], signal: AbortSignal): Encrypted {
   const fd = openSync(file, 'r');
   try {
-    const { output, done } = encryptFile(fd, recipients, signal);
+    const { output, done, stop } = encryptFile(fd, recipients, signal);
     const unchanged = done.then(() => {
       if (archiveAt(file).facts !== facts) throw new DataBackupError(`${file} changed while it was sent.`);
     });
     unchanged.catch(() => {});
-    return { output, done: unchanged };
+    return { output, done: unchanged, stop };
   } finally {
     closeSync(fd); // `age` has its own handle on it
   }
@@ -92,7 +91,7 @@ async function sendCopy(sending: Sending, kind: CopyKind, onUploaded: (copy: Cop
   const { settings, bucket, archive, source, patience: options, log } = sending;
   const now = (): string => options.clock.now().toISOString();
   const file = encrypted(archive, settings.recipients, options.signal);
-  const object = await bucket.upload(kind, file, partBytesFor(archive.bytes), log);
+  const object = await bucket.upload(kind, file, archive.bytes, log);
   const uploaded = { at: now(), ...source, ...object };
   await onUploaded(uploaded);
   log(`Uploaded: ${object.object} (${object.bytes} bytes, encrypted). Reading it back …`);
@@ -126,9 +125,13 @@ function tellFutureArchive({ source, patience: { clock }, log }: Sending): void 
   );
 }
 
+const SITE_NOT_KNOWN =
+  'This key may not look whether the bucket is the storage of a site. Make sure that none is stored in it.';
+
 async function send(sending: Sending): Promise<SendSummary> {
   const { bucket, journal, patience: options, log } = sending;
   tellFutureArchive(sending);
+  if (!(await refuseSiteStorage(bucket))) log(SITE_NOT_KNOWN);
   // Asked first: a wrong key or address is told before hours of upload.
   await bucket.recordOrTold(log);
   options.signal.throwIfAborted();

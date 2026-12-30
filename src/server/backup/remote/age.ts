@@ -1,5 +1,5 @@
-// The official `age` program, as a process of its own. It reads the archive itself and gives out encrypted bytes, so the
-// engine never handles unencrypted ones on their way to a bucket. Its own messages are not passed on: one about a
+// The official `age` program, as a process of its own. It reads the archive itself and gives out encrypted bytes, so
+// the engine never handles unencrypted ones on their way to a bucket. Its own messages are not passed on: one about a
 // private key could quote it.
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
@@ -13,6 +13,7 @@ const MISSING =
 /** What every file of `age` begins with. */
 const HEADER = Buffer.from('age-encryption.org/v1\n');
 const MAX_WORDS = 4096;
+const VERSION_MS = 20_000;
 
 type Stdio = 'ignore' | 'pipe' | number;
 
@@ -46,14 +47,20 @@ const isDiskFull = (words: string): boolean => /no space left|quota exceeded/i.t
 
 /** Refuses when the program is missing, before any work that would need it. */
 export async function requireAge(): Promise<void> {
-  const { code } = await run(['--version'], ['ignore', 'ignore']).ended;
-  if (code !== 0) throw new DataBackupError('The program `age` does not work here (`age --version` failed).');
+  const signal = AbortSignal.timeout(VERSION_MS);
+  const broken = new DataBackupError('The program `age` does not work here (`age --version` failed).');
+  const { code } = await run(['--version'], ['ignore', 'ignore'], signal).ended.catch((error: unknown) => {
+    throw signal.aborted ? broken : error;
+  });
+  if (code !== 0) throw broken;
 }
 
 /** An encrypted file on its way. `done` fails when the output is not all of it. */
 export interface Encrypted {
   output: Readable;
   done: Promise<void>;
+  /** Ends the program if it still runs. */
+  stop(): void;
 }
 
 /** Encrypts the open file `fd`, from its present place to its end, for all of `recipients`. */
@@ -64,7 +71,7 @@ export function encryptFile(fd: number, recipients: readonly string[], signal?: 
     if (code !== 0) throw new DataBackupError('`age` did not encrypt the archive: check the recipients, and the file.');
   });
   done.catch(() => {});
-  return { output: child.stdout!, done };
+  return { output: child.stdout!, done, stop: () => void child.kill() };
 }
 
 /** Whether these first bytes are those of an encrypted file: nothing else may be sent. */

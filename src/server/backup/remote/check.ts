@@ -1,5 +1,5 @@
-// `foliwake data backup-check`: would a backup arrive, and be read again? It tries what `backup-send` does, with a small
-// object, and says what it cannot know. Before it writes anything, it makes sure that the bucket is no storage of a site.
+// `foliwake data backup-check`: would a backup arrive, and be read again? It tries what `backup-send` does, with small
+// objects, and says what it cannot know. Before it writes anything, it looks whether a site is stored in the bucket.
 import { mkdtempSync, openSync, closeSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,10 +12,10 @@ import { sitesIn } from '../compare-storage.js';
 import { encryptFile, requireAge } from './age.js';
 import { BackupBucket } from './backup-bucket.js';
 import { type LockRules, readLockRules } from './lock-rules.js';
-import { type UsedStorage, refuseOwnStorage, storageWarnings } from './own-storage.js';
+import { SITE_MARKERS, type UsedStorage, refuseOwnStorage, refuseSiteStorage, storageWarnings } from './own-storage.js';
 import { type Patience, patience } from './patience.js';
 import { type BackupSettings, readBackupSettings, requireRecipients } from './settings.js';
-import { partBytesFor } from './upload.js';
+import type { Uploaded } from './upload.js';
 
 /** `unknown`: it cannot be seen from here, and somebody should look. */
 export type FindingKind = 'ok' | 'warning' | 'unknown';
@@ -72,32 +72,47 @@ async function storageFindings({ bucket }: BackupSettings, dataDir: string | nul
   return [ok('The bucket is no storage of this server.'), ...storageWarnings(bucket, used).map(warning)];
 }
 
+/** Throws when the bucket has what the storage of a site has. */
 async function siteFindings(bucket: BackupBucket): Promise<Finding[]> {
-  const holdsSite = await bucket.holdsSite();
-  if (holdsSite) {
-    throw new DataBackupError(
-      'The bucket is the storage of a site (it has a site.json). A backup needs one of its own.',
-    );
-  }
-  return holdsSite === null ? [ok('The key cannot read outside of its own folder in the bucket.')] : [];
+  const names = SITE_MARKERS.join(' and ');
+  if (await refuseSiteStorage(bucket)) return [ok(`The bucket has none of what the storage of a site has (${names}).`)];
+  return [
+    unknown(`This key may not look whether the bucket is the storage of a site (${names}). Make sure that it is none.`),
+  ];
 }
 
+const PROBE = 'foliwake data backup-check\n';
+
 /** Sends a few bytes the way of a copy: encrypted, in parts, read back. */
-async function trySending(settings: BackupSettings, bucket: BackupBucket, options: Patience): Promise<Finding[]> {
+async function trySending(settings: BackupSettings, bucket: BackupBucket, options: Patience): Promise<Uploaded> {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'foliwake-backup-check-'));
   try {
     const file = path.join(folder, 'text');
-    writeFileSync(file, 'foliwake data backup-check\n', { mode: 0o600 });
+    writeFileSync(file, PROBE, { mode: 0o600 });
     const fd = openSync(file, 'r');
     const encrypted = encryptFile(fd, settings.recipients, options.signal);
     closeSync(fd);
-    const uploaded = await bucket.upload('check', encrypted, partBytesFor(0), () => {});
+    const uploaded = await bucket.upload('check', encrypted, PROBE.length, () => {});
     await bucket.readBack(uploaded);
-    const said = `A small encrypted object was uploaded in parts and read back. It stays there: ${uploaded.object}`;
-    return [ok(`${said} (${uploaded.bytes} bytes).`)];
+    return uploaded;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+function sentFinding({ object, bytes }: Uploaded): Finding {
+  const said = 'A small encrypted object was uploaded in parts and read back. It stays there';
+  return ok(`${said}: ${object} (${bytes} bytes).`);
+}
+
+/** Throws when the service writes over what is there against the condition of the write. */
+async function tryConflicts(bucket: BackupBucket, { object }: Uploaded): Promise<Finding[]> {
+  const taken = await bucket.takenOver(MARKER, object);
+  if (taken.length === 0) return [ok('The service refuses a write whose condition does not hold, also in parts.')];
+  throw new DataBackupError(
+    `The service ignores the condition of a write. It took: ${taken.join('; ')}. Two runs could write over each ` +
+      "other's copies or records there, so it cannot be used for backups.",
+  );
 }
 
 /** The record of the last good copy is written over: the bucket must take a new version of the one that was read. */
@@ -139,7 +154,8 @@ export async function checkBackup(request: CheckRequest): Promise<Finding[]> {
   findings.push(...(await siteFindings(bucket)));
   await bucket.list('');
   findings.push(ok(`The key can list ${settings.instance}/ in the bucket.`));
-  findings.push(...(await trySending(settings, bucket, options)), ...recipientFindings(settings));
-  findings.push(...(await tryReplacing(bucket, options)));
+  const uploaded = await trySending(settings, bucket, options);
+  findings.push(sentFinding(uploaded), ...recipientFindings(settings));
+  findings.push(...(await tryReplacing(bucket, options)), ...(await tryConflicts(bucket, uploaded)));
   return [...findings, lockFinding(await readLockRules(settings.bucket)), ...NOT_TRIED];
 }

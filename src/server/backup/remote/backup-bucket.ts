@@ -5,7 +5,8 @@ import { type S3Store, createS3Store } from '../../../store/s3.js';
 import type { GetResult } from '../../../store/types.js';
 import { DataBackupError } from '../data-files.js';
 import type { Encrypted } from './age.js';
-import { TakerFailed, bucketFailure, isForbidden, telling } from './bucket-failure.js';
+import { TakerFailed, isForbidden, telling } from './bucket-failure.js';
+import { writesTakenOver } from './conditions.js';
 import { type CopyKind, isCopyName } from './names.js';
 import { type ReadRequest, type ReadResult, readObject } from './object-reader.js';
 import { type Patience, patiently } from './patience.js';
@@ -38,12 +39,15 @@ export class BackupBucket {
 
   /** The names below `<instance>/<folder>` and their sizes, in order: for copies, the oldest first. */
   async list(folder: string): Promise<{ key: string; size: number }[]> {
-    const listed: { key: string; size: number }[] = [];
-    await telling('The bucket could not be listed', async () => {
-      const pages = bucketAdmin(this.settings.bucket).list({ prefix: `${this.instance}/${folder}` });
-      for await (const page of pages) listed.push(...page);
+    return telling('The bucket could not be listed', () => this.#listed(`${this.instance}/${folder}`));
+  }
+
+  #listed(prefix: string): Promise<{ key: string; size: number }[]> {
+    return patiently(this.patience, async () => {
+      const listed: { key: string; size: number }[] = [];
+      for await (const page of bucketAdmin(this.settings.bucket).list({ prefix })) listed.push(...page);
+      return listed;
     });
-    return listed;
   }
 
   /** The copies of this instance in the bucket, the oldest first. */
@@ -55,10 +59,10 @@ export class BackupBucket {
       .sort((a, b) => (timeOf(a.key) < timeOf(b.key) ? -1 : 1));
   }
 
-  upload(kind: CopyKind, source: Encrypted, partBytes: number, log: (line: string) => void): Promise<Uploaded> {
+  upload(kind: CopyKind, source: Encrypted, plainBytes: number, log: (line: string) => void): Promise<Uploaded> {
     const { instance, patience } = this;
     return telling('The copy could not be uploaded', () =>
-      uploadEncrypted({ store: this.#store, instance, kind, source, partBytes, patience, log }),
+      uploadEncrypted({ store: this.#store, instance, kind, source, plainBytes, patience, log }),
     );
   }
 
@@ -125,15 +129,29 @@ export class BackupBucket {
     });
   }
 
-  /** Whether the bucket is the storage of a site, by the object that every one has; null: the key may not look. */
-  async holdsSite(): Promise<boolean | null> {
-    try {
-      const got = await patiently(this.patience, () => this.#store.get('site.json'));
-      return got.status === 'ok';
-    } catch (error) {
-      if (isForbidden(error)) return null;
-      throw bucketFailure('The bucket could not be read', error);
-    }
+  /** Whether an object with this whole name is in the bucket; null: the key may neither read nor list there. */
+  async holds(key: string): Promise<boolean | null> {
+    return telling(`It is not known whether the bucket has ${key}`, async () => {
+      try {
+        return (await patiently(this.patience, () => this.#store.get(key))).status === 'ok';
+      } catch (error) {
+        if (!isForbidden(error)) throw error;
+      }
+      try {
+        return (await this.#listed(key)).some((item) => item.key === key);
+      } catch (error) {
+        if (isForbidden(error)) return null;
+        throw error;
+      }
+    });
+  }
+
+  /** What the service took of three writes that it must refuse, over two objects of a check. Empty: it refused all. */
+  takenOver(small: string, inParts: string): Promise<string[]> {
+    const key = `${this.instance}/${small}`;
+    return telling('The conditions of a write could not be tried', () =>
+      writesTakenOver(this.#store, key, inParts, this.patience),
+    );
   }
 
   /** The record; null when there is none. One that cannot be read is an error (UnreadableRecord). */

@@ -1,13 +1,13 @@
-// One encrypted file into the bucket, as a multipart upload: one part is held in memory at a time, and nothing can be seen
-// under the name before all parts are joined. Whatever stops it, the upload is given up at the service; when even that is
-// impossible (a killed process, a lost network), parts without a name remain there, which no reader sees as a copy and
-// the bucket's rule for unfinished uploads removes.
+// One encrypted file into the bucket, as a multipart upload: one part is held in memory at a time, and nothing can be
+// seen under the name before all parts are joined. Whatever stops it, the upload is given up at the service; when even
+// that is impossible (a killed process, a lost network), parts without a name remain there, which no reader sees as a
+// copy and the bucket's rule for unfinished uploads removes.
 import { createHash } from 'node:crypto';
-import type { Readable } from 'node:stream';
 
-import { MultipartUploadGone, type StoredPart } from '@foliwake/versioned-repository/store';
+import { MultipartUploadGone, type StoredPart, type StreamPutOptions } from '@foliwake/versioned-repository/store';
 
-import { unlessAborted } from '../../../shared/idle-watch.js';
+import { IdleWatch, unlessAborted } from '../../../shared/idle-watch.js';
+import { watchedPieces } from '../../../shared/watched-pieces.js';
 import { within } from '../../../shared/within.js';
 import type { S3Store } from '../../../store/s3.js';
 import { DataBackupError } from '../data-files.js';
@@ -24,7 +24,7 @@ const PIECE = 256 * 1024;
 const GIVE_UP_MS = 15_000;
 
 /** The size of the parts of an archive: all alike, as some services ask, and few enough. */
-export const partBytesFor = (archiveBytes: number): number =>
+const partBytesFor = (archiveBytes: number): number =>
   Math.max(SMALLEST_PART, Math.ceil(archiveBytes / MOST_PARTS / MIB) * MIB);
 
 export interface UploadRequest {
@@ -32,7 +32,8 @@ export interface UploadRequest {
   instance: string;
   kind: CopyKind;
   source: Encrypted;
-  partBytes: number;
+  /** Of the file that is encrypted: what comes out must be larger. */
+  plainBytes: number;
   patience: Patience;
   log: (line: string) => void;
 }
@@ -45,23 +46,39 @@ export interface Uploaded {
 }
 
 /** The stream in parts. Every part is in the one buffer: the next one is read when this one is done with. */
-export async function* partsOf(source: Readable, buffer: Buffer): AsyncGenerator<Buffer> {
+async function* partsOf(source: AsyncIterable<Uint8Array>, buffer: Buffer): AsyncGenerator<Buffer> {
   let filled = 0;
-  for await (const chunk of source as AsyncIterable<Buffer>) {
+  for await (const chunk of source) {
     for (let at = 0; at < chunk.length;) {
       if (filled === buffer.length) {
         yield buffer;
         filled = 0;
       }
-      const copied = chunk.copy(buffer, filled, at);
-      filled += copied;
-      at += copied;
+      const fitting = chunk.subarray(at, at + buffer.length - filled);
+      buffer.set(fitting, filled);
+      filled += fitting.length;
+      at += fitting.length;
     }
   }
   if (filled > 0) yield buffer.subarray(0, filled);
 }
 
-function streamOf(part: Buffer, signal: AbortSignal): ReadableStream<Uint8Array> {
+/** What `age` gives out. A program that hangs is not waited for all night; the time of the uploads does not count. */
+function outputOf({ source, patience }: UploadRequest): AsyncGenerator<Uint8Array> {
+  const watch = new IdleWatch(patience.signal, patience.silenceMs);
+  const late = () => new DataBackupError('`age` gave out nothing any more. It was stopped, and nothing was kept.');
+  const pieces = source.output[Symbol.asyncIterator]() as AsyncGenerator<Uint8Array>;
+  return watchedPieces(async () => pieces, watch, late);
+}
+
+/** What a part states of itself. The MD5: a bucket that locks each new object takes none without a checksum header. */
+export const declaredOf = (part: Uint8Array): StreamPutOptions => ({
+  bytes: part.length,
+  sha256: createHash('sha256').update(part).digest('hex'),
+  contentMd5: createHash('md5').update(part).digest('base64'),
+});
+
+export function streamOf(part: Buffer, signal: AbortSignal): ReadableStream<Uint8Array> {
   let at = 0;
   return new ReadableStream<Uint8Array>({
     pull(controller) {
@@ -84,11 +101,13 @@ class Upload {
     private readonly id: string,
   ) {}
 
+  get bytes(): number {
+    return this.#bytes;
+  }
+
   async add(part: Buffer): Promise<void> {
     const { store, patience } = this.request;
-    // The MD5: a bucket that locks each new object takes no part without a checksum header.
-    const contentMd5 = createHash('md5').update(part).digest('base64');
-    const declared = { bytes: part.length, sha256: createHash('sha256').update(part).digest('hex'), contentMd5 };
+    const declared = declaredOf(part);
     const partNumber = this.#parts.length + 1;
     const send = () => store.putPart(this.object, this.id, partNumber, streamOf(part, patience.signal), declared);
     const { token } = await patiently(patience, () => unlessAborted(send(), patience.signal));
@@ -153,6 +172,9 @@ async function uploadParts(request: UploadRequest, parts: AsyncGenerator<Buffer>
     // The output of a program that failed ends like that of one that is done.
     await source.done;
     patience.signal.throwIfAborted();
+    if (upload.bytes <= request.plainBytes) {
+      throw new DataBackupError('`age` gave out less than the file has that it read. Nothing was kept.');
+    }
     return await upload.finish();
   } catch (error) {
     await upload.giveUp();
@@ -162,11 +184,11 @@ async function uploadParts(request: UploadRequest, parts: AsyncGenerator<Buffer>
 
 /** Uploads all of `source` to a new object, or nothing. */
 export async function uploadEncrypted(request: UploadRequest): Promise<Uploaded> {
-  const parts = partsOf(request.source.output, Buffer.allocUnsafe(request.partBytes));
+  const parts = partsOf(outputOf(request), Buffer.allocUnsafe(partBytesFor(request.plainBytes)));
   try {
     return await uploadParts(request, parts);
   } finally {
-    // Lets go of the output, which ends `age` when it still runs.
     await parts.return(undefined);
+    request.source.stop();
   }
 }

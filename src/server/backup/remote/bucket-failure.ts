@@ -8,7 +8,8 @@ interface Refusal {
   code: string | null;
 }
 
-const ANSWER = /\bHTTP (\d{3})(?: ([A-Za-z]{1,60})\b)?/;
+/** As the store tells a refusal, and as a listing does. */
+const ANSWER = /\b(?:HTTP|failed with) (\d{3})(?: ([A-Za-z]{1,60})\b)?/;
 
 export function refusalOf(error: unknown): Refusal {
   const [, status, code] = ANSWER.exec(error instanceof Error ? error.message : '') ?? [];

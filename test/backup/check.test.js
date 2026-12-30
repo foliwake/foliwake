@@ -1,5 +1,5 @@
-// `data backup-check` (src/server/backup/remote/check.ts): it tries what a backup needs, writes nothing into the storage
-// of a site, and says what it does not know.
+// `data backup-check` (src/server/backup/remote/check.ts): it tries what a backup needs, writes nothing into the
+// storage of a site (own-storage.test.js), and says what it does not know.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { checkBackup } from '../../dist/server/backup/remote/check.js';
 import { lockRulesOf } from '../../dist/server/backup/remote/lock-rules.js';
 import { instanceFolder } from '../server/instance-folder.js';
 import { useStandIn } from './age.js';
-import { hurried, messageOf, runCli, settingsText, writeSettings } from './fixture.js';
+import { addSiteIn, hurried, messageOf, runCli, saidBy, settingsText, writeSettings } from './fixture.js';
 import { SECRET_KEY, startBucket } from './s3-bucket.js';
 
 const T = { timeout: 60_000 };
@@ -45,7 +45,8 @@ test('good settings: what was tried, what stays in the bucket, what is not known
   assert.equal(marker, 'mytest/check/last-check.json');
   assert.equal(s3.keys().length, 2);
   const ok = textsOf(findings, 'ok').join('\n');
-  for (const said of [object, marker, 'no storage of this server', 'Recipients: 2']) assert.ok(ok.includes(said), said);
+  const words = ['no storage of this server', 'Recipients: 2', 'site.json and refs/live.json', 'refuses a write'];
+  for (const said of [object, marker, ...words]) assert.ok(ok.includes(said), said);
   assert.match(textsOf(findings, 'unknown').join('\n'), /can delete was not tried/);
   assert.equal(s3.count('delete'), 0);
 });
@@ -66,19 +67,13 @@ async function serverStoringIn(bucket) {
   return server.data;
 }
 
-test(
-  'a bucket that a new site could get is warned about; one of a site is refused, and nothing is written',
-  T,
-  async () => {
-    const dataDir = await serverStoringIn('foliwake-{site}');
-    const settingsFile = settingsWith({ BUCKET: 'foliwake-copies' });
-    const message = await messageOf(check({ dataDir, settingsFile }));
-    assert.match(message, /no such bucket/, 'it is not refused for its name');
-    s3.objects.set('site.json', { body: Buffer.from('{}'), etag: '"s"' });
-    assert.match(await messageOf(check()), /is the storage of a site/);
-    assert.deepEqual(s3.keys(), ['site.json']);
-  },
-);
+test('a bucket that a new site could get is not refused for its name', T, async () => {
+  const dataDir = await serverStoringIn('foliwake-{site}');
+  const settingsFile = settingsWith({ BUCKET: 'foliwake-copies' });
+  const message = await messageOf(check({ dataDir, settingsFile }));
+  assert.match(message, /no such bucket/, 'it is not refused for its name');
+  assert.deepEqual(s3.keys(), []);
+});
 
 test('the storage of the server itself is found in its data folder', T, async () => {
   const { refuseOwnStorage, storageWarnings } = await import('../../dist/server/backup/remote/own-storage.js');
@@ -91,6 +86,32 @@ test('the storage of the server itself is found in its data folder', T, async ()
   assert.equal(storageWarnings(backup, [own]).length, 1);
   assert.equal(storageWarnings({ ...backup, bucket: 'copies' }, [own]).length, 0);
   assert.throws(() => refuseOwnStorage(backup, [{ ...own, bucket: 'foliwake-copies' }]), /is the storage of/);
+});
+
+test('the storage of a configured site is refused by the command, before anything is asked of it', T, async () => {
+  const server = await instanceFolder(tmp);
+  await addSiteIn(server.data, s3);
+  const ran = await runCli(['data', 'backup-check', '--settings', settingsWith({}), '--data', server.data]);
+  assert.equal(ran.code, 1);
+  assert.match(saidBy(ran), /The bucket copies is the storage of the site "shop"/);
+  assert.equal(s3.calls.length, 0);
+});
+
+test('a service that ignores a condition is refused, whichever write it is of', T, async () => {
+  const ignored = {
+    'a new object over one': ({ kind, headers }) => kind === 'put' && headers['if-none-match'] === '*',
+    'a change of a version that is not there': ({ headers }) => headers['if-match'] !== undefined,
+    'an upload in parts over an object': ({ kind }) => kind === 'complete',
+  };
+  for (const [taken, ignores] of Object.entries(ignored)) {
+    s3.objects.clear();
+    s3.state.ignoresConditions = ignores;
+    const ran = await runCli(['data', 'backup-check', '--settings', settingsWith({}), '--data', data]);
+    assert.equal(ran.code, 1, taken);
+    assert.match(saidBy(ran), /ignores the condition of a write/);
+    for (const text of Object.keys(ignored)) assert.equal(saidBy(ran).includes(text), text === taken, text);
+  }
+  assert.deepEqual([...s3.uploads.keys()], []);
 });
 
 test('a service that takes no uploads in parts, or no conditions, is found out here', T, async () => {
@@ -118,7 +139,7 @@ test('the command: exit code 1 when a backup would fail, and no secret in what i
   const wrong = settingsWith({ ACCESS_KEY_ID: 'another-key' });
   const bad = await runCli(['data', 'backup-check', '--settings', wrong, '--data', data]);
   assert.equal(bad.code, 1);
-  assert.match(bad.stderr, /does not take the key/);
+  assert.match(saidBy(bad), /does not take the key/);
   for (const { stdout, stderr } of [good, bad]) assert.equal(`${stdout}${stderr}`.includes(SECRET_KEY), false);
 });
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { backupInstance } from '../../dist/server/data-backup.js';
-import { instanceFolder } from '../server/instance-folder.js';
+import { instanceFolder, registerSite } from '../server/instance-folder.js';
 import { KEY_ID, SECRET_KEY } from './s3-bucket.js';
 
 const CLI = fileURLToPath(new URL('../../src/cli/foliwake.js', import.meta.url));
@@ -16,9 +16,13 @@ export const PART = 16 * 1024 * 1024;
 
 export const folderIn = (tmp, name) => mkdtempSync(path.join(tmp, `${name}-`));
 
-/** The archive of an instance with `random` bytes in it that do not get smaller: `{ file, data }`. */
-export async function makeArchive(tmp, { size = 0, clock } = {}) {
+/**
+ * The archive of an instance with `random` bytes in it that do not get smaller: `{ file, data }`. `prepare(data)`
+ * changes the server before.
+ */
+export async function makeArchive(tmp, { size = 0, clock, prepare = () => {} } = {}) {
   const { data, instance } = await instanceFolder(tmp);
+  await prepare(data);
   const folder = folderIn(tmp, 'archive');
   writeFileSync(path.join(folder, 'random'), randomBytes(size || 4096));
   const file = path.join(folder, 'foliwake.tar.gz');
@@ -34,6 +38,12 @@ export async function makeArchive(tmp, { size = 0, clock } = {}) {
   });
   return { file, data };
 }
+
+/** One more site of the server, stored in a bucket of an S3 service. */
+export const addSiteIn = (data, { endpoint, bucket }) => {
+  const keys = { accessKeyEnv: 'FOLIWAKE_STORAGE_ACCESS_KEY_ID', secretKeyEnv: 'FOLIWAKE_STORAGE_SECRET_ACCESS_KEY' };
+  return registerSite(data, 'shop', { endpoint, region: 'us-east-1', bucket, ...keys });
+};
 
 export const settingsText = ({ endpoint, bucket }, recipients, more = {}) => {
   const values = {
