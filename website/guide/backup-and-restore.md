@@ -60,7 +60,7 @@ computer, only the data is saved. The command says so, but does not fail. (With 
 prints two lines when the settings are there; put in the path that `backup` printed:
 
 ```sh
-tar -tzf ~/foliwake.tar.gz | grep -F '.backup-snapshots/.instance/'
+tar -tzf ~/foliwake.tar.gz | grep -xF -e .backup-snapshots/.instance/.env -e .backup-snapshots/.instance/compose.yaml
 ```
 
 When it does not: update an instance with an older image and make the backup again. When the settings are on another
@@ -83,7 +83,7 @@ PATH=/usr/local/bin:/usr/bin:/bin
 instance=foliwake
 key=age1…                                  # your whole public key
 folder="$HOME/foliwake-backups/$instance"  # for this instance alone
-file="$folder/$(date +%Y-%m-%d-%H%M%S).tar.gz"
+file="$folder/$instance-$(date +%Y-%m-%d-%H%M%S).tar.gz"
 
 mkdir -p "$folder"
 foliwake docker backup "$instance" --out "$file" --include /etc/caddy/Caddyfile
@@ -102,7 +102,7 @@ echo "$(date): $file is ready"
 
 `PATH` must have the folders of `foliwake`, `node`, `docker` and `age`: `which foliwake node docker age` prints them. Leave
 `--include` out when you have nothing to take along. The `scp` line is an example: any command will do that fails when the
-copy did not arrive. The script stops at the first thing that fails, and deletes nothing then. It deletes only here, not
+copy did not arrive, and that asks for no password. The script stops at the first thing that fails, and deletes nothing then. It deletes only here, not
 in the other place.
 
 Run it once by hand with `sh ~/foliwake-backup.sh`. Then, as the same user, `crontab -e` and this line:
@@ -147,7 +147,7 @@ backup and, when it is encrypted, your private key. **Do not run `foliwake docke
 ```sh
 umask 077
 mkdir foliwake-restore &&
-  age -d -i foliwake-backup-key.txt -o foliwake-restore/foliwake.tar.gz 2026-12-30-033000.tar.gz.age
+  age -d -i foliwake-backup-key.txt -o foliwake-restore/foliwake.tar.gz foliwake-2026-12-30-033000.tar.gz.age
 ```
 
 When the folder exists already, take another name. When `age` reports an error, delete the new `foliwake.tar.gz` and take
@@ -182,7 +182,7 @@ look at the files of a release. The exit code is 1 when anything differs or cann
 | the same | The backup and the storage name the same release | Go on |
 | the bucket is **newer** | Most often: somebody published after the backup. Also: the backup knows no release of this site | Use a newer backup, if there is one. Without it visitors keep the newer pages, but the server may refuse to sync, preview or publish that site (`SOURCE_STATE_STALE`) |
 | the bucket is **older**, or has **another** release | It may not be the right bucket, it may be empty, or it was itself restored from an old copy | Do not start. Find out which it is first |
-| it could not be read | A key is missing or wrong, the bucket is gone, or the storage does not answer | Do not start. Correct a key in `.env` and compare again |
+| it could not be read | A key is missing or wrong, the bucket is gone, or the storage does not answer | Do not start. Correct a key in `.env` and compare again. On a server that was here before the restore, a plain start does not read a changed `.env`: use `foliwake docker update --pull missing` instead of `start` |
 
 Look in your provider's console before you change a bucket, and never put an old copy over one that has pages: it may be
 the newer of the two. The address of a site's bucket is in the restored data, not in `.env`.
@@ -218,7 +218,8 @@ First save the present state, and go on only when that succeeded:
 foliwake docker backup
 ```
 
-Then:
+Then, going on only when each command succeeded. A restore that failed or was cancelled leaves the present data, and
+`compare` would then speak of those:
 
 ```sh
 foliwake docker stop
@@ -261,7 +262,7 @@ and, without a bucket, the pages and media. Foliwake removes old source files af
 This shows what would go, and what each reason keeps; `--apply` removes it:
 
 ```sh
-foliwake docker exec -- source gc --site <site>
+foliwake docker exec -- source gc --site mysite
 ```
 
 **How much room does it need?** While a backup is made, the archive also lies inside Docker, with a copy of each database. A
