@@ -18,6 +18,26 @@ export type CacheDecision = Pick<
   activeTarget: string | null;
 };
 
+/**
+ * The refresh, owed to the caches configured now. The whole decision is made anew: nothing of an earlier one stays
+ * beside it.
+ */
+export function decideCaches(
+  invalidation: IntentInvalidation,
+  {
+    activeTarget,
+    activeMembers,
+    hasSeveralCaches,
+  }: Pick<CacheDecision, 'activeTarget' | 'activeMembers' | 'hasSeveralCaches'>,
+): IntentInvalidation {
+  const { cache: _cache, caches: _caches, ...scope } = invalidation;
+  return {
+    ...scope,
+    cache: activeTarget,
+    ...(hasSeveralCaches ? { caches: activeMembers.map(purgerTarget) } : {}),
+  };
+}
+
 /** Commits with nothing to purge: done at once. */
 export function commitAtOnce(
   { db, ts }: PublisherCore,

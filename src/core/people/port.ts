@@ -29,7 +29,7 @@ export interface PendingInvitation extends MembershipValue {
 
 export interface InvitationSent {
   invitation: PendingInvitation;
-  /** Whether the invitation mail went out; when not, the admin passes `signIn` on. */
+  /** Whether the invitation mail went out; when not, a link printed on the server is passed on (`account link`). */
   mailed: boolean;
   signIn: string;
 }

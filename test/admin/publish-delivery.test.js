@@ -197,6 +197,39 @@ test('liveDelivery (state database, read-only): pending with the last purge erro
   } finally {
     publisher.close();
   }
+  // A lost state database: the live release is not in it, until a recovery refreshed the whole cache for it.
+  const cold = await setup({ purger: purgerOf(), settleDelayMs: 50 });
+  try {
+    const { site_release: release, operation } = (await cold.publisher.status()).live;
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(dbIn(cold.ws));
+    db.exec('DELETE FROM invalidations; DELETE FROM operations;');
+    db.close();
+    const stateOf = async (of) => (await liveDelivery(dbIn(cold.ws), operation, SITE, of)).state;
+    const edit = (sql) => {
+      const open = new DatabaseSync(dbIn(cold.ws));
+      open.exec(sql);
+      open.close();
+    };
+    assert.equal(await stateOf(release), 'unknown');
+    await cold.publisher.recover();
+    assert.equal(await stateOf(release), 'pending', 'its final refresh waits');
+    await cold.publisher.runInvalidations({ wait: true, timeoutMs: 5000 });
+    assert.equal(await stateOf(release), 'complete');
+    assert.equal(await stateOf(`sr_${'f'.repeat(32)}`), 'unknown', 'not for another release');
+
+    // What an older version recorded: pages alone, acknowledged. Indexes and cached 404s were not in it.
+    edit("UPDATE invalidations SET state = 'skipped' WHERE phase = 'final'");
+    assert.equal(await stateOf(release), 'unknown', 'nobody acknowledged the last phase');
+    edit("UPDATE invalidations SET state = 'acked', all_mutable = 0");
+    edit("UPDATE operations SET intent = json_remove(intent, '$.invalidation.all_mutable')");
+    assert.equal(await stateOf(release), 'unknown', 'a purge of pages alone is not enough');
+    await cold.publisher.recover();
+    await cold.publisher.runInvalidations({ wait: true, timeoutMs: 5000 });
+    assert.equal(await stateOf(release), 'complete', 'the next recovery sends the whole purge');
+  } finally {
+    cold.publisher.close();
+  }
   const bare = await setup({ purger: null, settleDelayMs: 50 });
   try {
     await writeContent(bare.ws, 'questions.md', questionsPage('ld-2'));

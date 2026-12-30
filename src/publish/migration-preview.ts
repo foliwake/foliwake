@@ -45,6 +45,7 @@ import { withoutProblems } from './release-problems.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
 import { unpreviewOp } from './unpreview.js';
+import { noteUnreadBlocks } from './unread-block-warnings.js';
 import { putUpload } from './upload-session.js';
 import * as timings from '../observability/timings.js';
 
@@ -120,7 +121,9 @@ export function migrationPreviewCommit(core: PublisherCore, steps: MigrationPrev
     );
     const publicNote = await publicFilesNote(artifact.id, prepared); // it reads the store: before the commit
     const out = await commitLoop(intent);
-    if (succeeded(out)) out.message = publicNote.join(' ');
+    if (!succeeded(out)) return out;
+    out.message = publicNote.join(' ');
+    noteUnreadBlocks(out, prepared);
     return out;
   }
 

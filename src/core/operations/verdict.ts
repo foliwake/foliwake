@@ -68,6 +68,15 @@ export function intentDelivery(intent: PublishIntent): Delivery | undefined {
   return intent.invalidation?.state === 'not_required' ? { state: 'not_required' } : { state: 'done' };
 }
 
+const WARNINGS_NOT_KEPT =
+  'Recovery settled this preview. What its pages warned of when they were built was not kept: `page check` tells it.';
+
+/** What the result cannot say any more: the warnings of the pages a preview was built from. */
+function lostWarnings({ channel, state, snapshot }: PublishIntent): string[] {
+  const landed = state === 'committed' || state === 'invalidation_pending' || state === 'done';
+  return landed && channel === 'preview' && snapshot && snapshot.length > 0 ? [WARNINGS_NOT_KEPT] : [];
+}
+
 /** A publisher intent as an outcome; the result is what the intent proves about the commit. */
 export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
   const delivery = intentDelivery(intent);
@@ -84,7 +93,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
     sourceRevision: intent.source_revision ? scrub(intent.source_revision) : null,
     previousSiteRelease: intent.base?.site_release ?? null,
     diagnostics: [],
-    warnings: [],
+    warnings: lostWarnings(intent),
     delivery: delivery && delivery.state !== 'failed' && delivery.state !== 'unknown' ? { state: delivery.state, reason: delivery.reason ?? null } : null,
   };
   switch (intent.state) {

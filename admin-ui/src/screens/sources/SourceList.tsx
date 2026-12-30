@@ -12,6 +12,7 @@ import { PushEmptyState } from './PushEmptyState';
 import { AttentionBand, OpenFileIcon, SourceLegView } from './SourceLeg';
 import { type Attention, sourceAttention, sourceLeg } from './source-leg';
 import { type MenuItem, SourceMenu } from './SourceMenu';
+import { isRemovalOffered } from './removal/removed-rows';
 import { pagesWord, pageTotal, type View } from './source-status';
 import { PauseOffer, SwitchDialog, useSwitch, verbOf } from './SourceSwitch';
 
@@ -78,9 +79,11 @@ interface RowProps {
   ops: Operations;
   open: OpenSource;
   focused: boolean;
+  /** Takes the source out for good; null: this account may not. */
+  onRemove: ((source: SourceView) => void) | null;
 }
 
-function RowMenu({ site, source, ops, open }: Omit<RowProps, 'view' | 'job' | 'focused'>) {
+function RowMenu({ site, source, ops, open, onRemove }: Omit<RowProps, 'view' | 'job' | 'focused'>) {
   const { api, sourcesAvailable } = useApp();
   const run = useSwitch(site, source);
   const canRun = sourcesAvailable && source.states.plugin === 'installed' && !site.problem;
@@ -97,6 +100,9 @@ function RowMenu({ site, source, ops, open }: Omit<RowProps, 'view' | 'job' | 'f
   if (!(source.mode === 'working-folder' && source.enabled)) {
     items.push({ label: `${verbOf(source)}…`, onSelect: () => run.setAsking(true), disabled: run.busy, apart: true });
   }
+  if (onRemove && isRemovalOffered(source)) {
+    items.push({ label: 'Remove source…', onSelect: () => onRemove(source), disabled: run.busy });
+  }
   return (
     <>
       <SourceMenu label={`More for ${source.displayName}`} items={items} />
@@ -106,10 +112,13 @@ function RowMenu({ site, source, ops, open }: Omit<RowProps, 'view' | 'job' | 'f
 }
 
 function Band({ children }: { children: ReactNode }) {
-  return <div className="col-span-full mt-3.5 -mr-3 -mb-3.5 -ml-5 max-md:-mr-1 max-md:-ml-4">{children}</div>;
+  const place = 'col-span-full mt-3.5 -mr-3 -mb-3.5 -ml-5 max-md:-mr-1 max-md:-ml-4';
+  return (
+    <div className={cn(place, '[li:last-child>&]:overflow-hidden [li:last-child>&]:rounded-b-xl')}>{children}</div>
+  );
 }
 
-function SourceRow({ site, source, view, job, ops, open, focused }: RowProps) {
+function SourceRow({ site, source, view, job, ops, open, focused, onRemove }: RowProps) {
   const leg = sourceLeg(source, view, job);
   const attention = sourceAttention(source, job);
   const waiting = awaitingPush(source);
@@ -118,6 +127,8 @@ function SourceRow({ site, source, view, job, ops, open, focused }: RowProps) {
       className={cn(
         'grid grid-cols-[2.5rem_minmax(0,1fr)_15rem_44px] items-center gap-x-4 py-3.5 pr-3 pl-5 not-first:border-t',
         'max-md:grid-cols-[2.5rem_minmax(0,1fr)_44px] max-md:gap-y-2 max-md:pr-1 max-md:pl-4',
+        // The sheet does not clip: the menu of a row near its end reaches over the edge.
+        'first:rounded-t-xl last:rounded-b-xl',
         focused && 'bg-accent/40',
       )}
       id={`source-${source.id}`}
@@ -143,7 +154,7 @@ function SourceRow({ site, source, view, job, ops, open, focused }: RowProps) {
       </button>
       <SourceLegView leg={leg} className="max-md:col-span-2 max-md:col-start-2 max-md:row-start-2" />
       <div className="max-md:col-start-3 max-md:row-start-1 max-md:self-start">
-        <RowMenu site={site} source={source} ops={ops} open={open} />
+        <RowMenu site={site} source={source} ops={ops} open={open} onRemove={onRemove} />
       </div>
       {waiting ? (
         <div className="col-span-full mt-3">
@@ -167,23 +178,28 @@ function SourceRow({ site, source, view, job, ops, open, focused }: RowProps) {
 
 export function SourceList({
   site,
+  sources,
   view,
   ops,
   jobOf,
   open,
   focus,
+  onRemove,
 }: {
   site: SiteView;
+  /** Those of the site that are listed. */
+  sources: readonly SourceView[];
   view: View | null;
   ops: Operations;
   jobOf: (source: SourceView) => Job | null;
   open: OpenSource;
   focus: string | null;
+  onRemove: RowProps['onRemove'];
 }) {
   return (
-    <section className="bg-card overflow-hidden rounded-xl border" aria-label={`Sources of ${site.id}`}>
+    <section className="bg-card rounded-xl border" aria-label={`Sources of ${site.id}`}>
       <ul data-testid="source-list">
-        {site.sources.map((source) => (
+        {sources.map((source) => (
           <SourceRow
             key={source.id}
             site={site}
@@ -193,6 +209,7 @@ export function SourceList({
             ops={ops}
             open={open}
             focused={focus === source.id}
+            onRemove={onRemove}
           />
         ))}
       </ul>

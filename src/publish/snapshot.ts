@@ -14,6 +14,7 @@ import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { Diagnostic } from '../content/diagnostics.js';
 import { type PageResult, type SiteResult, buildSite } from '../content/index.js';
 import type { BlockPack } from '../content/pack.js';
 import type { PageMapper } from '../content/page-mapping.js';
@@ -70,6 +71,8 @@ export interface PreparedEntry {
   htmlContract: number;
   /** A page with a binding: what its uses were validated under (src/bindings/evidence.ts). */
   evidence?: PageEvidence;
+  /** Warnings about blocks the page shows as text (unread-block-warnings.ts); absent when there are none. */
+  unreadBlocks?: Diagnostic[];
 }
 
 export interface PinSnapshotOptions {

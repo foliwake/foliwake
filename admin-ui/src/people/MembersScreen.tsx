@@ -3,6 +3,7 @@
 // core decides, this screen only hides what the role cannot do.
 import { useCallback, useEffect, useState } from 'react';
 
+import { linkCommand } from '../../../src/accounts/link-command';
 import { ApiError } from '../api/client';
 import { type CoreClient, type Invitation, type InvitationSent, type Member, type MembershipValue, type Organization, valueOf } from '../api/core';
 import { InviteForm, Invitations } from './Invitations';
@@ -204,6 +205,10 @@ export function MembersScreen({ core, org, orgs, me, onOrg, onMembershipChanged 
   );
 }
 
+/** With the address of this server: the shell where the command is run may not have it. */
+const linkCommandFor = ({ invitation, signIn }: InvitationSent): string =>
+  linkCommand({ email: invitation.email, publicOrigin: new URL(signIn, window.location.href).origin });
+
 function SentNotice({ sent }: { sent: InvitationSent }) {
   return (
     <div className={noticeBlockClass} role="status" data-testid="invite-sent">
@@ -214,7 +219,8 @@ function SentNotice({ sent }: { sent: InvitationSent }) {
         <p className="text-muted-foreground">An invitation mail is on its way.</p>
       ) : (
         <p>
-          No mail was sent from this server. Pass this on: sign in with that address at <code data-testid="invite-link">{sent.signIn}</code>
+          No mail was sent from this server. Whoever runs it prints a one-time sign-in link for this address and passes
+          it on: <code data-testid="invite-link">{linkCommandFor(sent)}</code>
         </p>
       )}
     </div>

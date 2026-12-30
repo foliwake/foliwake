@@ -217,7 +217,12 @@ export async function createPublisher(options: PublisherOptions = {}): Promise<P
   const commitPoint = commitSteps(core, { ...ops, ...rows, ...sizeGate, activeTarget });
   const refreshSteps = { ...rows, activePurger, settleDelayMs, lock, refreshLock };
   const invalidation = invalidationSteps(core, refreshSteps);
-  const { reconcileWithStore, pendingByCache } = reconciliation(core, { ...ops, commit: commitPoint.commit });
+  const { reconcileWithStore, pendingByCache } = reconciliation(core, {
+    ...ops,
+    ...rows,
+    activeTarget,
+    commit: commitPoint.commit,
+  });
   const recovery = { ...ops, ...invalidation, ...commitPoint, reconcileWithStore, pendingByCache };
   const runs = {
     ...invalidation,

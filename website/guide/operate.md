@@ -97,7 +97,35 @@ It shows the plan (the page, the file that feeds it now, the new file and the pa
 
 ## When an operation was interrupted {#interrupted}
 
-If an operation is interrupted, run `foliwake operation recover --wait` for the same site. See [troubleshooting](/reference/troubleshooting) for state and storage failures.
+An operation can stop before its end: the server restarted, a command was killed, the storage did not answer while
+live was being written, the cache refused its update. Wherever the dashboard says that one seems to have stopped
+(**Pages**, **Code**, **History** and its **Activity**, and a removal on **Sources**), it offers **Finish it** to
+everybody who may update the preview:
+
+- It finds out how far the operation got, closes it, and sends the cache updates that still wait. No operation is
+  started again. One that did not go through is closed as failed, with the reason.
+- **It can change live.** When a publication, a rollback, an unpublish or a release stopped on its way to live, nobody
+  knows yet whether it arrived. If it did not, finishing may bring it live now, as it was confirmed then. The
+  dashboard asks first and names each of them: the pages, the version, the commit of the site code, and whether
+  redirects change with it.
+- Your yes covers exactly that list. When another one stops meanwhile, nothing is done, and you are asked again with
+  the new list. When the list cannot be read, the dashboard offers no button and says why.
+- It covers the whole site: everything else of the site that stopped is closed too. An operation that still holds the
+  site is left alone, also when it looks stopped.
+- It goes on when you close the page. If another operation holds the site from the start, nothing is changed: wait
+  until that one ends, and try again. If something gets in the way later, part of the work may be done; the dashboard
+  reads again what is recorded and tells you that.
+
+`foliwake operation recover --wait` does the same for the same site, but it does not ask: whatever stopped on its way
+to live may go live. Three cases need it, because the dashboard cannot decide them safely:
+
+- What may go live cannot be read.
+- The site stays in use although nothing runs: its lock is held by a process on another host name, for example in a
+  container that was replaced. Make sure that process is gone, then run `operation recover --break-lock --wait`.
+- A preview or publication of this server is past its deadline and does not end. The server itself still holds the
+  site for it: restart the server, then run the command.
+
+See [troubleshooting](/reference/troubleshooting) for state and storage failures.
 
 `operation recover --wait` has a bounded wait; exit code 3 means cache work remains pending for a later attempt. You can set `--wait-timeout <seconds>`.
 
@@ -118,7 +146,7 @@ Publication and cache refresh are separate responsibilities. Foliwake remembers 
 | No cache is configured when publishing | The publication completes without queuing a refresh. Adding a cache later does not create work for that publication, including after crash recovery. |
 | A cache is configured, but purge fails | The release is live at the delivery service. Refresh work stays pending; cached visitors may still see the earlier response. |
 | The cache configuration is removed while refresh work remains | The work stays pending. It is neither discarded nor reported as successfully purged. |
-| A cache is configured again | Run `operation recover --wait` to retry the retained work against the site's currently configured cache, even if its endpoint changed. |
+| A cache is configured again | Use **Finish it** in the dashboard or run `operation recover --wait` to retry the retained work against the site's currently configured cache, even if its endpoint changed. |
 | Old records do not say whether a cache existed | Keep them pending without a cache; with a cache, process their recorded invalidations. Foliwake does not guess from timestamps. |
 
 A configured cache with a missing purge credential is a failure to refresh, not evidence that no cache exists. Restore its credential and retry.
@@ -129,7 +157,7 @@ While no cache is configured, `operation recover --wait` reports retained work p
 
 The published releases live in object storage, but pending refresh jobs live in the local state database. A new database or an older backup may not know about releases already committed to storage.
 
-Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. Both refresh phases remain pending if no cache is configured.
+Recovery creates one all-HTML refresh operation for the unexplained history. It cannot infer whether those releases needed a cache refresh from today's configuration. With a cache configured, the refresh is recorded for that cache, or for each of several. Both refresh phases remain pending if no cache is configured.
 
 <Diagram name="state-recovery-flow" alt="Recovery compares Foliwake's records with the bucket and records one refresh of every page, now and once more a little later. While no cache is configured the work stays pending and repeating recovery adds nothing; once a cache is configured, recovery sends both refreshes, and afterwards nothing is left to send. Starting over on purpose (Reset storage) is different: it archives the state." />
 

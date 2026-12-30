@@ -58,9 +58,12 @@ FROM ${NODE_IMAGE} AS runtime
 ARG GIT_VERSION=1:2.39.5-0+deb12u3
 ARG TINI_VERSION=0.19.0-1+b3
 ARG CA_VERSION=20250419~deb12u2
+ARG AGE_VERSION=1.1.1-1+b3
 # git: code releases are captured from a local commit (src/publish/git.ts).
+# age: copies of a backup are encrypted before they leave the server (src/server/backup/remote/age.ts).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git=${GIT_VERSION} tini=${TINI_VERSION} ca-certificates=${CA_VERSION} \
+ && apt-get install -y --no-install-recommends \
+      git=${GIT_VERSION} tini=${TINI_VERSION} ca-certificates=${CA_VERSION} age=${AGE_VERSION} \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Runtime layout without TypeScript sources: no tsconfig.json, so the launcher

@@ -14,7 +14,7 @@ import { disclosureClass } from '@/lib/classes';
 import { cn } from '@/lib/utils';
 
 /** "Plugins and troubleshooting": read-only checks of every connection, guidance and the plugin catalogue. */
-export function SourcesMore({ site }: { site: SiteView }) {
+export function SourcesMore({ site, isRemovalAllowed }: { site: SiteView; isRemovalAllowed: boolean | null }) {
   const app = useApp();
   const { api, checks, runCheck, reloadSite, sourcesAvailable } = app;
   const [checking, setChecking] = useState(false);
@@ -73,8 +73,9 @@ export function SourcesMore({ site }: { site: SiteView }) {
       ) : null}
       {site.sources.length > 0 ? (
         <p className="text-muted-foreground" data-testid="removal-guidance">
-          Removing or renaming a source is done with the CLI (edit the configuration file). A source with bound pages
-          can never be removed or renamed — disable it instead.
+          To remove a source for good, take its pages off live and pause it; then choose Remove source… under ⋯. A site
+          keeps at least one source: add the new one first. A Markdown folder is not removed this way, and no source is
+          ever renamed.{isRemovalAllowed === false ? ' Only an admin of this site can remove a source.' : ''}
         </p>
       ) : null}
       <div className="bg-info-surface flex items-start gap-3 rounded-lg p-3 text-sm">

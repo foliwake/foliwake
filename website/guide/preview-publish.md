@@ -30,7 +30,8 @@ of a site are for the owner and for other accounts with authority over the insta
 in [who may do what](#who-may).
 
 1. **Open Pages.** The strip at the top shows the way of an edit: **Sources**, **Preview**, **Live**. Under
-   **Sources** you see how many pages are waiting.
+   **Sources** you see how many pages are waiting: with an edit, or with data that is newer than in the preview, such as
+   a picture that was replaced in Media.
 2. **Press Update preview**, or **Build first preview** the first time. It fetches the new edits and builds the
    preview. Live does not change. Pages in a folder on your computer come only when you run `foliwake preview` there.
 3. **Press Open preview** and look at the pages. In the list, the marks **New**, **Changed** and **Moved** show what
@@ -223,12 +224,18 @@ Admins and developers then work with the command line. An author previews and pu
 | **Preview not updated**, or `Reading the pages did not succeed` | Often a page has an error or a source could not be read; it can also have been cancelled, or the wait was over. Live is unchanged. | Read the reason. Correct the page and line it names ([usual errors](/guide/writing-content#check)), or the [source](/guide/sources#check-a-source), then preview again. |
 | **Not published**, or `The preview changed since your last foliwake preview` | Most often the preview, a source or the site code changed after you looked. | Read the reason, make a new preview, look at it and publish. |
 | **published — cache update pending** | The page is live. Some visitors may see the former version for a short time. | Nothing. |
-| **Cache update not confirmed yet** | The page is live, but the cache was not told in time. | Run `foliwake operation recover --wait`. |
+| **Cache update not confirmed yet** | The page is live, but the cache was not told in time. | Press [**Finish it**](#finish-what-stopped-halfway), or run `foliwake operation recover --wait`. |
+| An operation **seems to have stopped** | The server restarted, or the storage did not answer, in the middle of it. | Press [**Finish it**](#finish-what-stopped-halfway). |
 | The connection broke, and you do not know what happened | The work may have finished on the server. | Look at **History** › **Activity**, or run `foliwake operation list` and `foliwake site status`. |
 
-`foliwake operation recover --wait` finishes what was interrupted. It never publishes again. Exit code 3 says that some
-of the cache work is still waiting; run it again later. For the person who runs the server,
-[operate a site](/guide/operate#when-does-a-visitor-see-the-new-version) explains the cache.
+<a id="finish-what-stopped-halfway"></a>**Finish it** finds out how far an operation got, closes it, and sends the cache
+updates that still wait. It is offered to everybody who may update the preview. **It can change live:** when a publication
+stopped on its way, finishing may bring it live now, as it was confirmed then. The dashboard names what may go live and
+asks first.
+
+`foliwake operation recover --wait` does the same and **does not ask**. Exit code 3 says that some of the cache work is
+still waiting; run it again later. Everything else about it, and about the cache, is in
+[operate a site](/guide/operate#interrupted).
 
 ### Blocks the code does not know yet {#blocks-the-code-does-not-know-yet}
 

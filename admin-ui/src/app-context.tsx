@@ -50,6 +50,11 @@ export interface AppState {
   sourcesReason: string;
   cdn: CdnProvidersView;
   reloadAll: () => Promise<void>;
+  /**
+   * Reads the settings and this site again without drawing the screen anew: open drafts stay. False: another site is
+   * open by now. Throws when they cannot be read.
+   */
+  refreshInPlace: (siteId: string) => Promise<boolean>;
   site: SiteView | null;
   siteError: string | null;
   reloadSite: () => Promise<void>;

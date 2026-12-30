@@ -10,6 +10,7 @@ import { buildSite } from '../../dist/content/index.js';
 import { parsePack } from '../../dist/content/pack.js';
 import { readMigrationSiteBlocks } from '../../dist/operations/site-content.js';
 import { LESSON, lessonPage, prepareCode, writeTemplate } from '../templates/helpers.js';
+import { unreadBlockLines } from '../../dist/publish/unread-block-warnings.js';
 import { cleanupAll, commitCode, editFile, live, readJson, setup, writeContent } from './helpers.js';
 
 after(cleanupAll);
@@ -148,4 +149,30 @@ test('sync --code reads the target code strictly and checks the pages against it
   assert.equal(target.soft, true);
   assert.ok(target.pack.blocks.has('tip'));
   await assert.rejects(readMigrationSiteBlocks(store, `cd_${'0'.repeat(64)}`, ['local-markdown']));
+});
+
+test('a block shown as text: the preview names its line, and the page can be published', async () => {
+  const { ws, publisher } = await site();
+  await writeContent(ws, 'odd.md', page('odd', 'tip').replace(/authoring: .*\n/, ''));
+  for (const pages of [undefined, ['odd']]) {
+    const preview = await publisher.preview({ pages, requestedBy: 'test' });
+    assert.equal(preview.state, 'done', JSON.stringify(preview));
+    const [warning] = preview.warnings;
+    assert.deepEqual([warning.code, warning.severity, warning.file], ['MARKDOWN_BLOCK_AS_TEXT', 'warning', 'odd.md']);
+    const [line, ...more] = unreadBlockLines(preview);
+    assert.match(line, /^odd\.md:8: `:::tip` is shown as text.*`authoring: blocks-v3`/);
+    assert.deepEqual(more, []);
+  }
+  const published = await publisher.publish({ pages: ['odd'], requestedBy: 'test' });
+  assert.ok(['committed', 'done'].includes(published.state), JSON.stringify(published));
+  await writeContent(ws, 'odd.md', page('odd', 'tip'));
+  assert.equal((await publisher.preview({ requestedBy: 'test' })).warnings, undefined);
+});
+
+test('many blocks shown as text: twenty lines, then how many more', () => {
+  const one = { code: 'MARKDOWN_BLOCK_AS_TEXT', file: 'a.md', message: 'm', fix: 'f' };
+  const warnings = Array.from({ length: 25 }, (_, line) => ({ ...one, line }));
+  const lines = unreadBlockLines({ warnings });
+  assert.equal(lines.length, 21);
+  assert.match(lines.at(-1), /^5 more block\(s\)/);
 });

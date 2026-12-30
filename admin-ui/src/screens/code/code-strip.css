@@ -200,6 +200,10 @@
   background: var(--danger-surface);
 }
 
+.code-slot[data-tone='unknown'] {
+  background: var(--warning-surface);
+}
+
 .code-slot[data-tone='running'] {
   background: var(--card);
   animation: none;

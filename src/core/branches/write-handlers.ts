@@ -105,7 +105,7 @@ async function prepare(work: WorkContext, branch: string, rev: string): Promise<
   });
   try {
     const engine = await publisher.prepareCode({ rev: sha, requestedBy: work.principal });
-    const result = operationResult({ ...engine, diagnostics: [...(engine.diagnostics ?? []), ...(engine.warnings ?? [])] }, { scrub: scrubberFor(work.site.privateValues), live: false });
+    const result = operationResult(engine, { scrub: scrubberFor(work.site.privateValues), live: false });
     return { engine, result };
   } finally {
     publisher.close();

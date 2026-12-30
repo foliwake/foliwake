@@ -128,7 +128,7 @@ export function keepsView(view: Pick<PagesView, 'dataKnown' | 'dataKeep'>): bool
 }
 
 /** The selections a view is kept for, as the snapshots its tables are read from. */
-function pinnedOf(selections: Selections) {
+export function pinnedOf(selections: Selections) {
   return Object.fromEntries(Object.entries(selections).map(([source, snapshot]) => [source, { snapshot }]));
 }
 

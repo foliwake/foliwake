@@ -55,8 +55,9 @@ import { pluginState } from './sources.js';
 import type { Job, JobKind, JobState, JobStep, ProgressStepId } from './jobs.js';
 import { runSyncStep } from './sync-step.js';
 import { contentProblems, describeError, pendingRefreshText, resultMessage } from './job-messages.js';
+import { jobResult } from './job-result.js';
 import { messageText } from './message-text.js';
-import { type ComparedOutcome, previewResultChanges, runComparedPreview } from './preview-result.js';
+import { type ComparedOutcome, runComparedPreview } from './preview-result.js';
 import { adminLog, adminTimingsDir, observeJob } from '../observability/admin.js';
 
 export type { Job, JobKind, JobState, JobStep, ProgressStep, ProgressStepId, PublishDelivery } from './jobs.js';
@@ -342,12 +343,11 @@ export class Operations {
 
   #record(job: Job, kind: 'preview' | 'publish', outcome: ComparedOutcome, site: Site): void {
     this.#committed.delete(job.id);
-    const { result, inputs, warnings } = outcome;
+    const { result, warnings } = outcome;
     const pendingRefresh = pendingRefreshText(kind, outcome, site);
     const ok = result.state === 'committed' || result.state === 'done' || result.state === 'noop';
     const message = resultMessage(result, job, site);
-    const synced = job.steps.filter((s) => s.kind === 'sync' && s.changes);
-    job.result = { state: result.state, siteRelease: result.siteRelease ?? null, generation: result.generation ?? null, inputs, warnings, refresh: outcome.refresh?.state === 'done' || outcome.refresh?.state === 'pending' ? outcome.refresh.state : null, ...(kind === 'preview' ? { changes: previewResultChanges(outcome, synced.map((s) => s.changes!)) } : {}) };
+    job.result = jobResult(kind, outcome, job.steps);
     job.steps.push({ kind, state: ok ? 'succeeded' : 'failed', code: result.code ?? null, message, siteRelease: result.siteRelease ?? null });
     if (job.delivery) {
       job.delivery.siteRelease ??= result.siteRelease ?? null;
