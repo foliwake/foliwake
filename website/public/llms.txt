@@ -66,6 +66,7 @@ in apps) are documented at https://sdk.foliwake.org.
 
 ## Agents
 
+- [Work with an AI agent](https://docs.foliwake.org/guide/ai-agents): what an agent may do, the smallest access to give it, commands with JSON answers, a working day
 - [Foliwake authoring skill](https://github.com/foliwake/foliwake/tree/main/skills/foliwake-authoring): SKILL.md and its references for pages and blocks
 - [SDK documentation](https://sdk.foliwake.org/llms.txt): llms.txt of the npm packages (blocks, data files, embedding)
 

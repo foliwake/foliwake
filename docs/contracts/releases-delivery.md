@@ -67,7 +67,7 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
   at that key (its name is their SHA-256), for example from a backup; publishing the same pages again is a
   no-op and does not restore it. Nothing in Foliwake deletes stored objects. The recheck runs in the publishing
   process only: when the commit's outcome was unknown and a later `operation recover` confirms it, the skipped
-  keys are not known any more and nothing is rechecked (limitations).
+  keys are not known any more and nothing is rechecked ([engine limits](../engine-limits.md)).
   Stored is not public: §2.1 is unchanged, so a file stored for a preview answers `404 no-store` on live until a
   committed live release lists it. Bodies and Markdown keep their `preview/` keys. Entries of previews written before this amendment list
   `preview/media/<sha256>.<ext>`; those keys stay valid: the preview origin reads the key an entry lists (the

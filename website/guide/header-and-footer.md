@@ -106,4 +106,4 @@ Embedded bodies (`.plain.html`, `@foliwake/next`) never have them: an app builds
 Every delivery service that serves the site must know the setting before a code release uses it: an older engine
 refuses the code release, and an older [Worker origin](/guide/deploy-cloudflare-worker) answers `503` for live
 pages, since it reads `site.yaml` too. Update the engine and the Worker first. See
-[current limitations](/reference/limitations#delivery) for what is not covered yet.
+[current limitations](/reference/limitations#head-and-chrome) for what is not covered yet.

@@ -70,6 +70,7 @@ export default defineConfig({
           { text: 'Redirects', link: '/guide/redirects' },
           { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
+          { text: 'Work with an AI agent', link: '/guide/ai-agents' },
           { text: 'Older page forms', link: '/guide/older-page-forms' },
         ],
       },

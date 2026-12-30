@@ -22,5 +22,6 @@ In scope: the engine (CLI, dashboard and API, preview and delivery, the Docker i
 [foliwake/foliwake-js](https://github.com/foliwake/foliwake-js) and have their own policy.
 
 Hardening that is known and documented as missing is listed in
-[website/reference/limitations.md](website/reference/limitations.md); reports that show such a gap is exploitable in
+[website/reference/limitations.md](website/reference/limitations.md) and, with details, in
+[docs/engine-limits.md](docs/engine-limits.md); reports that show such a gap is exploitable in
 practice are still welcome.

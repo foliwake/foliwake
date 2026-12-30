@@ -340,7 +340,7 @@ authors usually do not write it: a slide's ID is made from its heading text. An 
 **Editing a slide's heading changes its ID**, and a link to the old ID (`…#leyka-polna`) stops working; so does
 moving a slide above another one with the same heading text. To keep the old ID, add it at the end of the heading:
 `Лейка полна, стоп {#leyka-polna}`. A slide ID that changed is not reported yet (see
-[limitations](/reference/limitations#content)).
+[limitations](/reference/limitations#google-docs)).
 
 A block with a wrong label, a field given twice, a row of the wrong shape or an answer without ☑ / ☐ is an error of
 that row: the sync is refused with a message that names the document, the table row and the field, and the selected

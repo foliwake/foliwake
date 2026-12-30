@@ -65,7 +65,8 @@ published version and connects content sources. The steps below say where to fin
 People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
 computers** and, except for authors, the list of **Members**. Admins work with the `foliwake` command as here. Developers
 link a site that exists and preview it; to publish they need [live access](/guide/accounts#roles). Authors cannot run `foliwake preview` and use the author extension or Drupal
-([what authors can use](/guide/accounts#what-authors-can-use)).
+([what authors can use](/guide/accounts#what-authors-can-use)). A person without an account can accept an invitation
+only when the server [sends mail](/guide/accounts#sign-in-links-and-mail).
 
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
 `foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an

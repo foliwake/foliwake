@@ -10,5 +10,5 @@
 
 - [ ] Tests cover the change (a fix has a test that fails without it)
 - [ ] Contracts in `docs/contracts/` and the guides in `website/` are updated where behaviour changed
-- [ ] Known gaps are listed in `website/reference/limitations.md`
+- [ ] Known gaps are listed in `website/reference/limitations.md`, their internals in `docs/engine-limits.md`
 - [ ] `node tools/format-changed.mjs origin/main` is clean

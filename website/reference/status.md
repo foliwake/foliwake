@@ -65,7 +65,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Docker package | `foliwake docker install` starts a server with dashboard, API, preview and live on one address. See [install with Docker](/guide/docker-installation). |
 | Dashboard | Pages, media, sources, code, history and settings of every site, for accounts with authority over the installation. An organisation's admin manages members there and sites with the command line; authors manage only their own computers there. See [who sees what](/guide/accounts#the-dashboard). |
 | Accounts and roles | Organisations with the roles `admin`, `developer` and `author`, invitations, and sign-in by e-mail link. See [accounts](/guide/accounts). |
-| Mail | The server sends sign-in links through Resend; without mail, an operator prints them. See [accounts](/guide/accounts). |
+| Mail | The server sends sign-in links through Resend; without mail, an operator prints them for accounts that exist; an invited person without an account cannot sign in. See [accounts](/guide/accounts). |
 | Several sites | One server runs many sites, each with its own storage, state and addresses. See [run Foliwake for a team](/guide/run-for-a-team). |
 | Sites on the server | The server keeps the settings of its sites, with their history; `foliwake site` creates, links, changes and deletes them. See [create a site](/guide/docker-installation#create-a-site-on-it). |
 | Backup of the data | `foliwake docker backup` and `restore` save and bring back the data volume; an S3 or R2 bucket is not in it. See [back up and restore](/guide/docker-installation#back-up-and-restore). |
