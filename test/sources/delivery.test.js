@@ -84,7 +84,7 @@ describe('delivery with a broken or uninstalled plugin', { skip }, () => {
     const port = await freePort();
     const serve = await run(['serve', 'live', '--port', String(port)], env, { until: /Live\s+a\s+http/ });
     assert.match(serve.stdout, /Live\s+a\s+http/, serve.stderr);
-    const rollback = await run(['release', 'rollback', `sr_${'0'.repeat(32)}`, '--expect', `sr_${'1'.repeat(32)}`, '--site', 'a'], env);
+    const rollback = await run(['release', 'rollback', `sr_${'0'.repeat(32)}`, '--expect', `sr_${'1'.repeat(32)}`, '--site', 'a', '--yes'], env);
     assert.notEqual(rollback.code, 0);
     assert.doesNotMatch(rollback.stderr, /plugin/i);
     assert.equal(existsSync(marker), false, 'no plugin package was imported on the delivery path');

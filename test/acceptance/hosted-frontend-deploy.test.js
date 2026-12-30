@@ -432,7 +432,7 @@ describe('hosted frontend deployment, local end to end', { skip }, () => {
     assert.equal(rerun.output.result, 'refused', JSON.stringify(rerun.output));
     // `release rollback` through the real CLI while the cache fails: committed, exit 3, delivery pending.
     cache.fail(true);
-    const forward = cli('release', 'rollback', released.json.siteRelease, '--expect', rolledLive.live.site_release, '--json');
+    const forward = cli('release', 'rollback', released.json.siteRelease, '--expect', rolledLive.live.site_release, '--yes', '--json');
     assert.equal(forward.status, 3, forward.stdout + forward.stderr);
     assert.equal(forward.json.delivery.state, 'pending');
     cache.fail(false);

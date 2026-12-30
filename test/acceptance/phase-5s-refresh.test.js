@@ -92,7 +92,7 @@ describe('review 2: bounded cache refresh waits in the CLI', { skip: SKIP_STORE 
     assert.match(result.cacheRefresh.reason, /cache purge failed/);
 
     // A live write through core waits (bounded) for its own refresh and exits 3 while it is pending (as `operation recover --wait`).
-    const unpublished = await run(['page', 'unpublish', '--latest-live', 'questions', '--wait-timeout', '1']);
+    const unpublished = await run(['page', 'unpublish', '--latest-live', '--yes', 'questions', '--wait-timeout', '1']);
     assert.equal(unpublished.code, 3, unpublished.stdout + unpublished.stderr);
     assert.match(unpublished.stdout, /^Unpublished questions \(sr_[0-9a-f]{32}, generation 4\)\./m);
     assert.match(unpublished.stdout, /^Cache refresh still pending \(the cache purge failed .*\); `foliwake operation recover --wait` finishes it\./m);
@@ -111,7 +111,7 @@ describe('review 2: bounded cache refresh waits in the CLI', { skip: SKIP_STORE 
     assert.equal(promoted.code, 3, promoted.stdout + promoted.stderr);
     assert.match(promoted.stdout, new RegExp(`^Released ${codeB} as live code \\(sr_[0-9a-f]{32}, generation 5\\)\\.`, 'm'));
     assert.match(promoted.stdout, /^Cache refresh still pending \(the cache purge failed .*\); `foliwake operation recover --wait` finishes it\./m);
-    const rolledBack = await run(['code', 'rollback', codeA, '--latest-live', '--wait-timeout', '1']);
+    const rolledBack = await run(['code', 'rollback', codeA, '--latest-live', '--yes', '--wait-timeout', '1']);
     assert.equal(rolledBack.code, 3, rolledBack.stdout + rolledBack.stderr);
     assert.match(rolledBack.stdout, new RegExp(`^Live code rolled back to ${codeA} \\(sr_[0-9a-f]{32}, generation 6\\)\\.`, 'm'));
 

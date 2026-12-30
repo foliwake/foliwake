@@ -42,7 +42,7 @@ describe('moved commands over core', { skip: SKIP_STORE }, () => {
     const missing = await acc.cli('code', 'release', codeB);
     assert.equal(missing.code, 2);
     assert.match(missing.stderr, /--expect <sr_…>.*--latest-live/s);
-    for (const args of [['code', 'release', codeB], ['code', 'rollback', codeA]]) {
+    for (const args of [['code', 'release', codeB], ['code', 'rollback', codeA, '--yes']]) {
       const stale = await acc.cli(...args, '--expect', SR0, '--json');
       assert.equal(stale.code, 1, args.join(' '));
       const operation = JSON.parse(stale.stdout);
@@ -52,7 +52,7 @@ describe('moved commands over core', { skip: SKIP_STORE }, () => {
     const released = await acc.cli('code', 'release', codeB, '--expect', live);
     assert.equal(released.code, 0, released.stdout + released.stderr);
     assert.match(released.stdout, new RegExp(`^Released ${codeB} as live code \\(sr_[0-9a-f]{32}, generation 3\\)\\.`, 'm'));
-    const back = await acc.cliJson('code', 'rollback', codeA, '--latest-live');
+    const back = await acc.cliJson('code', 'rollback', codeA, '--latest-live', '--yes');
     assert.deepEqual([back.kind, back.state, back.result.state, back.result.codeRelease], ['code.rollback', 'succeeded', 'done', codeA]);
   });
 

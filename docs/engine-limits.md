@@ -23,7 +23,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`GET /api/version`, API 1) but the server does not refuse an old CLI by version.
 - `foliwake create` is the `@foliwake/cli` command and writes the project with `create-foliwake`, the one project
   writer: the engine has no starters of its own (`blocks new --react` takes `scripts/react-view.js` from
-  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.30.0), so `create`,
+  create-foliwake). The engine pins `create-foliwake` at the version its `@foliwake/cli` pins (both 0.31.0), so `create`,
   `blocks new --react` and the engine's tests use the same starters; the two always move together.
 - The Docker package does not write the GitHub workflows of a frontend repository: add `code deploy` with a CI key
   yourself ([release code from CI](https://docs.foliwake.org/guide/docker-installation#release-code-from-ci)).
@@ -1142,7 +1142,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   identity needs a preview or live origin.
 - CI keys (`account keys create`) are managed from the CLI against a server (`--server`), not in the dashboard, and
   not with `foliwake` inside the container. A key expires 365 days after it is made (at most 730 days with
-  `expiresInDays`); `@foliwake/cli` 0.30.0 has no `--expires-in` flag and its plain `account keys list` does not show the
+  `expiresInDays`); `@foliwake/cli` 0.31.0 has no `--expires-in` flag and its plain `account keys list` does not show the
   expiry (`--json` does). A key made before keys had an expiry has none and works until it is revoked: rotate it
   ([CI key expiry and rotation](https://docs.foliwake.org/guide/docker-installation#ci-key-expiry-and-rotation)). There is no single rotate
   command: make the new key, update the CI secret, then revoke the old key.

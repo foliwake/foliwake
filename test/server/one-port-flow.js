@@ -445,7 +445,7 @@ export async function assertCiKey(client, target) {
   const deployed = await ci(['code', 'deploy', '--site', 'mytest', '--rev', head, '--json']);
   assert.ok([0, 3].includes(deployed.code), deployed.out);
   const [to, seen] = [`sr_${'0'.repeat(32)}`, `sr_${'1'.repeat(32)}`];
-  const rollback = await ci(['release', 'rollback', to, '--site', 'mytest', '--expect', seen]);
+  const rollback = await ci(['release', 'rollback', to, '--site', 'mytest', '--expect', seen, '--yes']);
   assert.notEqual(rollback.code, 0);
   assert.match(rollback.out, /ROLE_FORBIDS|role/i);
   const another = await ci(['account', 'keys', 'create', '--site', 'mytest', '--label', 'escalation']);
@@ -453,7 +453,7 @@ export async function assertCiKey(client, target) {
   const listed = await run(client, ['account', 'keys', 'list', '--server', target.origin, '--json']);
   assert.ok(!listed.out.includes(key), 'the key is never listed');
   assert.ok(JSON.parse(listed.stdout).ci.some((k) => k.id === ciKey.id));
-  const revoked = await run(client, ['account', 'keys', 'revoke', ciKey.id, '--server', target.origin]);
+  const revoked = await run(client, ['account', 'keys', 'revoke', ciKey.id, '--yes', '--server', target.origin]);
   assert.equal(revoked.code, 0, revoked.out);
   assert.notEqual((await ci(['site', 'status', '--site', 'mytest'])).code, 0, 'revoked: refused');
   return { key, id: ciKey.id };

@@ -78,7 +78,7 @@ test('set from a file, list, refusal to remove while used; the value never print
   );
   const text = await cli(['credential', 'list']);
   assert.match(text.stdout, /DOCS_TOKEN: set \(file\).*used by a\/docs/);
-  const removal = await cli(['credential', 'rm', 'DOCS_TOKEN']);
+  const removal = await cli(['credential', 'rm', 'DOCS_TOKEN', '--yes']);
   assert.equal(removal.code, 1);
   assert.match(removal.stderr, /CREDENTIAL_IN_USE/);
   for (const out of [set, list, text, removal]) assert.ok(!`${out.stdout}${out.stderr}`.includes(SECRET));
@@ -92,6 +92,6 @@ test('set from stdin; without --from-file or --from-stdin the command refuses (e
   const bare = await cli(['credential', 'set', 'OTHER_TOKEN']);
   assert.equal(bare.code, 2);
   assert.match(bare.stderr, /Give the value with --from-file/);
-  const removed = await cli(['credential', 'rm', 'OTHER_TOKEN', '--json']);
+  const removed = await cli(['credential', 'rm', 'OTHER_TOKEN', '--yes', '--json']);
   assert.deepEqual(JSON.parse(removed.stdout), { name: 'OTHER_TOKEN', removed: true, stillSetByEnv: false });
 });

@@ -18,10 +18,10 @@ describe('long operations over core', { skip: SKIP_STORE }, () => {
   after(() => acc?.dispose());
 
   test('page unpublish: refused without an expectation, and when live is not the expected release', async () => {
-    const missing = await acc.cli('page', 'unpublish', 'questions');
+    const missing = await acc.cli('page', 'unpublish', 'questions', '--yes');
     assert.equal(missing.code, 2);
     assert.match(missing.stderr, /--expect <sr_…>.*--latest-live/s);
-    const stale = await acc.cli('page', 'unpublish', 'questions', '--expect', `sr_${'0'.repeat(32)}`, '--json');
+    const stale = await acc.cli('page', 'unpublish', 'questions', '--yes', '--expect', `sr_${'0'.repeat(32)}`, '--json');
     assert.equal(stale.code, 1);
     const operation = JSON.parse(stale.stdout);
     assert.equal(operation.state, 'failed');
@@ -31,7 +31,7 @@ describe('long operations over core', { skip: SKIP_STORE }, () => {
   });
 
   test('page unpublish: an operation that commits, with its delivery', async () => {
-    const operation = await acc.cliJson('page', 'unpublish', 'questions', '--expect', first);
+    const operation = await acc.cliJson('page', 'unpublish', 'questions', '--yes', '--expect', first);
     assert.match(operation.id, /^co_[0-9a-f]{32}$/);
     assert.equal(operation.kind, 'unpublish');
     assert.equal(operation.state, 'succeeded');
@@ -43,10 +43,10 @@ describe('long operations over core', { skip: SKIP_STORE }, () => {
   });
 
   test('release rollback --latest-live: the earlier release is live again, as a new release', async () => {
-    const text = await acc.cli('release', 'rollback', first, '--latest-live');
+    const text = await acc.cli('release', 'rollback', first, '--latest-live', '--yes');
     assert.equal(text.code, 0, text.stderr);
     assert.match(text.stdout, /^Rolled back to sr_[0-9a-f]{32} \(sr_[0-9a-f]{32}, generation 4\)\./m);
-    const again = await acc.cliJson('release', 'rollback', first, '--latest-live');
+    const again = await acc.cliJson('release', 'rollback', first, '--latest-live', '--yes');
     assert.equal(again.state, 'succeeded');
     assert.equal(again.result.state, 'noop');
   });
