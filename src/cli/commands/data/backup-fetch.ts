@@ -63,10 +63,16 @@ function linesOf({ object, isDecrypted, isAsRecorded }: FetchSummary, out: strin
       `Next: foliwake data restore --from ${word(out)} --data <empty folder> --settings <new folder>`,
     ];
   }
-  const plain = out.endsWith('.age') ? out.slice(0, -'.age'.length) : `${out}.tar.gz`;
+  return [fetched, 'It is encrypted. On a computer that has the private key:', ...howToDecrypt(out)];
+}
+
+/** Into a file in a folder that is new: nothing there is written over, and nobody else can read it. */
+function howToDecrypt(out: string): string[] {
+  const folder = `${out}.decrypted`;
+  const plain = path.join(folder, path.basename(out).replace(/\.age$/, '') || 'archive');
+  const decrypt = 'age --decrypt --identity <file of the private key>';
   return [
-    fetched,
-    'It is encrypted. On a computer that has the private key:',
-    `  (umask 077; age --decrypt --identity <file of the private key> ${word(out)} > ${word(plain)})`,
+    `  (umask 077 && mkdir ${word(folder)} && ${decrypt} --output ${word(plain)} ${word(out)})`,
+    `If age fails, delete ${folder}: what is in it is not the whole archive, and holds secrets all the same.`,
   ];
 }

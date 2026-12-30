@@ -1,8 +1,9 @@
-// Stands in for the program `age` where it is not installed, with the same command line and the same promises: a new key
-// for each file, only a named recipient can read it, and a file that was cut off or changed is refused. NO encryption to
-// be trusted: tests only. `<folder>/mode` makes it fail in a chosen way; `<folder>/calls` notes its arguments and variables.
+// Stands in for the program `age` where it is not installed, with the same command line and the same promises: a new
+// key for each file, only a named recipient can read it, and a file that was cut off or changed is refused. NO
+// encryption to be trusted: tests only. `<folder>/mode` makes it fail in a chosen way; `<folder>/calls` notes its
+// arguments and variables.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, createReadStream, existsSync, readFileSync, writeSync } from 'node:fs';
+import { appendFileSync, createReadStream, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
 
 const [folder, ...args] = process.argv.slice(2);
 const HEADER = 'age-encryption.org/v1\n';
@@ -15,10 +16,12 @@ const cut = (error) => {
   process.stderr.write(`age: error: ${error}\n`);
   process.exit(1);
 };
+const [output] = all('--output');
+const target = output === undefined ? 1 : openSync(output, 'w');
 const write = (bytes) => {
   for (let at = 0; at < bytes.length;) {
     try {
-      at += writeSync(1, bytes, at);
+      at += writeSync(target, bytes, at);
     } catch (error) {
       if (error.code !== 'EAGAIN') throw error;
     }

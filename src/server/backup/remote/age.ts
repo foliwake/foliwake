@@ -79,7 +79,7 @@ export interface Decrypting {
 }
 
 function decryptionFailure(words: string): DataBackupError {
-  if (isDiskFull(words)) return new DataBackupError('The disk is full: the archive does not fit.');
+  if (isDiskFull(words)) return Object.assign(new DataBackupError('The disk is full.'), { code: 'ENOSPC' });
   if (/no identity matched/i.test(words)) {
     return new DataBackupError('This private key does not open the copy: it was encrypted for other recipients.');
   }

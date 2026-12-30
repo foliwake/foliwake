@@ -2,8 +2,17 @@
 // not at all; the private key is read by `age` alone. With the real `age` where it is installed.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
@@ -11,7 +20,6 @@ import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
 import { fetchBackup } from '../../dist/server/backup/remote/fetch.js';
 import { sendBackup } from '../../dist/server/backup/remote/send.js';
 import { restoreDataDir } from '../../dist/server/data-backup.js';
-import { withFileLock } from '../../dist/shared/file-lock.js';
 import { useAge } from './age.js';
 import { INSTANCE, folderIn, hurried, makeArchive, messageOf, runCli, settingsText, writeSettings } from './fixture.js';
 import { SECRET_KEY, startBucket } from './s3-bucket.js';
@@ -50,6 +58,9 @@ const fetchIt = (more = {}) =>
   fetchBackup({ object: 'latest', settingsFile, outFile: out, patience: hurried(), ...more });
 const decrypting = (more = {}) => fetchIt({ identityFile: mine.identityFile, ...more });
 const filesBeside = () => readdirSync(path.dirname(out));
+async function waitFor(isDone) {
+  for (let tried = 0; !isDone() && tried < 500; tried++) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 const modeOf = (file) => statSync(file).mode & 0o777;
 
 describe('a copy that comes back', () => {
@@ -70,10 +81,20 @@ describe('a copy that comes back', () => {
     assert.equal(ran.code, 0, ran.stderr);
     assert.ok(readFileSync(encrypted).equals(s3.objects.get(copy.object).body));
     assert.equal(modeOf(encrypted), 0o600);
-    const command = /\(umask 077; age (.*)\)$/m.exec(ran.stdout)[1];
-    assert.match(command, /--identity <file of the private key>/);
-    execFileSync('/bin/sh', ['-c', `age ${command.replace('<file of the private key>', mine.identityFile)}`]);
-    assert.ok(readFileSync(out).equals(readFileSync(archive.file)));
+    const command = /^ +(\(umask .*\))$/m.exec(ran.stdout)[1].replace('<file of the private key>', mine.identityFile);
+    const decrypt = () => spawnSync('/bin/sh', ['-c', command], { encoding: 'utf8' });
+    // Something is there already: it stays as it is.
+    const folder = `${encrypted}.decrypted`;
+    writeFileSync(folder, 'mine');
+    assert.notEqual(decrypt().status, 0);
+    assert.equal(readFileSync(folder, 'utf8'), 'mine');
+    rmSync(folder);
+    const { status, stderr } = decrypt();
+    assert.equal(status, 0, stderr);
+    assert.equal(modeOf(folder), 0o700);
+    assert.equal(modeOf(path.join(folder, 'foliwake.tar.gz')), 0o600);
+    assert.ok(readFileSync(path.join(folder, 'foliwake.tar.gz')).equals(readFileSync(archive.file)));
+    assert.match(ran.stdout, /If age fails, delete .*\.decrypted/);
   });
 
   test('by its name, and the newest one when nothing is recorded', T, async () => {
@@ -141,16 +162,69 @@ describe('nothing is kept of a copy that is not good', () => {
   });
 });
 
-test('what a killed run left is removed by the next one, but not while that one runs', T, async () => {
-  const folder = path.join(path.dirname(out), '.foliwake.tar.gz.fetching');
-  mkdirSync(folder);
-  writeFileSync(path.join(folder, 'part'), 'half of the secrets');
-  await withFileLock(path.join(folder, 'lock'), async () => {
-    assert.match(await messageOf(decrypting()), /Another run fetches/);
-    assert.equal(readFileSync(path.join(folder, 'part'), 'utf8'), 'half of the secrets');
+describe('what is beside the new file already', () => {
+  const PREFIX = '.foliwake.tar.gz.fetching-';
+  const args = () => ['data', 'backup-fetch', 'latest', '--settings', settingsFile, '--out', out];
+  const decryptingArgs = () => [...args(), '--identity', mine.identityFile];
+
+  test('a folder, a link to one, whatever they are called: not used, not changed, not emptied', T, async () => {
+    const beside = path.dirname(out);
+    const folders = ['.foliwake.tar.gz.fetching', `${PREFIX}abcdef`].map((name) => path.join(beside, name));
+    for (const folder of folders) {
+      mkdirSync(folder, { mode: 0o755 });
+      writeFileSync(path.join(folder, 'part'), 'of somebody else');
+    }
+    const elsewhere = folderIn(tmp, 'elsewhere');
+    writeFileSync(path.join(elsewhere, 'part'), 'of somebody else');
+    symlinkSync(elsewhere, path.join(beside, `${PREFIX}linked`));
+    const before = [...folders, elsewhere].map(modeOf);
+    const ran = await runCli(decryptingArgs());
+    assert.equal(ran.code, 0, ran.stderr);
+    assert.deepEqual([...folders, elsewhere].map(modeOf), before);
+    for (const folder of [...folders, elsewhere]) {
+      assert.deepEqual(readdirSync(folder), ['part']);
+      assert.equal(readFileSync(path.join(folder, 'part'), 'utf8'), 'of somebody else');
+    }
+    assert.equal(filesBeside().length, 4);
   });
-  await decrypting();
-  assert.deepEqual(filesBeside(), ['foliwake.tar.gz']);
+
+  test('what a killed run left does not stop the next one, which names it and its size', T, async () => {
+    let child;
+    s3.state.fault = async ({ kind, key }) => {
+      if (kind !== 'get' || key !== copy.object || child.killed) return null;
+      await waitFor(() => filesBeside().length > 0);
+      child.kill('SIGKILL');
+      return 'drop';
+    };
+    await runCli(decryptingArgs(), (started) => (child = started));
+    const [left] = filesBeside();
+    assert.ok(left.startsWith(PREFIX));
+    writeFileSync(path.join(path.dirname(out), left, 'part'), 'half of the secrets');
+    const ran = await runCli(decryptingArgs());
+    assert.equal(ran.code, 0, ran.stderr);
+    assert.ok(ran.stderr.replace(/\s+/g, ' ').includes(`${left} (19 bytes)`), ran.stderr);
+    assert.deepEqual(filesBeside(), [left, 'foliwake.tar.gz']);
+  });
+
+  test('a disk without room: the refusal names what an earlier run left', T, async () => {
+    const left = path.join(path.dirname(out), `${PREFIX}abcdef`);
+    mkdirSync(left);
+    writeFileSync(path.join(left, 'part'), 'half of the secrets');
+    s3.objects.set(copy.object, { body: { length: 10 ** 15 }, etag: '"huge"' });
+    const message = await messageOf(decrypting());
+    assert.match(message, /disk is full/);
+    assert.ok(message.includes(`${left} (19 bytes)`), message);
+    assert.deepEqual(readdirSync(left), ['part']);
+  });
+
+  test('of two runs for one file the later one ends with an error and writes over nothing', T, async () => {
+    const results = await Promise.allSettled([decrypting(), decrypting()]);
+    const failed = results.filter(({ status }) => status === 'rejected');
+    assert.equal(failed.length, 1);
+    assert.match(failed[0].reason.message, /exists already/);
+    assert.ok(readFileSync(out).equals(readFileSync(archive.file)));
+    assert.deepEqual(filesBeside(), ['foliwake.tar.gz']);
+  });
 });
 
 test('a signal leaves nothing behind', T, async () => {
