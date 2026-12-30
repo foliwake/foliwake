@@ -56,9 +56,6 @@ describe('CI key expiry', () => {
     const { coreError } = (await refused.json()).error.data;
     assert.equal(coreError.code, 'CI_KEY_EXPIRED');
     assert.match(coreError.message, /new key.*CI secret/);
-    // `/api/version` refuses nobody: such a key gets what a stranger gets.
-    const version = await fetch(`${t.base}/api/version`, { headers: { authorization: `Bearer ${key}` } });
-    assert.deepEqual([version.status, (await version.json()).engine], [200, '0.0.0']);
     const listed = (await core.account.keys.ci()).find((k) => k.id === ciKey.id);
     assert.ok(listed, 'an expired key stays listed until it is revoked');
   });

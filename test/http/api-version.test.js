@@ -31,15 +31,13 @@ describe('/api/version and X-Foliwake-Cli', () => {
     return { status: response.status, body: await response.json() };
   };
 
-  test('only a valid key learns which engine it is; whoever has a wrong one is a stranger', async () => {
+  test('says which engine it is to nobody, and looks at no key', async () => {
     const { version, build } = engineIdentity();
-    const stranger = { api: CORE_API, engine: '0.0.0', build, contract: contractDigest() };
+    const body = { api: CORE_API, engine: '0.0.0', build, contract: contractDigest() };
     assert.notEqual(version, '0.0.0');
-    assert.deepEqual(await versionWith(null), { status: 200, body: stranger });
-    for (const wrong of ['Bearer fwk_wrong', 'Bearer fwci_wrong', 'Bearer ', 'Basic b3duZXI6eA==']) {
-      assert.deepEqual(await versionWith(wrong), { status: 200, body: stranger }, wrong);
+    for (const authorization of [null, 'Bearer fwk_wrong', 'Basic b3duZXI6eA==', `Bearer ${key}`]) {
+      assert.deepEqual(await versionWith(authorization), { status: 200, body }, String(authorization));
     }
-    assert.deepEqual(await versionWith(`Bearer ${key}`), { status: 200, body: { ...stranger, engine: version } });
   });
 
   test('answers the API version, the engine and the contract digest without a sign-in', async () => {

@@ -34,7 +34,7 @@ The first line of the server's log says the same, and so does `foliwake --versio
 - `development build 1a2b3c4d5e6f`: a checkout, or an image you built. The number names its sources;
 - `unknown version (build …)`: the file in the image that says it is damaged. Everything else works.
 
-Only people who have signed in see this. `GET /api/version` answers a stranger with `0.0.0` and the hash of the build.
+Only people who have signed in see this. `GET /api/version` answers everybody with `0.0.0` and the hash of the build.
 
 An official image also has the labels `dev.foliwake.engine.commit` and `dev.foliwake.engine.position`. The position
 counts the commits on `main` up to the image: of two official images, the one with the higher number is newer.

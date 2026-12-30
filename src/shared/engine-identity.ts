@@ -27,11 +27,18 @@ function readOrNull(file: string): string | null {
   }
 }
 
-/** The version of package.json, which no release changes: what a stranger may know. */
-export function packageVersion(): string {
+let packaged: string | null = null;
+
+function readPackageVersion(): string {
   const text = readOrNull(path.join(ENGINE_ROOT, 'package.json'));
   const version = text ? (JSON.parse(text) as { version?: unknown }).version : undefined;
   return typeof version === 'string' ? version : 'unknown';
+}
+
+/** The version of package.json, which no release changes: what a stranger may know. */
+export function packageVersion(): string {
+  packaged ??= readPackageVersion();
+  return packaged;
 }
 
 function buildId(root: string): string | null {
