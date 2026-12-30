@@ -995,6 +995,7 @@ function fixtureRelease(siteId) {
     expect: { preview: 'sr_fixture_preview_0007', sources: {} },
     lastAttempt: { at: todayAgo(42), outcome: 'succeeded', step: null, code: null, message: 'Preview prepared.', release: 'sr_fixture_preview_0007', origin: 'dashboard' },
     blocked: [],
+    dataUpdated: [],
     links,
   };
   const entry = (/** @type {string} */ release, /** @type {string} */ liveFrom, /** @type {string | null} */ liveUntil, /** @type {string} */ event, /** @type {string[]} */ changed, /** @type {boolean} */ current) => ({

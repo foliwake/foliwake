@@ -88,12 +88,21 @@ async function countedStore(onRead = () => {}) {
   const site = await t.runtime.siteSettings('a');
   const store = openStore(site.store);
   const reads = [];
-  const counted = (kind) => async (key) => {
+  const counted = (kind) => async (key, options) => {
     reads.push(`${kind} ${key}`);
     onRead(reads.length);
-    return store[kind](key);
+    return store[kind](key, options);
   };
-  return { site, reads, store: { get: counted('get'), head: counted('head') } };
+  const place = { kind: store.kind, root: store.root };
+  return { site, reads, store: { ...place, get: counted('get'), head: counted('head') } };
+}
+
+const inTime = (signal = new AbortController().signal) => ({ signal, endsAt: performance.now() + 10_000 });
+
+async function newVersion(colour) {
+  const item = await core.media.get({ site: 'a', item: `~${arm.id}` });
+  const file = await t.upload('a', await png(30, 30, colour));
+  await core.media.addVersion({ site: 'a', request: newRequest(), item: `~${arm.id}`, rev: item.rev, file });
 }
 
 async function releasesNow() {
@@ -105,19 +114,31 @@ test('the first count reads the records, a repeated one only whether the catalog
   await preview();
   const releases = await releasesNow();
   const { site, reads, store } = await countedStore();
-  const count = () => {
-    const time = { signal: new AbortController().signal, timeoutMs: 10_000 };
-    return updatedPages({ runtime: t.runtime, site, store }, releases, time);
-  };
+  const count = () => updatedPages({ runtime: t.runtime, site, store }, releases, inTime());
   assert.deepEqual(await count(), []);
   assert.ok(reads.length > 1);
   reads.length = 0;
   assert.deepEqual(await count(), []);
   assert.equal(reads.length, 1, reads.join(', '));
-  const item = await core.media.get({ site: 'a', item: `~${arm.id}` });
-  const file = await t.upload('a', await png(30, 30, { r: 7, g: 7, b: 7 }));
-  await core.media.addVersion({ site: 'a', request: newRequest(), item: `~${arm.id}`, rev: item.rev, file });
+  reads.length = 0;
+  await newVersion({ r: 7, g: 7, b: 7 });
   assert.deepEqual(await count(), ['signs']);
+  // The process has the state of the catalog: only its root is asked for, not the journal again.
+  const ofCatalog = new Set(reads.filter((read) => read.includes(' catalog/')));
+  assert.equal(ofCatalog.size, 1, [...ofCatalog].join(', '));
+});
+
+test('a count told while a record was missing is not kept: it is right again once the record is back', async () => {
+  await preview();
+  const releases = await releasesNow();
+  const { site, reads, store } = await countedStore();
+  const runtime = { ...t.runtime }; // nothing is kept for it yet
+  const count = (reader) => updatedPages({ runtime, site, store: reader }, releases, inTime());
+  const isUses = (key) => key.startsWith('bindings/v1/assets/uses/');
+  const get = async (key, options) => (isUses(key) ? { status: 'missing' } : store.get(key, options));
+  assert.deepEqual(await count({ ...store, get }), ['signs']);
+  assert.deepEqual(await count(store), []);
+  assert.ok(reads.some((read) => isUses(read.slice('get '.length))));
 });
 
 test('when the time is over no read begins any more, and the answer is «not known»; it is not kept', async () => {
@@ -125,12 +146,13 @@ test('when the time is over no read begins any more, and the answer is «not kno
   const releases = await releasesNow();
   const stop = new AbortController();
   const { site, reads, store } = await countedStore((count) => count === 2 && stop.abort());
-  const time = { signal: stop.signal, timeoutMs: 10_000 };
-  assert.equal(await updatedPages({ runtime: t.runtime, site, store }, releases, time), null);
+  const runtime = { ...t.runtime }; // nothing is kept for it yet
+  assert.equal(await updatedPages({ runtime, site, store }, releases, inTime(stop.signal)), null);
   const atTheEnd = reads.length;
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.deepEqual([atTheEnd, reads.length], [2, 2], reads.join(', '));
-  assert.deepEqual((await release()).dataUpdated, []);
+  const again = await countedStore();
+  assert.deepEqual(await updatedPages({ runtime, site, store: again.store }, releases, inTime()), []);
 });
 
 test('a live page that no source has any more is not offered: the preview shows it as live has it', async () => {

@@ -95,11 +95,14 @@ describe('step 1: the source', () => {
 
   test('whether data changed is not known: the line says so and the update stays allowed', () => {
     const unknown = view({ pages: [page('a', 'same')], dataUpdated: null });
-    const none = step1(input({ pending: pendingOf(answer()), view: unknown }));
-    assert.deepEqual([none.state, none.waiting, none.dataUpdated], ['none', 0, null]);
-    assert.deepEqual([none.button.label, none.button.disabled, none.button.reason], ['Update preview', false, null]);
+    const { dataUpdated: _, ...ofOlderServer } = unknown;
     const notKnown = 'Whether files in Media or collections changed could not be told.';
-    assert.equal(statusLine(none, 'Drive'), `No new edits in Drive. ${notKnown}`);
+    for (const answered of [unknown, ofOlderServer]) {
+      const none = step1(input({ pending: pendingOf(answer()), view: answered }));
+      assert.deepEqual([none.state, none.waiting, none.dataUpdated], ['none', 0, null]);
+      assert.deepEqual([none.button.label, none.button.disabled, none.button.reason], ['Update preview', false, null]);
+      assert.equal(statusLine(none, 'Drive'), `No new edits in Drive. ${notKnown}`);
+    }
     const some = step1(input({ pending: pendingOf(answer({ counts: counts(1) })), view: unknown }));
     assert.equal(statusLine(some, 'Drive'), `1 page waiting: 1 changed. ${notKnown}`);
     const known = step1(input({ pending: pendingOf(answer()), view: view({ pages: [page('a', 'same')] }) }));

@@ -109,7 +109,8 @@ export const rebuildReasons = (view: View | null): BlockedReason[] => (view?.blo
 
 /** How many pages wait only for newer data: a page with an edit in its source is counted there. Null: not known. */
 function dataUpdatedOnly(view: View | null, pending: PendingView | null): number | null {
-  if (view?.dataUpdated === null) return null;
+  // Null: the server could not tell. Absent beside a preview: an older server, which does not count them.
+  if (view?.preview && !view.dataUpdated) return null;
   const edited = pendingByPage(pending);
   return (view?.dataUpdated ?? []).filter((id) => !edited.has(id)).length;
 }
