@@ -148,28 +148,42 @@ function isProposed(oracle, op, read) {
   return tipsHeld(oracle, { ...op, deliveredAt: candidate.invokedAt }).has(tipName(root.epoch, root.tip.seq - 1));
 }
 
-/** What a root read did to the state of its process: `held` by a whole replay, `lost` by a catch-up, or nothing. */
-function effectOfRead(oracle, op, read) {
-  const { root, call } = read;
-  const sent = workOn(oracle, op.invocation, call, op.deliveredAt).filter(({ op: kind }) => kind === 'get');
-  const lowest = lowestAsked(sent, root);
-  if (lowest <= root.opening.seq) return authenticatedFrom(oracle, op, read, root.tip.seq) ? 'held' : null;
-  const isWhole =
-    lowest <= root.tip.seq && holdsRange(keysSeen(sent, op.deliveredAt), root.epoch, lowest, root.tip.seq);
-  return isWhole && wasStoppedApplying(oracle, op, read, sent, root.tip.seq - lowest + 1) ? 'lost' : null;
+/**
+ * The last time `op` asked for what a replay to the root of `read` needs: a replay with a failed read is sent again
+ * whole, from the entry it began with, and only the last one can have been applied.
+ */
+function lastReplay(oracle, op, { root, call }) {
+  const isPart = ({ key }) => key === GENESIS_KEY || (ENTRY_KEY.test(key) && key <= keyOf(root.epoch, root.tip.seq));
+  const reads = workOn(oracle, op.invocation, call, op.deliveredAt).filter((one) => one.op === 'get' && isPart(one));
+  return reads.slice(reads.findLastIndex((one) => one.key === reads[0].key));
 }
 
 /**
- * Whether a catch-up of `count` entries, all delivered, was stopped by its deadline as it applied them, which drops the
- * state (contract §5). For a commit a look at the clock shows it. A read or a status reports no work: there it is the
- * one thing left that makes the store unavailable, with every call answered and none sent after the entries.
+ * What a root read did to the state of its process: `held` by a whole replay that was applied, `lost` by a catch-up
+ * that was stopped as it was applied, or nothing.
  */
-function wasStoppedApplying(oracle, op, { root, call }, sent, count) {
+function effectOfRead(oracle, op, read) {
+  const { root } = read;
+  const reads = lastReplay(oracle, op, read);
+  const lowest = lowestAsked(reads, root);
+  const keys = keysSeen(reads, op.deliveredAt);
+  const isDelivered = reads.every((one) => keys.has(one.key)) && holdsRange(keys, root.epoch, lowest, root.tip.seq);
+  if (lowest > root.tip.seq || !isDelivered) return null;
+  const isStopped = wasStoppedApplying(oracle, op, read, reads, root.tip.seq - lowest + 1);
+  if (lowest > root.opening.seq) return isStopped ? 'lost' : null;
+  return !isStopped && knowableFrom(oracle, op, read, root.tip.seq) ? 'held' : null;
+}
+
+/**
+ * Whether a replay of `count` entries by `reads`, all delivered, was stopped by its deadline as it applied them; a
+ * catch-up stopped so drops the state (contract §5). For a commit a look at the clock shows it. A read or a status
+ * reports no work: there it is the one thing left that makes the store unavailable, when nothing was sent after.
+ */
+function wasStoppedApplying(oracle, op, { call }, reads, count) {
   const work = phaseOf(oracle, call);
-  const isEntry = (one) => one.key <= keyOf(root.epoch, root.tip.seq) && ENTRY_KEY.test(one.key);
-  if (work !== undefined) return sawDeadlinePass(oracle, op, work, sent.filter(isEntry), count);
-  if (op.error?.code !== 'STORE_UNAVAILABLE' || !sent.every(isEntry)) return false;
-  return !oracle.callsOf(op.invocation, op.deliveredAt).some((one) => one.invokedAt > sent.at(-1).invokedAt);
+  if (work !== undefined) return sawDeadlinePass(oracle, op, work, reads, count);
+  const last = oracle.callsOf(op.invocation, op.deliveredAt).at(-1);
+  return op.error?.code === 'STORE_UNAVAILABLE' && last === reads.at(-1);
 }
 
 /** Whether the process of `op` had lost its state by the delivery of `op`, and not replayed the journal since. */
@@ -184,8 +198,8 @@ export function hasLostState(oracle, op) {
 /**
  * Whether the entries `op` asked for after `read` are a catch-up from a state its process held, when they do not reach
  * down to the opening. They are not in readiness, which only a process without a state goes through, nor when the
- * process could not hold the entry before them, or had lost its state: that is a whole replay that stopped before it asked for its first
- * entries. An operation without a process says nothing of its state, and is taken by its word.
+ * process could not hold the entry before them, or had lost its state: that is a whole replay that stopped before it
+ * asked for its first entries. An operation without a process says nothing of its state, and is taken by its word.
  */
 function startsFromHeld(oracle, op, { root, call }) {
   const sent = workOn(oracle, op.invocation, call, op.deliveredAt).filter(({ op: kind }) => kind === 'get');

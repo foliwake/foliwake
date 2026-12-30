@@ -1,6 +1,6 @@
-// The production clock of the catalog journal (src/catalog/journal/clock.ts). The history oracle gives a catalog a clock
-// of its own, so what the engine uses in production is held here to another clock of the process: milliseconds, and
-// never backwards. Each reading lies between two readings of the other clock, so a slow machine changes nothing.
+// The production clock of the catalog journal (src/catalog/journal/clock.ts). The history oracle gives a catalog a
+// clock of its own, so what the engine uses in production is held here to another clock of the process: milliseconds,
+// and never backwards. Each reading lies between two readings of the other clock, so a slow machine changes nothing.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

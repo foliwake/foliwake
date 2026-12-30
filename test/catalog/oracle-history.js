@@ -158,11 +158,12 @@ function invocationsBefore(oracle, outcome) {
   return new Set([outcome.invocation, ...earlier.map((op) => op.invocation)]);
 }
 
-/** Whether a call checked genesis for its process: a genesis get answered ok, or a founding root it created. */
-const checksGenesis = (call) =>
-  seen(call) &&
-  ((call.op === 'get' && call.key === GENESIS_KEY && call.outcome === 'ok') ||
-    (call.op === 'putCreateOnly' && call.key === EPOCH_KEY && call.outcome === 'created'));
+/** Whether a call read genesis for its process. */
+const readsGenesis = (call) => seen(call) && call.op === 'get' && call.key === GENESIS_KEY && call.outcome === 'ok';
+
+/** Whether an invocation founded the journal before `before`: its founding root was created, or read back. */
+const hasFounded = (oracle, invocation, before) =>
+  rootWrites(oracle, { invocation, deliveredAt: before }).some(({ call }) => call.op === 'putCreateOnly');
 
 /**
  * Whether the outcome's process had checked genesis before `call`: by its own earlier calls, or those of the
@@ -172,7 +173,8 @@ const checksGenesis = (call) =>
 function genesisCheckedBefore(oracle, outcome, call) {
   const names = invocationsBefore(oracle, outcome);
   const before = (earlier) => names.has(earlier.invocation) && earlier.answeredAt < call.invokedAt;
-  return oracle.store.log.some((earlier) => before(earlier) && checksGenesis(earlier));
+  if (oracle.store.log.some((earlier) => before(earlier) && readsGenesis(earlier))) return true;
+  return [...names].some((invocation) => hasFounded(oracle, invocation, call.invokedAt));
 }
 
 /**

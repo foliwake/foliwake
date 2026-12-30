@@ -241,3 +241,83 @@ for (const [kind, lose] of Object.entries(LOSING)) {
     rejects(runOf(scene), [first, real], [reader], /from its process/);
   });
 }
+
+test(
+  'a state lost and replayed again is held again, also when the replay ended just before its deadline',
+  T,
+  async () => {
+    const { scene, catalog, reader } = await warmProcess();
+    const mine = scene.version(1);
+    const first = await commitAsA(scene, catalog, mine, { name: 'first' });
+    await scene.commit(scene.process(), newPicture(scene, 'scene/four'), 'elsewhere');
+    const standStill = () => scene.store.standStill(ORDINARY_MS);
+    scene.fault({ op: 'get', key: entryAt(4), invocation: 'losing', afterApply: standStill });
+    const losing = await LOSING.commit(scene, catalog);
+    assertError(losing, 'CATALOG_BUSY', false);
+    await scene.commit(scene.process(), newPicture(scene, 'scene/five'), 'elsewhere');
+    const next = await commitAsA(scene, catalog, newPicture(scene, 'scene/six'));
+    assert.deepEqual(next.answer, { result: 'applied', seq: 6 });
+    const again = await commitAsA(scene, catalog, mine, { name: 'again' });
+    assert.equal(scene.calls('again').length, 0, 'answered from the state replayed again');
+    const lastLook = scene.store.looks.findLast((look) => look.invocation === 'losing');
+    const isLast = (work) => work.name === 'reconciliation' && work.invocation === 'losing';
+    const justInTime = (work) => (isLast(work) ? { ...work, endsAtMs: lastLook.ms + 0.5 } : work);
+    const phases = scene.store.phases.map(justInTime);
+    const others = [reader, first, losing];
+    for (const run of [runOf(scene), runOf(scene, { phases })]) {
+      accepts(run, [next, again], others);
+      const busy = {
+        ...again,
+        answer: undefined,
+        error: new CatalogError('CATALOG_BUSY', 'forged', { submitted: false }),
+      };
+      rejects(run, [busy], [...others, next], /from its process/);
+    }
+  },
+);
+
+test('a process whose founding root lost its reply, and was read back, has checked genesis', T, async () => {
+  const scene = new Scenario();
+  const catalog = scene.process();
+  const create = createPicture(scene.scope, 'scene/a');
+  scene.fault({ op: 'putCreateOnly', key: ROOT, invocation: 'founder', fault: 'ambiguous-after' });
+  const founder = await commitAsA(scene, catalog, request([create]), { name: 'founder' });
+  scene.item = create.item;
+  const mine = scene.version(1);
+  await scene.commit(scene.process(), mine, 'elsewhere');
+  const standStill = () => scene.store.standStill(ORDINARY_MS);
+  scene.fault({ op: 'get', key: entryAt(3), invocation: 'A', afterApply: standStill });
+  const real = await commitAsA(scene, catalog, mine);
+  assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+  const reads = scene.calls('A').map((call) => call.key);
+  assert.ok(
+    reads.some((key) => entryAt(1).test(key)),
+    'it replayed the journal whole',
+  );
+  assert.ok(!reads.some((key) => GENESIS.test(key)), 'and did not ask for genesis again');
+  await scene.commit(scene.process(), newPicture(scene, 'scene/four'), 'elsewhere');
+  const next = await commitAsA(scene, catalog, newPicture(scene, 'scene/five'), { name: 'next' });
+  assert.deepEqual(next.answer, { result: 'applied', seq: 5 });
+  accepts(runOf(scene), [founder, real, next], []);
+  const isBack = (call) => call.invocation === 'founder' && call.op === 'get' && ROOT.test(call.key);
+  const log = scene.store.log.filter((call) => !isBack(call));
+  rejects(runOf(scene, { log }), [next], [founder, real], /never held/);
+});
+
+test('a catch-up whose last sending failed did not lose the state, whatever the time after it', T, async () => {
+  const { scene, catalog, reader } = await warmProcess();
+  for (const path of ['scene/three', 'scene/four']) {
+    await scene.commit(scene.process(), newPicture(scene, path), 'elsewhere');
+  }
+  const standStill = () => scene.store.standStill(ORDINARY_MS);
+  // Each sending of the catch-up loses another of its two reads; the deadline comes with the second.
+  scene.fault(
+    { op: 'get', key: entryAt(3), invocation: 'A', fault: 'unavailable' },
+    { op: 'get', key: entryAt(4), invocation: 'A' },
+    { op: 'get', key: entryAt(4), invocation: 'A', fault: 'unavailable', onCall: standStill },
+  );
+  const real = await commitAsA(scene, catalog, newPicture(scene, 'scene/five'));
+  assertError(real, 'CATALOG_BUSY', false);
+  assert.ok(!scene.calls('A').some((call) => entryAt(2).test(call.key)), 'it caught up from the state it had');
+  accepts(runOf(scene), [real], [reader]);
+});
