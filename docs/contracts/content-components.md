@@ -962,7 +962,7 @@ content/questions.md:12:5 error COMPONENT_FIELD_UNKNOWN accordion items[0].titel
 | `CONTENT_IMAGE_TOO_LARGE` / `CONTENT_IMAGE_DECODE` | error | 5.2 rule 8: over the image limit (20 MiB by default) / 40 MP, or not decodable as its declared format |
 | `COMPONENT_FENCE_INFO` / `COMPONENT_FENCE_NESTED` | error | 3.3 |
 | `COMPONENT_FENCE_CASE` | warning | 3.3 |
-| `MARKDOWN_BLOCK_AS_TEXT` | warning | 4.7: a block marker that the page shows as text: glued to other text, indented, in a list or quote (`blocks-v2`, `blocks-v3`), or any on a page without `authoring` (said once). Only for a block of the site, `section-metadata`, or a name closed by a later `:::`; never in code. The HTML is unchanged |
+| `MARKDOWN_BLOCK_AS_TEXT` | warning | 4.7: a block marker that the page shows as text: glued to other text, indented, in a list or quote (`blocks-v2`, `blocks-v3`), or any on a page without `authoring` (said once). Only for a block of the site, `section-metadata`, or a name that a `:::` of its own closes further down; another `:::` is text. Never in code. The HTML is unchanged |
 | `COMPONENT_NOT_MAPPING` / `COMPONENT_NAME_MISSING` / `COMPONENT_NAME_UNKNOWN` | error | 3.4 |
 | `COMPONENT_FIELD_MISSING` / `_UNKNOWN` / `_TYPE` / `_EMPTY` / `COMPONENT_LIST_EMPTY` | error | Schema rules (4.2–4.3, 4.5) |
 | `COMPONENT_LIST_TOO_SHORT` | error | 4.5: a non-empty list with fewer entries than required (fewer than two answer options) |

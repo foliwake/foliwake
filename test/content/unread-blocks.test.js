@@ -41,6 +41,7 @@ test('a marker glued to its content, indented, or in a list or quote is shown as
     ['Before\n:::note\nText.\n:::', '2:1'],
     ['  :::note\n\nText.', '1:3'],
     ['> :::note\n>\n> Text.\n>\n> :::', '1:3', '5:3'],
+    ['>:::note\n>Text\n>:::', '1:2'],
     ['- :::note\n\n  Text.', '1:3'],
     [':::note\r\nText.\r\n:::', '1:1'],
     [':::note\nText.\n:::\n---', '1:1'],
@@ -74,6 +75,15 @@ test('a name the site does not have counts only with a closing marker further do
   assert.deepEqual(found(await render(':::other\nText.')), []);
   assert.deepEqual(found(await render('Text\n:::\nmore')), []);
   assert.deepEqual(found(await render(':::other\n\nText.\n\n:::', { front: '', pack: null }), ''), warned('1:1'));
+});
+
+test('only the end that belongs to a block counts: another `:::` is text', async () => {
+  const read = ':::note\n\nText.\n\n:::';
+  assert.deepEqual(found(await render(`${read}\n\nProse\n:::\nmore`)), []);
+  assert.deepEqual(found(await render(':::note\n\nProse\n:::\nmore.\n\n:::')), []);
+  assert.deepEqual(found(await render(`:::other\nProse.\n\n${read}`)), []);
+  assert.deepEqual(found(await render(`:::other\nProse.\n:::\n\n${read}`)), warned('1:1'));
+  assert.deepEqual(found(await render(`${read}\n\n:::note\nMore.\n:::\n\nProse\n:::\nmore`)), warned('7:1'));
 });
 
 test('code, escaped markers, blocks that are read and other colons say nothing', async () => {

@@ -10,8 +10,8 @@ import { blockMarkerOf } from './site-blocks.js';
 /** The code of the warning. */
 export const UNREAD_BLOCK = 'MARKDOWN_BLOCK_AS_TEXT';
 const LINE_BREAK = /\r\n|\n|\r/;
-// Indentation, and the prefixes of quotes and list items.
-const PREFIX = /^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)])(?=[ \t]))*[ \t]*/;
+// Indentation, and the prefixes of quotes (`>:::` is one too) and list items (which need a space).
+const PREFIX = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
 const OPENER = /^:::([a-z][a-z0-9-]*)(?:[ \t]+\S+)?[ \t]*$/;
 const CLOSER = /^:::[ \t]*$/;
 
@@ -68,14 +68,26 @@ function markerLines(tree: Root, text: string): MarkerLine[] {
   return found;
 }
 
+/** Each closing marker with the nearest opening one above it that is not closed yet; one without any is left out. */
+function closedBy(markers: readonly MarkerLine[]): Map<MarkerLine, MarkerLine> {
+  const pairs = new Map<MarkerLine, MarkerLine>();
+  const open: MarkerLine[] = [];
+  for (const marker of markers) {
+    if (marker.name !== null) open.push(marker);
+    else if (open.length > 0) pairs.set(open.pop()!, marker);
+  }
+  return pairs;
+}
+
 /** The markers plainly meant as a block: a name the site has, or one that is closed further down; and their ends. */
 function meantMarkers(markers: readonly MarkerLine[], isKnown: (name: string) => boolean): MarkerLine[] {
-  const lastCloser = markers.findLastIndex(({ name }) => name === null);
-  const isMeant = ({ name }: MarkerLine, index: number) =>
-    name !== null && (name === SECTION_METADATA_BLOCK || isKnown(name) || index < lastCloser);
-  const first = markers.findIndex(isMeant);
-  if (first === -1) return [];
-  return markers.filter((marker, index) => index >= first && (marker.name === null || isMeant(marker, index)));
+  // The blocks a page reads are closed among themselves first: a `:::` in the prose of one does not end it.
+  const read = closedBy(markers.filter(({ isRead }) => isRead));
+  const inBlocks = new Set([...read].flat());
+  const others = closedBy(markers.filter((marker) => !inBlocks.has(marker)));
+  const isNamed = ({ name }: MarkerLine) => name !== null && (name === SECTION_METADATA_BLOCK || isKnown(name));
+  const meant = new Set([...markers.filter(isNamed), ...inBlocks, ...[...others].flat()]);
+  return markers.filter((marker) => meant.has(marker));
 }
 
 const shown = ({ name }: MarkerLine): string => `:::${name ?? ''}`;
