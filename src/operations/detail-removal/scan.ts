@@ -172,7 +172,10 @@ function branchRow(row: Row): ReadRow {
   const { id, kind, state } = row;
   const at = timeOf(row.updated_at, 'updated_at');
   const names = { id: String(id), kind: String(kind), state: String(state) };
-  return { fact: { table: 'branch_operations', ...names, at, release: null, size: 0, saved: 0 }, isDeliveryPending: false };
+  return {
+    fact: { table: 'branch_operations', ...names, at, release: null, size: 0, saved: 0 },
+    isDeliveryPending: false,
+  };
 }
 
 // Only the result of a sync has lists; the other JSON columns are checked where they are, not handed over. They come

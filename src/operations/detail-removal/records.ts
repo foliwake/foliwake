@@ -78,14 +78,7 @@ export function isApproved(approval: Approval | null, keepDays: KeepDays): boole
 export type Counts = Record<Group, number>;
 
 /** Why a run ended; null: it has not, or its process stopped. What it removed until then is in its row all the same. */
-export type Ending =
-  | 'done'
-  | 'stopped'
-  | 'busy'
-  | 'blocked'
-  | 'setting-changed'
-  | 'approval-changed'
-  | 'failed';
+export type Ending = 'done' | 'stopped' | 'busy' | 'blocked' | 'setting-changed' | 'approval-changed' | 'failed';
 
 export interface Cleaning extends Counts {
   id: string;

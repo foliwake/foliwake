@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { configLockOf } from '../../admin/config-file.js';
 import { withFileLock } from '../../shared/file-lock.js';
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { withLocalProjectDefaults } from '../../sites/local-project.js';
 import { readServerFile } from '../../sites/server-file.js';
 import { serverDatabaseFile } from '../../sites/store/open.js';
@@ -42,7 +43,7 @@ function withStoredPolicy<T>(file: string, id: string, work: (keepDays: KeepDays
     try {
       return work(keepDaysOf(storedEntry(db, id), id));
     } finally {
-      db.exec('ROLLBACK');
+      rollBack(db);
     }
   } finally {
     db.close();

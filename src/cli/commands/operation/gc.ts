@@ -1,40 +1,108 @@
 import { Flags } from '@oclif/core';
 
+import type { CleaningResult } from '../../../operations/detail-removal/cleaning.js';
+import type { SiteDetailReport } from '../../../operations/detail-removal/site-report.js';
+import type { Site } from '../../../sites/config.js';
 import { DirectCommand } from '../../DirectCommand.js';
+import { UsageError } from '../../describe-error.js';
+
+/** Whether somebody sees the question and can answer it. */
+const isAttended = (): boolean => process.stdin.isTTY === true && process.stderr.isTTY === true;
+
+async function ask(message: string): Promise<boolean> {
+  const { confirm, isCancel } = await import('@clack/prompts');
+  const answer = await confirm({ message, initialValue: false, input: process.stdin, output: process.stderr });
+  return !isCancel(answer) && answer === true;
+}
 
 export default class OperationGc extends DirectCommand {
-  static summary = 'Show how much the long lists of old operations hold, and what of them could go';
+  static summary = 'Show how much the long lists of old operations hold, and remove them with --apply';
 
   static description =
-    'Only reads: removing them is not there yet. An old sync keeps a list of its items. An old preview or ' +
-    'publication keeps the details of the pages it prepared; those could go, the IDs of its pages stay. Shows how ' +
-    'much of that is older than 7, 14, 30 and 90 days, what stays and why, and what blocks a site. Reads the state ' +
-    'databases on this computer, never the store. SQLite may make its files `-wal` and `-shm` beside them.';
+    'An old sync keeps a list of its items. An old preview or publication keeps the details of the pages it ' +
+    'prepared; those can go, the IDs of its pages stay, and so do the operations. The site setting ' +
+    '`operationDetails.keepDays` says after how many days (90; 7 to 3650, or "forever"). Without --apply it only ' +
+    'reads: how much is how old, what stays and why, and what blocks a site. With --apply it shows the same, asks, ' +
+    'and removes the lists for good; it can be stopped, and run again. It works on the state databases of this ' +
+    'computer, never on the store.';
 
-  static examples = ['<%= config.bin %> operation gc', '<%= config.bin %> operation gc --site my-site --json'];
+  static examples = [
+    '<%= config.bin %> operation gc',
+    '<%= config.bin %> operation gc --site my-site --json',
+    '<%= config.bin %> operation gc --site my-site --apply',
+  ];
 
   static enableJsonFlag = true;
 
   static flags = {
     ...DirectCommand.configFlag,
     site: Flags.string({ description: 'only this site (default: every site of the configuration)' }),
+    apply: Flags.boolean({ description: 'remove the lists, after a question', dependsOn: ['site'] }),
+    yes: Flags.boolean({ description: 'with --apply: do not ask; needed without a terminal', dependsOn: ['apply'] }),
   };
 
   async run(): Promise<unknown> {
     const { flags } = await this.parse(OperationGc);
+    const mustAsk = flags.apply && !flags.yes;
+    if (mustAsk && (this.jsonEnabled() || !isAttended())) {
+      throw new UsageError('Nobody can be asked here: look at the report without --apply, then add --yes.');
+    }
     const { requireConfigChoice } = await import('../../config-file.js');
     const { chooseSite } = await import('../../../sites/config.js');
     // Not the usual loader: it would make or migrate the database of sites.
     const { readProjectReadOnly } = await import('../../../sites/read-only-project.js');
     const { reportSite } = await import('../../../operations/detail-removal/site-report.js');
-    const { detailReportLines } = await import('../../render/operation-gc.js');
+    const { HOW_TO_APPLY, detailReportLines } = await import('../../render/operation-gc.js');
     const config = requireConfigChoice(flags.config);
     const project = await readProjectReadOnly(config.file);
     const sites = flags.site === undefined ? [...project.sites.values()] : [chooseSite(project, flags.site)];
-    const reports = [];
+    const reports: SiteDetailReport[] = [];
     for (const site of sites) reports.push(await reportSite(site));
     const isNamed = config.source !== 'folder';
     for (const line of detailReportLines(reports, { file: project.file, isNamed })) this.log(line);
+    const [site] = sites;
+    const [report] = reports;
+    if (flags.apply && site && report) return this.apply(site, report, mustAsk);
+    this.log(HOW_TO_APPLY);
     return { dryRun: true, sites: reports };
+  }
+
+  /** The lists of one site, as its report has just shown them. */
+  private async apply(site: Site, report: SiteDetailReport, mustAsk: boolean): Promise<unknown> {
+    const { appliedLines, applyQuestion, beforeApplyLines } = await import('../../render/operation-gc.js');
+    const answer = (cleaning: CleaningResult | null) => ({ dryRun: false, sites: [report], cleaning });
+    if (report.blocked !== null) {
+      this.log('Nothing was approved or removed: the site is blocked.');
+      process.exitCode = 1;
+      return answer(null);
+    }
+    if (report.database === null) {
+      this.log('Nothing to approve or remove.');
+      return answer(null);
+    }
+    for (const line of beforeApplyLines(report)) this.log(line);
+    if (mustAsk && !(await ask(applyQuestion(report)))) {
+      this.log('Nothing was changed.');
+      return answer(null);
+    }
+    const cleaning = await this.cleaned(site, report);
+    const { reportSite } = await import('../../../operations/detail-removal/site-report.js');
+    const { database } = await reportSite(site);
+    for (const line of appliedLines(cleaning, database)) this.log(line);
+    if (cleaning.ended !== 'done') process.exitCode = 1;
+    return { ...answer(cleaning), database };
+  }
+
+  /** Ctrl+C and SIGTERM end it after the batch that is being done. */
+  private async cleaned(site: Site, shown: SiteDetailReport): Promise<CleaningResult> {
+    const { cleanSite } = await import('../../../operations/detail-removal/cleaning.js');
+    const stop = new AbortController();
+    const onSignal = (): void => stop.abort();
+    process.on('SIGINT', onSignal).on('SIGTERM', onSignal);
+    try {
+      return await cleanSite({ site, shown, by: 'operator:cli', signal: stop.signal });
+    } finally {
+      process.off('SIGINT', onSignal).off('SIGTERM', onSignal);
+    }
   }
 }

@@ -1,8 +1,9 @@
 // The report of `foliwake operation gc` as text (src/operations/detail-removal/site-report.ts).
+import type { CleaningResult } from '../../operations/detail-removal/cleaning.js';
+import type { Cleaning, Counts } from '../../operations/detail-removal/records.js';
+import type { KeepDays } from '../../operations/detail-removal/retention.js';
 import type { Blocker, Group, KeptReason } from '../../operations/detail-removal/rule.js';
 import type { Amount, SiteDetailReport } from '../../operations/detail-removal/site-report.js';
-
-export const NOT_REMOVED_YET = 'Removing them is not there yet: this command only shows what could go.';
 
 const megabytes = (bytes: number): string => `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
@@ -15,9 +16,9 @@ const GROUPS: ReadonlyArray<[Group, string, string]> = [
   ['syncs', 'sync', 'syncs'],
 ];
 
-const keptTexts = (keepDays: number): ReadonlyArray<[KeptReason, string]> => [
+const keptTexts = (keepDays: KeepDays): ReadonlyArray<[KeptReason, string]> => [
   ['unclear', 'not finished, or in a state this version does not know'],
-  ['young', `younger than ${keepDays} days`],
+  ['young', keepDays === 'forever' ? 'kept for ever, by the setting' : `younger than ${keepDays} days`],
   ['refresh', 'a cache refresh is pending'],
   ['newest', 'made the newest release of live or preview'],
 ];
@@ -76,20 +77,39 @@ function blockedLines({ site, blocked }: SiteDetailReport, config: ReportConfig)
   ];
 }
 
+const daysText = (keepDays: KeepDays): string => (keepDays === 'forever' ? '"forever"' : `${keepDays} days`);
+
+function approvalText({ approval }: SiteDetailReport): string {
+  if (approval === null) return 'not approved yet: nothing is removed';
+  return `approved: ${daysText(approval.keepDays)}, by ${approval.by} on ${approval.at}`;
+}
+
+const removedCount = ({ previews, publications, syncs }: Counts): number => previews + publications + syncs;
+
+function lastCleaningLines(last: Cleaning | null): string[] {
+  if (last === null) return [];
+  const removed = `${removedCount(last)} operation(s), ${megabytes(last.bytes)}`;
+  const end = last.ended === null ? 'it did not come to its end' : `ended: ${last.ended}`;
+  return [`  Last cleaning: ${last.startedAt}, lists of ${removed}; ${end}.`];
+}
+
 function sizeLines(report: SiteDetailReport, { bytes, reusableBytes }: { bytes: number; reusableBytes: number }) {
   const { byAge, removable, kept, keepDays, withoutLists, stays } = report;
   const ages = byAge.map((age) => `${age.days} days ${megabytes(age.bytes)}`).join(', ');
   const groups = GROUPS.map(([group, one, many]) => amountText(removable[group], one, many)).join(', ');
+  const from = keepDays.from === 'site' ? 'set for this site' : 'the default';
   return [
+    `  Setting "operationDetails": keepDays ${keepDays.value} (${from}); ${approvalText(report)}.`,
     `  Database: ${megabytes(bytes)}, of it ${megabytes(reusableBytes)} free inside for new rows.`,
     `  Lists that could go, by age: ${ages}.`,
-    `  With ${keepDays} days (the default; there is no setting yet): ${groups}.`,
+    `  With ${daysText(keepDays.value)}: ${groups}.`,
     '  Kept, each operation under its first reason:',
-    ...keptTexts(keepDays).map(
+    ...keptTexts(keepDays.value).map(
       ([reason, text]) => `    ${kept[reason].operations} (${megabytes(kept[reason].bytes)}) ${text}`,
     ),
     `  Without lists worth removing: ${withoutLists} operation(s).`,
     `  What stays, largest first: ${staysText(stays)}.`,
+    ...lastCleaningLines(report.lastCleaning),
   ];
 }
 
@@ -106,6 +126,63 @@ export function detailReportLines(reports: readonly SiteDetailReport[], config: 
   return [
     ...reports.flatMap((report) => [...siteLines(report, config), '']),
     'The operations themselves stay in the list. The file would not get smaller: the space is used again.',
-    NOT_REMOVED_YET,
+  ];
+}
+
+export const HOW_TO_APPLY =
+  'Nothing was changed. `--site <id> --apply` removes the lists of one site, after a question.';
+
+const LATER =
+  'It also allows the server to clean this site by itself later, by this setting, once it can do that. A shorter time,' +
+  '\nor an end of "forever", has to be approved again.';
+
+/** What somebody has to know before the question. */
+export function beforeApplyLines({ keepDays, scannedAt, cutOff }: SiteDetailReport): string[] {
+  if (cutOff === null) {
+    return ['The setting is "forever": nothing is removed, and nothing will be until another time is approved.'];
+  }
+  return [
+    `The time of this computer is ${scannedAt}: the lists of operations that ended before ${cutOff} go`,
+    `(keepDays ${keepDays.value}). THIS CANNOT BE UNDONE. Make a backup first: \`foliwake docker backup\` where Docker runs, or`,
+    '`foliwake data backup --out <file>` on the server itself.',
+    LATER,
+  ];
+}
+
+export function applyQuestion({ site, cutOff, removable }: SiteDetailReport): string {
+  if (cutOff === null) return `Approve "forever" for site ${site}?`;
+  const { previews, publications, syncs } = removable;
+  const operations = previews.operations + publications.operations + syncs.operations;
+  const bytes = previews.bytes + publications.bytes + syncs.bytes;
+  return `Remove the lists of ${operations} operation(s) of site ${site}, ${megabytes(bytes)}, for good?`;
+}
+
+const ENDINGS: Record<Exclude<CleaningResult['ended'], 'done'>, string> = {
+  stopped: 'Stopped before the end',
+  busy: 'Not finished',
+  blocked: 'Not finished',
+  'setting-changed': 'Not finished',
+  'approval-changed': 'Not finished',
+  failed: 'Failed',
+};
+
+const groupsText = (removed: Counts): string =>
+  GROUPS.map(([group, one, many]) => `${removed[group]} ${removed[group] === 1 ? one : many}`).join(', ');
+
+/** What was removed, and why not all of it. `database`: its sizes afterwards. */
+export function appliedLines(result: CleaningResult, database: SiteDetailReport['database']): string[] {
+  const { approved, ended, reason, removed, blocked } = result;
+  const done = `Removed the lists of ${groupsText(removed)}: ${megabytes(removed.bytes)}.`;
+  const free =
+    database && `${megabytes(database.reusableBytes)} of ${megabytes(database.bytes)} are free inside the file.`;
+  if (ended === 'done') {
+    return approved === 'forever' ? ['Approved: "forever". Nothing was removed.'] : [done, ...(free ? [free] : [])];
+  }
+  return [
+    `${ENDINGS[ended]}: ${reason}.`,
+    ...(blocked?.first ?? []).map(blockerLine),
+    done,
+    ...(free ? [free] : []),
+    'What was removed is removed whole. Run the command again: it shows what is left, and goes on.',
   ];
 }

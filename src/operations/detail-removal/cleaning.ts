@@ -12,6 +12,7 @@ import { openOperationTable } from '../../core/operations/table.js';
 import { openDatabase } from '../../publish/db.js';
 import { FileLockBusy } from '../../shared/file-lock.js';
 import { sleep } from '../../shared/sleep.js';
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
 import { type StateLock, StateLockedError, createStateLock } from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
@@ -99,7 +100,7 @@ function inCommit<T>({ db, request }: Run, name: CommitName, work: () => T): T {
     request.onCommit?.(name, 'after');
     return result;
   } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

@@ -3,13 +3,7 @@
 //   "operationDetails": { "keepDays": 90 }
 //
 // What it says is not enough to remove anything: a person has to approve it for the site (records.ts).
-import {
-  FOREVER,
-  type InForce,
-  MAX_KEEP_DAYS,
-  MIN_KEEP_DAYS,
-  isKeepDays,
-} from '../../sources/snapshot-retention.js';
+import { FOREVER, type InForce, MAX_KEEP_DAYS, MIN_KEEP_DAYS, isKeepDays } from '../../sources/snapshot-retention.js';
 
 export const DEFAULT_KEEP_DAYS = 90;
 
