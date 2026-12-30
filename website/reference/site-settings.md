@@ -108,7 +108,8 @@ Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAG
    foliwake migration commit --expect sr_…@cd_…
    ```
 
-To turn it off, remove the key, commit, push or merge, and do steps 4 to 7 again. Keep `--rev <sha>`: the code may be the same as one
+To turn it off, do steps 2 to 7 again, and remove the key in step 3 instead of adding it. Step 2 comes first here too:
+with automatic releases on, a push would start one. Keep `--rev <sha>`: the code may be the same as one
 prepared from an earlier commit, and then the release does not know which commit to record
 (`CODE_PROVENANCE_AMBIGUOUS`).
 
