@@ -1,6 +1,6 @@
 // The settings of site.yaml that decide how every page of a site is compiled: the default dialect and the choice of a
-// page image. Pages compiled under different ones never go live together, so changing one on a site with live pages is a
-// whole-site rebuild.
+// page image. Pages compiled under different ones never go live together, so changing one on a site with live pages is
+// a whole-site rebuild.
 //
 // An entry records its dialect (dialects.ts). It does not record the image setting: that would change every entry, and
 // a missing image proves nothing. What a release was compiled with is therefore read from the code that compiled it.
@@ -64,21 +64,18 @@ export function refusePolicyChange(live: CompilationPolicy, code: CompilationPol
 
 /**
  * Why pages cannot go live with code that became live while they were prepared: its policy is not the one they were
- * compiled under (`prepared`; undefined: nothing shows which). Null: they can.
+ * compiled under (`prepared`). Null: they can.
  */
 export function preparedPolicyRefusal(
-  prepared: CompilationPolicy | undefined,
+  prepared: CompilationPolicy,
   live: CompilationPolicy & { id: CodeReleaseId },
 ): PublishError | null {
-  const change = prepared && policyChange(prepared, live);
+  const change = policyChange(prepared, live);
   if (change === null) return null;
-  const difference = change
-    ? `it has ${change.to}, and these pages were built with ${change.from}`
-    : 'nothing shows how they were built';
   return new PublishError(
     'PUBLISH_CODE_CHANGED',
-    `Live code changed to ${live.id} while this publication was prepared, and the pages do not ` +
-      `fit its site.yaml: ${difference}. Publish them again. Live is unchanged.`,
+    `Live code changed to ${live.id} while this publication was prepared, and the pages do not fit its site.yaml: it ` +
+      `has ${change.to}, and these pages were built with ${change.from}. Publish them again. Live is unchanged.`,
   );
 }
 

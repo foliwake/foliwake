@@ -46,7 +46,8 @@ image: ./images/pricing-card.jpg
 ```
 
 The image goes through the same checks and resizing as the page's other images and is published with the page. The
-preview uses its largest size. A page without `image` uses the site's `image`.
+preview uses its largest size. A page without `image` uses the site's `image`, unless the site takes
+the first picture of the page.
 
 ### The first picture of the page, without naming it {#first-picture}
 

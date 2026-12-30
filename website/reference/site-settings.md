@@ -85,26 +85,41 @@ Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAG
 2. If merged code goes live by itself, set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand) for this
    time: an automatic release does not wait for anybody to look at the pictures.
 3. Add `pageImage: first` to `site.yaml`, and `image.src` to an index in `query.yaml` if none has it. Commit both.
-4. Build every page with the new code:
+4. Build every page with the new code. `<sha>` is the full commit from step 3; `git rev-parse HEAD` prints it:
 
    ```bash
-   foliwake code prepare             # prints cd_…
-   foliwake migration prepare cd_…   # prints sr_…; live does not change
+   foliwake code prepare --rev <sha>             # prints cd_…
+   foliwake migration prepare cd_… --rev <sha>   # prints sr_…; live does not change
    ```
 
-5. Open the index at the preview address, such as `https://preview.example.com/plants/index.json`. It lists every page
-   with the picture that was chosen for it.
-6. Where a picture is wrong, write `image:` on that page and run `foliwake preview`. It builds on the new code and prints
-   a new `sr_…`. Look at the index again.
+5. Open the index at the preview address, such as `https://preview.example.com/plants/index.json`. Each row has the
+   picture that was chosen for its page. An index lists only the pages of its `include`: look at every index, or add one
+   with `include: ["/**"]` for this. It answers with at most 1,000 rows; read the next ones with `?offset=1000`.
+6. Where a picture is wrong, write `image:` on that page. If the page comes from a connected source, sync it:
+   `foliwake source sync`. Then run `foliwake preview`: it builds on the new code and prints a new `sr_…`. Look at the
+   index again.
 7. Release the pages and the code you looked at last:
 
    ```bash
    foliwake migration commit --expect sr_…@cd_…
    ```
 
-To turn it off, remove the key and do the same. `foliwake release rollback` right after the release brings back the pages
-and the code from before it. Before you go back to an older server or Worker, make a release live whose `site.yaml` does
-not have the key.
+To turn it off, remove the key, commit, and do steps 4 to 7 again. Keep `--rev <sha>`: the code may be the same as one
+prepared from an earlier commit, and then the release does not know which commit to record
+(`CODE_PROVENANCE_AMBIGUOUS`).
+
+#### Go back {#page-image-go-back}
+
+`foliwake release rollback` right after the release brings back the pages and the code from before it. The preview still
+has the new code, and later previews would build on it.
+
+**Before you go back to an older server or Worker**, neither live nor the preview may have the key. Release code without
+it, or roll back, and then build the whole preview again on the code that is live now, `cd_…` in `foliwake site status`:
+
+```bash
+foliwake release rollback
+foliwake preview --code cd_…   # the code that is live again; every page
+```
 
 ### `delivery.assetPrefix`
 

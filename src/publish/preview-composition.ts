@@ -81,7 +81,7 @@ function assembleEntries(intent: PublishIntent, live: LiveState, parts: Parts): 
 /** composePreview: the entries of a preview operation. */
 export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps & PreviewPolicySteps) {
   const { keepFromBase } = previewKeep(core, steps);
-  const refuseMixedPolicies = previewPolicies(steps);
+  const refuseMixedPolicies = previewPolicies(core, steps);
 
   // The content of a preview operation (releases contract §3.4, preview-preserve amendment):
   // - `full`, or no preview yet: current live entries + every prepared page (unchanged rule);

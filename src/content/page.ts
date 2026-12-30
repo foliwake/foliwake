@@ -70,7 +70,7 @@ export interface PageResult {
   template?: string;
   /** Page fields (open front matter keys); absent when the page has none, so other results stay as they were. */
   fields?: FrontMatterResult['fields'];
-  /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts); or absent. */
+  /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts). */
   image?: string;
   /** The values a source path mapping rule gave this file (page-mapping.ts); absent without one. Part of its input digest. */
   mapped?: MappedValues;

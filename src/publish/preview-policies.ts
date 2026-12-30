@@ -6,49 +6,67 @@
 // The release the preview becomes says its code too, so the next preview can ask the same of it. A migration preview
 // needs no check: one code compiles all of its pages, also those prepared again while that code waits.
 import { named } from './binding-checks.js';
-import { compiledBy, describePageImage } from './compilation-policy.js';
+import { type CompilationPolicy, compiledBy, describePageImage } from './compilation-policy.js';
 import type { PublishIntent } from './db.js';
 import type { LiveState } from './live-state.js';
+import { operationPolicy } from './operation-policy.js';
 import { type PreviewComposition, reconcile } from './preview-compose.js';
-import type { SiteReleaseRecord } from './records.js';
+import type { PublisherCore } from './publisher-core.js';
+import type { CodeReleaseId, SiteReleaseRecord } from './records.js';
 import type { PublisherSteps } from './step-types.js';
 
-type Setting = Awaited<ReturnType<PublisherSteps['policyOf']>>['pageImage'];
+type BaseRelease = SiteReleaseRecord | null;
+type Setting = CompilationPolicy['pageImage'];
 
-/** Pages of a preview that were compiled together, and under which setting; undefined: nothing shows it. */
+/** Pages of a preview that one code release compiled; `setting`: that of the code. */
 interface Group {
   pages: readonly string[];
-  setting: Setting | undefined;
+  code: CodeReleaseId | undefined;
+  setting: () => Promise<Setting>;
 }
 
-function refuseGroup({ pages, setting }: Group, wanted: Setting): void {
-  if (pages.length === 0 || setting === wanted) return;
-  const built = setting === undefined ? 'code that nothing shows' : `code with ${describePageImage(setting)}`;
+function refuseGroup(pages: readonly string[], setting: Setting, wanted: Setting): void {
+  if (setting === wanted) return;
   throw reconcile(
-    `Page(s) ${named([...pages].sort())} were built by ${built} in site.yaml, and this preview is for code with ` +
-      `${describePageImage(wanted)}, so it cannot hold them. Run a full preview; a page with errors must be fixed ` +
-      'first. To turn the setting on or off for a live site, run `migration prepare` with that code.',
+    `Page(s) ${named([...pages].sort())} were built by code with ${describePageImage(setting)} in site.yaml, and ` +
+      `this preview is for code with ${describePageImage(wanted)}, so it cannot hold them. Run a full preview; a ` +
+      'page with errors must be fixed first. To turn the setting on or off for a live site, run `migration prepare` ' +
+      'with that code.',
   );
 }
 
 export type PreviewPolicySteps = Pick<PublisherSteps, 'policyOf'>;
 
 /** `base`: the preview that `composition.kept` was kept from; null without one. */
-export function previewPolicies({ policyOf }: PreviewPolicySteps) {
+export function previewPolicies(core: Pick<PublisherCore, 'readRecord'>, steps: PreviewPolicySteps) {
+  const { policyOf } = steps;
+  const policyOfOperation = operationPolicy(core, steps);
+  const settingOf = async (code: CodeReleaseId) => (await policyOf(code)).pageImage;
+  const compiledWith = (code: CodeReleaseId) => ({ code, setting: () => settingOf(code) });
+
+  function groupsOf(intent: PublishIntent, live: LiveState, composition: PreviewComposition, base: BaseRelease) {
+    const prepared: Group = {
+      pages: (intent.snapshot ?? []).map((item) => item.page_id),
+      code: intent.compilation_code_release,
+      setting: async () => (await policyOfOperation(intent)).pageImage,
+    };
+    const copied = composition.fromLive.map((entry) => entry.page_id);
+    const kept = composition.kept.map(({ entry }) => entry.page_id);
+    const groups: Group[] = [prepared, { pages: copied, ...compiledWith(live.sr.code_release) }];
+    return base === null ? groups : [...groups, { pages: kept, ...compiledWith(compiledBy(base)) }];
+  }
+
+  // Nothing is looked up for a group without pages, or of the very code this preview is for.
   return async function refuseMixedPolicies(
     intent: PublishIntent,
     live: LiveState,
     composition: PreviewComposition,
-    base: SiteReleaseRecord | null,
+    base: BaseRelease,
   ): Promise<void> {
-    const liveCode = live.sr.code_release;
-    const settingOf = async (code: typeof liveCode) => (await policyOf(code)).pageImage;
-    const wanted = await settingOf(intent.preview_code ?? liveCode);
-    const prepared = (intent.snapshot ?? []).map((item) => item.page_id);
-    refuseGroup({ pages: prepared, setting: intent.compilation_policy?.pageImage }, wanted);
-    const copied = composition.fromLive.map((entry) => entry.page_id);
-    refuseGroup({ pages: copied, setting: await settingOf(liveCode) }, wanted);
-    const kept = composition.kept.map(({ entry }) => entry.page_id);
-    if (base !== null) refuseGroup({ pages: kept, setting: await settingOf(compiledBy(base)) }, wanted);
+    const wanted = intent.preview_code ?? live.sr.code_release;
+    for (const { pages, code, setting } of groupsOf(intent, live, composition, base)) {
+      if (pages.length === 0 || code === wanted) continue;
+      refuseGroup(pages, await setting(), await settingOf(wanted));
+    }
   };
 }

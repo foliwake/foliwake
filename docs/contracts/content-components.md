@@ -74,7 +74,8 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
   - Eligibility belongs to the place, not to the file: a file that is decorative at one place and content at a later one
     is chosen for the later one.
   - The choice adds no use, upload or input: the body, `media`, the source digest and the bindings of an entry are the
-    same with and without it. Only `metadata.image` differs, and with it the entry digest.
+    same with and without it. Only `metadata.image` differs, and with it the entry digest. (The migration that turns the
+    setting on compiles with other code, so entries that record their code have another `compiled_with` too.)
   - `page check`, `dev`, preview and publication choose alike. Turning the setting on or off for a site with live pages
     needs a whole-site migration (releases-delivery.md §6.12).
 

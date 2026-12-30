@@ -1,5 +1,6 @@
-// `pageImage: first` while a site is worked on: `foliwake dev` and `foliwake page check` compile pages with the setting of
-// the working folder, as a preview does with that of its code. A page with a page image has the tags of a link preview.
+// `pageImage: first` while a site is worked on: `foliwake dev` and `foliwake page check` compile pages with the setting
+// of the working folder, as a preview does with that of its code. A page with a page image has the tags of a link
+// preview.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
@@ -18,7 +19,8 @@ before(async () => {
 after(() => workspace.remove());
 
 for (const [state, text] of Object.entries(SETTINGS)) {
-  test(`dev and check: with the setting ${state} a page with a picture ${state === 'on' ? 'has' : 'has no'} page image`, async (t) => {
+  const outcome = state === 'on' ? 'has a page image' : 'has none';
+  test(`dev and check: with the setting ${state} a page with a picture ${outcome}`, async (t) => {
     await workspace.write('site.yaml', text);
     const dev = await startServer(workspace);
     t.after(dev.close);

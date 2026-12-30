@@ -11,6 +11,7 @@ import { MAX_REBASES, replacedTheSite } from './intent-lifecycle.js';
 import { classifySelected, type contentTarget } from './content-target.js';
 import type { LiveState } from './live-state.js';
 import { isPendingCode } from './pending-code.js';
+import { operationPolicy } from './operation-policy.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
@@ -93,16 +94,18 @@ export function contentRebase(core: PublisherCore, steps: ContentRebaseSteps) {
   const { db, ts } = core;
   const { terminal, loadLive, setBase, commitLoop, policyOf, buildTarget } = steps;
   const { refuseRebase } = rebaseRefusals(core, steps);
+  const policyOfOperation = operationPolicy(core, steps);
 
   // Pages prepared with other code than live has now: under another policy, or bound by other rules
   // (structured-content.md §6.8).
   const codeRefusal = async (intent: PublishIntent, live: LiveState) => {
-    if (intent.kind !== 'content_publish' || !intent.compilation_code_release) return null;
-    const id = live.sr.code_release;
-    const policy = preparedPolicyRefusal(intent.compilation_policy, { ...(await policyOf(id)), id });
-    if (policy) return policy;
     const entries = (intent.snapshot ?? []).map((item) => item.entry);
-    return preparedRulesRefusal(core, entries, intent.compilation_code_release, id);
+    const prepared = intent.compilation_code_release;
+    const id = live.sr.code_release;
+    if (intent.kind !== 'content_publish' || entries.length === 0 || prepared === id) return null;
+    const policy = preparedPolicyRefusal(await policyOfOperation(intent), { ...(await policyOf(id)), id });
+    if (policy) return policy;
+    return prepared ? preparedRulesRefusal(core, entries, prepared, id) : null;
   };
 
   // §6.3 rebase rule (content publish / unpublish only).
