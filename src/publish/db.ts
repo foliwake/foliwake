@@ -4,6 +4,7 @@
 // rows and their guards are in db-rows.ts, the queries in db-intents.ts, db-invalidations.ts and
 // db-provenance.ts.
 import type { PageEvidence } from '../bindings/evidence.js';
+import type { CompilationPolicy } from './compilation-policy.js';
 import type { DialectBasis } from './dialects.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -26,7 +27,15 @@ import type {
 import { createSchema } from './db-schema.js';
 import type { Digest } from '../shared/canonical.js';
 import type { StoreToken } from '../store/types.js';
-import type { Channel, CodeReleaseId, ContentEntry, ContentReleaseId, OperationId, SiteReleaseId, SourceRepository } from './records.js';
+import type {
+  Channel,
+  CodeReleaseId,
+  ContentEntry,
+  ContentReleaseId,
+  OperationId,
+  SiteReleaseId,
+  SourceRepository,
+} from './records.js';
 import type { RetainedEntry } from './retained-entry.js';
 import type { LinkedFile } from './catalog-files.js';
 import type { RecordGateEvidence } from './size-gate.js';
@@ -51,7 +60,16 @@ export { parseIntentBody } from './db-intents.js';
 // ---------------------------------------------------------------- intents (contract §3.5)
 
 /** Operation kinds of the publisher (`code_prepare` and `recovery_purge` never write a ref). */
-export type OperationKind = 'content_publish' | 'unpublish' | 'rollback_full' | 'code_release' | 'rollback_code' | 'code_prepare' | 'preview' | 'recovery_purge' | 'site_migration';
+export type OperationKind =
+  | 'content_publish'
+  | 'unpublish'
+  | 'rollback_full'
+  | 'code_release'
+  | 'rollback_code'
+  | 'code_prepare'
+  | 'preview'
+  | 'recovery_purge'
+  | 'site_migration';
 
 /** One selected page of a content operation; `base_path` is absent in intents written before it existed. */
 export interface SelectedPage {
@@ -173,6 +191,8 @@ export interface PublishIntent {
    * changes `target.code_release`, not this). Absent on intents from before it.
    */
   compilation_code_release?: CodeReleaseId;
+  /** The settings of that code for all pages; absent on intents from before it (operation-policy.ts). */
+  compilation_policy?: CompilationPolicy;
   /**
    * Preview: the code release named by `preview --code`. Goes into the preview site release
    * as `prepared_for_code` when it differs from the code the release records, also on a rebase.
@@ -257,14 +277,18 @@ export interface PublishIntent {
 /** An intent before insertIntent records its first state. */
 export type NewIntent = Omit<PublishIntent, 'state'>;
 
-
 /** The publisher's view of its state database. */
 export interface PublisherDatabase {
   readonly raw: DatabaseSync;
   transaction<T>(fn: () => T): T;
   getMeta(key: string): string | null;
   setMeta(key: string, value: string | null): void;
-  insertIntent(intent: NewIntent, state: OperationState, at: string, message?: string | null): asserts intent is PublishIntent;
+  insertIntent(
+    intent: NewIntent,
+    state: OperationState,
+    at: string,
+    message?: string | null,
+  ): asserts intent is PublishIntent;
   /** Persists the intent body; with `state`, also records a transition. */
   saveIntent(intent: PublishIntent, at: string, state?: OperationState | null, message?: string | null): void;
   /** Persists the intent body only: no state transition, `updated_at` unchanged (evidence recorded mid-step). */
@@ -279,7 +303,15 @@ export interface PublisherDatabase {
   /** The newest operation whose intent has `preview_mode: migration`, or null: one row, through an index. */
   newestMigrationOperation(): OperationRow | null;
   history(operationId: string): HistoryRow[];
-  enqueueInvalidation(request: { operationId: OperationId; phase: InvalidationPhase; urls: readonly string[]; allHtml: boolean; allMutable?: boolean; dueAt: number; target: string | null }): void;
+  enqueueInvalidation(request: {
+    operationId: OperationId;
+    phase: InvalidationPhase;
+    urls: readonly string[];
+    allHtml: boolean;
+    allMutable?: boolean;
+    dueAt: number;
+    target: string | null;
+  }): void;
   dueInvalidations(nowMs: number): InvalidationRow[];
   pendingInvalidations(): InvalidationRow[];
   invalidationsFor(operationId: string): InvalidationRow[];
@@ -291,7 +323,13 @@ export interface PublisherDatabase {
   allowRefreshRowsPerCache(): void;
   /** Marks every pending row of the operation `not_required` (no purge is sent). */
   resolvePendingNotRequired(operationId: string, at: string): number;
-  recordProvenance(record: { codeRelease: CodeReleaseId; sourceRevision: string; operationId: OperationId; at: string; sourceRepository?: SourceRepository | null }): void;
+  recordProvenance(record: {
+    codeRelease: CodeReleaseId;
+    sourceRevision: string;
+    operationId: OperationId;
+    at: string;
+    sourceRepository?: SourceRepository | null;
+  }): void;
   provenanceRepository(codeRelease: CodeReleaseId, sourceRevision: string): SourceRepository | null;
   provenanceOf(codeRelease: CodeReleaseId): string[];
   logPurge(entry: PurgeLogInput): void;
@@ -299,9 +337,11 @@ export interface PublisherDatabase {
   close(): void;
 }
 
-
 /** `onIntentInserted`: runs in the transaction that inserts an intent, on its connection (a throw rolls it back). */
-export function openDatabase(dbPath: string, onIntentInserted?: (db: DatabaseSync, intent: PublishIntent) => void): PublisherDatabase {
+export function openDatabase(
+  dbPath: string,
+  onIntentInserted?: (db: DatabaseSync, intent: PublishIntent) => void,
+): PublisherDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
   // busy_timeout first: switching to WAL needs a lock, and a second process

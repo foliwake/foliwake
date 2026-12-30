@@ -40,6 +40,8 @@ export interface ReferencePlace {
 export interface FoundImage {
   ok: true;
   description: DescribedImage;
+  /** Not the picture itself: a placeholder for one that nobody could check, or a draft of a working folder. */
+  isStandIn: boolean;
   /** The alt text of this use: what the author wrote, else the item's own, which the page then took. */
   altFor(written: MarkdownAlt): MarkdownAlt;
 }
@@ -71,7 +73,7 @@ async function fileImage(facts: ImageLookupFacts, reference: string): Promise<Fo
   if (!checked.ok) return checked;
   const description = await facts.describeMedia(checked.source);
   if (!description.ok) return refusedDescription(description);
-  return { ok: true, description, altFor: (written) => written };
+  return { ok: true, description, isStandIn: false, altFor: (written) => written };
 }
 
 /** Says a remark once a page, at the first reference it is about. */
@@ -119,11 +121,11 @@ async function assetImage(
   if (asset.kind === 'unchecked') noteOnce(facts, asset.note, { at, asset: place.reference });
   const description = await facts.describeAsset(asset, place);
   if (!description.ok) return refusedDescription(description);
-  if (asset.kind === 'unchecked') return { ok: true, description, altFor: itemAlt(undefined) };
+  if (asset.kind === 'unchecked') return { ok: true, description, isStandIn: true, altFor: itemAlt(undefined) };
   const alt = asset.alt(lang ?? SHELL_LANG);
-  if (asset.kind === 'draft') return { ok: true, description, altFor: itemAlt(alt) };
+  if (asset.kind === 'draft') return { ok: true, description, isStandIn: true, altFor: itemAlt(alt) };
   const use = facts.assetUses.add(place, at, asset);
-  return { ok: true, description, altFor: itemAlt(alt, (text) => (use.took.alt = text)) };
+  return { ok: true, description, isStandIn: false, altFor: itemAlt(alt, (text) => (use.took.alt = text)) };
 }
 
 /** The picture an image reference names, or the problem to report at it. */

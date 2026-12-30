@@ -19,6 +19,7 @@ import {
   rememberStoredArtifact,
   storeIntegrityGeneration,
 } from './code.js';
+import { refusePolicyChange } from './compilation-policy.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { messageOf } from './facts.js';
@@ -68,30 +69,24 @@ type Capture = ReturnType<typeof codeCapture>;
 
 export interface CodeRuleSteps {
   sourcePlugins: readonly string[];
-  authoringOf: PublisherSteps['authoringOf'];
+  policyOf: PublisherSteps['policyOf'];
 }
 
-/** The default dialect a code release sets, checked against the sources and against live pages. */
-export function codeRules({ sourcePlugins, authoringOf }: CodeRuleSteps) {
+/** The settings for pages of a code release, checked against the sources and against live pages. */
+export function codeRules({ sourcePlugins, policyOf }: CodeRuleSteps) {
   function refuseDefaultForSources(authoring: string | null): void {
     const problem = sectionsSourceProblem(authoring, sourcePlugins);
     if (problem !== null) throw new PublishError('CODE_RELEASE_INVALID', problem);
   }
 
-  // Changing the default on a site with live pages is a whole-site rebuild: entries compiled under
-  // the old default would otherwise stay live next to pages compiled under the new one.
-  async function refuseDefaultChange(live: LiveState, artifact: CodeArtifact): Promise<void> {
+  // Changing one on a site with live pages is a whole-site rebuild: entries compiled under the old
+  // policy would otherwise stay live next to pages compiled under the new one.
+  async function refuseLivePolicyChange(live: LiveState, artifact: CodeArtifact): Promise<void> {
     const hasLivePages = Object.keys(live.cr.entries).length > 0;
-    if (!hasLivePages) return;
-    const liveDefault = await authoringOf(live.sr.code_release);
-    if (liveDefault === artifact.authoring) return;
-    throw new PublishError(
-      'AUTHORING_DEFAULT_CHANGED',
-      `Code release ${artifact.id} sets the default dialect to ${artifact.authoring ?? 'none'}, but live code has ${liveDefault ?? 'none'}. On a site with live pages that needs a whole-site rebuild (\`migration prepare\`, \`migration commit\`); live is unchanged.`,
-    );
+    if (hasLivePages) refusePolicyChange(await policyOf(live.sr.code_release), artifact);
   }
 
-  return { refuseDefaultForSources, refuseDefaultChange };
+  return { refuseDefaultForSources, refuseLivePolicyChange };
 }
 
 export type CaptureSteps = Pick<PublisherSteps, 'progress' | 'hook'> &

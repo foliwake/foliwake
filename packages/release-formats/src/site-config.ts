@@ -3,6 +3,7 @@
 //
 //   version: 1
 //   authoring: blocks-v3
+//   pageImage: first             # a page that names no image has the first picture of its body
 //   delivery:
 //     assetPrefix: /news/_fw     # code and media URLs of live pages under this path
 //     csp: strict                # live pages send a Content-Security-Policy (default: off)
@@ -40,6 +41,10 @@ export const SITE_CONFIG_LIMITS = Object.freeze({ fileBytes: 64 * 1024, external
 export const CSP_MODES = ['off', 'strict'] as const;
 export type CspMode = (typeof CSP_MODES)[number];
 
+/** The ways `pageImage` may name: `first` takes the first picture of the page. */
+export const PAGE_IMAGE_SETTINGS = ['first'] as const;
+export type PageImageSetting = (typeof PAGE_IMAGE_SETTINGS)[number];
+
 /** How live pages are delivered. */
 export interface DeliverySettings {
   /** The path code and media URLs of live pages are under (`/news/_fw`); null: the host root. */
@@ -52,6 +57,8 @@ export interface SiteConfig {
   redirects?: RedirectSource[];
   /** The default dialect; null when the file has no `authoring` key. */
   authoring: string | null;
+  /** How a page that names no image gets its page image; null: it has none. */
+  pageImage: PageImageSetting | null;
   delivery: DeliverySettings;
   /** Path globs of pages another system serves on this host: links to them are not reported. */
   externalLinks: string[];
@@ -67,6 +74,7 @@ export interface SiteConfig {
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
   authoring: null,
+  pageImage: null,
   delivery: Object.freeze({ assetPrefix: null, csp: 'off' as const }),
   externalLinks: [],
   blocks: null,
@@ -75,12 +83,13 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
   chrome: null,
 });
 
-export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
+export type SiteConfigResult =
+  { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
 
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };
 
-const ROOT_KEYS = ['version', 'authoring', 'delivery', 'links', 'blocks', 'head', 'chrome', 'redirects'];
+const ROOT_KEYS = ['version', 'authoring', 'pageImage', 'delivery', 'links', 'blocks', 'head', 'chrome', 'redirects'];
 const DELIVERY_KEYS = ['assetPrefix', 'csp'];
 const LINKS_KEYS = ['external'];
 const HEAD_KEYS = ['fields', ...HEAD_SETTING_KEYS];
@@ -120,6 +129,16 @@ function readAuthoring(pair: Pair | undefined, report: Report): string | null {
   if (typeof value === 'string' && AUTHORING_DIALECTS.includes(value)) return value;
   const allowed = AUTHORING_DIALECTS.join(', ');
   report(pair.value ?? pair.key, `authoring: unknown dialect ${JSON.stringify(value ?? null)}; allowed: ${allowed}`);
+  return null;
+}
+
+function readPageImage(pair: Pair | undefined, report: Report): PageImageSetting | null {
+  if (!pair) return null;
+  const value = scalarOf(pair.value);
+  const setting = PAGE_IMAGE_SETTINGS.find((known) => known === value);
+  if (setting !== undefined) return setting;
+  const allowed = PAGE_IMAGE_SETTINGS.join(', ');
+  report(pair.value ?? pair.key, `pageImage: unknown value ${JSON.stringify(value ?? null)}; allowed: ${allowed}`);
   return null;
 }
 
@@ -292,6 +311,7 @@ export function parseSiteConfig(bytes: Uint8Array): SiteConfigResult {
   if (scalarOf(fields.get('version')?.value) !== 1) report(root, '`version: 1` is required');
   const config: SiteConfig = {
     authoring: readAuthoring(fields.get('authoring'), report),
+    pageImage: readPageImage(fields.get('pageImage'), report),
     delivery: readDelivery(fields.get('delivery'), report),
     externalLinks: readLinks(fields.get('links'), report),
     blocks: readBlocks(fields.get('blocks'), report),

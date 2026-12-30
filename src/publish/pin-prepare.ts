@@ -107,7 +107,7 @@ function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[
 }
 
 export type PinPrepareSteps = Pick<PublisherSteps, 'progress' | 'hook' | 'observeSnapshot' | 'askForFile'> &
-  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'authoringOf' | 'redirectsOf' | 'externalLinksOf' | 'referencesOf'>;
+  Pick<PublisherSteps, 'blocksOf' | 'templatesOf' | 'policyOf' | 'redirectsOf' | 'externalLinksOf' | 'referencesOf'>;
 
 /**
  * Whether the pinned copy stays until the operation ends: only when a prepared upload streams a data file from it
@@ -230,7 +230,7 @@ function removedCollections(site: CollectionSite | null, names: Iterable<string>
 export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: PinPrepareSteps) {
   const { db, store, readStoredRecord } = core;
   const { progress, hook, observeSnapshot } = steps;
-  const { blocksOf, templatesOf, authoringOf, externalLinksOf, referencesOf } = steps;
+  const { blocksOf, templatesOf, policyOf, externalLinksOf, referencesOf } = steps;
   const { dbPath, collections, assets, deliveryCeiling = null, ...pinOptions } = settings;
   const { sourceRoots } = pinOptions;
   const cacheDir = originalsCacheDirOf(dbPath);
@@ -268,7 +268,8 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
     db.saveIntentBody(intent);
     const pack = await blocksOf(compilation);
     const templates = await templatesOf(compilation);
-    const [authoring, externalLinks] = await Promise.all([authoringOf(compilation), externalLinksOf(compilation)]);
+    const [policy, externalLinks] = await Promise.all([policyOf(compilation), externalLinksOf(compilation)]);
+    intent.compilation_policy = policy;
     const references = await referencesOf(compilation);
     const data = await reservedData({ store, readStoredRecord }, pinOptions, compilation, steps);
     const entities = await compiledEntities(core, collections, intent, mode);
@@ -278,7 +279,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
       pageIds,
       keyPrefix,
       afterPin: () => hook('afterPin', intent),
-      compilation: { codeRelease: compilation, pack, templates, authoring, externalLinks, references, ...entities },
+      compilation: { codeRelease: compilation, pack, templates, ...policy, externalLinks, references, ...entities },
       assets: pinnedAssets(catalog, intent, reviewedAssets),
       mediaCacheDir: mediaCacheDirOf(dbPath),
       pageCacheStateDir: pageCacheStateDirOf(dbPath),
@@ -293,7 +294,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
       const pages = snapshot.site.pages;
       const choice = pageIds === null ? chooseValid(pages) : chooseRequested(pages, pageIds);
       const prepared = await prepareChosen(intent, snapshot, choice.chosen);
-      intent.dialect_basis = dialectBasisOf(snapshot.site.pages, authoring);
+      intent.dialect_basis = dialectBasisOf(snapshot.site.pages, policy.authoring);
       // Every page ID of the pinned content root (preview-preserve: a kept preview entry whose page is gone is not retained).
       const sourcePages = [...new Set(pages.map((p) => p.id).filter((id): id is string => id !== null))].sort();
       kept = keepForUploads(intent, snapshot, prepared);

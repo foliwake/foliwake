@@ -13,6 +13,7 @@ export async function workingCode(site: Site, contentFolder: string | null) {
     siteBlocks: { pack: siteCode.pack },
     templates: siteCode.templates,
     authoringDefault: siteCode.authoringDefault,
+    pageImage: siteCode.pageImage,
     externalLinks: siteCode.externalLinks,
     references: withEntities(localReferences(siteCode.references), entities),
     data: site.data,

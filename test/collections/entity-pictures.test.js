@@ -64,6 +64,7 @@ async function publishedSite(files) {
     await workspace.write(file, text);
   }
   await workspace.write('content/signs.md', PAGE);
+  await workspace.write('site.yaml', 'version: 1\npageImage: first\n');
   await workspace.commit('site');
   const store = createMemoryStore();
   const collections = { ...folderReading(workspace.file('content')), secrets: async () => secretMatcher([]) };
@@ -107,6 +108,7 @@ test('a code picture renders the same <img> as an image kind, at the same media 
     const after = await livePage(entity);
     assert.equal(imgs(before.body).length, 2);
     assert.deepEqual(imgs(after.body), imgs(before.body), 'byte-identical <img> HTML');
+    for (const { entry } of [before, after]) assert.equal(entry.metadata.image, undefined, 'never the page image');
     assert.match(imgs(after.body)[0], /alt="Ein rundes Zeichen"/);
     assert.match(imgs(after.body)[1], /alt="the round one"/);
     assert.deepEqual(

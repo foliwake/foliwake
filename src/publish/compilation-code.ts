@@ -1,6 +1,6 @@
 // What content is compiled with, read from a stored code release and kept per release ID (code
 // releases are immutable; failures are not kept): its site block definitions, template registry,
-// default dialect and inline reference tables. Moved out of src/publish/index.ts, with the
+// compilation policy and inline reference tables. Moved out of src/publish/index.ts, with the
 // reference tables added (content-components.md §3.7).
 import { CODE_ASSET_TYPES } from '@foliwake/release-formats/code-files';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
@@ -19,6 +19,7 @@ import {
 import { type BlockDefinitionWarning, codeChangeWarnings } from './code-change-warnings.js';
 // The publisher compares compiled pages with the code they go live with through these warnings.
 export { codeChangeWarnings };
+import { type CompilationPolicy, policyOnly } from './compilation-policy.js';
 import { PublishError } from './errors.js';
 import { type CodeReleaseId, type ContentEntry, codeReleaseKey, optionalPropertyOf } from './records.js';
 
@@ -26,7 +27,8 @@ export interface CompilationCode {
   redirectsOf(codeRelease: CodeReleaseId): Promise<import('@foliwake/release-formats/site-config').RedirectSource[]>;
   blocksOf(codeRelease: CodeReleaseId): Promise<BlockPack | null>;
   templatesOf(codeRelease: CodeReleaseId): Promise<TemplateRegistry | null>;
-  authoringOf(codeRelease: CodeReleaseId): Promise<string | null>;
+  /** The settings of its site.yaml that decide how every page is compiled. */
+  policyOf(codeRelease: CodeReleaseId): Promise<CompilationPolicy>;
   /** The `links.external` globs of its site.yaml: links to those pages are not reported. */
   externalLinksOf(codeRelease: CodeReleaseId): Promise<string[]>;
   /** The `chrome` of its site.yaml: the site's header and footer pages; null without. */
@@ -160,7 +162,7 @@ export function compilationCodeReader(
   return {
     blocksOf: cached((codeRelease, record) => readCodeBlocks(store, codeRelease, record)),
     templatesOf: cached((codeRelease, record) => readCodeTemplates(store, codeRelease, record)),
-    authoringOf: async (codeRelease) => (await siteConfigOf(codeRelease)).authoring,
+    policyOf: async (codeRelease) => policyOnly(await siteConfigOf(codeRelease)),
     externalLinksOf: async (codeRelease) => (await siteConfigOf(codeRelease)).externalLinks,
     redirectsOf: async (codeRelease) => (await siteConfigOf(codeRelease)).redirects ?? [],
     chromeOf: async (codeRelease) => (await siteConfigOf(codeRelease)).chrome,

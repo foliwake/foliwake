@@ -16,6 +16,7 @@ import { indexFields } from './index-steps.js';
 import { MAX_REBASES } from './intent-lifecycle.js';
 import type { LiveState } from './live-state.js';
 import type { PreviewComposition, previewChecks, previewCopies } from './preview-compose.js';
+import { operationPolicy } from './operation-policy.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PreviewVersion, PublishResult } from './publisher-types.js';
 import {
@@ -176,7 +177,7 @@ export function previewSiteRelease(
 }
 
 export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewBase' | 'walkChain' | 'requireLive'> &
-  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles'> &
+  Pick<PublisherSteps, 'commitLoop' | 'recheckLinkedFiles' | 'policyOf'> &
   Pick<ReturnType<typeof previewContent>, 'writePreviewContent'> &
   Pick<ReturnType<typeof previewSiteRelease>, 'preparePreviewSiteRelease'> & {
     composePreview: (
@@ -193,7 +194,9 @@ export type RebasePreviewSteps = Pick<PublisherSteps, 'terminal' | 'readPreviewB
 // - selected: composed again on the new preview and current live from the stored pinned
 //   entries (their uploads are done); a prepared page another update changed meanwhile → conflict.
 // - no preview_mode (not a preview operation): never re-interpreted → conflict.
-export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewSteps) {
+export function rebasePreviewOp(core: PublisherCore, steps: RebasePreviewSteps) {
+  const { db, ts } = core;
+  const policyOfOperation = operationPolicy(core, steps);
   const { terminal, readPreviewBase, walkChain, requireLive, commitLoop, recheckLinkedFiles } = steps;
   const { composePreview, writePreviewContent, preparePreviewSiteRelease } = steps;
 
@@ -245,6 +248,8 @@ export function rebasePreviewOp({ db, ts }: PublisherCore, steps: RebasePreviewS
       return commitLoop(intent);
     }
     const live = await requireLive();
+    // Without its code recorded, only the live release it started from tells its policy.
+    if (!intent.compilation_code_release && intent.snapshot?.length) await policyOfOperation(intent);
     intent.live_base = { generation: live.ref.generation, site_release: live.srId };
     let composition: PreviewComposition;
     try {

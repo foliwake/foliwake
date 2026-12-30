@@ -2,6 +2,7 @@
 // current live release when every selected page can still be applied as requested, else a terminal
 // answer (conflict, superseded by a rollback or migration, already satisfied, or changed live code).
 import { preparedRulesRefusal } from './binding-checks.js';
+import { preparedPolicyRefusal } from './compilation-policy.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import { REVIEW_AGAIN } from './expected-version.js';
@@ -10,6 +11,7 @@ import { MAX_REBASES, replacedTheSite } from './intent-lifecycle.js';
 import { classifySelected, type contentTarget } from './content-target.js';
 import type { LiveState } from './live-state.js';
 import { isPendingCode } from './pending-code.js';
+import { operationPolicy } from './operation-policy.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { PublishResult } from './publisher-types.js';
 import { type SiteReleaseId, PREVIEW_PREFIX, siteReleaseKey } from './records.js';
@@ -17,7 +19,7 @@ import type { PublisherSteps } from './step-types.js';
 
 export type ContentRebaseSteps = Pick<
   PublisherSteps,
-  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop'
+  'terminal' | 'loadLive' | 'walkChain' | 'setBase' | 'commitLoop' | 'policyOf'
 > &
   ReturnType<typeof contentTarget>;
 
@@ -90,14 +92,20 @@ export function rebaseRefusals({ readRecord }: PublisherCore, steps: Pick<Publis
 /** rebase: the content operation again on the current live release, or its terminal answer. */
 export function contentRebase(core: PublisherCore, steps: ContentRebaseSteps) {
   const { db, ts } = core;
-  const { terminal, loadLive, setBase, commitLoop, buildTarget } = steps;
+  const { terminal, loadLive, setBase, commitLoop, policyOf, buildTarget } = steps;
   const { refuseRebase } = rebaseRefusals(core, steps);
+  const policyOfOperation = operationPolicy(core, steps);
 
-  // Bound pages prepared with other code than live has now (structured-content.md §6.8).
-  const rulesRefusal = (intent: PublishIntent, live: LiveState) => {
-    if (intent.kind !== 'content_publish' || !intent.compilation_code_release) return null;
+  // Pages prepared with other code than live has now: under another policy, or bound by other rules
+  // (structured-content.md §6.8).
+  const codeRefusal = async (intent: PublishIntent, live: LiveState) => {
     const entries = (intent.snapshot ?? []).map((item) => item.entry);
-    return preparedRulesRefusal(core, entries, intent.compilation_code_release, live.sr.code_release);
+    const prepared = intent.compilation_code_release;
+    const id = live.sr.code_release;
+    if (intent.kind !== 'content_publish' || entries.length === 0 || prepared === id) return null;
+    const policy = preparedPolicyRefusal(await policyOfOperation(intent), { ...(await policyOf(id)), id });
+    if (policy) return policy;
+    return prepared ? preparedRulesRefusal(core, entries, prepared, id) : null;
   };
 
   // §6.3 rebase rule (content publish / unpublish only).
@@ -116,8 +124,8 @@ export function contentRebase(core: PublisherCore, steps: ContentRebaseSteps) {
     if (!live) return terminal(intent, 'failed', 'PUBLISH_NOT_INITIALIZED', 'refs/live.json is missing.');
     const refusal = await refuseRebase(intent, live);
     if (refusal) return refusal;
-    const rules = await rulesRefusal(intent, live);
-    if (rules) return terminal(intent, 'failed', rules.code, rules.message);
+    const code = await codeRefusal(intent, live);
+    if (code) return terminal(intent, 'failed', code.code, code.message);
     setBase(intent, live);
     try {
       await buildTarget(intent, live);

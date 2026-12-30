@@ -10,11 +10,13 @@ import type { Store } from '../store/types.js';
 import { checkStoredBytes, onStoreIntegrityFailure, rememberContentEtag, storeIdentity } from '@foliwake/versioned-repository/store';
 import { mapBounded } from '../shared/bounded.js';
 import { count, phase } from '../observability/timings.js';
+import { policyOnly } from './compilation-policy.js';
 import { PublishError } from './errors.js';
 import type { ShellRecord } from '@foliwake/release-formats/shell';
 import { ACCESS_FILE, parseAccessConfig } from '@foliwake/release-formats/access';
 import {
   DEFAULT_SITE_CONFIG,
+  type PageImageSetting,
   SITE_FILE,
   type SiteConfig,
   parseSiteConfig,
@@ -46,6 +48,8 @@ export interface CodeArtifact {
   templates: TemplateRegistry | null;
   /** the default dialect of the release's site.yaml; null with no file or no `authoring` */
   authoring: string | null;
+  /** the `pageImage` of the release's site.yaml; null with no file or no `pageImage` */
+  pageImage: PageImageSetting | null;
   /** the `links.external` globs of the release's site.yaml; empty with no file or no key */
   externalLinks: string[];
 }
@@ -249,13 +253,14 @@ async function verifyCodeArtifactNow(store: Pick<Store, 'get' | 'getIfNoneMatch'
     descriptor: descriptor as ComponentDescriptor, // parsed descriptor, htmlContract checked above (components trusted, see above)
     blocks,
     templates,
-    authoring: siteConfig.authoring,
-    ...tableSettings(siteConfig),
+    ...pageSettings(siteConfig),
   };
 }
 
-function tableSettings({ externalLinks, redirects }: SiteConfig) {
-  return redirects ? { externalLinks, redirects } : { externalLinks };
+// The settings that pages are compiled with and checked against.
+function pageSettings({ externalLinks, redirects, ...config }: SiteConfig) {
+  const settings = { ...policyOnly(config), externalLinks };
+  return redirects ? { ...settings, redirects } : settings;
 }
 
 // The settings of a release's site.yaml: valid, or CODE_RELEASE_INVALID (damage, never "no settings").

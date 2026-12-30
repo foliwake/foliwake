@@ -52,7 +52,7 @@ type CommitLoop = (intent: PublishIntent) => Promise<PublishResult>;
 export function sharedSteps(core: PublisherCore, settings: PublisherSettings, commitLoop: CommitLoop) {
   const { store, readStoredRecord } = core;
   const { hooks, onProgress, sitemapOrigin, objectConcurrency, verifyExisting, deliveryCeiling } = settings;
-  // Code ID -> what content is compiled with: block definitions, templates, default dialect, reference tables.
+  // Code ID -> what content is compiled with: block definitions, templates, compilation policy, reference tables.
   const compilation = compilationCodeReader(store, readStoredRecord);
   const { forEachBounded } = boundedUploads(objectConcurrency);
   const steps = {
@@ -86,7 +86,7 @@ type Shared = ReturnType<typeof sharedSteps>;
 /** Code capture and the code operations: init, prepare, promote, its rebase, rollback. */
 export function codeOperations(core: PublisherCore, shared: Shared, settings: PublisherSettings) {
   const { cwd, repository, sourcePlugins } = settings;
-  const rules = codeRules({ sourcePlugins, authoringOf: shared.authoringOf });
+  const rules = codeRules({ sourcePlugins, policyOf: shared.policyOf });
   const capture = codeCapture(core, { ...shared, ...rules, cwd, repository });
   const provenance = codeProvenance(core, shared);
   const steps = { ...shared, ...rules, ...capture, ...provenance };

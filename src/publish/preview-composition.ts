@@ -7,8 +7,16 @@ import type { LiveState } from './live-state.js';
 import { type PreviewComposition, reconcile, refuseKeptDialects } from './preview-compose.js';
 import { asLiveEntry, inheritedMarkdown } from './preview-entries.js';
 import { type PreviewKeepSteps, previewKeep } from './preview-keep.js';
+import { type PreviewPolicySteps, previewPolicies } from './preview-policies.js';
 import type { PublisherCore } from './publisher-core.js';
-import { type ContentEntry, type ContentReleaseRecord, HTML_CONTRACT, entryDigest, findEntry } from './records.js';
+import {
+  type ContentEntry,
+  type ContentReleaseRecord,
+  type SiteReleaseRecord,
+  HTML_CONTRACT,
+  entryDigest,
+  findEntry,
+} from './records.js';
 
 // Each prepared page as the base preview had it (`absent` when it had none), checked again on a rebase.
 function selectionOf(snapshot: readonly SnapshotEntry[], baseCr: ContentReleaseRecord | null): SelectedPage[] {
@@ -71,8 +79,9 @@ function assembleEntries(intent: PublishIntent, live: LiveState, parts: Parts): 
 }
 
 /** composePreview: the entries of a preview operation. */
-export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps) {
+export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps & PreviewPolicySteps) {
   const { keepFromBase } = previewKeep(core, steps);
+  const refuseMixedPolicies = previewPolicies(core, steps);
 
   // The content of a preview operation (releases contract §3.4, preview-preserve amendment):
   // - `full`, or no preview yet: current live entries + every prepared page (unchanged rule);
@@ -91,16 +100,19 @@ export function previewComposition(core: PublisherCore, steps: PreviewKeepSteps)
     const baseId = required(intent.base, 'base', intent).site_release;
     const selectedMode = intent.preview_mode === 'selected';
     let kept: PreviewComposition['kept'] = [];
+    let baseSr: SiteReleaseRecord | null = null;
     let baseCr: ContentReleaseRecord | null = null;
     if (selectedMode && baseId !== null) {
-      ({ kept, baseCr } = await keepFromBase(intent, live, baseId, { selectedIds, recheck }));
+      ({ kept, baseSr, baseCr } = await keepFromBase(intent, live, baseId, { selectedIds, recheck }));
     } else {
       delete intent.retained;
       delete intent.dropped;
       delete intent.kept_newer;
     }
     if (selectedMode) intent.preview_selected = selectionOf(snapshot, baseCr);
-    return assembleEntries(intent, live, { snapshot, selectedIds, kept, baseCr });
+    const composition = assembleEntries(intent, live, { snapshot, selectedIds, kept, baseCr });
+    await refuseMixedPolicies(intent, live, composition, baseSr);
+    return composition;
   }
 
   return { composePreview };

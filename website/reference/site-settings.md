@@ -14,6 +14,7 @@ and are never served. A code release that changes the rules of a collection that
 ```yaml
 version: 1
 authoring: blocks-v3
+pageImage: first
 delivery:
   assetPrefix: /news/_fw
   csp: strict
@@ -40,6 +41,7 @@ redirects:
 |---|---|---|
 | `version` | required | Always `1`. |
 | `authoring` | none | The default dialect of the site's pages (`blocks-v2`, `blocks-v3`). Front matter overrides it per page. |
+| `pageImage` | none | `first`: a page that names no `image` has the first picture of its text as its page image. See [below](#page-image). |
 | `delivery.assetPrefix` | none: code at `/code/…`, images at `/media/…` | The path under which live pages name their code and images, such as `/news/_fw`. Lower-case segments; the last one starts with `_`, which no page path can, so the prefix never hides a page. It cannot start with a reserved prefix such as `/code` or `/media`. |
 | `delivery.csp` | `off` | `strict`: live pages send a `Content-Security-Policy` that allows the page's own host and the hash of its import map. See [below](#delivery-csp). |
 | `links.external` | none | Path globs of pages another system serves on the same host. Links to them are not reported as `CONTENT_LINK_UNKNOWN_PATH`. Same glob grammar as `query.yaml`: `*` within a segment, `**` for whole segments, at most 200 globs. |
@@ -54,6 +56,79 @@ redirects:
 | `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
 Any other key refuses the code release.
+
+### `pageImage` {#page-image}
+
+The page image is the picture that stands for a page: in its [link preview](/guide/head-and-social-previews), and in a
+[catalogue with pictures](#catalogue-with-pictures). A page names it in its front matter, `image: ./images/fern.jpg`.
+With `pageImage: first`, a page without `image` gets the first picture of its text, so nobody has to edit every page.
+
+What counts as the first picture:
+
+- a picture in the text, also in a list, a table, a quote or a link, and a picture in a block, whichever comes first on
+  the page. It may lie beside the page or come from [Media](/guide/media);
+- a picture without a description counts. Describe it anyway;
+- a picture that only decorates does not: `![ ](./images/line.png)`, with a space between the brackets, or `alt: ""` in
+  the YAML of a component. Nor do the small pictures of inline references, such as `` `sign:2.3` ``, and the pictures of
+  the site's header and footer.
+
+**To correct one page**, write `image:` in its front matter: it always wins. If the file it names is missing, that is an
+error on the page, and no other picture is taken.
+
+#### Turn it on or off for a live site {#turn-page-image-on}
+
+The setting holds for the whole site, so every live page is built again, with a preview of all of them to review first.
+Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAGE_SETTING_CHANGED`).
+
+1. Update every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and
+   `@foliwake/site-check`. An older server refuses the code, and an older Worker answers `503` for the live pages.
+2. If merged code goes live by itself, set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand) for this
+   time: an automatic release does not wait for anybody to look at the pictures.
+3. Add `pageImage: first` to `site.yaml`, and `image.src` to an index in `query.yaml` if none has it. To see every page in
+   one place, add an index with `include: ["/**"]` now: later it would need new code. Commit both, and bring the commit to
+   the branch the site is released from (`main`, unless the site names another): push it, or merge your pull request. The
+   server takes no other commit.
+4. Build every page with the new code. `<sha>` is the full commit on that branch; after a pull, `git rev-parse HEAD` prints
+   it:
+
+   ```bash
+   foliwake code prepare --rev <sha>             # prints cd_…
+   foliwake migration prepare cd_… --rev <sha>   # prints sr_…; live does not change
+   ```
+
+5. Open the index at the preview address, such as `https://preview.example.com/plants/index.json`. Each row has the
+   picture that was chosen for its page. An index lists only the pages of its `include`: look at every one you have. It
+   answers with at most 1,000 rows; read the next ones with `?offset=1000`.
+6. Where a picture is wrong, write `image:` on that page. If the page comes from a connected source, sync it:
+   `foliwake source sync`. Then run `foliwake preview`: it builds on the new code and prints a new `sr_…`. Look at the
+   index again.
+7. Release the pages and the code you looked at last:
+
+   ```bash
+   foliwake migration commit --expect sr_…@cd_…
+   ```
+
+To turn it off, do steps 2 to 7 again, and remove the key in step 3 instead of adding it. Step 2 comes first here too:
+with automatic releases on, a push would start one. Keep `--rev <sha>`: the code may be the same as one
+prepared from an earlier commit, and then the release does not know which commit to record
+(`CODE_PROVENANCE_AMBIGUOUS`).
+
+#### Go back {#page-image-go-back}
+
+`foliwake release rollback` right after the release brings back the pages and the code from before it. The preview still
+has the new code, and later previews would build on it.
+
+**Before you go back to an older server or Worker**, neither live nor the preview may have the key. Release code without
+it, or roll back, and then build the whole preview again on the code that is live now, `cd_…` in `foliwake site status`. The
+second command runs on the server, not in a project folder, where `foliwake preview` has no `--code`:
+
+```bash
+foliwake release rollback
+foliwake docker exec -- preview --site mysite --code cd_…   # the code that is live again; every page
+```
+
+The same holds for [`image.src`](#catalogue-with-pictures) and an index with more than 10 properties: a server from before
+them refuses code that has either.
 
 ### `delivery.assetPrefix`
 
@@ -133,8 +208,9 @@ missing file refuses the release. Pages link the files of their own code release
 icon goes live with the code.
 
 With `siteName` or `image`, or for a page that names an `image` in its front matter (a path relative to
-the page, published with the page like its other images), the page also gets `og:type`, `og:site_name`,
-`og:title`, `og:description` (the page's own title and description) and a `twitter:card`. On live with the site's
+the page, published with the page like its other images) or gets one from [`pageImage`](#page-image), the page
+also gets `og:type`, `og:site_name`, `og:title`, `og:description` (the page's own title and description) and a
+`twitter:card`. On live with the site's
 [public address](#the-site-s-public-address), also `og:url` (the canonical address) and `og:image` (the page's
 image, else the site's, as an absolute address), and the card is `summary_large_image`; elsewhere it is `summary`.
 The tags follow the canonical link. Without these keys and page images, pages are exactly as before.
@@ -214,7 +290,8 @@ back to an older server, make a code release live that has neither.
 ### A catalogue with pictures {#catalogue-with-pictures}
 
 A page names its picture in its front matter, `image: ./images/fern.jpg` or a name from
-[Media](/guide/media). It is the same picture that its
+[Media](/guide/media). With [`pageImage: first`](#page-image) a page that names none has the first picture of its text.
+It is the same picture that its
 [link preview](/guide/head-and-social-previews#a-page-s-own-preview-image) shows. With `image.src` in `properties`, one
 request gives a whole catalogue:
 
@@ -266,8 +343,8 @@ for (const page of data) {
   only if every page it lists is open: one restricted page closes the whole index.
 - Pages that are live already need no new publication: the column is there with the code release that adds it.
 
-A page without `image` has no picture here: Foliwake does not choose one, and does not give the smaller sizes of it yet
-([limitations](/reference/limitations#head-and-chrome)).
+Without `pageImage: first`, a page without `image` has no picture here. An index does not give the smaller sizes of a
+picture yet ([limitations](/reference/limitations#head-and-chrome)).
 
 ## `query.yaml`: `sitemap.target`
 
