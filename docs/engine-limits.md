@@ -1220,6 +1220,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   longer ago than `keepDays` and is removed, restart `dev`.
 - The state database keeps the whole record of every operation, however old, with its full result, and there is no
   command to shorten it yet. On a site with months of history it can reach hundreds of megabytes.
+  `foliwake operation gc` shows, without changing anything, how much the lists of old syncs, previews and
+  publications hold, by age, and what blocks a site: work that is not finished, a record it cannot read, or a state
+  folder of another site. It reads each database in one transaction, during which the server's `-wal` file can grow.
+  Measured on a generated database of 500 MB, on a laptop: 2.7 s, and about 75 MB of memory above the start of the
+  process. SQLite may make an empty `-wal` and a `-shm` file beside a database that nobody has open.
 
 ### Author view (`/_foliwake/view/<document>`)
 
