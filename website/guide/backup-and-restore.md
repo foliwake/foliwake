@@ -263,6 +263,13 @@ This shows what would go, and what each reason keeps; `--apply` removes it:
 foliwake docker exec -- source gc --site mysite
 ```
 
+A server with months of history also has a large state database. This shows what the lists of old operations hold; it
+changes nothing, and [removing them is not there yet](/reference/limitations#backups):
+
+```sh
+foliwake docker exec -- operation gc
+```
+
 **How much room does it need?** While a backup is made, the archive also lies inside Docker, with a copy of each database. A
 restore keeps a private copy of the archive, and with `--replace` the old and the new data are both there for a moment.
 

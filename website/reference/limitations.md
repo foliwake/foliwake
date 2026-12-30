@@ -63,8 +63,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   leaves the data, a socket or a pipe.
 - After a command was killed, a backup may say that it still runs. Make sure that its process is gone. Then remove the
   lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
-- The record of every operation is kept for good. After months the state database can reach hundreds of megabytes; there
-  is no command to shorten it.
+- The record of every operation is kept for good. After months the state database can reach hundreds of megabytes.
+  `foliwake operation gc` shows how much of that the long lists of old operations hold; removing them is not there yet.
 
 ## People and sign-in {#people-and-sign-in}
 

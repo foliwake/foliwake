@@ -18,7 +18,7 @@ const MAX_PACKS = 5;
 const CLEAN_TIMEOUT_MS = 60_000;
 /** How long Git has to remove its temporary files before it is killed. */
 const KILL_AFTER_MS = 5_000;
-/** A temporary pack this old belongs to no running command. */
+/** A temporary pack or a lock this old belongs to no running command: Git holds the lock for a moment only. */
 const LEFTOVER_AFTER_MS = 60 * 60 * 1000;
 const LEFTOVER = /^(tmp_|\.tmp-)/;
 
@@ -63,13 +63,19 @@ async function packBytes(codeRoot: string): Promise<number> {
   return bytes;
 }
 
-/** Temporary packs of a cleaning or a fetch that was killed. Git itself leaves them for two weeks. */
+/** Git makes this file to write `gc.pid`. Left by a cleaning that was killed, it stops every later one. */
+const gcLockOf = (codeRoot: string): string => path.join(codeRoot, '.git', 'gc.pid.lock');
+
+async function removeIfOld(file: string): Promise<void> {
+  const info = await stat(file).catch(() => null);
+  if (info !== null && Date.now() - info.mtimeMs > LEFTOVER_AFTER_MS) await rm(file, { force: true });
+}
+
+/** What a cleaning or a fetch that was killed left: temporary packs, which Git keeps for two weeks, and the lock. */
 async function removeLeftovers(codeRoot: string): Promise<void> {
-  for (const name of (await packFiles(codeRoot)).filter((file) => LEFTOVER.test(file))) {
-    const file = path.join(packFolderOf(codeRoot), name);
-    const info = await stat(file).catch(() => null);
-    if (info !== null && Date.now() - info.mtimeMs > LEFTOVER_AFTER_MS) await rm(file, { force: true });
-  }
+  const packs = (await packFiles(codeRoot)).filter((name) => LEFTOVER.test(name));
+  for (const name of packs) await removeIfOld(path.join(packFolderOf(codeRoot), name));
+  await removeIfOld(gcLockOf(codeRoot));
 }
 
 /** Ends Git and the commands it started: they are one process group. */
@@ -117,6 +123,18 @@ function collect(codeRoot: string, stop: AbortSignal): Promise<void> {
   });
 }
 
+/** `collect`; when it is stopped, a lock that was not there before goes too: all processes of that Git have ended. */
+async function collectOrTidy(codeRoot: string, stop: AbortSignal): Promise<void> {
+  const lock = gcLockOf(codeRoot);
+  const wasLocked = (await stat(lock).catch(() => null)) !== null;
+  try {
+    await collect(codeRoot, stop);
+  } catch (error) {
+    if (stop.aborted && !wasLocked) await rm(lock, { force: true });
+    throw error;
+  }
+}
+
 /** Whether `gc.auto` of the checkout, its user or the computer says that Git shall not clean by itself. */
 async function isTurnedOff(codeRoot: string): Promise<boolean> {
   const set = await runGit(codeRoot, ['config', '--type=int', '--get', 'gc.auto'], { extra: {} });
@@ -140,6 +158,6 @@ export async function cleanCheckout(codeRoot: string, options: CleanOptions = {}
   const late = AbortSignal.timeout(timeoutMs);
   const bytesBefore = await packBytes(codeRoot);
   await removeLeftovers(codeRoot);
-  await collect(codeRoot, signal ? AbortSignal.any([signal, late]) : late);
+  await collectOrTidy(codeRoot, signal ? AbortSignal.any([signal, late]) : late);
   return { bytesBefore, bytesAfter: await packBytes(codeRoot) };
 }
