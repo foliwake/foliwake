@@ -37,27 +37,30 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 ## Backups and restore {#backups}
 
-- **`foliwake docker backup` saves the data volume only**: not the instance's settings, and not an S3 or R2 bucket. Back
-  the bucket up with your provider, at the same time as the server's data. The guide has [one archive with the
-  settings](/guide/docker-installation#bring-a-lost-server-back-from-one-archive), today with `docker run`.
-- **A backup of a running server is not one moment of it.** Each database is whole in itself, but a publication
-  meanwhile may be in one and not in another. Back up between publications. The whole archive does not have this
-  problem.
-- **No backup is made, sent away or tidied up by itself.** An archive holds the server's secrets and is not encrypted.
-  Commands of the engine can keep an [encrypted copy in a bucket](/guide/docker-installation#backup-bucket), without a
-  schedule and without a screen. Try a restore yourself.
-- **An encrypted copy needs a private key that only you have.** When it is lost, nobody can read any copy. Foliwake
-  never deletes a copy: the rules of the bucket must. The bucket must take conditional writes; tried with SeaweedFS
-  only, so run `backup-check` first. Two instances need two names.
+- **An S3 or R2 bucket is not in a backup.** Back it up with your provider as well
+  ([what a backup has](/guide/backup-and-restore#what-is-in-it)).
+- **A backup on the server is not encrypted and holds its secrets.** The [copy in a
+  bucket](/guide/backup-and-restore#a-copy-every-night-in-a-bucket) is encrypted.
+- **When all private keys are lost, nobody can read a copy in a bucket.**
+- **No nightly backup is made by itself, and nobody is told when one is missing.** Only `foliwake docker update` makes one
+  before it changes the image. `foliwake docker backup-timer` prints a timer
+  that you install; let your monitoring run `foliwake docker backup-status`. The printed timer and cron line were not tried
+  on a running systemd or cron yet.
+- **Foliwake never deletes a copy in the bucket**: the rules of the bucket must. The bucket must take conditional writes,
+  which `backup-setup` checks. Tried with SeaweedFS only, and with small archives. Two instances need two names.
 - **A state upgrade can be undone only with the backup from before it.**
-- **The whole archive and `foliwake docker update` do not exclude each other.** A backup made in the moment of an update
-  can have the new settings beside the old data. Do not run them together.
-- **A restore does not see a server that already runs on the data.** Stop it first. Finish a stopped restore with the
-  image that began it, or a newer one. On another computer, `foliwake docker restore` needs an installed instance first.
-- **A server state that is older than its bucket is reported (`data compare`), not repaired.**
+- **A restore does not see a server that somebody started outside `foliwake docker`.** Stop it first. Finish a stopped
+  restore with the image that began it, or a newer one.
+- Data and settings are restored together only where nothing of the instance is. Into an instance that is here, only the
+  data is restored.
+- **A server state that is older than its bucket is reported (`docker compare`), not repaired.**
 - **Stop every server of a site with a media catalog before you restore its storage**, and start them again after.
-- A backup needs room on the disk for a copy of every database. It stops at a link that leaves the data, a socket or a
-  pipe, and when the server cleans a code checkout twice meanwhile: run it again.
+- Commands on one instance wait for nobody: a second one is refused. Another user, another computer that manages the same
+  Docker, `docker stop` and Docker used by hand are not seen.
+- On Windows itself the commands for a bucket refuse: use them in WSL. No timer is printed for a Docker engine that is
+  reached with TLS settings.
+- A backup needs room on the disk for a copy of every database, and room in Docker for the archive. It stops at a link that
+  leaves the data, a socket or a pipe.
 - After a command was killed, a backup may say that it still runs. Make sure that its process is gone. Then remove the
   lock where the server's engine runs, with `foliwake operation recover --break-lock`; it does not work with `--server`.
 - The record of every operation is kept for good. After months the state database can reach hundreds of megabytes; there
