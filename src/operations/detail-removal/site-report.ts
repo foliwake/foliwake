@@ -1,16 +1,17 @@
 // What a cleaning of old operation details would remove from a site, and why the rest stays (`foliwake operation gc`).
 // It only reads: the connection cannot write, and it takes no lease. SQLite itself may make its files `-wal` and
 // `-shm` beside a database, as for every reader; the database and an existing `-wal` stay as they are.
-import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-import { type StateBindingRecord, readStateBinding } from '../../sites/binding-records.js';
 import type { Site } from '../../sites/config.js';
-import { resetMarkerPath } from '../../sites/unfinished-reset.js';
+import { FOREVER, type InForce } from '../../sources/snapshot-retention.js';
+import { doesExist, readStateFolder, unreadable } from './folder.js';
+import { type Approval, type Cleaning, lastCleaning, readApproval } from './records.js';
+import { type KeepDays, daysOf, keepDaysInForce } from './retention.js';
 import {
   type Blocker,
+  DAY_MS,
   type Decision,
-  DEFAULT_KEEP_DAYS,
   type Group,
   KEPT_REASONS,
   type KeptReason,
@@ -18,10 +19,8 @@ import {
   blockersOf,
   decide,
   groupOf,
-  shown,
 } from './rule.js';
 import { type ScannedSite, type StateScan, scanState } from './scan.js';
-import { missingEvidence } from './state-tables.js';
 
 /** The ages at which a report tells how much could go. */
 export const REPORTED_DAYS = [7, 14, 30, 90] as const;
@@ -40,7 +39,12 @@ export interface SiteDetailReport {
   database: StateScan['database'] | null;
   /** While there is one, nothing of the site would be removed, whatever the numbers say. */
   blocked: { total: number; first: Blocker[] } | null;
-  keepDays: number;
+  keepDays: InForce<KeepDays>;
+  /** What ended before it may lose its lists; null: nothing may. */
+  cutOff: string | null;
+  /** What was approved for the site, and the run that began last; null: none. */
+  approval: Approval | null;
+  lastCleaning: Cleaning | null;
   byAge: Array<Amount & { days: number }>;
   removable: Record<Group, Amount>;
   kept: Record<KeptReason, Amount>;
@@ -73,9 +77,9 @@ const keptAmounts = ({ kept }: Decision): Record<KeptReason, Amount> =>
 
 type Numbers = Pick<SiteDetailReport, 'byAge' | 'removable' | 'kept' | 'withoutLists' | 'stays'>;
 
-function numbersOf(scan: StateScan, now: number): Numbers {
+function numbersOf(scan: StateScan, now: number, keepDays: KeepDays): Numbers {
   const input = { facts: scan.facts, waiting: scan.waiting, now };
-  const decision = decide(input, DEFAULT_KEEP_DAYS);
+  const decision = decide(input, daysOf(keepDays));
   const removable = amountsByGroup(decision.removable);
   return {
     byAge: REPORTED_DAYS.map((days) => ({ days, ...amountOf(decide(input, days).removable) })),
@@ -94,90 +98,57 @@ const EMPTY_SCAN: StateScan = {
   database: { bytes: 0, reusableBytes: 0 },
 };
 
-const unreadable = (detail: string): Blocker => ({ reason: 'unreadable', operation: null, detail });
-
-function doesExist(file: string): boolean {
-  return statSync(file, { throwIfNoEntry: false }) !== undefined;
+interface FileScan {
+  scan: StateScan;
+  approval: Approval | null;
+  lastCleaning: Cleaning | null;
 }
 
-function scanFile(dbPath: string, site: ScannedSite): StateScan {
+function scanFile(dbPath: string, site: ScannedSite): FileScan {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout = 5000');
-    return scanState(db, site);
+    const scan = scanState(db, site);
+    return { scan, approval: readApproval(db, site.id), lastCleaning: lastCleaning(db, site.id) };
   } finally {
     db.close();
   }
 }
 
 /** The scan of the state database; null: there is none, or it cannot be read, which `blockers` says. */
-function scanOrProblem(dbPath: string, site: ScannedSite): { scan: StateScan | null; blockers: Blocker[] } {
+function scanOrProblem(dbPath: string, site: ScannedSite): { read: FileScan | null; blockers: Blocker[] } {
   try {
-    return { scan: doesExist(dbPath) ? scanFile(dbPath, site) : null, blockers: [] };
+    return { read: doesExist(dbPath) ? scanFile(dbPath, site) : null, blockers: [] };
   } catch (error) {
-    return { scan: null, blockers: [unreadable(`the state database cannot be read (${(error as Error).message})`)] };
+    return { read: null, blockers: [unreadable(`the state database cannot be read (${(error as Error).message})`)] };
   }
 }
 
-const codeOf = (error: unknown): string => String((error as { code?: unknown }).code ?? 'unknown error');
+/** The blockers as a report has them; null: none. */
+export const blockedBy = (blockers: readonly Blocker[]): SiteDetailReport['blocked'] =>
+  blockers.length > 0 ? { total: blockers.length, first: blockers.slice(0, NAMED_BLOCKERS) } : null;
 
-interface Binding {
-  record: StateBindingRecord | null;
-  blockers: Blocker[];
-}
-
-/** The record of the site that the state folder belongs to, and whether it is this one. */
-async function readBinding({ id, stateDir, storageTarget }: Site): Promise<Binding> {
-  try {
-    const record = await readStateBinding(stateDir);
-    if (record === null || (record.site === id && record.storage_target === storageTarget)) {
-      return { record, blockers: [] };
-    }
-    const owner = `the site ${shown(record.site)} with the storage ${shown(record.storage_target)}`;
-    const detail = `the state folder belongs to ${owner}`;
-    return { record, blockers: [{ reason: 'other-site', operation: null, detail }] };
-  } catch (error) {
-    const detail = `the record of the site that the state folder belongs to cannot be read (${codeOf(error)})`;
-    return { record: null, blockers: [unreadable(detail)] };
-  }
-}
-
-/** A state folder without a record is the site's until something was published from it. */
-function unboundBlockers({ storageTarget }: Site, { record, blockers }: Binding, { facts }: StateScan): Blocker[] {
-  const isExplained = record !== null || blockers.length > 0 || storageTarget === null;
-  if (isExplained || !facts.some(({ table }) => table === 'operations')) return [];
-  return [missingEvidence('the state folder has publications, but no record of the site it belongs to')];
-}
-
-/**
- * A storage reset keeps its progress record until its last step. Its operation can have failed meanwhile: only the
- * reset, run again, ends it.
- */
-function resetBlockers({ stateDir }: Site): Blocker[] {
-  try {
-    if (!doesExist(resetMarkerPath(stateDir))) return [];
-    const detail = 'a storage reset of the site has not ended; if it does not run any more, run the reset again';
-    return [{ reason: 'unfinished', operation: null, detail }];
-  } catch (error) {
-    return [unreadable(`whether a storage reset is unfinished cannot be read (${codeOf(error)})`)];
-  }
-}
+/** The time before which an operation has to have ended, for lists that stay `keepDays`; null: no time is. */
+export const cutOffOf = (now: Date, keepDays: KeepDays): string | null =>
+  keepDays === FOREVER ? null : new Date(now.getTime() - keepDays * DAY_MS).toISOString();
 
 export async function reportSite(site: Site, now: () => Date = () => new Date()): Promise<SiteDetailReport> {
   const scannedAt = now();
   const started = performance.now();
-  const binding = await readBinding(site);
-  const mayHaveOtherNames = binding.record?.adopted !== false;
-  const { scan, blockers: problems } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames });
-  const found = scan ?? EMPTY_SCAN;
-  const ofFolder = [...binding.blockers, ...unboundBlockers(site, binding, found), ...resetBlockers(site)];
-  const blockers = [...problems, ...ofFolder, ...found.blockers, ...blockersOf(found.facts)];
-  const numbers = numbersOf(found, scannedAt.getTime());
+  const keepDays = keepDaysInForce(site.operationDetails);
+  const folder = await readStateFolder(site);
+  const { read, blockers } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames: folder.mayHaveOtherNames });
+  const found = read?.scan ?? EMPTY_SCAN;
+  const all = [...blockers, ...folder.blockersWith(found.facts), ...found.blockers, ...blockersOf(found.facts)];
+  const numbers = numbersOf(found, scannedAt.getTime(), keepDays.value);
   return {
     site: site.id,
-    database: scan === null ? null : scan.database,
-    blocked: blockers.length > 0 ? { total: blockers.length, first: blockers.slice(0, NAMED_BLOCKERS) } : null,
-    keepDays: DEFAULT_KEEP_DAYS,
+    database: read?.scan.database ?? null,
+    blocked: blockedBy(all),
+    keepDays,
+    cutOff: cutOffOf(scannedAt, keepDays.value),
+    approval: read?.approval ?? null,
+    lastCleaning: read?.lastCleaning ?? null,
     ...numbers,
     scannedAt: scannedAt.toISOString(),
     scanMs: Math.round(performance.now() - started),

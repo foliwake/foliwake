@@ -10,7 +10,6 @@ import type { OperationState as CoreState } from '../../core/operations/schemas.
 import { OPERATION_KINDS } from '../../core/operations/schemas.js';
 import type { OperationKind, OperationState } from '../../publish/db.js';
 
-export const DEFAULT_KEEP_DAYS = 90;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The tables of operations: core's, the publisher's, and that of the branch manager. */
@@ -28,6 +27,8 @@ export interface OperationFact {
   at: number;
   /** What its reference write named; null: it names none. */
   release: { channel: string; generation: number } | null;
+  /** Bytes of the body that holds its lists, whole. */
+  size: number;
   /** Bytes that its row would lose, net; 0: nothing to gain. */
   saved: number;
 }

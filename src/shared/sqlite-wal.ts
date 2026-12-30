@@ -9,7 +9,8 @@ const FIRST_PAUSE_MS = 5;
 const LONGEST_PAUSE_MS = 100;
 const BUSY_CODES: ReadonlySet<number> = new Set([5, 6]); // SQLITE_BUSY, SQLITE_LOCKED; the low byte of extended codes
 
-function isBusy(error: unknown): boolean {
+/** Whether SQLite refused a step because another connection holds the database. */
+export function isBusy(error: unknown): boolean {
   const { errcode, message } = (error ?? {}) as { errcode?: unknown; message?: unknown };
   if (typeof errcode === 'number' && BUSY_CODES.has(errcode & 0xff)) return true;
   return typeof message === 'string' && /database (table )?is locked/.test(message);

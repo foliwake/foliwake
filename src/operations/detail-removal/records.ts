@@ -1,0 +1,162 @@
+// What a site's state database remembers of its cleaning: the approval (`operation_retention`), and a journal with a
+// row per run (`operation_cleanings`). The tables are made with the first approval; both stay through a storage reset.
+//
+// An approval names the time that was shown to whoever gave it, and it authorises that time as the least: a longer
+// one, and a return to it, need no new approval; a shorter one does. An approval of `forever` allows no cleaning until
+// it is replaced. So whoever may edit a site can keep more, and never remove more than was approved.
+import { randomBytes } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+
+import { FOREVER, isKeepDays } from '../../sources/snapshot-retention.js';
+import { type KeepDays, daysOf } from './retention.js';
+import type { Group } from './rule.js';
+
+const APPROVALS = 'operation_retention';
+const CLEANINGS = 'operation_cleanings';
+export const CLEANING_TABLES = [APPROVALS, CLEANINGS] as const;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS ${APPROVALS} (
+  site TEXT PRIMARY KEY,
+  keep_days TEXT NOT NULL,
+  approved_by TEXT NOT NULL,
+  approved_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ${CLEANINGS} (
+  id TEXT PRIMARY KEY,
+  site TEXT NOT NULL,
+  keep_days TEXT NOT NULL,
+  cut_off TEXT NOT NULL,
+  started_by TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  last_batch_at TEXT,
+  batches INTEGER NOT NULL DEFAULT 0,
+  previews INTEGER NOT NULL DEFAULT 0,
+  publications INTEGER NOT NULL DEFAULT 0,
+  syncs INTEGER NOT NULL DEFAULT 0,
+  bytes INTEGER NOT NULL DEFAULT 0,
+  ended TEXT,
+  ended_at TEXT
+);`;
+
+export const makeCleaningTables = (db: DatabaseSync): void => db.exec(SCHEMA);
+
+const hasTable = (db: DatabaseSync, name: string): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== undefined;
+
+export interface Approval {
+  keepDays: KeepDays;
+  by: string;
+  at: string;
+}
+
+function storedKeepDays(text: unknown): KeepDays {
+  const value = text === FOREVER ? FOREVER : Number(text);
+  if (!isKeepDays(value)) throw new Error('what was approved for the site cannot be read');
+  return value;
+}
+
+/** What was approved for the site; null: nothing yet. Throws when it cannot be read. */
+export function readApproval(db: DatabaseSync, site: string): Approval | null {
+  if (!hasTable(db, APPROVALS)) return null;
+  const row = db.prepare(`SELECT keep_days, approved_by, approved_at FROM ${APPROVALS} WHERE site = ?`).get(site);
+  if (row === undefined) return null;
+  return { keepDays: storedKeepDays(row.keep_days), by: String(row.approved_by), at: String(row.approved_at) };
+}
+
+export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at }: Approval): void {
+  const sql = `INSERT OR REPLACE INTO ${APPROVALS} (site, keep_days, approved_by, approved_at) VALUES (?, ?, ?, ?)`;
+  db.prepare(sql).run(site, String(keepDays), by, at);
+}
+
+/** Whether lists may be removed by the setting `keepDays`, given what was approved. */
+export function isApproved(approval: Approval | null, keepDays: KeepDays): boolean {
+  if (approval === null || approval.keepDays === FOREVER || keepDays === FOREVER) return false;
+  return daysOf(keepDays) >= daysOf(approval.keepDays);
+}
+
+export type Counts = Record<Group, number>;
+
+/** Why a run ended; null: it has not, or its process stopped. What it removed until then is in its row all the same. */
+export type Ending =
+  | 'done'
+  | 'stopped'
+  | 'busy'
+  | 'blocked'
+  | 'setting-changed'
+  | 'approval-changed'
+  | 'failed';
+
+export interface Cleaning extends Counts {
+  id: string;
+  keepDays: KeepDays;
+  cutOff: string;
+  startedAt: string;
+  lastBatchAt: string | null;
+  batches: number;
+  bytes: number;
+  ended: Ending | null;
+  endedAt: string | null;
+}
+
+export interface NewCleaning {
+  site: string;
+  keepDays: number;
+  cutOff: string;
+  by: string;
+  at: string;
+}
+
+/** The ID of the new row. */
+export function beginCleaning(db: DatabaseSync, { site, keepDays, cutOff, by, at }: NewCleaning): string {
+  const id = `oc_${randomBytes(16).toString('hex')}`;
+  const columns = 'id, site, keep_days, cut_off, started_by, started_at';
+  db.prepare(`INSERT INTO ${CLEANINGS} (${columns}) VALUES (?, ?, ?, ?, ?, ?)`).run(
+    id,
+    site,
+    String(keepDays),
+    cutOff,
+    by,
+    at,
+  );
+  return id;
+}
+
+const ADD_BATCH = `UPDATE ${CLEANINGS} SET last_batch_at = ?, batches = batches + 1, previews = previews + ?,
+  publications = publications + ?, syncs = syncs + ?, bytes = bytes + ? WHERE id = ?`;
+
+/** Adds what a batch removes, in the transaction of the batch. */
+export function noteBatch(
+  db: DatabaseSync,
+  id: string,
+  { previews, publications, syncs, bytes, at }: Counts & { bytes: number; at: string },
+): void {
+  db.prepare(ADD_BATCH).run(at, previews, publications, syncs, bytes, id);
+}
+
+export function endCleaning(db: DatabaseSync, id: string, ended: Ending, at: string): void {
+  db.prepare(`UPDATE ${CLEANINGS} SET ended = ?, ended_at = ? WHERE id = ? AND ended IS NULL`).run(ended, at, id);
+}
+
+/** The run of the site that began last; null: none. */
+export function lastCleaning(db: DatabaseSync, site: string): Cleaning | null {
+  if (!hasTable(db, CLEANINGS)) return null;
+  const sql = `SELECT * FROM ${CLEANINGS} WHERE site = ? ORDER BY started_at DESC, rowid DESC LIMIT 1`;
+  const row = db.prepare(sql).get(site);
+  if (row === undefined) return null;
+  const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+  return {
+    id: String(row.id),
+    keepDays: storedKeepDays(row.keep_days),
+    cutOff: String(row.cut_off),
+    startedAt: String(row.started_at),
+    lastBatchAt: textOrNull(row.last_batch_at),
+    batches: Number(row.batches),
+    previews: Number(row.previews),
+    publications: Number(row.publications),
+    syncs: Number(row.syncs),
+    bytes: Number(row.bytes),
+    ended: textOrNull(row.ended) as Ending | null, // only this module writes it
+    endedAt: textOrNull(row.ended_at),
+  };
+}
