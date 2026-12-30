@@ -63,6 +63,7 @@ export default defineConfig({
         text: 'Write and publish',
         items: [
           { text: 'Writing content', link: '/guide/writing-content' },
+          { text: 'Media', link: '/guide/media' },
           { text: 'Preview and publish', link: '/guide/preview-publish' },
           { text: 'Redirects', link: '/guide/redirects' },
           { text: 'Structured content', link: '/guide/structured-content' },

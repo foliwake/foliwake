@@ -36,7 +36,7 @@ Its `id` defaults to `site`, its state folder to `./.foliwake` and its hosts to 
 publication and code releases refuse it with `SITE_HAS_NO_STORAGE`: they run on a server
 (`--server <address>`, or link the folder with `foliwake site link`).
 
-A site may also name the folder of its [draft pictures](/guide/writing-content#drafts-folder):
+A site may also name the folder of its [draft pictures](/guide/media#drafts-folder):
 `"draftPicturesDir": "../content/.foliwake/drafts"`. Without it they are in `.foliwake/drafts` of the code. The setting is
 for the computer you write on. A new site made from the project file does not get it, and a server that keeps its sites in
 a database refuses it. An engine older than the setting refuses the whole file (`unknown key`), so update every computer,
@@ -73,7 +73,7 @@ For local trials, `pnpm store:up` starts SeaweedFS on `127.0.0.1:8333`. For a si
 
 Back up the bucket, `stateDir` and your content and frontend sources. The bucket holds published releases; the state directory holds workflow history and pending work. Restore state while commands are stopped, then use `pnpm foliwake operation recover --wait` (see [troubleshooting](/reference/troubleshooting#cache-work-after-a-state-restore)). Treat recovery as an operator procedure and inspect the resulting status before resuming publication.
 
-A site that has a [media catalog](../reference/limitations.md#media-catalog) cannot be reset yet. To start another site's storage over (an emptied bucket, a fresh state, release 1 again), use `pnpm foliwake site reset-storage --site <id>`, or «Reset storage» in the dashboard's Storage screen; only the installation's owner may. It prints what is lost first and asks you to type the site id. It archives the state under `<stateDir>/archive/` instead of deleting it, deletes only the objects of that site's own bucket, binds bucket and state again, prepares the code and syncs the sources; it publishes nothing. **Live is empty (no pages) until you publish again.** On R2 or S3, the site's storage key needs permission to delete objects. If it stops, it names the step; run it again to go on from there. Restart origin and integration afterwards.
+The storage of a site that has a [media catalog](/guide/media#before-you-begin) can be neither reset nor moved yet. To start another site's storage over (an emptied bucket, a fresh state, release 1 again), use `pnpm foliwake site reset-storage --site <id>`, or «Reset storage» in the dashboard's Storage screen; only the installation's owner may. It prints what is lost first and asks you to type the site id. It archives the state under `<stateDir>/archive/` instead of deleting it, deletes only the objects of that site's own bucket, binds bucket and state again, prepares the code and syncs the sources; it publishes nothing. **Live is empty (no pages) until you publish again.** On R2 or S3, the site's storage key needs permission to delete objects. If it stops, it names the step; run it again to go on from there. Restart origin and integration afterwards.
 
 The optional local Varnish cache runs with `pnpm cache:up -- --config <file>` and stops with `pnpm cache:down`. Preview traffic is never cached. For a server installation, see [install with Docker](/guide/docker-installation). The configuration dashboard runs with `pnpm foliwake admin --port 0` and listens on loopback. It provides configuration, source checks, preview, selected-page publication and new code releases. Sign in with an e-mail link; on your own computer, create your account once with `pnpm foliwake account bootstrap --email you@example.com --public-origin http://127.0.0.1:<port>`, using the port the dashboard printed, and open the link it prints. See [accounts, roles and sign-in](/guide/accounts). Keep sign-in links private. Explicit `previewUrl` and `liveUrl` settings control the links shown to authors; an external preview URL is not proof of access protection. `liveUrl` also gives every live page its canonical link ([site settings](/reference/site-settings#the-site-s-public-address)).
 
@@ -94,7 +94,7 @@ sizes and the release records.
 4. Select a card to see its storage keys, size, the pages that use it and what keeps it: the live version, the
    preview, an unfinished operation or earlier versions.
 
-A [picture of the media catalog](/guide/writing-content#media-catalog) has a card of its own beside the stored copies:
+A [picture of the media catalog](/guide/media) has a card of its own beside the stored copies:
 the version the page was built with, named as the page names it. The card says whether the private original of that
 version is in the storage; the private uses record, which lists the catalog pictures of a page, stands beside it. When
 one of them is missing it is red, and the panel says whether the current preview needs it: then its pages cannot be

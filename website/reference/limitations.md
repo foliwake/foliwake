@@ -518,7 +518,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     text and tags, rename it, list and show. `foliwake asset` has the commands that use them (`@foliwake/cli` 0.21.0 and
     later). Not yet:
     - <a id="asset-references"></a>Pages can name pictures (`![…](asset:signs/left-arm)`, see
-      [writing content](/guide/writing-content#media-catalog)). Before a page goes live the storage is asked whether it
+      [Media](/guide/media#on-a-page)). Before a page goes live the storage is asked whether it
       still has each original at its size; other bytes of the same size are found only when a build reads the original
       from the storage.
     - A migration shows the current version of every picture, never the one that is live, so a release of new code can
@@ -533,7 +533,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       placeholders. Without an answer of the server, offline for example, they show no picture of the catalog, also none
       they showed before. With `--watch`, a changed picture shows at a page load at
       least 30 seconds after the last question to the server; an open page does not reload for it.
-    - <a id="draft-pictures"></a>[Draft pictures](/guide/writing-content#draft-pictures) (`.foliwake/drafts/`) are shown by
+    - <a id="draft-pictures"></a>[Draft pictures](/guide/media#draft-pictures) (`.foliwake/drafts/`) are shown by
       `foliwake dev` over working files only:
       - A publication started in the dashboard or by CI cannot see that a draft was not sent. It shows the picture the
         catalog has, or refuses a name the catalog does not have. `foliwake asset drafts` tells on your computer.
@@ -543,7 +543,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
         does no harm.
       - There is one folder: `.foliwake/drafts` of the site code, or the one that `draftPicturesDir` names
-        ([another folder](/guide/writing-content#drafts-folder)). No other is searched, and drafts are not moved when the
+        ([another folder](/guide/media#drafts-folder)). No other is searched, and drafts are not moved when the
         setting changes. `foliwake dev` looks for forgotten ones at its start only.
       - `foliwake dev` in Docker, without the engine on the computer, sees only the folder it runs in: a drafts folder
         outside of it looks empty. The commands of the CLI cannot read the setting without the engine and say so.
@@ -572,7 +572,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       ([contract](https://github.com/foliwake/foliwake/blob/main/docs/contracts/media-catalog.md) §8.1, §11). That takes
       `foliwake asset add <file> --as <name>` of `@foliwake/cli` 0.27.0 or newer, or the API: the Media page adds pictures
       only.
-      - Pages link them with `[text](asset:<name>)` ([writing content](/guide/writing-content#media-files)). Not yet:
+      - Pages link them with `[text](asset:<name>)` ([Media](/guide/media#on-a-page)). Not yet:
         - `foliwake dev` sends a file only once all of it is on this computer: a player waits for the first one, and a
           download shows no progress. Four files are fetched at once, the others wait for them. What was fetched stays in the user's cache folder (`files/`, on macOS
           `~/Library/Caches/foliwake/files`), which has no limit of its size, as that of the pictures beside it has
@@ -720,7 +720,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - The Media page shows a picture at most 1600 pixels wide or high, as a compressed copy: thin lines and their
       colours can differ from the original. Download it to judge them. Two versions are compared by eye; nothing marks what
       differs. `foliwake asset fetch --item <name>` downloads the current version only.
-    - <a id="media-trash"></a>A picture can be put in the [trash](/guide/writing-content#media-trash) and taken out;
+    - <a id="media-trash"></a>A picture can be put in the [trash](/guide/media#trash) and taken out;
       nothing removes it for good. The trash is never emptied, and its files stay in the storage.
       - A trash is refused only for pages of the live site and the preview. A page that was never previewed, or a working
         file, may still name the picture: its next sync, preview or `page check` is refused until the picture is restored

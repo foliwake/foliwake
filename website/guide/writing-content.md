@@ -39,196 +39,22 @@ A change of how Foliwake renders a page reaches a published page when it is publ
 `![ ](…)` by an earlier engine keep `alt=" "` until then, and `foliwake page changes` shows them as `unchanged`, as
 with [data links after an upgrade](/guide/write-a-block#after-an-upgrade).
 
-### Pictures from the media catalog {#media-catalog}
+### Pictures and files from Media {#media-catalog}
 
-A picture that several pages use can live in the site's media catalog instead of beside each page. Put it there with
-`foliwake asset add arm.png --as signs/left-arm`, then name it where an image path stands:
+<a id="media-files"></a>A picture or file that several pages use can live in [Media](/guide/media), the media catalog of
+the site, instead of beside each page. A page names it with `asset:` and its name, without an extension:
 
-- in Markdown: `![A driver signals a left turn](asset:signs/left-arm)`;
-- in a component: `src: asset:signs/left-arm`;
-- as the page image in the front matter: `image: asset:signs/left-arm`.
-
-Leave the brackets empty, `![](asset:signs/left-arm)`, to use the description the picture has in the catalog, in the
-language of the page. A description you write yourself wins, and `![ ](asset:…)` still means a decorative picture.
-
-A sync remembers which picture each name means, so renaming a picture in the catalog breaks no page. A new version of a
-picture appears in the next preview of the pages that show it, without a sync; until then the Pages screen marks those
-pages **Data updated**.
-
-Publishing a page you reviewed brings live exactly the pictures and descriptions its preview showed, also when someone
-replaced or renamed a picture in the meantime: the new one goes live after the next preview. Going back to an earlier
-release brings back its pictures and leaves the catalog as it is. If the original of a picture is no longer in the
-storage, the page is not published (`PUBLISH_BINDING_UNAVAILABLE`); preview it again.
-
-`foliwake dev` and `foliwake page check` look the names up on the server your folder is linked to. An unknown name is an
-error with the nearest names. Without a link, a sign-in, access or a connection you see placeholders and the warning
-`CONTENT_ASSET_UNCHECKED`, which says why; the page itself is fine. The next page load asks again.
-
-#### Take a picture out of use {#media-trash}
-
-A picture nobody needs any more goes to the trash, in **Media** of the dashboard (**Move to trash…**) or here:
-
-```bash
-foliwake asset trash signs/old-map
-foliwake asset ls --trash
-foliwake asset restore signs/old-map
-```
-
-While a page of the live site or the preview shows the picture, it stays where it is and you are told which pages those
-are. Take it off them, preview and publish, then try again.
-
-Nothing is deleted: a picture in the trash keeps its versions, its texts and its names, and no other picture can have
-them. It is in no list, and no page can newly show it: a sync, a preview and `foliwake page check` say
-`CONTENT_ASSET_TRASHED` and give the command that restores it. Pages that went live earlier go on showing it, also when
-you go back to an earlier release.
-
-#### Try a picture before you upload it {#draft-pictures}
-
-Write the reference first, then save the picture in the folder `.foliwake/drafts` of your project, under the same name:
-`.foliwake/drafts/signs/left-arm.png` is shown for `asset:signs/left-arm`. `foliwake dev` shows it at the next page load,
-without a server or a sign-in; with `--watch` the page reloads each time you save another attempt. If the page text and
-the site code are in two folders, the drafts belong to the site code, unless you
-[choose another folder](#drafts-folder).
-
-A small list in the corner of the page names the drafts in use and what each one is:
-
-| It says | It means |
-| --- | --- |
-| new | The media catalog has no picture of this name yet. |
-| different | The catalog has the name with another picture. The page shows your draft. |
-| matches version 2 | Your file is an earlier version of the picture. The page shows the version the catalog has now. |
-| not verified | The server gave no answer, or cannot tell all earlier versions. The page shows your draft. |
-| invalid | The file cannot be used: it is broken, too large, animated, a link, or named wrongly, or there are two for one name. |
-
-When you like the picture, send it and keep the page as it is:
-
-```bash
-foliwake asset add .foliwake/drafts/signs/left-arm.png --as signs/left-arm --update
-```
-
-To see which drafts were not sent yet, for example before you commit the page, run `foliwake asset drafts`. It names each
-one and the command that sends it. `foliwake preview` and `foliwake publish` remind you of them too.
-
-**Look where a picture is used before you replace it.** A new version changes every page that names the picture, when
-those pages are published again:
-
-```bash
-foliwake asset usage signs/left-arm
-```
-
-It names the pages on the live site, in the preview and in your files, with file and line, and says what it could not
-read. When more than one page uses the picture, `asset add --update` lists them and asks first; without a terminal it
-stops unless you add `--all-pages`. To change one page only, add the picture under a new name.
-
-**Only you see drafts.** A preview and a publication take the picture from the catalog, so a page with a new name cannot
-be previewed before you send the picture, and a changed draft you forgot to send leaves the old one on the site. The files
-stay in the folder until you remove them. New projects keep the folder out of Git; in an older one add `.foliwake/` to
-`.gitignore`.
-
-#### Keep drafts in another folder {#drafts-folder}
-
-A draft may be the only copy of a picture. When the folder of the site code is built anew or deleted now and then, or you
-have several copies of it, keep the drafts elsewhere, for example beside the pages. Name the folder in
-`foliwake.config.json`, relative to that file:
-
-```json
-{
-  "version": 1,
-  "sites": [
-    {
-      "code": { "root": "." },
-      "sources": [{ "id": "content", "plugin": "local-markdown", "owns": ["/"], "settings": { "root": "../lessons" } }],
-      "draftPicturesDir": "../lessons/.foliwake/drafts"
-    }
-  ]
-}
-```
-
-Now `../lessons/.foliwake/drafts/signs/left-arm.png` is shown for `asset:signs/left-arm`. `foliwake dev` names the folder
-when it starts, and `foliwake asset drafts` prints commands that work from the folder you are in.
-
-- Inside the content folder, choose a hidden one (a name that starts with a dot): pages are not read from it. A plain
-  folder there is refused, because its pictures could be taken for content.
-- Keep the folder out of Git, if you do not want drafts in the history: add `.foliwake/` to the `.gitignore` of the
-  repository it is in.
-- Drafts you saved in `.foliwake/drafts` before are not shown any more. `foliwake dev` and `foliwake asset drafts` say so;
-  move them to the new folder yourself.
-
-### Link a file from the media catalog {#media-files}
-
-A recording, a table, a map layer or a document can be in the media catalog of the site too. Link it by its name, in the
-text of a page or in a text or list field of a block:
-
-```markdown
-[Listen](asset:voice/intro-after)
+```md
+![A driver signals a left turn](asset:signs/left-arm)
 
 [The manual (PDF)](asset:manuals/engine)
 ```
 
-The name has no extension. The published link has the address of the file and says what it is:
-
-```html
-<a href="/media/<hash>.mp3" type="audio/mpeg" data-file="audio" data-file-name="intro-after.mp3">Listen</a>
-
-<a href="/media/<hash>.fwdl" type="application/octet-stream" data-file="file" data-file-name="engine.pdf"
-   download="engine.pdf">The manual (PDF)</a>
-```
-
-- **Recordings (`.mp3`), tables (`.csv`, `.json`, `.txt`), GeoJSON and indexed files** get the link that a
-  [data file](#data-files) beside the page gets, so code of the site that plays or reads such links works with both. The
-  site needs no `files` setting for them.
-- **A video (`.mp4`)** gets such a link too, with `type="video/mp4" data-file="video"`: `[Watch](asset:video/turn)`. Code
-  of your site can turn it into a player; without it the link opens the video in the browser. The site has to
-  [allow videos](/guide/configuration-storage#videos) before one can be added.
-- **Any other file** (a PDF, a ZIP, another kind of video) is only downloaded: the browser saves it under its name and
-  never opens it on the site.
-- The name of the saved file is the last part of the name you wrote, with the extension of the file. It stays the same
-  when the item is renamed and your page is not.
-- A page keeps the version it was previewed with, as with pictures: preview and publish it again after the file was
-  replaced.
-- To listen to a recording, open it on the Media page of the dashboard: its current file and each earlier version have a
-  player there.
-- To look at a 3D model (`.glb`), open it on the Media page and choose **Look at the model**, for the current file or an
-  earlier version. Drag it or use the arrow keys to turn it; the wheel, a pinch, `+` and `-` zoom, `0` shows all of it
-  again. Below it stand its size (in metres, or in centimetres or millimetres for a small one) and how many triangles,
-  materials and animations it has. One model is open at a time, and another version of about the same size and at
-  the same place opens from the same side, so you see what changed. On a page a model is a file to download.
-- To look at a drawing (`.svg`), a text or a PDF, open it on the Media page too. A drawing and a text are shown at once,
-  a large drawing and a PDF after a click, and earlier versions have a button in the list. Of a text you see the first
-  64 KB; a CSV file is a table of its first 50 rows, and a JSON file up to that size has a line for every value. On a
-  page these files are links, as any other file.
-- **Full window** gives a model, a drawing, a text or a PDF the whole window; Escape or **Back to the details** returns
-  to where you were, on the same page of the PDF and with the model turned as it was.
-- **A published file is public.** Anyone with its address can download it, also when the page that links it is
-  restricted. The result of a preview names such pages.
-
-What you may read when a link does not work:
-
-| Message | What to do |
-| --- | --- |
-| `CONTENT_ASSET_KIND`: … is a picture, and a link takes a file | Show the picture: `![…](asset:…)`. |
-| `CONTENT_ASSET_KIND`: … an image is needed here | Remove the `!` to link the file. |
-| `CONTENT_ASSET_NOT_LINKED` | The link stands where the page does not show it, for example in a table cell beyond the last column. Move it. |
-| `CONTENT_ASSET_UNKNOWN` | The catalog has no such name. After a sync the message suggests the nearest ones. |
-| `CONTENT_ASSET_TRASHED` | The file is in the trash. The message has the command that restores it. |
-| `PUBLISH_BINDING_UNAVAILABLE`: … cannot be linked | The storage of the site has lost the file. Upload it again as a new version, then preview the pages that the message names. |
-| `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
-
-`foliwake page check` finds the first five. How a file gets into the catalog, and what else is missing, is in the
-[limitations](/reference/limitations#media-downloads).
-
-**While you write.** `foliwake dev` plays and downloads these files too. The address in a link is another one there, so
-code of the site takes it from the link (`href`) and goes by `data-file`, not by the form of the address. The first time a browser asks for one, it is
-fetched from the server your folder is linked to, with your sign-in, and kept on this computer; it starts once all of it
-is here. When a file does not come, the terminal says why, and so does its address in the browser:
-
-| It says | What to do |
-| --- | --- |
-| … is not on this computer, and files over 200 MB are not downloaded by themselves | Run the command it names, `foliwake asset fetch --item <name>`, and ask for the file again. It needs a [newer command line](/reference/limitations#media-downloads) than `@foliwake/cli` 0.26.0. |
-| … cannot be sent: the storage of this site no longer holds its file | A picture: **Replace…** in Media, choose the same file and **store it again**. Another kind of file: upload a changed file as a new version. |
-| … cannot be sent: the server sends as many files as it can already | Try again in a moment. |
-| … cannot be sent, with another reason | Check the connection to the server, then load the page again. |
-| `CONTENT_ASSET_UNCHECKED` | Nobody could be asked about the names: the message says whether to link the folder or to sign in. The links lead nowhere until then. |
+The page about Media has [the ways to name a file](/guide/media#on-a-page),
+[what happens when it is replaced](/guide/media#change),
+<a id="draft-pictures"></a><a id="drafts-folder"></a>[drafts you see before you upload them](/guide/media#draft-pictures),
+<a id="media-trash"></a>[the trash](/guide/media#trash) and
+[what to do about each message](/guide/media#messages).
 
 ### Data files {#data-files}
 

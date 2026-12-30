@@ -148,43 +148,8 @@ phone the rail opens from the menu button.
   deploys and releases). One that seems to have stopped has [**Finish it**](#finish-what-stopped-halfway).
 - **Code**: the live frontend code, new code waiting under **Next release**, the release policy, and **Make previous
   code live…**.
-- **Media**: the site's pictures, recordings, videos and other files by name, with folders, tags and every version.
-  **Upload pictures** takes pictures only; add other files with `foliwake asset add`. It tells you about
-  copies of pictures you already have before anything is sent. **Replace…** adds a version, **Restore** shows an earlier
-  one again as a new version, and **Rename or move…** keeps the old path working. Originals of
-  pictures are private; any other file is public once a page that links it is published: whoever has its address can
-  download it, even if the page is restricted.
-  - The list is ordered **By name** or **Newest first**: by the time each picture was added,
-    replaced or restored. **No alt text** shows the pictures nobody described yet; those marked as decoration are not
-    among them. Only the box **Only decoration** marks one: clearing the text leaves the picture without a description.
-    **Every kind** narrows the list to pictures, recordings, videos or another kind of file.
-  - <a id="media-on-no-page"></a>**On no page** shows the files that no page of the live site and no page of the preview
-    shows or links, the largest first. Those with a current version of the last seven days stand apart: their page may
-    not be previewed yet. It goes together with a folder, a kind and a tag, and is kept in the address; the search,
-    **No alt text** and the trash do not go with it. The line above the list says how many pages were looked at, and
-    **What was not looked at** names the places where such a file may still be in use: collections, data fields,
-    narration, the code of the site, branch previews, drafts, former releases, addresses written by hand. To
-    stand on no page does not mean to be of no use. When the live site or the preview cannot be read, there is no list.
-    The filter needs the right to read the pages of the site ([limits](/reference/limitations#media-unused)).
-  - **Move to trash…** takes a picture out of the lists, as long as no page of the live site or the preview shows it; else
-    those pages are named. Below the folders, **Trash** shows what is there, and **Restore from the trash…** brings a
-    picture back with its names and versions ([more](/guide/writing-content#media-trash)).
-  - A file dropped on the open details of a picture is offered as its next version: you see both before you save. A file
-    dropped on the list is a new picture.
-  - **Look closely**: a click on the picture opens it over the whole window. Zoom with the buttons, the keys `+` and `-`,
-    a pinch or the wheel with `Ctrl`; drag it to move. The left and right arrows go to the next picture of the list, up
-    and down change the version in the same place, and **Compare versions** puts two side by side, as
-    large as each other on the screen, each with its own zoom. A picture larger than 1600 pixels is shown reduced, and
-    the window says so.
-  - **Where it stands**: the pages of the live site and of the preview that show the picture, and which version each
-    shows. A new version is in the catalog at once; the pages that use the picture have to be previewed and published
-    to show it. A page that is no longer in its source is marked: a new preview does not change it. A page that was
-    never previewed is not listed.
-  - The arrow beside each version downloads the original file as it was uploaded.
-
-  A page shows a picture by its reference, `asset:<path>`, which the details of the picture let you copy
-  ([limits](/reference/limitations#media-catalog)). The first upload starts the site's media
-  catalog; after that the site's storage can be neither reset nor moved for now.
+- <a id="media-on-no-page"></a>**Media**: the pictures, recordings, videos and other files of the site, with every
+  version, and where each one is used. See [Media](/guide/media).
 - **Sources**: add and check content sources. **Settings**: the preview token, storage and more.
 
 ### Undo a publication, take a page off live
