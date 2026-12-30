@@ -75,6 +75,8 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
     is chosen for the later one.
   - The choice adds no use, upload or input: the body, `media`, the source digest and the bindings of an entry are the
     same with and without it. Only `metadata.image` and `metadata.image_srcset` differ, and with them the entry digest.
+    (The migration that turns the setting on compiles with other code, so entries that record their code have another
+    `compiled_with` too.)
   - `page check`, `dev`, preview and publication choose alike. Turning the setting on or off for a site with live pages
     needs a whole-site migration (releases-delivery.md §6.12).
 

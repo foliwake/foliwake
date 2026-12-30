@@ -70,7 +70,7 @@ export interface PageResult {
   template?: string;
   /** Page fields (open front matter keys); absent when the page has none, so other results stay as they were. */
   fields?: FrontMatterResult['fields'];
-  /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts); or absent. */
+  /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts). */
   image?: string;
   /** Its candidates, widths ascending, as the media provider describes them. Present exactly when `image` is. */
   imageSrcset?: ImageVariant[];

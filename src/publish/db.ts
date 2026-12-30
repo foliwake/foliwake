@@ -191,7 +191,7 @@ export interface PublishIntent {
    * changes `target.code_release`, not this). Absent on intents from before it.
    */
   compilation_code_release?: CodeReleaseId;
-  /** The settings of that code the pages were compiled under (compilation-policy.ts); absent with no compiled page. */
+  /** The settings of that code for all pages; absent on intents from before it (operation-policy.ts). */
   compilation_policy?: CompilationPolicy;
   /**
    * Preview: the code release named by `preview --code`. Goes into the preview site release

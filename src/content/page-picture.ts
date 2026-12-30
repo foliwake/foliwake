@@ -1,7 +1,7 @@
 // The page image of a page that names none (content-components.md §2.2, `pageImage: first`): the first picture of its
-// body that may stand for it. The choice belongs to a place, not to a file: the same file may be decorative at one place
-// and content at the next. Every place says so where its picture is looked up (page-images.ts); a picture that is not
-// marked, such as an inline reference, is never chosen.
+// body that may stand for it. The choice belongs to a place, not to a file: the same file may be decorative at one
+// place and content at the next. Every place says so where its picture is looked up (page-images.ts); a picture that
+// is not marked, such as an inline reference, is never chosen.
 import type { Root } from 'hast';
 
 import type { DescribedImage } from '../media/index.js';

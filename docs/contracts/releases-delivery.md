@@ -771,11 +771,13 @@ not go live together, and one preview does not hold both:
   proves nothing. The setting of a release's pages is read from the code that compiled them: the live release's code, and
   for a preview `prepared_for_code`, else `code_release`. Code releases are immutable, and one without the key has the
   setting off, so every earlier release has it off.
-- An operation that compiles pages keeps the policy of its compilation code (`compilation_policy`). A preview is refused
+- An operation that compiles pages keeps the policy of its compilation code (`compilation_policy`). One that an earlier
+  engine left unfinished has none: its policy is read from the code it recorded, else from the code of the live release
+  it started from. A preview is refused
   (`PUBLISH_PREVIEW_RECONCILE`) when its prepared pages, the pages kept from the preview before it or its copies of live
   have another `pageImage` than the code it is for, also after a rebase; the dialect is compared page by page, since a
   page may name its own. A publication that lost its CAS to code with another policy ends in `PUBLISH_CODE_CHANGED`.
-  Without evidence of the policy, pages are refused.
+  Pages are refused without evidence only when that code cannot be read.
 - The key needs new readers first. An older engine refuses the code release, and an older origin or Worker answers `503`
   for live pages, because it reads `site.yaml` too.
 

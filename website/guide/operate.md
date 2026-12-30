@@ -75,6 +75,8 @@ foliwake migration commit --expect sr_…@cd_…   # prints the release to roll 
 
 On a site with connected sources, if a sync rejects content that is valid only under the new code, run `foliwake source sync --code cd_…` between the first two steps. It checks that sync against that code and, on a site with collections, also reads the tables that code names ([adopt collections](/guide/structured-content#adopt)). Until the commit, a plain `source sync` checks against live code and can refuse the same content. `preview` uses live code only until `migration prepare` has made its preview; after that it keeps building on the new code.
 
+When you return to code that was prepared before from another commit, add `--rev <sha>` to `migration prepare`: the full commit to record with the release.
+
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If the preview changes before the commit, or live gets page content or code that the preview does not hold, the commit is refused: prepare and review again. Redirects that changed on live meanwhile do not stop it; live keeps them.
 
 To go back, run `foliwake release rollback` right after the commit (one step back, asked first), or `foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a change of `authoring` or `pageImage` is refused.

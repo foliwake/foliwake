@@ -1,9 +1,11 @@
-// `pageImage: first` in site.yaml (docs/contracts/content-components.md §2.2): a page that names no image gets the first
-// picture of its body, in the entry, the index and the link preview. The setting holds for a site as a whole: it goes on
-// and off with a rebuild of every page, and no operation puts pages compiled under both together. Which picture is
-// chosen: test/content/page-picture.test.js.
+// `pageImage: first` in site.yaml (docs/contracts/content-components.md §2.2): a page that names no image gets the
+// first picture of its body, in the entry, the index and the link preview. The setting holds for a site as a whole: it
+// goes on and off with a rebuild of every page, and no operation puts pages compiled under both together. Which picture
+// is chosen: test/content/page-picture.test.js.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
 import { startOrigin } from '@foliwake/origin/server';
@@ -28,6 +30,8 @@ const STYLE = { 'styles/styles.css': '/* new */\n' };
 const INDEX = { 'query.yaml': queryOf(['title', 'image.src']).replace('["/cover", "/photo", "/plain"]', '["/**"]') };
 const ALL = ['mulch', 'road', 'named', 'plain'];
 const MEDIA_URL = /^\/media\/[0-9a-f]{64}\.[a-z]+$/;
+/** What the engine read for the same preview before it knew `pageImage`. */
+const READS_BEFORE_THE_SETTING = 19;
 const ROAD = '![Road](images/road.jpg)';
 
 /** A site with an index of pictures and the pages of ALL; `live`: the pages published at the start. */
@@ -69,6 +73,48 @@ async function overtaken(site, armed, start, other) {
   } finally {
     second.close();
   }
+}
+
+/** The entry of an operation in the state database, changed by `edit`: as an engine from before some field left it. */
+function editIntent(site, operationId, edit) {
+  const db = new DatabaseSync(path.join(site.workspace.cwd, '.foliwake', 'publisher.sqlite'));
+  const { intent } = db.prepare('SELECT intent FROM operations WHERE operation_id = ?').get(operationId);
+  const body = JSON.parse(intent);
+  edit(body);
+  db.prepare('UPDATE operations SET intent = ? WHERE operation_id = ?').run(JSON.stringify(body), operationId);
+  db.close();
+}
+
+/** The intents of earlier engines: without the pinned policy, and also without the code that compiled the pages. */
+const OLDER = {
+  'its code but no policy': (intent) => delete intent.compilation_policy,
+  'neither its code nor a policy': (intent) => {
+    delete intent.compilation_policy;
+    delete intent.compilation_code_release;
+  },
+};
+
+/**
+ * `start` loses its reference write without an answer and stops, as an operation of an earlier engine (`edit`).
+ * Another publisher does `other`; then this one recovers and has to rebase. Returns the recovered operation.
+ */
+async function recovered(site, armed, { channel, start, edit, other, damage = () => {} }) {
+  const key = `refs/${channel}.json`;
+  armed.beforeCas = () => {
+    site.store.injectFault({ op: 'putIfMatch', key, when: 'before', kind: 'ambiguous' });
+    site.store.injectFault({ op: 'get', key, when: 'before', kind: 'unavailable' });
+  };
+  const unknown = await start();
+  assert.equal(unknown.state, 'commit_unknown', JSON.stringify(unknown));
+  editIntent(site, unknown.operationId, edit);
+  const second = await site.another();
+  await other({ ...site, publisher: second });
+  second.close();
+  damage();
+  await site.reopen();
+  const [operation] = (await site.publisher.recover()).operations;
+  assert.ok(site.publisher.history(unknown.operationId).some(({ state }) => state === 'rebasing'));
+  return operation;
 }
 
 const promoted = async (site, files) =>
@@ -152,6 +198,20 @@ for (const [change, { code, next }] of Object.entries({ on: { code: OFF, next: O
   });
 }
 
+test('after a full rollback a full preview with the restored code takes the key out of the preview', T, async () => {
+  await withSite(async (site) => {
+    const before = await releaseAt(site, 'live');
+    await migrated(site, ON);
+    done(await site.publisher.rollback({ ...by, to: before.id }));
+    done(await site.publisher.preview({ ...by, compilationCode: before.sr.code_release }));
+    const { sr } = await releaseAt(site, 'preview');
+    assert.deepEqual([sr.code_release, sr.prepared_for_code], [before.sr.code_release, undefined]);
+    assert.equal((await recorded(site, 'preview'))['/road'], undefined);
+    await previewed(site);
+    assert.equal((await releaseAt(site, 'preview')).sr.code_release, before.sr.code_release, 'later ones stay on it');
+  });
+});
+
 test('without live pages code may turn it on; code that keeps it goes live as ever', T, async () => {
   await withSite(
     async (site) => {
@@ -234,6 +294,93 @@ for (const [setting, files] of Object.entries(OTHER_SETTINGS)) {
     );
   });
 }
+
+for (const [shape, edit] of Object.entries(OLDER)) {
+  const publishRoad = (site) => () => site.publisher.publish({ ...by, pages: ['road'] });
+  const previewPlain = (site) => () => site.publisher.preview({ ...by, pages: ['plain'] });
+
+  test(`an unfinished publication with ${shape} goes on over unchanged code`, T, async () => {
+    await withSite(
+      async (site, armed) => {
+        const other = (second) => publish(second, ['plain']);
+        done(await recovered(site, armed, { channel: 'live', start: publishRoad(site), edit, other }));
+        assert.deepEqual(Object.keys(await site.entries('live')).sort(), ['plain', 'road']);
+      },
+      { live: [] },
+    );
+  });
+
+  test(`an unfinished publication with ${shape} does not go live on code with the setting`, T, async () => {
+    await withSite(
+      async (site, armed) => {
+        const other = async (second) => done(await promoted(second, ON));
+        const result = await recovered(site, armed, { channel: 'live', start: publishRoad(site), edit, other });
+        assert.equal(codeOf(result), 'PUBLISH_CODE_CHANGED', JSON.stringify(result));
+        assert.deepEqual(await site.entries('live'), {});
+      },
+      { live: [] },
+    );
+  });
+
+  test(`an unfinished publication with ${shape} is refused when that code cannot be read`, T, async () => {
+    await withSite(
+      async (site, armed) => {
+        const { sr } = await releaseAt(site, 'live');
+        const key = `code/${sr.code_release}/site.yaml`;
+        const damage = () => site.store.injectFault({ op: 'get', key, when: 'before', kind: 'unavailable', times: 9 });
+        const other = async (second) => done(await promoted(second, STYLE));
+        const start = publishRoad(site);
+        const result = await recovered(site, armed, { channel: 'live', start, edit, other, damage });
+        assert.equal(codeOf(result), 'PUBLISH_STORE_FAILED', JSON.stringify(result));
+        assert.deepEqual(await site.entries('live'), {});
+      },
+      { live: [], code: OFF },
+    );
+  });
+
+  test(`an unfinished preview with ${shape} goes on over unchanged code`, T, async () => {
+    await withSite(async (site, armed) => {
+      await previewed(site);
+      await site.write('plain', 'Edited.');
+      const other = async (second) => {
+        await site.write('road', `Edited.\n\n${ROAD}`);
+        await previewed(second, ['road']);
+      };
+      done(await recovered(site, armed, { channel: 'preview', start: previewPlain(site), edit, other }));
+    });
+  });
+
+  test(`an unfinished preview with ${shape} does not join the preview of a rebuild`, T, async () => {
+    await withSite(async (site, armed) => {
+      await previewed(site);
+      await site.write('plain', `A picture now.\n\n${ROAD}`);
+      const other = async (second) => {
+        await site.write('plain', 'No picture.');
+        await migrated(second, ON);
+      };
+      const result = await recovered(site, armed, { channel: 'preview', start: previewPlain(site), edit, other });
+      assert.equal(codeOf(result), 'PUBLISH_PREVIEW_RECONCILE', JSON.stringify(result));
+    });
+  });
+}
+
+test('with the setting off a preview reads nothing for it, and needs no code from before', T, async () => {
+  await withSite(
+    async (site) => {
+      await previewed(site, ['plain']);
+      const { sr } = await releaseAt(site, 'live');
+      done(await promoted(site, STYLE));
+      await site.reopen();
+      const mark = site.store.log.length;
+      await previewed(site, ['plain']);
+      const read = site.store.log.slice(mark).filter(([op]) => op === 'get' || op === 'head');
+      const ofOldCode = read.filter(([, key]) => key.includes(sr.code_release));
+      assert.deepEqual(ofOldCode, []);
+      assert.equal(read.length, READS_BEFORE_THE_SETTING);
+    },
+    { code: OFF },
+  );
+});
 
 test('code that turns it on does not go live over a page published meanwhile without it', T, async () => {
   await withSite(
