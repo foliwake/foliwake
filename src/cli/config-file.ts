@@ -107,12 +107,15 @@ export function chooseOptionalConfig(flag: string | undefined, env = process.env
   return file === null ? null : choice;
 }
 
-/** The configuration file to use (absolute), or CONFIG_REQUIRED. */
-export function requireConfig(flag: string | undefined): string {
+/** The configuration to use and who chose it, or CONFIG_REQUIRED. */
+export function requireConfigChoice(flag: string | undefined): ConfigChoice {
   const chosen = chooseConfig(flag);
   if (!chosen) throw new ConfigRequiredError();
-  return chosen.file;
+  return chosen;
 }
+
+/** The configuration file to use (absolute), or CONFIG_REQUIRED. */
+export const requireConfig = (flag: string | undefined): string => requireConfigChoice(flag).file;
 
 /** The project configuration: --config, FOLIWAKE_CONFIG, else ./foliwake.config.json (see above). */
 export async function loadProject(flag: string | undefined): Promise<ProjectConfig> {
