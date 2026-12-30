@@ -218,8 +218,8 @@ First save the present state, and go on only when that succeeded:
 foliwake docker backup
 ```
 
-Then, going on only when each command succeeded. A restore that failed or was cancelled leaves the present data, and
-`compare` would then speak of those:
+Then the restore. Continue only when each command succeeds. If the restore fails or is cancelled, do not rely on `compare` to
+tell you whether the backup was restored: run the restore again.
 
 ```sh
 foliwake docker stop
