@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
 import type { FindingKind } from '../../../server/backup/remote/check.js';
+import { BackupCommand } from '../../backup-command.js';
 
 const WORDS: Record<FindingKind, string> = {
   ok: 'ok     ',
@@ -11,7 +12,7 @@ const WORDS: Record<FindingKind, string> = {
   unknown: 'unknown',
 };
 
-export default class DataBackupCheck extends Command {
+export default class DataBackupCheck extends BackupCommand {
   static description =
     'Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted ' +
     'object, which stays there. Refuses the storage of a site, of this server or another one, and a service that ' +
@@ -43,7 +44,8 @@ export default class DataBackupCheck extends Command {
     try {
       const findings = await untilSignal((signal) => checkBackup({ settingsFile, dataDir, patience: { signal } }));
       this.log(findings.map(({ kind, text }) => `${WORDS[kind]}  ${text}`).join('\n'));
-      return { findings };
+      const warnings = findings.filter(({ kind }) => kind !== 'ok').map(({ text }) => text);
+      return { findings, warnings };
     } catch (error) {
       if (error instanceof DataBackupError) this.error(error.message, { exit: 1 });
       throw error;

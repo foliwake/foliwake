@@ -1,10 +1,11 @@
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
 import type { BackupStatus } from '../../../server/backup/remote/status.js';
+import { BackupCommand } from '../../backup-command.js';
 
-export default class DataBackupStatus extends Command {
+export default class DataBackupStatus extends BackupCommand {
   static description =
     'The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back ' +
     'and restored in a rehearsal. From the state file, or with --settings from the bucket itself, where it is asked ' +
@@ -40,7 +41,7 @@ export default class DataBackupStatus extends Command {
       });
       this.log(linesOf(status).join('\n'));
       if (status.verdict !== 'good') process.exitCode = 1;
-      return status;
+      return { ...status, warnings: status.verdict === 'good' ? [] : [verdictLine(status)] };
     } catch (error) {
       if (error instanceof DataBackupError) this.error(error.message, { exit: 1 });
       throw error;

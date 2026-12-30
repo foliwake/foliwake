@@ -49,7 +49,8 @@ export function useStandIn(tmp) {
     isReal: false,
     pair: (n) => standInPair(folder, n),
     /** `plain`: nothing is encrypted; `die:<bytes>`: it ends with an error after so many;
-     * `short`: the first line alone; `hang`: nothing, and it does not end. */
+     * `short`: the first line alone; `hang`: nothing, and it does not end; `linger`: all, and it
+     * does not end. */
     setMode: (mode) => writeFileSync(path.join(folder, 'mode'), mode),
     calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : ''),
     remove() {

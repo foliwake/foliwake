@@ -174,6 +174,33 @@ describe('the two records, on the server and in the bucket', () => {
     assert.deepEqual(stateNow(), s3.json(RECORD));
   });
 
+  describe('the server knows a newer copy than the record of the bucket', () => {
+    let older;
+    before(async () => {
+      const old = { now: () => new Date(Date.now() - 48 * 3_600_000), pause: async () => {} };
+      older = await makeArchive(tmp, { clock: old });
+    });
+
+    test('that missed it: the next good record of the bucket names it', T, async () => {
+      const isRecord = ({ kind, key }) => kind === 'put' && key === RECORD;
+      s3.state.fault = (call) => (isRecord(call) ? { status: 403, code: 'AccessDenied' } : null);
+      assert.match(await messageOf(send()), /could not be recorded/);
+      const { readBack } = stateNow();
+      s3.state.fault = () => null;
+      await send({ archive: older.file });
+      assert.deepEqual(s3.json(RECORD).readBack, readBack);
+      assert.deepEqual(stateNow(), s3.json(RECORD));
+    });
+
+    test('of another bucket: this one names only what it has, and gets a copy of the month', T, async () => {
+      await send();
+      s3.objects.clear();
+      const { copy, monthly } = await send({ archive: older.file });
+      assert.equal(s3.json(RECORD).readBack.object, copy.object);
+      assert.equal(s3.json(RECORD).monthly.object, monthly.object);
+    });
+  });
+
   test('what another run writes at the same time is not lost', T, async () => {
     const state = new StateFile(stateDir, 'mytest');
     await send();
@@ -205,6 +232,20 @@ describe('the two records, on the server and in the bucket', () => {
       assert.equal(copies().length, 1);
       assert.equal(stateNow().readBack.object, copies()[0]);
     }
+  });
+
+  test('one in the bucket that the key may not read is kept too, and does not stop the copy', T, async () => {
+    const record = { body: Buffer.from(recordText(emptyRecord('mytest'))), etag: '"record"' };
+    s3.objects.set(RECORD, record);
+    s3.state.fault = ({ kind, key }) =>
+      kind === 'get' && key === RECORD ? { status: 403, code: 'AccessDenied' } : null;
+    const ran = await runCli(['data', 'backup-send', ...args(), '--json']);
+    assert.equal(ran.code, 1);
+    const { error, warnings } = JSON.parse(ran.stdout);
+    assert.match(error.message, /is a good copy.*last-good\.json in the bucket cannot be read: this key may not/);
+    assert.match(warnings.join(), /this key may not read it/);
+    assert.equal(s3.objects.get(RECORD), record);
+    assert.equal(copies().length, 1);
   });
 
   test(
@@ -280,6 +321,9 @@ describe('what leaves the computer', () => {
     assertNothingKept();
     age.setMode('hang');
     assert.match(await messageOf(send({ patience: hurried(null, { silenceMs: 200 }) })), /gave out nothing any more/);
+    assertNothingKept();
+    age.setMode('linger');
+    assert.match(await messageOf(send({ patience: hurried(null, { silenceMs: 2000 }) })), /gave out nothing any more/);
     assertNothingKept();
   });
 

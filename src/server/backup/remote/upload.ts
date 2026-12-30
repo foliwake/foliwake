@@ -35,7 +35,7 @@ export interface UploadRequest {
   /** Of the file that is encrypted: what comes out must be larger. */
   plainBytes: number;
   patience: Patience;
-  log: (line: string) => void;
+  warn: (line: string) => void;
 }
 
 /** What the bucket took. */
@@ -63,12 +63,17 @@ async function* partsOf(source: AsyncIterable<Uint8Array>, buffer: Buffer): Asyn
   if (filled > 0) yield buffer.subarray(0, filled);
 }
 
+const hangs = (): DataBackupError =>
+  new DataBackupError('`age` gave out nothing any more. It was stopped, and nothing was kept.');
+
+/** Waits for the end of the program, whose output has ended. */
+const ended = ({ source, patience }: UploadRequest): Promise<void> => within(patience.silenceMs, source.done, hangs);
+
 /** What `age` gives out. A program that hangs is not waited for all night; the time of the uploads does not count. */
 function outputOf({ source, patience }: UploadRequest): AsyncGenerator<Uint8Array> {
   const watch = new IdleWatch(patience.signal, patience.silenceMs);
-  const late = () => new DataBackupError('`age` gave out nothing any more. It was stopped, and nothing was kept.');
   const pieces = source.output[Symbol.asyncIterator]() as AsyncGenerator<Uint8Array>;
-  return watchedPieces(async () => pieces, watch, late);
+  return watchedPieces(async () => pieces, watch, hangs);
 }
 
 /** What a part states of itself. The MD5: a bucket that locks each new object takes none without a checksum header. */
@@ -136,12 +141,12 @@ class Upload {
   }
 
   async giveUp(): Promise<void> {
-    const { store, log } = this.request;
+    const { store, warn } = this.request;
     const late = () => new Error('no answer');
     try {
       await within(GIVE_UP_MS, store.abortMultipart(this.object, this.id), late);
     } catch {
-      log(
+      warn(
         'The unfinished upload could not be removed. It is no copy and has no name in the bucket; the rule of the ' +
           'bucket for unfinished uploads removes its parts.',
       );
@@ -160,17 +165,17 @@ async function begin(request: UploadRequest, start: Buffer): Promise<Upload> {
 }
 
 async function uploadParts(request: UploadRequest, parts: AsyncGenerator<Buffer>): Promise<Uploaded> {
-  const { source, patience } = request;
+  const { patience } = request;
   const first = await parts.next();
   if (first.done) {
-    await source.done;
+    await ended(request);
     throw new DataBackupError('`age` gave out nothing. Nothing was sent.');
   }
   const upload = await begin(request, first.value);
   try {
     for (let part: IteratorResult<Buffer> = first; !part.done; part = await parts.next()) await upload.add(part.value);
     // The output of a program that failed ends like that of one that is done.
-    await source.done;
+    await ended(request);
     patience.signal.throwIfAborted();
     if (upload.bytes <= request.plainBytes) {
       throw new DataBackupError('`age` gave out less than the file has that it read. Nothing was kept.');

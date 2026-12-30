@@ -73,6 +73,7 @@ test('a state that cannot be read is an error, not the same as none', T, async (
   const good = recordWith({ readBack: copyOf(1) });
   const wrong = {
     damaged: '{ damaged',
+    'too large': `${good}${' '.repeat(70_000)}`,
     'of a newer version': good.replace('"version": 1', '"version": 2'),
     'with the name of something else': good.replace('/daily/', '/other/'),
   };
@@ -122,5 +123,8 @@ test('the command: its exit code, its words and --json, without a secret', T, as
   const none = await runCli(['data', 'backup-status', '--settings', settingsFile, '--json']);
   assert.equal(none.code, 1);
   assert.equal(JSON.parse(none.stdout).verdict, 'none');
+  assert.match(JSON.parse(none.stdout).warnings.join(), /^NO GOOD COPY/);
+  const goodJson = await runCli(['data', 'backup-status', '--state', stateDir, '--json']);
+  assert.deepEqual(JSON.parse(goodJson.stdout).warnings, []);
   assert.equal(`${none.stdout}${none.stderr}`.includes(SECRET_KEY), false);
 });

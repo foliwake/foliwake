@@ -27,7 +27,8 @@ export interface FetchRequest {
   /** The file of the private key; null leaves the copy encrypted. */
   identityFile?: string | null;
   patience?: Partial<Patience>;
-  log?: (line: string) => void;
+  /** Told what somebody should know or look at. */
+  warn?: (line: string) => void;
 }
 
 export interface FetchSummary {
@@ -50,16 +51,16 @@ interface Wanted {
   copy: Copy | null;
 }
 
-async function newestOf(bucket: BackupBucket, log: (line: string) => void): Promise<string> {
+async function newestOf(bucket: BackupBucket, warn: (line: string) => void): Promise<string> {
   const newest = (await bucket.copies()).at(-1);
   if (!newest) throw new DataBackupError(`The bucket has no copy of the instance ${bucket.instance}.`);
-  log(`No copy is recorded as read back. Taking the newest one by its name: ${newest.key}.`);
+  warn(`No copy is recorded as read back. Taking the newest one by its name: ${newest.key}.`);
   return newest.key;
 }
 
-async function find(bucket: BackupBucket, asked: string, log: (line: string) => void): Promise<Wanted> {
-  const record = await bucket.recordOrTold(log);
-  const object = asked === 'latest' ? (record?.readBack?.object ?? (await newestOf(bucket, log))) : asked;
+async function find(bucket: BackupBucket, asked: string, warn: (line: string) => void): Promise<Wanted> {
+  const record = await bucket.recordOrTold(warn);
+  const object = asked === 'latest' ? (record?.readBack?.object ?? (await newestOf(bucket, warn))) : asked;
   if (!isCopyName(bucket.instance, object)) {
     const form = `${bucket.instance}/daily/<time>-<hash>.tar.gz.age`;
     throw new DataBackupError(`${JSON.stringify(object)} is not the name of a copy: use latest, or ${form}.`);
@@ -151,15 +152,15 @@ function putInPlace(part: string, outFile: string): void {
 }
 
 export async function fetchBackup(request: FetchRequest): Promise<FetchSummary> {
-  const { outFile, identityFile = null, log = () => {} } = request;
+  const { outFile, identityFile = null, warn = () => {} } = request;
   checkFiles(outFile, identityFile);
   if (identityFile !== null) await requireAge();
   const options = patience(request.patience);
   const bucket = new BackupBucket(readBackupSettings(request.settingsFile), options);
-  const wanted = await find(bucket, request.object, log);
+  const wanted = await find(bucket, request.object, warn);
   checkRoom(outFile, wanted.size);
   const left = leftBeside(outFile);
-  if (left) log(left);
+  if (left) warn(left);
   const read: Read = (take) => bucket.read(wanted.object, take);
   const got = await withFolderBeside(outFile, async (folder) => {
     const part = path.join(folder, PART);

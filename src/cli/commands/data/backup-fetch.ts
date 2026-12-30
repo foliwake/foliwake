@@ -1,10 +1,11 @@
 import path from 'node:path';
 
-import { Args, Command, Flags } from '@oclif/core';
+import { Args, Flags } from '@oclif/core';
 
 import type { FetchSummary } from '../../../server/backup/remote/fetch.js';
+import { BackupCommand } from '../../backup-command.js';
 
-export default class DataBackupFetch extends Command {
+export default class DataBackupFetch extends BackupCommand {
   static description =
     'Fetch a copy that `data backup-send` made to a new private file. With --identity, the file of a private key of ' +
     '`age`, it is decrypted; do that on the computer where the server is brought back, never on the server that is ' +
@@ -37,12 +38,12 @@ export default class DataBackupFetch extends Command {
       settingsFile: path.resolve(flags.settings),
       outFile: path.resolve(flags.out),
       identityFile: flags.identity === undefined ? null : path.resolve(flags.identity),
-      log: (line: string) => this.logToStderr(line),
+      warn: this.tell,
     };
     try {
       const summary = await untilSignal((signal) => fetchBackup({ ...request, patience: { signal } }));
       this.log(linesOf(summary, flags.out).join('\n'));
-      return summary;
+      return { ...summary, warnings: this.warnings };
     } catch (error) {
       if (error instanceof DataBackupError) this.error(error.message, { exit: 1 });
       throw error;

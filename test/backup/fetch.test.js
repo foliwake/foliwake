@@ -110,7 +110,7 @@ describe('a copy that comes back', () => {
   test('by its name, and the newest one when nothing is recorded', T, async () => {
     s3.objects.delete(RECORD);
     const lines = [];
-    const got = await decrypting({ log: (line) => lines.push(line) });
+    const got = await decrypting({ warn: (line) => lines.push(line) });
     assert.match(lines.join('\n'), /No copy is recorded as read back/);
     assert.equal(got.isAsRecorded, null);
     assert.match(got.object, /^mytest\/monthly\//, 'sent after the daily one');
@@ -121,7 +121,7 @@ describe('a copy that comes back', () => {
   test('a record that cannot be read does not stop it: the newest one is taken, and that is said', T, async () => {
     s3.objects.set(RECORD, { body: Buffer.from('{ "version": 2 }'), etag: '"record"' });
     const lines = [];
-    await decrypting({ log: (line) => lines.push(line) });
+    await decrypting({ warn: (line) => lines.push(line) });
     assert.match(lines.join('\n'), /last-good\.json in the bucket cannot be read[^]*Taking the newest one/);
     assert.ok(readFileSync(out).equals(readFileSync(archive.file)));
   });
@@ -222,6 +222,27 @@ describe('what is beside the new file already', () => {
     assert.equal(ran.code, 0, ran.stderr);
     assert.ok(saidBy(ran).includes(`${left} (19 bytes)`), ran.stderr);
     assert.deepEqual(filesBeside(), [left, 'foliwake.tar.gz']);
+  });
+
+  test('a folder with such a name is not said to be ours, nor to be deleted; --json tells it too', T, async () => {
+    const folder = path.join(path.dirname(out), `${PREFIX}abcdef`);
+    mkdirSync(folder);
+    writeFileSync(path.join(folder, 'letter'), 'mine');
+    s3.objects.set(RECORD, { body: Buffer.from('{ damaged'), etag: '"record"' });
+    const isAbout = [/last-good\.json in the bucket cannot be read/, /No copy is recorded/, /abcdef \(4 bytes\)/];
+    const tellsAll = ({ warnings }) => {
+      assert.equal(warnings.length, isAbout.length);
+      for (const [index, words] of isAbout.entries()) assert.match(warnings[index], words);
+      assert.match(warnings.at(-1), /or be something else: look into it/);
+      assert.doesNotMatch(warnings.at(-1), /delete|earlier run left/);
+    };
+    const good = await runCli([...decryptingArgs(), '--json']);
+    assert.equal(good.code, 0, good.stderr);
+    tellsAll(JSON.parse(good.stdout));
+    rmSync(out);
+    const bad = await runCli([...args(), '--identity', other.identityFile, '--json']);
+    assert.equal(bad.code, 1);
+    tellsAll(JSON.parse(bad.stdout));
   });
 
   test('a disk without room: the refusal names what an earlier run left', T, async () => {

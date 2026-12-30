@@ -3,7 +3,7 @@
 // encryption to be trusted: tests only. `<folder>/mode` makes it fail in a chosen way; `<folder>/calls` notes its
 // arguments and variables.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { appendFileSync, createReadStream, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, createReadStream, existsSync, openSync, readFileSync, writeSync } from 'node:fs';
 
 const [folder, ...args] = process.argv.slice(2);
 const HEADER = 'age-encryption.org/v1\n';
@@ -43,6 +43,10 @@ async function encrypt() {
   }
   cipher.final();
   write(cipher.getAuthTag());
+  if (mode === 'linger') {
+    closeSync(1);
+    setInterval(() => {}, 1000);
+  }
 }
 
 async function copy() {

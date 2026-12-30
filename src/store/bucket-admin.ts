@@ -32,6 +32,18 @@ export interface ListOptions {
   prefix?: string;
   /** Only keys after this one, in byte order ('' or absent: from the start). */
   after?: string;
+  /**
+   * For a caller to whom "not listed" must mean "not there" (S3): a missing bucket is an error too, and so is a page
+   * that is not a whole list (InvalidListing). A service can answer 200 with less than that.
+   */
+  strict?: boolean;
+}
+
+/** An answer to a listing that does not say what is in the bucket. */
+export class InvalidListing extends Error {
+  constructor() {
+    super('the answer to a listing is not a valid list');
+  }
 }
 
 export interface BucketAdmin {
@@ -209,6 +221,18 @@ function parseListPage(xml: string): { items: BucketObject[]; next: string | nul
   return { items, next: next || null };
 }
 
+const WHOLE_LIST = /<ListBucketResult[\s>][\s\S]*<\/ListBucketResult>\s*$/;
+const countOf = (xml: string, tag: string): number => xml.split(tag).length - 1;
+
+/** Throws unless `xml` is a list from its beginning to its end, with a name for each object and the way to go on. */
+function assertWholeList(xml: string, { items, next }: ReturnType<typeof parseListPage>): void {
+  const isEachRead = ['<Contents>', '</Contents>'].every((tag) => countOf(xml, tag) === items.length);
+  const isEachNamed = items.every((item) => item.key !== '');
+  const isTold = !/<IsTruncated>\s*true/.test(xml) || next !== null;
+  if (WHOLE_LIST.test(xml) && isEachRead && isEachNamed && isTold) return;
+  throw new InvalidListing();
+}
+
 function listUrl(base: string, prefix: string, after: string, continuation: string | null): string {
   const url = new URL(base);
   url.searchParams.set('list-type', '2');
@@ -222,14 +246,16 @@ const isAfter = (key: string, after: string): boolean => after === '' || compare
 
 /** ListObjectsV2 under `prefix`, page by page (a missing bucket: no pages). */
 async function* listS3(client: AwsClient, base: string, options: ListOptions): AsyncGenerator<BucketObject[]> {
-  const { prefix = '', after = '' } = options;
+  const { prefix = '', after = '', strict = false } = options;
   let continuation: string | null = null;
   for (let page = 0; page < 1_000_000; page += 1) {
     const res = await fetch(await client.sign(listUrl(base, prefix, after, continuation), { method: 'GET' }));
     const xml = await res.text();
-    if (res.status === 404) return;
+    if (res.status === 404 && !strict) return;
     if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
-    const { items, next } = parseListPage(xml);
+    const listed = parseListPage(xml);
+    if (strict) assertWholeList(xml, listed);
+    const { items, next } = listed;
     // Never a key outside the prefix or before the cursor, whatever the service answered.
     const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && isAfter(item.key, after));
     if (kept.length > 0) yield kept;

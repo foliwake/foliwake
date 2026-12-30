@@ -1,8 +1,8 @@
 // A bucket of an S3 service over HTTP, in memory: objects with conditions, ranges and lists, and multipart uploads. It
 // takes one key, notes every request, and refuses what a test says. `fault(call)` answers for a request: null (as
-// usual), `{ status, code }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is done, the answer is lost),
-// or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default retention, it takes no
-// write without a checksum header. `ignoresConditions({ kind, headers })`: the condition of this
+// usual), `{ status, code }` or `{ status, body }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is done,
+// the answer is lost), or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default
+// retention, it takes no write without a checksum header. `ignoresConditions({ kind, headers })`: the condition of this
 // write (`put`, `complete`) is ignored, without a word.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -140,7 +140,9 @@ export async function startBucket({ bucket = 'copies' } = {}) {
       status,
       headers = {},
       body: sent = '',
-    } = fault?.status ? no(fault.status, fault.code) : answer(call, name, url.searchParams, body, req.headers);
+    } = fault?.status
+      ? { body: errorXml(fault.code), ...fault }
+      : answer(call, name, url.searchParams, body, req.headers);
     if (fault === 'lose') return void req.socket.destroy();
     res.writeHead(status, { 'content-length': Buffer.byteLength(sent), ...headers });
     if (fault?.after === undefined) return void res.end(req.method === 'HEAD' ? undefined : sent);

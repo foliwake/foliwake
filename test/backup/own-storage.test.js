@@ -76,13 +76,46 @@ test('a key that may not look: both say so, and the copy is sent', T, async () =
   const sent = await run('backup-send');
   assert.equal(sent.code, 0, sent.stderr);
   assert.match(saidBy(sent), /This key may not look whether the bucket is the storage of a site/);
+  for (const command of Object.keys(commands)) {
+    const ran = await runCli(['data', command, ...commands[command], '--json']);
+    assert.equal(ran.code, 0, ran.stderr);
+    const { warnings } = JSON.parse(ran.stdout);
+    assert.ok(
+      warnings.some((line) => line.startsWith('This key may not look')),
+      `${command}: ${warnings}`,
+    );
+  }
 });
 
-test('no answer is no right missing: nothing is sent', T, async () => {
-  s3.state.fault = (call) => (isOutside(call) ? { status: 503, code: 'SlowDown' } : null);
+/** What is no valid list, though a key that is refused the signs themselves got it for an answer. */
+const NO_LISTS = {
+  'a missing place': { status: 404, code: 'NoSuchBucket' },
+  'an error of the service': { status: 503, code: 'SlowDown' },
+  'another redirect or page': { status: 200, body: '<html>Welcome</html>' },
+  nothing: { status: 200, body: '' },
+  'an error after 200': { status: 200, body: '<Error><Code>InternalError</Code></Error>' },
+  'a list that breaks off': { status: 200, body: '<ListBucketResult><Contents><Key>site.js' },
+  'an object that is not whole': { status: 200, body: '<ListBucketResult><Contents><Key>a</Key></ListBucketResult>' },
+  'an object without a name': { status: 200, body: '<ListBucketResult><Contents></Contents></ListBucketResult>' },
+  'more, and no way to it': {
+    status: 200,
+    body: '<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>',
+  },
+};
+
+test('no answer, or one that is no valid list, is no right missing and no clearance: nothing is sent', T, async () => {
   // The command waits between its tries, so the function is called.
   const [, from, , settingsFile] = commands['backup-send'];
-  const sending = sendBackup({ archive: from, settingsFile, patience: hurried() });
-  assert.match(await messageOf(sending), /It is not known whether the bucket has site\.json: the service refused it/);
+  const messageNow = () => messageOf(sendBackup({ archive: from, settingsFile, patience: hurried() }));
+  const unknown = /It is not known whether the bucket has site\.json: the service/;
+  s3.state.fault = (call) => (isOutside(call) ? { status: 503, code: 'SlowDown' } : null);
+  assert.match(await messageNow(), unknown);
+  for (const [what, answer] of Object.entries(NO_LISTS)) {
+    s3.state.fault = (call) => {
+      if (!isOutside(call)) return null;
+      return call.kind === 'list' ? answer : forbidden;
+    };
+    assert.match((await messageNow()) ?? 'sent', unknown, what);
+  }
   assert.deepEqual(s3.keys(), []);
 });

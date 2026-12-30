@@ -7,7 +7,15 @@ import { FileLockBusy, withFileLock } from '../../../shared/file-lock.js';
 import { publishFile } from '../../../shared/publish-file.js';
 import { DataBackupError } from '../data-files.js';
 import { giveToOwnerOf } from '../owner.js';
-import { type CopyRecord, emptyRecord, merged, recordOf, recordText } from './record.js';
+import {
+  type CopyRecord,
+  MAX_RECORD_BYTES,
+  UnreadableRecord,
+  emptyRecord,
+  merged,
+  recordOf,
+  recordText,
+} from './record.js';
 
 export const STATE_FILE = 'backup-state.json';
 const LOCK = '.backup-state.lock';
@@ -25,17 +33,18 @@ export class StateFile {
     }
   }
 
-  /** Adds what is new to what the file knows at that moment: one run at a time does it. */
-  async merge(news: Partial<CopyRecord>, now: Date): Promise<void> {
+  /** Adds what is new to what the file knows at that moment, one run at a time; what was written. */
+  async merge(news: Partial<CopyRecord>, now: Date): Promise<CopyRecord> {
     const lock = path.join(this.folder, LOCK);
-    const work = async (): Promise<void> => {
+    const work = async (): Promise<CopyRecord> => {
       giveToOwnerOf(this.folder, lock);
       const known = readStateFile(this.#file, this.instance) ?? emptyRecord(this.instance);
-      const text = recordText(merged(known, news, now));
-      publishFile(this.#file, text, { prepare: (temp) => giveToOwnerOf(this.folder, temp) });
+      const next = merged(known, news, now);
+      publishFile(this.#file, recordText(next), { prepare: (temp) => giveToOwnerOf(this.folder, temp) });
+      return next;
     };
     try {
-      await withFileLock(lock, work);
+      return await withFileLock(lock, work);
     } catch (error) {
       if (error instanceof DataBackupError) throw error;
       const code = (error as NodeJS.ErrnoException).code ?? 'unknown reason';
@@ -47,8 +56,10 @@ export class StateFile {
 
 function textOf(file: string): string | null {
   try {
+    if (statSync(file).size > MAX_RECORD_BYTES) throw new UnreadableRecord(file);
     return readFileSync(file, 'utf8');
   } catch (error) {
+    if (error instanceof UnreadableRecord) throw error;
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new DataBackupError(`${file} cannot be read.`);
   }

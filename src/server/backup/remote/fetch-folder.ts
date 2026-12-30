@@ -1,6 +1,6 @@
 // Where a fetched copy lies until it is whole: a private folder beside the target, with a random name, made by this run
-// alone. A folder that is there already is never used, changed or emptied, whatever its name: a run that was killed
-// leaves one, and it is only told, with its size, for a person to delete.
+// alone. A folder that is there already is never used, changed or emptied, whatever its name. A run that was killed
+// leaves one: what has such a name is told with its size, and a person looks whose it is.
 import { lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
@@ -34,7 +34,7 @@ function describe(folder: string): string {
   }
 }
 
-/** What earlier runs for `file` left, or others that run now still use: null, or a sentence with each folder. */
+/** The folders beside `file` with the name that a fetch gives its own: null, or a text with each and its size. */
 export function leftBeside(file: string): string | null {
   const parent = path.dirname(file);
   const isLeft = (name: string) => name.startsWith(startOf(file)) && name.length === startOf(file).length + 6;
@@ -42,5 +42,9 @@ export function leftBeside(file: string): string | null {
   const left = folders.map(({ name }) => name).filter(isLeft);
   if (left.length === 0) return null;
   const named = left.map((name) => describe(path.join(parent, name))).join(', ');
-  return `An earlier run left ${named}: if no other run is at work there, delete it. It can hold secrets, decrypted.`;
+  return (
+    `Beside the new file there is ${named}, named as the folder of a fetch. It may be left by one that was stopped, ` +
+    'belong to one that still runs, or be something else: look into it before you do anything with it. What a fetch ' +
+    'leaves can hold secrets, decrypted.'
+  );
 }

@@ -20,17 +20,21 @@ export class Journal {
     return [...this.#problems].join(' ');
   }
 
-  async onServer(news: Partial<CopyRecord>): Promise<void> {
-    await this.#trying(async () => this.state?.merge(news, this.clock.now()));
+  /** The record of the server; null when there is none, or it could not be written. */
+  async onServer(news: Partial<CopyRecord>): Promise<CopyRecord | null> {
+    const { state } = this;
+    return state && this.#trying(() => state.merge(news, this.clock.now()));
   }
 
   /** In both places; the record of the bucket, null when it could not be written. */
   async everywhere(news: Partial<CopyRecord>): Promise<CopyRecord | null> {
-    await this.onServer(news);
-    const known = await this.#trying(() => this.bucket.mergeRecord(news, this.clock.now()));
-    // The bucket can know more: of another run, or from before the file on the server was lost.
+    // Each can know more than the other: the server of a copy that the bucket's record missed, the bucket of another
+    // run, or from before the file on the server was lost.
+    const onServer = await this.onServer(news);
+    const missed = onServer && (await this.#trying(() => this.bucket.existing(onServer)));
+    const known = await this.#trying(() => this.bucket.mergeRecord({ ...news, ...missed }, this.clock.now()));
     if (known) await this.onServer(known);
-    return known ?? null;
+    return known;
   }
 
   async #trying<T>(work: () => Promise<T>): Promise<T | null> {

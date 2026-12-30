@@ -65,16 +65,19 @@ export const recordText = (value: CopyRecord): string => `${JSON.stringify(value
 
 /** There is a record, and it cannot be used. That is not the same as none: it is never written over. */
 export class UnreadableRecord extends DataBackupError {
-  constructor(where: string) {
-    super(
-      `${where} cannot be read: it is damaged, of another instance, or was written by a newer version of Foliwake. ` +
-        'It is left as it is; move it away if nobody needs it.',
-    );
+  constructor(
+    where: string,
+    why = 'it is damaged, of another instance, or was written by a newer version of Foliwake',
+  ) {
+    super(`${where} cannot be read: ${why}. It is left as it is; move it away if nobody needs it.`);
   }
 }
 
-const isNamedRight = ({ instance, uploaded, readBack, rehearsed, monthly }: CopyRecord): boolean =>
-  [uploaded, readBack, rehearsed, monthly].every((known) => known === null || isCopyName(instance, known.object));
+/** The states of a copy that a record names. */
+export const STATES = ['uploaded', 'readBack', 'rehearsed', 'monthly'] as const;
+
+const isNamedRight = (known: CopyRecord): boolean =>
+  STATES.map((state) => known[state]).every((copy) => copy === null || isCopyName(known.instance, copy.object));
 
 function parsed(text: string): CopyRecord | null {
   try {

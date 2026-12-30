@@ -22,6 +22,8 @@ export interface SendRequest {
   stateDir?: string | null;
   patience?: Partial<Patience>;
   log?: (line: string) => void;
+  /** Told what somebody should know or look at; without it, `log` is. */
+  warn?: (line: string) => void;
 }
 
 export interface SendSummary {
@@ -78,6 +80,7 @@ interface Sending {
   source: CopySource;
   patience: Patience;
   log: (line: string) => void;
+  warn: (line: string) => void;
 }
 
 /** One copy in its two states, each with the time it was reached. */
@@ -87,11 +90,11 @@ interface Sent {
 }
 
 /** Uploads the archive under a new name and reads it back. `onUploaded` hears of it in between. */
-async function sendCopy(sending: Sending, kind: CopyKind, onUploaded: (copy: Copy) => Promise<void>): Promise<Sent> {
-  const { settings, bucket, archive, source, patience: options, log } = sending;
+async function sendCopy(sending: Sending, kind: CopyKind, onUploaded: (copy: Copy) => Promise<unknown>): Promise<Sent> {
+  const { settings, bucket, archive, source, patience: options, log, warn } = sending;
   const now = (): string => options.clock.now().toISOString();
   const file = encrypted(archive, settings.recipients, options.signal);
-  const object = await bucket.upload(kind, file, archive.bytes, log);
+  const object = await bucket.upload(kind, file, archive.bytes, warn);
   const uploaded = { at: now(), ...source, ...object };
   await onUploaded(uploaded);
   log(`Uploaded: ${object.object} (${object.bytes} bytes, encrypted). Reading it back …`);
@@ -117,9 +120,9 @@ async function sendMonthly(sending: Sending, daily: Copy): Promise<Copy> {
   }
 }
 
-function tellFutureArchive({ source, patience: { clock }, log }: Sending): void {
+function tellFutureArchive({ source, patience: { clock }, warn }: Sending): void {
   if (!isInFuture(source.madeAt, clock.now())) return;
-  log(
+  warn(
     `The archive says it was made at ${source.madeAt}, which is in the future: check the clock of this computer. ` +
       'It does not take the place of a good copy with a real time.',
   );
@@ -129,11 +132,11 @@ const SITE_NOT_KNOWN =
   'This key may not look whether the bucket is the storage of a site. Make sure that none is stored in it.';
 
 async function send(sending: Sending): Promise<SendSummary> {
-  const { bucket, journal, patience: options, log } = sending;
+  const { bucket, journal, patience: options, warn } = sending;
   tellFutureArchive(sending);
-  if (!(await refuseSiteStorage(bucket))) log(SITE_NOT_KNOWN);
+  if (!(await refuseSiteStorage(bucket))) warn(SITE_NOT_KNOWN);
   // Asked first: a wrong key or address is told before hours of upload.
-  await bucket.recordOrTold(log);
+  await bucket.recordOrTold(warn);
   options.signal.throwIfAborted();
   const { uploaded, readBack } = await sendCopy(sending, 'daily', (copy) => journal.onServer({ uploaded: copy }));
   const known = await journal.everywhere({ uploaded, readBack });
@@ -146,7 +149,7 @@ async function send(sending: Sending): Promise<SendSummary> {
 }
 
 export async function sendBackup(request: SendRequest): Promise<SendSummary> {
-  const { settingsFile, stateDir = null, log = () => {} } = request;
+  const { settingsFile, stateDir = null, log = () => {}, warn = log } = request;
   const settings = readBackupSettings(settingsFile);
   requireRecipients(settingsFile, settings);
   const state = stateDir === null ? null : new StateFile(stateDir, settings.instance);
@@ -157,5 +160,6 @@ export async function sendBackup(request: SendRequest): Promise<SendSummary> {
   refuseOwnStorage(settings.bucket, storagesOf(manifest.sites));
   const bucket = new BackupBucket(settings, options);
   const journal = new Journal(bucket, state, options.clock);
-  return send({ settings, bucket, journal, archive, source: sourceOf(manifest), patience: options, log });
+  const source = sourceOf(manifest);
+  return send({ settings, bucket, journal, archive, source, patience: options, log, warn });
 }

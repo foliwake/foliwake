@@ -10,7 +10,17 @@ import { writesTakenOver } from './conditions.js';
 import { type CopyKind, isCopyName } from './names.js';
 import { type ReadRequest, type ReadResult, readObject } from './object-reader.js';
 import { type Patience, patiently } from './patience.js';
-import { type CopyRecord, RECORD_NAME, UnreadableRecord, emptyRecord, merged, recordOf, recordText } from './record.js';
+import {
+  type Copy,
+  type CopyRecord,
+  RECORD_NAME,
+  STATES,
+  UnreadableRecord,
+  emptyRecord,
+  merged,
+  recordOf,
+  recordText,
+} from './record.js';
 import type { BackupSettings } from './settings.js';
 import { type Uploaded, uploadEncrypted } from './upload.js';
 
@@ -45,7 +55,7 @@ export class BackupBucket {
   #listed(prefix: string): Promise<{ key: string; size: number }[]> {
     return patiently(this.patience, async () => {
       const listed: { key: string; size: number }[] = [];
-      for await (const page of bucketAdmin(this.settings.bucket).list({ prefix })) listed.push(...page);
+      for await (const page of bucketAdmin(this.settings.bucket).list({ prefix, strict: true })) listed.push(...page);
       return listed;
     });
   }
@@ -59,10 +69,10 @@ export class BackupBucket {
       .sort((a, b) => (timeOf(a.key) < timeOf(b.key) ? -1 : 1));
   }
 
-  upload(kind: CopyKind, source: Encrypted, plainBytes: number, log: (line: string) => void): Promise<Uploaded> {
+  upload(kind: CopyKind, source: Encrypted, plainBytes: number, warn: (line: string) => void): Promise<Uploaded> {
     const { instance, patience } = this;
     return telling('The copy could not be uploaded', () =>
-      uploadEncrypted({ store: this.#store, instance, kind, source, plainBytes, patience, log }),
+      uploadEncrypted({ store: this.#store, instance, kind, source, plainBytes, patience, warn }),
     );
   }
 
@@ -108,7 +118,8 @@ export class BackupBucket {
     } catch (error) {
       if (!isForbidden(error)) throw error;
       const listed = await this.list(name);
-      if (listed.some((item) => item.key === key)) throw error;
+      const isThere = listed.some((item) => item.key === key);
+      if (isThere) throw new UnreadableRecord(`${key} in the bucket`, 'this key may not read it');
       return null;
     }
   }
@@ -161,12 +172,12 @@ export class BackupBucket {
   }
 
   /** The record for work that can do without it: one that cannot be read is told, and is none. */
-  async recordOrTold(log: (line: string) => void): Promise<CopyRecord | null> {
+  async recordOrTold(warn: (line: string) => void): Promise<CopyRecord | null> {
     try {
       return await this.record();
     } catch (error) {
       if (!(error instanceof UnreadableRecord)) throw error;
-      log(error.message);
+      warn(error.message);
       return null;
     }
   }
@@ -177,6 +188,22 @@ export class BackupBucket {
 
   #parsed({ body }: NonNullable<Present>): CopyRecord {
     return recordOf(body.toString('utf8'), this.instance, `${this.#recordKey} in the bucket`);
+  }
+
+  /** Of `known`, the copies that this bucket has: a file on the server can name some of a bucket used before. */
+  existing(known: CopyRecord): Promise<Partial<CopyRecord>> {
+    return telling('The copies that the server knows could not be looked up', async () => {
+      const found: Partial<CopyRecord> = {};
+      for (const state of STATES) {
+        const copy = known[state];
+        if (copy !== null && (await this.#has(copy))) found[state] = copy;
+      }
+      return found;
+    });
+  }
+
+  async #has({ object, bytes }: Copy): Promise<boolean> {
+    return (await this.#listed(object)).some((item) => item.key === object && item.size === bytes);
   }
 
   /** Adds what is new to what the record says at that moment; what was written. */

@@ -1,5 +1,6 @@
 // What went wrong with the bucket, in fixed words. The store's own words name addresses and what a service answered;
 // only the status and the code of S3 are passed on, and a code only when it looks like one.
+import { InvalidListing } from '../../../store/bucket-admin.js';
 import { StoreError } from '../../../store/errors.js';
 import { DataBackupError } from '../data-files.js';
 
@@ -26,6 +27,7 @@ export const isForbidden = (error: unknown): boolean => {
 };
 
 function reasonOf(error: unknown): string {
+  if (error instanceof InvalidListing) return 'the service gave an answer that is no valid list';
   const { status, code } = refusalOf(error);
   if (code === 'RequestTimeTooSkewed') return "the clock of this computer is wrong, by the service's own";
   if (code !== null && WRONG_KEY.has(code))
