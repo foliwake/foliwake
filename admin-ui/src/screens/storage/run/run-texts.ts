@@ -52,7 +52,7 @@ export function settlesSummary(before: MoveView | null, move: MoveView | null): 
 export type StepState = 'done' | 'run' | 'paused' | 'failed' | 'todo';
 
 export interface StepLine {
-  id: MoveStep;
+  id: string;
   name: string;
   /** What the step does, or how far it is. */
   sub: string;

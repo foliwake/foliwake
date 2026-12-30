@@ -54,7 +54,7 @@ export async function writeConfig(file, config) {
 }
 
 /**
- * Starts `foliwake admin --config <file> --port 0 [...args]`. Resolves when it
+ * Starts `foliwake admin --config <file> --port <port> [...args]` (0: a free port). Resolves when it
  * printed where to sign in. `stop()` sends SIGTERM and waits for the exit.
  * `signInLink()` makes the owner account on first use (as `account bootstrap`)
  * and returns a one-time sign-in link, as `account link` prints it.
@@ -65,8 +65,8 @@ export async function writeConfig(file, config) {
  * process, so the test file would never end (a Linux hang seen in
  * test/admin/sources.test.js).
  */
-export function startAdmin(file, { args = [], env = {}, startTimeoutMs = 15000 } = {}) {
-  const child = spawn(process.execPath, [CLI, 'admin', '--config', file, '--port', '0', ...args], {
+export function startAdmin(file, { args = [], env = {}, port = 0, startTimeoutMs = 15000 } = {}) {
+  const child = spawn(process.execPath, [CLI, 'admin', '--config', file, '--port', String(port), ...args], {
     cwd: ROOT,
     // As behind a gateway: each sign-in of the tests comes from its own address, so the per-address limit of
     // sign-in links (5 a minute) does not mix them.

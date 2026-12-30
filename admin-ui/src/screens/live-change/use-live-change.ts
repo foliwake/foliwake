@@ -28,22 +28,34 @@ export function useCore(): CoreClient {
   return useMemo(() => new CoreClient(api), [api]);
 }
 
-/** What the account may do on the site; null until read, and when the server cannot say. */
-export function useSiteAccess(siteId: string): SiteAccess | null {
+export interface SiteAccessRead {
+  /** Null until read, and when the server cannot say. */
+  access: SiteAccess | null;
+  isFailed: boolean;
+  readAgain: () => void;
+}
+
+/** What the account may do on the site, with a way to ask again when the read failed. */
+export function useSiteAccessRead(siteId: string): SiteAccessRead {
   const core = useCore();
-  const [access, setAccess] = useState<SiteAccess | null>(null);
+  const [read, setRead] = useState<Omit<SiteAccessRead, 'readAgain'>>({ access: null, isFailed: false });
+  const [mark, setMark] = useState(0);
   useEffect(() => {
     let active = true;
     core.access(siteId).then(
-      (value) => active && setAccess(value),
-      () => active && setAccess(null),
+      (access) => active && setRead({ access, isFailed: false }),
+      () => active && setRead({ access: null, isFailed: true }),
     );
     return () => {
       active = false;
     };
-  }, [core, siteId]);
-  return access;
+  }, [core, siteId, mark]);
+  const readAgain = useCallback(() => setMark((now) => now + 1), []);
+  return { ...read, readAgain };
 }
+
+/** What the account may do on the site; null until read, and when the server cannot say. */
+export const useSiteAccess = (siteId: string): SiteAccess | null => useSiteAccessRead(siteId).access;
 
 const errorOf = (e: unknown) => ({
   code: (e as { code?: string }).code ?? 'ERROR',

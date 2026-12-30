@@ -238,8 +238,8 @@ See [roll out frontend code](/guide/code-rollout) for the whole flow and [branch
 
 An operation can stop before its end: the server restarted, a command was killed, the storage did not answer while
 live was being written, the cache refused its update. Wherever the dashboard says that one seems to have stopped
-(**Pages**, **Code**, **History** and its **Activity**), it offers **Finish it** to everybody who may update the
-preview:
+(**Pages**, **Code**, **History** and its **Activity**, and a removal on **Sources**), it offers **Finish it** to
+everybody who may update the preview:
 
 - It finds out how far the operation got, closes it, and sends the cache updates that still wait. No operation is
   started again. One that did not go through is closed as failed, with the reason.

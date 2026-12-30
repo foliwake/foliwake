@@ -6,7 +6,7 @@ import type { IdentityState, RetiredSource } from './identity-schema.js';
 import { LOCAL_MARKDOWN_ID } from './local-markdown/index.js';
 
 /** How a source is taken out for good, as a message names it. */
-export const REMOVAL = 'core sources.removePlan, then sources.remove';
+export const REMOVAL = 'on the Sources screen of the dashboard, or with foliwake source remove';
 
 type ListedSource = Pick<SourceConfig, 'id' | 'plugin'>;
 
