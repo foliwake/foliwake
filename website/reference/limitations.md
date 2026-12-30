@@ -266,12 +266,14 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   release waits for a person. `code release` alone keeps the pages as they are.
 - A page cannot name a version of a picture, or the library of another site. No focus point is used.
 - There are no rights by folder, and no credit or licence for a file.
-- Several files cannot be changed or put in the trash at once. The Media screen uploads at most 100 pictures at a time
-  and needs https or localhost.
+- Several files cannot be changed or put in the trash at once. The Media screen uploads at most 100 files at a time and
+  needs https or localhost.
 - A picture has at most 20 MB unless the site or installation says otherwise, never more than 64 MB, and at most 40
   million pixels. Animated GIF, WebP, AVIF and PNG files are refused: upload one frame.
-- <a id="media-downloads"></a>Files that are no pictures are added with `foliwake asset add <file> --as <name>` or the
-  API only. Update the command line first: `asset add` takes downloads since `@foliwake/cli` 0.27.0,
+- The Media screen adds files of every kind, and new versions of pictures only: use `foliwake asset add … --update` for
+  any other file. It does not warn, as `asset add` does, of a video that some browsers do not play. To go on with a
+  large file after the page was closed, choose the file again.
+- <a id="media-downloads"></a>To add files with the command line, update it first: `asset add` takes downloads since `@foliwake/cli` 0.27.0,
   `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a video since 0.29.0. An older
   one adds it as a download. At most 16 are sent to signed-in people at once (8 of them to players); one more is asked
   to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media screen downloads up to 200 MB; use

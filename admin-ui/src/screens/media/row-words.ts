@@ -11,7 +11,7 @@ export interface Said {
   offersDownload?: boolean;
 }
 
-const percent = (share: number): string => `${Math.floor(share * 100)}%`;
+const percent = (share: number): string => `${Math.round(share * 100)}%`;
 const withShare = (text: string, share: number | null): string => (share === null ? text : `${text} ${percent(share)}`);
 
 const copyText = (path: string | null, noun: string) =>

@@ -76,9 +76,10 @@ function DropZone({ onFiles, hasRows }: { onFiles: (files: File[]) => void; hasR
   );
 }
 
-function summary({ toSend, copies, problems, saved, waiting }: UploadCounts): string {
+function summary({ toSend, copies, problems, saved, sending, waiting }: UploadCounts): string {
   const parts = [
     saved > 0 ? `${saved} saved` : '',
+    sending > 0 ? `${sending} being sent` : '',
     toSend > 0 ? `${toSend} to send` : '',
     copies > 0 ? `${plural(copies, 'copy', 'copies')} left out` : '',
     problems > 0 ? `${problems} cannot be sent` : '',

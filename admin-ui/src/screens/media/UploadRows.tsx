@@ -55,7 +55,11 @@ function RowFace({ file }: Pick<UploadRow, 'file'>) {
 /** How far a large file is, read or sent. The words beside it say it too. */
 function Share({ row, isBusy }: { row: UploadRow; isBusy: boolean }) {
   if (row.share === null || row.share === 1 || !isBusy) return null;
-  return <progress className="accent-primary h-1.5 w-full" max={1} value={row.share} aria-hidden="true" />;
+  return (
+    <span className="bg-muted h-1.5 overflow-hidden rounded-full" aria-hidden="true">
+      <span className="bg-primary block h-full" style={{ width: `${row.share * 100}%` }} />
+    </span>
+  );
 }
 
 function AsDownload({ row, upload }: Pick<RowProps, 'row' | 'upload'>) {

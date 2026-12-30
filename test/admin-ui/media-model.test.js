@@ -246,6 +246,14 @@ test('a file that is no picture is told without the server', () => {
   assert.equal(upload.unusableFile({ name: 'A.JPEG', size: 64 * 1024 * 1024 }), null);
 });
 
+test('a file of an upload that is no picture is the server’s to judge, but for an empty one', () => {
+  const rows = upload.rowsFor([file('a.heic'), file('b.zip', 0), file('c.png', 0)], [], 1);
+  assert.deepEqual(
+    rows.map(({ unusable }) => unusable),
+    [null, 'The file is empty.', 'The file is empty.'],
+  );
+});
+
 const inState = (row, state, sentPath = row.name) => ({ ...row, state, sentPath });
 
 test('a row that was sent is counted by what became of it', () => {

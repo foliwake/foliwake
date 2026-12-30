@@ -150,13 +150,16 @@ export interface UploadCounts {
   copies: number;
   problems: number;
   saved: number;
+  /** On their way now. */
+  sending: number;
   waiting: number;
 }
 
 export function countsOf(rows: readonly UploadRow[], folder: string): UploadCounts {
-  const counts: UploadCounts = { toSend: 0, copies: 0, problems: 0, saved: 0, waiting: 0 };
+  const counts: UploadCounts = { toSend: 0, copies: 0, problems: 0, saved: 0, sending: 0, waiting: 0 };
   for (const row of rows) {
     if (row.state.kind === 'saved') counts.saved += 1;
+    else if (row.state.kind === 'storing' || row.state.kind === 'sending') counts.sending += 1;
     else if (isSendable(row, rows, folder)) counts.toSend += 1;
     else {
       const { kind } = verdictOf(row, rows, folder);

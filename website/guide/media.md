@@ -22,15 +22,16 @@ the site, also when the video is in the trash or videos are no longer allowed.
 **Who can use it.** The dashboard shows Media to accounts with authority over the installation. Other members of the
 site use the [command line](#working-folder).
 
-## Add a picture in the dashboard {#add}
+## Add files in the dashboard {#add}
 
-1. Open **Media** and press **Upload pictures**, or drop the files on the list.
-2. Set the **Folder**, for example `signs`, and correct the name of each picture. Together they are the path,
+1. Open **Media** and press **Upload files**, or drop them on the list.
+2. Set the **Folder**, for example `signs`, and correct the name of each file. Together they are the path,
    `signs/left-arm`.
-3. Look at what is said of each file. A copy of a picture that is there already is not sent, unless you tick **Keep it
-   as a separate picture**.
+3. Look at what is said of each file. A copy of one that is there already is not sent, unless you tick **Keep it as a
+   separate picture** (or **file**).
 4. Press **Upload**.
-5. Open the picture in the list, write its title, alt text and tags, and press **Save description**.
+5. Open the file in the list, write its title and tags, for a picture also its alt text, and press **Save
+   description**.
 
 A path has lower-case letters `a-z`, digits, `-` and `_`, with `/` between folders and no file extension.
 
@@ -43,9 +44,20 @@ The upload takes at most 100 files at a time, and it needs a secure address: `ht
 
 ### Recordings, videos and other files {#other-files}
 
-The dashboard uploads pictures only. Add any other file from the [command line](#add-file) with
-`foliwake asset add <file> --as <name>`, and a new version of it with `--update`. After that you can look at it,
-rename it and put it in the trash here.
+The same button takes files of every kind. Before it reads a file, the dashboard says whether the site takes it: a
+video has to be [allowed](#before-you-begin), and every kind has a [largest size](#kinds). A refusal names the setting,
+if there is one. A file that is refused as a recording, for example, can still be added **unchecked, only to be
+downloaded**.
+
+A file over 16 MB is sent in parts, and you see how far it is.
+
+- **Stop** keeps what was sent. Press **Upload** to go on from there.
+- When the connection breaks, or you closed the page, choose the same file again within a week: the upload goes on where
+  it stopped. The file is read once more first.
+- **Leave out** gives up what was sent of the file.
+
+Look at a video after the upload: the dashboard does not tell, as `foliwake asset add` does, that some browsers may not
+play it. For a new version of a file that is no picture, use the [command line](#add-file) with `--update`.
 
 ### Kinds, sizes and checks {#kinds}
 
@@ -59,8 +71,8 @@ rename it and put it in the trash here.
 | Indexed data | `.fwix` | 100 MB | the whole file |
 | Other files | anything else: PDF, SVG, 3D models, ZIP | 5 GB | nothing |
 
-An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused.
-`foliwake asset add … --as-file` keeps it all the same, as a file that is only downloaded.
+An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused. Add it
+**unchecked, only to be downloaded**, or with `foliwake asset add … --as-file`, to keep it all the same.
 
 The operator can [change these limits](/guide/configuration-storage#data-files), except the 5 GB and the 40
 megapixels. A picture never has more than 64 MB.
