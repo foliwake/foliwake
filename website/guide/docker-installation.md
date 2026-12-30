@@ -108,9 +108,10 @@ docker run -d --name foliwake -p 127.0.0.1:8080:8080 -v foliwake:/data \
 docker logs foliwake
 ```
 
-`FOLIWAKE_OWNER_EMAIL` names the owner account (no mail is sent). The log names the address and prints the owner's one-time sign-in link:
+`FOLIWAKE_OWNER_EMAIL` names the owner account (no mail is sent). The log names the engine and the address, and prints the owner's one-time sign-in link:
 
 ```text
+Foliwake engine unreleased (27abf9a)
 Foliwake is ready at http://localhost:8080/ …
 Owner you@example.com: one-time sign-in link (15 minutes; …): http://localhost:8080/auth/api/magic-link/verify?token=…
 CLI: foliwake login http://localhost:8080

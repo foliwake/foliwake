@@ -148,6 +148,19 @@ describe('dashboard shell', () => {
     await context.close();
   });
 
+  test('the account menu names the engine, with a button that copies the line', async () => {
+    const { page, context } = await signIn();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin });
+    await page.getByTestId('account-button').click();
+    const menu = page.locator('#account-menu');
+    assert.equal(await menu.getByTestId('engine-version').innerText(), 'Engine unreleased (0123abc)');
+    await menu.getByRole('button', { name: 'Copy the engine version' }).click();
+    await menu.getByText('Copied', { exact: true }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.equal(copied, 'Foliwake engine unreleased (0123abc)');
+    await context.close();
+  });
+
   test('the content column is centred right of the rail, at most as wide as the screen needs', async () => {
     const { page, context } = await signIn({ width: 1920, height: 1080 });
     const column = async () => {

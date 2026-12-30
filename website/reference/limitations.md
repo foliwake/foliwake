@@ -21,6 +21,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   An older one also does not send indexed files, or files that are only downloaded, as it should.
 - **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
   previews as missing.
+- **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know whether one
+  image is newer than another, compare the label `dev.foliwake.engine.position` of both, a number that only grows.
+- **`foliwake docker list`, `status` and `update` do not show the version of the engine**, and an update to an older
+  image is not refused. Look in the [account menu](/guide/operate#engine-version) before and after.
 - The server does not refuse an old command line by its version. When a command behaves oddly, update it:
   `npm install -g foliwake@latest`.
 - The `foliwake` command from npm has no `collection`, `data`, `index`, `blocks`, `drive` or `art` commands. Those that

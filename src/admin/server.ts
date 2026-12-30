@@ -18,7 +18,7 @@ import { StartError, resolveConfigPath, uiFiles } from './start-files.js';
 import { SECURITY_HEADERS } from './security-headers.js';
 import { sendUiFile } from './ui-files.js';
 export { StartError as AdminStartError } from './start-files.js';
-import { type AdminAccounts, adminAccounts } from './account-session.js';
+import { type AdminAccounts, adminAccounts, sessionView } from './account-session.js';
 import type { ServerAuth } from '../auth/server-auth.js';
 import type { CheckKind } from './checks.js';
 import { siteCheckRunner } from './site-checks.js';
@@ -161,8 +161,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     // Session, CSRF and Origin are checked BEFORE the body is read.
     const answer = await accounts.session(req);
     if (pathname === '/api/session' && method === 'GET') {
-      if (answer.kind === 'signed-in') return send(res, 200, { authenticated: true, csrf: answer.session.csrf, email: answer.session.email, installation: answer.session.grant.installation });
-      return send(res, 200, { authenticated: false, signIn: accounts.signInUrl('/'), ...(answer.kind === 'refused' ? { error: answer.message } : {}) });
+      return send(res, 200, sessionView(answer, () => accounts.signInUrl('/')));
     }
     if (answer.kind === 'refused') throw new ApiError(403, 'FORBIDDEN', answer.message);
     if (answer.kind !== 'signed-in') throw new ApiError(401, 'UNAUTHENTICATED', 'Sign in first (e-mail link).');

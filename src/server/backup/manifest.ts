@@ -27,17 +27,23 @@ const place = z.string().refine(isInside);
 const databases = z
   .array(place.refine((rel) => rel.split('/')[0] !== SNAPSHOTS && rel.split('/')[0] !== INSTANCE))
   .refine((names) => new Set(names).size === names.length);
-const engine = z.object({ version: shown, build: shown.nullable() });
 const count = z.number().int().nonnegative();
+/** An engine as records name it. Engines before the commit and the position were known wrote neither. */
+export const engineRecord = z.object({
+  version: shown,
+  build: shown.nullable(),
+  commit: shown.nullish(),
+  position: count.nullish(),
+});
 
 const instanceManifest = z.object({
   version: z.literal(2),
   databases,
   madeAt: shown,
   /** The engine that made the backup. */
-  engine,
+  engine: engineRecord,
   /** The server's last start on this data (one-port/server-start.ts); null: its engine did not record it. */
-  server: z.object({ engine, startedAt: shown, image: shown.nullable() }).nullable(),
+  server: z.object({ engine: engineRecord, startedAt: shown, image: shown.nullable() }).nullable(),
   /** The image as the caller of the backup named it: only the Docker engine knows its digest. */
   image: z.object({ ref: shown.nullable(), digest: shown.nullable() }),
   sites: z.array(z.looseObject({ id: shown })),
@@ -53,6 +59,7 @@ const instanceManifest = z.object({
 });
 
 export type DiscardedCopy = z.infer<typeof instanceManifest>['discarded'][number];
+export type EngineRecord = z.infer<typeof engineRecord>;
 export type ServerImage = z.infer<typeof instanceManifest>['image'];
 /** As it is written. */
 export type InstanceManifest = Omit<z.infer<typeof instanceManifest>, 'sites'> & { sites: SiteFacts[] };

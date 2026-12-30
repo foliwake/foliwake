@@ -8,9 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 import { Config, flush, handle, run, settings } from '@oclif/core';
 
+import { engineIdentity } from '../shared/engine-identity.js';
 import { commandWordsFirst, projectCommand } from './command-words.js';
 import { applyDefaultConfig } from './default-config.js';
 import { nameShellOfUnknownUser } from './unnamed-user.js';
+import { versionLine } from './version-text.js';
 
 /** The command line for oclif: as given, or with the command words moved before the flags given first. */
 async function forOclif(argv: string[]): Promise<string[]> {
@@ -33,6 +35,12 @@ async function registerEngine(): Promise<void> {
   registerLocalRuntime(engineRuntime);
 }
 
+async function runCommandLine(argv: string[]): Promise<unknown> {
+  if (argv[0] === '--version') return process.stdout.write(`${versionLine()}\n`);
+  // `version`: what the help shows, instead of the one of package.json.
+  return run(argv, { root: fileURLToPath(import.meta.url), version: engineIdentity().version });
+}
+
 /** Runs one command line; resolves to its exit code (a server process keeps running after it). */
 export async function main(argv: string[]): Promise<number> {
   // The engine runs from dist/; oclif must not look for TypeScript sources beside it.
@@ -43,7 +51,7 @@ export async function main(argv: string[]): Promise<number> {
   try {
     // Traces (OTEL_EXPORTER_OTLP_ENDPOINT): exported while the command or server runs, flushed before its exit.
     const { withTraceExport } = await import('../observability/export.js');
-    await withTraceExport(async () => run(await forOclif(argv), import.meta.url));
+    await withTraceExport(async () => runCommandLine(await forOclif(argv)));
     await flush();
     return Number(process.exitCode ?? 0);
   } catch (error) {

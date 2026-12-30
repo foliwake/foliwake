@@ -110,6 +110,21 @@ ENV NODE_ENV=production NODE_NO_WARNINGS=1 \
     FOLIWAKE_LISTEN_HOST=0.0.0.0 \
     FOLIWAKE_PORT=8080 \
     FOLIWAKE_PUBLIC_ORIGIN=http://localhost:8080
+# Which build of the engine this is: version.json and the same values as labels. Only the official workflow gives
+# these arguments (tools/engine-identity.mjs); without them the image is a development build that claims no commit
+# and no position. They change with every commit, so they come after every layer that a cache can keep.
+ARG ENGINE_KIND=development
+ARG ENGINE_COMMIT=
+ARG ENGINE_POSITION=
+ARG ENGINE_RELEASE=
+ARG ENGINE_RELEASE_POSITION=
+LABEL dev.foliwake.engine.kind="${ENGINE_KIND}" \
+      dev.foliwake.engine.commit="${ENGINE_COMMIT}" \
+      dev.foliwake.engine.position="${ENGINE_POSITION}" \
+      dev.foliwake.engine.release="${ENGINE_RELEASE}" \
+      dev.foliwake.engine.release-position="${ENGINE_RELEASE_POSITION}"
+RUN --mount=type=bind,source=deploy/docker/write-version.mjs,target=/tmp/write-version.mjs \
+    node /tmp/write-version.mjs /app && foliwake --version
 USER node
 VOLUME ["/data"]
 EXPOSE 8080

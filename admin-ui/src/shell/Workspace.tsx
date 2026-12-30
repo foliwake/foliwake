@@ -16,6 +16,7 @@ import { SiteSwitcher } from './SiteSwitcher';
 export interface Account {
   email: string;
   role: string;
+  engine: string;
   onSignOut: () => void;
 }
 
