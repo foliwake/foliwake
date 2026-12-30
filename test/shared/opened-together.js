@@ -1,5 +1,6 @@
 // Several processes that open the same database at the same moment, one database after the other: what finds a race
 // between them. Four processes, and enough databases for a race that is lost only now and then.
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,7 @@ export async function openedTogether(opened, places) {
   try {
     const lines = children.map((child) => createInterface({ input: child.stdout })[Symbol.asyncIterator]());
     const next = async () => (await Promise.all(lines.map((line) => line.next()))).map(({ value }) => value);
-    await next(); // all are ready
+    assert.deepEqual(new Set(await next()), new Set(['ready']));
     const answers = [];
     for (const place of places) {
       const moment = Date.now() + 20;

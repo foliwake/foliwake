@@ -21,6 +21,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { FOUNDINGS_TABLE, hasFounding } from '../catalog/index.js';
 import { holdsCatalogKey } from '../catalog/journal/presence.js';
 import { forgetStoreArtifacts } from '../publish/code-artifact.js';
@@ -275,7 +276,7 @@ export function clearStateTables(db: DatabaseSync): string[] {
     for (const table of dropped) db.exec(`DROP TABLE IF EXISTS "${table.replace(/"/g, '""')}"`);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
   return dropped;

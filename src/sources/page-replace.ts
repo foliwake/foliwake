@@ -15,6 +15,7 @@
 // published paths, only its native ID changes), and the change is recorded in `page_replacements`.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { type BindOutcome, type BindRequest, type BindingRow, type IdentityState, bindKey } from './identity.js';
 import { type CompiledRule, mapDocument, ruleFieldNames } from './mappings.js';
 import type { ItemDescriptor, SourceDiagnostic } from './plugin-api.js';
@@ -202,7 +203,7 @@ export function commitReplacements(db: DatabaseSync, site: string, rows: readonl
     bumpLedgerSeq(db, site);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
   return rows.filter((row) => !taken.has(row));

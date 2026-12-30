@@ -12,6 +12,7 @@
 // later admission was reserved meanwhile. Only the latest admission's operation may claim the row.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../../shared/sqlite-transaction.js';
 import { UNFINISHED_STATES, recordAdmission, reserveAdmission } from '../../../operations/storage-move/move-runs.js';
 import type { MoveState } from '../../../operations/storage-move/records.js';
 import { withMoveStore } from '../../../operations/storage-move/move-store.js';
@@ -72,7 +73,7 @@ function decideAtomically(db: DatabaseSync, table: OperationTable, site: string,
     db.exec('COMMIT');
     return decision;
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

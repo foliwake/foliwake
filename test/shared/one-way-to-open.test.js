@@ -23,6 +23,10 @@ test('the write-ahead log is turned on in one place, and for the caches of a sou
   assert.match(caches, /retryWhileBusy\(db, \(\) => db\.exec\('PRAGMA journal_mode = WAL;'\)\)/);
 });
 
+test('a transaction is rolled back in one place: SQLite may have ended it already, and the first error counts', () => {
+  assert.deepEqual(filesWith(/exec\([^)]*ROLLBACK/), ['shared/sqlite-transaction.ts']);
+});
+
 test('a table or index is only made when it is not there, but for copies made in a transaction', () => {
   const plain = filesWith(/CREATE\s+(TABLE|(UNIQUE\s+)?INDEX)\s+(?!IF NOT EXISTS)/i);
   assert.deepEqual(plain, ['publish/db-schema.ts']);

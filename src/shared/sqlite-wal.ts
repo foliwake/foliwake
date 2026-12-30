@@ -24,15 +24,21 @@ function pause(ms: number): void {
 const waitAtMost = (db: DatabaseSync, ms: number): void => db.exec(`PRAGMA busy_timeout = ${Math.ceil(ms)}`);
 
 /**
- * Runs a step on a database, again while the file is busy, for at most `timeoutMs` in all: SQLite's own wait inside a
- * step counts too, so each try may wait only for the time that is left. By a clock that nobody sets.
+ * How long SQLite itself waits for a lock within a try. One statement may wait for more than one lock, each time as
+ * long as it is told, so the limit of the whole wait cannot be given to SQLite: it waits in short pieces.
+ */
+const PIECE_MS = 100;
+
+/**
+ * Runs a step on a database, again while the file is busy, until `timeoutMs` have passed, by a clock that nobody sets.
+ * No try begins after that. The last one can still end a few pieces later: one for each lock that it waits for.
  */
 export function retryWhileBusy<T>(db: DatabaseSync, step: () => T, timeoutMs = 10_000): T {
   const usual = Number(db.prepare('PRAGMA busy_timeout').get()?.timeout);
   const end = performance.now() + timeoutMs;
   try {
+    waitAtMost(db, PIECE_MS);
     for (let wait = FIRST_PAUSE_MS; ; wait = Math.min(wait * 2, LONGEST_PAUSE_MS)) {
-      waitAtMost(db, Math.max(1, end - performance.now()));
       try {
         return step();
       } catch (error) {

@@ -10,6 +10,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { DATABASE_FILE } from '@foliwake/versioned-repository/store/filesystem';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
+
 /** One stored object: its key, size in bytes and the SHA-256 the store recorded (hex). */
 export interface LocalObject {
   key: string;
@@ -117,7 +119,7 @@ export function deleteLocalObjects(root: string, keys: readonly string[]): numbe
       db.exec('COMMIT');
       return changes;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   });

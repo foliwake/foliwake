@@ -5,6 +5,7 @@
 // last time (KnownRows) gives its fact without its body being read.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { deliverySchema } from '../../core/operations/schemas.js';
 import type { LinkKind } from '../../core/operations/table.js';
 import type { InvalidationRowState } from '../../publish/db.js';
@@ -344,6 +345,6 @@ export function scanState(db: DatabaseSync, site: ScannedSite): StateScan {
     const stored = storedBytes(db, readStateTables(db));
     return { ...readFacts(db, site), stored, database: databaseBytes(db) };
   } finally {
-    db.exec('ROLLBACK');
+    rollBack(db);
   }
 }
