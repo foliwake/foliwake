@@ -1,6 +1,6 @@
 // Query index building: a pure function of
 // (the content release's entries, the code release's query.yaml and shell
-// `lang`, the media prefix of the channel, the extractor version) to
+// `lang`, the channel and the asset prefix, the extractor version) to
 // deterministic index objects. Rows use entry metadata only — no body is read —
 // so every new site release rebuilds every index; an unchanged input yields byte-identical bytes and the same
 // digest. The publisher (index.ts) uploads the objects create-only at
@@ -36,8 +36,8 @@ import {
   isComputedProperty,
   sitemapTargetOf,
 } from '@foliwake/release-formats/query';
-import { prefixedMediaUrl } from '@foliwake/release-formats/media-urls';
 import { pageFieldCell } from '../content/page-fields.js';
+import { type PictureDelivery, pictureCell } from './index-pictures.js';
 import { type SiteChrome, fragmentPaths } from '@foliwake/release-formats/site-chrome';
 import type { ContentEntry, IndexManifestEntry, SitemapManifestEntry } from './records.js';
 
@@ -152,11 +152,8 @@ export function buildSitemap(
 export interface IndexCodeInputs {
   config: QueryConfig | null;
   shellLang: string;
-  /**
-   * The path before the media URLs of computed properties: `delivery.assetPrefix` on live, '' (the default) for the
-   * root of the host, as on preview.
-   */
-  mediaPrefix?: string;
+  /** How the pictures of computed properties are served; by default from the root of the live host. */
+  pictures?: PictureDelivery;
   /** The shell's `chrome`: its fragment pages are part of other pages, so no index or sitemap lists them. */
   chrome?: SiteChrome;
 }
@@ -168,16 +165,12 @@ function listedEntries(entries: Readonly<Record<string, ContentEntry>>, chrome: 
   return Object.fromEntries(Object.entries(entries).filter(([pagePath]) => !fragments.has(pagePath)));
 }
 
-// The URL of the page image as pages of the channel have it; "" for a page without one.
-function pageImageUrl(entry: ContentEntry, mediaPrefix: string): string {
-  const { image } = entry.metadata;
-  return image === undefined ? '' : prefixedMediaUrl(image, mediaPrefix);
-}
+const LIVE_ROOT: PictureDelivery = Object.freeze({ channel: 'live', assetPrefix: '' });
 
 // Cell value of one property: a computed or a built-in property, else the page field of that
 // name (a list as JSON text); missing values are "".
-function cell(property: string, entry: ContentEntry, shellLang: string, mediaPrefix: string): string {
-  if (isComputedProperty(property)) return pageImageUrl(entry, mediaPrefix);
+function cell(property: string, entry: ContentEntry, shellLang: string, pictures: PictureDelivery): string {
+  if (isComputedProperty(property)) return pictureCell(property, entry, pictures);
   if (!isBuiltInProperty(property)) return pageFieldCell(entry.metadata.fields, property);
   switch (property) {
     case 'id':
@@ -219,7 +212,7 @@ export function buildIndexObject(
   index: QueryIndexConfig,
   entries: Readonly<Record<string, ContentEntry>>,
   shellLang: string,
-  mediaPrefix = '',
+  pictures = LIVE_ROOT,
 ): { object: IndexObject; bytes: Buffer } {
   const included = indexFilter(index);
   const paths = Object.keys(entries)
@@ -229,7 +222,7 @@ export function buildIndexObject(
     throw limitError(index, `would have ${paths.length} rows; at most ${INDEX_LIMITS.rows} are allowed`);
   const rows = paths.map((pagePath) => {
     const entry = entries[pagePath];
-    const row = [pagePath, ...index.properties.map((property) => cell(property, entry, shellLang, mediaPrefix))];
+    const row = [pagePath, ...index.properties.map((property) => cell(property, entry, shellLang, pictures))];
     for (let i = 1; i < row.length; i++) {
       if (row[i].length > INDEX_LIMITS.valueChars && codePoints(row[i]) > INDEX_LIMITS.valueChars) {
         throw limitError(
@@ -269,7 +262,7 @@ export function buildIndexes(
   const objects = new Map<string, IndexObject>(); // index name -> object (the sitemap source)
   let total = 0;
   for (const index of code.config.indices) {
-    const { object, bytes } = buildIndexObject(index, pages, code.shellLang, code.mediaPrefix);
+    const { object, bytes } = buildIndexObject(index, pages, code.shellLang, code.pictures);
     total += bytes.byteLength;
     if (total > INDEX_LIMITS.releaseBytes)
       throw limitError(

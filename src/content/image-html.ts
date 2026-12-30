@@ -1,5 +1,6 @@
 // The `<img>` of a picture in the body of a page (content-components.md §4.2), and the mark of one that may stand for
 // its page (page-picture.ts). The mark is on the node only: the HTML never has it.
+import { srcsetText } from '@foliwake/release-formats/media-urls';
 import type { Element, Properties } from 'hast';
 
 import { IMAGE_SIZES, type DescribedImage } from '../media/index.js';
@@ -26,7 +27,7 @@ function imageProperties(description: DescribedImage, alt: string, dataField?: s
   const properties: Properties = {};
   if (dataField !== undefined) properties.dataField = dataField;
   properties.src = description.src;
-  properties.srcSet = description.srcset.map((variant) => `${variant.url} ${variant.width}w`).join(', ');
+  properties.srcSet = srcsetText(description.srcset);
   properties.sizes = IMAGE_SIZES;
   properties.width = description.width;
   properties.height = description.height;

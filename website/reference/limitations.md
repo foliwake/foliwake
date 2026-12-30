@@ -507,8 +507,11 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   wants no picture; mark its pictures as decorative, `![ ](…)`, where they are.
 - **Nothing lists the chosen pictures but an index with `image.src`.** `foliwake release diff` says of a page with only
   another chosen picture that something else differs, and an automatic code release does not wait for a review of them.
-- An index gives one address per picture, of its largest size, and no smaller sizes for `srcset`. Load the pictures with
-  `loading="lazy"`, or resize them in your CDN.
+- **`image.srcset` in an index is empty for pages published with an older version**, until they are published again.
+  There is no command that adds only the sizes: publish the pages, or build them all with a
+  [migration](/guide/code-rollout). An index does not give the width, height or description of a picture.
+- A preview does not warn that `image.srcset` will be too long on live, which needs a CDN with a very long host name.
+  The publication is refused then, and live stays as it was.
 
 ### Pages in an app {#embedding}
 

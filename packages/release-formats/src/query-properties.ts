@@ -18,9 +18,10 @@ export function isBuiltInProperty(property: string): property is QueryProperty {
 
 /**
  * Computed row properties: values the engine works out for a page, not text the author wrote. Their names have a
- * dot, which no page field name has. `image.src` is the URL of the page image (`entry.metadata.image`).
+ * dot, which no page field name has. `image.src` is the URL of the page image (`entry.metadata.image`), and
+ * `image.srcset` its candidates for `<img srcset>` (`entry.metadata.image_srcset`).
  */
-export const QUERY_COMPUTED_PROPERTIES = ['image.src'] as const;
+export const QUERY_COMPUTED_PROPERTIES = ['image.src', 'image.srcset'] as const;
 export type QueryComputedProperty = (typeof QUERY_COMPUTED_PROPERTIES)[number];
 
 /** Whether `property` is a computed property. */

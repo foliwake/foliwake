@@ -50,6 +50,11 @@ export function cdnImageUrl(cdnBase: string, width: number, mediaPath: string): 
   return `${cdnBase}/cdn-cgi/image/width=${width},${OPTIONS}${mediaPath}`;
 }
 
+/** The candidates of an image as the text of a `srcset`: "<url> <width>w, …", in the given order. */
+export function srcsetText(candidates: ReadonlyArray<{ width: number; url: string }>): string {
+  return candidates.map(({ width, url }) => `${url} ${width}w`).join(', ');
+}
+
 // The `/media/…` path a srcset URL names when it is exactly cdnImageUrl(cdnBase, w, path), else null.
 function ownPathOf(candidateUrl: string, cdnBase: string): string | null {
   let url: URL;

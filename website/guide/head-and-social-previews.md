@@ -76,8 +76,9 @@ a page without one; the site's `image` is not used there:
 <img src="https://www.example.com/media/3f1c….jpg" alt="" loading="lazy">
 ```
 
-The address has no host: put the host that served the index before it. The whole example, and what to update first, is
-in [site settings](/reference/site-settings#catalogue-with-pictures).
+The address has no host: put the host that served the index before it. For small cards, `image.srcset` gives the smaller
+sizes of the same picture. The whole example, and what to update first, is in
+[site settings](/reference/site-settings#catalogue-with-pictures).
 
 ## What a page gets
 

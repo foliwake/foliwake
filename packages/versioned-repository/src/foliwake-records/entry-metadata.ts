@@ -39,6 +39,12 @@ export interface EntryAssetVersion {
   original?: string;
 }
 
+/** One size of the page image. */
+export interface EntryImageCandidate {
+  width: number;
+  url: string;
+}
+
 /**
  * Page metadata of a content entry; `lang` only when the page declares one. `blocks` only on pages that use site
  * blocks: the signature of each site block definition the page was compiled with. `template` only on pages that
@@ -72,8 +78,13 @@ export interface ContentEntryMetadata {
    * list of texts. Only on an entry of a page that has some, so other entries keep their digests.
    */
   fields?: Record<string, string | string[]>;
-  /** The URL of the page image (front matter `image`, its largest variant); only on a page that names one. */
+  /** The URL of the page image, its largest variant; only on a page that names one or got one from its body. */
   image?: string;
+  /**
+   * The candidates of the page image, widths ascending: the engine's own files, or the URLs of the CDN that resizes
+   * the images of the page (`image_cdn`). On every entry with `image` that was compiled since the field exists.
+   */
+  image_srcset?: EntryImageCandidate[];
   /**
    * The data files the page links (contract §3.1), by source-relative path; only on a page that links some, so
    * other entries keep their digests. No storage key: it is derived from `sha256` and `ext` (`media/<sha256>.<ext>`

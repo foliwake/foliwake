@@ -18,7 +18,7 @@ import {
 } from './page-assets.js';
 import { ALT_MISSING, type MarkdownAlt, markdownAlt, yamlAlt } from './image-alt.js';
 import { type PlacedImage, fillImage, imageElement } from './image-html.js';
-import { placedImage } from './page-picture.js';
+import { placedImage, setPageImage } from './page-picture.js';
 import { componentHast, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
 import type { SiteBlockImage } from './site-blocks.js';
@@ -157,7 +157,7 @@ export function namesPageImage({ fields = {} }: Pick<PageResult, 'fields'>): boo
 
 /**
  * The page image: the image the page field `image` names, checked and described like a body image (so it is
- * published with the page), its largest variant recorded as `result.image`. A page without the field has none.
+ * published with the page), recorded by setPageImage. A page without the field has none.
  */
 export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
   const { report, result } = facts;
@@ -174,7 +174,7 @@ export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
     const about = { ...extra, ...aboutAsset(reference) };
     return void report(found.code, FRONT_MATTER_START, found.message, found.fix, about);
   }
-  result.image = found.description.src;
+  setPageImage(result, found.description);
 }
 
 // The alt text beside an image field: `steps[0].image.alt` for `steps[0].image.src`.

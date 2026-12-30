@@ -93,6 +93,10 @@
       "types": "./dist/redirects.d.ts",
       "default": "./dist/redirects.js"
     },
+    "./query-properties": {
+      "types": "./dist/query-properties.d.ts",
+      "default": "./dist/query-properties.js"
+    },
     "./query": {
       "types": "./dist/query.d.ts",
       "default": "./dist/query.js"

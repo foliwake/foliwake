@@ -83,7 +83,11 @@ test('an index without a computed property has the bytes, the digest and the ETa
     'version: 1\nindices:\n  pages:\n    include: ["/**"]\n    target: /pages.json\n' +
     '    properties: [id, title, description, lang, image, tags]\n';
   const { config } = parseQueryConfig(Buffer.from(query));
-  const [index] = buildIndexes(entries, { config, shellLang: 'en', mediaPrefix: PREFIX }).indexes;
+  const [index] = buildIndexes(entries, {
+    config,
+    shellLang: 'en',
+    pictures: { channel: 'live', assetPrefix: PREFIX },
+  }).indexes;
   // Written by the engine before it had computed properties.
   assert.equal(
     index.bytes.toString('utf8'),

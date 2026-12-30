@@ -155,16 +155,17 @@ test('index names, targets (normalised, unique, reserved) and properties (built-
 const withProperties = (list) =>
   oneIndex(`    include: ["/**"]\n    target: /a.json\n    properties: [${list.join(', ')}]\n`);
 
-test('image.src is the one computed property; every other name with a dot is refused with the allowed names', () => {
-  const listed = ['image', 'image.src', 'title'];
+test('image.src and image.srcset are the computed properties; every other name with a dot is refused', () => {
+  const listed = ['image', 'image.src', 'title', 'image.srcset'];
   assert.deepEqual(parse(withProperties(listed)).config.indices[0].properties, listed);
   assert.match(problemsOf(withProperties(['image.src', 'image.src'])), /"image\.src" is listed twice/);
-  const dotted = ['image.srcset', 'image.alt', 'image.', '.src', 'Image.src', 'image.src.x', 'title.src'];
+  assert.match(problemsOf(withProperties(['image.srcset', 'image.srcset'])), /"image\.srcset" is listed twice/);
+  const dotted = ['image.srcSet', 'image.sizes', 'image.alt', 'image.', '.src', 'Image.src', 'image.src.x', 'x.src'];
   for (const name of dotted) {
     const allowed =
       `property "${name}" is not a property name; use a built-in property (id, title, description, lang), ` +
-      'a computed property (image.src) or a page field name (a lower-case letter, then lower-case letters, digits ' +
-      'and _, at most 32 characters)';
+      'a computed property (image.src, image.srcset) or a page field name (a lower-case letter, then lower-case ' +
+      'letters, digits and _, at most 32 characters)';
     assert.ok(problemsOf(withProperties([name])).endsWith(allowed), problemsOf(withProperties([name])));
   }
 });
