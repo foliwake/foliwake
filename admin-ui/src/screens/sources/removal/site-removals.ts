@@ -21,7 +21,7 @@ export interface SettledRemoval {
 export class SiteRemovals {
   /** The one the dialog shows. */
   open: OpenRemoval | null = null;
-  /** A step was sent since the settings of the site were read. */
+  /** Something was sent, or finished, since the settings of the site were read. */
   isStale = false;
   /** The source to give the focus to once the screen is drawn with what is left of it. */
   focusNext: string | null = null;
@@ -32,7 +32,7 @@ export class SiteRemovals {
   private readonly kept = new Map<string, OpenRemoval>();
   private readonly views = new Set<() => void>();
   private readonly over = new Map<string, SettledRemoval>();
-  /** The runs that sent something. */
+  /** The runs that changed something, or waited for something that did. */
   private readonly sent = new Set<RemovalRun>();
 
   constructor(server: RemovalServer, site: string) {
@@ -67,9 +67,14 @@ export class SiteRemovals {
     this.changed();
   }
 
-  /** The removals that go on now. */
+  /** The removals that are not over: they go on now, or wait until what stopped halfway is finished. */
   working(): OpenRemoval[] {
     return [...this.kept.values()].filter(isWorking);
+  }
+
+  /** Whether one of them changes something now. */
+  isChanging(): boolean {
+    return this.working().some(({ run }) => run.view.state.at === 'working');
   }
 
   /** Those that are over since what is left was read last. */
@@ -94,10 +99,8 @@ export class SiteRemovals {
   }
 
   private changed(): void {
-    for (const { run } of this.working()) {
-      this.isStale = true;
-      this.sent.add(run);
-    }
+    if (this.isChanging()) this.isStale = true;
+    for (const { run } of this.working()) this.sent.add(run);
     this.forgetOver();
     this.version += 1;
     for (const view of this.views) view();
@@ -108,7 +111,9 @@ export class SiteRemovals {
     for (const [source, removal] of this.kept) {
       if (removal === this.open || isWorking(removal)) continue;
       this.kept.delete(source);
-      if (this.sent.delete(removal.run)) this.over.set(source, settledOf(removal));
+      if (!this.sent.delete(removal.run)) continue;
+      this.isStale = true;
+      this.over.set(source, settledOf(removal));
     }
   }
 }
@@ -119,7 +124,7 @@ const settledOf = ({ source, name, run }: OpenRemoval): SettledRemoval => ({
   isOut: planOf(run.view.state)?.retired !== undefined,
 });
 
-const isWorking = ({ run }: OpenRemoval): boolean => run.view.state.at === 'working';
+const isWorking = ({ run }: OpenRemoval): boolean => ['working', 'stopped'].includes(run.view.state.at);
 
 const known = new WeakMap<object, Map<string, SiteRemovals>>();
 

@@ -8,6 +8,8 @@ import type { Job, SiteView } from '../../../api/types';
 import { useApp } from '../../../app-context';
 import { useCore, useSiteAccess } from '../../live-change/use-live-change';
 import { planIn } from './answers';
+import { stoppedIn } from './preview-follow';
+import { operationsIn } from './preview-work';
 import { removalServer } from './removal-server';
 import {
   type Candidate,
@@ -17,6 +19,7 @@ import {
   isRefusedForLost,
   rowOf,
   rowsOf,
+  withStopped,
 } from './removed-rows';
 import { type OpenRemoval, type SettledRemoval, type SiteRemovals, removalsOf } from './site-removals';
 
@@ -50,17 +53,28 @@ async function planNow(core: CoreClient, site: string, { source }: Candidate): P
   );
 }
 
+/** The preview that stopped halfway; null: none did, or it could not be read, and «Go on…» looks for it again. */
+async function stoppedPreview(core: CoreClient, site: string): Promise<string | null> {
+  return core.operations(site).then(
+    (answer) => stoppedIn(operationsIn(answer, site))?.id ?? null,
+    () => null,
+  );
+}
+
 async function readRows(core: CoreClient, site: SiteView, isRefused: boolean): Promise<RowsRead> {
   const { retired = [] } = await core.sourcesList(site.id);
-  const rows: (RemovedRow | null)[] = [];
-  let isWhole = true;
+  const read: { candidate: Candidate; plan: RemovePlan | null }[] = [];
   // One after the other: each plan looks at releases and folders.
   for (const candidate of candidatesOf(site, retired, isRefused)) {
     const plan = await planNow(core, site.id, candidate).catch(() => null);
-    if (isProbeUnread(candidate, plan)) isWhole = false;
-    rows.push(rowOf(candidate, plan));
+    read.push({ candidate, plan });
   }
-  return { rows: rowsOf(rows), isWhole };
+  const isWaiting = read.some(({ plan }) => plan?.next === 'preview');
+  const stopped = isWaiting ? await stoppedPreview(core, site.id) : null;
+  return {
+    rows: rowsOf(read.map(({ candidate, plan }) => withStopped(rowOf(candidate, plan), plan, stopped))),
+    isWhole: !read.some(({ candidate, plan }) => isProbeUnread(candidate, plan)),
+  };
 }
 
 interface RowsWanted {
@@ -82,7 +96,7 @@ function useRows(removals: SiteRemovals, { site, isAllowed, isRefused, mark, onF
   const core = useCore();
   const { refreshInPlace } = useApp();
   const [read, setRead] = useState<RowsRead>({ rows: [], isWhole: null });
-  const isOver = removals.isStale && removals.open === null && removals.working().length === 0;
+  const isOver = removals.isStale && removals.open === null && !removals.isChanging();
   useEffect(() => {
     if (!isAllowed) return undefined;
     let isCurrent = true;

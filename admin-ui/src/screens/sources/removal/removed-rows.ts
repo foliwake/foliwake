@@ -3,7 +3,7 @@
 import type { RemovePlan, RetiredSource } from '../../../api/source-removal-types';
 import type { Job, SiteView, SourceView } from '../../../api/types';
 import { isRepair } from './removal-run';
-import { filesGoText, quoted } from './removal-texts';
+import { STOPPED, filesGoText, quoted } from './removal-texts';
 
 export interface Candidate {
   source: string;
@@ -13,11 +13,11 @@ export interface Candidate {
 }
 
 /**
- * `unfinished`: somebody has to go on; `repair`: removals were lost and are written back first; `waiting`: only its
+ * `unfinished`: somebody has to go on; `stopped`: its preview stopped halfway and is finished first; `repair`: removals were lost and are written back first; `waiting`: only its
  * files are left, and the server removes them; `unread`: its plan could not be read;
  * `reading`: it is being read.
  */
-export type RowState = 'unfinished' | 'repair' | 'waiting' | 'unread' | 'reading';
+export type RowState = 'unfinished' | 'stopped' | 'repair' | 'waiting' | 'unread' | 'reading';
 
 export interface RemovedRow {
   source: string;
@@ -25,6 +25,8 @@ export interface RemovedRow {
   state: RowState;
   title: string;
   note: string;
+  /** The operation that stopped halfway. */
+  stopped?: string;
 }
 
 /** Whether «Remove source…» is offered: a paused source with something upstream. The plan says whether it can be. */
@@ -101,6 +103,12 @@ export function rowOf(candidate: Candidate, plan: RemovePlan | null, now: Date =
   if (plan.next === 'wait') return row('waiting', 'Removed', `files go ${filesGoText(plan.files.removableAfter, now)}`);
   if (plan.retired === undefined) return row('unfinished', 'Not in the settings', 'the site still has its pages');
   return row('unfinished', 'Removal not finished', 'its files stay until it is');
+}
+
+/** The row of a removal that needs a preview while one stopped halfway (`stopped`: its operation). */
+export function withStopped(row: RemovedRow | null, plan: RemovePlan | null, stopped: string | null) {
+  if (row === null || stopped === null || plan?.next !== 'preview') return row;
+  return { ...row, ...STOPPED, state: 'stopped' as const, stopped };
 }
 
 /** One that is over while what is left of it is read, or could not be read. */

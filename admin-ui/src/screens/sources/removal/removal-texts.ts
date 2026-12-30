@@ -74,6 +74,7 @@ export function titleOf(state: RemovalState, name: string): string {
   if (state.at === 'ended') return ENDED[state.outcome](name);
   if (state.at === 'working') return state.step === 'repair' ? 'Writing back lost removals' : `Removing ${name}`;
   if (state.at === 'failed') return `The removal of ${name} stopped`;
+  if (state.at === 'stopped') return `The removal of ${name} stopped halfway`;
   return `Remove ${name}`;
 }
 
@@ -82,6 +83,7 @@ export function againText(state: Extract<RemovalState, { at: 'asking' }>): strin
   if (state.again === 'repaired') {
     return 'The lost removals were written back, and nothing else was done. This is about the source itself.';
   }
+  if (state.again === 'closed') return 'What had stopped halfway is finished. This is the plan of now.';
   return state.again === 'changed'
     ? 'Something changed, or may have changed, since you agreed. Please read the plan again.'
     : null;
@@ -126,10 +128,13 @@ function doneSteps({ state, steps }: RemovalView): ReadonlySet<RemovalStep> {
 
 function currentStep({ state }: RemovalView): RemovalStep | null {
   if (state.at === 'working') return state.step;
+  if (state.at === 'stopped') return 'preview';
   if (state.at === 'failed') return state.plan?.next === 'preview' ? 'preview' : null;
   if (state.at === 'ended' && state.outcome === 'differs') return 'compare';
   return state.at === 'ended' && state.outcome === 'incomplete' ? 'remove' : null;
 }
+
+const CURRENT: Readonly<Partial<Record<RemovalState['at'], StepState>>> = { working: 'run', stopped: 'paused' };
 
 /** The three steps of the removal, and where it is. */
 export function stepLines(view: RemovalView): StepLine[] {
@@ -137,7 +142,7 @@ export function stepLines(view: RemovalView): StepLine[] {
   const current = currentStep(view);
   const { state } = view;
   const stateOf = (step: RemovalStep): StepState => {
-    if (step === current) return state.at === 'working' ? 'run' : 'failed';
+    if (step === current) return CURRENT[state.at] ?? 'failed';
     return done.has(step) ? 'done' : 'todo';
   };
   return (Object.keys(STEP_NAME) as (keyof typeof STEP_NAME)[]).map((id) => {
@@ -154,11 +159,15 @@ const WORKING: Readonly<Record<RemovalStep, string>> = {
   compare: 'Comparing the preview…',
 };
 
+/** A removal whose preview stopped halfway, for its row and its dialog. */
+export const STOPPED = { title: 'Removal stopped halfway', note: 'the preview of every page did not get to its end' };
+
 /** One line for a screen reader after each change; also what the row says while the dialog is closed. */
 export function statusText({ state }: RemovalView): string {
   if (state.at === 'reading') return 'Reading what the removal would do…';
   if (state.at === 'working') return WORKING[state.step];
   if (state.at === 'failed') return `Stopped: ${state.error.message}`;
+  if (state.at === 'stopped') return `${STOPPED.title}: ${STOPPED.note}.`;
   if (state.at === 'asking') return 'The plan is shown. Nothing goes on before you agree to it.';
   return endText(state.plan, state.outcome);
 }

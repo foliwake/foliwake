@@ -2,6 +2,7 @@
 // made, and how it ended.
 import { type FormEvent, useId } from 'react';
 
+import { RecoverAction } from '../../../recovery/RecoverAction';
 import { StepList } from '../../storage/run/StepList';
 import { PlanView, Refusals, Warnings } from './PlanView';
 import { type RemovalState, type RemovalView, isRepair } from './removal-run';
@@ -15,6 +16,7 @@ import { codeClass } from '@/lib/classes';
 
 type Asking = Extract<RemovalState, { at: 'asking' }>;
 type Working = Extract<RemovalState, { at: 'working' }>;
+type Stopped = Extract<RemovalState, { at: 'stopped' }>;
 type Ended = Extract<RemovalState, { at: 'ended' }>;
 type Failed = Extract<RemovalState, { at: 'failed' }>;
 
@@ -37,7 +39,7 @@ function Lead({ state, notice }: { state: Asking; notice: string | null }) {
   const again = againText(state);
   if (again === null) return null;
   return (
-    <Alert variant={state.again === 'repaired' ? 'info' : 'warning'} data-testid="removal-again">
+    <Alert variant={state.again === 'changed' ? 'warning' : 'info'} data-testid="removal-again">
       <AlertDescription className="wrap-anywhere">
         <p>
           <strong>{again}</strong>
@@ -99,6 +101,20 @@ function WorkingBody({ view, state }: BodyProps<Working>) {
       <p className="text-muted-foreground">
         It goes on while you use the dashboard. If you close this page, go on later from Sources. {NEVER_PUBLISHES}
       </p>
+    </>
+  );
+}
+
+/** The run reads the operation itself, so nothing has to be told once it is finished. */
+function StoppedBody({ view, state: { plan, preview } }: BodyProps<Stopped>) {
+  return (
+    <>
+      <Steps view={view} />
+      <p>
+        <strong>The preview of every page stopped halfway.</strong> Finish it first. Then the plan is read again, and
+        you go on from there.
+      </p>
+      <RecoverAction siteId={plan.site} target={{ kind: 'operation', id: preview.id }} onSettled={() => undefined} />
     </>
   );
 }
@@ -178,6 +194,8 @@ export function RemovalBody({ view, typed, onYes }: { view: RemovalView; typed: 
       return <AskingBody view={view} state={state} typed={typed} onYes={onYes} />;
     case 'working':
       return <WorkingBody view={view} state={state} />;
+    case 'stopped':
+      return <StoppedBody view={view} state={state} />;
     case 'ended':
       return <EndedBody view={view} state={state} />;
     case 'failed':

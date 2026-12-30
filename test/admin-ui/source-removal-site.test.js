@@ -87,6 +87,25 @@ test('a question nobody answered is asked anew, with nothing sent', async () => 
   assert.deepEqual(server.sent, []);
 });
 
+test('one whose preview stopped halfway stays while the dialog is closed, and is told once it is finished', async () => {
+  const { server, removals, until, isAt } = page();
+  server.previewStates = ['abandoned'];
+  removals.show('drive', 'Old docs');
+  await until(isAt('asking'));
+  const { run } = removals.open;
+  run.confirm();
+  await until(isAt('stopped'));
+  removals.hide();
+  assert.deepEqual([removals.working().map((one) => one.run), removals.isChanging()], [[run], false]);
+  removals.show('drive', 'Old docs');
+  assert.equal(removals.open.run, run, 'the same one is shown again');
+  removals.hide();
+  removals.isStale = false; // The page read the settings meanwhile.
+  server.recover('failed');
+  await until(() => removals.settled().length === 1);
+  assert.deepEqual([removals.working(), removals.isStale], [[], true], 'what is left is read again');
+});
+
 test('one that is over stays named until what is left of it was read', async () => {
   const { removals, until, isAt } = page();
   removals.show('drive', 'Old docs');

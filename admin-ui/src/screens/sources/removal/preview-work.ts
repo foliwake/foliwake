@@ -3,6 +3,7 @@
 // no preview is being made is never concluded from it.
 import type { CoreOperation, OperationDiagnostic } from '../../../api/core';
 import type { Job, Problem } from '../../../api/types';
+import { isStopped } from '../../../operation-state';
 import { UnusableAnswer, ifGiven, isExact, isLikeObject, isListOf, isObject, isOneOf, isText, orNull } from './answers';
 
 export interface PreviewWork {
@@ -10,6 +11,8 @@ export interface PreviewWork {
   /** Where it is read again. */
   from: 'job' | 'operation';
   state: CoreOperation['state'];
+  /** Its work seems to have stopped halfway: only a recovery ends it (recovery/). */
+  isStopped: boolean;
   /** It checks the pages, or is already past that; null: it waits, or does not say. */
   step: 'checking' | 'preparing' | null;
   /** The preview release it made. */
@@ -29,6 +32,7 @@ function previewOfJob(job: Job): PreviewWork {
     id,
     from: 'job',
     state,
+    isStopped: false,
     step: stepOfJob(job),
     release: result?.siteRelease ?? null,
     error: state === 'failed' ? { code: code ?? 'PREVIEW_FAILED', message } : null,
@@ -41,11 +45,13 @@ function problemOf({ code, severity, file, line, message, fix }: OperationDiagno
   return { ...about, code, severity, file, line, message, hint: fix };
 }
 
-function previewOfOperation({ id, state, stage, result, error }: CoreOperation): PreviewWork {
+function previewOfOperation(operation: CoreOperation): PreviewWork {
+  const { id, state, stage, result, error } = operation;
   return {
     id,
     from: 'operation',
     state,
+    isStopped: isStopped(operation),
     step: stage === 'validating' ? 'checking' : null,
     release: result?.siteRelease ?? null,
     error: error ?? null,
@@ -53,8 +59,12 @@ function previewOfOperation({ id, state, stage, result, error }: CoreOperation):
   };
 }
 
-export const isUnfinished = ({ state }: Pick<PreviewWork, 'state'>): boolean =>
-  state === 'queued' || state === 'running';
+/** It ended, and is known how. */
+export const isOver = ({ state }: Pick<PreviewWork, 'state'>): boolean =>
+  state === 'succeeded' || state === 'failed' || state === 'cancelled';
+
+/** It goes on by itself. */
+export const isRunning = (preview: PreviewWork): boolean => !isOver(preview) && !preview.isStopped;
 
 const isDiagnostic = isLikeObject({ code: isText, severity: isText, file: isText, message: isText });
 const isResult = isLikeObject({ siteRelease: ifGiven(orNull(isExact)), diagnostics: ifGiven(isListOf(isDiagnostic)) });
@@ -64,6 +74,7 @@ const OPERATION = {
   id: isExact,
   kind: isText,
   state: isOneOf(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
+  abandoned: ifGiven((value) => value === true),
 };
 const JOB = { id: isExact, kind: isText, state: isOneOf(['running', 'succeeded', 'failed', 'cancelled']) };
 /** What only a preview is read for. */

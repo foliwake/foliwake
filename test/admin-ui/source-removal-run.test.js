@@ -2,13 +2,19 @@
 // sent and when somebody has to say yes, and how each way ends. The server is made up (source-removal-server.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { after, describe, test } from 'node:test';
 
 import { RemovalServer, failure, jobOf, network } from './source-removal-server.js';
 import { importSource } from './ts-source.js';
 
 const { RemovalRun } = await importSource('screens/sources/removal/removal-run.ts');
 const { isOwnChange } = await importSource('screens/sources/removal/own-change.ts');
+
+let isClosed = false;
+after(() => (isClosed = true));
+
+/** One turn of the loop, so other work and the timeout of a test go on; none after the last test. */
+const turn = () => new Promise((resolve) => !isClosed && setImmediate(resolve));
 
 /** A run on the server, with every state it went through. */
 function start(server = new RemovalServer()) {
@@ -22,7 +28,7 @@ function start(server = new RemovalServer()) {
       if (states.at(-1) !== run.view.state) states.push(run.view.state);
       for (const look of waiting.splice(0)) look();
     },
-    pause: async () => {},
+    pause: turn,
   });
   const over = run.run();
   const nextChange = () => new Promise((resolve) => waiting.push(resolve));
@@ -184,7 +190,6 @@ describe('the preview', () => {
   for (const [state, code] of [
     ['failed', 'PAGE_INVALID'],
     ['cancelled', 'PREVIEW_CANCELLED'],
-    ['unknown', 'PREVIEW_FAILED'],
   ]) {
     test(`${state}: the run stops and does not make it again`, async () => {
       const server = new RemovalServer();
@@ -293,6 +298,126 @@ describe('the preview', () => {
     const shown = states.filter((one) => one.at === 'working' && one.making).map((one) => one.making.state);
     assert.deepEqual(shown, ['running', 'running', 'succeeded']);
     assert.equal(names(server).filter((name) => name === 'preview').length, 1);
+  });
+});
+
+describe('a preview whose work stopped halfway', { timeout: 20_000 }, () => {
+  /** The source is out already, and a preview after it stopped as `state`. */
+  function stoppedBefore(state) {
+    const server = new RemovalServer();
+    server.step(server.plan().expect);
+    server.previewStates = [state];
+    server.accept();
+    server.previewStates = ['running', 'succeeded'];
+    return server;
+  }
+
+  for (const state of ['abandoned', 'unknown']) {
+    test(`${state} while it is waited for: the run says so and goes on only once it is finished`, async () => {
+      const server = new RemovalServer();
+      server.previewStates = ['running', state];
+      const { run, over, until, yes } = start(server);
+      await yes();
+      const { preview, plan } = await until('stopped');
+      assert.deepEqual([preview.id, plan.next], ['op_1', 'preview']);
+      assert.deepEqual(names(server), ['remove', 'preview']);
+      server.recover('failed');
+      const asked = await until('asking');
+      assert.deepEqual([asked.again, asked.plan.next], ['closed', 'preview'], 'the plan of now is asked about');
+      assert.equal(run.view.notice, 'The preview was not made: A page has no title.');
+      assert.deepEqual(names(server), ['remove', 'preview'], 'nothing is started before the yes');
+      server.previewStates = ['running', 'succeeded'];
+      await yes();
+      await over;
+      assert.deepEqual(names(server), ['remove', 'preview', 'preview', 'remove']);
+      assert.equal(run.view.state.outcome, 'waiting');
+    });
+
+    test(`${state} before this run: finished first, with one question after it`, async () => {
+      const server = stoppedBefore(state);
+      const { states, run, over, until, yes } = start(server);
+      await until('stopped');
+      assert.ok(!states.some(({ at }) => at === 'asking'), 'nobody is asked before');
+      server.recover('failed');
+      await yes();
+      await over;
+      assert.deepEqual(names(server), ['preview', 'remove']);
+      assert.equal(run.view.state.outcome, 'waiting');
+    });
+  }
+
+  test('it was made after all: no other one is made, and the comparison is asked about', async () => {
+    const server = new RemovalServer();
+    server.previewStates = ['abandoned'];
+    const { run, over, until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    server.recover('succeeded');
+    const asked = await until('asking');
+    assert.deepEqual([asked.again, asked.plan.next], ['closed', 'remove']);
+    assert.equal(run.view.notice, 'The preview was made after all.');
+    await yes();
+    await over;
+    assert.deepEqual(names(server), ['remove', 'preview', 'remove']);
+  });
+
+  test('while a recovery works on it, it looks as if it ran: the run stays where it is', async () => {
+    const server = new RemovalServer();
+    server.previewStates = ['abandoned', 'running', 'running', 'abandoned', 'running', 'cancelled'];
+    const { states, until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    await until('asking');
+    const since = states.findIndex(({ at }) => at === 'stopped');
+    assert.deepEqual(
+      states.slice(since).map(({ at }) => at),
+      ['stopped', 'asking'],
+    );
+  });
+
+  test('its list could not be read before the question: it is found before another one starts', async () => {
+    const server = stoppedBefore('abandoned');
+    server.before.operations = [
+      () => {
+        throw network();
+      },
+    ];
+    const { until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    assert.deepEqual(names(server), []);
+  });
+
+  test('its first answer was lost too: the same', async () => {
+    const server = new RemovalServer();
+    server.previewStates = ['abandoned'];
+    server.after.preview = [
+      () => {
+        throw network();
+      },
+    ];
+    const { until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    server.recover('succeeded');
+    assert.equal((await until('asking')).again, 'closed');
+    assert.deepEqual(names(server), ['remove', 'preview']);
+  });
+
+  test('another one is being made: that one is waited for, for it ends by itself', async () => {
+    const server = stoppedBefore('unknown');
+    server.before.operations = [
+      () => {
+        throw network();
+      },
+    ];
+    server.previewStates = ['running', 'running', 'failed'];
+    server.accept(server.jobs);
+    const { states, run, over, yes } = start(server);
+    await yes();
+    await over;
+    assert.equal(run.view.state.error.code, 'PAGE_INVALID', 'how the job ended');
+    assert.ok(!states.some(({ at }) => at === 'stopped'));
   });
 });
 

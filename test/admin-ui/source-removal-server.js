@@ -31,7 +31,7 @@ export class RemovalServer {
   refusals = [];
   /** Why the next preview is not as it should be. */
   difference = null;
-  /** The states the next preview goes through after it was accepted. */
+  /** The states the next preview goes through after it was accepted; `abandoned`: it runs, and its worker is gone. */
   previewStates = ['running', 'succeeded'];
   /** Of «Update preview», kept by the admin server. */
   jobs = [];
@@ -119,12 +119,18 @@ export class RemovalServer {
     Object.assign(work, { state: 'failed', code, message, error: { code, message } });
   }
 
+  /** A recovery ends what stopped halfway, as `state`. */
+  recover(state, work = this.operations[0]) {
+    work.states = [state];
+  }
+
   /** The list one read later. */
   advance(list) {
     for (const work of list) {
-      const isOver = work.states.length === 0;
-      work.state = work.states.shift() ?? work.state;
-      if (isOver) continue;
+      const next = work.states.shift();
+      if (next === undefined) continue;
+      if (next === 'abandoned') Object.assign(work, { state: 'running', abandoned: true });
+      else Object.assign(work, { state: next, abandoned: undefined });
       if (work.state === 'succeeded') this.commit(work);
       else if (work.state === 'failed') this.fail(work, 'PAGE_INVALID', 'A page has no title.');
     }

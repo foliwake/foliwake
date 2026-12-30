@@ -120,7 +120,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
   - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
     nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
-    first when it may go live) or by `foliwake operation recover --wait`.
+    first when it may go live) or by `foliwake operation recover --wait`. The preview that the removal of a source
+    makes is recorded, and **Sources** says that it stopped.
   - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
     hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
     the site; one without a lock that comes back later stops, for its claim is gone.
@@ -264,6 +265,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `foliwake source remove`. There is no undo, and no transfer of its pages to another source.
   - The steps after the first one are made by the open page of the dashboard, not by the server. When the page is closed,
     the removal waits under **Removed sources** until somebody goes on with it and confirms the plan of then.
+  - A preview that stopped halfway is looked for among the 50 newest recorded operations of the site. An older one is
+    not named on **Sources**, and the removal then starts a new preview.
   - **Removed sources** is worked out from the plan of each source that was ever removed, so it takes longer to appear on
     a site with many of them. Only site admins see it.
   - A removal that both the settings and the state folder lost is found on **Sources** by asking for the plan of one

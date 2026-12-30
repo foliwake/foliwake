@@ -8,6 +8,16 @@ export class UnusableAnswer extends Error {
   readonly code = 'ANSWER_UNUSABLE';
 }
 
+/** No answer, or one that does not say how the request ended. */
+const UNDECIDED: ReadonlySet<string> = new Set(['NETWORK', 'INTERNAL', 'INTERNAL_SERVER_ERROR', 'ANSWER_UNUSABLE']);
+
+export const codeOf = (error: unknown): string => String((error as { code?: unknown } | null)?.code ?? 'ERROR');
+
+export const isUndecided = (error: unknown): boolean => {
+  const code = codeOf(error);
+  return UNDECIDED.has(code) || code.startsWith('HTTP_5');
+};
+
 export type Check = (value: unknown) => boolean;
 type Fields = Record<string, unknown>;
 

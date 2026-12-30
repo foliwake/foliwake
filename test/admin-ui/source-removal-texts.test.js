@@ -8,8 +8,17 @@ import { REMOVABLE_AFTER, RemovalServer } from './source-removal-server.js';
 import { importSource } from './ts-source.js';
 
 const texts = await importSource('screens/sources/removal/removal-texts.ts');
-const { candidatesOf, isRemovalOffered, isProbeUnread, isRefusedForLost, listedSources, nameWithId, rowOf, rowsOf } =
-  await importSource('screens/sources/removal/removed-rows.ts');
+const {
+  candidatesOf,
+  isRemovalOffered,
+  isProbeUnread,
+  isRefusedForLost,
+  listedSources,
+  nameWithId,
+  rowOf,
+  rowsOf,
+  withStopped,
+} = await importSource('screens/sources/removal/removed-rows.ts');
 
 const NOW = new Date('2026-12-20T12:00:00.000Z');
 const server = new RemovalServer();
@@ -89,6 +98,18 @@ describe('the steps', () => {
     assert.deepEqual(statesOf(viewOf(incomplete, { steps: ['remove'] })), ['failed', 'todo', 'todo']);
   });
 
+  test('a preview that stopped halfway: neither running nor failed', () => {
+    const state = { at: 'stopped', plan: OUT, preview: { id: 'op_1' } };
+    const view = viewOf(state, { steps: ['remove'] });
+    assert.deepEqual(statesOf(view), ['done', 'paused', 'todo']);
+    assert.equal(texts.titleOf(state, 'Old docs'), 'The removal of Old docs stopped halfway');
+    assert.match(texts.statusText(view), /^Removal stopped halfway: /);
+    assert.match(
+      texts.againText({ at: 'asking', plan: OUT, again: 'closed' }),
+      /is finished\. This is the plan of now/,
+    );
+  });
+
   test('the date the files go on is the last word', () => {
     assert.match(texts.endText(WAITING, 'waiting', NOW), /^Its files go on 27 Dec or soon after\./);
   });
@@ -108,6 +129,14 @@ describe('what is left under the list of sources', () => {
     assert.equal(rowOf(drive, WAITING, NOW).note, 'files go on 27 Dec or soon after');
     assert.equal(rowOf(drive, DONE, NOW), null);
     assert.equal(rowOf(drive, null, NOW).state, 'unread', 'a plan that cannot be read is not silence');
+  });
+
+  test('a preview that stopped halfway is told by a removal that needs one, and by no other row', () => {
+    const row = withStopped(rowOf(drive, OUT, NOW), OUT, 'op_1');
+    assert.deepEqual([row.state, row.title, row.stopped], ['stopped', 'Removal stopped halfway', 'op_1']);
+    assert.equal(withStopped(rowOf(drive, OUT, NOW), OUT, null).state, 'unfinished');
+    assert.equal(withStopped(rowOf(drive, WAITING, NOW), WAITING, 'op_1').state, 'waiting');
+    assert.equal(withStopped(null, null, 'op_1'), null);
   });
 
   test('asked about: those taken out, and those with pages that the settings do not name', () => {

@@ -218,6 +218,10 @@ You can close the dialog, or the whole page, at any moment. A removal that is no
 sources** with **Go on…**, which starts with what the plan says now; steps that are done are not repeated. A preview that
 failed or was cancelled is not made again by itself.
 
+When the server stopped while it made the preview, or the storage did not say whether it arrived, the dialog and the
+row say that the removal stopped halfway and offer [**Finish it**](/guide/preview-publish#finish-what-stopped-halfway).
+Nothing else is started before that. Then the plan is read again, and you confirm what it says now.
+
 From the command line, `foliwake source remove <source-id>` does steps 2 to 4: it shows the plan (`--dry-run`: only
 that), asks for the source's ID, makes the preview and lets the server compare it. It never publishes. When something
 else changed the plan meanwhile, it asks again. A removal that was interrupted is run again and goes on. Clients of the

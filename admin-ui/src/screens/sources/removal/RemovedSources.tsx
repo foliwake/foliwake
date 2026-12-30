@@ -1,12 +1,13 @@
 // Under the list of sources: removals that go on now, those that are not finished, and sources whose files have still
-// to go. One button goes on from what the plan says. Nothing is shown when nothing is left.
+// to go. One button goes on from what the plan says; a preview that stopped halfway is finished in its row. Nothing is shown when nothing is left.
 import { useEffect } from 'react';
 
 import { pluginName } from '../../shared';
 import { useApp } from '../../../app-context';
+import { RecoverAction } from '../../../recovery/RecoverAction';
 import { focusRemovedIfLost } from './focus-removed';
 import { type RemovedRow, type RowState, settledRow } from './removed-rows';
-import { statusText } from './removal-texts';
+import { STOPPED, statusText } from './removal-texts';
 import type { OpenRemoval } from './site-removals';
 import type { SourceRemovals } from './use-source-removals';
 
@@ -22,6 +23,7 @@ const rowClass = cn(
 
 const TITLE_TONE: Readonly<Record<RowState, string>> = {
   unfinished: 'text-warning',
+  stopped: 'text-warning',
   repair: 'text-warning',
   unread: 'text-warning',
   waiting: 'text-muted-foreground',
@@ -47,9 +49,18 @@ function Name({ source, plugin, name }: { source: string; plugin: string; name: 
 
 const besideClass = 'max-md:col-start-2';
 
-/** `name`: what people call it, while this page still knows. */
-function LeftRow({ row, name = row.source, show }: { row: RemovedRow; name?: string; show: SourceRemovals['show'] }) {
-  const { source, plugin, state, title, note } = row;
+interface LeftRowProps {
+  site: string;
+  row: RemovedRow;
+  /** What people call it, while this page still knows. */
+  name?: string;
+  show: SourceRemovals['show'];
+  /** Reads the rows again once what stopped halfway is finished. */
+  onFinished: () => void;
+}
+
+function LeftRow({ site, row, name = row.source, show, onFinished }: LeftRowProps) {
+  const { source, plugin, state, title, note, stopped } = row;
   return (
     <li className={rowClass} data-removed-source={source} data-state={state}>
       <Name source={source} plugin={plugin} name={name} />
@@ -67,8 +78,31 @@ function LeftRow({ row, name = row.source, show }: { row: RemovedRow; name?: str
           Go on…<span className="sr-only"> with {name}</span>
         </Button>
       )}
+      {stopped === undefined ? null : (
+        <RecoverAction
+          siteId={site}
+          target={{ kind: 'operation', id: stopped }}
+          onSettled={onFinished}
+          className="col-start-2 col-end-5 max-w-[46rem] max-md:col-end-3"
+        />
+      )}
     </li>
   );
+}
+
+/** One of this page whose preview stopped halfway. Its run reads the operation itself, and goes on once it is over. */
+function StoppedRow({ site, removal, preview, show }: StoppedRowProps) {
+  const { source, name } = removal;
+  const row: RemovedRow = { source, plugin: '', state: 'stopped', ...STOPPED, stopped: preview };
+  return <LeftRow site={site} row={row} name={name} show={show} onFinished={() => undefined} />;
+}
+
+interface StoppedRowProps {
+  site: string;
+  removal: OpenRemoval;
+  /** Its operation. */
+  preview: string;
+  show: SourceRemovals['show'];
 }
 
 function WorkingRow({ removal, show }: { removal: OpenRemoval; show: SourceRemovals['show'] }) {
@@ -91,7 +125,7 @@ function WorkingRow({ removal, show }: { removal: OpenRemoval; show: SourceRemov
   );
 }
 
-export function RemovedSources({ removals }: { removals: SourceRemovals }) {
+export function RemovedSources({ site, removals }: { site: string; removals: SourceRemovals }) {
   const { rows, working, settled, open, show, readAgain, takeFocus } = removals;
   useEffect(() => {
     if (rows.isWhole === null) return;
@@ -101,20 +135,25 @@ export function RemovedSources({ removals }: { removals: SourceRemovals }) {
   const over = settled.filter(({ source }) => source !== open?.source);
   const isElsewhere = new Set([...working, ...over, ...(open ? [open] : [])].map((one) => one.source));
   const left = rows.rows.filter((row) => !isElsewhere.has(row.source));
+  const shared = { site, show, onFinished: readAgain };
   const failed = rows.isWhole === false ? <ReadFailed onAgain={readAgain} /> : null;
   if (working.length + over.length + left.length === 0) return failed;
   return (
     <section className="grid gap-2" aria-labelledby="removed-sources" data-testid="removed-sources">
       <h2 id="removed-sources">Removed sources</h2>
       <ul className="bg-card overflow-hidden rounded-xl border">
-        {working.map((removal) => (
-          <WorkingRow key={removal.source} removal={removal} show={show} />
-        ))}
+        {working.map((removal) => {
+          const { state } = removal.run.view;
+          if (state.at !== 'stopped') return <WorkingRow key={removal.source} removal={removal} show={show} />;
+          return (
+            <StoppedRow key={removal.source} site={site} removal={removal} preview={state.preview.id} show={show} />
+          );
+        })}
         {over.map(({ source, name }) => (
-          <LeftRow key={source} row={settledRow(source, rows.isWhole === false)} name={name} show={show} />
+          <LeftRow key={source} row={settledRow(source, rows.isWhole === false)} name={name} {...shared} />
         ))}
         {left.map((row) => (
-          <LeftRow key={row.source} row={row} show={show} />
+          <LeftRow key={row.source} row={row} {...shared} />
         ))}
       </ul>
       {failed}

@@ -106,7 +106,7 @@ export function SourcesScreen({ site, focus = null }: { site: SiteView; focus?: 
           onRemove={removals.isAllowed ? (source) => removals.show(source.id, nameWithId(source)) : null}
         />
       )}
-      <RemovedSources removals={removals} />
+      <RemovedSources site={site.id} removals={removals} />
       <p className="text-muted-foreground text-[0.8125rem]" data-testid="update-all-note">
         Update every source at once from{' '}
         <a className={cn(linkClass, 'underline')} href={siteHash(site.id, 'pages')}>
