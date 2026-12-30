@@ -128,7 +128,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
   test('History: «Make live again…» brings back an earlier version, content and code, naming it', async () => {
     assert.equal(cli('publish', 'help').status, 0);
     const target = live();
-    assert.equal(cli('page', 'unpublish', 'help', '--latest-live').status, 0);
+    assert.equal(cli('page', 'unpublish', 'help', '--latest-live', '--yes').status, 0);
     const { page, context } = await open(`#/sites/a/history/${target.site_release}`);
     const button = page.getByTestId('make-live-button');
     await button.waitFor();
@@ -163,7 +163,7 @@ describe('changes to live from the dashboard (SeaweedFS, browser)', { skip, time
     await page.getByTestId('make-live-button').click();
     const dialog = page.getByTestId('make-live-dialog');
     await dialog.getByTestId('rollback-changes').waitFor();
-    assert.equal(cli('page', 'unpublish', 'questions', '--latest-live').status, 0, 'live changes meanwhile');
+    assert.equal(cli('page', 'unpublish', 'questions', '--latest-live', '--yes').status, 0, 'live changes meanwhile');
     const changed = live();
     await dialog.getByTestId('make-live-confirm').click();
     const refused = page.locator('[data-testid="live-change-result"][data-state="failed"]');

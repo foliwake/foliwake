@@ -186,7 +186,7 @@ describe('lesson pilot demo', { skip: SKIP_STORE }, () => {
   });
 
   test('7. rollback to A restores the old text, image and question; A media is still served', async () => {
-    const result = await acc.cliJson('release', 'rollback', releases.A, '--expect', (await acc.cliJson('site', 'status')).live.site_release);
+    const result = await acc.cliJson('release', 'rollback', releases.A, '--expect', (await acc.cliJson('site', 'status')).live.site_release, '--yes');
     assert.equal(result.state, 'succeeded');
     assert.equal(result.result.state, 'done');
     const html = await text(lessonUrl(servers.urls.Live));
@@ -219,7 +219,7 @@ describe('lesson pilot demo', { skip: SKIP_STORE }, () => {
     assert.deepEqual(drafts.pages.find((p) => p.id === 'plant-care')?.state, 'live only');
     assert.equal((await fetch(lessonUrl(servers.urls.Live))).status, 200, 'still live after deleting the source');
 
-    assert.equal((await acc.cliJson('page', 'unpublish', '--latest-live', 'plant-care')).state, 'succeeded');
+    assert.equal((await acc.cliJson('page', 'unpublish', '--latest-live', '--yes', 'plant-care')).state, 'succeeded');
     assert.equal((await fetch(lessonUrl(servers.urls.Live))).status, 404);
   });
 });

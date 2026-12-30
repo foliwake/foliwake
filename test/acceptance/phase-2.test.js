@@ -67,14 +67,14 @@ describe('store demo', { skip: SKIP_STORE }, () => {
 
   test('4. rollback to the first release brings the earlier text back', async () => {
     const live = (await acc.cliJson('site', 'status')).live.site_release;
-    const result = await acc.cli('release', 'rollback', firstRelease, '--expect', live);
+    const result = await acc.cli('release', 'rollback', firstRelease, '--expect', live, '--yes');
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /^Rolled back to sr_[0-9a-f]+ \(sr_[0-9a-f]+, generation \d+\)/m);
     assert.match(await (await page('/questions')).text(), /Can I study offline\?/);
   });
 
   test('5. unpublish removes /help', async () => {
-    assert.equal((await acc.cliJson('page', 'unpublish', '--latest-live', 'help')).state, 'succeeded');
+    assert.equal((await acc.cliJson('page', 'unpublish', '--latest-live', '--yes', 'help')).state, 'succeeded');
     assert.equal((await page('/help')).status, 404);
   });
 

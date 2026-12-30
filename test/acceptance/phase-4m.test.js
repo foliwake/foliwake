@@ -211,7 +211,7 @@ describe('multi-site demo: two sites', { skip: SKIP_STORE }, () => {
 
     assert.equal((await json('code', 'release', codeB, '--site', 'a', '--latest-live')).result.state, 'done');
     assert.equal(codeIdOf((await get(ports.live, '/help', 'a.localhost')).body), codeB);
-    assert.equal((await json('code', 'rollback', codeA, '--site', 'a', '--latest-live')).result.state, 'done');
+    assert.equal((await json('code', 'rollback', codeA, '--site', 'a', '--latest-live', '--yes')).result.state, 'done');
     assert.equal(codeIdOf((await get(ports.live, '/help', 'a.localhost')).body), codeA);
 
     const statusBAfter = await json('site', 'status', '--site', 'b');

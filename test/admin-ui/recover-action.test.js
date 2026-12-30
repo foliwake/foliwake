@@ -246,7 +246,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
 
   test('Activity: a command killed on its way to live; a click by keyboard, one request, the row settles', async () => {
     const before = await live();
-    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'help', '--latest-live');
+    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'help', '--latest-live', '--yes');
     const { page, context, sent } = await open('#/sites/a/history/activity');
     const row = page.locator('li[data-kind="unpublish"][data-state="stopped"]');
     await row.waitFor();
@@ -273,7 +273,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
   });
 
   test('a lost answer: the page asks the operation, never sends again, and a reload goes on following', async () => {
-    await killedWhileGoingLive({ arrives: true }, 'page', 'unpublish', 'questions', '--latest-live');
+    await killedWhileGoingLive({ arrives: true }, 'page', 'unpublish', 'questions', '--latest-live', '--yes');
     const { page, context, sent } = await open('#/sites/a/history/activity');
     let answered = false;
     await page.route(`**${RECOVER}`, async (route) => {
@@ -347,7 +347,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
   });
 
   test('a site another host holds: refused as busy, nothing changed, the command stays as advice', async () => {
-    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'help', '--latest-live');
+    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'help', '--latest-live', '--yes');
     const before = await live();
     const hold = `INSERT OR REPLACE INTO state_lock (id, owner, pid, host, command, acquired_at)
       VALUES (1, 'x', 1, 'replaced-container', 'publish', '2026-12-05T10:00:00.000Z')`;
@@ -379,7 +379,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
     const list = page.getByTestId('recover-goes-live').locator('li');
     await list.first().waitFor();
     assert.equal(await list.count(), 1);
-    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'home', '--latest-live');
+    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'home', '--latest-live', '--yes');
     await page.getByTestId('recover-confirm-button').click();
     await page.getByTestId('recover-again').waitFor();
     assert.equal(await list.count(), 2);
@@ -396,7 +396,7 @@ describe('finishing what stopped halfway (real server, browser)', { timeout: 600
   test('what may go live cannot be read: nothing is sent, no button, the reason and the command', async () => {
     await run('preview');
     await run('publish', 'questions');
-    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'questions', '--latest-live');
+    await killedWhileGoingLive({ arrives: false }, 'page', 'unpublish', 'questions', '--latest-live', '--yes');
     const { page, context, sent } = await open('#/sites/a/history/activity');
     const row = page.locator('li[data-state="stopped"]');
     await row.getByTestId('recover-button').waitFor();
