@@ -1,6 +1,7 @@
 // The part of the upload client every caller shares (src/files/upload/client-run.ts), over a server made of answers:
 // which files it knows to be checked after they are stored, that a completion that never answers ends with the time of
 // that check, when it tells the address of an upload and how much the server has, and which refusals it waits out.
+import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
