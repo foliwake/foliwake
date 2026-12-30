@@ -5,7 +5,7 @@
 //
 //   version: 1
 //   indices:
-//     <name>: { include: [<glob>…], exclude: [<glob>…], target: /<…>.json, properties: [<built-in>…] }
+//     <name>: { include: [<glob>…], exclude: [<glob>…], target: /<…>.json, properties: [<property>…] }
 //   sitemap: { source: <index name>, target: /<…>.xml }   # target: default /sitemap.xml
 //
 // Unknown keys are refused at every level; the YAML subset is the one front
@@ -25,7 +25,7 @@ import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffs
 export const QUERY_FILE = 'query.yaml';
 export const QUERY_SCHEMA = 'foliwake-query/1';
 
-export { QUERY_PROPERTIES, type QueryProperty, isBuiltInProperty } from './query-properties.js';
+export { QUERY_PROPERTIES, isBuiltInProperty, isComputedProperty } from './query-properties.js';
 
 export const QUERY_LIMITS = Object.freeze({
   fileBytes: 64 * 1024,
@@ -42,7 +42,7 @@ export interface QueryIndexConfig {
   include: string[];
   exclude: string[];
   target: string;
-  /** Built-in properties (QUERY_PROPERTIES) and page field names, in declared order. */
+  /** Built-in and computed properties (query-properties.ts) and page field names, in declared order. */
   properties: string[];
 }
 

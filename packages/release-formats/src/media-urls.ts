@@ -135,7 +135,8 @@ export function previewMediaUrls(body: Buffer, cdnBase: string, mediaKeys: reado
 const ENGINE_MEDIA_URL = /^\/media\/[0-9a-f]{64}\.[a-z0-9]+$/;
 const MEDIA_ATTRIBUTES: ReadonlySet<string> = new Set(['src', 'srcset', 'href', 'poster']);
 
-function prefixedMediaUrl(url: string, prefix: string): string {
+/** An engine media URL under the asset prefix; any other URL as it is. */
+export function prefixedMediaUrl(url: string, prefix: string): string {
   return ENGINE_MEDIA_URL.test(url) ? `${prefix}${url}` : url;
 }
 

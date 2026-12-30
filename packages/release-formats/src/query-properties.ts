@@ -10,26 +10,43 @@ export type QueryProperty = (typeof QUERY_PROPERTIES)[number];
 // Front matter keys that are neither built-in properties nor page fields: an index cannot list them.
 const NOT_PROPERTIES: readonly string[] = ['path', 'template', 'authoring'];
 
-/** Whether `property` is a built-in property; any other declared property reads the page field of that name. */
+/** Whether `property` is a built-in property. One that is neither built-in nor computed reads a page field. */
 export function isBuiltInProperty(property: string): property is QueryProperty {
   const builtIn: readonly string[] = QUERY_PROPERTIES;
   return builtIn.includes(property);
 }
 
-/** The most properties one index may list. */
-export const QUERY_PROPERTIES_LIMIT = 10;
+/**
+ * Computed row properties: values the engine works out for a page, not text the author wrote. Their names have a
+ * dot, which no page field name has. `image.src` is the URL of the page image (`entry.metadata.image`).
+ */
+export const QUERY_COMPUTED_PROPERTIES = ['image.src'] as const;
+export type QueryComputedProperty = (typeof QUERY_COMPUTED_PROPERTIES)[number];
 
-// A declared property: a built-in property or the name of a page field.
-const isPropertyName = (name: string): boolean =>
+/** Whether `property` is a computed property. */
+export function isComputedProperty(property: string): property is QueryComputedProperty {
+  const computed: readonly string[] = QUERY_COMPUTED_PROPERTIES;
+  return computed.includes(property);
+}
+
+/** The most properties one index may list. */
+export const QUERY_PROPERTIES_LIMIT = 20;
+
+// A declared property: a built-in property, a computed property or the name of a page field.
+const isPropertyName = (name: string): boolean => isComputedProperty(name) || isPageFieldName(name);
+const isPageFieldName = (name: string): boolean =>
   name.length <= PAGE_FIELD_NAME_MAX_LENGTH && PAGE_FIELD_NAME_PATTERN.test(name);
 const PROPERTY_RULE =
-  `use a built-in property (${QUERY_PROPERTIES.join(', ')}) or a page field name ` +
+  `use a built-in property (${QUERY_PROPERTIES.join(', ')}), ` +
+  `a computed property (${QUERY_COMPUTED_PROPERTIES.join(', ')}) or a page field name ` +
   `(a lower-case letter, then lower-case letters, digits and _, at most ${PAGE_FIELD_NAME_MAX_LENGTH} characters)`;
 
 /** The declared `properties` of an index, or null when they were reported. */
 export function readProperties(found: Field | undefined, owner: unknown, field: string, at: Report): string[] | null {
   if (!found) {
-    const kinds = `built-in properties (${QUERY_PROPERTIES.join(', ')}) and page field names`;
+    const kinds =
+      `built-in properties (${QUERY_PROPERTIES.join(', ')}), ` +
+      `computed properties (${QUERY_COMPUTED_PROPERTIES.join(', ')}) and page field names`;
     at(owner, field, `\`properties\` is required: a list of ${kinds}; \`path\` is always included`);
     return null;
   }

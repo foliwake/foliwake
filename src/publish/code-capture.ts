@@ -298,7 +298,8 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       await uploadCode(intent, captured);
       await upload(putContentRelease(store, 'live', crId, crRecord), intent);
       // the first release: indexes may be empty
-      const builtIndexes = await prepareIndexes(crRecord.entries, cdId, intent, captured.code.record);
+      const code = { id: cdId, record: captured.code.record };
+      const builtIndexes = await prepareIndexes({ channel: 'live', entries: crRecord.entries, code, intent });
       await uploadIndexes(builtIndexes, '');
       intent.invalidation = { ...intent.invalidation, urls: indexScope({}, indexFields(builtIndexes)) };
       db.saveIntentBody(intent); // before `prepared` (no transition)

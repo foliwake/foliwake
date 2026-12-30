@@ -377,6 +377,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   folder comes or goes later, start it again.
 - `foliwake dev` from npm runs in Docker and sees the project folder only. A source outside of it is missing
   (`SOURCE_FOLDER_MISSING`): move it inside, or use the engine from a checkout.
+- `foliwake dev` serves no query indexes: their address answers `404`. It does not check `query.yaml` either, and nor does
+  `foliwake page check`. Use `npx @foliwake/site-check`, and look at the index on the preview host.
 - `foliwake dev` sends no `X-Page-Id` or `Content-Language`, and `--remote` leaves out the page fields and icons in
   `<head>`. Test an app that needs them against the preview.
 
@@ -500,6 +502,10 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   ([#21](https://github.com/foliwake/foliwake/issues/21)).
 - Link previews need the site's public address (`liveUrl`), and are left out in the preview. Pages from Google Docs and
   Drupal use the site's picture.
+- **A page gets a picture in an index (`image.src`) only when its front matter has `image`.** Foliwake does not take the
+  first picture of the page by itself. Write `image` on the pages of a catalogue.
+- An index gives one address per picture, of its largest size, and no smaller sizes for `srcset`. Load the pictures with
+  `loading="lazy"`, or resize them in your CDN.
 
 ### Pages in an app {#embedding}
 

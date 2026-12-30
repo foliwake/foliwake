@@ -150,7 +150,29 @@ test('index names, targets (normalised, unique, reserved) and properties (built-
   for (const key of ['template', 'authoring'])
     assert.match(problemsOf(props(`[${key}]`)), new RegExp(`"${key}" is a front matter key the index cannot list`));
   assert.match(problemsOf(props('title')), /must be a list/);
-  assert.match(problemsOf(props(`[${Array(11).fill('title').join(', ')}]`)), /at most 10/);
+});
+
+const withProperties = (list) =>
+  oneIndex(`    include: ["/**"]\n    target: /a.json\n    properties: [${list.join(', ')}]\n`);
+
+test('image.src is the one computed property; every other name with a dot is refused with the allowed names', () => {
+  const listed = ['image', 'image.src', 'title'];
+  assert.deepEqual(parse(withProperties(listed)).config.indices[0].properties, listed);
+  assert.match(problemsOf(withProperties(['image.src', 'image.src'])), /"image\.src" is listed twice/);
+  const dotted = ['image.srcset', 'image.alt', 'image.', '.src', 'Image.src', 'image.src.x', 'title.src', 'pageImage'];
+  for (const name of dotted) {
+    const allowed =
+      `property "${name}" is not a property name; use a built-in property (id, title, description, lang), ` +
+      'a computed property (image.src) or a page field name (a lower-case letter, then lower-case letters, digits ' +
+      'and _, at most 32 characters)';
+    assert.ok(problemsOf(withProperties([name])).endsWith(allowed), problemsOf(withProperties([name])));
+  }
+});
+
+test('an index lists at most 20 properties', () => {
+  const names = (count) => Array.from({ length: count }, (_, i) => `field_${i}`);
+  assert.equal(parse(withProperties(names(20))).config.indices[0].properties.length, 20);
+  assert.match(problemsOf(withProperties(names(21))), /21 properties are listed; at most 20 are allowed/);
 });
 
 test('encoding: strict UTF-8 (a U+FFFD character in a comment is valid; malformed bytes are not)', () => {

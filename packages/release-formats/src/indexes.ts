@@ -6,6 +6,8 @@ import type { KeyPrefix } from '@foliwake/versioned-repository/foliwake-records'
 export const INDEX_SCHEMA = 'foliwake-index/1';
 /** Version of the row extraction; part of every index object, so a change changes every digest. */
 export const INDEX_EXTRACTOR_VERSION = 1;
+/** The version of an index that lists a computed property (query-properties.ts). Every other index keeps version 1. */
+export const COMPUTED_INDEX_EXTRACTOR_VERSION = 2;
 export const INDEX_TYPE = 'application/json';
 
 export const INDEX_LIMITS = Object.freeze({
