@@ -69,9 +69,10 @@ with exit code 2 and publishes nothing.
 
 **New site code goes live with the pages.** When your last commit has code that is not live yet, `publish` asks once
 and releases it for the whole site, also when you named one file. In a script that needs `--yes --with-code`. The server
-prepares the pages anew for it, with what Media has now. When pictures or files of your pages are not those of the preview
-you looked at any more, it stops. It cannot see a changed alt text in Media, and says so. Redirects can go live with it: it
-tells how many. See [roll out frontend code](/guide/code-rollout).
+prepares the pages anew for it, with what Media has now. When it sees that pictures or files of your pages are not those of
+the preview you looked at any more, it stops. It cannot always tell: it then names the pages, and it never sees a changed alt
+text in Media. Redirects can go live with it: it
+tells how many, and asks a second time when more of them turn up while the pages are prepared. See [roll out frontend code](/guide/code-rollout).
 
 The preview's address goes on using the live code until then: it does not show a new style, and a page with a new
 component may not open there. Look at new code with `foliwake dev` first, or
@@ -146,7 +147,8 @@ It changes nothing. It prints, in this order:
 
 Read the warnings first: a picture that is gone is easy to miss on the page itself.
 
-With `--page` the printed command publishes only this page. With new site code every live page is still built again.
+With `--page` the printed command publishes only what is shown: this page, or two when one of them moved to the address of
+the other. With new site code every live page is still built again.
 
 ## Undo {#undo-a-publication-take-a-page-off-live}
 
