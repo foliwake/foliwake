@@ -2036,6 +2036,28 @@ foliwake operation cancel [ID] [flags]
 foliwake operation cancel co_…
 ```
 
+### `foliwake operation gc`
+
+Show how much the long lists of old operations hold, and what of them could go
+
+Only reads: removing them is not there yet. An old sync keeps a list of its items. An old preview or publication keeps the details of the pages it prepared; those could go, the IDs of its pages stay. Shows how much of that is older than 7, 14, 30 and 90 days, what stays and why, and what blocks a site. Reads the state databases on this computer, never the store. SQLite may make its files `-wal` and `-shm` beside them.
+
+```text
+foliwake operation gc [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
+| `--debug` | print the underlying error, paths included, on stderr |
+| `--json` | Format output as json. |
+| `--site <value>` | only this site (default: every site of the configuration) |
+
+```bash
+foliwake operation gc
+foliwake operation gc --site my-site --json
+```
+
 ### `foliwake operation get`
 
 One long operation: its state, stage, delivery and result (core operations.get)

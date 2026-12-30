@@ -100,7 +100,7 @@ const WRITERS = {
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
 const WRITE_CALL =
-  /\.(putCreateOnly|putIfMatch|putStreamCreateOnly|completeMultipartCreateOnly|putPart)\(|\bputImmutable(Stream)?\(/;
+  /\.(putCreateOnly|putIfMatch|putStreamCreateOnly|completeMultipartCreateOnly|putPart)\(|\b(putImmutable(Stream)?|createImmutable)\(/;
 
 async function sourceFiles() {
   const files = [];

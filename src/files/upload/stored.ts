@@ -190,14 +190,10 @@ async function checkNow(store: Store, file: DeclaredFile, run: CheckRun = {}): P
   return checked.problem ? { problem: { ...checked.problem, ...withWayOut(file, checked.problem) } } : checked;
 }
 
-/** The same: null when the bytes and the format's check pass. */
-export const checkStored = async (store: Store, file: DeclaredFile, run?: CheckRun): Promise<StoredProblem | null> =>
-  (await checkNow(store, file, run)).problem;
-
 /** Why a large object is refused, and the mark of that object: another one under its key has another mark. */
 export type LargeProblem = { refusal: Refusal; revision: string | null };
 
-/** The same for a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
+/** The check of a large `stream` object, outside any request: minutes of reading and checking (large-checks.ts). */
 export async function checkLarge(
   store: Store,
   file: DeclaredFile,
@@ -224,8 +220,8 @@ function notingRevision(store: Store) {
 }
 
 /** The mark of the object that is stored now; null when there is none, or the store gives none. */
-export async function revisionOf(store: Store, key: string): Promise<string | null> {
-  const found = await store.getStream?.(key, { range: 'bytes=0-0' });
+export async function revisionOf(store: Store, key: string, signal: AbortSignal): Promise<string | null> {
+  const found = await store.getStream?.(key, { range: 'bytes=0-0', signal });
   if (found?.status !== 'ok') return null;
   void found.stream.cancel().catch(() => {});
   return found.token;
@@ -242,13 +238,41 @@ async function outcomeOf(checking: Promise<FileCheck>): Promise<StoredCheck> {
   }
 }
 
-// The same with what the check holds of the object in the budget, for which it waits as long as the check may take.
-async function checkWithin(store: Store, file: DeclaredFile, run: CheckRun = {}, bodies?: BodyBudget) {
-  if (bodies === undefined) return checkNow(store, file, run);
-  const release = await inCheckTime(file, run, (signal) => bodies.reserveWhenFree(heldByCheck(file), signal));
+/** What the store keeps in memory of an object while it sends it, or any range of it: nothing, or the whole object. */
+export async function heldByRead(store: Store, file: DeclaredFile): Promise<number> {
+  if (store.heldByStream) return store.heldByStream(file.key);
+  return store.getStream ? 0 : file.bytes;
+}
+
+/** What a read of a stored object holds beside what its store does, and how long it may wait for room. */
+interface StoredReading {
+  more?: number;
+  run?: CheckRun | undefined;
+}
+
+/**
+ * Runs `work`, which reads the stored object, with what the store holds of it and `more` bytes in the budget. It waits
+ * for room as long as a check of the file may take.
+ */
+export async function readingStored<T>(
+  { store, bodies }: { store: Store; bodies: BodyBudget },
+  file: DeclaredFile,
+  { more = 0, run = {} }: StoredReading,
+  work: () => Promise<T>,
+): Promise<T> {
+  let release = () => {};
+  let isOver = false;
+  const take = async (signal: AbortSignal): Promise<void> => {
+    const taken = await bodies.reserveWhenFree(more + (await heldByRead(store, file)), signal);
+    // The wait may have been given up in the moment there was room.
+    if (isOver) taken();
+    else release = taken;
+  };
   try {
-    return await checkNow(store, file, run);
+    await inCheckTime(file, run, take);
+    return await work();
   } finally {
+    isOver = true;
     release();
   }
 }
@@ -271,7 +295,9 @@ export async function storedState(
   const isApart = isReadApart(file, run);
   if ((isApart || !verifyExisting) && (await hasReceipt(store, file))) return { status: 'present' };
   if (isApart) return { status: 'unverified' };
-  const checked = await checkWithin(store, file, run, bodies);
+  const check = () => checkNow(store, file, run);
+  const reading = { more: heldByCheck(file), run };
+  const checked = await (bodies ? readingStored({ store, bodies }, file, reading, check) : check());
   if (checked.problem) {
     const { code, message, fix } = checked.problem;
     return { status: 'refused', refusal: { code, message }, fix };

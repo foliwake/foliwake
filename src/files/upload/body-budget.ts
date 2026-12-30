@@ -1,6 +1,7 @@
 // The bytes of files a server process holds whole at once, whatever they are and whoever sends them: a body sent whole,
 // while it is received, checked and stored; a file that came in parts, while its completion checks it; a stored object
-// without a receipt, while it is checked. What the check needs beside the file (a copy on its thread, the memory of a
+// without a receipt, while it is checked. What a store keeps in memory while it sends an object counts too (a local
+// folder reads an object of one row whole). What a check needs beside the file (a copy on its thread, the memory of a
 // decoder) is not counted. A step reserves the bytes before it reads one of them and gives them back when it ends,
 // however it ends: stored, refused, cut off or timed out. One larger than the whole budget is taken alone.
 //
@@ -18,7 +19,7 @@ export const BODIES_MAX_BYTES = 128 * 1024 * 1024;
 export class BodyBudget {
   #held = 0;
   /** Told when bytes were given back. */
-  #waiting: (() => void)[] = [];
+  readonly #waiting = new Set<() => void>();
 
   constructor(readonly maxBytes: number = BODIES_MAX_BYTES) {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new RangeError('a body budget is a positive size');
@@ -31,7 +32,7 @@ export class BodyBudget {
 
   /** Reserves `bytes`; the release (callable more than once), or null when the budget cannot hold them now. */
   reserve(bytes: number): (() => void) | null {
-    const fits = this.#held === 0 || this.#held + bytes <= this.maxBytes;
+    const fits = bytes === 0 || this.#held === 0 || this.#held + bytes <= this.maxBytes;
     if (!fits) return null;
     this.#held += bytes;
     let released = false;
@@ -39,7 +40,7 @@ export class BodyBudget {
       if (released) return;
       released = true;
       this.#held -= bytes;
-      for (const look of this.#waiting.splice(0)) look();
+      for (const look of [...this.#waiting]) look();
     };
   }
 
@@ -49,7 +50,19 @@ export class BodyBudget {
       signal.throwIfAborted();
       const release = this.reserve(bytes);
       if (release !== null) return release;
-      await unlessAborted(new Promise<void>((resolve) => this.#waiting.push(resolve)), signal);
+      await this.#change(signal);
+    }
+  }
+
+  /** Until bytes are given back. */
+  async #change(signal: AbortSignal): Promise<void> {
+    let look = () => {};
+    const changed = new Promise<void>((resolve) => (look = resolve));
+    this.#waiting.add(look);
+    try {
+      await unlessAborted(changed, signal);
+    } finally {
+      this.#waiting.delete(look);
     }
   }
 }

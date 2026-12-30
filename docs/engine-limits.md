@@ -223,9 +223,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - An original has at most the site's image limit (20 MB by default) and never more than 64 MB, also where an
     installation's image ceiling is higher. Sent this way it goes in one request, without a batch check; the uploads for
     the media catalog (`/media/files/`) take one over 16 MiB in parts that resume, which `foliwake asset` uses; the
-    dashboard sends a picture whole. The files API's per-minute limit counts each one, and a server holds at most 128
-    MB of whole bodies at once, those of other files included (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not
-    configurable yet.
+    dashboard sends a picture whole. The files API's per-minute limit counts each one, and a server holds at most 128 MB of
+    whole bodies at once, those of other files included (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not
+    configurable yet. Not in it: a stored file without a receipt that `media.create` or `media.addVersion` checks (one
+    at a time for each site), the check of a large file (one in a server process), and pictures the dashboard shows or
+    sends (four of each at once).
   - A site without the `files` setting still takes originals from members who may upload files; no storage quota
     bounds them yet.
   - Animated originals come later: an animated GIF, WebP or AVIF and an APNG are refused
@@ -1222,6 +1224,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   longer ago than `keepDays` and is removed, restart `dev`.
 - The state database keeps the whole record of every operation, however old, with its full result, and there is no
   command to shorten it yet. On a site with months of history it can reach hundreds of megabytes.
+  `foliwake operation gc` shows, without changing anything, how much the lists of old syncs, previews and
+  publications hold, by age, and what blocks a site: work or a storage reset that is not finished, a record that is
+  missing or cannot be read, or a state folder of another site. It reads each database in one transaction, during which the server's `-wal` file can grow.
+  Measured on a generated database of 500 MB, on a laptop: 2.7 s, and about 75 MB of memory above the start of the
+  process. SQLite may make an empty `-wal` and a `-shm` file beside a database that nobody has open.
 
 ### Author view (`/_foliwake/view/<document>`)
 
