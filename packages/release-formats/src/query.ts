@@ -25,7 +25,7 @@ import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffs
 export const QUERY_FILE = 'query.yaml';
 export const QUERY_SCHEMA = 'foliwake-query/1';
 
-export { QUERY_PROPERTIES, isBuiltInProperty, isComputedProperty } from './query-properties.js';
+export { QUERY_PROPERTIES, type QueryProperty, isBuiltInProperty, isComputedProperty } from './query-properties.js';
 
 export const QUERY_LIMITS = Object.freeze({
   fileBytes: 64 * 1024,

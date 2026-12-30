@@ -196,11 +196,19 @@ indices:
 
 | Property | The cell |
 |---|---|
-| `id`, `title`, `description`, `lang` | The page's own. |
+| `id`, `title`, `description` | The page's own. |
+| `lang` | The page's own, else `en`. |
 | `image.src` | The address of the page's picture, or `""` without one. |
-| any other name | The [page field](/guide/writing-content) of that name, as the author wrote it. A list is JSON text. |
+| a page field name: a lower-case letter, then lower-case letters, digits and `_`, at most 32 characters | The [page field](/guide/writing-content) of that name, as the author wrote it. A list is JSON text. |
 
 A long index is read in parts, with `?offset=` and `?limit=` (at most 1,000 rows at a time).
+
+::: warning Update first, then use `image.src` or more than 10 properties
+Either one needs newer versions. Before a code release has `image.src`, or an index with 11 to 20 properties, update
+every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and `@foliwake/site-check`.
+An older server refuses such a code release, and with one live it can neither publish nor preview the site. Before you go
+back to an older server, make a code release live that has neither.
+:::
 
 ### A catalogue with pictures {#catalogue-with-pictures}
 
@@ -256,8 +264,6 @@ for (const page of data) {
 - Pictures under `/media/` are public once a page that shows them is published. With access control on, an index is open
   only if every page it lists is open: one restricted page closes the whole index.
 - Pages that are live already need no new publication: the column is there with the code release that adds it.
-- **Update the server and the [Worker origin](/guide/deploy-cloudflare-worker) before a code release uses `image.src`.**
-  An older engine refuses the name, and with such code live it can neither publish nor preview the site.
 
 A page without `image` has no picture here: Foliwake does not choose one, and does not give the smaller sizes of it yet
 ([limitations](/reference/limitations#head-and-chrome)).

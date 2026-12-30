@@ -520,10 +520,16 @@ Additive: no migration of stored records.
   - An index that lists a computed property has extractor version 2. Every other index keeps version 1, and with it its
     bytes, digest and ETag.
   - Entries published before the amendment work: nothing is compiled again and no body is read.
-  - Older engines: an origin or a Worker serves an index of version 2 as it is, since it neither parses `query.yaml` nor
-    depends on the version. A publisher refuses new code with the name (`CODE_RELEASE_INVALID`); with such code live, its
-    publications, unpublications and previews fail with `PUBLISH_INDEX_INVALID`, and live is unchanged. Its full rollback
-    to a release without the name works.
+- **Older engines (amendment 2026-12-30).** Two things in `query.yaml` are refused by a publisher from before this
+  amendment: the name `image.src`, and an index with 11 to 20 properties, whatever they are. The second leaves no other
+  mark: such an index has extractor version 1.
+  - That publisher refuses new code with either (`CODE_RELEASE_INVALID`). With such code live, its publications,
+    unpublications and previews fail with `PUBLISH_INDEX_INVALID`, and live is unchanged. Its full rollback to a release
+    whose code has neither works.
+  - An older origin or Worker serves these indexes as they are: it neither parses `query.yaml` nor depends on the
+    extractor version.
+  - So every publisher of the site, and `@foliwake/site-check`, is updated before a code release uses either. Before a
+    publisher is downgraded, a code release that has neither is live again.
 
 ## 4. The commit point
 

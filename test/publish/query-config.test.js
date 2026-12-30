@@ -159,7 +159,7 @@ test('image.src is the one computed property; every other name with a dot is ref
   const listed = ['image', 'image.src', 'title'];
   assert.deepEqual(parse(withProperties(listed)).config.indices[0].properties, listed);
   assert.match(problemsOf(withProperties(['image.src', 'image.src'])), /"image\.src" is listed twice/);
-  const dotted = ['image.srcset', 'image.alt', 'image.', '.src', 'Image.src', 'image.src.x', 'title.src', 'pageImage'];
+  const dotted = ['image.srcset', 'image.alt', 'image.', '.src', 'Image.src', 'image.src.x', 'title.src'];
   for (const name of dotted) {
     const allowed =
       `property "${name}" is not a property name; use a built-in property (id, title, description, lang), ` +
@@ -388,4 +388,28 @@ test('sitemap.target: an .xml path outside the reserved prefixes; default /sitem
   assert.match(problemsOf(withTarget('/media/sitemap.xml')), /sitemap\.target.*reserved prefix \/media\//);
   assert.match(problemsOf(withTarget('/News/Sitemap.xml')), /sitemap\.target.*normalised path/);
   assert.match(problemsOf(withTarget('[1]')), /sitemap\.target.*must be a path/);
+});
+
+test('sitemap.target beside image.src, every refused form, and a target without a source', () => {
+  const withSitemap = (fields) => `${withProperties(['title', 'image.src'])}sitemap:\n${fields}`;
+  const { config } = parse(withSitemap('  source: a\n  target: /news/sitemap.xml\n'));
+  assert.deepEqual(config.sitemap, { source: 'a', target: '/news/sitemap.xml' });
+  assert.equal(parse(withSitemap('  source: a\n')).config.sitemap.target, '/sitemap.xml');
+  const normalised =
+    'must be a normalised path: lower-case segments of a-z, 0-9, -, _ and . that do not start with a dot ' +
+    '(no empty, . or .. segments)';
+  const refused = {
+    '/news/sitemap.json': 'must end in .xml',
+    'news/sitemap.xml': 'must be an absolute path (start with /)',
+    '/news//sitemap.xml': normalised,
+    '/news/../sitemap.xml': normalised,
+    '/news/.xml': normalised,
+    '/code/sitemap.xml': 'is under the reserved prefix /code/',
+    [`/${'a'.repeat(200)}.xml`]: 'is longer than 200 characters',
+  };
+  for (const [target, problem] of Object.entries(refused)) {
+    const found = problemsOf(withSitemap(`  source: a\n  target: ${target}\n`));
+    assert.ok(found.endsWith(`sitemap.target: target ${JSON.stringify(target)} ${problem}`), found);
+  }
+  assert.match(problemsOf(withSitemap('  target: /news/sitemap.xml\n')), /`sitemap\.source` is required/);
 });

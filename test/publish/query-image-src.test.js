@@ -128,7 +128,7 @@ async function interleaved(site, armed, start, other) {
 
 /**
  * Path → the channel whose index it builds, and `run`, which starts from a site with an asset prefix and nothing
- * published, and leaves `cover` in that index.
+ * published, and leaves `cover` in that index. `prefix`: where the picture then is, when not under PREFIX on live.
  */
 const PATHS = {
   publish: { channel: 'live', run: (site) => publish(site, ['cover']) },
@@ -143,6 +143,18 @@ const PATHS = {
           (second) => second.publish({ ...by, pages: ['plain'] }),
         ),
       ),
+  },
+  'a publication that rebases onto code with another prefix': {
+    channel: 'live',
+    prefix: '/other/_fw',
+    run: async (site, armed) => {
+      const start = () => site.publisher.publish({ ...by, pages: ['cover'] });
+      const newPrefix = async (publisher) => {
+        const codeRelease = await preparedCode({ ...site, publisher }, { 'site.yaml': siteYaml('/other/_fw') });
+        return publisher.promoteCode({ ...by, codeRelease });
+      };
+      done(await interleaved(site, armed, start, newPrefix));
+    },
   },
   'the recovery of a publication': {
     channel: 'live',
@@ -213,7 +225,7 @@ async function migrated(site) {
   return migration.siteRelease;
 }
 
-for (const [name, { channel, run }] of Object.entries(PATHS)) {
+for (const [name, { channel, prefix = channel === 'live' ? PREFIX : '', run }] of Object.entries(PATHS)) {
   const expected = channel === 'live' ? 'under the asset prefix' : 'at the root of the preview host';
   test(`${name}: the picture is ${expected}`, T, async () => {
     const armed = { beforeCas: null };
@@ -226,7 +238,6 @@ for (const [name, { channel, run }] of Object.entries(PATHS)) {
       await run(site, armed);
       const image = (await recorded(site, channel))['/cover'];
       assert.match(image, MEDIA_URL, 'the entry has no prefix');
-      const prefix = channel === 'live' ? PREFIX : '';
       assert.equal((await column(site, channel, 'image.src'))['/cover'], prefix + image);
     });
   });

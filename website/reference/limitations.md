@@ -502,8 +502,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   ([#21](https://github.com/foliwake/foliwake/issues/21)).
 - Link previews need the site's public address (`liveUrl`), and are left out in the preview. Pages from Google Docs and
   Drupal use the site's picture.
-- **A page gets a picture in an index (`image.src`) only when its front matter has `image`.** Foliwake does not take the
-  first picture of the page by itself. Write `image` on the pages of a catalogue.
+- **A page gets a picture in an index (`image.src`) only when it has an `image`.** Foliwake does not take the
+  first picture of the page by itself. Write `image` on the pages of a catalogue, or let a
+  [path mapping](/guide/connect-google-drive#map-folders-to-page-paths) give it.
 - An index gives one address per picture, of its largest size, and no smaller sizes for `srcset`. Load the pictures with
   `loading="lazy"`, or resize them in your CDN.
 
