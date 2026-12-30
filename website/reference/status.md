@@ -68,8 +68,7 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Mail | The server sends sign-in links through Resend; without mail, an operator prints them. See [accounts](/guide/accounts). |
 | Several sites | One server runs many sites, each with its own storage, state and addresses. See [run Foliwake for a team](/guide/run-for-a-team). |
 | Sites on the server | The server keeps the settings of its sites, with their history; `foliwake site` creates, links, changes and deletes them. See [create a site](/guide/docker-installation#create-a-site-on-it). |
-| Backup of the data | `foliwake docker backup` and `restore` save and bring back the data volume; an S3 or R2 bucket is not in it. See [back up and restore](/guide/docker-installation#back-up-and-restore). |
-| One archive for a lost server | The engine puts the data and the server's settings into one archive. Today you run it with `docker run`, not with `foliwake docker`. See [bring a lost server back](/guide/docker-installation#bring-a-lost-server-back-from-one-archive). |
+| Backup of an instance | `foliwake docker backup` and `restore` save and bring back the data, the settings and the image that ran, in one archive; an S3 or R2 bucket is not in it. No timer and no copy elsewhere yet. See [backup and restore](/guide/backup-and-restore). |
 | Storage move | The owner moves a site to another disk or bucket under **Settings › Storage**. It is refused once the site has a media catalog, and for files over 256 MiB. See [limitations](/reference/limitations#storage-move-large-files). |
 | Storage graph | An admin sees which stored files a page uses and whether one is missing: on **Pages** in the dashboard, or with `foliwake inspect page`. See [the storage graph](/guide/configuration-storage#storage-graph). |
 

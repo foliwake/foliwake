@@ -57,9 +57,10 @@ An instance is a [Compose](https://docs.docker.com/compose/) project on the curr
 | `foliwake docker start` / `stop` / `restart [name]` | The containers; data and settings stay |
 | `foliwake docker logs [name] [-f] [--since 10m] [--service jaeger]` | The log (it holds sign-in links: keep it private) |
 | `foliwake docker link [name] [--email …]` | A new one-time sign-in link |
-| `foliwake docker update [name] [--image …] [--no-backup]` | Pulls the image; when it changed, backs up the data, recreates the server and drops cached HTML; prints the rollback command |
-| `foliwake docker backup [name] [--out …]` | The data volume as one private archive on this computer; the server may run |
-| `foliwake docker restore [name] --from … [--replace]` | That archive back into the volume, the instance stopped |
+| `foliwake docker update [name] [--image …] [--no-backup]` | Pulls the image; when it changed, backs up the instance, recreates the server and drops cached HTML; prints the rollback command |
+| `foliwake docker backup [name] [--out …] [--include <file>]` | The data, the settings and which image ran, as one private archive on this computer; the server may run |
+| `foliwake docker restore [name] --from … [--replace] [--image …]` | The instance back from that archive, on a new computer too; the server stays stopped |
+| `foliwake docker compare [name]` | Each site against its storage, after a restore; changes nothing |
 | `foliwake docker configure [name] --traces … / --cache … / --port … / …` | Changes settings and recreates; the data volume stays |
 | `foliwake docker remove [name] [--delete-data]` | Removes the containers; keeps the data volume unless asked |
 | `foliwake docker exec [name] -- <args>` | The CLI inside the container, e.g. `-- account invite --email …` |
@@ -90,12 +91,12 @@ They are kept in the instance's `.env` (0600) and passed to the container's envi
 foliwake docker update                      # pull; when the image changed: back up, recreate, refresh cached HTML
 foliwake docker update --no-backup          # the same without the backup
 foliwake docker update --image ghcr.io/foliwake/foliwake:sha-<short>   # pin a tag or digest (also: roll back)
-foliwake docker remove                      # containers gone; data kept in foliwake_data
+foliwake docker remove                      # containers gone; data kept in foliwake_data, backups in the settings folder
 foliwake docker remove --delete-data        # also the data: type the name to confirm (in a terminal, always);
                                             # without a terminal --delete-data --yes
 ```
 
-A failed pull (a registry sign-in that expired, no network) stops `update` and changes nothing. An image you built on this engine is installed with `--pull missing`; `update` cannot check it against a registry, and pins one with `update --image <id> --pull missing` (the rollback command `update` prints for a local build). When the image changed, `update` first backs up the data volume (`docker backup`, below) and, once the new server runs, drops every site's cached HTML from its caches (`foliwake data refresh-caches` in the container), since the old engine composed it; a cache it cannot reach is reported and the update stands. After `remove`, `foliwake docker list` shows the instance as "data only", and `foliwake docker install` with the same name offers to use its sites and accounts again (no owner e-mail needed then).
+A failed pull (a registry sign-in that expired, no network) stops `update` and changes nothing. An image you built on this engine is installed with `--pull missing`; `update` cannot check it against a registry, and pins one with `update --image <id> --pull missing` (the rollback command `update` prints for a local build). When the image changed, `update` first backs up the instance (`docker backup`, below) and, once the new server runs, drops every site's cached HTML from its caches (`foliwake data refresh-caches` in the container), since the old engine composed it; a cache it cannot reach is reported and the update stands. After `remove`, `foliwake docker list` shows the instance as "data only", and `foliwake docker install` with the same name offers to use its sites and accounts again (no owner e-mail needed then).
 
 ### Without the CLI: docker run or Compose
 
@@ -253,108 +254,33 @@ Restarting or recreating the container with the same volume keeps everything. Th
 ### Back up and restore
 
 ```sh
-foliwake docker backup                      # → ~/.config/foliwake/docker/<name>/backups/<name>-<time>.tar.gz
-foliwake docker backup --out ./foliwake.tar.gz
-foliwake docker stop
-foliwake docker restore --from ./foliwake.tar.gz --replace   # type the name to confirm (or --yes)
+foliwake docker backup                       # the server keeps running; one private archive on this computer
+foliwake docker restore --from <archive>     # on a new computer: data, settings and the image that ran
+foliwake docker compare                      # each site against its storage; changes nothing
 foliwake docker start
 ```
 
-`backup` runs while the server runs: every database in the volume is copied consistently (SQLite `VACUUM INTO`), the other files as they are; caches the server rebuilds (media variants, source download caches) are left out. Each database is consistent in itself; a publication that runs during the backup may be in one database and not yet in another, so take backups between publications when you can. The archive holds the server's secrets (`foliwake.env`, the sign-in secret, stored credentials): it is written private (0600); keep it so. A bucket on S3 or R2 is not in it: back that up with your provider.
+The archive has the data volume, the instance's `.env` and `compose.yaml`, and which image ran. It holds the server's
+secrets and is not encrypted. An S3 or R2 bucket is not in it. [Backup and restore](/guide/backup-and-restore) has all of
+it: a backup every night, an encrypted copy elsewhere, and the monthly check.
 
-**Size of a backup.** Published pages, code and media are in the storage, so a backup is mostly the source snapshots (the files as the last syncs fetched them), the databases and each site's code checkout with its Git history. The server keeps a checkout about as large as its repository: it cleans one that has grown by itself, within about an hour. Foliwake removes old snapshots after a sync, by the [setting `snapshots`](/guide/configuration-storage#snapshots) (30 days by default), but not those of a paused source. To see what each reason keeps, and to remove the rest before a backup:
-
-```sh
-foliwake docker exec -- source gc --site <site>            # a dry run: what would go, and the bytes each reason keeps
-foliwake docker exec -- source gc --site <site> --apply
-```
-
-`restore` refuses while the instance runs. An empty volume takes the archive as it is; a volume with data needs `--replace`, which deletes that data first. To move to another computer, `install` an instance there, then stop it and restore with `--replace`. Without the CLI: `docker run --rm -v foliwake_data:/data -v "$PWD":/backup ghcr.io/foliwake/foliwake:main data backup --out /backup/foliwake.tar.gz` (and `data restore --from … --replace` with the server stopped).
-
-A restore unpacks and checks the whole archive beside the present data, in the same volume, and only then puts it in
-their place. An archive that is cut off or damaged, that does not fit on the disk, or that has names or links leading out
-of the folder is refused, and the volume stays as it is. When a restore is stopped, the old or the new data is there,
-whole; the next start of the server, the next backup or the next restore finishes it. So with `--replace` the old and the
-new data must both fit on the disk for a moment.
+A restore unpacks and checks the whole archive beside the present data and only then puts it in their place. An archive
+that is damaged, that does not fit on the disk, or that has names or links leading out of the folder is refused, and the
+data stay as they are. When it is stopped, the old or the new data are there, whole; the next start, backup or restore
+finishes it.
 
 **Finish a restore that was stopped with the image that began it, or a newer one.** Images of `@foliwake/cli` 0.29.0 and
 older do not know of a stopped restore: a server of such an image can start on half of the data and make new files where
 some are missing. A newer image then changes and deletes nothing, and says where both copies are, in the folder
 `.restore` of the volume. Restore the archive into a new volume then, and keep the old one until you need nothing of it.
-While a restore runs, no server starts on its volume.
-
-A backup keeps every file and folder, and every relative link that stays inside the data, also through other links. Only
-the caches that the server fills again are left out. Something that an archive cannot keep stops the backup, which names
-it: a link that leaves the data or has an absolute target, a socket, a pipe or a device. `foliwake docker update` makes a
-backup first, so it stops too, and the server goes on with its image. To go on:
-
-1. Remove what is named, or put a relative link to a place inside the data there, and run the update again. A link in a
-   site's checkout comes from its repository: change it there too.
-2. Or save the volume in another way and update without a backup: `foliwake docker update --no-backup`.
 
 ### Bring a lost server back from one archive
 
-`foliwake docker backup` saves the data. A lost computer also takes the instance's settings with it: the `.env` with its
-storage keys, and `compose.yaml`. The engine can put all of it into one archive. `foliwake docker` has no flag for that
-yet, so run the engine's own command with the image of your server. For the default instance `foliwake`:
+The steps are in [Backup and restore](/guide/backup-and-restore#bring-a-lost-server-back).
 
-```sh
-settings=~/.config/foliwake/docker/foliwake
-image=$(docker inspect --format '{{.Image}}' foliwake-foliwake-1)     # the image the server runs
-digest=$(docker image inspect --format '{{join .RepoDigests " "}}' "$image")
-mkdir -p -m 700 backups
-docker run --rm --network none --user 0 \
-  -v foliwake_data:/data -v "$settings":/instance:ro -v "$PWD/backups":/backup \
-  "$image" data backup --out "/backup/foliwake-$(date +%Y-%m-%d-%H%M).tar.gz" --instance /instance \
-  --image "$image" --image-digest "$digest"
-```
-
-`--include <path>` adds a file, as often as you need it: the settings of your proxy, a dump of your CMS. Mount it into the
-container as well (`-v /etc/caddy/Caddyfile:/proxy/Caddyfile:ro … --include /proxy/Caddyfile`).
-
-An included SQLite database is recognised by its content and copied with its last changes, when its folder is mounted and
-not the file alone. If that is not possible, the command asks for a finished dump.
-
-**The server keeps running, and the archive is one moment of it.** The command copies, and then checks that no operation
-ran and that no database, file or setting changed meanwhile. Otherwise it throws the copy away and makes it again, at
-most 5 times within an hour; then it fails with exit code 1 and says what was in the way.
-
-**Do not run it during `foliwake docker update`.** The two do not exclude each other yet. Only one backup or restore of a
-volume runs at a time, so an update stops at its own backup while this one runs; and a server that starts, or settings
-that change, end this one or make it copy again. But an update writes the new settings before it downloads the image: a
-backup made in just that time has the new `.env` beside the old data. The manifest names the image that really ran.
-
-**The archive holds secrets**, among them the storage keys. It is written private (0600) and is not encrypted: keep it
-where nobody else can read it. A bucket on S3 or R2 is not in it; back that up with your provider. The file
-`.backup-snapshots/foliwake-backup.json` in it is the manifest, without secrets: the time, the engine, the image
-that the server ran, the sites with their storage addresses and their live and preview releases as the server's state knew them. The size and
-SHA-256 of every file are in `foliwake-files.jsonl` beside it.
-
-To bring the server back, on a computer with Docker, into a volume and a settings folder that do not exist yet:
-
-```sh
-settings=~/.config/foliwake/docker/foliwake
-mkdir -p -m 700 "$settings"
-docker run --rm --network none --user 0 \
-  -v foliwake_data:/data -v "$settings":/instance -v "$PWD/backups":/backup:ro \
-  <the image of the backup> data restore --from /backup/<archive>.tar.gz --settings /instance
-```
-
-The data and the settings folder must lie apart from one another, and the archive outside of the data. It never writes over data or settings, puts the settings back as private files (0600, the included files below
-`include/`), and does not start the server. Before you do, read `.env` (addresses, ports, `FOLIWAKE_IMAGE`), and make sure
-that the old server does not run any more: two servers must not publish into the same buckets. Then compare each site with
-its bucket, and start:
-
-```sh
-cd "$settings"
-docker compose run --rm --no-deps foliwake data compare    # reads only; exit code 1 when something differs
-docker compose up -d --wait
-```
-
-`data compare` says for the live and the preview release of each site whether the bucket has the one that the restored
-state knows. **The bucket is newer** when something was published after the backup. Visitors get what the bucket has, but
-a sync, a preview or a publication of that site can be refused (`SOURCE_STATE_STALE`): a newer backup helps, if there is
-one.
+The manifest of an archive is the file `.backup-snapshots/foliwake-backup.json` in it, without secrets: the time, the
+engine, the image that the server ran, and the sites with their storage addresses and their live and preview releases as
+the server's state knew them. The size and SHA-256 of every file are in `foliwake-files.jsonl` beside it.
 
 ## Settings
 

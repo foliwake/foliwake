@@ -100,6 +100,7 @@ export default defineConfig({
         text: 'Run Foliwake',
         items: [
           { text: 'Install with Docker', link: '/guide/docker-installation' },
+          { text: 'Backup and restore', link: '/guide/backup-and-restore' },
           { text: 'Run Foliwake for a team', link: '/guide/run-for-a-team' },
           { text: 'Configuration and storage', link: '/guide/configuration-storage' },
           { text: 'Accounts, roles and sign-in', link: '/guide/accounts' },
