@@ -1,7 +1,10 @@
 // One `:::name word` block of a Markdown lesson as a Google Docs block form (layout.ts), a three-column table:
 //   - one merged row, the caption `<block label> (<word>)` (form-table.js reads it);
 //   - per field the block uses, one merged row: the field's label (in the lesson's language) on its own line, then
-//     the value; a heading field is its heading line alone, without a label;
+//     the value; a block's first heading field (a question's prompt) is its heading line alone, without a label.
+//     Every later heading field is labelled: the reader gives an unlabelled heading line to the first heading field
+//     after those already given (form-table.js nextHeading), so `dsl` alt alone would become button, a question's
+//     option-drawings alone its scheme;
 //   - an answers field: its label row, then one row per answer, `text | ☑ or ☐`; an answer's explanation is the
 //     next paragraph of its text cell. The answer's `{#id}` is not written: it is recorded (ctx.ids) and stamped on
 //     the answer's text as a named range (stamp.ts).
@@ -65,11 +68,16 @@ function captionName(ctx: BlockContext, block: PackBlock): string {
 /** The rows of one field: a heading line; or the label, then the value; or the label, then a row per answer. */
 function fieldRows(ctx: BlockContext, block: PackBlock, field: PackField, nodes: RootContent[]): DocsCell[][] {
   const label = styled(paragraph([textRun(labelOf(ctx, block, field), LABEL_STYLE)]), { spaceBelow: LABEL_SPACE });
-  if (field.type === 'heading') return [formRow(cellOf(ctx, field, nodes).map(asHeading))];
+  const bareHeading = field.type === 'heading' && isFirstHeading(block, field);
+  if (bareHeading) return [formRow(cellOf(ctx, field, nodes).map(asHeading))];
   if (field.type !== 'choices') return [formRow([label, ...cellOf(ctx, field, nodes)])];
   const answers = nodes.flatMap((node) => (node.type === 'list' ? node.children.map((item) => answerRow(ctx, item)) : []));
   return [formRow([label]), ...answers];
 }
+
+/** Whether the field is the block's first heading field: the only one an unlabelled heading line is read as. */
+const isFirstHeading = (block: PackBlock, field: PackField): boolean =>
+  block.fields.find((f) => f.type === 'heading') === field;
 
 /** A paragraph as the form's heading line. */
 const asHeading = (p: DocsParagraph): DocsParagraph => ({ paragraph: { ...p.paragraph, paragraphStyle: { namedStyleType: FORM_HEADING } } });
