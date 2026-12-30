@@ -1371,8 +1371,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - The archive itself is not encrypted. `foliwake data backup-send` keeps an encrypted copy of it in a bucket
     ([guide](/guide/docker-installation#backup-bucket)):
     - There is no schedule, no `foliwake docker` command, no line in the dashboard and no rehearsal of a restore.
-      Whoever runs `backup-status` hears of a copy that is too old; nobody else is told. It asks the bucket for the
-      copy's presence and size; its bytes are compared after the upload and by a fetch, not in between.
+      Whoever runs `backup-status` hears of a copy that is too old; nobody else is told. With
+      `--settings` it asks the bucket for the copy's presence and size, with `--state` it reads the file alone; the
+      bytes are compared after the upload and by a fetch, not in between.
     - Foliwake never deletes a copy. The bucket's own rules do, and they and its locks are set at the provider; a check
       sees the lock only where the service tells it in S3's way, and does not try whether the key can delete.
     - The service must take uploads in parts and conditional writes (`If-None-Match`, `If-Match`), also at the end of an
@@ -1385,7 +1386,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - A record that cannot be read (damaged, or of a newer version) is never repaired or replaced: move it away by hand.
       Until then each send exits with 1, though its copy is good; without the bucket's record it makes no monthly copy.
     - A fetch that is killed can leave a folder beside its target with a part of the decrypted archive. The next fetch
-      names it and does not delete it.
+      names it, by the form of its name, and does not delete it.
+    - The state file is that of one bucket. When the settings name another one, take a new folder for `--state`: the old
+      file can go on naming a newer copy of the bucket before.
     - An archive is uploaded and read back whole each time, and twice for the first copy of a month: nothing is shared
       between copies. An upload that was stopped begins again from its start.
     - A process that is killed can leave parts of an upload without a name in the bucket, for the rule of the bucket to
@@ -1393,7 +1396,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Recipients are the classic native public keys of `age` (`age1…`, X25519), not post-quantum ones (`age1pq1…`), SSH
       keys, passphrases or plugins: the `age` in the image is 1.1.
     - The clock is not checked. A copy is dated by the server's clock. One from the future counts as no good copy and
-      never takes the place of one with a real time.
+      never takes the place of one with a real time. Clocks differ a little, so up to five minutes ahead are no future:
+      such a copy counts as any other.
     - Two instances with one name in one bucket mix their copies: that is not noticed.
   - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
     from the bucket: a site that was adopted and never published from this server has none there.

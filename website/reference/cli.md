@@ -1236,7 +1236,7 @@ foliwake data backup-fetch latest --settings backup.env --out foliwake.tar.gz.ag
 
 ### `foliwake data backup-send`
 
-Encrypt an archive of `data backup --instance` with `age`, for public keys alone, and upload it to a bucket of its own under a name that never repeats; the first good one of a month also below monthly/. The object is then read back and compared: only then the copy counts as good, and &lt;instance&gt;/last-good.json in the bucket names it. Nothing in the bucket is ever deleted, and no copy is written over. The storage of a site is refused. The settings are in a private file of their own, never in the .env of the server. Exit code 1: there is no good copy, or it could not be recorded, which the message tells
+Encrypt an archive of `data backup --instance` with `age`, for public keys alone, and upload it to a bucket of its own under a name that never repeats; the first good one of a month also below monthly/. The object is then read back and compared: only then the copy counts as good, and &lt;instance&gt;/last-good.json in the bucket names it. Nothing in the bucket is ever deleted, and no copy is written over. The storage of a site is refused. The settings are in a private file of their own, never in the .env of the server. Exit code 1: there is no good copy, or there is one and it could not be recorded, or the one of this month could not be made: the message tells which
 
 ```text
 foliwake data backup-send [flags]
