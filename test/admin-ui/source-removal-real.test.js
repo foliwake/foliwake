@@ -343,7 +343,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await leftOf(view, 'drive', 'waiting').waitFor(STEP);
   });
 
-  test('the settings cannot be read after a hidden removal: its row stays, and «Try again» reads all of it', async (t) => {
+  test('the settings cannot be read after a hidden removal: its row stays, «Try again» reads it all', async (t) => {
     const { open } = await dashboard(t);
     const view = await open();
     const release = await holdPreview(view);

@@ -13,9 +13,9 @@ export interface Candidate {
 }
 
 /**
- * `unfinished`: somebody has to go on; `stopped`: its preview stopped halfway and is finished first; `repair`: removals were lost and are written back first; `waiting`: only its
- * files are left, and the server removes them; `unread`: its plan could not be read;
- * `reading`: it is being read.
+ * `unfinished`: somebody has to go on; `stopped`: its preview stopped halfway and is finished first; `repair`: removals
+ * were lost and are written back first; `waiting`: only its files are left, and the server removes them; `unread`: its
+ * plan could not be read; `reading`: it is being read.
  */
 export type RowState = 'unfinished' | 'stopped' | 'repair' | 'waiting' | 'unread' | 'reading';
 

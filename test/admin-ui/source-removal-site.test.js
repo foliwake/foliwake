@@ -87,7 +87,7 @@ test('a question nobody answered is asked anew, with nothing sent', async () => 
   assert.deepEqual(server.sent, []);
 });
 
-test('one whose preview stopped halfway stays while the dialog is closed, and is told once it is finished', async () => {
+test('one whose preview stopped halfway stays while the dialog is closed, and is told once that is over', async () => {
   const { server, removals, until, isAt } = page();
   server.previewStates = ['abandoned'];
   removals.show('drive', 'Old docs');

@@ -1,5 +1,6 @@
 // Under the list of sources: removals that go on now, those that are not finished, and sources whose files have still
-// to go. One button goes on from what the plan says; a preview that stopped halfway is finished in its row. Nothing is shown when nothing is left.
+// to go. One button goes on from what the plan says; a preview that stopped halfway is finished in its row. Nothing is
+// shown when nothing is left.
 import { useEffect } from 'react';
 
 import { pluginName } from '../../shared';
