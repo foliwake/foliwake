@@ -4,7 +4,7 @@ import { withWayOut } from './catalog-files.js';
 import { type UploadContext, isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import type { KnownCheck } from './large-checks.js';
-import { type KnownBytes, type StoredState, revisionOf, storedOf } from './stored.js';
+import { type KnownBytes, type StoredState, inCheckTime, readingStored, revisionOf, storedOf } from './stored.js';
 
 /** How long a caller waits before it asks again about a check that runs, in seconds. */
 export const CHECK_POLL_S = 5;
@@ -43,16 +43,19 @@ export const startNewCheck = (context: UploadContext, file: DeclaredFile): Unacc
  */
 export async function startCheck(context: UploadContext, file: DeclaredFile): Promise<Unaccepted | RefusedNow> {
   const known = await knownNow(context, file);
-  if (known?.status === 'refused') return { status: 'refused', ...withWayOut(file, known.refusal) };
+  // Without a mark nobody can tell whether the object is the refused one: it is checked, and only a question is told.
+  if (known?.status === 'refused' && known.revision !== null)
+    return { status: 'refused', ...withWayOut(file, known.refusal) };
   return started(context, file, 'unknown');
 }
 
 /** What is known of the object that is stored now: a refusal was of one object, and goes when that is replaced. */
-async function knownNow({ largeChecks, site }: UploadContext, file: DeclaredFile): Promise<KnownCheck | null> {
+async function knownNow({ largeChecks, site, bodies, run }: UploadContext, file: DeclaredFile) {
   const known = largeChecks.known(site, file);
-  // Without a mark nobody can tell the objects apart (a store that gives none).
   if (known?.status !== 'refused' || known.revision === null) return known;
-  return (await revisionOf(site.store, file.key)) === known.revision ? known : null;
+  const look = () => inCheckTime(file, run ?? {}, (signal) => revisionOf(site.store, file.key, signal));
+  const revision = await readingStored({ store: site.store, bodies }, file, { run }, look);
+  return revision === known.revision ? known : null;
 }
 
 function stateOfCheck(file: DeclaredFile, known: KnownCheck): StoredState | Unaccepted {

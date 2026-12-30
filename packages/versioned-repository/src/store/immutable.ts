@@ -11,13 +11,14 @@ import { checkStoredBytes, checkStoredStream, rememberContentEtag } from './stor
 import { declarationOf } from './stream-body.js';
 import type { PutCreateOnlyResult, Store, StreamPutOptions } from './types.js';
 
-export async function putImmutable(
+/** The create-only write of putImmutable alone. An object that `exists` is not looked at: requireSameStored does. */
+export async function createImmutable(
   store: Store,
   key: string,
   bytes: Uint8Array,
   contentType?: string,
-): Promise<{ key: string; digest: Digest; created: boolean }> {
-  const expected = digestBytes(bytes);
+): Promise<{ digest: Digest; created: boolean }> {
+  const digest = digestBytes(bytes);
   let result: PutCreateOnlyResult;
   try {
     result = await store.putCreateOnly(key, bytes, contentType);
@@ -28,12 +29,23 @@ export async function putImmutable(
   if (result.status === 'created') {
     count('upload.created');
     count('upload.created.bytes', bytes.byteLength);
-    rememberContentEtag(expected, bytes); // a later check of these bytes (another key, a later operation) needs no read of them
-    return { key, digest: expected, created: true };
+    rememberContentEtag(digest, bytes); // a later check of these bytes (another key, a later operation) needs no read of them
+    return { digest, created: true };
   }
   // Opt-in timings: an existing immutable object is reused after a read-back.
   count('upload.reused');
   count('upload.reused.bytes', bytes.byteLength);
+  return { digest, created: false };
+}
+
+export async function putImmutable(
+  store: Store,
+  key: string,
+  bytes: Uint8Array,
+  contentType?: string,
+): Promise<{ key: string; digest: Digest; created: boolean }> {
+  const { digest: expected, created } = await createImmutable(store, key, bytes, contentType);
+  if (created) return { key, digest: expected, created };
   // The read-back: a conditional read that sends no bytes when the store's ETag proves them (./stored-bytes.ts).
   const { status: existing } = await checkStoredBytes(store, key, expected, rememberContentEtag(expected, bytes));
   if (existing === 'missing') {
@@ -111,9 +123,17 @@ export async function putImmutableStream(
   return { key, digest, created: false };
 }
 
-// An existing key of a streamed write: it must hold the bytes its write declared (see putImmutable).
-async function requireSameStored(store: Store, key: string, digest: Digest): Promise<void> {
-  const { status } = await checkStoredStream(store, key, digest);
+/**
+ * An existing key must hold the bytes its write declared (see putImmutable). They are hashed as the store streams them;
+ * `etag` null: always, and never taken from the store's ETag. `signal` ends the read.
+ */
+export async function requireSameStored(
+  store: Store,
+  key: string,
+  digest: Digest,
+  options: { etag?: null; signal?: AbortSignal } = {},
+): Promise<void> {
+  const { status } = await checkStoredStream(store, key, digest, options.etag, { signal: options.signal });
   if (status === 'missing') {
     invalidateStoreCapabilities(store);
     reportStoreIntegrityFailure(store);

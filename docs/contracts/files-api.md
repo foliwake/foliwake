@@ -141,9 +141,11 @@ A server process holds at most 128 MiB of whole bodies at once, of files of ever
 sessions together, counted by their declared size before a byte is read and given back when the request ends, however it
 ends (one body larger than that is taken alone). Over it the request is refused at once: `503 FILE_UPLOADS_BUSY`,
 `Retry-After: 5` and `retryAfter` in the answer. The completion of an upload session counts what its check holds of the
-file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a stored
-object without a receipt. That one waits for room, as long as a check may take, since a batch may name many of them;
-then the request fails without a verdict ([below](#a-whole-check-without-a-verdict)).
+file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a
+stored object without a receipt. What a store itself keeps in memory for a read counts too (a local folder reads an
+object it keeps in one row whole): in that check, and when a file is sent whole that is stored already. The check of a
+stored object waits for room, as long as a check may take, since a batch may name many of them; then the request fails
+without a verdict ([below](#a-whole-check-without-a-verdict)).
 
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
@@ -288,7 +290,7 @@ into a release. The kind's limit on the site still holds before any byte.
   is still the one that is stored, no upload of the file starts its check again: a batch with `operation: "upload"`
   answers `refused` too, and a completion that finds the file stored `409` with the code. So asking again does not
   keep other files waiting. A check without a verdict is started again by the next upload, and so is that of an object
-  that was written anew or replaced.
+  that was written anew or replaced. On a store that gives its objects no mark (`ETag`) every upload starts it again.
 - Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
   parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local
