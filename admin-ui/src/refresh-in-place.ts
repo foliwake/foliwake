@@ -23,7 +23,6 @@ export async function readInstallation(api: AdminApi): Promise<Installation> {
 }
 
 interface Shown {
-  siteId: string | null;
   /** Of the settings that are loaded. */
   revision: string | null;
   /** Numbers the reads of the site, together with the ordinary reloads (loaded-site.ts). */
@@ -42,18 +41,22 @@ export function useRefreshInPlace(
 ) {
   const [kept, setKept] = useState<{ revision: string | null; as: string | null } | null>(null);
   const shownRevision = kept !== null && kept.revision === shown.revision ? kept.as : shown.revision;
-  const latest = useRef({ siteId: shown.siteId, shownRevision, show });
-  latest.current = { siteId: shown.siteId, shownRevision, show };
+  const latest = useRef({ shownRevision, show });
+  latest.current = { shownRevision, show };
   const { startRead } = shown;
   const refreshInPlace = useCallback(
     async (siteId: string): Promise<boolean> => {
-      const isLatest = startRead();
-      const read = await readInstallation(api);
-      const site = await api.site(siteId);
+      const isLatest = startRead(siteId);
+      if (isLatest === null) return false;
+      const all = async () => ({ ...(await readInstallation(api)), site: await api.site(siteId) });
+      const read = await all().catch((error: unknown) => {
+        if (isLatest()) throw error;
+        return null;
+      });
+      if (read === null || !isLatest()) return false;
       const now = latest.current;
-      if (now.siteId !== siteId || !isLatest()) return false;
       setKept({ revision: read.project.revision, as: now.shownRevision });
-      now.show({ ...read, site });
+      now.show(read);
       return true;
     },
     [api, startRead],

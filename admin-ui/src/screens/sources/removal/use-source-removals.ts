@@ -7,12 +7,11 @@ import type { RemovePlan } from '../../../api/source-removal-types';
 import type { Job, SiteView } from '../../../api/types';
 import { useApp } from '../../../app-context';
 import { useCore, useSiteAccessRead } from '../../live-change/use-live-change';
-import { planIn } from './answers';
+import { isStorageAbsent, readPlan } from './plan-read';
 import { stoppedIn } from './preview-follow';
 import { operationsIn } from './preview-work';
 import { removalServer } from './removal-server';
 import {
-  type Candidate,
   type RemovedRow,
   candidatesOf,
   isProbeUnread,
@@ -48,14 +47,6 @@ export interface SourceRemovals {
   takeFocus: () => string | null;
 }
 
-/** Null: its plan could not be read. */
-async function planNow(core: CoreClient, site: string, { source }: Candidate): Promise<RemovePlan | null> {
-  return core.removeSourcePlan(site, source).then(
-    (answer) => planIn(answer, { site, source }),
-    () => null,
-  );
-}
-
 /** The preview that stopped halfway; null: none did, or it could not be read, and «Go on…» looks for it again. */
 async function stoppedPreview(core: CoreClient, site: string): Promise<string | null> {
   return core.operations(site).then(
@@ -70,8 +61,8 @@ async function readRows(core: CoreClient, site: SiteView): Promise<RowsRead> {
   let isWhole = true;
   // One after the other: each plan looks at releases and folders.
   for (const candidate of candidatesOf(site, retired)) {
-    const plan = await planNow(core, site.id, candidate).catch(() => null);
-    if (isProbeUnread(candidate, plan)) isWhole = false;
+    const { plan, code } = await readPlan(core, site.id, candidate.source);
+    if (isProbeUnread(candidate, plan) && !(await isStorageAbsent(core, site.id, code))) isWhole = false;
     read.push({ row: rowOf(candidate, plan), plan });
   }
   const stopped = read.some(({ row, plan }) => isUnderway(row, plan)) ? await stoppedPreview(core, site.id) : null;

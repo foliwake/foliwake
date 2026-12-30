@@ -70,7 +70,7 @@ function planAskedFor(url) {
 
 /**
  * `withoutStorage`: the one site of the test whose storage does not exist, so its plan cannot tell whether a removal
- * was lost. Only that refusal is expected; `refusedPlans` has the codes, once they are read.
+ * was lost. Only that refusal is expected; `closeChecked` closes the page once every one of them was checked.
  */
 async function openPage({ withoutStorage = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -99,14 +99,24 @@ async function openPage({ withoutStorage = null } = {}) {
   page.on('request', (r) => {
     if (r.url().includes('/api/')) record.api.push(`${r.method()} ${new URL(r.url()).pathname}`);
   });
-  page.refusedPlans = [];
+  const refusedPlans = [];
   page.on('response', (response) => {
     if (planAskedFor(response.url()) === null || response.status() !== 503) return;
-    page.refusedPlans.push(response.json().then((body) => body.error.data.coreError.code));
+    refusedPlans.push(response.json().then((body) => body.error.data.coreError.code));
   });
+  const closeChecked = async () => {
+    await page.waitForLoadState('networkidle');
+    await Promise.all(refusedPlans);
+    // Nothing is asked any more after this, so the list is whole.
+    await page.goto('about:blank');
+    const codes = await Promise.all(refusedPlans);
+    assert.ok(codes.length > 0, 'the plan was asked for');
+    assert.deepEqual([...new Set(codes)], ['STORE_UNAVAILABLE']);
+    await context.close();
+  };
   page.collectCsp = async () => record.csp.push(...(await page.evaluate(() => window.__csp ?? [])));
   page.record = record;
-  return { page, context };
+  return { page, context, closeChecked };
 }
 
 const go = (page, hash) => page.evaluate((h) => (window.location.hash = h), hash);
@@ -212,7 +222,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
   });
 
   test('single-folder site: the folder is editable in its source drawer; the plugin catalog lists installed, unavailable and planned plugins with the registry problem', async () => {
-    const { page, context } = await openPage({ withoutStorage: 'beta' });
+    const { page, closeChecked } = await openPage({ withoutStorage: 'beta' });
     await signIn(page);
     await go(page, '#/sites/beta/sources');
     await page.locator('li[data-source="content"]').waitFor();
@@ -239,20 +249,16 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     await openSourceDetails(page, 'content');
     await page.getByTestId('states-content').filter({ hasText: 'Stale' }).waitFor();
     await page.collectCsp();
-    await context.close();
+    await closeChecked();
   });
 
   test('sources site: four separate states, operator settings read-only, diagnostics; check passes (labelled), Git check is "not supported" (no Git transport in this build); add and edit a source through the schema form', async () => {
-    const { page, context } = await openPage({ withoutStorage: 'sigma' });
+    const { page, closeChecked } = await openPage({ withoutStorage: 'sigma' });
     await signIn(page);
     await go(page, '#/sites/sigma/sources');
     await page.locator('li[data-source="guides"]').waitFor();
     await openDisclosure(page, 'sources-more');
     assert.match(await page.getByTestId('site-diagnostics').innerText(), /SOURCE_PLUGIN_UNAVAILABLE \(source wiki\)/);
-    await page.getByTestId('removed-sources-failed').waitFor();
-    // No bucket, or no store at all where the test runs.
-    const refused = await Promise.all(page.refusedPlans);
-    assert.ok(refused.length > 0 && refused.every((code) => /^STORE_(MISSING|UNAVAILABLE)$/.test(code)), `${refused}`);
     assert.match(await page.getByTestId('removal-guidance').innerText(), /choose Remove source… under ⋯/);
     // Each source's states are under Details in its drawer.
     let guides = await openSourceDetails(page, 'guides');
@@ -324,7 +330,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
     assert.deepEqual(file.sources[4], { id: 'news', plugin: 'fixture-pages', owns: ['/news'], settings: { file: './upstream/pages.json' }, credentials: { token: 'UI_FIX_TOKEN' } });
     assert.ok(!(await page.content()).includes('ui-secret-value-55'), 'no credential value in the page');
     await page.collectCsp();
-    await context.close();
+    await closeChecked();
   });
 
   test('add site with a Markdown-folder source through the wizard; the file gains the site', async () => {

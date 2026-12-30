@@ -106,6 +106,23 @@ test('one whose preview stopped halfway stays while the dialog is closed, and is
   assert.deepEqual([removals.working(), removals.isStale], [[], true], 'what is left is read again');
 });
 
+test('one that never began, closed while another preview is to be finished, is no removal', async () => {
+  const { server, removals, until, isAt } = page();
+  server.previewStates = ['abandoned'];
+  server.accept();
+  removals.show('drive', 'Old docs');
+  await until(isAt('stopped'));
+  const { run } = removals.open;
+  removals.hide();
+  assert.deepEqual(removals.working(), []);
+  removals.show('drive', 'Old docs');
+  assert.equal(removals.open.run, run, 'opened again, it is where it was');
+  removals.hide();
+  server.recover('cancelled');
+  await until(() => run.view.state.at === 'asking');
+  assert.deepEqual([removals.working(), removals.settled()], [[], []]);
+});
+
 test('one that is over stays named until what is left of it was read', async () => {
   const { removals, until, isAt } = page();
   removals.show('drive', 'Old docs');

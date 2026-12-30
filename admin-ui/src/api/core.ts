@@ -241,7 +241,7 @@ export class CoreClient {
 
   me = () => this.call<Me>('query', 'account.me');
   organizations = () => this.call<Organization[]>('query', 'org.list');
-  sites = () => this.call<{ sites: { id: string; org: string }[] }>('query', 'sites.list');
+  sites = () => this.call<{ sites: { id: string; org: string; binding?: string }[] }>('query', 'sites.list');
   members = (org: string) => this.call<Member[]>('query', 'org.members.list', { org });
   updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) =>
     this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });

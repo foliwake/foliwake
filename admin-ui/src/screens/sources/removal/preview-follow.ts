@@ -36,6 +36,9 @@ export interface PreviewPorts {
 export const stoppedIn = (previews: readonly PreviewWork[]): PreviewWork | null =>
   previews.find((preview) => preview.isStopped) ?? null;
 
+const unfinishedIn = (previews: readonly PreviewWork[]): PreviewWork | null =>
+  previews.find(isRunning) ?? stoppedIn(previews);
+
 export function previewFollower({ server, site, pause, show }: PreviewPorts) {
   const recorded = async () => operationsIn(await server.operations(), site);
 
@@ -55,10 +58,10 @@ export function previewFollower({ server, site, pause, show }: PreviewPorts) {
     stopped: async (): Promise<PreviewWork | null> => stoppedIn(await recorded()),
 
     /** Either of them; one that is being made comes first. */
-    async unfinished(): Promise<PreviewWork | null> {
-      const previews = await all();
-      return previews.find(isRunning) ?? stoppedIn(previews);
-    },
+    unfinished: async (): Promise<PreviewWork | null> => unfinishedIn(await all()),
+
+    /** The same among those core recorded: one may look as if it ran for a while after its server died. */
+    unfinishedOfCore: async (): Promise<PreviewWork | null> => unfinishedIn(await recorded()),
 
     /**
      * Until the preview is over; a read that fails is made again after a pause. Once it stopped it counts as stopped to

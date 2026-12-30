@@ -159,14 +159,42 @@ describe('a removal whose preview stopped halfway', { timeout: 600_000 }, () => 
     assert.deepEqual(all.problems, []);
   });
 
-  test('the server died when the preview was there already: it is finished before the comparison', async (t) => {
-    const all = await dashboard(t);
-    const { site, sent } = all;
+  /** The source is out and the preview after it is there, but its server died before it ended the operation. */
+  async function diedAfterCommit(site, leaseUntil) {
     await site.remove('drive', (await site.plan('drive')).expect);
     await site.startPreview();
     const [{ id }] = site.sql("SELECT id FROM core_operations WHERE kind = 'preview' ORDER BY rowid DESC LIMIT 1");
-    const died = "SET state = 'running', result = NULL, finished_at = NULL, lease_until = 1";
-    site.sql(`UPDATE core_operations ${died} WHERE id = ?`, id);
+    const died = "SET state = 'running', result = NULL, finished_at = NULL, lease_until = ?";
+    site.sql(`UPDATE core_operations ${died} WHERE id = ?`, leaseUntil, id);
+    return id;
+  }
+
+  test('its claim has not run out yet: the comparison waits until it shows that it stopped', async (t) => {
+    const all = await dashboard(t);
+    const { site, sent } = all;
+    const id = await diedAfterCommit(site, Date.now() + 3_600_000);
+    const view = await all.open();
+    await rowOf(view, 'unfinished')
+      .getByRole('button', { name: /^Go on…/ })
+      .click();
+    await bodyIn(view, 'asking').waitFor(STEP);
+    const followed = view.page.waitForResponse(/\/api\/rpc\/operations\.get\?/, STEP);
+    await agree(view);
+    await followed;
+    assert.deepEqual(sent, [], 'nothing is compared while it looks as if it ran');
+    site.sql('UPDATE core_operations SET lease_until = 1 WHERE id = ?', id);
+    await bodyIn(view, 'stopped').waitFor(STEP);
+    await view.dialog.getByTestId('recover-button').click();
+    await bodyIn(view, 'asking').waitFor(STEP);
+    await agree(view);
+    await bodyIn(view, 'ended').waitFor(STEP);
+    assert.deepEqual(sent, ['operations.recover', 'sources.remove']);
+  });
+
+  test('the server died when the preview was there already: it is finished before the comparison', async (t) => {
+    const all = await dashboard(t);
+    const { site, sent } = all;
+    const id = await diedAfterCommit(site, 1);
     assert.equal((await site.plan('drive')).next, 'remove', 'only the comparison is left');
     const view = await all.open();
     await rowOf(view, 'stopped').getByTestId('recover-button').waitFor(STEP);

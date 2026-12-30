@@ -69,7 +69,7 @@ export class SiteRemovals {
 
   /** The removals that are not over: they go on now, or wait until what stopped halfway is finished. */
   working(): OpenRemoval[] {
-    return [...this.kept.values()].filter(isWorking);
+    return [...this.kept.values()].filter((one) => isWorking(one) && !isUntouched(one));
   }
 
   /** Whether one of them changes something now. */
@@ -125,6 +125,12 @@ const settledOf = ({ source, name, run }: OpenRemoval): SettledRemoval => ({
 });
 
 const isWorking = ({ run }: OpenRemoval): boolean => ['working', 'stopped'].includes(run.view.state.at);
+
+/** It waits until something else of the site is finished, and its source is still one of the site. */
+const isUntouched = ({ run }: OpenRemoval): boolean => {
+  const { state } = run.view;
+  return state.at === 'stopped' && state.plan.retired === undefined;
+};
 
 const known = new WeakMap<object, Map<string, SiteRemovals>>();
 

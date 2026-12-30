@@ -476,6 +476,21 @@ describe('a preview whose work stopped halfway', { timeout: 20_000 }, () => {
     assert.deepEqual(names(server), ['remove']);
   });
 
+  test('it still looks as if it ran when the comparison is agreed to: followed first, until it shows', async () => {
+    const server = stepped();
+    server.previewStates = ['running', 'running', 'running', 'abandoned'];
+    server.accept();
+    server.madeAfter = server.preview;
+    const { over, run, until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    assert.deepEqual(names(server), [], 'nothing was compared');
+    server.recover('cancelled');
+    await yes();
+    await over;
+    assert.deepEqual([names(server), run.view.state.outcome], [['remove'], 'waiting']);
+  });
+
   test('the same, and its list could not be read before the question: found before anything is sent', async () => {
     const server = madeButOpen();
     server.before.operations = [

@@ -27,10 +27,10 @@ function textOf(error: unknown, siteId: string): string {
 export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Wanted) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [siteError, setSiteError] = useState<string | null>(null);
-  const [startRead] = useState(siteReads);
   const isLoaded = loaded !== null && loaded.site.id === siteId && loaded.revision === revision;
-  const latest = useRef({ revision, isLoaded });
-  latest.current = { revision, isLoaded };
+  const latest = useRef({ siteId, revision, isLoaded });
+  latest.current = { siteId, revision, isLoaded };
+  const [startRead] = useState(() => siteReads(() => latest.current.siteId));
 
   const show = useCallback((site: SiteView, of: string | null) => {
     setLoaded({ site, revision: of });
@@ -38,7 +38,8 @@ export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Want
   }, []);
 
   const reloadSite = useCallback(async () => {
-    const isLatest = startRead();
+    const isLatest = startRead(siteId);
+    if (isLatest === null) return;
     if (!siteId) {
       setLoaded(null);
       setSiteError(null);
@@ -63,5 +64,5 @@ export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Want
     void reloadSite();
   }, [isReady, reloadSite, revision, siteId]);
 
-  return { site: isLoaded ? loaded.site : null, siteError, reloadSite, show, shown: { siteId, revision, startRead } };
+  return { site: isLoaded ? loaded.site : null, siteError, reloadSite, show, shown: { revision, startRead } };
 }

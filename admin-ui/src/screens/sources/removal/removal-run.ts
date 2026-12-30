@@ -9,7 +9,7 @@
 // A preview whose work stopped halfway is not waited for as one that runs: the run says so, and goes on once a person
 // had it finished (recovery/). The plan is then read anew and asked about.
 //
-// One rule stands before every step that writes (`check`): nothing stopped halfway, and the plan of now is the one that
+// One rule stands before every step that writes (`send`): no preview is unfinished, and the plan of now is the one that
 // was agreed to. A yes covers the steps its question named; anything else is asked about again.
 //
 // Nothing is remembered outside this page: after a reload another run asks for the plan and goes on from there. No
@@ -219,8 +219,8 @@ export class RemovalRun {
 
   /** The one way to a step that writes. What still changes between this read and the request is core's to refuse. */
   private async send(plan: RemovePlan, write: () => Promise<RemovalOutcome | null>): Promise<RemovalOutcome | null> {
-    const stopped = await this.previews.stopped();
-    if (stopped !== null) await this.follow(stopped);
+    const unfinished = await this.previews.unfinishedOfCore();
+    if (unfinished !== null) await this.follow(unfinished);
     if (!isSamePlan(plan, await this.askPlan())) throw new PlanChanged();
     return write();
   }

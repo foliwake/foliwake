@@ -6,7 +6,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 
-import { movedSite, useFixturePlugins } from '../sources/source-removal-site.js';
+import { movedSite, removalSite, useFixturePlugins } from '../sources/source-removal-site.js';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { launchBrowser } from '../helpers/browser.js';
 
@@ -20,8 +20,8 @@ before(async () => {
 after(() => browser?.close());
 
 /** The site, its admin server and a signed-in page on Sources. */
-async function dashboard(t, { prepare = async () => {} } = {}) {
-  const site = await movedSite(t);
+async function dashboard(t, { prepare = async () => {}, make = movedSite } = {}) {
+  const site = await make(t);
   await prepare(site);
   const admin = await startAdmin(site.file);
   t.after(() => admin.stop());
@@ -58,6 +58,24 @@ async function holdPreview({ page }) {
     await route.continue();
   });
   return release;
+}
+
+/**
+ * Holds the first request to `pattern` until it is released, then ends it with `end`; others pass. Not with `times: 1`:
+ * a route that is used up stops the interception, and the browser lets go of what is held.
+ */
+async function holdFirst(page, pattern, end) {
+  let release;
+  const released = new Promise((resolve) => (release = resolve));
+  const asked = page.waitForRequest(pattern, STEP);
+  let count = 0;
+  await page.route(pattern, async (route) => {
+    count += 1;
+    if (count > 1) return route.continue();
+    await released;
+    return end(route);
+  });
+  return { asked, release };
 }
 
 const previewStep = ({ dialog }) => dialog.locator('[data-step="preview"][data-state="run"]');
@@ -286,25 +304,69 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     assert.equal(sources.find(({ id }) => id === 'git').displayName, 'Theirs');
   });
 
-  test('another site is opened while it works: it goes on, and is told on its own site only', async (t) => {
-    const prepare = async (site) => {
-      const settings = await site.readSettings();
-      const [entry] = settings.sites;
-      const other = {
-        ...entry,
-        id: 'b',
-        stateDir: './state/b',
-        liveHosts: ['b.localhost'],
-        sources: [entry.sources[0]],
-      };
-      settings.sites.push({
-        ...other,
-        previewBaseHost: 'preview.b.localhost',
-        storage: { ...entry.storage, bucket: 'site-b' },
-      });
-      await site.writeSettings(settings);
+  /** A second site `b` in the settings. */
+  const addSite = async (site) => {
+    const settings = await site.readSettings();
+    const [entry] = settings.sites;
+    const other = {
+      ...entry,
+      id: 'b',
+      stateDir: './state/b',
+      liveHosts: ['b.localhost'],
+      sources: [entry.sources[0]],
     };
-    const { site, admin, open } = await dashboard(t, { prepare });
+    settings.sites.push({
+      ...other,
+      previewBaseHost: 'preview.b.localhost',
+      storage: { ...entry.storage, bucket: 'site-b' },
+    });
+    await site.writeSettings(settings);
+  };
+
+  for (const answer of ['is answered', 'fails']) {
+    test(`checks of a site end after another one was opened, whose read ${answer}: only that one is shown`, async (t) => {
+      const { admin, open } = await dashboard(t, { prepare: addSite });
+      const { page, problems } = await open();
+      const check = await holdFirst(page, '**/api/sites/a/checks/storage-access', (route) => route.continue());
+      await page.getByTestId('sources-more').locator('summary').click();
+      await page.getByRole('button', { name: 'Check connections' }).click();
+      await check.asked;
+      const failed = { status: 500, json: { error: { code: 'INTERNAL', message: 'Site b cannot be read.' } } };
+      const ofB = await holdFirst(page, '**/api/sites/b', (route) =>
+        answer === 'fails' ? route.fulfill(failed) : route.continue(),
+      );
+      await page.goto(`${admin.origin}/#/sites/b/sources`);
+      await ofB.asked;
+      let readsOfA = 0;
+      page.on('request', (request) => (readsOfA += new URL(request.url()).pathname === '/api/sites/a' ? 1 : 0));
+      check.release();
+      await page.getByText('Read-only checks finished.', { exact: false }).first().waitFor(STEP);
+      assert.equal(readsOfA, 0, 'the site that was left is not read again');
+      ofB.release();
+      const shown = answer === 'fails' ? page.getByText('Site b cannot be read.') : page.getByTestId('source-list');
+      await shown.first().waitFor(STEP);
+      assert.deepEqual(problems, []);
+    });
+  }
+
+  test('a new site without storage is not told that something could not be read', async (t) => {
+    const { open } = await dashboard(t, { make: (test) => removalSite(test, { sources: [], folder: true }) });
+    const { page } = await open();
+    const refused = page.waitForResponse(/\/api\/rpc\/sources\.removePlan\?/, STEP);
+    await page.reload();
+    assert.equal((await (await refused).json()).error.data.coreError.code, 'STORE_MISSING');
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.getByTestId('removed-sources-failed').count(), 0);
+    // An outage is told.
+    const coreError = { code: 'STORE_UNAVAILABLE', message: 'The storage did not answer.' };
+    const answer = { status: 503, json: { error: { message: coreError.message, data: { coreError } } } };
+    await page.route(/\/api\/rpc\/sources\.removePlan\?/, (route) => route.fulfill(answer));
+    await page.reload();
+    await page.getByTestId('removed-sources-failed').waitFor(STEP);
+  });
+
+  test('another site is opened while it works: it goes on, and is told on its own site only', async (t) => {
+    const { site, admin, open } = await dashboard(t, { prepare: addSite });
     const view = await open();
     const release = await holdPreview(view);
     await askToRemove(view, 'drive');
@@ -396,19 +458,16 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
       await agree(view, 'drive');
       await previewStep(view).waitFor(STEP);
       await view.dialog.getByRole('button', { name: 'Hide' }).click();
-      let answerLate;
-      const late = new Promise((resolve) => (answerLate = resolve));
-      const hold = async (route) => {
-        const response = await route.fetch();
-        await late;
-        await (answer === 'fails' ? route.abort() : route.fulfill({ response }));
-      };
+      const old = await page.evaluate(() => fetch('/api/sites/a').then((response) => response.json()));
       // An update that ends reads the site again; that read is the slow one.
-      const slow = page.waitForRequest('**/api/sites/a', STEP);
-      await page.route('**/api/sites/a', hold, { times: 1 });
+      const slow = await holdFirst(page, '**/api/sites/a', (route) =>
+        answer === 'fails' ? route.abort() : route.fulfill({ json: old }),
+      );
+      const outcome = answer === 'fails' ? 'requestfailed' : 'requestfinished';
       await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
       await page.getByRole('button', { name: 'Update', exact: true }).click();
-      await slow;
+      const request = await slow.asked;
+      const arrived = page.waitForEvent(outcome, { predicate: (one) => one === request, ...STEP });
       release();
       await page
         .locator('li[data-removed-source="drive"]:not([data-state="working"], [data-state="reading"])')
@@ -417,9 +476,12 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
       await page.locator('li[data-source="git"]').getByRole('button', { name: 'Edit settings' }).click();
       const name = page.getByRole('textbox', { name: 'Display name' });
       await name.fill('Handbook');
-      answerLate();
-      await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(500);
+      slow.release();
+      await arrived;
+      // Two frames later the page has drawn whatever it made of the answer.
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+      );
       assert.equal(await name.inputValue(), 'Handbook');
       assert.deepEqual(view.problems, []);
     });
