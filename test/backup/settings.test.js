@@ -68,3 +68,11 @@ test('what is missing, unknown, set twice or not of its form is told by its name
   }
   refused(textWith({}, [recipientLike(1), 'age1short']), /recipient 2 of .* is not a public key/);
 });
+
+test('a recipient of another kind is refused with the way to make one that works', () => {
+  const others = [`age1pq1${'q'.repeat(1900)}`, `age1yubikey1${'q'.repeat(58)}`, `age1tag1${'q'.repeat(58)}`];
+  for (const other of others) {
+    refused(textWith({}, [recipientLike(1), other]), /recipient 2 of .*cannot use.*post-quantum.*age-keygen -pq=false/);
+    refused(textWith({}, [recipientLike(1), other]), /^(?!.*qqqq)/s);
+  }
+});

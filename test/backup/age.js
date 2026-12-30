@@ -1,6 +1,6 @@
 // `age` for the tests: the real program where it is installed, else the stand-in; and the stand-in alone for the tests
 // that need it to fail.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,9 +20,18 @@ function standInPair(folder, n) {
   return { recipient, identityFile };
 }
 
+/** A key of the kind that every `age` takes: newer programs must be asked for it, older ones know no other. */
+function classicKey() {
+  for (const args of [['-pq=false'], []]) {
+    const { status, stdout } = spawnSync('age-keygen', args, { encoding: 'utf8' });
+    if (status === 0) return stdout;
+  }
+  throw new Error('age-keygen made no key');
+}
+
 function realPair(folder, n) {
   const identityFile = path.join(folder, `key-${n}.txt`);
-  const text = execFileSync('age-keygen', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const text = classicKey();
   writeFileSync(identityFile, text, { mode: 0o600 });
   return { recipient: /public key: (age1\w+)/.exec(text)[1], identityFile };
 }

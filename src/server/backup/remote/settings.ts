@@ -70,8 +70,8 @@ function settingOf(line: string, where: string): [string, string] {
 function valuesOf(file: string, text: string): Map<string, string> {
   if (PRIVATE_KEY.test(text)) {
     throw new DataBackupError(
-      `${file} holds a PRIVATE key. Only public keys (age1…) belong here. Take it out, and make a new pair of keys: ` +
-        'whoever could read this server may know this one.',
+      `${file} holds a PRIVATE key. Only public keys (age1…) belong here. Take it out, and make a new pair of ` +
+        'keys: whoever could read this server may know this one.',
     );
   }
   const values = new Map<string, string>();
@@ -99,13 +99,21 @@ function checkAddress(file: string, endpoint: string, bucket: string): void {
   }
 }
 
+const HOW_TO_MAKE =
+  'Make one with the `age-keygen` of the Foliwake image, or with `age-keygen -pq=false` (age 1.3 or newer).';
+
+/** Every other kind that `age` knows: post-quantum (`age1pq1…`, what age 1.4 makes unasked), of a plugin, of SSH. */
+const isOtherKind = (recipient: string): boolean => /^(age1[0-9a-z]+1|ssh-)/.test(recipient);
+
 function recipientsOf(file: string, value: string): string[] {
   const recipients = [...new Set(value.split(/[\s,]+/).filter(Boolean))];
   const wrong = recipients.findIndex((recipient) => !RECIPIENT.test(recipient));
   if (wrong === -1) return recipients;
-  throw new DataBackupError(
-    `${file}: recipient ${wrong + 1} of ${PREFIX}RECIPIENTS is not a public key of age (age1 and 58 characters).`,
-  );
+  const which = `${file}: recipient ${wrong + 1} of ${PREFIX}RECIPIENTS`;
+  const problem = isOtherKind(recipients[wrong]!)
+    ? 'is a key of a kind that the `age` of the Foliwake image cannot use, such as a post-quantum one (age1pq1…)'
+    : 'is not a public key of age (age1 and 58 characters)';
+  throw new DataBackupError(`${which} ${problem}. ${HOW_TO_MAKE}`);
 }
 
 /** Reads the settings; every problem is told by the name of the setting or its line, never with its value. */
