@@ -5,7 +5,7 @@
 import type { Element } from 'hast';
 import type { ImageData } from 'mdast';
 import { SHELL_LANG } from '@foliwake/release-formats/constants';
-import { nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
+import { isScalar, nodeOffset, type ParsedYaml, type SourcePosition } from '@foliwake/release-formats/yaml';
 import { type Diagnostic, makeDiagnostic } from './diagnostics.js';
 import { type ImageLookupFacts, lookUpImage } from './image-lookup.js';
 import {
@@ -16,8 +16,10 @@ import {
   fieldOccurrence,
   placeKey,
 } from './page-assets.js';
-import { ALT_MISSING, markdownAlt } from './image-alt.js';
-import { componentHast, imageProperties, questionHast, questionLanguage } from './render.js';
+import { ALT_MISSING, type MarkdownAlt, markdownAlt, yamlAlt } from './image-alt.js';
+import { type PlacedImage, fillImage, imageElement } from './image-html.js';
+import { placedImage } from './page-picture.js';
+import { componentHast, questionHast, questionLanguage } from './render.js';
 import type { ComponentValidation } from './schemas.js';
 import type { SiteBlockImage } from './site-blocks.js';
 import type { HeadingMark } from './page-headings.js';
@@ -72,7 +74,7 @@ export async function prepareBlockTask(
   const { result, report, components, headings } = facts;
   const { block } = task;
   if (!components.includes(block.name)) components.push(block.name);
-  const blockImages = new Map<string, DescribedImage>();
+  const blockImages = new Map<string, PlacedImage>();
   let blockOk = true;
   if (block.name === 'hero') headings.push({ level: 2, ...block.titlePosition });
   let language: ReturnType<typeof questionLanguage> = null;
@@ -95,8 +97,9 @@ export async function prepareBlockTask(
       const extra = { component: block.name, field: image.field, ...aboutAsset(image.src) };
       report(found.code, image.position, found.message, found.fix, extra);
     } else {
-      blockImages.set(image.field, found.description);
-      const alt = found.altFor(markdownAlt(block.value.image?.alt));
+      const written = markdownAlt(block.value.image?.alt);
+      blockImages.set(image.field, placedImage(found, written));
+      const alt = found.altFor(written);
       if (alt.missing) {
         const extra = { component: block.name, field: 'image.alt', ...aboutAsset(image.src) };
         report('CONTENT_IMAGE_ALT_MISSING', image.position, ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, extra);
@@ -126,14 +129,15 @@ export async function prepareImageTask(
     report(found.code, startOf(node), found.message, found.fix, about);
     return;
   }
-  const alt = found.altFor(markdownAlt(node.alt));
+  const written = markdownAlt(node.alt);
+  const alt = found.altFor(written);
   if (alt.missing) {
     report('CONTENT_IMAGE_ALT_MISSING', startOf(node), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, about);
   }
   node.alt = alt.text;
-  const data: ImageData & { imageDescription: DescribedImage } = {
+  const data: ImageData & { imageDescription: PlacedImage } = {
     ...(node.data ?? {}),
-    imageDescription: found.description,
+    imageDescription: placedImage(found, written),
   };
   node.data = data;
 }
@@ -146,13 +150,18 @@ const FRONT_MATTER_START = { line: 1, column: 1 };
 // Before every place in the body, also in the order of a page's uses.
 const BEFORE_BODY = { line: 0, column: 0 };
 
+/** Whether the page names its image itself, rightly or wrongly: then none is chosen for it (page-picture.ts). */
+export function namesPageImage({ fields = {} }: Pick<PageResult, 'fields'>): boolean {
+  return Object.hasOwn(fields, PAGE_IMAGE_FIELD);
+}
+
 /**
  * The page image: the image the page field `image` names, checked and described like a body image (so it is
  * published with the page), its largest variant recorded as `result.image`. A page without the field has none.
  */
 export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
   const { report, result } = facts;
-  if (!Object.hasOwn(result.fields ?? {}, PAGE_IMAGE_FIELD)) return;
+  if (!namesPageImage(result)) return;
   const reference = result.fields?.[PAGE_IMAGE_FIELD];
   const extra = { field: PAGE_IMAGE_FIELD };
   if (typeof reference !== 'string') {
@@ -168,22 +177,28 @@ export async function preparePageImage(facts: PageTaskFacts): Promise<void> {
   result.image = found.description.src;
 }
 
+// The alt text beside an image field: `steps[0].image.alt` for `steps[0].image.src`.
+function fenceImageAlt({ nodes }: ComponentValidation, field: string): MarkdownAlt {
+  const alt = nodes.get(field.replace(/\.src$/, '.alt'));
+  return yamlAlt(isScalar(alt) ? String(alt.value) : '');
+}
+
 export async function checkFenceImages(
   facts: PageImageFacts,
   validated: ComponentValidation,
   parsed: ParsedYaml,
   fence: SourcePosition,
-): Promise<{ images: Map<string, DescribedImage>; imagesOk: boolean }> {
+): Promise<{ images: Map<string, PlacedImage>; imagesOk: boolean }> {
   const { file, diagnostics, occurrences } = facts;
   const ordinal = occurrences.fences.get(placeKey(fence));
-  const images = new Map<string, DescribedImage>();
+  const images = new Map<string, PlacedImage>();
   let imagesOk = true;
   for (const image of validated.images) {
     const at = parsed.position(nodeOffset(image.node));
     const occ = ordinal === undefined ? {} : { occ: fieldOccurrence(ordinal, image.field) };
     const found = await lookUpImage(facts, image.value, { at, ...occ });
     if (found.ok) {
-      images.set(image.field, found.description);
+      images.set(image.field, placedImage(found, fenceImageAlt(validated, image.field)));
       continue;
     }
     imagesOk = false;
@@ -207,20 +222,21 @@ export async function placeSiteImages(facts: PageImageFacts, siteImages: SiteBlo
       report(found.code, startOf(image), found.message, found.fix, extra);
       continue;
     }
-    const alt = found.altFor(markdownAlt(image.alt));
+    const written = markdownAlt(image.alt);
+    const alt = found.altFor(written);
     if (alt.missing) {
       report('CONTENT_IMAGE_ALT_MISSING', startOf(image), ALT_MISSING.message, alt.fix ?? ALT_MISSING.fix, extra);
     }
-    fillSiteImage(siteImage, imageProperties(found.description, alt.text));
+    fillSiteImage(siteImage, placedImage(found, written), alt.text);
   }
 }
 
-function fillSiteImage({ kind, element, image }: SiteBlockImage, properties: Element['properties']): void {
+function fillSiteImage({ kind, element, image }: SiteBlockImage, picture: PlacedImage, alt: string): void {
   if (kind === 'inline') {
-    element.properties = properties;
+    fillImage(element, picture, alt);
     return;
   }
-  const img: Element = { type: 'element', tagName: 'img', properties, children: [] };
+  const img = imageElement(picture, alt);
   const caption: Element | null = image.title
     ? { type: 'element', tagName: 'figcaption', properties: {}, children: [{ type: 'text', value: image.title }] }
     : null;

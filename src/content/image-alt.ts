@@ -27,3 +27,9 @@ export function markdownAlt(alt: string | null | undefined): MarkdownAlt {
   const blank = written.trim() === '';
   return { text: blank ? '' : written, missing: blank && !DECORATIVE.test(written) };
 }
+
+/** The alternative text of a component's YAML, as written: `alt: ""` says that the picture is decorative. */
+export const yamlAlt = (alt: string): MarkdownAlt => ({ text: alt, missing: false });
+
+/** Whether the author said that the picture is decorative. Asked of what was written, not of what the page shows. */
+export const isDecorative = ({ text, missing }: MarkdownAlt): boolean => text === '' && !missing;

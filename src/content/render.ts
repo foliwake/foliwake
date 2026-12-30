@@ -8,13 +8,14 @@ import rehypeSanitize, { type Options as SanitizeSchema } from 'rehype-sanitize'
 import { toHtml } from 'hast-util-to-html';
 import { CODE_LANG_PATTERN, ALLOWED_LINK_SCHEMES } from '@foliwake/release-formats/constants';
 import { COMPONENT_NAMES, OPTION_ID_PATTERN, QUESTION_VERSIONS, SOURCE_ID_PATTERN, type ComponentPayload, type LessonOptionPayload, type LessonQuestionPayload, type QuestionFencePayload } from './schemas.js';
-import { IMAGE_SIZES, type DescribedImage } from '../media/index.js';
+import type { DescribedImage } from '../media/index.js';
 import type { ImageLoading } from '../media/resize.js';
 import type { QuestionPayload } from './blocks.js';
 import type { PageSectionNode } from './sections.js';
 import { tableHast } from './tables.js';
 import { referenceHast, withReferenceAllowances } from './reference-html.js';
 import { applyImageLoading } from './image-loading.js';
+import { imageElement } from './image-html.js';
 import { withDataAllowances } from './data-link-html.js';
 import { assertNoNestedLinks, linkHast } from './rendered-links.js';
 import { sectionAllowances, withFieldKindAllowances, type AttributeRules } from './site-sanitize-rules.js';
@@ -109,23 +110,6 @@ function blockRootFor(name: string, children: readonly ElementContent[]): Elemen
   return element(BLOCK_ROOT_TAG, { dataComponent: name, className: [name] }, block(children));
 }
 
-/**
- * Image properties in the fixed attribute order (decisions §2):
- * [data-field] src srcset sizes width height alt. `src` is the largest
- * variant; width/height are the oriented original dimensions.
- */
-export function imageProperties(description: DescribedImage, alt: string, dataField?: string): Properties {
-  const properties: Properties = {};
-  if (dataField !== undefined) properties.dataField = dataField;
-  properties.src = description.src;
-  properties.srcSet = description.srcset.map((variant) => `${variant.url} ${variant.width}w`).join(', ');
-  properties.sizes = IMAGE_SIZES;
-  properties.width = description.width;
-  properties.height = description.height;
-  properties.alt = alt;
-  return properties;
-}
-
 // Fixed text the generator adds to a lesson question for readers without
 // JavaScript (pilot: Russian only; see content-components.md §4.5).
 export const LESSON_TEXT = Object.freeze({
@@ -208,7 +192,7 @@ export function questionHast(value: QuestionPayload, image: DescribedImage | und
   if (value.setup !== undefined) fields.push(element('p', { dataField: 'setup' }, [text(value.setup)]));
   if (value.image !== undefined) {
     if (!image) throw new Error('Generator bug: unmapped image reached the renderer');
-    fields.push(element('img', imageProperties(image, value.image.alt, 'image'), []));
+    fields.push(imageElement(image, value.image.alt, 'image'));
   }
   const options = value.options.map((option, index) =>
     element('label', { dataItem: true, dataOptionId: String(index + 1) }, [
@@ -293,7 +277,7 @@ export function componentHast(
     const children = [element('h2', { dataField: 'title' }, [text(value.title)])];
     if (value.description !== undefined) children.push(element('p', { dataField: 'description' }, [text(value.description)]));
     if (value.image !== undefined) {
-      children.push(element('img', imageProperties(describedImage(images, 'image.src'), value.image.alt, 'image'), []));
+      children.push(imageElement(describedImage(images, 'image.src'), value.image.alt, 'image'));
     }
     return blockRootFor('hero', children);
   }
@@ -317,7 +301,7 @@ export function componentHast(
         element('div', { dataField: 'body' }, markdownChildren(markdown.get(`${field}.body`))),
       ];
       if (step.image !== undefined) {
-        children.push(element('img', imageProperties(describedImage(images, `${field}.image.src`), step.image.alt, 'image'), []));
+        children.push(imageElement(describedImage(images, `${field}.image.src`), step.image.alt, 'image'));
       }
       if (step.question !== undefined) children.push(lessonQuestionHast(step.question));
       return element('li', { dataItem: true, dataStepId: step.id }, block(children));
@@ -371,7 +355,7 @@ const handlers = {
   image(state: ToHastState, node: Image): Element {
     const description: unknown = node.data && 'imageDescription' in node.data ? node.data.imageDescription : undefined;
     if (!isDescribedImage(description)) throw new Error('Generator bug: unmapped image reached the renderer');
-    const result = element('img', imageProperties(description, node.alt ?? ''), []);
+    const result = imageElement(description, node.alt ?? '');
     state.patch(node, result);
     return result;
   },

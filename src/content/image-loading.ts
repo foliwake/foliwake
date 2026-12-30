@@ -8,8 +8,8 @@ function isPageSection(node: HastRootContent): node is Element {
   return node.type === 'element' && node.tagName === 'section' && node.properties['data-section'] !== undefined;
 }
 
-// Every <img> below `node`, in document order.
-function imagesOf(node: HastNodes, out: Element[] = []): Element[] {
+/** Every <img> below `node`, in document order. */
+export function imagesOf(node: HastNodes, out: Element[] = []): Element[] {
   if (node.type === 'element' && node.tagName === 'img') out.push(node);
   if ('children' in node) for (const child of node.children) imagesOf(child, out);
   return out;

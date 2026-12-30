@@ -35,6 +35,8 @@ export interface BuildSiteOptions {
    * absent: not resolved.
    */
   references?: ProcessPageOptions['references'];
+  /** Whether a page that names no image gets one of its body (page.ts `pageImage`). Absent: it gets none. */
+  pageImage?: ProcessPageOptions['pageImage'];
   /** How browsers load content images (page.ts `imageLoading`, site setting `media.loading`). Absent: `lazy`. */
   imageLoading?: ProcessPageOptions['imageLoading'];
   /**
@@ -291,7 +293,7 @@ const bySource = (a: ProcessedPage, b: ProcessedPage) => compareText(a.result.so
 export async function buildSite({
   cwd, contentRoot, media, renderPages, siteBlocks, templates, authoringDefault, imageLoading, externalLinks,
   mapper = null, references, pageCache = null, sourceRoots = null, data = null, dataProvider,
-  assets = null, reading,
+  assets = null, reading, pageImage,
 }: BuildSiteOptions = {}): Promise<SiteResult> {
   if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) {
     throw new TypeError('buildSite: `cwd` must be an absolute path');
@@ -320,7 +322,7 @@ export async function buildSite({
   }
 
   const inputs = { cwd, contentRoot: root, media: provider, renderPages, mapper, sourceRoots };
-  const compile = { siteBlocks, templates, authoringDefault, imageLoading, references };
+  const compile = { siteBlocks, templates, authoringDefault, imageLoading, pageImage, references };
   const compileFile = compilerOf(pageCache, { ...inputs, ...compile, ...dataOptions(root, data, dataProvider) });
   const entries = (await pagesOf(files, assets, compileFile, reading)).sort(bySource);
 

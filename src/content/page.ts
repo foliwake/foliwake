@@ -1,6 +1,7 @@
 // One Markdown file → page result (§2–§6). Site-level checks live in site.ts.
 
 import path from 'node:path';
+import type { Root as HastRoot } from 'hast';
 import type { Root } from 'mdast';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
@@ -27,12 +28,14 @@ import type { MediaProvider } from '../media/index.js';
 import { type PageBlocks, type PageTask, type Report, readPageBlocks, retype, walkPage } from './page-walk.js';
 import {
   type PageTaskFacts,
+  namesPageImage,
   pageMedia,
   placeSiteImages,
   prepareBlockTask,
   prepareImageTask,
   preparePageImage,
 } from './page-images.js';
+import { firstPagePicture } from './page-picture.js';
 import { type AssetStep, type NamedAsset, type PageAssets, type PageAssetUse, assetStepOf } from './page-assets.js';
 import { prepareFenceTask } from './page-fences.js';
 import { checkQuestionIds } from './page-questions.js';
@@ -66,7 +69,7 @@ export interface PageResult {
   template?: string;
   /** Page fields (open front matter keys); absent when the page has none, so other results stay as they were. */
   fields?: FrontMatterResult['fields'];
-  /** The URL of the page image (front matter `image`, page-images.ts); absent when the page names none. */
+  /** The URL of the page image: front matter `image` (page-images.ts), else a chosen one (page-picture.ts); or absent. */
   image?: string;
   /** The values a source path mapping rule gave this file (page-mapping.ts); absent without one. Part of its input digest. */
   mapped?: MappedValues;
@@ -157,6 +160,8 @@ export interface ProcessPageOptions {
   data?: PageDataOptions | undefined;
   /** How `asset:` references are resolved (page-assets.ts); absent or null: a page that has one is an error. */
   assets?: PageAssets | null | undefined;
+  /** `first`: a page that names no image has the first picture of its body (page-picture.ts). Absent or null: none. */
+  pageImage?: 'first' | null | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -194,7 +199,7 @@ async function prepareTasks(facts: PageTaskFacts, tasks: readonly PageTask[]): P
  */
 export async function processPage({
   cwd, contentRoot, absoluteFile, media: mediaProvider, renderPages, siteBlocks, templates, authoringDefault = null,
-  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets,
+  imageLoading = 'lazy', sourceRead, mapping = null, references, artRoot, data, assets, pageImage = null,
 }: ProcessPageOptions): Promise<ProcessedPage> {
   const file = toPosix(path.relative(cwd, absoluteFile));
   const source = toPosix(path.relative(contentRoot, absoluteFile));
@@ -288,7 +293,7 @@ export async function processPage({
 
   if (!hasErrors(diagnostics)) {
     renderTasks(tasks);
-    await renderPage({ tree, blocks, result, diagnostics, dialect, imageLoading, assetStep });
+    await renderPage({ tree, blocks, result, diagnostics, dialect, imageLoading, pageImage, assetStep });
   }
   return finish();
 }
@@ -300,22 +305,31 @@ interface RenderStep {
   diagnostics: readonly Diagnostic[];
   dialect: string | null;
   imageLoading: RenderOptions['imageLoading'];
+  pageImage: 'first' | null;
   assetStep: AssetStep;
 }
 
 // The body of a page without errors, and the files of the media catalog that it links. No body when a link to one got
 // lost on the way: that is told from the HTML alone.
 async function renderPage(step: RenderStep): Promise<void> {
-  const { tree, blocks, result, diagnostics, dialect, imageLoading, assetStep } = step;
+  const { tree, blocks, result, diagnostics, dialect, imageLoading, pageImage, assetStep } = step;
   const { siteBlockNames, sectionLayout, referenceKinds, catalogLinks } = blocks;
   if (sectionLayout) wrapInSections(tree, sectionLayout);
   const html = mdastToHast(tree);
   if (await catalogLinks?.recordShown(html)) Object.assign(result, assetStep.assetUses.toResult());
   if (hasErrors(diagnostics)) return;
+  if (pageImage === 'first') choosePageImage(result, html);
   const sectionAttributes = sectionLayout?.attributeNames ?? [];
   const sitePage = dialect === 'blocks-v2' || dialect === 'blocks-v3';
   const options = { dialect, sectionAttributes, imageLoading, referenceKinds, ...dataLinksOption(result) };
   result.body = renderHast(html, siteBlockNames, sitePage, options);
+}
+
+// The page image of a page that names none: a picture of its body, so nothing is looked up, used or published for it.
+function choosePageImage(result: PageResult, body: HastRoot): void {
+  if (namesPageImage(result)) return;
+  const picture = firstPagePicture(body);
+  if (picture !== null) result.image = picture.src;
 }
 
 // The prepared HTML of every component in the place of its node.

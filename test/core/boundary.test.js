@@ -40,7 +40,7 @@ const LARGE_FILES = {
   'src/admin/writes.ts': 444,
   'src/content/blocks.ts': 463,
   'src/content/references.ts': 419,
-  'src/content/render.ts': 514,
+  'src/content/render.ts': 498,
   'src/content/site-blocks.ts': 477,
   'src/integration/server.ts': 515,
   'src/publish/code.ts': 235,
