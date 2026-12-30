@@ -175,7 +175,7 @@ test('deliberate change: a block on a page without `authoring` keeps its HTML an
   assert.deepEqual(page.components, recorded.components);
   assert.deepEqual(recorded.diagnostics, []);
   assert.deepEqual(
-    page.diagnostics.map((d) => [d.code, d.severity, d.line]),
-    [['MARKDOWN_BLOCK_AS_TEXT', 'warning', 8]],
+    page.diagnostics.map((d) => [d.code, d.severity, d.line, d.column, d.component, d.field]),
+    [['MARKDOWN_BLOCK_AS_TEXT', 'warning', 8, 1, 'question', null]],
   );
 });

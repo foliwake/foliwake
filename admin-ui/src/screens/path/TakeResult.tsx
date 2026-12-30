@@ -1,7 +1,8 @@
 // The result banner of «Update preview» (design 2026-11-13 §3 result.*): the pages the finished preview
 // job changed against what the site showed before it (`result.changes`, `against`), why files the check
-// counted changed no page, what the preview warns of (blocks shown as text…), the files still being saved (deferred) with a way to update again, a cleared
-// selection, and that live is unchanged. role="status"; focus moves here only when this tab started it.
+// counted changed no page, what the preview warns of (blocks shown as text…), the files still being saved (deferred)
+// with a way to update again, a cleared selection, and that live is unchanged. role="status"; focus moves here
+// only when this tab started it.
 import { Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
@@ -26,7 +27,15 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
   const worthALook = deferred.length > 0 || warnings.length > 0;
   const link = (pageId: string) => pages.find((p) => p.pageId === pageId)?.links.preview ?? null;
   return (
-    <Alert ref={ref} tabIndex={-1} variant={worthALook ? 'warning' : 'info'} className="mb-4 outline-none" role="status" data-testid="take-result" data-noop={String(summary.noop)}>
+    <Alert
+      ref={ref}
+      tabIndex={-1}
+      variant={worthALook ? 'warning' : 'info'}
+      className="mb-4 outline-none"
+      role="status"
+      data-testid="take-result"
+      data-noop={String(summary.noop)}
+    >
       {worthALook ? <TriangleAlert aria-hidden="true" /> : <Info aria-hidden="true" />}
       <AlertTitle data-testid="take-result-title">{summary.title}</AlertTitle>
       <AlertDescription>

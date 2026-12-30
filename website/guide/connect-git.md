@@ -78,7 +78,8 @@ on the quickstart site.
   stable identity. A file without a valid `id` is an error; it is never dropped silently. So is a `README.md` or any
   other Markdown file that is not a page: keep the pages in their own folder and set `subfolder`.
 - **Blocks:** a page that uses the site's blocks (`:::note` … `:::`) says so with `authoring: blocks-v3` in its front
-  matter. Without it, the markers stay plain text on the page, and the preview and `page check` warn about them.
+  matter, or `site.yaml` says it for every page. Without either, the markers stay plain text on the page, and the
+  preview and `page check` warn about them.
 - **Images:** JPEG, PNG, GIF, WebP and AVIF files that a page references with a relative path.
 - **Data files** (only on a site with data files, `"files": {}` in the site entry): a GeoJSON file, an MP3 or a
   text file the site allows (`"allow": ["text"]`) that a page links with a relative path, with its companion record

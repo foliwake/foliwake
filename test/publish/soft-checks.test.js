@@ -151,7 +151,7 @@ test('sync --code reads the target code strictly and checks the pages against it
   await assert.rejects(readMigrationSiteBlocks(store, `cd_${'0'.repeat(64)}`, ['local-markdown']));
 });
 
-test('a block shown as text: the preview is made and its result names the line; publication is not refused', async () => {
+test('a block shown as text: the preview names its line, and the page can be published', async () => {
   const { ws, publisher } = await site();
   await writeContent(ws, 'odd.md', page('odd', 'tip').replace(/authoring: .*\n/, ''));
   for (const pages of [undefined, ['odd']]) {

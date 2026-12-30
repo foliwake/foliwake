@@ -1028,8 +1028,30 @@ describe('admin dashboard (fixture API)', () => {
     const startedAt = new Date(Date.now() - 12_000).toISOString();
     const running = { id: 'job_fixture_take', site: 'learn', kind: 'preview', sources: ['help'], pages: null, state: 'running', stage: 'sync help', cancellable: true, startedAt, finishedAt: null, code: null, message: 'Syncing…', steps: [{ kind: 'sync', source: 'help', state: 'running', code: null, message: 'Syncing help: 2 of 3 files read…', progress: { done: 2, total: 3 } }], progress: [{ id: 'fetching', state: 'running' }], result: null, delivery: null };
     const changes = { changed: ['roundabouts', 'opening-hours'], added: [], removed: [], deferred: [{ pageId: 'roundabouts', file: 'lessons/roundabouts.md', message: 'still being saved' }], affected: [] };
-    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`, so it reads no blocks.';
-    const ended = { ...running, state: 'succeeded', stage: null, cancellable: false, finishedAt: new Date().toISOString(), message: 'Preview updated.', steps: [{ ...running.steps[0], state: 'succeeded', progress: undefined }, { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' }], progress: [{ id: 'fetching', state: 'done' }, { id: 'checking', state: 'done' }, { id: 'preparing', state: 'done' }, { id: 'ready', state: 'done' }], result: { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null, warnings: [asText], changes } };
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const done = (id) => ({ id, state: 'done' });
+    const made = {
+      state: 'committed',
+      siteRelease: 'sr_fixture_preview_0007',
+      generation: 7,
+      inputs: null,
+      warnings: [asText],
+      changes,
+    };
+    const ended = {
+      ...running,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      finishedAt: new Date().toISOString(),
+      message: 'Preview updated.',
+      steps: [
+        { ...running.steps[0], state: 'succeeded', progress: undefined },
+        { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' },
+      ],
+      progress: ['fetching', 'checking', 'preparing', 'ready'].map(done),
+      result: made,
+    };
     let list = [];
     await page.route('**/api/sites/learn/preview', (route) => ((list = [running]), route.fulfill({ status: 202, json: { job: running } })));
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
