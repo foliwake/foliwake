@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { traceLink } from '../../observability/trace-link.js';
 import { addColumn, addMissingColumn } from '../../shared/sqlite-columns.js';
 import { useWal } from '../../shared/sqlite-wal.js';
@@ -158,7 +159,7 @@ function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    rollBack(db);
     throw error;
   }
 }

@@ -5,9 +5,22 @@
 // lock upgrades), so the setup is retried for a bounded time.
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { retryWhileBusy } from '../../shared/sqlite-wal.js';
 
-export { retryWhileBusy };
+/** A short write transaction, tried again while the file is busy. */
+export function shortWrite(db: DatabaseSync, work: () => void): void {
+  retryWhileBusy(db, () => {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      work();
+      db.exec('COMMIT');
+    } catch (error) {
+      rollBack(db);
+      throw error;
+    }
+  });
+}
 
 /** Opens `file` with a busy timeout and WAL, then runs `schema` (statements with IF NOT EXISTS), all retried while busy. */
 export function openDatabase(file: string, busyTimeoutMs: number, schema: string): DatabaseSync {
@@ -15,20 +28,7 @@ export function openDatabase(file: string, busyTimeoutMs: number, schema: string
   try {
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
     retryWhileBusy(db, () => db.exec('PRAGMA journal_mode = WAL;'));
-    retryWhileBusy(db, () => {
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        db.exec(schema);
-        db.exec('COMMIT');
-      } catch (error) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // not in a transaction
-        }
-        throw error;
-      }
-    });
+    shortWrite(db, () => db.exec(schema));
     return db;
   } catch (error) {
     db.close();

@@ -2,6 +2,7 @@
 // megabytes, and what stays in memory of an operation is a few words. Nothing is written.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { deliverySchema } from '../../core/operations/schemas.js';
 import type { LinkKind } from '../../core/operations/table.js';
 import type { InvalidationRowState } from '../../publish/db.js';
@@ -285,6 +286,6 @@ export function scanState(db: DatabaseSync, site: ScannedSite): StateScan {
   try {
     return read(db, site);
   } finally {
-    db.exec('ROLLBACK');
+    rollBack(db);
   }
 }

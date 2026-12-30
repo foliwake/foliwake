@@ -34,6 +34,7 @@ import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from './sqlite-transaction.js';
 import { addMissingColumn } from './sqlite-columns.js';
 
 const SCHEMA = `
@@ -234,7 +235,7 @@ export function createStateLock(
       db.exec('COMMIT');
       return free ? null : holder;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   }

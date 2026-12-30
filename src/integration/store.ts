@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { addMissingColumn } from '../shared/sqlite-columns.js';
 import { useWal } from '../shared/sqlite-wal.js';
 import { type Row, SCHEMA, toCommand } from './store-schema.js';
@@ -310,7 +311,7 @@ export function openIntegrationStore(file: string): IntegrationStore {
       db.exec('COMMIT');
       return out;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     } finally {
       depth -= 1;

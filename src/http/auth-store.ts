@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { addMissingColumn } from '../shared/sqlite-columns.js';
 import { useWal } from '../shared/sqlite-wal.js';
 
@@ -177,7 +178,7 @@ export class AuthStore {
       const row = this.#db.prepare("SELECT * FROM device_requests WHERE device_hash = ? AND state = 'approved' AND expires_at >= ?").get(hashOf(deviceCode), now) as Row | undefined;
       const request = row ? deviceOf(row) : null;
       if (!request || request.accountId === null) {
-        this.#db.exec('ROLLBACK');
+        rollBack(this.#db);
         return { refused: 'expired' };
       }
       this.#db.prepare("UPDATE device_requests SET state = 'consumed' WHERE device_hash = ?").run(hashOf(deviceCode));
@@ -192,7 +193,7 @@ export class AuthStore {
       this.#db.exec('COMMIT');
       return { key, accountId: request.accountId };
     } catch (error) {
-      this.#db.exec('ROLLBACK');
+      rollBack(this.#db);
       throw error;
     }
   }

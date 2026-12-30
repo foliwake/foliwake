@@ -8,6 +8,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { Role } from '../core/permissions.js';
+import { rollBack, rollBackTo } from '../shared/sqlite-transaction.js';
 import { useWal } from '../shared/sqlite-wal.js';
 
 /** Also applied by the site store (src/sites/store/sqlite.ts): sites live in this file, `sites.org` references `organizations`. */
@@ -140,7 +141,8 @@ export class AccountStore {
       this.#db.exec(outer ? 'COMMIT' : `RELEASE ${savepoint}`);
       return result;
     } catch (error) {
-      this.#db.exec(outer ? 'ROLLBACK' : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
+      if (outer) rollBack(this.#db);
+      else rollBackTo(this.#db, savepoint);
       throw error;
     } finally {
       this.#depth -= 1;

@@ -8,6 +8,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { rollBack } from '../../shared/sqlite-transaction.js';
 import { ACCOUNTS_SCHEMA } from '../../accounts/store.js';
 import { useWal } from '../../shared/sqlite-wal.js';
 import { DEFAULT_ORG } from '../org.js';
@@ -102,10 +103,11 @@ export class SqliteSiteStore implements SiteStore {
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = unchanged() ? this.#apply(writes, { basedOn, actor, action }) : ({ ok: false, reason: 'moved', revision: this.#revision() } as const);
-      db.exec(result.ok ? 'COMMIT' : 'ROLLBACK');
+      if (result.ok) db.exec('COMMIT');
+      else rollBack(db);
       return result;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   }
@@ -142,10 +144,11 @@ export class SqliteSiteStore implements SiteStore {
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = removeSite(db, removal, this.now(), this.#revision());
-      db.exec(result.ok ? 'COMMIT' : 'ROLLBACK');
+      if (result.ok) db.exec('COMMIT');
+      else rollBack(db);
       return result;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   }
@@ -156,7 +159,7 @@ export class SqliteSiteStore implements SiteStore {
     try {
       const revision = this.#revision();
       if (revision !== basedOn) {
-        db.exec('ROLLBACK');
+        rollBack(db);
         return { ok: false, revision };
       }
       apply();
@@ -164,7 +167,7 @@ export class SqliteSiteStore implements SiteStore {
       db.exec('COMMIT');
       return { ok: true, revision: revision + 1 };
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   }

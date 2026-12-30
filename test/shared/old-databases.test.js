@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 
 import { AccountStore } from '../../dist/accounts/store.js';
+import { createBuiltinAdapter } from '../../dist/auth/builtin.js';
 import { AuthStore } from '../../dist/http/auth-store.js';
 import { CiKeyStore } from '../../dist/http/ci-keys.js';
 import { openIntegrationStore } from '../../dist/integration/store.js';
@@ -84,21 +85,68 @@ test(
   'the sign-in database, new: its tables are made by a library that does not expect another process',
   T,
   async () => {
-    const places = Array.from({ length: 8 }, (_, i) => path.join(tmp, `auth-${i}.sqlite`));
+    const places = Array.from({ length: 16 }, (_, i) => path.join(tmp, `auth-${i}.sqlite`));
     const opened = async (load) => {
       const { createBuiltinAdapter } = await load('auth/builtin.js');
       const options = { publicOrigin: 'http://127.0.0.1:1', secret: 'obviously-fake-secret-0123456789abcdef' };
       const mail = { send: async () => {} };
+      let client = 0; // the library counts requests by address, for the whole process
+      /** The status of a try, or null when it signed the author in. */
+      const signIn = async (adapter, email) => {
+        client += 1;
+        const link = new Request(await adapter.issueSignInLink(email, '/'));
+        const answer = await adapter.handle(link, `10.0.0.${client}`);
+        const cookies = answer.headers.getSetCookie().map((one) => one.split(';')[0]);
+        const headers = { cookie: cookies.join('; ') };
+        const identity = await adapter.identify(new Request(options.publicOrigin, { headers }));
+        return identity?.email === email ? null : answer.status;
+      };
       return async (file) => {
         const adapter = await createBuiltinAdapter({ ...options, file, mail, mayReceiveLink: () => true });
-        const link = await adapter.issueSignInLink('author@example.com', '/');
-        await adapter.close();
-        return link.startsWith('http') ? 'opened' : link;
+        const tried = [];
+        try {
+          // The library refuses one of two sign-ins that write at the same moment in two processes; the next try works.
+          // An adapter that saw the tables half made refuses every one.
+          for (let tries = 0; tries < 5; tries += 1) {
+            const status = await signIn(adapter, `${process.pid}@example.com`);
+            if (status === null) return 'opened';
+            tried.push(status);
+            await new Promise((resolve) => setTimeout(resolve, Math.random() * 100));
+          }
+          return `not signed in: ${tried}`;
+        } finally {
+          await adapter.close();
+        }
       };
     };
     await assertAllOpen(opened, places);
   },
 );
+
+test('a sign-in database that a stop left without a table and its indexes is completed', T, async () => {
+  const open = async (file) => {
+    const options = { publicOrigin: 'http://127.0.0.1:1', secret: 'obviously-fake-secret-0123456789abcdef', file };
+    const mail = { send: async () => {} };
+    await (await createBuiltinAdapter({ ...options, mail, mayReceiveLink: () => true })).close();
+  };
+  const schemaOf = (file) => {
+    const db = new DatabaseSync(file, { readOnly: true });
+    const rows = db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all();
+    db.close();
+    return rows.map((row) => ({ ...row }));
+  };
+  const [whole, damaged] = ['whole', 'damaged'].map((name) => path.join(tmp, `sign-in-${name}.sqlite`));
+  await open(whole);
+  const indexes = schemaOf(whole).filter(({ type, sql }) => type === 'index' && sql !== null);
+  assert.equal(indexes.length, 3);
+  await open(damaged);
+  const db = new DatabaseSync(damaged);
+  db.exec('DROP TABLE verification');
+  for (const { name } of indexes) db.exec(`DROP INDEX IF EXISTS "${name}"`);
+  db.close();
+  await open(damaged);
+  assert.deepEqual(schemaOf(damaged), schemaOf(whole));
+});
 
 test('the review records of an editor integration', T, async () => {
   const columns = [

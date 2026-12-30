@@ -12,6 +12,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { BlockDefinitionWarning } from './code.js';
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { intentWrites, metaQueries, operationReads, previewReads, statementCache } from './db-intents.js';
 import type { OnIntentInserted } from './db-intents.js';
 import { invalidationQueries, purgeLogQueries } from './db-invalidations.js';
@@ -370,7 +371,7 @@ function wrap(db: DatabaseSync, onIntentInserted?: OnIntentInserted): PublisherD
       db.exec('COMMIT');
       return result;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     } finally {
       depth--;

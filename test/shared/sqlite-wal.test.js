@@ -23,6 +23,7 @@ import { openDatabase } from '../../dist/publish/db.js';
 import { createPublisher } from '../../dist/publish/index.js';
 import { retryWhileBusy } from '../../dist/shared/sqlite-wal.js';
 import { SqliteSiteStore } from '../../dist/sites/store/sqlite.js';
+import { AcquisitionCache } from '../../dist/sources/acquisition/cache.js';
 import { withStateLease } from '../../dist/sources/snapshots.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { operator } from '../core/helpers.js';
@@ -37,7 +38,7 @@ const newFile = () => path.join(tmp, `${(files += 1)}.sqlite`);
 const HOLDER = `
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(process.argv[1]);
-  db.exec('CREATE TABLE t (a); BEGIN IMMEDIATE; INSERT INTO t VALUES (1)');
+  db.exec('CREATE TABLE t (a); BEGIN ' + process.argv[2] + '; INSERT INTO t VALUES (1)');
   console.log('held');
   setTimeout(() => {
     db.exec('COMMIT; BEGIN');
@@ -45,26 +46,39 @@ const HOLDER = `
   }, 300);
   setInterval(() => db, 1000);`;
 
-test('the wait ends at its limit, whoever holds the database in between', T, async () => {
+/** How long a wait of a second was, against a writer with this lock and a reader after it; null: it got in between. */
+async function waitAgainst(lock) {
   const file = newFile();
-  const holder = spawn(process.execPath, ['--no-warnings', '-e', HOLDER, file], {
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
+  const args = ['--no-warnings', '-e', HOLDER, file, lock];
+  const holder = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const db = new DatabaseSync(file);
+  let started = 0;
   try {
     await once(holder.stdout, 'data');
     db.exec('PRAGMA busy_timeout = 4321');
-    const started = performance.now();
-    assert.throws(() => retryWhileBusy(db, () => db.exec('PRAGMA journal_mode = WAL'), 1000), /locked/);
-    const took = performance.now() - started;
-    // Far below the usual wait, which a single try would take; with room for a busy machine.
-    assert.ok(took > 700 && took < 3500, `${Math.round(took)} ms`);
+    started = performance.now();
+    retryWhileBusy(db, () => db.exec('PRAGMA journal_mode = WAL'), 1000);
+    return null;
+  } catch (error) {
+    assert.match(error.message, /locked/);
     assert.equal(db.prepare('PRAGMA busy_timeout').get().timeout, 4321, 'the usual wait is back');
+    return performance.now() - started;
   } finally {
     db.close();
     holder.kill('SIGKILL');
   }
-});
+}
+
+// An exclusive writer makes one statement wait twice: for its lock, and for that of the reader after it.
+for (const lock of ['IMMEDIATE', 'EXCLUSIVE']) {
+  test(`the wait ends at its limit: a writer (${lock}), then a reader`, T, async () => {
+    let took = null;
+    // The holder has no lock for a moment between the two; a wait that ends there says nothing.
+    for (let tries = 0; took === null && tries < 10; tries += 1) took = await waitAgainst(lock);
+    // The limit, a few pieces of 100 ms for the last try, and room for a busy machine; far below the usual wait.
+    assert.ok(took > 700 && took < 2500, `${took} ms`);
+  });
+}
 
 test('another error is not tried again', () => {
   const db = new DatabaseSync(':memory:');
@@ -101,6 +115,12 @@ async function leftOpen(work, { limit } = {}) {
 const site = { id: 'acme', org: 'acme-org', privateValues: { words: [] } };
 const auth = { publicOrigin: 'http://127.0.0.1:1', secret: 'obviously-fake-secret-0123456789abcdef' };
 
+const CACHE = {
+  binding: { provider: 'github', repository: 'https://github.com/example/pages', subfolder: '' },
+  maxCacheBytes: 1 << 20,
+  keepResults: 2,
+};
+
 describe('no connection stays open', T, () => {
   const OPENERS = {
     'the publisher database': (file) => openDatabase(file),
@@ -123,6 +143,7 @@ describe('no connection stays open', T, () => {
     'the sign-in database': (file) =>
       createBuiltinAdapter({ ...auth, file, mail: { send: async () => {} }, mayReceiveLink: () => true }),
     'the integration store': (file) => openIntegrationStore(file),
+    'the cache of a source': (root) => AcquisitionCache.open({ ...CACHE, root: `${root}-cache` }),
   };
   for (const [name, opener] of Object.entries(OPENERS)) {
     test(`when the disk is full: ${name}`, async () => {
@@ -130,6 +151,15 @@ describe('no connection stays open', T, () => {
       assert.equal(await leftOpen(work, { limit: 1 }), 0);
     });
   }
+
+  test('a disk that is full later on is said, not that there is nothing to roll back', async () => {
+    const table = await openOperationTable(newFile());
+    const input = { text: 'x'.repeat(200_000) };
+    const names = { kind: 'sync', org: 'o', site: 's', principal: 'p', idempotencyKey: null, requestHash: 'h' };
+    const accept = () => table.accept({ ...names, input, leaseUntil: 0, now: new Date() });
+    await leftOpen(async () => assert.throws(accept, /full/), { limit: 1 });
+    table.close();
+  });
 
   const runtime = (dbPath) => ({
     logDetail: () => {},

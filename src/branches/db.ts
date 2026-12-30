@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import type { CodeReleaseId, OperationId } from '../publish/records.js';
+import { rollBack } from '../shared/sqlite-transaction.js';
 import { useWal } from '../shared/sqlite-wal.js';
 import type { StoreToken } from '../store/types.js';
 import type { BranchLabel, BranchOperationKind, BranchSelectionRecord, SelectionId, SequenceLogEntry } from '@foliwake/release-formats/branches';
@@ -128,7 +129,7 @@ export function openBranchDatabase(dbPath: string): BranchDatabase {
       db.exec('COMMIT');
       return out;
     } catch (error) {
-      db.exec('ROLLBACK');
+      rollBack(db);
       throw error;
     }
   };
