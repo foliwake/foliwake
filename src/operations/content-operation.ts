@@ -11,7 +11,6 @@ import type {
   PublishResult,
 } from '../publish/index.js';
 import type { ExpectedVersion } from '../publish/db.js';
-import { unreadBlockLines } from '../publish/unread-block-warnings.js';
 import { createOperationRecords, optionalPropertyOf, refKey } from '../publish/records.js';
 import { BRAND } from '@foliwake/release-formats/brand';
 import type { PublishConfig } from '../shared/config.js';
@@ -161,7 +160,7 @@ export async function runContentOperation(config: CredentialedSite, request: Con
       // The publisher's own warnings too, e.g. a publication rebased onto code whose site
       // block definitions differ from those the pages were compiled with.
       const blockLines = (result.blockWarnings ?? []).map((w) => w.message);
-      const reported = [...warnings, ...blockLines, ...objectWarningLines(result), ...unreadBlockLines(result)];
+      const reported = [...warnings, ...blockLines, ...objectWarningLines(result)];
       outcome = { result, inputs, warnings: reported, refresh: null };
       // W3: report the committed result before the bounded refresh wait (the dashboard shows
       // "Published — cache refresh pending" with the release). A listener error never changes the result.
