@@ -78,7 +78,7 @@ One site can combine several sources, for example Git for `/docs` and Drupal for
 
 ### Data files {#data-files}
 
-On a site with data files (`"files": {}` in the site entry, see [writing content](/guide/writing-content#data-files)),
+On a site with data files (`"files": {}` in the site entry, see [data files](/guide/data-files)),
 a page can link a GeoJSON file, an MP3, or a text or indexed file (`.fwix`) the site allows, with its companion files.
 Two connectors read them:
 

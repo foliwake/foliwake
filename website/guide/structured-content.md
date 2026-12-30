@@ -224,7 +224,7 @@ In 1825 `events:van-diemens-land-1825`. See [how Queensland began](events:queens
 - `[how Queensland began](events:queensland-1859)` keeps your text.
 - An unknown key is an error. The page is left out of the preview, and the message repeats your reference.
 
-[Writing content](/guide/writing-content#entity-references) has the details of both forms.
+[References in text](/guide/references-in-text#entity-references) has the details of both forms.
 
 ## Pictures, links between collections and languages {#fields}
 
@@ -337,7 +337,8 @@ it was previewed with, which are kept in the site's store, never from the newest
 - The page itself is still read from where its source keeps it: the snapshot it was previewed from, or the working
   folder. So a publication works with the upstream offline, as long as that snapshot or folder is there.
 
-A publication without `--expect` takes the values the table has for the site now, as a preview does.
+In a linked project folder `foliwake publish` names your last preview by itself. Only the engine's own command, on a site
+whose sources are all working folders, publishes without `--expect`: it takes the values the table has now.
 
 When new code waits in the preview, a page is published on the live code. It is refused when the live code reads the
 table under rules its version cannot answer ([Changing a model](#changing-a-model)) or maps other columns, or when it

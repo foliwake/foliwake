@@ -117,7 +117,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
 - **History › Activity** shows this admin's jobs only while this admin runs: they are kept in memory, and a restart
   forgets them (the operations core records stay).
-- **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
+- **Finish it** ([more](/guide/operate#interrupted)):
   - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
     nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
     first when it may go live) or by `foliwake operation recover --wait`. The preview that the removal of a source

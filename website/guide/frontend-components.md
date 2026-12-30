@@ -51,4 +51,4 @@ folders when the site has none. How to write a block is on the SDK docs site:
 starts a project with blocks, and [Block examples and Storybook](/guide/block-examples) shows how the engine renders
 their examples. A group of pages can also share a stylesheet, a script and a list of allowed blocks through an optional [page template](/guide/templates).
 
-Follow [Develop a frontend](/guide/frontend-development) to use local sample content, hosted preview or live content with your working CSS and JavaScript. The guide covers configuration, authentication and automatic reload. For a live code change, commit the frontend repository and use [code prepare and promote](/guide/preview-publish#release-frontend-code).
+Follow [Develop a frontend](/guide/frontend-development) to use local sample content, hosted preview or live content with your working CSS and JavaScript. The guide covers configuration, authentication and automatic reload. For a live code change, commit the frontend repository and use [code prepare and promote](/guide/operate#release-frontend-code).

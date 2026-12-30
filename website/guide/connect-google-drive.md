@@ -240,7 +240,7 @@ With `file-id`:
   The file ID is in the file's address (`https://drive.google.com/file/d/<file ID>/view`), or in
   `foliwake source sync --json` as `native_id`. The command shows its plan and asks before it changes anything. Then
   sync, preview and publish as usual. See
-  [a source file deleted and uploaded again](/guide/preview-publish#a-source-file-deleted-and-uploaded-again).
+  [a source file deleted and uploaded again](/guide/operate#a-source-file-deleted-and-uploaded-again).
 - **Two files for one page path** (for example a copied folder) are an error that names both files with their IDs and
   modification times. Delete or move one of them.
 

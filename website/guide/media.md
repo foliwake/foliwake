@@ -329,7 +329,7 @@ A link to a file is an ordinary `<a>` that says what it leads to:
    download="engine.pdf">The manual (PDF)</a>
 ```
 
-- A [data file](/guide/writing-content#data-files) beside a page gets the same link, so one code serves both. A video
+- A [data file](/guide/data-files) beside a page gets the same link, so one code serves both. A video
   has `type="video/mp4" data-file="video"`. In Media only videos have to be allowed; data files beside pages need the
   [`files` setting](/guide/configuration-storage#data-files).
 - Go by `data-file`, and take the address from `href`: `foliwake dev` has addresses of another form.
