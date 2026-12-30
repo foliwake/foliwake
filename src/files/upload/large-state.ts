@@ -17,6 +17,9 @@ export const CHECK_POLL_S = 5;
 export type Unaccepted =
   { status: 'verifying'; retryAfter: number } | ({ status: 'unverified'; retryAfter?: number } & Partial<Refusal>);
 
+/** A stored file whose check refused it a while ago. */
+export type RefusedNow = { status: 'refused' } & Refusal;
+
 const BUSY: Unaccepted = {
   status: 'unverified',
   code: 'FILE_CHECK_BUSY',
@@ -26,9 +29,23 @@ const BUSY: Unaccepted = {
 
 const VERIFYING: Unaccepted = { status: 'verifying', retryAfter: CHECK_POLL_S };
 
-/** Starts the check of a stored large file without a receipt, or joins the one that runs. */
-export const startCheck = (context: UploadContext, file: DeclaredFile, bytes: KnownBytes): Unaccepted =>
+const started = (context: UploadContext, file: DeclaredFile, bytes: KnownBytes): Unaccepted =>
   context.largeChecks.start(context.site, file, bytes) === 'verifying' ? VERIFYING : BUSY;
+
+/** Starts the check of a large file this request wrote: what was found of an object that is gone says nothing of it. */
+export const startNewCheck = (context: UploadContext, file: DeclaredFile): Unaccepted =>
+  started(context, file, 'written-now');
+
+/**
+ * Starts the check of a stored large file without a receipt, or joins the one that runs. One that was refused is not
+ * checked again while the refusal is remembered (large-checks.ts): asking again and again would keep every other file
+ * waiting.
+ */
+export function startCheck(context: UploadContext, file: DeclaredFile): Unaccepted | RefusedNow {
+  const known = context.largeChecks.known(context.site, file);
+  if (known?.status === 'refused') return { status: 'refused', ...withWayOut(file, known.refusal) };
+  return started(context, file, 'unknown');
+}
 
 function stateOfCheck(file: DeclaredFile, known: KnownCheck): StoredState | Unaccepted {
   if (known.status === 'verifying') return VERIFYING;

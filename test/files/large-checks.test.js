@@ -21,7 +21,7 @@ import { resolveDataSettings } from '../../dist/sites/file-settings.js';
 import { createTestBucket, s3Environment } from '../store/helpers.js';
 import { FWIX_TYPE, INDEXED_DATA, indexedFile, indexedFileOfSize, withBrokenTail } from './indexed-helpers.js';
 import * as large from './large-helpers.js';
-import { MiB, request, sha256Of, startUploadApi } from './upload-helpers.js';
+import { MiB, batch, request, sha256Of, startUploadApi } from './upload-helpers.js';
 
 const { LARGE_OVER, asked, completed, downloaded, keyOf, receiptOf } = large;
 const FAKE = new URL('./check-thread-fake.mjs', import.meta.url);
@@ -111,7 +111,7 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     assert.deepEqual((await completed(t, href)).body, { status: 'unverified', created: false });
   });
 
-  test('a broken tail: refused with its reason, no receipt, not downloadable; a rerun is refused again', async () => {
+  test('a broken tail: refused with its reason, no receipt, no download; asking again starts nothing', async () => {
     const t = await server();
     const broken = withBrokenTail(good);
     assert.equal((await upload(t, broken)).status, 'verifying');
@@ -121,10 +121,50 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
       assert.match(refused.message, /not a valid indexed file/);
       assert.equal(await statusOf(store, receiptOf(broken)), 'missing');
       assert.deepEqual(await downloaded(t, broken), { status: 409, code: 'FILE_NOT_VERIFIED' });
-      assert.equal((await asked(t, broken, 'upload')).status, 'verifying', 'an upload starts the check again');
+      const reads = wholeReads(broken);
+      const again = await asked(t, broken, 'upload');
+      assert.deepEqual(again, refused, 'an upload is told the same');
+      assert.equal(wholeReads(broken), reads, 'and starts no check');
     }
-    await settled(t, broken);
     assert.ok(!store.keys().some((key) => key.startsWith('file-facts/')), 'no refusal is stored');
+  });
+
+  test('a refused file that is asked for again and again leaves the check free for others', async () => {
+    const t = await server();
+    const broken = withBrokenTail(good);
+    await upload(t, broken);
+    assert.equal((await settled(t, broken)).status, 'refused');
+    for (let round = 0; round < 3; round += 1) await asked(t, broken, 'upload');
+    await stored(good);
+    assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('a refusal is forgotten after ten minutes: the next upload has the file checked again', async () => {
+    let clock = Date.now();
+    const t = await server({ now: () => clock });
+    const broken = withBrokenTail(good);
+    await upload(t, broken);
+    await settled(t, broken);
+    clock += 10 * 60 * 1000 - 1;
+    assert.equal((await asked(t, broken, 'upload')).status, 'refused');
+    clock += 1;
+    assert.equal((await asked(t, broken, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, broken)).status, 'refused');
+  });
+
+  test('a completion that finds a refused file stored is refused too, and its session ends', async () => {
+    const t = await server();
+    const broken = withBrokenTail(good);
+    const href = await large.sendParts(t, broken);
+    await stored(broken);
+    const other = await batch(t, [large.declaredOf(broken)], t.authorKey, 'upload');
+    assert.equal(other.body.objects[0].status, 'verifying', 'somebody else has it checked');
+    assert.equal((await settled(t, broken)).status, 'refused');
+    const { status, body } = await completed(t, href);
+    assert.deepEqual([status, body.error.code], [409, 'CONTENT_DATA_INVALID']);
+    const session = await (await request(t, href)).json();
+    assert.equal(session.state, 'refused');
   });
 
   test('only a file this upload wrote is not hashed again; one found in the store is', async () => {

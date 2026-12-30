@@ -34,7 +34,7 @@ import { withWayOut } from './catalog-files.js';
 import { completionTurns } from './completion-turns.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import type { DiskHold } from './disk-reservations.js';
-import { type Unaccepted, startCheck, stateOf } from './large-state.js';
+import { type Unaccepted, startCheck, startNewCheck, stateOf } from './large-state.js';
 import { noteEnded } from './open-uploads.js';
 import { UploadProblem, sessionConflict } from './problems.js';
 import { writeReceipt } from './receipts.js';
@@ -160,8 +160,13 @@ async function findStored(context: UploadContext, file: DeclaredFile, current: S
   const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
   if (found.status === 'missing') return null;
   if (found.status !== 'refused') return found;
-  const refused = await refuseSession(context, current, found.refusal);
-  throw new UploadProblem(409, refused.code, refused.message);
+  throw await refuseStored(context, current, found.refusal);
+}
+
+/** The refusal of an object that is stored already: it ends the session, and is a conflict to its client. */
+async function refuseStored(context: UploadContext, current: Stored<UploadSessionRecord>, refusal: Refusal) {
+  const refused = await refuseSession(context, current, refusal);
+  return new UploadProblem(409, refused.code, refused.message);
 }
 
 // The same, and the answer of the completion that relies on it: the check of a large file without a receipt starts
@@ -172,7 +177,10 @@ async function alreadyStored(
   current: Stored<UploadSessionRecord>,
 ): Promise<StoredAs | null> {
   const found = await findStored(context, file, current);
-  return found?.status === 'unverified' ? startCheck(context, file, 'unknown') : found;
+  if (found?.status !== 'unverified') return found;
+  const answer = startCheck(context, file);
+  if (answer.status === 'refused') throw await refuseStored(context, current, answer);
+  return answer;
 }
 
 // The store's completion, or, when it failed, what it may have done: a concurrent completion of this session
@@ -206,7 +214,7 @@ async function multipartProblem(context: UploadContext, file: DeclaredFile, sess
 
 // The object this completion wrote: its receipt follows, except for a large file, which nobody has checked yet.
 async function acceptCreated(context: UploadContext, file: DeclaredFile): Promise<Completed> {
-  if (isLarge(file, context.run)) return { ...startCheck(context, file, 'written-now'), created: true };
+  if (isLarge(file, context.run)) return { ...startNewCheck(context, file), created: true };
   await writeReceipt(context.site.store, file);
   return { status: 'present', created: true };
 }
@@ -272,7 +280,7 @@ async function completeFromSpool(context: UploadContext, upload: SpooledUpload, 
   try {
     release = await holdSpooled(context.site, current.value, context.run?.signal);
     ends.throwIfAborted();
-    return await holdingBody(context.bodies, file, () =>
+    return await holdingBody(context.bodies, bytesToCheck(file.format, file.bytes), () =>
       holdingScratch(context, { session: current.value, file }, copy),
     );
   } catch (error) {

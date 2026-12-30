@@ -78,7 +78,7 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
   });
   const fileOf = (of) =>
     declareForCatalog({ settings: null }, { sha256: sha256Of(of), bytes: of.length, ext: 'png' }).file;
-  const send = (context, of) => holdingBody(bodies, fileOf(of), () => storeSingle(context, fileOf(of), of));
+  const send = (context, of) => holdingBody(bodies, of.length, () => storeSingle(context, fileOf(of), of));
 
   /** A session with every part of the picture; its id. */
   async function sessionOf(of) {
