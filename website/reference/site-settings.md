@@ -84,8 +84,12 @@ Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAG
    `@foliwake/site-check`. An older server refuses the code, and an older Worker answers `503` for the live pages.
 2. If merged code goes live by itself, set [`codeRelease: manual`](/guide/code-rollout#automatic-or-by-hand) for this
    time: an automatic release does not wait for anybody to look at the pictures.
-3. Add `pageImage: first` to `site.yaml`, and `image.src` to an index in `query.yaml` if none has it. Commit both.
-4. Build every page with the new code. `<sha>` is the full commit from step 3; `git rev-parse HEAD` prints it:
+3. Add `pageImage: first` to `site.yaml`, and `image.src` to an index in `query.yaml` if none has it. To see every page in
+   one place, add an index with `include: ["/**"]` now: later it would need new code. Commit both, and bring the commit to
+   the branch the site is released from (`main`, unless the site names another): push it, or merge your pull request. The
+   server takes no other commit.
+4. Build every page with the new code. `<sha>` is the full commit on that branch; after a pull, `git rev-parse HEAD` prints
+   it:
 
    ```bash
    foliwake code prepare --rev <sha>             # prints cd_…
@@ -93,8 +97,8 @@ Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAG
    ```
 
 5. Open the index at the preview address, such as `https://preview.example.com/plants/index.json`. Each row has the
-   picture that was chosen for its page. An index lists only the pages of its `include`: look at every index, or add one
-   with `include: ["/**"]` for this. It answers with at most 1,000 rows; read the next ones with `?offset=1000`.
+   picture that was chosen for its page. An index lists only the pages of its `include`: look at every one you have. It
+   answers with at most 1,000 rows; read the next ones with `?offset=1000`.
 6. Where a picture is wrong, write `image:` on that page. If the page comes from a connected source, sync it:
    `foliwake source sync`. Then run `foliwake preview`: it builds on the new code and prints a new `sr_…`. Look at the
    index again.
@@ -104,7 +108,8 @@ Releasing the code alone, or rolling back the code alone, is refused (`PAGE_IMAG
    foliwake migration commit --expect sr_…@cd_…
    ```
 
-To turn it off, remove the key, commit, and do steps 4 to 7 again. Keep `--rev <sha>`: the code may be the same as one
+To turn it off, do steps 2 to 7 again, and remove the key in step 3 instead of adding it. Step 2 comes first here too:
+with automatic releases on, a push would start one. Keep `--rev <sha>`: the code may be the same as one
 prepared from an earlier commit, and then the release does not know which commit to record
 (`CODE_PROVENANCE_AMBIGUOUS`).
 
@@ -114,12 +119,16 @@ prepared from an earlier commit, and then the release does not know which commit
 has the new code, and later previews would build on it.
 
 **Before you go back to an older server or Worker**, neither live nor the preview may have the key. Release code without
-it, or roll back, and then build the whole preview again on the code that is live now, `cd_…` in `foliwake site status`:
+it, or roll back, and then build the whole preview again on the code that is live now, `cd_…` in `foliwake site status`. The
+second command runs on the server, not in a project folder, where `foliwake preview` has no `--code`:
 
 ```bash
 foliwake release rollback
-foliwake preview --code cd_…   # the code that is live again; every page
+foliwake docker exec -- preview --site mysite --code cd_…   # the code that is live again; every page
 ```
+
+The same holds for [`image.src`](#catalogue-with-pictures) and an index with more than 10 properties: a server from before
+them refuses code that has either.
 
 ### `delivery.assetPrefix`
 
