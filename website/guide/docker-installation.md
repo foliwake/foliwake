@@ -428,8 +428,8 @@ engine() { docker run --rm --user 0 -v "$volume":/data -v "$settings":/instance:
   -v "$PWD/backups":/backup -v "$PWD/backup-state":/state ghcr.io/foliwake/foliwake:main "$@"; }
 engine data backup --instance /instance --out "/backup/$archive" &&
   engine data backup-check --settings /backup.env &&
-  engine data backup-send --from "/backup/$archive" --settings /backup.env --state /state
-engine data backup-status --state /state
+  engine data backup-send --from "/backup/$archive" --settings /backup.env --state /state &&
+  engine data backup-status --state /state
 ```
 
 On another computer, `data backup-fetch latest --settings … --out … --identity …` brings a copy back and decrypts it. The

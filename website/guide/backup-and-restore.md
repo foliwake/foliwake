@@ -124,7 +124,7 @@ and either an archive, or `backup.env` and one private key. **Do not run `foliwa
 **1. Make sure that the old server does not run.** Two servers must not publish into the same bucket.
 
 Docker has to run on this computer itself. Make the two files private: `chmod 600 backup.env foliwake-backup-key.txt`. The
-command refuses others.
+command refuses a `backup.env` that others can read; it does not look at the key file.
 
 **2. Restore it.** On a computer that has nothing of this instance, from the bucket:
 
@@ -133,7 +133,7 @@ foliwake docker restore --from-remote ./backup.env --identity ./foliwake-backup-
 ```
 
 It takes the last good copy. When the bucket has no record of one, it takes the newest by its name, which perhaps nobody
-ever checked, and says so before it asks. `--copy <name>` takes another one, by its full name in the bucket. The private key is only
+ever checked, and says so. With `--replace --yes` it then refuses until `--copy` names one. `--copy <name>` takes another one, by its full name in the bucket. The private key is only
 read, and the decrypted archive is deleted at the end. When the server runs again, delete the key from this computer.
 
 Or from an archive that you have:
@@ -143,8 +143,8 @@ foliwake docker restore --from ./foliwake.tar.gz
 ```
 
 The name, the data and the settings come from the archive, and the image that ran is downloaded. No server is started. An
-image you built yourself, or one that is not `ghcr.io/foliwake/foliwake`, must be named: `--image <image>`. Name only an image you trust:
-it gets the private key and the keys of the bucket. If the archive
+image you built yourself, or one that is not `ghcr.io/foliwake/foliwake`, must be named: `--image <image>`. With `--from-remote`
+name only an image you trust: it gets the private key and the keys of the bucket. If the archive
 has the data alone, see [below](#only-the-data).
 
 **3. Read the settings** in `~/.config/foliwake/docker/<name>/.env`: addresses, ports, storage. The files that you took
@@ -170,14 +170,17 @@ look at the files of a release. The exit code is 1 when anything differs or cann
 Look in your provider's console before you change a bucket, and never put an old copy over one that has pages: it may be
 the newer of the two. The address of a site's bucket is in the restored data, not in `.env`.
 
-**5. Start it when every site is the same, or newer for a reason you know**, at first without your proxy and DNS:
+**5. Start it when every site is the same, or newer for a reason you know**, at first where nobody else
+reaches it. Without a proxy and DNS a server with `FOLIWAKE_BIND=0.0.0.0` in `.env` can still be opened by its address: set
+`127.0.0.1` there, or close the port in the firewall.
 
 ```sh
 foliwake docker start
 ```
 
 **6. Look who may sign in.** The accounts are those of the backup. A person you removed since, or a key you revoked since,
-works again. Look at **Members** and at `foliwake account keys list`, and take away again what has to go. Then point your
+works again. Look at **Members** and at `foliwake account keys list --server http://localhost:<port>`, so that you
+ask the restored server and not another one, and take away again what has to go. Then point your
 proxy and your DNS to the new computer.
 
 The server stays on the image it had. `restore` printed the command that follows new versions again.
@@ -230,7 +233,8 @@ A backup that nobody ever restored is a hope. Once a month, on **another compute
 its own. Look first that these commands do not reach your real server:
 
 ```sh
-export FOLIWAKE_CONFIG_DIR="$(mktemp -d)"                         # settings of their own, for this window alone
+trial="$(mktemp -d)" && export FOLIWAKE_CONFIG_DIR="$trial"      # settings of their own, for this window alone
+echo "$FOLIWAKE_CONFIG_DIR"                                      # a new folder; when it is empty, stop here
 echo "$DOCKER_HOST $DOCKER_CONTEXT"                               # empty
 docker context inspect --format '{{.Endpoints.docker.Host}}'     # unix://… or npipe://…, on this computer
 foliwake docker list                                             # no instance of this name
