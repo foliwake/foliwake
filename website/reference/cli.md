@@ -1198,7 +1198,7 @@ foliwake data backup --out /backup/foliwake.tar.gz --instance /instance --includ
 
 ### `foliwake data backup-check`
 
-Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted object, which stays there. Refuses a bucket that is the storage of a site of this server, or its default one. Says whether the lock of the bucket can be seen, and what cannot be known from here. Exit code 1: a backup would fail
+Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted object, which stays there. Refuses the storage of a site, of this server or another one, and a service that ignores the condition of a write. Says whether the lock of the bucket can be seen, and what cannot be known from here. Exit code 1: a backup would fail
 
 ```text
 foliwake data backup-check [flags]
@@ -1236,7 +1236,7 @@ foliwake data backup-fetch latest --settings backup.env --out foliwake.tar.gz.ag
 
 ### `foliwake data backup-send`
 
-Encrypt an archive of `data backup --instance` with `age`, for public keys alone, and upload it to a bucket of its own under a name that never repeats; the first good one of a month also below monthly/. The object is then read back and compared: only then the copy counts as good, and &lt;instance&gt;/last-good.json in the bucket names it. Nothing in the bucket is ever deleted, and no copy is written over. The settings are in a private file of their own, never in the .env of the server
+Encrypt an archive of `data backup --instance` with `age`, for public keys alone, and upload it to a bucket of its own under a name that never repeats; the first good one of a month also below monthly/. The object is then read back and compared: only then the copy counts as good, and &lt;instance&gt;/last-good.json in the bucket names it. Nothing in the bucket is ever deleted, and no copy is written over. The storage of a site is refused. The settings are in a private file of their own, never in the .env of the server. Exit code 1: there is no good copy, or it could not be recorded, which the message tells
 
 ```text
 foliwake data backup-send [flags]
@@ -1255,7 +1255,7 @@ foliwake data backup-send --from /backup/foliwake.tar.gz --settings /secrets/bac
 
 ### `foliwake data backup-status`
 
-The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back and restored in a rehearsal. From the state file, or with --settings from the bucket itself. Exit code 1: there is no good copy, or it is too old
+The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back and restored in a rehearsal. From the state file, or with --settings from the bucket itself, where it is asked whether the copy is there and has its size, not whether its bytes are the same: only `data backup-fetch` reads them. Exit code 1: there is no good copy, it is too old, or the record cannot be read
 
 ```text
 foliwake data backup-status [flags]

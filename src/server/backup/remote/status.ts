@@ -1,5 +1,6 @@
-// `foliwake data backup-status`: is there a good copy, and is it new enough? From the state file, or from the bucket, which
-// knows better: a copy can be gone there.
+// `foliwake data backup-status`: is there a good copy, and is it new enough? From the state file, or from the bucket,
+// which knows better: a copy can be gone there. Asked are its presence and its size; its bytes are not read again, which
+// only a fetch does.
 import path from 'node:path';
 
 import { DataBackupError } from '../data-files.js';
@@ -21,7 +22,7 @@ export interface StatusRequest {
   patience?: Partial<Patience>;
 }
 
-/** `none`: no copy was ever read back. `gone`: the bucket does not have it any more, or another file in its place. */
+/** `none`: no copy was ever read back. `gone`: the bucket does not have it any more, or a file of another size. */
 export type StatusVerdict = 'good' | 'none' | 'old' | 'future' | 'gone';
 
 export interface BackupStatus {

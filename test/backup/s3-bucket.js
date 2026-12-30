@@ -1,8 +1,8 @@
 // A bucket of an S3 service over HTTP, in memory: objects with conditions, ranges and lists, and multipart uploads. It
 // takes one key, notes every request, and refuses what a test says. `fault(call)` answers for a request: null (as
 // usual), `{ status, code }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is done, the answer is lost),
-// or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default retention, it takes no write
-// without a checksum header. `ignoresConditions({ kind, headers })`: the condition of this
+// or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default retention, it takes no
+// write without a checksum header. `ignoresConditions({ kind, headers })`: the condition of this
 // write (`put`, `complete`) is ignored, without a word.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';

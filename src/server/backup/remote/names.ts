@@ -1,6 +1,6 @@
 // The names in the bucket: `<instance>/daily/<UTC time>-<short hash>.tar.gz.age`. The hash is of the first bytes of the
-// encrypted file. `age` encrypts with a new key each time, so no two uploads get one name, not even of one archive in one
-// millisecond, and the name says nothing about the content.
+// encrypted file. `age` encrypts with a new key each time, so no two uploads get one name, not even of one archive in
+// one millisecond, and the name says nothing about the content.
 import { createHash } from 'node:crypto';
 
 /** `check`: the small objects of `data backup-check`. */

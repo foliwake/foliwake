@@ -6,9 +6,10 @@ import type { BackupStatus } from '../../../server/backup/remote/status.js';
 
 export default class DataBackupStatus extends Command {
   static description =
-    'The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back and ' +
-    'restored in a rehearsal. From the state file, or with --settings from the bucket itself. Exit code 1: there is no ' +
-    'good copy, or it is too old';
+    'The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back ' +
+    'and restored in a rehearsal. From the state file, or with --settings from the bucket itself, where it is asked ' +
+    'whether the copy is there and has its size, not whether its bytes are the same: only `data backup-fetch` reads ' +
+    'them. Exit code 1: there is no good copy, it is too old, or the record cannot be read';
 
   static examples = [
     '<%= config.bin %> data backup-status --state /state',

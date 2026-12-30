@@ -13,9 +13,10 @@ const WORDS: Record<FindingKind, string> = {
 
 export default class DataBackupCheck extends Command {
   static description =
-    'Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted object, ' +
-    'which stays there. Refuses a bucket that is the storage of a site of this server, or its default one. Says ' +
-    'whether the lock of the bucket can be seen, and what cannot be known from here. Exit code 1: a backup would fail';
+    'Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted ' +
+    'object, which stays there. Refuses the storage of a site, of this server or another one, and a service that ' +
+    'ignores the condition of a write. Says whether the lock of the bucket can be seen, and what cannot be known ' +
+    'from here. Exit code 1: a backup would fail';
 
   static examples = ['<%= config.bin %> data backup-check --settings /secrets/backup.env --data /data'];
 

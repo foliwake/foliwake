@@ -1,5 +1,5 @@
-// What a run writes down, on the server and in the bucket. A record that cannot be written is no reason to lose the copy
-// that it is about: the run goes on, and what went wrong is told at its end.
+// What a run writes down, on the server and in the bucket. A record that cannot be written is no reason to lose the
+// copy that it is about: the run goes on, and what went wrong is told at its end.
 import { DataBackupError } from '../data-files.js';
 import type { Clock } from '../attempts.js';
 import type { BackupBucket } from './backup-bucket.js';

@@ -1,5 +1,5 @@
-// A lost server comes back from its copy in a bucket, against a real Docker engine, a real S3 service (SeaweedFS) and the
-// real `age` of the image; opt-in like instance-backup-it.test.js: FOLIWAKE_DOCKER_IT_IMAGE=<a Foliwake server image>.
+// A lost server comes back from its copy in a bucket, against a real Docker engine, a real S3 service (SeaweedFS) and
+// the real `age` of the image; opt-in like instance-backup-it.test.js: FOLIWAKE_DOCKER_IT_IMAGE=<a Foliwake server image>.
 // The other computer has backup.env, the private key and the image, nothing else.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
@@ -201,6 +201,7 @@ describe('a lost server comes back from its copy in a bucket', { skip, concurren
     const checked = good(engine(onServer, 'data', 'backup-check', ...SETTINGS));
     assert.match(checked, /ok +A small encrypted object was uploaded in parts and read back/);
     assert.match(checked, /ok +The bucket is no storage of this server/);
+    assert.match(checked, /ok +The service refuses a write whose condition does not hold/);
     good(
       engine(onServer, 'data', 'backup', '--out', '/backup/one.tar.gz', '--instance', '/instance', '--image', IMAGE),
     );
