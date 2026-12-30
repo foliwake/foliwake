@@ -10,6 +10,9 @@ import { cdnImageUrl } from '@foliwake/release-formats/media-urls';
 import { parseQueryConfig } from '@foliwake/release-formats/query';
 import sharp from 'sharp';
 
+import { operationResult } from '../../dist/core/operation-result.js';
+import { scrubberFor } from '../../dist/core/scrub.js';
+import { comparePrepared } from '../../dist/publish/expected-version.js';
 import { buildIndexes } from '../../dist/publish/indexes.js';
 import { T, codeOf, done, picture, previewed } from '../catalog/asset-site.js';
 import {
@@ -196,10 +199,10 @@ test('a CDN resizes: live names it for every size, a preview has the one stored 
 });
 
 /** The index cell of a page whose entry has this metadata, without a publisher. */
-function cellOf(metadata, pictures) {
+function cellOf(metadata, pictures, media = []) {
   const { config } = parseQueryConfig(Buffer.from(SRCSET));
   const base = { title: 'Cover', description: null, components: [] };
-  const entries = { '/cover': { page_id: 'cover', metadata: { ...base, ...metadata }, media: [] } };
+  const entries = { '/cover': { page_id: 'cover', metadata: { ...base, ...metadata }, media } };
   const [index] = buildIndexes(entries, { config, shellLang: 'en', pictures }).indexes;
   const { extractor, rows } = JSON.parse(index.bytes.toString('utf8'));
   assert.equal(extractor, 2);
@@ -208,10 +211,11 @@ function cellOf(metadata, pictures) {
 
 test('an entry compiled before the sizes were recorded has none, whatever files it lists', () => {
   const image = `/media/${'a'.repeat(64)}.jpg`;
+  const media = ['a', 'b', 'c'].map((letter) => `media/${letter.repeat(64)}.jpg`);
   for (const channel of ['live', 'preview']) {
     const pictures = { channel, assetPrefix: PREFIX };
-    assert.equal(cellOf({ image }, pictures), '', channel);
-    assert.equal(cellOf({ image, image_cdn: CDN }, pictures), '', `${channel}, with a CDN`);
+    assert.equal(cellOf({ image }, pictures, media), '', channel);
+    assert.equal(cellOf({ image, image_cdn: CDN }, pictures, media), '', `${channel}, with a CDN`);
   }
 });
 
@@ -232,7 +236,9 @@ test('a cell of 1,000 characters is built; one more is refused with the index, t
     () => cellOf({ image, image_srcset: sizesOf(1001) }),
     (error) =>
       error.code === 'PUBLISH_INDEX_LIMIT' &&
-      /"pages" \(\/pages\.json\) has a image\.srcset value of 1001 characters at \/cover;/.test(error.message),
+      /"pages" \(\/pages\.json\) has a image\.srcset value of 1001 characters on page "cover" \(\/cover\);/.test(
+        error.message,
+      ),
   );
 });
 
@@ -244,24 +250,48 @@ test('a CDN with a very long name: the publication is refused and live is unchan
     const before = await releaseAt(site, 'live');
     const refused = await site.publisher.publish({ ...by, pages: ['cover'] });
     assert.equal(codeOf(refused), 'PUBLISH_INDEX_LIMIT', JSON.stringify(refused));
-    assert.match(refused.message, /"pages" \(\/pages\.json\) has a image\.srcset value of \d+ characters at \/cover;/);
+    const { message } = operationResult(refused, { scrub: scrubberFor({ words: [] }), live: true });
+    assert.match(message, /"pages" .* has a image\.srcset value of \d+ characters on page "cover" \(<path>\);/);
     assert.equal((await releaseAt(site, 'live')).id, before.id);
   });
 });
 
-test('the sizes count for the size of the release record', T, async () => {
+test('a release that fits without the sizes and not with them is refused', T, async () => {
   await withSite({}, async (site) => {
     await publish(site, ['cover', 'photo', 'plain']);
     const { id, sr } = await releaseAt(site, 'live');
-    const bytesOf = async (key) => (await site.store.get(key)).body.length;
-    const maxRecordBytes = (await bytesOf(`content-releases/${sr.content_release}.json`)) - 1;
-    assert.ok((await bytesOf(`site-releases/${id}.json`)) < maxRecordBytes, 'the content release is the larger one');
+    const record = await site.json(`content-releases/${sr.content_release}.json`);
+    for (const { metadata } of Object.values(record.entries)) delete metadata.image_srcset;
+    const maxRecordBytes = Buffer.byteLength(JSON.stringify(record));
+    const siteRelease = await site.store.get(`site-releases/${id}.json`);
+    assert.ok(siteRelease.body.length < maxRecordBytes, 'the content release is the larger one');
     await site.reopen({ maxRecordBytes });
     await site.write('cover', 'Text of the cover, edited.', COVER);
     const refused = await site.publisher.publish({ ...by, pages: ['cover'] });
     assert.equal(codeOf(refused), 'RELEASE_RECORD_TOO_LARGE', JSON.stringify(refused));
     assert.equal((await releaseAt(site, 'live')).id, id);
   });
+});
+
+test('a page reviewed before the sizes were recorded is refused for that, not for a changed source', () => {
+  const image = `/media/${'a'.repeat(64)}.jpg`;
+  const entryOf = (metadata, source = '1') => ({
+    page_id: 'cover',
+    body: `sha256:${'0'.repeat(64)}`,
+    metadata: { title: 'Cover', description: null, components: [], ...metadata },
+    media: [image.slice(1)],
+    source_digest: `sha256:${source.repeat(64)}`,
+  });
+  const publish = (entry) => {
+    const cr = { html_contract: 2, entries: { '/cover': entryOf({ image }) } };
+    const reviewed = { cr, pendingCode: null, preparedPages: ['cover'] };
+    comparePrepared([{ path: '/cover', entry, htmlContract: 2 }], reviewed, { preview: 'sr_1' });
+  };
+  const sizes = { image, image_srcset: [{ width: 40, url: image }] };
+  const refused = (message) => ({ code: 'PUBLISH_PREVIEW_CHANGED', message });
+  assert.throws(() => publish(entryOf(sizes)), refused(/earlier version of Foliwake.*Its source did not change/));
+  assert.throws(() => publish(entryOf(sizes, '2')), refused(/its source changed after the preview was prepared/));
+  assert.doesNotThrow(() => publish(entryOf({ image })));
 });
 
 test('a replaced catalogue picture: its sizes are first in a new preview, then live', T, async () => {

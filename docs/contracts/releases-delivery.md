@@ -163,9 +163,11 @@ Stored as `content-releases/cr_example_01.json`.
   that resizes the images (`metadata.image_cdn`), without an asset prefix. The record is the same in a preview entry and
   its live copy. It is written when a page is compiled, so an entry from before the amendment has none and stays valid.
   An entry with an image gets another digest when its page is compiled again, although its body, media and source digest
-  are the same; a preview reviewed before the engine was updated is then refused by `publish --expect`
-  (`PUBLISH_PREVIEW_CHANGED`) and made again. An entry without a page image is as it was. The candidates count for the
-  size of the content release record (§4.1).
+  are the same; `publish --expect` then refuses a preview reviewed before the engine was updated:
+  `PUBLISH_PREVIEW_CHANGED` for a page that the preview prepared, `PUBLISH_NOT_PREVIEWED` for one that it only kept or
+  copied from live. While new code waits in the preview, pages are compared by source and bindings, so such a page is
+  not refused. An entry without a page image is as it was. The candidates count for the size of the content release
+  record (§4.1).
 - **Data files amendment (2026-12-12).** An entry of a page that links data files (site setting `files`,
   content-components.md §5.3) adds `metadata.files`: source-relative path → `{sha256, ext, kind, type, bytes,
   features?, companions?}`, each companion `{name, sha256, ext, kind, type, bytes}`. `kind` is the kind of the
@@ -509,8 +511,23 @@ Everything above applies per site.
 
 Additive: no migration of stored records.
 
-- **Configuration.** `query.yaml` in the code release (§3.2): `version: 1`, `indices.<name>` with `include`/`exclude` (bounded globs: `/`-separated segments of `[a-z0-9_-]` and `*`, `**` as a whole segment; a page must match an include and no exclude; `/x/**` matches `/x`), `target` (a normalised absolute `.json` path, unique, outside the reserved prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or `authoring`; `path` is always the first column; or a computed `image.src` or `image.srcset`, amendment below), optional `sitemap.source`. Limits: 10 indexes, 20 properties (10 before 2026-12-30), 20 globs per list, 200 characters per glob or target, 64 characters per index name, 64 KiB per file.
-- **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, the channel, the code's `delivery.assetPrefix`, extractor version 1 or 2): rows by path in code-unit order, string cells, `""` for missing values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish, `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
+- **Configuration.** `query.yaml` in the code release (§3.2): `version: 1`, `indices.<name>` with `include`/`exclude`
+  (bounded globs: `/`-separated segments of `[a-z0-9_-]` and `*`, `**` as a whole segment; a page must match an include
+  and no exclude; `/x/**` matches `/x`), `target` (a normalised absolute `.json` path, unique, outside the reserved
+  prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a
+  page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or
+  `authoring`; `path` is always the first column; or a computed `image.src` or `image.srcset`, amendment below),
+  optional `sitemap.source`. Limits: 10 indexes, 20 properties (10 before 2026-12-30), 20 globs per list, 200 characters
+  per glob or target, 64 characters per index name, 64 KiB per file.
+- **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, the channel, the code's
+  `delivery.assetPrefix`, extractor version 1 or 2): rows by path in code-unit order, string cells, `""` for missing
+  values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final
+  (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish,
+  `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the
+  target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and
+  digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and
+  never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release
+  with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
 - **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
@@ -531,7 +548,7 @@ Additive: no migration of stored records.
     stored file (`image.src`) at its own width: the CDN serves live images only. The attribute `sizes` is the reader's.
   - A cell has at most 1,000 characters (code points), as every other. Four sizes under the engine's own URLs are below
     that with any asset prefix. With a CDN whose host name has about 100 characters or more they are not: the live
-    operation is refused (`PUBLISH_INDEX_LIMIT`, naming the index, the property and the page), although the preview,
+    operation is refused (`PUBLISH_INDEX_LIMIT`, naming the index, the property and the page's ID), although the preview,
     with its one candidate, was built.
   - The prefix is applied when the index is built, not when it is served. `site.yaml` is part of the code release and a
     site release pairs an index with exactly one code release, so a changed prefix always comes with a new site release

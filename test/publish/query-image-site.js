@@ -1,5 +1,6 @@
-// A site for the tests of the computed index properties `image.src` and `image.srcset`: one page with a picture of the media catalog, one
-// with a picture of its own folder and one without, and the releases of its code. Not a test file: the tests import it.
+// A site for the tests of the computed index properties `image.src` and `image.srcset`: one page with a picture of the
+// media catalog, one with a picture of its own folder and one without, and the releases of its code. Not a test file:
+// the tests import it.
 import assert from 'node:assert/strict';
 
 import { indexKey, parseIndexObject } from '../../dist/publish/indexes.js';

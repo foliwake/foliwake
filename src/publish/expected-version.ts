@@ -5,6 +5,7 @@ import type { ExpectedVersion, IntentTarget, PublishIntent, SourceInput } from '
 import { PublishError } from './errors.js';
 import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
+import { refuseOlderPreview } from './older-preview.js';
 import { changedPages, isPendingCode } from './pending-code.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
@@ -162,6 +163,7 @@ function refuseDifferent(
   }
   refuseOtherCompilation(p.entry, reviewedEntry, expect);
   refuseOtherDialect(p.entry, reviewedEntry, expect);
+  refuseOlderPreview(p.entry, reviewedEntry, expect.preview);
 }
 
 /**

@@ -227,7 +227,9 @@ export function buildIndexObject(
       if (row[i].length > INDEX_LIMITS.valueChars && codePoints(row[i]) > INDEX_LIMITS.valueChars) {
         throw limitError(
           index,
-          `has a ${index.properties[i - 1]} value of ${codePoints(row[i])} characters at ${pagePath}; at most ${INDEX_LIMITS.valueChars} are allowed`,
+          // The ID, too: an address does not reach the person who publishes (withoutPaths).
+          `has a ${index.properties[i - 1]} value of ${codePoints(row[i])} characters on page "${entry.page_id}" ` +
+            `(${pagePath}); at most ${INDEX_LIMITS.valueChars} are allowed`,
         );
       }
     }

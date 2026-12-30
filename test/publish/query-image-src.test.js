@@ -111,7 +111,9 @@ test('a picture URL over the length of a cell refuses the build and names the in
     () => buildIndexes(entries, { config, shellLang: 'en' }),
     (error) =>
       error.code === 'PUBLISH_INDEX_LIMIT' &&
-      /"pages" \(\/pages\.json\) has a image\.src value of 1008 characters at \/cover/.test(error.message),
+      /"pages" \(\/pages\.json\) has a image\.src value of 1008 characters on page "cover" \(\/cover\)/.test(
+        error.message,
+      ),
   );
 });
 

@@ -505,8 +505,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - **[`pageImage: first`](/reference/site-settings#page-image) takes the first picture, whatever it shows.** It does not
   look for a better or a larger one, and does not crop. Name another with `image:` on the page. A page cannot say that it
   wants no picture; mark its pictures as decorative, `![ ](…)`, where they are.
-- **Nothing lists the chosen pictures but an index with `image.src`.** `foliwake release diff` says of a page with only
-  another chosen picture that something else differs, and an automatic code release does not wait for a review of them.
+- **Nothing lists the chosen pictures but an index with `image.src` or `image.srcset`.** `foliwake release diff` says of
+  a page with only another chosen picture that something else differs, and an automatic code release does not wait for a
+  review of them.
 - **`image.srcset` in an index is empty for pages published with an older version**, until they are published again.
   There is no command that adds only the sizes: publish the pages, or build them all with a
   [migration](/guide/code-rollout). An index does not give the width, height or description of a picture.

@@ -15,6 +15,8 @@ import {
   parseIndexObject,
 } from '../../dist/publish/indexes.js';
 import { parseQueryConfig } from '@foliwake/release-formats/query';
+import { operationResult } from '../../dist/core/operation-result.js';
+import { scrubberFor } from '../../dist/core/scrub.js';
 import { digestBytes } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import {
@@ -167,7 +169,9 @@ test('limits refuse with a diagnostic naming the index; nothing is truncated', (
     () => buildIndexes(long, { config, shellLang: 'en' }),
     (error) =>
       error.code === 'PUBLISH_INDEX_LIMIT' &&
-      /"default" \(\/query-index\.json\).*title value of 1001 characters at \/lessons\/x/.test(error.message),
+      /"default" \(\/query-index\.json\).*title value of 1001 characters on page "p1" \(\/lessons\/x\)/.test(
+        error.message,
+      ),
   );
   const exact = { '/lessons/x': entry(1, { title: 'é'.repeat(INDEX_LIMITS.valueChars) }) };
   assert.ok(buildIndexes(exact, { config, shellLang: 'en' }));
@@ -608,7 +612,12 @@ test('a limit refuses the publication before the CAS; live keeps its release', a
   const result = await publisher.publish({ pages: ['help'] });
   assert.equal(result.state, 'failed', JSON.stringify(result));
   assert.equal(result.code, 'PUBLISH_INDEX_LIMIT');
-  assert.match(result.message, /"default" \(\/query-index\.json\).*description value of 1001 characters at \/help/);
+  assert.match(
+    result.message,
+    /"default" \(\/query-index\.json\).*description value of 1001 characters on page "help" \(\/help\)/,
+  );
+  const shown = operationResult(result, { scrub: scrubberFor({ words: [] }), live: true });
+  assert.match(shown.message, /"default" .* has a description value of 1001 characters on page "help" \(<path>\);/);
   assert.equal((await live(store)).ref.generation, before.ref.generation);
   publisher.close();
 });
