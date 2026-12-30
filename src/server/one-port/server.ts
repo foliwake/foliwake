@@ -78,7 +78,7 @@ async function startListeners(
   const { publicOrigin, trustProxy } = settings;
   const limits = newFilesLimits();
   const common = { openAuth, port: 0, publicOrigin, trustProxy };
-  const engineUpdates = startEngineUpdates({ log });
+  const engineUpdates = startEngineUpdates({ log, dataDir: settings.dataDir });
   parts.push(async () => engineUpdates.stop());
   const admin = await startAdminServer({
     ...common,

@@ -21,6 +21,7 @@ const noticeWith = (more = {}) => ({
   breaking: 'no',
   security: null,
   advice: UPDATE,
+  asOf: '2027-01-20T09:31:00.000Z',
   ...more,
 });
 
@@ -52,9 +53,11 @@ async function open(notice, { check = CHECKED, login = server.loginUrl } = {}) {
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const asked = [];
-  await page.route('**/api/engine-updates', (route) => {
+  await page.route('**/api/engine-updates', async (route) => {
     asked.push(route.request().url());
-    return route.fulfill({ json: answer });
+    const now = answer;
+    if (now.afterMs) await new Promise((resolve) => setTimeout(resolve, now.afterMs));
+    return route.fulfill({ status: now.status ?? 200, json: now.body ?? now });
   });
   await page.goto(login);
   await page.getByTestId('account-button').waitFor();
@@ -83,18 +86,40 @@ test('a newer engine: one line with its date, the notes and the command', async 
   assert.equal(await warning.count(), 0);
   // It tells, and does nothing: the only button copies the command.
   assert.deepEqual(await line.getByRole('button').allInnerTexts(), ['Copy']);
-  await page.setViewportSize({ width: 375, height: 700 });
-  await line.waitFor({ state: 'hidden' }); // on a phone it is in the menu
-  await page.getByTestId('menu-button').click();
+});
+
+test('on a phone: in the menu, by keyboard, with a long name that does not push the sheet wide', async () => {
+  const command = `foliwake docker update ${'a'.repeat(40)}`;
+  const { page, line } = await open(noticeWith({ advice: { kind: 'update', command } }));
   await line.waitFor();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin });
+  await page.setViewportSize({ width: 375, height: 700 });
+  await line.waitFor({ state: 'hidden' });
+  await page.getByTestId('menu-button').click();
+  await line.getByText('About this server').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Copy');
+  await page.keyboard.press('Enter');
+  await line.getByText('Copied').waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), command);
+  const isWide = await page.locator('#rail').evaluate((rail) => rail.scrollWidth > rail.clientWidth);
+  assert.equal(isWide, false);
+  await page.keyboard.press('Escape');
+  await line.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.testid), 'menu-button');
 });
 
 test('the advice fits the image', async () => {
-  const brings = (hasSecurity) => ({ ...LINE, brings: { number: '9.8.7', hasSecurity } });
+  const newest = (hasSecurity) => ({ ...LINE, newest: { number: '9.8.7', hasSecurity } });
   const cases = [
-    [brings(true), /follows 9\.8\. The command installs 9\.8\.7\..*Another line is a decision/, true],
-    [{ ...LINE, brings: null }, /follows 9\.8\. No newer release of 9\.8 is known\. Another line is a decision/, false],
-    [{ kind: 'main' }, /follows development, and its build does not contain this release/, false],
+    [
+      newest(true),
+      /follows 9\.8\. Its newest known release is 9\.8\.7\. .*that 9\.8 names at that moment.*Another line is a decision/,
+      true,
+    ],
+    [{ ...LINE, newest: null }, /follows 9\.8\. No newer release of 9\.8 is known\. Another line is a decision/, false],
+    [{ kind: 'main' }, /follows main, the development\. Its build does not contain this release/, false],
     [{ kind: 'pinned', to: '9.8.6' }, /is pinned to 9\.8\.6/, false],
   ];
   for (const [advice, expected, hasCommand] of cases) {
@@ -116,12 +141,15 @@ test('an image that cannot be compared: that a release exists, and no more', asy
   assert.equal(await textOf(line), expected);
 });
 
-test('a missed security release: a warning above every screen until the server has it, and no second line', async () => {
+test('a missed security release: a warning above every screen until the server has it, no second line', async () => {
   const security = releaseOf('9.8.7', '2027-01-05');
   const { page, line, warning } = await open(noticeWith({ security, breaking: 'unknown' }));
   await warning.waitFor();
   const text = await textOf(warning);
-  assert.match(text, /does not contain 9\.8\.7 \(5 January 2027\)\. The newest release is 9\.9\.0 \(12 January 2027\)/);
+  assert.match(
+    text,
+    /does not contain 9\.8\.7 \(5 January 2027\)\. The newest known release is 9\.9\.0 \(12 January 2027\)/,
+  );
   assert.match(text, /; the releases before it may have breaking changes\./);
   assert.equal(await warning.getByRole('link').count(), 2, 'the notes of both');
   assert.equal(await line.count(), 0);
@@ -135,8 +163,63 @@ test('a missed security release: a warning above every screen until the server h
   await warning.waitFor({ state: 'detached' });
 });
 
+const openMenu = (page) => page.getByTestId('account-button').click();
+
+test('a reading that fails keeps the warning and says how old it is; the next good one replaces it', async () => {
+  const { page, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
+  await warning.waitFor();
+  for (const failure of [{ status: 502 }, { status: 200, body: {} }]) {
+    answer = failure;
+    await openMenu(page);
+    await warning
+      .getByTestId('engine-news-age')
+      .filter({ hasText: /^As of .*; the server does not answer now\.$/ })
+      .waitFor();
+    await openMenu(page);
+  }
+  answer = { check: CHECKED, notice: null };
+  await openMenu(page);
+  await warning.waitFor({ state: 'detached' });
+});
+
+test('a sign-in that ended takes the news away and leaves the screen as it is', async () => {
+  const { page, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
+  await warning.waitFor();
+  await page.getByPlaceholder('Find a page').fill('typed and not saved');
+  answer = { status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'Sign in first.' } } };
+  await openMenu(page);
+  await warning.waitFor({ state: 'detached' });
+  assert.equal(await page.getByPlaceholder('Find a page').inputValue(), 'typed and not saved');
+});
+
+test('an answer that comes late does not replace a newer one', async () => {
+  const { page, asked, warning } = await open(null);
+  await page.waitForTimeout(100);
+  answer = { afterMs: 600, body: { check: CHECKED, notice: null } };
+  await openMenu(page);
+  while (asked.length < 2) await page.waitForTimeout(10);
+  await openMenu(page);
+  answer = { check: CHECKED, notice: noticeWith({ security: releaseOf('9.9.0') }) };
+  await openMenu(page);
+  await warning.waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await warning.isVisible(), true);
+});
+
+test('news of a server whose checks fail has its age; news that was forgotten leaves a line', async () => {
+  const failed = { state: 'failed', since: CHECKED.at, isOutdated: false };
+  const { line } = await open(noticeWith(), { check: failed });
+  await line.waitFor();
+  assert.match(await textOf(line), /As of .*; the checks since then have failed\./);
+  await context.close();
+  const { page } = await open(null, { check: { ...failed, isOutdated: true } });
+  const outdated = page.getByTestId('engine-news-outdated');
+  await outdated.waitFor();
+  assert.match(await textOf(outdated), /has failed since .*\. Security releases may be missing here\.$/);
+});
+
 test('a line without the fix is said to have none', async () => {
-  const advice = { ...LINE, brings: { number: '9.8.7', hasSecurity: false } };
+  const advice = { ...LINE, newest: { number: '9.8.7', hasSecurity: false } };
   const { warning } = await open(noticeWith({ security: releaseOf('9.9.0'), advice }));
   await warning.waitFor();
   assert.match(await textOf(warning), /No release of 9\.8 with the security fix is known\./);
@@ -148,7 +231,10 @@ test('the account menu says whether and when the server looked', async () => {
     [{ state: 'off' }, /^Check for newer engines: off$/],
     [{ state: 'waiting' }, /^Check for newer engines: not yet$/],
     [CHECKED, /^Checked for newer engines: .*\d\d:\d\d$/],
-    [{ state: 'failed', since: CHECKED.at }, /^The check for newer engines has failed since .*\d\d:\d\d$/],
+    [
+      { state: 'failed', since: CHECKED.at, isOutdated: false },
+      /^The check for newer engines has failed since .*\d\d:\d\d$/,
+    ],
   ];
   for (const [check, expected] of cases) {
     const { page } = await open(null, { check });

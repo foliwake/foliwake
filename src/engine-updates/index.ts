@@ -1,10 +1,9 @@
-// The check for a newer engine, by `foliwake server` only: some time after its start, then once a day. What it learned
-// is in memory only. It never delays a start, a page or a stop, and a failure changes nothing but what the owner reads
-// in the account menu.
+// The check for a newer engine, by `foliwake server` only: some time after its start, and once a day, however often the
+// server starts. It never delays a start, a page or a stop, and a failure changes nothing but what the owner reads.
 import { type Env, setting } from '@foliwake/release-formats/brand';
 
 import { type EngineIdentity, engineIdentity } from '../shared/engine-identity.js';
-import { type ReleaseFeed, isOlderFeed, parseFeed } from './feed.js';
+import { type CheckState, Findings } from './findings.js';
 import { followedImage } from './followed-image.js';
 import { type EngineNotice, noticeOf } from './notice.js';
 import { FeedFailure, requestFeed } from './request.js';
@@ -17,21 +16,12 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 /** The first check comes this long after the start, so that servers that start together do not ask together. */
 const FIRST_FROM_MS = 10 * MINUTE_MS;
 const FIRST_TO_MS = 60 * MINUTE_MS;
-/** An answer that no later check confirmed is forgotten after this. */
-const FORGOTTEN_AFTER_MS = 14 * DAY_MS;
-
-/** `none`: this process never checks (`foliwake admin`). Times are ISO 8601. */
-export type CheckState =
-  | { state: 'none' }
-  | { state: 'off' }
-  | { state: 'waiting' }
-  | { state: 'checked'; at: string }
-  | { state: 'failed'; since: string };
 
 /** `GET /api/engine-updates`. */
 export interface EngineUpdatesView {
   check: CheckState;
-  notice: EngineNotice | null;
+  /** `asOf`: when the list it rests on was last confirmed. */
+  notice: (EngineNotice & { asOf: string }) | null;
 }
 
 export interface EngineUpdates {
@@ -42,8 +32,10 @@ export interface EngineUpdates {
 
 export interface EngineUpdatesOptions {
   log: (line: string) => void;
+  /** The server's data folder, where the time of the last request is kept; null: nowhere. */
+  dataDir: string | null;
   env?: Env;
-  identity?: Pick<EngineIdentity, 'position'>;
+  identity?: Pick<EngineIdentity, 'position' | 'version'>;
   /** The list's text; null: there is no release yet. */
   request?: (options: { signal: AbortSignal }) => Promise<string | null>;
   /** From 0 to 1: where in the time for the first check it lies. */
@@ -61,41 +53,6 @@ const view = (state: 'none' | 'off'): EngineUpdatesView => ({ check: { state }, 
 /** Of a process that has no check. */
 export const NO_UPDATES: EngineUpdates = { view: () => view('none'), stop: () => {} };
 
-/** What the checks have found so far. */
-class Findings {
-  #feed: ReleaseFeed | null = null;
-  #confirmedAt = 0;
-  #check: CheckState = { state: 'waiting' };
-
-  /** Takes an answer, or refuses all of it. */
-  take(text: string | null): void {
-    const feed = text === null ? null : parseFeed(text);
-    if (text !== null && feed === null) throw new FeedFailure('the answer is not a right list of releases');
-    if (this.#feed && (feed === null || isOlderFeed(feed, this.#feed))) {
-      throw new FeedFailure('the answer is older than the one before');
-    }
-    this.#feed = feed;
-    this.#confirmedAt = Date.now();
-    this.#check = { state: 'checked', at: new Date().toISOString() };
-  }
-
-  /** Whether this failure is the first after a success or the start: only that one is worth a line in the log. */
-  fail(): boolean {
-    if (this.#check.state === 'failed') return false;
-    this.#check = { state: 'failed', since: new Date().toISOString() };
-    return true;
-  }
-
-  get check(): CheckState {
-    return this.#check;
-  }
-
-  get feed(): ReleaseFeed | null {
-    if (Date.now() - this.#confirmedAt > FORGOTTEN_AFTER_MS) this.#feed = null;
-    return this.#feed;
-  }
-}
-
 /** Runs `check` after `firstMs` and then daily, until the function it returns is called. */
 function daily(check: () => Promise<void>, firstMs: number): () => void {
   let timer: NodeJS.Timeout;
@@ -110,19 +67,30 @@ function daily(check: () => Promise<void>, firstMs: number): () => void {
   return () => clearTimeout(timer);
 }
 
+/** Not soon after the start, and not within a day of the last request of an earlier run. */
+function firstDelay(attemptedAt: number | null, random: number): number {
+  const afterStart = FIRST_FROM_MS + random * (FIRST_TO_MS - FIRST_FROM_MS);
+  return attemptedAt === null ? afterStart : Math.max(afterStart, attemptedAt + DAY_MS - Date.now());
+}
+
+/** Only an engine that is a release, or was built after one, has a version that begins with a number. */
+const namesRelease = ({ version }: Pick<EngineIdentity, 'version'>): boolean => /^\d/.test(version);
+
 export function startEngineUpdates({
   log,
+  dataDir,
   env = process.env,
   identity = engineIdentity(),
   request = requestFeed,
   random = Math.random,
 }: EngineUpdatesOptions): EngineUpdates {
   if (!isCheckOn(env)) return { view: () => view('off'), stop: () => {} };
-  const findings = new Findings();
+  const findings = new Findings(dataDir, namesRelease(identity));
   const stopping = new AbortController();
   const followed = followedImage(env);
 
   async function check(): Promise<void> {
+    findings.noteAttempt();
     try {
       findings.take(await request({ signal: stopping.signal }));
     } catch (error) {
@@ -132,11 +100,12 @@ export function startEngineUpdates({
     }
   }
 
-  const stopTimer = daily(check, FIRST_FROM_MS + random() * (FIRST_TO_MS - FIRST_FROM_MS));
+  const stopTimer = daily(check, firstDelay(findings.attemptedAt, random()));
   return {
     view: () => {
-      const { feed, check: state } = findings;
-      return { check: state, notice: feed && noticeOf(feed, identity.position, followed) };
+      const { feed, check: state, confirmedAt } = findings;
+      const notice = feed && noticeOf(feed, identity.position, followed);
+      return { check: state, notice: notice && confirmedAt ? { ...notice, asOf: confirmedAt } : null };
     },
     stop: () => {
       stopTimer();

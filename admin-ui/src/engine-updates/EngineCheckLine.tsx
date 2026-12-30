@@ -21,10 +21,10 @@ function textOf(check: EngineCheckState): string | null {
   }
 }
 
-export function EngineCheckLine({ updates: { view, reload } }: { updates: EngineUpdates }) {
+export function EngineCheckLine({ updates: { news, reload } }: { updates: EngineUpdates }) {
   // This line is there only while the menu is open.
   useEffect(() => reload(), [reload]);
-  const text = view && textOf(view.check);
+  const text = news && textOf(news.view.check);
   if (!text) return null;
   return (
     <p className="text-muted-foreground px-2 pb-1 text-xs" data-testid="engine-check">

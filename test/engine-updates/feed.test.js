@@ -1,9 +1,9 @@
 // The list of releases is used whole or not at all.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 
-import { isOlderFeed, parseFeed } from '../../dist/engine-updates/feed.js';
+import { contradicts, parseFeed } from '../../dist/engine-updates/feed.js';
 import { feedOf, release } from './helpers.js';
 
 const parse = (feed) => parseFeed(JSON.stringify(feed));
@@ -42,6 +42,16 @@ test('anything wrong in it refuses all of it', () => {
     'a release twice': feedOf([NEWEST, NEWEST]),
     'a higher number at a lower position': feedOf([release('9.9.0', 60), release('9.10.0', 50)]),
     'a listed security release that is not named': feedOf([NEWEST, SECURITY], { latestSecurity: null }),
+    'other facts of the named security release': feedOf([NEWEST, SECURITY], {
+      latestSecurity: { ...SECURITY, date: '2027-01-11' },
+    }),
+    'the named one not marked as security': feedOf([NEWEST, SECURITY], {
+      latestSecurity: { ...SECURITY, security: false },
+    }),
+    'an unlisted one with a higher number': feedOf([NEWEST, OLDER], {
+      latestSecurity: release('9.11.0', 41, { security: true }),
+      complete: false,
+    }),
     'an older security release named instead': feedOf([{ ...NEWEST, security: true }, SECURITY], {
       latestSecurity: SECURITY,
     }),
@@ -56,10 +66,40 @@ test('anything wrong in it refuses all of it', () => {
   assert.equal(parseFeed('{"version":1'), null);
 });
 
-test('a list that knows less than the one before is older', () => {
-  const known = feedOf([NEWEST, SECURITY]);
-  assert.equal(isOlderFeed(known, known), false);
-  assert.equal(isOlderFeed(feedOf([release('9.11.0', 70), NEWEST, SECURITY]), known), false);
-  assert.equal(isOlderFeed(feedOf([OLDER, SECURITY]), known), true);
-  assert.equal(isOlderFeed(feedOf([NEWEST]), known), true, 'the security release is gone');
+test('too many entries are refused before any is looked at', () => {
+  const many = Array.from({ length: 301 }, () => ({}));
+  assert.equal(parse({ ...feedOf([NEWEST]), releases: many }), null);
+});
+
+describe('a list that cannot follow the one before', () => {
+  const BREAKING = { ...OLDER, breaking: true };
+  const known = feedOf([NEWEST, BREAKING, SECURITY]);
+  const next = release('9.11.0', 70);
+  const refused = (releases, more, before = known) => contradicts(feedOf(releases, more), before);
+
+  test('the same, a newer release, and a list that leaves old ones out are right', () => {
+    assert.equal(contradicts(known, known), false);
+    assert.equal(refused([next, NEWEST, BREAKING, SECURITY]), false);
+    assert.equal(refused([next, NEWEST], { latestSecurity: SECURITY, complete: false }), false);
+    assert.equal(refused([next], { latestSecurity: SECURITY, complete: false }), false);
+  });
+
+  test('a mark may be added to a release, not taken away', () => {
+    assert.equal(refused([NEWEST, { ...BREAKING, security: true }, SECURITY]), false);
+    assert.equal(refused([NEWEST, OLDER, SECURITY]), true);
+  });
+
+  test('a release that is gone, changed, or put between known ones', () => {
+    assert.equal(refused([NEWEST, SECURITY]), true, 'gone from a complete list');
+    assert.equal(refused([BREAKING, SECURITY]), true, 'the newest is gone');
+    assert.equal(refused([NEWEST, BREAKING]), true, 'the security release is gone');
+    assert.equal(refused([NEWEST, { ...BREAKING, commit: 'b'.repeat(40) }, SECURITY]), true, 'another commit');
+    assert.equal(refused([NEWEST, release('9.9.5', 55), BREAKING, SECURITY]), true, 'put between');
+    assert.equal(refused([release('9.10.1', 61), BREAKING, SECURITY]), true, 'one gone, a newer one there');
+  });
+
+  test('an old release that the list before had left out may appear', () => {
+    const short = feedOf([NEWEST], { latestSecurity: SECURITY, complete: false });
+    assert.equal(refused([NEWEST, BREAKING, SECURITY], {}, short), false);
+  });
 });

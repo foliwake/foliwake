@@ -30,7 +30,7 @@ const answer = (status, headers = {}, body = '') => {
 const redirect = (location) => answer(302, { Location: location });
 const ask = (more = {}) => requestFeed({ agent: new LocalAgent(), ...more });
 
-/** Answers each connection with the next of `answers`; null: never. */
+/** Answers each connection with the next of `answers`: a text, a part of one, one that comes later; null: never. */
 function serve(socket) {
   sockets.add(socket);
   socket.on('close', () => sockets.delete(socket));
@@ -41,7 +41,9 @@ function serve(socket) {
     if (!text.endsWith('\r\n\r\n')) return;
     requests.push(text);
     const next = answers.shift() ?? null;
-    if (next !== null) socket.end(next);
+    if (typeof next === 'string') socket.end(next);
+    else if (next?.partial) socket.write(next.partial);
+    else if (next) setTimeout(() => socket.end(next.text), next.afterMs);
   });
 }
 
@@ -140,7 +142,15 @@ describe('what is refused', () => {
 
   test('an answer that comes too late, or stops halfway', async () => {
     await refuses([null], /in time/, { timeoutMs: 100 });
-    await refuses([redirect(ASSET), null], /in time/, { timeoutMs: 100 });
+    await refuses([{ partial: 'HTTP/1.1 200 X\r\nContent-Length: 10\r\n\r\nhalf' }], /in time/, { timeoutMs: 100 });
+  });
+
+  test('the time is of the whole request, not of each redirect', async () => {
+    const slow = { afterMs: 80, text: redirect(ASSET) };
+    const started = Date.now();
+    await refuses([slow, slow, slow, slow], /in time/, { timeoutMs: 200 });
+    assert.ok(Date.now() - started < 320);
+    assert.ok(requests.length <= 3);
   });
 
   test('the stop of the server ends a request at once', async () => {

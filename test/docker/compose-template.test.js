@@ -30,6 +30,8 @@ test('server service: the same image default, port, volume and hardening as depl
   assert.deepEqual(template.env_file, ['.env']);
   const { FOLIWAKE_NO_UPDATE_CHECK: noCheck, ...named } = deploy.environment;
   assert.equal(noCheck, '${FOLIWAKE_NO_UPDATE_CHECK:-}');
+  // A value of the template's own would win over the one in .env.
+  assert.ok([undefined, noCheck].includes(template.environment.FOLIWAKE_NO_UPDATE_CHECK));
   for (const [key, value] of Object.entries(named)) assert.equal(template.environment[key], value, key);
   assert.equal(template.build, undefined, 'the CLI pulls; it does not build from a checkout');
   assert.equal(template.profiles, undefined);

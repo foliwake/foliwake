@@ -68,18 +68,26 @@ describe('the notice', () => {
     const line = { kind: 'line', line: '9.8', command };
     assert.deepEqual(adviceOf('9.8', [NEWEST, PATCH, RUNNING]), {
       ...line,
-      brings: { number: '9.8.7', hasSecurity: true },
+      newest: { number: '9.8.7', hasSecurity: true },
     });
-    assert.deepEqual(adviceOf('9.8', [NEWEST, RUNNING]), { ...line, brings: null });
+    assert.deepEqual(adviceOf('9.8', [NEWEST, RUNNING]), { ...line, newest: null });
     // 9.8 is not the line of 9.80.
-    assert.deepEqual(adviceOf('9.8', [release('9.80.0', 70), RUNNING]), { ...line, brings: null });
+    assert.deepEqual(adviceOf('9.8', [release('9.80.0', 70), RUNNING]), { ...line, newest: null });
   });
 
   test('for a line: whether its patch has the security fix', () => {
     const fixed = { ...NEWEST, security: true };
-    assert.deepEqual(adviceOf('9.8', [fixed, PATCH, RUNNING]).brings, { number: '9.8.7', hasSecurity: false });
+    assert.deepEqual(adviceOf('9.8', [fixed, PATCH, RUNNING]).newest, { number: '9.8.7', hasSecurity: false });
     const patched = [NEWEST, { ...PATCH, security: true }, RUNNING];
-    assert.deepEqual(adviceOf('9.8', patched).brings, { number: '9.8.7', hasSecurity: true });
+    assert.deepEqual(adviceOf('9.8', patched).newest, { number: '9.8.7', hasSecurity: true });
+  });
+
+  test('for a line: its patch with the fix counts, also when only `latestSecurity` names it', () => {
+    const fix = release('9.8.7', 45, { security: true, breaking: true });
+    const feed = feedOf([release('9.10.0', 70), NEWEST], { latestSecurity: fix, complete: false });
+    const { advice, breaking, security } = noticeOf(feed, 40, follow(`${IMAGE}:9.8`));
+    assert.deepEqual(advice.newest, { number: '9.8.7', hasSecurity: true });
+    assert.deepEqual([breaking, security.number], ['yes', '9.8.7']);
   });
 
   test('for development and for an exact image: no command', () => {

@@ -19,15 +19,19 @@ Only accounts with authority over the installation see any of this.
 
 - **A newer engine**: a quiet line at the foot of the rail, with the date, the notes, and whether there are breaking
   changes. **About this server** under it opens the advice.
-- **A security release that your engine does not contain**: a warning above every screen. It stays until the server runs
-  an engine with the fix.
+- **A security release that your engine does not contain**: a warning above every screen. Nobody can close it.
 - **In the account menu**: whether the server checks, and when it did.
+
+**When it can be missing.** The dashboard knows what the last check that worked found. When later checks fail, it still
+shows that, and says how old it is. After 14 days without a check that worked it is forgotten, a security warning too;
+a line in the rail then says since when nothing is known. No warning is therefore not a proof that no security release
+is missing.
 
 What it advises depends on the image in the settings of the instance (`FOLIWAKE_IMAGE` in `.env`):
 
 | The server follows | What the dashboard says |
 | --- | --- |
-| `:latest` | The command `foliwake docker update <instance>`. It makes a backup first, without external buckets. |
+| `:latest` | The command `foliwake docker update <instance>`. It installs the image that `:latest` names at that moment, and makes a backup first, without external buckets. |
 | a line, such as `:1.2` | The same command when that line has a newer release. Going to another line is your decision: read the notes. |
 | `:main` | That the server follows development, and that its build does not contain the release. |
 | an exact release, `sha-…` or a digest | What the server is pinned to. No command. |
@@ -36,7 +40,7 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 ## The request {#request}
 
 The server asks GitHub for one public file, the list of releases. The first time is 10 to 60 minutes after its start,
-then once a day. This is all it sends:
+then once a day. A server that starts again asks no sooner than a day after its last request. This is all it sends:
 
 ```http
 GET /foliwake/foliwake/releases/latest/download/releases.json HTTP/1.1
@@ -52,7 +56,8 @@ Host: github.com
   followed, only over HTTPS and only to `github.com`, `release-assets.githubusercontent.com` and
   `objects.githubusercontent.com`.
 - The whole request has 5 seconds, and the answer at most 64 KiB. A wrong or an older list is not used.
-- The answer is kept in memory only. One that no later check confirmed is forgotten after 14 days.
+- The answer and the time of the request are kept in the file `.engine-updates.json` of the data folder. An answer that
+  no later check confirmed is forgotten after 14 days.
 - When the check fails, nothing else changes. The log has one line, and the account menu says since when.
 - Your browser asks GitHub for nothing until you open the notes. `foliwake dev` and `foliwake admin` never ask.
 

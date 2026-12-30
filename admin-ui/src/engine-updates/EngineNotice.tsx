@@ -2,8 +2,10 @@
 // lacks a security release. Neither can be dismissed, and neither updates anything: they name the command or the notes.
 import type { EngineAdvice, EngineNotice, EngineRelease } from '../api/types';
 import { CopyButton } from '../components/copy-button';
+import type { EngineNews } from './use-engine-updates';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { when } from '@/lib/time';
 import { TriangleAlert } from 'lucide-react';
 
 const dateText = (date: string): string =>
@@ -37,27 +39,32 @@ function Notes({ release, children }: { release: EngineRelease; children?: strin
 
 function Command({ command }: { command: string }) {
   return (
-    <span className="flex flex-wrap items-center gap-x-2">
-      <code className="font-mono break-words">{command}</code>
+    <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2">
+      <code className="min-w-0 font-mono wrap-anywhere">{command}</code>
       <CopyButton text={command} label={`the command ${command}`} />
     </span>
   );
 }
 
-const BACKUP = 'It makes a backup first, without external buckets.';
+/** A name such as `latest` moves: what it will name when the command runs cannot be promised. */
+const installs = (name: string): string =>
+  `The command installs the image that ${name} names at that moment. ` +
+  'It makes a backup first, without external buckets.';
 
 function LineAdvice({ advice, security }: { advice: Extract<EngineAdvice, { kind: 'line' }>; security: boolean }) {
-  const { line, brings, command } = advice;
-  const lacks = security && !brings?.hasSecurity;
+  const { line, newest, command } = advice;
+  const lacks = security && !newest?.hasSecurity;
   return (
     <>
       <span>
         This server follows {line}.{' '}
-        {brings ? `The command installs ${brings.number}. ${BACKUP}` : `No newer release of ${line} is known.`}
+        {newest
+          ? `Its newest known release is ${newest.number}. ${installs(line)}`
+          : `No newer release of ${line} is known.`}
         {lacks ? ` No release of ${line} with the security fix is known.` : ''} Another line is a decision: see the
         notes.
       </span>
-      {brings ? <Command command={command} /> : null}
+      {newest ? <Command command={command} /> : null}
     </>
   );
 }
@@ -67,14 +74,14 @@ function Advice({ notice: { advice, security } }: { notice: EngineNotice }) {
     case 'update':
       return (
         <>
-          <span>The command updates this server. {BACKUP}</span>
+          <span>This server follows latest. {installs('latest')}</span>
           <Command command={advice.command} />
         </>
       );
     case 'line':
       return <LineAdvice advice={advice} security={security !== null} />;
     case 'main':
-      return <span>This server follows development, and its build does not contain this release.</span>;
+      return <span>This server follows main, the development. Its build does not contain this release.</span>;
     case 'pinned':
       return (
         <span>
@@ -86,24 +93,45 @@ function Advice({ notice: { advice, security } }: { notice: EngineNotice }) {
   }
 }
 
+/** How old the news is, when the last check of the server failed or the server does not answer. */
+function Age({ news: { view, silentSince } }: { news: EngineNews }) {
+  const { check, notice } = view;
+  if (!notice || (check.state !== 'failed' && silentSince === null)) return null;
+  const why = silentSince === null ? 'the checks since then have failed' : 'the server does not answer now';
+  return <span data-testid="engine-news-age">{`As of ${when(silentSince ?? notice.asOf)}; ${why}.`}</span>;
+}
+
+/** Nothing is known any more: silence would look like good news. */
+function Outdated({ since }: { since: string }) {
+  return (
+    <p className="text-muted-foreground px-2.5 text-xs" data-testid="engine-news-outdated">
+      The check for newer engines has failed since {when(since)}. Security releases may be missing here.
+    </p>
+  );
+}
+
 /** The quiet line; what to do is folded under it. Nothing when the warning says it already. */
-export function EngineNewsLine({ notice }: { notice: EngineNotice | null }) {
-  if (!notice || notice.security) return null;
+export function EngineNewsLine({ news }: { news: EngineNews | null }) {
+  if (!news) return null;
+  const { check, notice } = news.view;
+  if (!notice) return check.state === 'failed' && check.isOutdated ? <Outdated since={check.since} /> : null;
+  if (notice.security) return null;
   const { newest, breaking, advice } = notice;
-  const news =
+  const text =
     advice.kind === 'unknown'
       ? `There is an engine release ${named(newest)}`
       : `Engine ${named(newest)} is available${BREAKING[breaking]}`;
   return (
-    <div className="text-muted-foreground grid gap-1 px-2.5 text-xs" data-testid="engine-news">
+    <div className="text-muted-foreground grid min-w-0 gap-1 px-2.5 text-xs" data-testid="engine-news">
       <p>
-        {news}: <Notes release={newest}>read the notes</Notes>.
+        {text}: <Notes release={newest}>read the notes</Notes>.
       </p>
+      <Age news={news} />
       <details>
         <summary className="focus-visible:ring-ring/50 cursor-pointer rounded-sm outline-none focus-visible:ring-[3px]">
           About this server
         </summary>
-        <div className="mt-1 grid gap-1">
+        <div className="mt-1 grid min-w-0 gap-1">
           <Advice notice={notice} />
         </div>
       </details>
@@ -111,9 +139,10 @@ export function EngineNewsLine({ notice }: { notice: EngineNotice | null }) {
   );
 }
 
-/** The warning. It stays until the server runs an engine with the fix. */
-export function SecurityWarning({ notice }: { notice: EngineNotice | null }) {
-  if (!notice?.security) return null;
+/** The warning. No click takes it away; an engine with the fix does. */
+export function SecurityWarning({ news }: { news: EngineNews | null }) {
+  const notice = news?.view.notice;
+  if (!news || !notice?.security) return null;
   const { newest, security, breaking } = notice;
   return (
     <Alert variant="warning" className="mb-6" role="alert" data-testid="engine-security">
@@ -123,9 +152,10 @@ export function SecurityWarning({ notice }: { notice: EngineNotice | null }) {
       </AlertTitle>
       <AlertDescription>
         <p>
-          The engine that runs here does not contain {named(security)}. The newest release is {named(newest)}
+          The engine that runs here does not contain {named(security)}. The newest known release is {named(newest)}
           {BREAKING[breaking]}.
         </p>
+        <Age news={news} />
         <span className="flex flex-wrap gap-x-4">
           <Notes release={security} />
           {newest.number === security.number ? null : <Notes release={newest} />}

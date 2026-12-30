@@ -1,14 +1,14 @@
 // What the owner is told about newer engines. It says only what the list of releases, the position of the running
 // build and the image it follows show together; what is not known is left out or called unknown.
-import type { EngineRelease, ReleaseFeed } from './feed.js';
+import { type EngineRelease, type ReleaseFeed, allReleases } from './feed.js';
 import type { Followed } from './followed-image.js';
 
 export type NamedRelease = Pick<EngineRelease, 'number' | 'date' | 'notes'>;
 
 export type Advice =
   | { kind: 'update'; command: string }
-  /** `brings`: what the command installs; null: no newer release of this line is known. */
-  | { kind: 'line'; line: string; command: string; brings: { number: string; hasSecurity: boolean } | null }
+  /** `newest`: the newest release of this line that is known, if it is newer than the running build. */
+  | { kind: 'line'; line: string; command: string; newest: { number: string; hasSecurity: boolean } | null }
   | { kind: 'main' }
   | { kind: 'pinned'; to: string }
   /** The image cannot be compared: the notice says that a release exists, and no more. */
@@ -25,22 +25,24 @@ export interface EngineNotice {
 
 const named = ({ number, date, notes }: EngineRelease): NamedRelease => ({ number, date, notes });
 
-function breakingAfter({ releases, complete }: ReleaseFeed, position: number): EngineNotice['breaking'] {
-  const later = releases.filter((release) => release.position > position);
+function breakingAfter(feed: ReleaseFeed, position: number): EngineNotice['breaking'] {
+  const later = allReleases(feed).filter((release) => release.position > position);
   if (later.some(({ breaking }) => breaking)) return 'yes';
-  return complete || later.length < releases.length ? 'no' : 'unknown';
+  // The list itself must reach back to the running build: the security release beside it says nothing of the gap.
+  const isWhole = feed.complete || feed.releases.some((release) => release.position <= position);
+  return isWhole ? 'no' : 'unknown';
 }
 
 function lineAdvice(
-  { releases, latestSecurity }: ReleaseFeed,
+  feed: ReleaseFeed,
   position: number,
   { line, instance }: Extract<Followed, { kind: 'line' }>,
 ): Advice {
-  const newest = releases.find(({ number }) => number.startsWith(`${line}.`));
+  const newest = allReleases(feed).find(({ number }) => number.startsWith(`${line}.`));
   const isNewer = newest !== undefined && newest.position > position;
-  const hasSecurity = isNewer && newest.position >= (latestSecurity?.position ?? 0);
-  const brings = isNewer ? { number: newest.number, hasSecurity } : null;
-  return { kind: 'line', line, command: updateCommand(instance), brings };
+  const hasSecurity = isNewer && newest.position >= (feed.latestSecurity?.position ?? 0);
+  const known = isNewer ? { number: newest.number, hasSecurity } : null;
+  return { kind: 'line', line, command: updateCommand(instance), newest: known };
 }
 
 const updateCommand = (instance: string): string => `foliwake docker update ${instance}`;

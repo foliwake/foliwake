@@ -33,7 +33,7 @@ Nothing writes this file yet: there is no release.
 | `position` | How many commits `main` has up to `commit`, first parents only. It alone says which engine is newer. |
 | `security`, `breaking` | Whether the release has a security fix, and whether it can break something. |
 | `notes` | Exactly the address above with this number. |
-| `latestSecurity` | The newest release with a security fix of all there ever were, as an entry like those of the list; `null` when there was none. When the list has a release with `security`, it is the newest of those. |
+| `latestSecurity` | The newest release with a security fix of all there ever were, as an entry like those of the list; `null` when there was none. When the list has a release with `security`, it is the newest of those, with the same fields. Otherwise its number and position are lower than those of the whole list. |
 | `complete` | `false` when older releases are left out of the list. A `latestSecurity` that is not in the list needs `false`. |
 
 **Size.** The whole file has at most 64 KiB; readers stop there. The list holds the newest releases that fit (30 to
@@ -41,5 +41,6 @@ start with), never fewer facts: `latestSecurity` and `complete` keep what the sh
 size before the file is published.
 
 **A reader uses the whole file or none of it.** One wrong field refuses all of it, and the reader keeps what it knew. A
-file whose newest release or newest security release has a lower position than before is refused too: a release is never
-taken back.
+file that contradicts the one before is refused too. A release is never taken back, and its number, position and commit
+never change; a new release is the newest one. `security` and `breaking` may be added to a release later, never removed.
+Leaving old releases out of the list is no contradiction.
