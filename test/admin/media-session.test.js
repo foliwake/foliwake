@@ -1,6 +1,7 @@
 // Pictures through a dashboard session, on a real `foliwake admin` and a real site: the session sends originals and
 // reads thumbnails and originals by item and version with the rights of its account, only with the session's CSRF header
-// from the dashboard's own origin, and reaches nothing by its hash and no other route of the files API.
+// from the dashboard's own origin, and reaches nothing by its hash. The uploads for the catalog, which answer a session
+// too, have tests of their own (media-upload-session.test.js).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -199,14 +200,18 @@ test('the limit of originals counts an account', async () => {
   assert.deepEqual([await asked('author'), await asked('author'), await asked('admin')], [200, 429, 200]);
 });
 
-test('no route of a session names bytes by their hash or takes another file', async () => {
+test('no route of a session reads bytes by their hash or takes a data file of a source', async () => {
   const text = Buffer.from('{}');
   const others = [
     ['GET', uploadPath(file)],
     ['PUT', uploadPath(fileOf(text, 'json')), text],
     ['POST', '/api/sites/a/files/batch', text],
-    ['POST', '/api/sites/a/media/files/batch', text],
-    ['PUT', uploadPath(file).replace('/files/', '/media/files/'), bytes],
+    ['GET', '/api/sites/a/files/uploads/some'],
+    ['PUT', '/api/sites/a/files/uploads/some/parts/1', text],
+    ['POST', '/api/sites/a/files/uploads/some/complete'],
+    ['GET', uploadPath(file).replace('/files/', '/media/files/')],
+    ['GET', '/api/sites/a/media/files/batch'],
+    ['POST', '/api/sites/a/media/files/uploads/some'],
     ['GET', originalPath(item, { n: 2 })],
     ['GET', originalPath({ id: file.sha256.slice(0, 40) })],
     ['PUT', originalPath(item), text],

@@ -1610,7 +1610,10 @@ of a player, below; there the browser itself says that a page of the dashboard s
 
 - **Core procedures** of §11, at `/api/rpc` of the dashboard's listener.
 - **An original** is sent to the site as to the files API ([files-api.md](files-api.md), "Originals"), with `files.write`.
-  The uploads for the catalog do not answer a session yet, so no other file can be sent from a browser.
+- **Any file for the catalog** is uploaded as with a sign-in key ([files-api.md](files-api.md), "Files of the media
+  catalog"), with `media.write`: the batch check, a whole file, the parts of an upload session, its state, its end and
+  its cancelling. The same rule judges the files. An upload belongs to the account that began it, not to the browser
+  session: who signs in again goes on with it, and to anybody else it is `404 UPLOAD_UNKNOWN`. Nothing is read there.
 - **A thumbnail** is read by item and version, never by hash:
 
   ```http

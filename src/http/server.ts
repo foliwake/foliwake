@@ -15,9 +15,9 @@ import { authRoutes } from './auth-routes.js';
 import { AuthStore } from './auth-store.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
-import { LargeChecks } from '../files/upload/large-checks.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { mediaRoutes } from './media-routes.js';
+import { openLargeChecks } from './open-large-checks.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
 import { openPeople } from '../accounts/people.js';
@@ -125,13 +125,6 @@ function sendFailure(runtime: CoreRuntime, req: IncomingMessage, res: ServerResp
     return sendJson(res, error.status, { error: { code: error.code, message: error.message } });
   runtime.logDetail(`api ${req.method} failed: ${error instanceof Error ? error.stack : String(error)}`);
   sendJson(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected server error.' } });
-}
-
-/** The checks of large files of this process; why one ended without a verdict goes to the log. */
-function openLargeChecks(runtime: CoreRuntime): LargeChecks {
-  const onUnfinished = (error: unknown) =>
-    runtime.logDetail(`check of a large file not finished: ${error instanceof Error ? error.stack : String(error)}`);
-  return new LargeChecks({ onUnfinished });
 }
 
 /** Binds the listener to loopback; the port it got. */

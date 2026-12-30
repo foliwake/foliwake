@@ -13,9 +13,11 @@ Every request needs a sign-in key as `Authorization: Bearer …` whose grant has
 `files.read` (`admin`, `developer` and `author` roles; no CI key; an author extension's key is refused with
 `KEY_FORBIDS`).
 Through `foliwake server`'s one port, a request under `/api/sites/<site>/files/` with a Bearer key reaches this
-listener; without one it reaches the dashboard, where a signed-in browser may use one of these routes: the whole-file
-PUT of an [original](#originals), with the session's cookie, its CSRF header and the dashboard's own origin, and with
-the rights of its account. Every other route answers a session `404`, those of the catalog among them. The site's store
+listener; without one it reaches the dashboard, where a signed-in browser may use the whole-file PUT of an
+[original](#originals) and the uploads [of the catalog](#files-of-the-media-catalog), with the session's cookie, its
+CSRF header and the dashboard's own origin, and with the rights of its account. An `href` in an answer to a session is a
+path on that origin. Every other route answers a session `404`, downloads by hash among them; a `DELETE` that cancels no
+upload of the catalog is `405`. The site's store
 must be bound to the site and pass the store's capability probe (C1–C5), as for every write (`SITE_NOT_ADOPTED`,
 `SITE_BINDING_CONFLICT`, `STORE_UNSUPPORTED` otherwise). Answers are JSON; a refusal is `{"error": {"code", "message",
 …}}` with its HTTP status. Rate limits per account (all keys and dashboard sessions of one person together) and server
