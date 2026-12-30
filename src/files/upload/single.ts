@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 
 import { createImmutable, requireSameStored } from '@foliwake/versioned-repository/store';
 
+import { requireStreamFor } from '../../store/whole-reads.js';
 import { bytesReader, bytesToCheck } from '../byte-reader.js';
 import { memorySource } from '../byte-source.js';
 import { type CheckRun, checkFormat } from '../check-format.js';
@@ -64,7 +65,8 @@ async function storeBody(
 }
 
 // An object that was there already is hashed before a receipt names it, never taken by its ETag. With the same hash it
-// has the bytes whose format was checked just now. What the store holds of it counts beside the body: without room for
+// has the bytes whose format was checked just now. A file that is never held whole is not read on a store that cannot
+// stream it. What the store holds of it counts beside the body: without room for
 // both the request is refused at once, as it has its body in the budget itself and may not wait.
 async function requireStoredAlready(
   { site: { store }, bodies }: UploadContext,
@@ -72,6 +74,7 @@ async function requireStoredAlready(
   digest: Parameters<typeof requireSameStored>[2],
   signal: AbortSignal,
 ): Promise<void> {
+  requireStreamFor(store, file.key);
   const held = await heldByRead(store, file);
   signal.throwIfAborted();
   await holdingBody(bodies, held, () => requireSameStored(store, file.key, digest, { etag: null, signal }));
