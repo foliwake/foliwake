@@ -211,7 +211,7 @@ export function validateFrontMatter(yamlNode: Yaml | null, file: string, options
           value ? at(value) : at(key),
           AUTHORING_KEY,
           `Unknown authoring dialect ${isScalar(value) ? JSON.stringify(value.value) : describeNode(value)}.`,
-          `Write \`authoring: ${AUTHORING_DIALECTS[0]}\` to use Markdown blocks, or remove the key.`,
+          'Write `authoring: blocks-v3` to use Markdown blocks, or remove the key.',
         );
       }
       continue;

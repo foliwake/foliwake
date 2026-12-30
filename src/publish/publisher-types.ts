@@ -189,7 +189,10 @@ export interface PublishResult {
   diagnostics?: Diagnostic[];
   /** prepareCode: whether this call uploaded the artifact. */
   created?: boolean;
-  /** prepareCode: descriptor warnings (CODE_ASSET_UNDECLARED). */
+  /**
+   * prepareCode: descriptor warnings (CODE_ASSET_UNDECLARED). Preview: blocks its pages show as text
+   * (MARKDOWN_BLOCK_AS_TEXT).
+   */
   warnings?: Diagnostic[];
   /**
    * Code promote / rollback, content publish rebased onto newer code:

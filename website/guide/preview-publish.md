@@ -132,8 +132,11 @@ phone the rail opens from the menu button.
 - **Pages**: each page in the project, the preview and live. **Update preview** builds the preview, **Select
   changed** picks the pages that differ from live, **Publish N pages…** confirms and publishes them. A newer preview
   clears your selection; a stale confirmation is rejected rather than publishing an unseen version.
-  Step 1 counts the pages waiting: edits in the sources and pages already fetched (`foliwake source sync`, a push)
-  that the preview does not have yet. The result of **Update preview** counts the pages it changed against the
+  Step 1 counts the pages waiting: edits in the sources, pages already fetched (`foliwake source sync`, a push)
+  that the preview does not have yet, and pages marked **Data updated**, which show an older version of a file in
+  Media or older data of a collection. A marked page that an update would not change is not counted: one that is in no
+  source any more (the preview shows it as live has it), or one that keeps the collection data of live while new code
+  waits. When it cannot be told which pages have newer data, step 1 says so and the update stays possible. The result of **Update preview** counts the pages it changed against the
   previous preview (against live when there was none); Pages shows one result at a time, the newest.
 - **Header and footer pages** (site chrome: `chrome` in `site.yaml`) are marked «Header — on every page» or «Footer
   — on every page». They have no address of their own, so their links open a page that shows them, and the

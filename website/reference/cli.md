@@ -144,7 +144,7 @@ foliwake account keys revoke ci_0123456789abcdef
 
 ### `foliwake account link`
 
-Print a one-time sign-in link for an existing account (a server without mail)
+Print a one-time sign-in link for an account or an invited address (a server without mail)
 
 ```text
 foliwake account link [flags]
@@ -153,7 +153,7 @@ foliwake account link [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
-| `--email <value>` | e-mail address of the account |
+| `--email <value>` | e-mail address of the account, or one with an open invitation |
 | `--json` | Format output as json. |
 | `--public-origin <value>` | where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN) |
 | `--return-to <value>` | path to open after signing in |

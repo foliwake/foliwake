@@ -69,6 +69,9 @@ function deliveryOf(result: PublishResult, live: boolean, refresh: CacheRefresh 
   return { state: result.state === 'done' ? 'done' : 'pending', reason: null };
 }
 
+/** What the engine found in files, whether it refused them or only warns: a client shows both by file and line. */
+const foundIn = ({ diagnostics = [], warnings = [] }: PublishResult): Diagnostic[] => [...diagnostics, ...warnings];
+
 /** `live`: whether this operation commits to live (and so owes a cache refresh). */
 export function operationResult(result: PublishResult, { scrub, live, warnings = [], refresh = null }: { scrub: Scrub; live: boolean; warnings?: readonly string[]; refresh?: CacheRefresh | null }): OperationResult {
   const scrubMessage = messageScrub(scrub);
@@ -85,7 +88,7 @@ export function operationResult(result: PublishResult, { scrub, live, warnings =
     codeRelease: result.codeRelease ?? null,
     sourceRevision: result.sourceRevision == null ? null : scrub(result.sourceRevision),
     previousSiteRelease: result.previousSiteRelease ?? null,
-    diagnostics: (result.diagnostics ?? []).map((item) => safeDiagnostic(item, scrub)),
+    diagnostics: foundIn(result).map((item) => safeDiagnostic(item, scrub)),
     warnings: [...warnings, ...blockMessages, ...redirectMessages].map(scrubMessage),
     delivery: deliveryOf(result, live, refresh),
   };

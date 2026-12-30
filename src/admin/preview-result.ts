@@ -5,6 +5,7 @@
 // and live (release.ts); the syncs still report the files they deferred and the pages they touched.
 import type { ContentOperationOutcome, runContentOperation } from '../operations/content-operation.js';
 import type { CredentialedSite } from '../sites/config.js';
+import { unreadBlockLines } from '../publish/unread-block-warnings.js';
 import { type PreviewChanges, mergeChanges } from './preview-changes.js';
 import { abortableStore } from './checks.js';
 import { type Channel, channel, sameEntry } from './release.js';
@@ -50,6 +51,12 @@ async function baseline(site: CredentialedSite): Promise<{ entries: Entries | nu
   return live ? { entries: live.entries, against: 'live' } : { entries: null, against: 'nothing' };
 }
 
+/** The outcome with the blocks its pages show as text among the warnings: the dashboard shows lines. */
+const withUnreadBlocks = (outcome: ContentOperationOutcome): ContentOperationOutcome => ({
+  ...outcome,
+  warnings: [...outcome.warnings, ...unreadBlockLines(outcome.result)],
+});
+
 /**
  * Runs a preview and compares its pages with the baseline read before it. Reading either side never
  * fails the job: without them the result is the syncs' own count (`pageChanges` null).
@@ -60,7 +67,7 @@ export async function runComparedPreview(
   request: Parameters<typeof runContentOperation>[1],
 ): Promise<ComparedOutcome> {
   const before = await baseline(site).catch(() => null);
-  const outcome = await run(site, request);
+  const outcome = withUnreadBlocks(await run(site, request));
   if (!before) return { ...outcome, pageChanges: null };
   const after = await readChannel(site, 'preview').catch(() => null);
   return { ...outcome, pageChanges: after ? comparePages(before.entries, after.entries, before.against) : null };

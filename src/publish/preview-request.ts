@@ -6,6 +6,7 @@ import type { PublishIntent, SkippedPage } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
 import type { pendingStep } from './migration-preview.js';
+import { succeeded } from './pending-preview.js';
 import type { pinPrepare } from './pin-prepare.js';
 import type { previewComposition } from './preview-composition.js';
 import type { previewContent, previewReads, previewSiteRelease } from './preview-op.js';
@@ -17,6 +18,7 @@ import { type CodeReleaseId, type SiteReleaseId, PREVIEW_PREFIX } from './record
 import { checkInputs } from './request-checks.js';
 import type { PreparedEntry } from './snapshot.js';
 import type { PublisherSteps } from './step-types.js';
+import { noteUnreadBlocks } from './unread-block-warnings.js';
 import * as timings from '../observability/timings.js';
 
 /** What pinAndPrepare returned for a preview. */
@@ -110,6 +112,7 @@ function notedWrites(core: PublisherCore, steps: WriteSteps & Pick<PublisherStep
     const isOnOtherCode = target != null && target.code_release !== live.sr.code_release; // it went live meanwhile
     const note = isOnOtherCode ? await noteAfterCommit(target.code_release, pages) : publicNote;
     notePreview(out, pages, dropped, note);
+    if (succeeded(out)) noteUnreadBlocks(out, pages.prepared);
     return out;
   }
 
