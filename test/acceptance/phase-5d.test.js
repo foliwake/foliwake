@@ -285,14 +285,24 @@ async function storeProxy() {
 
 // ---------------------------------------------------------------- browser helpers
 
-/** The site a `media.*` call of the browser names; null for any other request. */
-function mediaSiteOf(address) {
+/** The refusals that name a site whose storage is missing, by their address: the status core gives them. */
+function refusalOfStorage(pathname) {
+  if (pathname.startsWith('/api/rpc/media.') || pathname === '/api/rpc/sources.removePlan') return 503;
+  return pathname === '/api/rpc/sources.list' ? 400 : null; // its keys are not set: SITE_CONFIG_INVALID
+}
+
+/** The site that a call of the browser names, refused with `text` for its storage; null for any other request. */
+function storageSiteOf(address, text) {
   const url = new URL(address || 'about:blank');
-  if (!url.pathname.startsWith('/api/rpc/media.')) return null;
+  const status = refusalOfStorage(url.pathname);
+  if (status === null || !text.includes(`status of ${status} `)) return null;
   return JSON.parse(url.searchParams.get('input') ?? '{}').site ?? null;
 }
 
-/** `brokenStores`: sites whose storage is missing or refuses on purpose; Media answers them with a 503 it shows. */
+/**
+ * `brokenStores`: sites whose storage is missing or refuses on purpose. Media answers them with a 503 it shows; Sources
+ * asks for the plan of one source, to find a removal that was lost, and shows nothing when there is no storage.
+ */
 async function openPage({ viewport = { width: 1280, height: 900 }, context: shared, brokenStores = [] } = {}) {
   const context = shared ?? (await browser.newContext({ viewport }));
   const page = await context.newPage();
@@ -316,7 +326,7 @@ async function openPage({ viewport = { width: 1280, height: 900 }, context: shar
     // 503 HISTORY_UNAVAILABLE that the screen shows as its error (sites under test with a failing store);
     // the named-versions list (`/history/names`, §D) reads the same bucket and answers the same way.
     if (/status of 503/.test(m.text()) && /\/api\/sites\/[^/]+\/history(\/names)?(\?|$)/.test(m.location().url)) return;
-    if (/status of 503/.test(m.text()) && brokenStores.includes(mediaSiteOf(m.location().url))) return;
+    if (brokenStores.includes(storageSiteOf(m.location().url, m.text()))) return;
     // The failing request's address is kept in the message, so an unexpected refusal names its endpoint.
     record.console.push(`${m.type()}: ${m.text()}${/status of \d+/.test(m.text()) ? ` (${new URL(m.location().url || 'about:blank').pathname})` : ''}`);
   });
@@ -553,7 +563,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
     assert.deepEqual([guides.states.plugin, guides.states.check, guides.states.sync], ['installed', 'never', 'never'], 'configured ≠ checked ≠ synced');
     const digest = guides.states.config.revision;
 
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['alpha'] }); // its bucket was never made
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/alpha/sources');
     await page.locator('li[data-source="guides"]').waitFor();
@@ -634,7 +644,7 @@ describe('dashboard acceptance: sign-in, request security and layout', () => {
       assert.equal(created.status, 422, plugin);
       assert.equal(created.json.error.code, 'SOURCE_PLUGIN_UNAVAILABLE', plugin);
     }
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['beta'] }); // its bucket was never made
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/beta/sources');
     await openDisclosure(page, 'sources-more'); // the plugin catalog is under "Plugins and troubleshooting"
@@ -837,7 +847,7 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     assert.equal(access.items.find((i) => i.name === 'Reachable').ok, false);
     assert.ok(Date.now() - started < 3000 * 2 + 2000, 'bounded');
 
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['alpha', 'offline'] }); // neither has a bucket
     await signInPage(page, a, 'alpha');
     assert.deepEqual(await siteMenuItems(page), ['alpha', 'broken (problem)', 'offline']);
     await switchSite(page, 'broken');
@@ -1002,7 +1012,7 @@ describe('dashboard acceptance: per-site problems, bindings and configuration-fi
     assert.equal(refused.status, 422);
     assert.equal(refused.json.error.code, 'SOURCE_OPERATOR_ONLY');
     // The UI: the site with the unavailable plugin shows it; the Git check is not a success.
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['beta'] }); // its bucket was never made
     await signInPage(page, a, 'alpha');
     await go(page, '#/sites/beta/sources');
     await page.getByTestId('site-diagnostics').filter({ hasText: 'SOURCE_PLUGIN_UNAVAILABLE' }).waitFor();
@@ -1284,7 +1294,7 @@ describe('dashboard acceptance: two sites sharing /help and one frontend reposit
   });
 
   test('AC3 storage-access is read-only: bucket listings identical before and after, no bucket created (also for a site whose bucket does not exist)', async () => {
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ brokenStores: ['c'] }); // its bucket was never made
     await signInPage(page, a, 'a');
     await checkStorageAccess(page, 'a', 'Passed');
     await checkStorageAccess(page, 'c', /Failed[\s\S]*does not exist/);
@@ -1594,7 +1604,7 @@ describe('dashboard acceptance: storage diagnostics under failure (SeaweedFS + t
   test('AC3 missing and invalid credential references, denied access: reported by variable name, nothing written, no value shown anywhere', async () => {
     const deniedBefore = await snapshotBucket(b.denied);
     const bucketsBefore = await ourBuckets();
-    const { page, context } = await openPage({ brokenStores: ['denied'] });
+    const { page, context } = await openPage({ brokenStores: ['denied', 'nocreds'] });
     await signInPage(page, a, 'denied');
     await go(page, '#/sites/nocreds/settings/storage');
     await page.locator('[data-credential="storage.accessKeyEnv"] [data-credential-status="missing"]').waitFor();
