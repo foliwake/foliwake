@@ -58,8 +58,9 @@ function checkTagged({ number, digest, image, commit, position, page }) {
 }
 
 /**
- * `{ kind: 'nothing', why }`, or `{ kind: 'release', … }`: the section, the commit and position of the release (of its
- * tag, if it has one), `digest` (the image that the tag names; null: a candidate must be built) and `releases` for the list, the newest first. Else a Refusal.
+ * `{ kind: 'nothing', why }`, or `{ kind: 'release', … }` with the section, the commit and position of the release (of
+ * its tag, if it has one), `digest` (the image that the tag names; null: a candidate must be built) and `releases` for
+ * the list, the newest first. Anything else is a Refusal.
  */
 export async function decide({ sections, mainSections, commit, history, state, registry }) {
   const [section, ...older] = sections;

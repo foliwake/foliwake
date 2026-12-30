@@ -65,7 +65,7 @@ describe('releases.json', () => {
   const history = (count, more = () => ({})) =>
     Array.from({ length: count }, (_, index) => releaseAt(count - index, more(count - index)));
 
-  test('is what the server reads: all of a short history, the newest of a long one with its last security release', () => {
+  test('is what the server reads: a short history whole, of a long one the newest and the last security release', () => {
     assert.equal(MAX_BYTES, MAX_FEED_BYTES);
     const short = parseFeed(feedText(history(30)));
     assert.deepEqual([short.releases.length, short.complete, short.latestSecurity], [30, true, null]);

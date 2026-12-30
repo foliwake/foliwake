@@ -147,7 +147,7 @@ describe('what a run may do', () => {
     await refuses(merge(FIRST), /The image :9\.8\.0 exists without a tag/);
   });
 
-  test('a section that main corrected or withdrew: the old run releases nothing, the new one what main asks', async () => {
+  test('a section that main corrected or withdrew: the old run releases nothing, the new one does', async () => {
     const old = merge(FIRST);
     const corrected = merge(section('9.8.0', 'A better text.'));
     await refuses(old, /main does not ask for this 9\.8\.0 any more/);
@@ -185,7 +185,7 @@ describe('a run that is started again', () => {
     return services.writes.length - before;
   }
 
-  test('after any write failed, before it took effect or after: it ends in place, and from the tag on with one image', async () => {
+  test('after any write failed, before it took effect or after: all ends in place, with the tag's image', async () => {
     const setUp = () => release(FIRST);
     const writes = await countWrites(setUp);
     assert.equal(writes, 8, 'tag object, tag, name, draft, file, page, line, latest');
