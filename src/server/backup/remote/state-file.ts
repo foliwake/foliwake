@@ -3,12 +3,14 @@
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
+import { FileLockBusy, withFileLock } from '../../../shared/file-lock.js';
 import { publishFile } from '../../../shared/publish-file.js';
 import { DataBackupError } from '../data-files.js';
 import { giveToOwnerOf } from '../owner.js';
-import { type CopyRecord, MAX_RECORD_BYTES, emptyRecord, recordOf, recordText } from './record.js';
+import { type CopyRecord, emptyRecord, merged, recordOf, recordText } from './record.js';
 
 export const STATE_FILE = 'backup-state.json';
+const LOCK = '.backup-state.lock';
 
 export class StateFile {
   readonly #file: string;
@@ -23,43 +25,37 @@ export class StateFile {
     }
   }
 
-  /** Null when there is none, or none of this instance that can be read. */
-  read(): CopyRecord | null {
-    return readStateFile(this.#file, this.instance);
-  }
-
-  change(change: (known: CopyRecord) => CopyRecord): CopyRecord {
-    const next = change(this.read() ?? emptyRecord(this.instance));
+  /** Adds what is new to what the file knows at that moment: one run at a time does it. */
+  async merge(news: Partial<CopyRecord>, now: Date): Promise<void> {
+    const lock = path.join(this.folder, LOCK);
+    const work = async (): Promise<void> => {
+      giveToOwnerOf(this.folder, lock);
+      const known = readStateFile(this.#file, this.instance) ?? emptyRecord(this.instance);
+      const text = recordText(merged(known, news, now));
+      publishFile(this.#file, text, { prepare: (temp) => giveToOwnerOf(this.folder, temp) });
+    };
     try {
-      publishFile(this.#file, recordText(next), { prepare: (temp) => giveToOwnerOf(this.folder, temp) });
+      await withFileLock(lock, work);
     } catch (error) {
+      if (error instanceof DataBackupError) throw error;
       const code = (error as NodeJS.ErrnoException).code ?? 'unknown reason';
-      throw new DataBackupError(`The state could not be written to ${this.#file} (${code}).`);
+      const why = error instanceof FileLockBusy ? 'another run holds its lock' : code;
+      throw new DataBackupError(`The state could not be written to ${this.#file} (${why}).`);
     }
-    return next;
   }
 }
 
 function textOf(file: string): string | null {
   try {
-    return statSync(file).size > MAX_RECORD_BYTES ? null : readFileSync(file, 'utf8');
+    return readFileSync(file, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new DataBackupError(`${file} cannot be read.`);
   }
 }
 
-/** `instance`: null takes the record of whichever instance it is. */
+/** Null when there is none. `instance`: null takes the record of whichever instance it is. */
 export function readStateFile(file: string, instance: string | null): CopyRecord | null {
   const text = textOf(file);
-  if (text === null) return null;
-  return recordOf(text, instance ?? instanceIn(text));
-}
-
-function instanceIn(text: string): string {
-  try {
-    return String((JSON.parse(text) as { instance?: unknown } | null)?.instance);
-  } catch {
-    return '';
-  }
+  return text === null ? null : recordOf(text, instance, file);
 }

@@ -6,7 +6,9 @@
 // The document holds names, times, sizes and hashes, no secret.
 import { z } from 'zod';
 
+import { DataBackupError } from '../data-files.js';
 import type { InstanceManifest } from '../manifest.js';
+import { isCopyName } from './names.js';
 
 /** A text that is printed: no control character may reach a terminal, whoever wrote the document. */
 const shown = z
@@ -61,16 +63,33 @@ export const emptyRecord = (instance: string): CopyRecord => ({
 
 export const recordText = (value: CopyRecord): string => `${JSON.stringify(value, null, 2)}\n`;
 
-/** The record in a text; null when it is none of this instance. */
-export function recordOf(text: string, instance: string): CopyRecord | null {
-  let value: unknown;
+/** There is a record, and it cannot be used. That is not the same as none: it is never written over. */
+export class UnreadableRecord extends DataBackupError {
+  constructor(where: string) {
+    super(
+      `${where} cannot be read: it is damaged, of another instance, or was written by a newer version of Foliwake. ` +
+        'It is left as it is; move it away if nobody needs it.',
+    );
+  }
+}
+
+const isNamedRight = ({ instance, uploaded, readBack, rehearsed, monthly }: CopyRecord): boolean =>
+  [uploaded, readBack, rehearsed, monthly].every((known) => known === null || isCopyName(instance, known.object));
+
+function parsed(text: string): CopyRecord | null {
   try {
-    value = JSON.parse(text);
+    const { success, data } = record.safeParse(JSON.parse(text));
+    return success && isNamedRight(data) ? data : null;
   } catch {
     return null;
   }
-  const result = record.safeParse(value);
-  return result.success && result.data.instance === instance ? result.data : null;
+}
+
+/** The record in `text`, which lies at `where`. `instance`: whose it must be; null: anybody's. */
+export function recordOf(text: string, instance: string | null, where: string): CopyRecord {
+  const known = text.length > MAX_RECORD_BYTES ? null : parsed(text);
+  if (known === null || (instance !== null && known.instance !== instance)) throw new UnreadableRecord(where);
+  return known;
 }
 
 /** What an archive's manifest says of the server in it. */
@@ -85,17 +104,35 @@ export function sourceOf({ madeAt, engine, server, image }: Omit<InstanceManifes
 export const isInFuture = (at: string, now: Date): boolean => Date.parse(at) > now.getTime() + CLOCK_TOLERANCE_MS;
 
 /**
- * The newer of two copies, by when their archives were made: an old archive that is sent again is no newer copy. One
- * from the future was made with a wrong clock, and must not hide every later one.
+ * The newer of two copies, by `timeOf`; of two alike, `next`. A time from the future is of a wrong clock: such a copy
+ * neither replaces one with a real time nor hides it.
  */
-export function newerCopy(known: Copy | null, next: Copy, now: Date): Copy {
-  if (known === null || isInFuture(known.madeAt, now)) return next;
-  return Date.parse(known.madeAt) > Date.parse(next.madeAt) ? known : next;
+function newer(known: Copy | null, next: Copy | null, now: Date, timeOf: (copy: Copy) => string): Copy | null {
+  if (known === null || next === null) return known ?? next;
+  const isKnownWrong = isInFuture(timeOf(known), now);
+  if (isKnownWrong !== isInFuture(timeOf(next), now)) return isKnownWrong ? next : known;
+  return Date.parse(timeOf(known)) > Date.parse(timeOf(next)) ? known : next;
+}
+
+/** When its archive was made: an old archive that is sent again is no newer copy. */
+const madeAt = (copy: Copy): string => copy.madeAt;
+const reachedAt = (copy: Copy): string => copy.at;
+
+/** What two records know together, on the server and in the bucket alike: of each state the newer copy. */
+export function merged(known: CopyRecord, news: Partial<CopyRecord>, now: Date): CopyRecord {
+  const { uploaded = null, readBack = null, rehearsed = null, monthly = null } = news;
+  return {
+    ...known,
+    uploaded: newer(known.uploaded, uploaded, now, reachedAt),
+    readBack: newer(known.readBack, readBack, now, madeAt),
+    rehearsed: newer(known.rehearsed, rehearsed, now, reachedAt),
+    monthly: newer(known.monthly, monthly, now, reachedAt),
+  };
 }
 
 /** `2026-12-30` … the month a time is in, by UTC. */
 export const monthOf = (at: string): string => at.slice(0, 7);
 
 /** Whether this month has a copy of its own already. */
-export const hasMonthly = (known: CopyRecord | null, now: Date): boolean =>
-  known?.monthly != null && monthOf(known.monthly.at) === monthOf(now.toISOString());
+export const hasMonthly = (known: CopyRecord, now: Date): boolean =>
+  known.monthly !== null && monthOf(known.monthly.at) === monthOf(now.toISOString());

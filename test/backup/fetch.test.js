@@ -1,5 +1,5 @@
-// `data backup-fetch` (src/server/backup/remote/fetch.ts): a copy comes back as the file that was sent, private, whole or
-// not at all; the private key is read by `age` alone. With the real `age` where it is installed.
+// `data backup-fetch` (src/server/backup/remote/fetch.ts): a copy comes back as the file that was sent, private, whole
+// or not at all; the private key is read by `age` alone. With the real `age` where it is installed.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -21,7 +21,17 @@ import { fetchBackup } from '../../dist/server/backup/remote/fetch.js';
 import { sendBackup } from '../../dist/server/backup/remote/send.js';
 import { restoreDataDir } from '../../dist/server/data-backup.js';
 import { useAge } from './age.js';
-import { INSTANCE, folderIn, hurried, makeArchive, messageOf, runCli, settingsText, writeSettings } from './fixture.js';
+import {
+  INSTANCE,
+  folderIn,
+  hurried,
+  makeArchive,
+  messageOf,
+  runCli,
+  saidBy,
+  settingsText,
+  writeSettings,
+} from './fixture.js';
 import { SECRET_KEY, startBucket } from './s3-bucket.js';
 
 const T = { timeout: 120_000 };
@@ -106,6 +116,14 @@ describe('a copy that comes back', () => {
     assert.match(got.object, /^mytest\/monthly\//, 'sent after the daily one');
     rmSync(out);
     assert.equal((await decrypting({ object: copy.object })).object, copy.object);
+  });
+
+  test('a record that cannot be read does not stop it: the newest one is taken, and that is said', T, async () => {
+    s3.objects.set(RECORD, { body: Buffer.from('{ "version": 2 }'), etag: '"record"' });
+    const lines = [];
+    await decrypting({ log: (line) => lines.push(line) });
+    assert.match(lines.join('\n'), /last-good\.json in the bucket cannot be read[^]*Taking the newest one/);
+    assert.ok(readFileSync(out).equals(readFileSync(archive.file)));
   });
 
   test('over a connection that breaks, and from a service that does not know ranges', T, async () => {
@@ -202,7 +220,7 @@ describe('what is beside the new file already', () => {
     writeFileSync(path.join(path.dirname(out), left, 'part'), 'half of the secrets');
     const ran = await runCli(decryptingArgs());
     assert.equal(ran.code, 0, ran.stderr);
-    assert.ok(ran.stderr.replace(/\s+/g, ' ').includes(`${left} (19 bytes)`), ran.stderr);
+    assert.ok(saidBy(ran).includes(`${left} (19 bytes)`), ran.stderr);
     assert.deepEqual(filesBeside(), [left, 'foliwake.tar.gz']);
   });
 

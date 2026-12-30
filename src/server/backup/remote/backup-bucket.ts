@@ -1,5 +1,5 @@
-// The bucket of the copies: what an instance does with it. It writes new objects, reads and lists. It has no way to delete
-// one, and only the record (record.ts) and the marker of a check are ever written a second time.
+// The bucket of the copies: what an instance does with it. It writes new objects, reads and lists. It has no way to
+// delete one, and only the record (record.ts) and the marker of a check are ever written a second time.
 import { bucketAdmin } from '../../../store/bucket-admin.js';
 import { type S3Store, createS3Store } from '../../../store/s3.js';
 import type { GetResult } from '../../../store/types.js';
@@ -9,7 +9,7 @@ import { TakerFailed, bucketFailure, isForbidden, telling } from './bucket-failu
 import { type CopyKind, isCopyName } from './names.js';
 import { type ReadRequest, type ReadResult, readObject } from './object-reader.js';
 import { type Patience, patiently } from './patience.js';
-import { type CopyRecord, MAX_RECORD_BYTES, RECORD_NAME, recordOf, recordText } from './record.js';
+import { type CopyRecord, RECORD_NAME, UnreadableRecord, emptyRecord, merged, recordOf, recordText } from './record.js';
 import type { BackupSettings } from './settings.js';
 import { type Uploaded, uploadEncrypted } from './upload.js';
 
@@ -136,25 +136,38 @@ export class BackupBucket {
     }
   }
 
-  /** The record; null when there is none, or none that can be read. */
+  /** The record; null when there is none. One that cannot be read is an error (UnreadableRecord). */
   async record(): Promise<CopyRecord | null> {
-    const present = await telling(`${this.instance}/${RECORD_NAME} could not be read`, () =>
-      this.#present(RECORD_NAME),
-    );
-    return present ? this.#parsed(present) : null;
+    const present = await telling(`${this.#recordKey} could not be read`, () => this.#present(RECORD_NAME));
+    return present && this.#parsed(present);
   }
 
-  #parsed({ body }: NonNullable<Present>): CopyRecord | null {
-    return body.length > MAX_RECORD_BYTES ? null : recordOf(body.toString('utf8'), this.instance);
+  /** The record for work that can do without it: one that cannot be read is told, and is none. */
+  async recordOrTold(log: (line: string) => void): Promise<CopyRecord | null> {
+    try {
+      return await this.record();
+    } catch (error) {
+      if (!(error instanceof UnreadableRecord)) throw error;
+      log(error.message);
+      return null;
+    }
   }
 
-  /** Changes the record, from what it is at that moment; what was written. */
-  async changeRecord(change: (known: CopyRecord | null) => CopyRecord): Promise<CopyRecord> {
-    let written: CopyRecord | null = null;
+  get #recordKey(): string {
+    return `${this.instance}/${RECORD_NAME}`;
+  }
+
+  #parsed({ body }: NonNullable<Present>): CopyRecord {
+    return recordOf(body.toString('utf8'), this.instance, `${this.#recordKey} in the bucket`);
+  }
+
+  /** Adds what is new to what the record says at that moment; what was written. */
+  async mergeRecord(news: Partial<CopyRecord>, now: Date): Promise<CopyRecord> {
+    let written = emptyRecord(this.instance);
     await this.replace(RECORD_NAME, (present) => {
-      written = change(present ? this.#parsed(present) : null);
+      written = merged(present ? this.#parsed(present) : emptyRecord(this.instance), news, now);
       return recordText(written);
     });
-    return written!;
+    return written;
   }
 }

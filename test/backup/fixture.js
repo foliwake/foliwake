@@ -69,6 +69,9 @@ export const messageOf = (work) =>
     (error) => error.message,
   );
 
+/** What a command said on stderr as one line: an error is broken into lines with a mark before each. */
+export const saidBy = ({ stderr }) => stderr.replace(/[\s›]+/g, ' ');
+
 /** The command itself, in a process of its own: `{ code, stdout, stderr }`; `onStart` gets the process. */
 export function runCli(args, onStart = () => {}) {
   return new Promise((resolve) => {

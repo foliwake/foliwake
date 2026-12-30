@@ -58,7 +58,7 @@ async function newestOf(bucket: BackupBucket, log: (line: string) => void): Prom
 }
 
 async function find(bucket: BackupBucket, asked: string, log: (line: string) => void): Promise<Wanted> {
-  const record = await bucket.record();
+  const record = await bucket.recordOrTold(log);
   const object = asked === 'latest' ? (record?.readBack?.object ?? (await newestOf(bucket, log))) : asked;
   if (!isCopyName(bucket.instance, object)) {
     const form = `${bucket.instance}/daily/<time>-<hash>.tar.gz.age`;

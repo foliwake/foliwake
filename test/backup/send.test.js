@@ -1,17 +1,30 @@
-// `data backup-send` (src/server/backup/remote/): encrypted before it leaves, whole or not at all, good only once it was
-// read back, and never in the place of another copy.
+// `data backup-send` (src/server/backup/remote/): encrypted before it leaves, whole or not at all, good only once it
+// was read back, and never in the place of another copy.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 
+import { emptyRecord, recordText } from '../../dist/server/backup/remote/record.js';
 import { sendBackup } from '../../dist/server/backup/remote/send.js';
+import { StateFile } from '../../dist/server/backup/remote/state-file.js';
 import { backupDataDir } from '../../dist/server/data-backup.js';
+import { withFileLock } from '../../dist/shared/file-lock.js';
 import { useStandIn } from './age.js';
-import { PART, folderIn, hurried, makeArchive, messageOf, runCli, settingsText, writeSettings } from './fixture.js';
+import {
+  PART,
+  folderIn,
+  hurried,
+  makeArchive,
+  messageOf,
+  runCli,
+  saidBy,
+  settingsText,
+  writeSettings,
+} from './fixture.js';
 import { SECRET_KEY, startBucket } from './s3-bucket.js';
 
 const T = { timeout: 120_000 };
@@ -126,16 +139,87 @@ describe('a copy that arrives', () => {
     assert.equal(s3.json(RECORD).uploaded.object, sent.copy.object);
   });
 
-  test('one that was made with a clock in the future does not hide the later ones', T, async () => {
-    const future = { now: () => new Date(Date.now() + 400 * 86_400_000), pause: async () => {} };
-    const wrong = await makeArchive(tmp, { clock: future });
-    const lines = [];
-    await send({ archive: wrong.file, log: (line) => lines.push(line) });
-    assert.match(lines.join('\n'), /in the future: check the clock/);
-    const { copy } = await send();
-    assert.equal(s3.json(RECORD).readBack.object, copy.object);
-    assert.equal(stateNow().readBack.object, copy.object);
+  describe('one that was made with a clock in the future', () => {
+    let wrong;
+    before(async () => {
+      const future = { now: () => new Date(Date.now() + 400 * 86_400_000), pause: async () => {} };
+      wrong = await makeArchive(tmp, { clock: future });
+    });
+    const recorded = () => [s3.json(RECORD).readBack.object, stateNow().readBack.object];
+
+    test('does not hide the later ones', T, async () => {
+      const lines = [];
+      await send({ archive: wrong.file, log: (line) => lines.push(line) });
+      assert.match(lines.join('\n'), /in the future: check the clock/);
+      const { copy } = await send();
+      assert.deepEqual(recorded(), [copy.object, copy.object]);
+    });
+
+    test('does not take the place of a good one', T, async () => {
+      const { copy } = await send();
+      await send({ archive: wrong.file });
+      assert.deepEqual(recorded(), [copy.object, copy.object]);
+    });
   });
+});
+
+describe('the two records, on the server and in the bucket', () => {
+  test('a new folder of the server learns of the newer copy that the bucket knows', T, async () => {
+    const old = { now: () => new Date(Date.now() - 48 * 3_600_000), pause: async () => {} };
+    const older = await makeArchive(tmp, { clock: old });
+    await send();
+    stateDir = folderIn(tmp, 'state');
+    await send({ archive: older.file });
+    assert.deepEqual(stateNow(), s3.json(RECORD));
+  });
+
+  test('what another run writes at the same time is not lost', T, async () => {
+    const state = new StateFile(stateDir, 'mytest');
+    await send();
+    const { readBack: copy } = stateNow();
+    const news = { uploaded: { ...copy, at: '2026-01-01T00:00:00.000Z' }, rehearsed: copy, monthly: copy };
+    const lock = path.join(stateDir, '.backup-state.lock');
+    writeFileSync(path.join(stateDir, 'backup-state.json'), recordText(emptyRecord('mytest')));
+    let writes;
+    await withFileLock(lock, async () => {
+      writes = Object.entries(news).map(([name, value]) => state.merge({ [name]: value }, new Date()));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(stateNow().monthly, null, 'they wait for the one who holds the lock');
+    });
+    await Promise.all(writes);
+    assert.deepEqual(stateNow(), { ...emptyRecord('mytest'), ...news });
+  });
+
+  const args = () => ['--from', archive.file, '--settings', settingsFile, '--state', stateDir];
+  const NEWER = '{ "version": 2, "instance": "mytest", "more": true }';
+
+  test('one in the bucket that cannot be read is kept; the copy is sent, and the exit code is 1', T, async () => {
+    for (const text of ['{ damaged', NEWER]) {
+      s3.objects.clear();
+      s3.objects.set(RECORD, { body: Buffer.from(text), etag: '"record"' });
+      const ran = await runCli(['data', 'backup-send', ...args()]);
+      assert.equal(ran.code, 1);
+      assert.match(saidBy(ran), /is a good copy.*last-good\.json in the bucket cannot be read/);
+      assert.equal(s3.objects.get(RECORD).body.toString(), text);
+      assert.equal(copies().length, 1);
+      assert.equal(stateNow().readBack.object, copies()[0]);
+    }
+  });
+
+  test(
+    'one on the server that cannot be read is kept; the bucket has the copy, and the exit code is 1',
+    T,
+    async () => {
+      const file = path.join(stateDir, 'backup-state.json');
+      writeFileSync(file, NEWER);
+      const ran = await runCli(['data', 'backup-send', ...args()]);
+      assert.equal(ran.code, 1);
+      assert.match(saidBy(ran), /is a good copy.*backup-state\.json cannot be read/);
+      assert.equal(readFileSync(file, 'utf8'), NEWER);
+      assert.equal(copies().length, 2);
+      assert.equal(s3.json(RECORD).readBack.object, copies()[0]);
+    },
+  );
 });
 
 describe('what leaves the computer', () => {

@@ -11,7 +11,7 @@ import { recordText } from '../../dist/server/backup/remote/record.js';
 import { STATE_FILE } from '../../dist/server/backup/remote/state-file.js';
 import { backupStatus } from '../../dist/server/backup/remote/status.js';
 import { recipientLike } from './age.js';
-import { INSTANCE, folderIn, hurried, messageOf, runCli, settingsText, writeSettings } from './fixture.js';
+import { INSTANCE, folderIn, hurried, messageOf, runCli, saidBy, settingsText, writeSettings } from './fixture.js';
 import { SECRET_KEY, startBucket } from './s3-bucket.js';
 
 const T = { timeout: 60_000 };
@@ -35,9 +35,10 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-const copyOf = (hoursAgo, name = 'a', now = NOW) => {
+/** `n`: a digit that tells its name from others. */
+const copyOf = (hoursAgo, n = 0, now = NOW) => {
   const at = new Date(now - hoursAgo * HOUR).toISOString();
-  const object = `${INSTANCE}/daily/${name}.tar.gz.age`;
+  const object = `${INSTANCE}/daily/2026-01-01T00-00-00-000Z-${String(n).repeat(12)}.tar.gz.age`;
   const engine = { version: '1.0.0', build: null };
   return { at, madeAt: at, object, bytes: 10, sha256: 'a'.repeat(64), engine, image: { ref: null, digest: null } };
 };
@@ -57,8 +58,6 @@ const verdict = async (more) => (await status(more)).verdict;
 
 test('from the state file: good, too old, none, and a time that is not yet', T, async () => {
   assert.equal(await verdict(), 'none');
-  writeState('{ damaged');
-  assert.equal(await verdict(), 'none');
   writeState(recordWith({ uploaded: copyOf(1) }));
   assert.equal(await verdict(), 'none', 'uploaded alone is no good copy');
   writeState(recordWith({ readBack: copyOf(29) }));
@@ -68,6 +67,21 @@ test('from the state file: good, too old, none, and a time that is not yet', T, 
   assert.equal(await verdict({ maxAgeHours: 48 }), 'good');
   writeState(recordWith({ readBack: copyOf(-1) }));
   assert.equal(await verdict(), 'future');
+});
+
+test('a state that cannot be read is an error, not the same as none', T, async () => {
+  const good = recordWith({ readBack: copyOf(1) });
+  const wrong = {
+    damaged: '{ damaged',
+    'of a newer version': good.replace('"version": 1', '"version": 2'),
+    'with the name of something else': good.replace('/daily/', '/other/'),
+  };
+  for (const [what, text] of Object.entries(wrong)) {
+    writeState(text);
+    const ran = await runCli(['data', 'backup-status', '--state', stateDir]);
+    assert.equal(ran.code, 1, what);
+    assert.match(saidBy(ran), /cannot be read: it is damaged/, what);
+  }
 });
 
 test('the age is that of the archive, not of the upload', T, async () => {
@@ -99,11 +113,11 @@ test('a bucket that does not answer is an error, not an old copy', T, async () =
 
 test('the command: its exit code, its words and --json, without a secret', T, async () => {
   const now = Date.now();
-  writeState(recordWith({ readBack: copyOf(1, 'good', now), uploaded: copyOf(0, 'later', now) }));
+  writeState(recordWith({ readBack: copyOf(1, 1, now), uploaded: copyOf(0, 2, now) }));
   const good = await runCli(['data', 'backup-status', '--state', stateDir]);
   assert.equal(good.code, 0, good.stderr);
-  assert.match(good.stdout, /^Good: mytest\/daily\/good.*\(1 hours ago\)/);
-  assert.match(good.stdout, /uploaded: .*later/);
+  assert.match(good.stdout, /^Good: mytest\/daily\/.*-1{12}\..*\(1 hours ago\)/);
+  assert.match(good.stdout, /uploaded: .*-2{12}\./);
   assert.match(good.stdout, /restored in a rehearsal: +never/);
   const none = await runCli(['data', 'backup-status', '--settings', settingsFile, '--json']);
   assert.equal(none.code, 1);
