@@ -1,6 +1,6 @@
 // Uploads for the media catalog through a dashboard session, on a real `foliwake admin` and real sites: the steps the
 // command line makes with a key (batch check, a whole file, parts, going on, the end, cancelling), with the rights of
-// the account, only with the session's CSRF header from the dashboard's own origin, and only for the account that began.
+// the account, only with the session's CSRF header from the dashboard's own origin, and only for who began it.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -8,11 +8,14 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Writable } from 'node:stream';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import sharp from 'sharp';
 
 import { openStore } from '../../dist/store/index.js';
 import { sessionMediaRoutes } from '../../dist/http/session-media.js';
 import { fileOf, grantOf, mediaSites, newRequest } from '../core/media-site.js';
-import { signIn, startAdmin, waitFor } from './helpers.js';
+import { signIn, startAdmin } from './helpers.js';
 
 const T = { timeout: 120_000 };
 const MiB = 1024 * 1024;
@@ -105,6 +108,17 @@ test('a small file goes whole, at the path the batch check names, and becomes an
   assert.equal(created.json.result.data.item.kind, 'file');
 });
 
+test('a picture may go the same way', T, async () => {
+  const bytes = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#887766' } })
+    .jpeg()
+    .toBuffer();
+  const file = fileOf(bytes, 'jpg');
+  const { upload } = await batch(file);
+  assert.deepEqual(upload, { href: uploads(`${file.sha256}.jpg`), method: 'PUT' });
+  const stored = await send('PUT', upload.href, { body: bytes });
+  assert.deepEqual([stored.status, stored.json], [200, { status: 'present', created: true }]);
+});
+
 test('a file is judged by the one rule of the catalog, as with a sign-in key', T, async () => {
   const refusals = [
     [{ ext: 'html', bytes: 10 }, 'FILE_FORMAT_UNKNOWN'],
@@ -167,6 +181,10 @@ test('nobody but the account that began an upload sees, continues, ends or cance
   const cancelled = await send('DELETE', href);
   assert.deepEqual([cancelled.status, cancelled.json.state], [200, 'aborted']);
   assert.equal((await sendPart(href, bytes, 1)).status, 410);
+  const again = await send('DELETE', href);
+  assert.deepEqual([again.status, again.json], [200, cancelled.json], 'cancelled twice: the same answer');
+  const unknown = await send('DELETE', uploads(`uploads/up_${'0'.repeat(32)}`));
+  assert.deepEqual([unknown.status, unknown.json.error.code], [404, 'UPLOAD_UNKNOWN']);
 });
 
 const FAULTS = [
@@ -219,9 +237,17 @@ test('a role that only reads the site makes no step', T, async () => {
 /** The answer of the routes to a request without a body, asked in process with a grant. */
 async function answered(handle, { method, path, grant }) {
   const chunks = [];
-  const res = new Writable({ write: (chunk, _encoding, done) => (chunks.push(chunk), done()) });
+  const res = new Writable({
+    write(chunk, _encoding, done) {
+      chunks.push(chunk);
+      done();
+    },
+  });
   const ended = new Promise((resolve) => res.once('finish', resolve));
-  const writeHead = (code) => ((res.statusCode = code), res);
+  const writeHead = (code) => {
+    res.statusCode = code;
+    return res;
+  };
   Object.assign(res, { headersSent: false, setHeader() {}, setTimeout() {}, writeHead });
   await handle({ method, complete: true, headers: { 'content-length': '0' }, resume() {} }, res, path, grant);
   await ended;
@@ -251,7 +277,11 @@ test('the dashboard checks a large stored file itself, and says when it is accep
   const { store: config } = await t.runtime.siteSettings('a');
   await openStore(config).putCreateOnly(`media/${file.sha256}.fwdl`, bytes);
   assert.equal((await batch(file, { operation: 'check' })).status, 'unverified');
-  assert.equal((await batch(file)).status, 'verifying');
-  const isAccepted = async () => (await batch(file, { operation: 'check' })).status === 'present';
-  await waitFor(isAccepted, 'the file is accepted', 60_000);
+  let answer = await batch(file);
+  assert.equal(answer.status, 'verifying');
+  while (answer.status === 'verifying') {
+    await sleep(answer.retryAfter * 1000);
+    answer = await batch(file, { operation: 'check' });
+  }
+  assert.equal(answer.status, 'present');
 });

@@ -13,6 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { assertSharedLargeChecks } from './one-port-checks.js';
 import {
   assertDashboard,
   assertCiKey,
@@ -29,6 +30,7 @@ import {
   assertRpcSplit,
   cliLogin,
   createSiteWithCli,
+  dashboardHeaders,
   publishFromProject,
   signInWithLink,
   assertSharedFilesLimit,
@@ -163,6 +165,16 @@ describe('foliwake server: one port, first start, restart', () => {
     } finally {
       db.close();
     }
+  });
+
+  // Before the restart, which gives the account new limits: the last test counts its requests.
+  test('a check of a large file is one for the dashboard and the API', async () => {
+    await assertSharedLargeChecks({
+      origin: target.origin,
+      configFile: path.join(data, 'foliwake.config.json'),
+      api: { authorization: `Bearer ${tokenOf(client, target.origin)}` },
+      dashboard: await dashboardHeaders(target, session),
+    });
   });
 
   test('restart: same data, no new owner link, session and site kept', async () => {

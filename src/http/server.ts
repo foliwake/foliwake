@@ -17,7 +17,7 @@ import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './devic
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
 import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { mediaRoutes } from './media-routes.js';
-import { openLargeChecks } from './open-large-checks.js';
+import { checksOfListener } from './open-large-checks.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
 import { openPeople } from '../accounts/people.js';
@@ -192,8 +192,8 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
   const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
-  const largeChecks = openLargeChecks(options.runtime);
-  const files = { largeChecks, ...options.files };
+  const checks = checksOfListener(options.files?.largeChecks, options.runtime);
+  const files = { ...options.files, largeChecks: checks.largeChecks };
   routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
 
   return {
@@ -206,7 +206,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
         server.close(() => resolve());
         server.closeAllConnections();
       });
-      await largeChecks.close();
+      await checks.close();
       // Takes no new core work and waits for what runs (the executor of this runtime).
       await closeCore(options.runtime);
       store?.close();

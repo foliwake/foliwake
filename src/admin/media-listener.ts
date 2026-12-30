@@ -1,19 +1,16 @@
 // The files of Media at the dashboard's listener (src/http/session-media.ts), with the checks of large files. A server
 // whose API listener takes files too gives both the same checks and closes them itself; else they are opened here.
 import type { CoreRuntime } from '../core/index.js';
-import { openLargeChecks } from '../http/open-large-checks.js';
+import { checksOfListener } from '../http/open-large-checks.js';
 import { isUploadCancel, sessionMediaRoutes } from '../http/session-media.js';
 import { ApiError } from './errors.js';
 import type { AdminOptions } from './server-options.js';
 
 export function openMediaListener(runtime: CoreRuntime, options: Pick<AdminOptions, 'filesLimits' | 'largeChecks'>) {
-  const largeChecks = options.largeChecks ?? openLargeChecks(runtime);
+  const { largeChecks, close } = checksOfListener(options.largeChecks, runtime);
   return {
     handle: sessionMediaRoutes({ runtime, limits: options.filesLimits, largeChecks }),
-    /** Ends the checks that were opened here. */
-    close: async () => {
-      if (options.largeChecks === undefined) await largeChecks.close();
-    },
+    close,
   };
 }
 
