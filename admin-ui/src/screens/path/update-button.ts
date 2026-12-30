@@ -62,7 +62,8 @@ export function step1Button({
   if (state === 'busy') return take(false, true, 'Already being fetched (CLI or another tab)…');
   if (rebuild) return { ...take(true), kind: 'rebuild' };
   if (waiting > 0) return take(true);
-  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the update stays allowed.
+  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the update
+  // stays allowed.
   const uncounted = notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED');
   const isNothingNew = state === 'none' && !uncounted && isDataKnown;
   if (isNothingNew) return take(false, true, reason ?? `No new edits in ${label.short}`);
