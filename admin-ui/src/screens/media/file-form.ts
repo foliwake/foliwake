@@ -1,6 +1,6 @@
-// As what a file that is no picture is added, asked of the server before the file is read or a byte is sent: as a file of
-// its format, which the server checks, or as one that is only downloaded. Which formats there are and how large a file
-// may be is the server's one rule (`media.createPlan`); nothing here repeats it.
+// As what a file that is no picture is added, asked of the server before the file is read or a byte is sent: as a
+// file of its format, which the server checks, or as one that is only downloaded. Which formats there are and how
+// large a file may be is the server's one rule (`media.createPlan`); nothing here repeats it.
 import { withoutWayOut } from '../../../../src/files/upload/way-out';
 import type { CoreClient } from '../../api/core';
 import type { StoredFile } from '../../api/media-types';

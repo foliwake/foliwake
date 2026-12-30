@@ -379,9 +379,9 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
   MiB; a `stream` format, `.fwix`, read again in windows of 4 MiB by a check thread, every block of it), then streams it
   to the store create-only. A request that reaches a server process without those parts rolls the session back to the
   first missing part. A completion that died after the object was written completes on any process: a session with every
-  part whose object exists needs no parts. The client (`src/files/upload/client-run.ts`) bounds its part requests and fails
-  with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server processes
-  needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most
+  part whose object exists needs no parts. The client (`src/files/upload/client-run.ts`) bounds its part requests and
+  fails with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server
+  processes needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most
   the file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process
   may still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process
   hold the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in

@@ -1,4 +1,4 @@
-// Uploading pictures and other files: choose or drop files, see which are copies of what is there already, name them, send.
+// Uploading pictures and other files: choose or drop files, see which are there already, name them, send.
 import { useRef, useState, type DragEvent } from 'react';
 
 import type { AdminApi } from '../../api/client';

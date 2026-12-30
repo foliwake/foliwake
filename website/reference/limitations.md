@@ -273,12 +273,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - The Media screen adds files of every kind, and new versions of pictures only: use `foliwake asset add … --update` for
   any other file. It does not warn, as `asset add` does, of a video that some browsers do not play. To go on with a
   large file after the page was closed, choose the file again.
-- <a id="media-downloads"></a>To add files with the command line, update it first: `asset add` takes downloads since `@foliwake/cli` 0.27.0,
-  `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a video since 0.29.0. An older
-  one adds it as a download. At most 16 are sent to signed-in people at once (8 of them to players); one more is asked
-  to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media screen downloads up to 200 MB; use
-  `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that size was never tried on a real storage
-  service.
+- <a id="media-downloads"></a>To add files with the command line, update it first: `asset add` takes downloads since
+  `@foliwake/cli` 0.27.0, `asset fetch --item` keeps them for `foliwake dev` since 0.28.0, and an `.mp4` file is a
+  video since 0.29.0. An older one adds it as a download. At most 16 are sent to signed-in people at once (8 of them
+  to players); one more is asked to try again (`DOWNLOADS_BUSY`). A download that broke off starts again. The Media
+  screen downloads up to 200 MB; use `foliwake asset fetch` for more. Files up to 5 GB are accepted, but one of that
+  size was never tried on a real storage service.
 - Whether the host can deliver a large file is checked only for a site whose `cache` names Cloudflare.
 - <a id="media-models"></a>3D models are shown as `.glb` files up to 50 MB, at rest and without their own lights. Draco
   and KTX2 compression, very large models and parts in other files are refused with the reason. Foliwake has no block

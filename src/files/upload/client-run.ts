@@ -1,9 +1,10 @@
-// The client side of the upload routes (docs/contracts/files-api.md), wherever it runs: one batch check, then the whole
-// file in one PUT or its parts in order, resumed from the part the server expects, then the completion. It holds at most
-// one part in memory. A file another caller is uploading now is waited for and asked about again; a file already stored
-// sends nothing. A large indexed file is accepted only after the server checked it whole, so the client waits for that
-// too (client-check.ts). How a file is read and hashed is its caller's: client.ts reads from a disk, the dashboard what
-// a person chose in the browser (admin-ui/src/api/catalog-upload.ts). So nothing here may import from Node.
+// The client side of the upload routes (docs/contracts/files-api.md), wherever it runs: one batch check, then the
+// whole file in one PUT or its parts in order, resumed from the part the server expects, then the completion. It
+// holds one part in memory at most. A file another caller is uploading now is waited for and asked about again; a
+// file already stored sends nothing. A large indexed file is accepted only after the server checked it whole, so the
+// client waits for that too (client-check.ts). How a file is read and hashed is its caller's: client.ts reads from a
+// disk, the dashboard what a person chose in the browser (admin-ui/src/api/catalog-upload.ts). So nothing here may
+// import from Node.
 import type { DeclaredUpload, ObjectAnswer, UploadAction } from './batch-answers.js';
 import { CheckClock, type RequestLimit, requireNoEnd } from './client-check.js';
 import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
@@ -24,7 +25,7 @@ type ReadableSource = UploadSource & { read: ReadRange };
 export interface UploadRunOptions extends UploadClientOptions {
   /** The SHA-256 of a body that is sent, in lowercase hex. */
   sha256(bytes: Uint8Array<ArrayBuffer>): string | Promise<string>;
-  /** Whether the server checks this file only after it is stored, so that its completion belongs to the check's time. */
+  /** Whether the server checks this file only after it is stored: its completion then belongs to the check's time. */
   isCheckedLater(file: DeclaredUpload): boolean;
   /** Told how many parts the server has: when the upload begins or goes on, and after each part. */
   onTaken?(taken: number, parts: number): void;

@@ -1,6 +1,6 @@
 // The files of an upload before they are sent: one that is no picture is judged by the server first (file-form.ts), so
-// that a refusal comes before a large file is read; then each is hashed, one after another, for as long as the dialog is
-// open, whatever is sent or stopped meanwhile.
+// that a refusal comes before a large file is read; then each is hashed, one after another, while the dialog is open,
+// whatever is sent or stopped meanwhile.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
