@@ -84,9 +84,7 @@ describe('Media, a file stored again', { timeout: 120_000 }, () => {
     await open('talks/first');
     await choose(await onDisk('short.zip', talk.subarray(1)));
     await dialog().getByText('This is another file.').waitFor();
-    await dialog()
-      .getByText(/^This is another file\. It has .*, and version 1 has /)
-      .waitFor();
+    await dialog().getByText('It has 20,971,519 bytes, and version 1 has 20,971,520 bytes.').waitFor();
     const changed = Buffer.from(talk);
     changed[changed.length - 1] ^= 1;
     await choose(await onDisk('changed.zip', changed));
@@ -95,6 +93,33 @@ describe('Media, a file stored again', { timeout: 120_000 }, () => {
       .waitFor();
     assert.equal(await dialog().getByRole('button', { name: 'store it again' }).count(), 0);
     assert.deepEqual(sent, []);
+    await close();
+  });
+
+  test('a file whose reading was given up says nothing over the one that was chosen after it', async () => {
+    await open('talks/first');
+    await page.evaluate(() => {
+      const { arrayBuffer } = Blob.prototype;
+      const goOn = new Promise((resolve) => (window.goOn = resolve));
+      Blob.prototype.arrayBuffer = async function held() {
+        window.isHeld = true;
+        await goOn;
+        return arrayBuffer.call(this);
+      };
+      window.asBefore = () => (Blob.prototype.arrayBuffer = arrayBuffer);
+    });
+    await choose(await onDisk('slow.zip', talk));
+    await page.waitForFunction(() => window.isHeld);
+    await dialog().getByText('Reading the file… 0%').waitFor();
+    await choose(await onDisk('short.zip', talk.subarray(1)));
+    await dialog().getByText('This is another file.').waitFor();
+    await page.evaluate(async () => {
+      window.goOn();
+      window.asBefore();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    assert.match(await dialog().innerText(), /short\.zip/);
+    assert.match(await dialog().innerText(), /This is another file\./);
     await close();
   });
 
@@ -119,6 +144,26 @@ describe('Media, a file stored again', { timeout: 120_000 }, () => {
     assert.equal(await isStored(key), true);
     assert.deepEqual(await item('talks/first'), before);
     assert.equal(sent.length, 2);
+    await close();
+  });
+
+  test('an upload that only has to be ended says that the file is back; no verdict is no refusal', async () => {
+    const key = `media/${files.talk.sha256}.fwdl`;
+    await bucketAdmin(config).remove([key]);
+    await open('talks/first');
+    await choose(await onDisk('talk.zip', talk));
+    const ends = /\/uploads\/[^/]+\/complete$/;
+    const error = { code: 'FILE_CHECK_WAIT_TIMEOUT', message: 'not in time' };
+    await page.route(ends, (route) => route.fulfill({ status: 409, json: { error } }));
+    await dialog().getByRole('button', { name: 'store it again' }).click();
+    await dialog().getByText('It is not known whether the file was stored.').waitFor();
+    await page.unroute(ends);
+    sent.length = 0;
+    await dialog().getByRole('button', { name: 'Look again' }).click();
+    await dialog().getByText('The file was brought back.').waitFor();
+    assert.deepEqual(sent, [], 'the server had every part');
+    assert.equal(await isStored(key), true);
+    problems.length = 0; // the refusal above, which the browser logs as a failed load
     await close();
   });
 

@@ -24,8 +24,12 @@ type Compared =
   | { is: 'other' | 'unread'; file: File; why: string };
 
 /** Why the file is another one, as far as its size says. */
-const otherSize = (file: File, { bytes, n }: MediaVersion): string | null =>
-  file.size === bytes ? null : `It has ${formatBytes(file.size)}, and version ${n} has ${formatBytes(bytes)}.`;
+function otherSize({ size }: File, { bytes, n }: MediaVersion): string | null {
+  if (size === bytes) return null;
+  const isRoundedAlike = formatBytes(size) === formatBytes(bytes);
+  const shown = isRoundedAlike ? (count: number) => `${count.toLocaleString('en')} bytes` : formatBytes;
+  return `It has ${shown(size)}, and version ${n} has ${shown(bytes)}.`;
+}
 
 /** Compares a chosen file with that of the version; another choice, or the end of the dialog, stops it. */
 function useCompared(version: MediaVersion) {
