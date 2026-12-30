@@ -14,17 +14,20 @@ import {
   SITEMAP_TYPE,
   buildIndexes,
   indexKey,
+  listsComputedProperty,
   sitemapKey,
   sitemapScope,
 } from './indexes.js';
-import { QUERY_FILE, parseQueryConfig } from '@foliwake/release-formats/query';
+import { QUERY_FILE, type QueryConfig, parseQueryConfig } from '@foliwake/release-formats/query';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
 import { putEntryObject } from '@foliwake/versioned-repository/foliwake-records';
 
+import { readCodeSiteConfig } from './code-artifact.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { PublisherCore } from './publisher-core.js';
 import {
+  type Channel,
   type CodeReleaseId,
   type CodeReleaseRecord,
   type ContentReleaseRecord,
@@ -65,19 +68,35 @@ export function indexScope(before: ReleaseIndexes, after: ReleaseIndexes): strin
 }
 
 /** What an index takes from the shell: its `lang`, and its `chrome` (fragment pages are not listed). */
-function shellIndexInputs(shell: unknown): Omit<IndexCodeInputs, 'config'> {
+function shellIndexInputs(shell: unknown): Pick<IndexCodeInputs, 'shellLang' | 'chrome'> {
   const lang = optionalPropertyOf(shell, 'lang');
   const chrome = optionalPropertyOf(shell, 'chrome');
   const hasChrome = chrome !== null && typeof chrome === 'object';
   return { shellLang: typeof lang === 'string' ? lang : '', ...(hasChrome ? { chrome: chrome as SiteChrome } : {}) };
 }
 
+/** What the indexes of one site release are built from. */
+export interface IndexRequest {
+  /** Live media URLs are under the code's `delivery.assetPrefix`; preview has them at the root of its host. */
+  channel: Channel;
+  /** May be a reader, called only when the code has query.yaml. */
+  entries: ContentReleaseRecord['entries'] | (() => Promise<ContentReleaseRecord['entries']>);
+  /** With its record when the caller holds it (no extra read). */
+  code: { id: CodeReleaseId; record?: CodeReleaseRecord | undefined };
+  /** The operation, with the sitemap origin pinned on it. */
+  intent: PublishIntent;
+}
+
+/** What a code release gives its indexes: `assetPrefix` is '' unless an index lists a computed property. */
+type CodeIndexInputs = Omit<IndexCodeInputs, 'mediaPrefix'> & { assetPrefix: string };
+
 /** The index inputs of code releases (read once per code ID) and the indexes built from them. */
 export function indexBuilds(core: PublisherCore) {
   const { store, readStoredRecord } = core;
 
-  // Code ID -> its query.yaml and shell lang (immutable; this publisher's store only). Failures are not cached.
-  const indexInputs = new Map<CodeReleaseId, IndexCodeInputs>();
+  // Code ID -> its query.yaml, shell lang and asset prefix (immutable; this publisher's store only).
+  // Failures are not cached.
+  const indexInputs = new Map<CodeReleaseId, CodeIndexInputs>();
 
   // A code release file listed in its record, digest-checked (PUBLISH_INDEX_INVALID otherwise).
   async function codeFileOf(cdId: CodeReleaseId, record: CodeReleaseRecord, file: string): Promise<Buffer> {
@@ -91,8 +110,15 @@ export function indexBuilds(core: PublisherCore) {
     return object.body;
   }
 
+  // Where live pages of this code have their media. site.yaml is read only when an index needs it.
+  async function assetPrefixOf(cdId: CodeReleaseId, record: CodeReleaseRecord, config: QueryConfig): Promise<string> {
+    if (!config.indices.some(listsComputedProperty)) return '';
+    const { delivery } = await readCodeSiteConfig(store, cdId, record);
+    return delivery.assetPrefix ?? '';
+  }
+
   // `known`: the record the caller already holds (no extra read); it must still hash to the ID.
-  async function indexInputsOf(cdId: CodeReleaseId, knownRecord?: CodeReleaseRecord): Promise<IndexCodeInputs> {
+  async function indexInputsOf(cdId: CodeReleaseId, knownRecord?: CodeReleaseRecord): Promise<CodeIndexInputs> {
     const known = indexInputs.get(cdId);
     if (known) return known;
     const stored: unknown = knownRecord ?? (await readStoredRecord(codeReleaseKey(cdId)));
@@ -112,25 +138,21 @@ export function indexBuilds(core: PublisherCore) {
     }
     let shell: unknown = null;
     if (config !== null) shell = JSON.parse((await codeFileOf(cdId, record, record.shell)).toString('utf8'));
-    const inputs: IndexCodeInputs = { config, ...shellIndexInputs(shell) };
+    const assetPrefix = config === null ? '' : await assetPrefixOf(cdId, record, config);
+    const inputs: CodeIndexInputs = { config, ...shellIndexInputs(shell), assetPrefix };
     indexInputs.set(cdId, inputs);
     return inputs;
   }
 
-  // The indexes (and sitemap) of (entries, code), with the origin pinned on the intent: built in
-  // memory; nothing is written. Throws PUBLISH_INDEX_LIMIT.
+  // The indexes (and sitemap) of one site release: built in memory; nothing is written. Throws PUBLISH_INDEX_LIMIT.
   // Code without query.yaml costs no request beyond the code record and records no timing phase.
-  // `entries` may be a reader, called only when the code has query.yaml.
-  async function prepareIndexes(
-    entries: ContentReleaseRecord['entries'] | (() => Promise<ContentReleaseRecord['entries']>),
-    cdId: CodeReleaseId,
-    intent: PublishIntent,
-    record?: CodeReleaseRecord,
-  ): Promise<IndexBuild | null> {
-    const inputs = await indexInputsOf(cdId, record);
+  async function prepareIndexes({ channel, entries, code, intent }: IndexRequest): Promise<IndexBuild | null> {
+    const { assetPrefix, ...inputs } = await indexInputsOf(code.id, code.record);
     if (inputs.config === null) return null;
     const rows = typeof entries === 'function' ? await entries() : entries;
-    return timings.phase('indexes.build', async () => buildIndexes(rows, inputs, intent.sitemap_origin ?? null));
+    const mediaPrefix = channel === 'live' ? assetPrefix : '';
+    const sitemapOrigin = intent.sitemap_origin ?? null;
+    return timings.phase('indexes.build', async () => buildIndexes(rows, { ...inputs, mediaPrefix }, sitemapOrigin));
   }
 
   return { prepareIndexes };

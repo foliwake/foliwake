@@ -324,7 +324,8 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     // and their purge scope against the base, saved with the target before commit_pending.
     const isRollback = intent.kind === 'rollback_full';
     const entries = basis.crRecord.entries;
-    const builtIndexes = isRollback ? null : await prepareIndexes(entries, basis.codeRelease, intent, cd);
+    const code = { id: basis.codeRelease, record: cd };
+    const builtIndexes = isRollback ? null : await prepareIndexes({ channel: 'live', entries, code, intent });
     const releaseIndexes = isRollback ? basis.copiedIndexes : indexFields(builtIndexes);
     for (const target of indexScope(live.sr, releaseIndexes)) basis.urls.add(target);
     await writeTargetRecords(intent, live, basis, builtIndexes, releaseIndexes);

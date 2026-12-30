@@ -48,6 +48,28 @@ image: ./images/pricing-card.jpg
 The image goes through the same checks and resizing as the page's other images and is published with the page. The
 preview uses its largest size. A page without `image` uses the site's `image`.
 
+## A catalogue with pictures
+
+A list of pages can show the same pictures. Add `image.src` to an index in `query.yaml`:
+
+```yaml
+properties: [title, image.src]
+```
+
+Each row of the index then has the address of the page's picture, or `""` for a page without `image`; the site's
+`image` is not used there:
+
+```json
+{ "path": "/pricing", "title": "Pricing", "image.src": "/media/3f1c….jpg" }
+```
+
+```html
+<img src="https://www.example.com/media/3f1c….jpg" alt="" loading="lazy">
+```
+
+The address has no host: put the host that served the index before it. The whole example, and what to update first, is
+in [site settings](/reference/site-settings#catalogue-with-pictures).
+
 ## What a page gets
 
 On live, with the site's public address set (`liveUrl`, see [the site's public address](/reference/site-settings#the-site-s-public-address)):

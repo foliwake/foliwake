@@ -178,6 +178,97 @@ from the sources, so authors change addresses without a code release.
 Update the engine and the [Worker origin](/guide/deploy-cloudflare-worker) before a code release uses the key, as for
 `head`: an older engine refuses the code release.
 
+## `query.yaml`: `indices` {#query-indexes}
+
+An index is one JSON file that lists many pages, for a list, a search or a catalogue. Each index names its pages, the
+address it is served at and its columns:
+
+```yaml
+version: 1
+indices:
+  plants:
+    include: ["/plants/**"]
+    target: /plants/index.json
+    properties: [title, description, season, image.src]
+```
+
+`path` is always the first column. The others, at most 20, are:
+
+| Property | The cell |
+|---|---|
+| `id`, `title`, `description` | The page's own. |
+| `lang` | The page's own, else `en`. |
+| `image.src` | The address of the page's picture, or `""` without one. |
+| a page field name: a lower-case letter, then lower-case letters, digits and `_`, at most 32 characters | The [page field](/guide/writing-content) of that name, as the author wrote it. A list is JSON text. |
+
+A long index is read in parts, with `?offset=` and `?limit=` (at most 1,000 rows at a time).
+
+::: warning Update first, then use `image.src` or more than 10 properties
+Either one needs newer versions. Before a code release has `image.src`, or an index with 11 to 20 properties, update
+every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and `@foliwake/site-check`.
+An older server refuses such a code release, and with one live it can neither publish nor preview the site. (An older
+Worker still serves these indexes; it is updated to be on the safe side.) Before you go
+back to an older server, make a code release live that has neither.
+:::
+
+### A catalogue with pictures {#catalogue-with-pictures}
+
+A page names its picture in its front matter, `image: ./images/fern.jpg` or a name from
+[Media](/guide/media). It is the same picture that its
+[link preview](/guide/head-and-social-previews#a-page-s-own-preview-image) shows. With `image.src` in `properties`, one
+request gives a whole catalogue:
+
+```json
+{
+  "total": 2,
+  "offset": 0,
+  "limit": 2,
+  "columns": ["path", "title", "description", "season", "image.src"],
+  "data": [
+    {
+      "path": "/plants/fern",
+      "title": "Fern",
+      "description": "Likes shade",
+      "season": "spring",
+      "image.src": "/media/3f1c….jpg"
+    },
+    {
+      "path": "/plants/moss",
+      "title": "Moss",
+      "description": "",
+      "season": "",
+      "image.src": ""
+    }
+  ],
+  ":type": "sheet"
+}
+```
+
+The address has no host. Resolve it against the host that served the index:
+
+```js
+const index = 'https://www.example.com/plants/index.json';
+const { data } = await (await fetch(index)).json();
+for (const page of data) {
+  if (page['image.src'] === '') continue;
+  const picture = document.createElement('img');
+  picture.src = new URL(page['image.src'], index).href;
+  picture.alt = '';
+  picture.loading = 'lazy';
+  document.querySelector('#plants').append(picture);
+}
+```
+
+- On live the address is under [`delivery.assetPrefix`](#delivery-assetprefix) when the site has one. In a preview it is
+  `/media/…` on the preview host.
+- `image` without `.src` is what the author wrote, such as `./images/fern.jpg`. It is no address.
+- Pictures under `/media/` are public once a page that shows them is published. With access control on, an index is open
+  only if every page it lists is open: one restricted page closes the whole index.
+- Pages that are live already need no new publication: the column is there with the code release that adds it.
+
+A page without `image` has no picture here: Foliwake does not choose one, and does not give the smaller sizes of it yet
+([limitations](/reference/limitations#head-and-chrome)).
+
 ## `query.yaml`: `sitemap.target`
 
 ```yaml

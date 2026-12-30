@@ -1429,6 +1429,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     and `foliwake dev` leave them out, and so does live without it.
   - No `og:image:width`, `og:image:height` or `og:image:alt`, no `twitter:site`, no per-page `og:type` (always
     `website`) and no web app manifest. Theme colours are hex colours only.
+  - A query index gives the page image as `image.src` (releases-delivery.md §3.7): one URL per page, without variants,
+    and only for a page that names an image. The engine chooses none from the body.
   - A page names its own image only in front matter: the Google Docs and Drupal sources write no `image` field, so
     their pages use the site's image.
   - `/favicon.ico` is answered on live and the preview host, not on branch hosts or by `foliwake dev`; their pages

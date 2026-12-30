@@ -40,6 +40,7 @@ test('invalid files are refused, naming the problem', () => {
     ['version: 1\nauthoring: blocks-v9\n', /blocks-v9/],
     ['version: 1\nauthoring: [blocks-v3]\n', /authoring/],
     ['version: 1\ntheme: dark\n', /unknown key "theme"/],
+    ['version: 1\npageImage: first\n', /unknown key "pageImage"/],
     ['- a\n', /mapping/],
     ['', /mapping/],
     ['version: 1\nversion: 1\n', /./],

@@ -132,7 +132,8 @@ export function previewSiteRelease(
     // Query indexes of the preview's content and pinned code, under preview/ (query-index.md §2).
     const previewEntries = async () =>
       (await readRecord('content-release', contentReleaseKey(release.content_release, PREVIEW_PREFIX))).entries;
-    const builtIndexes = await prepareIndexes(previewEntries, release.code_release, intent);
+    const code = { id: release.code_release };
+    const builtIndexes = await prepareIndexes({ channel: 'preview', entries: previewEntries, code, intent });
     intent.target = {
       generation: base.generation + 1,
       content_release: release.content_release,

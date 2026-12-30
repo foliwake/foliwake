@@ -5,7 +5,7 @@
 //
 //   version: 1
 //   indices:
-//     <name>: { include: [<glob>…], exclude: [<glob>…], target: /<…>.json, properties: [<built-in>…] }
+//     <name>: { include: [<glob>…], exclude: [<glob>…], target: /<…>.json, properties: [<property>…] }
 //   sitemap: { source: <index name>, target: /<…>.xml }   # target: default /sitemap.xml
 //
 // Unknown keys are refused at every level; the YAML subset is the one front
@@ -17,30 +17,20 @@
 // characters within one segment). No braces, classes, negation or escapes.
 // Matching is segment by segment with memoisation: O(pattern segments × path
 // segments) segment comparisons, each linear in the segment lengths.
-import { PAGE_FIELD_NAME_MAX_LENGTH, PAGE_FIELD_NAME_PATTERN, RESERVED_PREFIXES } from './constants.js';
+import { RESERVED_PREFIXES } from './constants.js';
+import { QUERY_PROPERTIES_LIMIT, readProperties } from './query-properties.js';
 import { type ParsedYaml, describeNode, isMap, isPair, isScalar, isSeq, nodeOffset, parseYaml } from './yaml.js';
 
 /** The release-root file name (git.ts captures exactly this path). */
 export const QUERY_FILE = 'query.yaml';
 export const QUERY_SCHEMA = 'foliwake-query/1';
 
-/** Built-in row properties (§1 "Properties"); `path` is always the first column and never declared. */
-export const QUERY_PROPERTIES = ['id', 'title', 'description', 'lang'] as const;
-export type QueryProperty = (typeof QUERY_PROPERTIES)[number];
-
-// Front matter keys that are neither built-in properties nor page fields: an index cannot list them.
-const NOT_PROPERTIES: readonly string[] = ['path', 'template', 'authoring'];
-
-/** Whether `property` is a built-in property; any other declared property reads the page field of that name. */
-export function isBuiltInProperty(property: string): property is QueryProperty {
-  const builtIn: readonly string[] = QUERY_PROPERTIES;
-  return builtIn.includes(property);
-}
+export { QUERY_PROPERTIES, type QueryProperty, isBuiltInProperty, isComputedProperty } from './query-properties.js';
 
 export const QUERY_LIMITS = Object.freeze({
   fileBytes: 64 * 1024,
   indexes: 10,
-  properties: 10,
+  properties: QUERY_PROPERTIES_LIMIT,
   globsPerList: 20,
   globLength: 200,
   targetLength: 200,
@@ -52,7 +42,7 @@ export interface QueryIndexConfig {
   include: string[];
   exclude: string[];
   target: string;
-  /** Built-in properties (QUERY_PROPERTIES) and page field names, in declared order. */
+  /** Built-in and computed properties (query-properties.ts) and page field names, in declared order. */
   properties: string[];
 }
 
@@ -147,8 +137,8 @@ export function parseQueryConfig(bytes: Uint8Array): QueryConfigResult {
   return { config: { schema: QUERY_SCHEMA, indices, sitemap } };
 }
 
-type Report = (node: unknown, field: string, message: string) => void;
-interface Field {
+export type Report = (node: unknown, field: string, message: string) => void;
+export interface Field {
   key: unknown;
   value: unknown;
 }
@@ -300,48 +290,6 @@ function readTarget(found: Field | undefined, owner: unknown, field: string, at:
     return null;
   }
   return value;
-}
-
-// A declared property: a built-in property or the name of a page field.
-const isPropertyName = (name: string): boolean => name.length <= PAGE_FIELD_NAME_MAX_LENGTH && PAGE_FIELD_NAME_PATTERN.test(name);
-const PROPERTY_RULE =
-  `use a built-in property (${QUERY_PROPERTIES.join(', ')}) or a page field name ` +
-  `(a lower-case letter, then lower-case letters, digits and _, at most ${PAGE_FIELD_NAME_MAX_LENGTH} characters)`;
-
-function readProperties(found: Field | undefined, owner: unknown, field: string, at: Report): string[] | null {
-  if (!found) {
-    const kinds = `built-in properties (${QUERY_PROPERTIES.join(', ')}) and page field names`;
-    at(owner, field, `\`properties\` is required: a list of ${kinds}; \`path\` is always included`);
-    return null;
-  }
-  if (!isSeq(found.value)) {
-    at(found.value ?? found.key, field, `\`properties\` must be a list, found ${describeNode(found.value)}`);
-    return null;
-  }
-  if (found.value.items.length > QUERY_LIMITS.properties) {
-    at(found.value, field, `${found.value.items.length} properties are listed; at most ${QUERY_LIMITS.properties} are allowed`);
-    return null;
-  }
-  const properties: string[] = [];
-  let ok = true;
-  found.value.items.forEach((item, i) => {
-    const value = isScalar(item) ? item.value : undefined;
-    if (value === 'path') {
-      at(item, `${field}[${i}]`, '`path` is always the first column; do not declare it');
-      ok = false;
-    } else if (typeof value !== 'string' || !isPropertyName(value)) {
-      const name = JSON.stringify(typeof value === 'string' ? value : describeNode(item));
-      at(item, `${field}[${i}]`, `property ${name} is not a property name; ${PROPERTY_RULE}`);
-      ok = false;
-    } else if (NOT_PROPERTIES.includes(value)) {
-      at(item, `${field}[${i}]`, `"${value}" is a front matter key the index cannot list; ${PROPERTY_RULE}`);
-      ok = false;
-    } else if (properties.includes(value)) {
-      at(item, `${field}[${i}]`, `property "${value}" is listed twice`);
-      ok = false;
-    } else properties.push(value);
-  });
-  return ok ? properties : null;
 }
 
 const lastSegment = (field: string): string => field.slice(field.lastIndexOf('.') + 1);
