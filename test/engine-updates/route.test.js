@@ -8,7 +8,7 @@ import { openServerAuth } from '../../dist/auth/server-auth.js';
 import { OWNER, folderSite, request, signIn, tempProject, writeConfig } from '../admin/helpers.js';
 
 const PATH = '/api/engine-updates';
-const VIEW = { check: { state: 'checked', at: '2027-01-20T00:00:00.000Z' }, notice: null };
+const VIEW = { status: { state: 'known', asOf: '2027-01-20T00:00:00.000Z' }, notice: null };
 
 describe('the route of newer engines', () => {
   let project;
@@ -55,6 +55,6 @@ describe('the route of newer engines', () => {
 
   test('a dashboard that never checks says so', async () => {
     const owner = await signIn(await start());
-    assert.deepEqual((await owner.get(PATH)).json, { check: { state: 'none' }, notice: null });
+    assert.deepEqual((await owner.get(PATH)).json, { status: { state: 'none' }, notice: null });
   });
 });

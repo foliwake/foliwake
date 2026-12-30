@@ -1,63 +1,50 @@
 // What the server knows of newer engines. It is read again every hour and when the account menu opens: the server may
-// have been updated, or have learned of a release, under an open dashboard. A reading that fails changes nothing on the
-// screen but the word that it is old; only a refusal takes the news away.
+// have been updated, or have learned of a release, under an open dashboard. Nobody asked for these readings, so they go
+// past AdminApi: a refusal takes the news away and never leaves the screen, and any other failure changes nothing.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ApiError } from '../api/api-error';
-import type { AdminApi } from '../api/client';
-import { type EngineUpdatesView, isEngineUpdatesView } from '../api/types';
+import type { EngineUpdatesView } from '../api/types';
 
 const EVERY_MS = 60 * 60 * 1000;
 
-export interface EngineNews {
-  view: EngineUpdatesView;
-  /** When the server last answered, once a later reading has failed; null: it answers. */
-  silentSince: string | null;
+const isText = (value: unknown): boolean => typeof value === 'string';
+
+/** A proxy may answer in place of the server: the parts that the screen shows must be there. */
+function isView(value: Partial<EngineUpdatesView> | null): value is EngineUpdatesView {
+  if (!isText(value?.status?.state)) return false;
+  const { notice } = value as EngineUpdatesView;
+  if (notice === null) return true;
+  const { newest, advice } = notice ?? {};
+  const hasCommand = advice && (!('command' in advice) || isText(advice.command));
+  return [newest?.number, newest?.date, newest?.notes, advice?.kind].every(isText) && Boolean(hasCommand);
 }
 
-export interface EngineUpdates {
-  /** Null: not read yet, or not for this account. */
-  news: EngineNews | null;
-  reload: () => void;
-}
-
-async function read(api: AdminApi): Promise<EngineUpdatesView> {
-  const view = await api.engineUpdates();
-  if (!isEngineUpdatesView(view)) throw new Error('The answer about newer engines cannot be used.');
+/** Null: not for this account. The status decides that, whatever comes after it. */
+async function read(): Promise<EngineUpdatesView | null> {
+  const response = await fetch('/api/engine-updates', { credentials: 'same-origin', cache: 'no-store' });
+  if (response.status === 401 || response.status === 403) return null;
+  const view = (await response.json()) as EngineUpdatesView;
+  if (!response.ok || !isView(view)) throw new Error('No usable answer about newer engines.');
   return view;
 }
 
-const isRefused = (error: unknown): boolean => error instanceof ApiError && [401, 403].includes(error.status);
-
-export function useEngineUpdates(api: AdminApi): EngineUpdates {
-  const [news, setNews] = useState<EngineNews | null>(null);
+export function useEngineUpdates() {
+  const [view, setView] = useState<EngineUpdatesView | null>(null);
   const asked = useRef(0);
   const shown = useRef(0);
-  const answeredAt = useRef('');
   const reload = useCallback(() => {
     const turn = ++asked.current;
-    /** Whether no later reading was shown before this one: an answer that comes late is not news. */
-    const isNews = () => {
-      if (turn < shown.current) return false;
+    const show = (next: EngineUpdatesView | null) => {
+      if (turn < shown.current) return; // a later reading was faster
       shown.current = turn;
-      return true;
+      setView(next);
     };
-    read(api).then(
-      (view) => {
-        if (!isNews()) return;
-        answeredAt.current = new Date().toISOString();
-        setNews({ view, silentSince: null });
-      },
-      (error: unknown) => {
-        if (!isNews()) return;
-        setNews((last) => (last && !isRefused(error) ? { ...last, silentSince: answeredAt.current } : null));
-      },
-    );
-  }, [api]);
+    read().then(show, () => {});
+  }, []);
   useEffect(() => {
     reload();
     const timer = window.setInterval(reload, EVERY_MS);
     return () => window.clearInterval(timer);
   }, [reload]);
-  return { news, reload };
+  return { view, reload };
 }

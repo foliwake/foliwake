@@ -28,9 +28,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **The notice of a newer engine compares only servers of `foliwake docker` that run an official image.** With your own
   image, `docker run` or Compose by hand it says at most that a release exists, and gives no security warning. Watch the
   [releases](https://github.com/foliwake/foliwake/releases) yourself.
-- The notice is in the dashboard only: no mail is sent. A new server needs 10 to 60 minutes for its first check. When
-  checks fail for 14 days, the last answer is forgotten, a security warning too, and the rail says so. A server that
-  reaches the internet only through a proxy is not supported by the check.
+- The notice is in the dashboard only: no mail is sent. A new server needs 10 to 60 minutes for its first check. When no
+  check has worked for 14 days, the last answer is forgotten, a security warning too, and the dashboard says so. A
+  server that reaches the internet only through a proxy is not supported by the check.
+- Two servers on one data folder share one check a day. Only when both check in the same moment do both ask.
 - **`foliwake docker list`, `status` and `update` do not show the version of the engine**, and an update to an older
   image is not refused. Look in the [account menu](/guide/operate#engine-version) before and after.
 - The server does not refuse an old command line by its version. When a command behaves oddly, update it:

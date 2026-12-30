@@ -73,7 +73,7 @@ export interface ReleaseFeed {
   complete: boolean;
 }
 
-/** More than the size of the file can hold; the entries are counted before each is looked at. */
+/** Ten times what a list has; the entries are counted before each is looked at. */
 const MAX_RELEASES = 300;
 
 function isSmallEnough(value: unknown): boolean {
@@ -95,31 +95,4 @@ export function parseFeed(text: string): ReleaseFeed | null {
 export function allReleases({ releases, latestSecurity }: ReleaseFeed): EngineRelease[] {
   const isListed = latestSecurity === null || releases.some(({ number }) => number === latestSecurity.number);
   return isListed ? releases : [...releases, latestSecurity];
-}
-
-const oldestOf = ({ releases }: ReleaseFeed): number => releases[releases.length - 1].position;
-
-/** Whether the feed would list a release at `position`, if there is one. */
-const covers = (feed: ReleaseFeed, position: number): boolean => feed.complete || position >= oldestOf(feed);
-
-/** The same release, and nothing that made it worth a warning has been taken back. */
-function isKept(known: EngineRelease, next: EngineRelease | undefined): boolean {
-  if (next === undefined) return false;
-  const isSameBuild = next.number === known.number && next.commit === known.commit;
-  return isSameBuild && (next.security || !known.security) && (next.breaking || !known.breaking);
-}
-
-/**
- * Whether `next` cannot follow `known`: a release is never taken back or changed, and a new one is the newest. A list
- * may leave out old releases, and name something as security or breaking that it did not name so before.
- */
-export function contradicts(next: ReleaseFeed, known: ReleaseFeed): boolean {
-  const [before, after] = [known, next].map((feed) => new Map(allReleases(feed).map((each) => [each.position, each])));
-  const isLost = [...before.values()].some(
-    (each) => covers(next, each.position) && !isKept(each, after.get(each.position)),
-  );
-  const newest = known.releases[0].position;
-  const isInserted = [...after.keys()].some((at) => at <= newest && covers(known, at) && !before.has(at));
-  const isSecurityLost = (next.latestSecurity?.position ?? 0) < (known.latestSecurity?.position ?? 0);
-  return isLost || isInserted || isSecurityLost || next.releases[0].position < newest;
 }

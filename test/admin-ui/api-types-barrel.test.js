@@ -16,8 +16,8 @@ const NAMES = [
   'BranchPreview', 'CdnProvider', 'CdnProviderId', 'CdnProvidersView', 'CheckResult', 'CloudflareSiteInspection',
   'CodeRolloutBranches', 'CodeRolloutReady', 'CodeRolloutResult', 'CodeRolloutView', 'CompareSide',
   'CredentialFieldSpec', 'CredentialRef', 'DisabledPlugin', 'DraftCheck', 'DraftCheckResponse', 'DraftFinalizeResponse', 'DraftLastOperation',
-  'DraftOperation', 'DraftStage', 'DraftSummary', 'DraftView', 'EngineAdvice', 'EngineCheckState', 'EngineNotice',
-  'EngineRelease', 'EngineUpdatesView', 'ExpectedVersion', 'HistoryAt', 'HistoryAvailability',
+  'DraftOperation', 'DraftStage', 'DraftSummary', 'DraftView', 'EngineAdvice', 'EngineNotice',
+  'EngineRelease', 'EngineStatus', 'EngineUpdatesView', 'ExpectedVersion', 'HistoryAt', 'HistoryAvailability',
   'HistoryEntry', 'HistoryPage', 'HistoryPageEntry', 'HistoryPages', 'IdentitySummary', 'InitializeResult', 'Job',
   'JobStep', 'KnownErrorCode', 'LinkMode', 'Listeners', 'LiveDelivery', 'NameResult', 'NamedVersion',
   'NamedVersionsPage', 'OmittedPage', 'OperatorSettings', 'PageCompare', 'PageComparison', 'PendingChange',
@@ -28,7 +28,7 @@ const NAMES = [
   'SessionState', 'SharedSettings', 'SiteAddresses', 'SiteDiagnostic', 'SiteIdRules', 'SiteImpact', 'SiteProblem',
   'SiteStatus', 'SiteSummary', 'SiteView', 'SourceCheckState', 'SourceInput', 'SourceLink', 'SourceLinkReason',
   'SourcePendingView', 'SourceStates', 'SourceSyncState', 'SourceView', 'StorageWriteResult', 'SyncAttempt', 'Trace',
-  'UnavailablePlugin', 'ValidateRequest', 'ValidateResponse', 'isEngineUpdatesView', 'isInstalled',
+  'UnavailablePlugin', 'ValidateRequest', 'ValidateResponse', 'isInstalled',
 ];
 
 function exportsOf(file) {

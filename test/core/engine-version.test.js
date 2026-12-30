@@ -181,7 +181,7 @@ describe('a server of that engine', () => {
     assert.equal(JSON.parse(body).engine, VERSION);
     // The tests' environment turns the check for newer engines off, and the server passes that on to the dashboard.
     const updates = await request(port, `${origin}/api/engine-updates`, { headers: { cookie } });
-    assert.deepEqual(JSON.parse(updates.body), { check: { state: 'off' }, notice: null });
+    assert.deepEqual(JSON.parse(updates.body), { status: { state: 'off' }, notice: null });
   });
 
   test('records its commit and position', async () => {
