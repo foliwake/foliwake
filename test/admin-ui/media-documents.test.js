@@ -417,6 +417,18 @@ describe('Media, documents', { timeout: 300_000 }, () => {
   }
 });
 
+/** An element that shows another document, as a tag or made by a script; not the type `object` of a generic one. */
+const FRAME =
+  /(?<![\w$])<(?:iframe|object|embed)\b|createElement(?:NS)?\([^)]*['"`](?:iframe|object|embed)['"`]|'iframe'/;
+
+test('a frame is found however it is made, and a type is none', () => {
+  const frames = ['<iframe src={at} />', '(<object data={at}>', ' <embed', "createElement('object')", "tag = 'iframe'"];
+  for (const text of frames) assert.match(text, FRAME);
+  for (const text of ['new WeakMap<object, string>()', 'Set<object>', "typeof it === 'object'"]) {
+    assert.doesNotMatch(text, FRAME);
+  }
+});
+
 test('only the PDF viewer has a frame, and no file is opened as a page', async () => {
   const root = fileURLToPath(new URL('../../admin-ui/src/', import.meta.url));
   const files = (await readdir(root, { recursive: true })).filter((file) => /\.tsx?$/.test(file));
@@ -424,6 +436,6 @@ test('only the PDF viewer has a frame, and no file is opened as a page', async (
     const texts = await Promise.all(files.map(async (file) => [file, await readFile(path.join(root, file), 'utf8')]));
     return texts.filter(([, text]) => pattern.test(text)).map(([file]) => file);
   };
-  assert.deepEqual(await having(/<iframe|'iframe'|<object|<embed/), ['screens/media/viewers/pdf.tsx']);
+  assert.deepEqual(await having(FRAME), ['screens/media/viewers/pdf.tsx']);
   assert.deepEqual(await having(/dangerouslySetInnerHTML|innerHTML|srcDoc/), []);
 });
