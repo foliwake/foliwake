@@ -223,7 +223,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - An original has at most the site's image limit (20 MB by default) and never more than 64 MB, also where an
     installation's image ceiling is higher. Sent this way it goes in one request, without a batch check; the uploads for
     the media catalog (`/media/files/`) take one over 16 MiB in parts that resume, which `foliwake asset` uses and the dashboard does not yet. The files API's per-minute limit counts each one, and a server holds at most 128 MB of
-    their bodies at once (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not configurable yet.
+    whole bodies at once, those of other files included (`503 FILE_UPLOADS_BUSY`, ask again); that budget is not
+    configurable yet.
   - A site without the `files` setting still takes originals from members who may upload files; no storage quota
     bounds them yet.
   - Animated originals come later: an animated GIF, WebP or AVIF and an APNG are refused

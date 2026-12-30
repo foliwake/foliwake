@@ -108,7 +108,7 @@ async function storeRefusal(context: UploadContext, file: DeclaredFile): Promise
 // A file that is stored: accepted, or a large one whose check this upload starts.
 function storedAnswer(context: UploadContext, file: DeclaredFile, status: 'present' | 'unverified'): ObjectAnswer {
   const { sha256 } = file;
-  return status === 'present' ? { sha256, status } : { sha256, ...startCheck(context, file, 'unknown') };
+  return status === 'present' ? { sha256, status } : { sha256, ...startCheck(context, file) };
 }
 
 // A session this call began, for a file the server's disk has no room for: ended again. One that goes on was promised
