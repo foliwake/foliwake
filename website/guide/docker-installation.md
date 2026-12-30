@@ -285,8 +285,8 @@ the server's state knew them. The size and SHA-256 of every file are in `foliwak
 
 ### Keep encrypted copies in a bucket {#backup-bucket}
 
-An archive on the server is lost with the server. Foliwake can encrypt it and keep it in a bucket of its own, on any
-S3-compatible service. [Backup and restore](/guide/backup-and-restore) has the way from the first copy to the restored
+An archive on the server is lost with the server. Foliwake can encrypt it and keep it in a bucket of its own, on an
+S3-compatible service that has conditional writes, also at the end of an upload in parts; the set-up tries it. [Backup and restore](/guide/backup-and-restore) has the way from the first copy to the restored
 server; this section is about the keys, the bucket and its rules.
 
 **1. Make two pairs of keys**, on your own computer, not on the server. They are of the program
@@ -397,7 +397,8 @@ The endpoint is without the bucket. The region is `auto` on R2. Two instances in
 "private key" may stand nowhere in the file, not even in a comment.
 
 The set-up leaves small objects below `<instance>/check/`. It refuses the storage of a site, and a service that
-ignores the condition of a write. It tells whether it can see the lock, and what it cannot know. A copy needs the
+ignores the condition of a write. When the key may not look whether a site is stored there, it goes on and says so: make sure
+of it yourself. It tells whether it can see the lock, and what it cannot know. A copy needs the
 traffic of the archive in both directions, and twice that for the first copy of a month, which is also kept below
 `monthly/`.
 
@@ -415,14 +416,19 @@ Three words are kept apart, in what the commands say and in `<instance>/last-goo
 
 ::: details Without the `foliwake` command
 The engine has the commands itself, for a server that is run with `docker run` or Compose. Put the variables above into a
-file `backup.env` (`chmod 600`), and make an archive with `data backup --instance …` first:
+file `backup.env` (`chmod 600`). `volume` is the one of your server (`docker volume ls`), and `settings` the folder with
+its `.env` and `compose.yaml`: an archive without them is refused.
 
 ```sh
+volume=foliwake
+settings=/srv/foliwake
+archive="foliwake-$(date +%Y-%m-%d-%H%M%S).tar.gz"
 mkdir -p -m 700 backup-state backups
-engine() { docker run --rm --user 0 -v foliwake_data:/data -v "$PWD/backup.env":/backup.env:ro \
+engine() { docker run --rm --user 0 -v "$volume":/data -v "$settings":/instance:ro -v "$PWD/backup.env":/backup.env:ro \
   -v "$PWD/backups":/backup -v "$PWD/backup-state":/state ghcr.io/foliwake/foliwake:main "$@"; }
-engine data backup-check --settings /backup.env
-engine data backup-send --from /backup/foliwake.tar.gz --settings /backup.env --state /state
+engine data backup --instance /instance --out "/backup/$archive" &&
+  engine data backup-check --settings /backup.env &&
+  engine data backup-send --from "/backup/$archive" --settings /backup.env --state /state
 engine data backup-status --state /state
 ```
 

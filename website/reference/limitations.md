@@ -42,7 +42,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **A backup on the server is not encrypted and holds its secrets.** The [copy in a
   bucket](/guide/backup-and-restore#a-copy-every-night-in-a-bucket) is encrypted.
 - **When all private keys are lost, nobody can read a copy in a bucket.**
-- **No backup is made by itself, and nobody is told when one is missing.** `foliwake docker backup-timer` prints a timer
+- **No nightly backup is made by itself, and nobody is told when one is missing.** Only `foliwake docker update` makes one
+  before it changes the image. `foliwake docker backup-timer` prints a timer
   that you install; let your monitoring run `foliwake docker backup-status`. The printed timer and cron line were not tried
   on a running systemd or cron yet.
 - **Foliwake never deletes a copy in the bucket**: the rules of the bucket must. The bucket must take conditional writes,
