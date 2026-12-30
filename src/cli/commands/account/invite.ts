@@ -24,6 +24,7 @@ export default class AccountInvite extends Command {
     const { flags } = await this.parse(AccountInvite);
     const { serverAuthFromFlags } = await import('../../account-server.js');
     const { AccountsError } = await import('../../../accounts/accounts.js');
+    const { linkCommand } = await import('../../../accounts/link-command.js');
     const { noMail } = await import('../../../auth/mail.js');
     const auth = await serverAuthFromFlags(this, flags);
     try {
@@ -38,7 +39,8 @@ export default class AccountInvite extends Command {
       this.log(`Invited ${invitation.email} to ${invitation.org} as ${invitation.role} until ${new Date(invitation.expiresAt).toISOString()}.`);
       this.log(`They accept by signing in with that address at ${signIn}.`);
       if (!mailed) {
-        const command = `${this.config.bin} account link --email ${invitation.email}`;
+        const { config, 'public-origin': publicOrigin } = flags;
+        const command = linkCommand({ email: invitation.email, publicOrigin, config });
         this.log(`No invitation mail was sent. Print a one-time sign-in link and pass it on: ${command}`);
       }
       return { invitation: invitation.id, email: invitation.email, org: invitation.org, role: invitation.role, signIn, mailed };

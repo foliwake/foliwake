@@ -1,8 +1,10 @@
 // `foliwake account bootstrap` and `account link` on the server.
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { promisify } from 'node:util';
 
 import { openServerAuth } from '../../dist/auth/server-auth.js';
 import { createAcceptanceEnv } from '../acceptance/helpers.js';
@@ -24,7 +26,7 @@ test('bootstrap prints a one-time link once; a second bootstrap is refused; the 
   assert.equal((await stat(path.join(path.dirname(config), `.${path.basename(config)}.auth`, 'secret'))).mode & 0o777, 0o600);
 });
 
-test('link: for an existing account only; it needs the public origin', async () => {
+test('link: for an account; it needs the public origin', async () => {
   assert.match((await acc.cliJson('account', 'link', '--email', 'owner@example.com', ...ORIGIN)).link, /magic-link\/verify/);
   assert.equal((await acc.cli('account', 'link', '--email', 'nobody@example.com', ...ORIGIN)).code, 1);
   assert.equal((await acc.cli('account', 'link', '--email', 'owner@example.com')).code, 2);
@@ -40,7 +42,20 @@ test('invite: prints where to sign in; without mail it names the command that pr
   assert.equal(again.code, 1);
   assert.match(again.stderr, /already a member/);
   const shown = await acc.cli('account', 'invite', '--email', 'dev@example.com', '--role', 'developer', ...ORIGIN);
-  assert.match(shown.stdout, /no invitation mail was sent.*foliwake account link --email dev@example\.com/is);
+  const command = `foliwake account link --email dev@example.com ${ORIGIN.join(' ')}`;
+  const told = `No invitation mail was sent. Print a one-time sign-in link and pass it on: ${command}`;
+  assert.ok(shown.stdout.includes(told), shown.stdout);
+  const given = ['--config', acc.env.FOLIWAKE_CONFIG, ...ORIGIN];
+  const named = await acc.cli('account', 'invite', '--email', "o'neil@example.com", '--role', 'author', ...given);
+  const [, copied] = /pass it on: (foliwake .*)\n/.exec(named.stdout);
+  const { stdout } = await promisify(execFile)('sh', ['-c', copied.replace(/^foliwake/, `printf '%s\\n'`)]);
+  assert.deepEqual(stdout.trim().split('\n'), [
+    'account',
+    'link',
+    ...['--email', "o'neil@example.com"],
+    ...ORIGIN,
+    ...['--config', acc.env.FOLIWAKE_CONFIG],
+  ]);
 });
 
 /** The server's accounts, as another process on this server opens them. */
@@ -55,7 +70,7 @@ async function withAuth(work) {
 
 const linkOf = (email) => acc.cli('account', 'link', '--email', email, ...ORIGIN);
 
-test('link: an address with an open invitation gets one too; following it once makes the account as invited', async () => {
+test('link: an invited address gets one too; following it once makes the account as invited', async () => {
   const { link, account } = await acc.cliJson('account', 'link', '--email', 'Author@Example.com', ...ORIGIN);
   assert.equal(account, null, 'the account is made at the sign-in, not by the command');
   await withAuth(async ({ accounts, adapter }) => {
@@ -70,7 +85,7 @@ test('link: an address with an open invitation gets one too; following it once m
   });
 });
 
-test('link: refused in the same words for a stranger, a revoked and an expired invitation, a disabled account', async () => {
+test('link: refused in the same words, whatever the reason', async () => {
   await withAuth(async ({ accounts }) => {
     const { store } = accounts;
     const invited = { org: 'default', role: 'author', live: false, sites: null, invitedBy: null };

@@ -12,7 +12,10 @@ export default class AccountLink extends Command {
 
   static flags = {
     config: Flags.string({ description: 'project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder)' }),
-    email: Flags.string({ description: 'e-mail address of the account, or one with an open invitation', required: true }),
+    email: Flags.string({
+      description: 'e-mail address of the account, or one with an open invitation',
+      required: true,
+    }),
     'public-origin': Flags.string({ description: 'where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN)' }),
     'return-to': Flags.string({ description: 'path to open after signing in', default: '/' }),
   };
