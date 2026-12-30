@@ -81,7 +81,7 @@ test('foliwake server with traces: operations link to their traces; the origin a
   assert.equal(answers[1].status, 404);
 
   // An operation the executor runs (taking a page that does not exist off live): it records the trace of its own root.
-  const unpublished = await run(client, ['page', 'unpublish', 'no-such-page', '--latest-live', '--site', 'mytest', '--server', target.origin, '--json'], project);
+  const unpublished = await run(client, ['page', 'unpublish', 'no-such-page', '--latest-live', '--yes', '--site', 'mytest', '--server', target.origin, '--json'], project);
   assert.ok(JSON.parse(unpublished.stdout).id, unpublished.stdout + unpublished.stderr);
   const listed = await run(client, ['operation', 'list', '--site', 'mytest', '--server', target.origin, '--json'], project);
   assert.equal(listed.code, 0, listed.stderr);

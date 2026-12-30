@@ -146,7 +146,7 @@ describe('code release demo', { skip: SKIP_STORE }, () => {
   test('7. content edit C, then code-only rollback to A keeps C', async () => {
     assert.equal((await acc.cliJson('publish', 'home', '--wait')).state, 'done');
     assert.match((await get(live, '/')).body, /Draft headline for review/);
-    const rolled = await acc.cliJson('code', 'rollback', codeA, '--latest-live');
+    const rolled = await acc.cliJson('code', 'rollback', codeA, '--latest-live', '--yes');
     assert.equal(rolled.kind, 'code.rollback');
     assert.deepEqual([rolled.state, rolled.result.state], ['succeeded', 'done']);
     const page = (await get(live, '/')).body;

@@ -67,9 +67,9 @@ describe('whole-site migration from the command line', { skip: SKIP_STORE }, () 
     const now = await env.cliJson('site', 'status');
     assert.equal(now.codeRollout.pending, null, 'the released code waits no more');
     assert.equal(now.codeRollout.rollbackTo, before);
-    const refused = await env.cli('release', 'rollback', before, '--expect', before);
+    const refused = await env.cli('release', 'rollback', before, '--expect', before, '--yes');
     assert.equal(refused.code, 1, 'a rollback that saw another live release is refused');
-    const back = await env.cliJson('release', 'rollback', before, '--expect', now.live.site_release);
+    const back = await env.cliJson('release', 'rollback', before, '--expect', now.live.site_release, '--yes');
     assert.ok(back.result.siteRelease);
     assert.notEqual((await env.cliJson('site', 'status')).live.code_release, code);
   });

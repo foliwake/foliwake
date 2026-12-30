@@ -298,7 +298,7 @@ describe('Drupal → Foliwake end to end on an isolated test site (edits the sta
   });
 
   test('6. rollback to the release before the edits: live shows the original content again', async () => {
-    const rolled = await cli('release', 'rollback', releases.full, '--expect', (await refs('live')).site_release);
+    const rolled = await cli('release', 'rollback', releases.full, '--expect', (await refs('live')).site_release, '--yes');
     assert.equal(rolled.code, 0, rolled.stderr);
     assert.match(await html('/articles/give-your-oatmeal-the-ultimate-makeover'), /<h1>Give your oatmeal the ultimate makeover<\/h1>/);
     assert.match(await html('/es/articles/salta-los-espiritus-con-deliciosos-cocteles-sin-alcohol'), /<h1>Salta los espíritus con deliciosos cócteles sin alcohol<\/h1>/);

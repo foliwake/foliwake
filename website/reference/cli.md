@@ -125,7 +125,7 @@ foliwake account keys list --json
 
 ### `foliwake account keys revoke`
 
-Revoke a key at once: a CI key of an organisation you administer (ci_…), or one of your signed-in computers (key_…) (core account.keys.revoke)
+Revoke a key at once: a CI key of an organisation you administer (ci_…), or one of your signed-in computers (key_…). It cannot be undone, so it asks first (core account.keys.revoke)
 
 ```text
 foliwake account keys revoke [KEY] [flags]
@@ -137,9 +137,11 @@ foliwake account keys revoke [KEY] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--yes` | do not ask; required without a terminal and with --json |
 
 ```bash
 foliwake account keys revoke ci_0123456789abcdef
+foliwake account keys revoke ci_0123456789abcdef --yes   # scripts
 ```
 
 ### `foliwake account link`
@@ -192,7 +194,7 @@ foliwake art pull --source lessons --root ../site-lessons --country ge
 
 Put pictures, and any file you name, into the media catalog; upload data files and write a pointer beside each
 
-A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. Any other file becomes an item when --as names it: a recording (mp3), a video (mp4) or a data file (geojson, csv, json, txt, fwix), which the server checks, or a file of any other type, which is only downloaded and which nobody checks. --as-file keeps a file of a known type as such a download too. A video needs a site that allows videos (files.allow); it is checked here before it is sent, and never becomes a download by itself. The same file again changes nothing, its words only with --update; another one under a name that is there needs --update and becomes its new version, when it is of the same kind. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file without --as, a pointer (&lt;file&gt;.ptr) stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
+A picture (jpg, png, webp, gif or avif, still) becomes an item of the media catalog, named by its path below content/ without the extension, or by --as; nothing is written in the project. Any other file becomes an item when --as names it: a recording (mp3), a video (mp4) or a data file (geojson, csv, json, txt, fwix), which the server checks, or a file of any other type, which is only downloaded and which nobody checks. --as-file keeps a file of a known type as such a download too. A video needs a site that allows videos (files.allow); it is checked here before it is sent, and never becomes a download by itself. The same file again changes nothing, but is sent again when the server has lost it; its words change only with --update. Another one under a name that is there needs --update and becomes its new version, when it is of the same kind. When several pages show the picture, they are named, and a terminal asks before all of them change; without a terminal --all-pages is needed. A file outside this folder is refused, but for a picture in the drafts folder of the project. For a data file without --as, a pointer (&lt;file&gt;.ptr) stands for a large file in a source: commit the pointer, not the file. The file is always read and hashed again; the pointer is written only after the server said the file is stored. An interrupted upload goes on from the part the server has when the command runs again.
 
 ```text
 foliwake asset add [flags]
@@ -391,7 +393,7 @@ foliwake asset mv signs/left-arm maneuvers/left-arm
 
 Upload the large files and the missing pointed files of a folder; write their pointers
 
-Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart. With --images each picture of the folder also becomes an item of the media catalog, named by its path in the folder without the extension; a picture that is there already changes nothing.
+Data files larger than --assets-over (256 KiB by default) go by pointer. A file whose size, timestamps and inode are unchanged since it was hashed is not hashed again; --verify hashes every file. A pointer file is written only from bytes read again at that moment, and an upload reads what it sends: both are counted apart. With --images each picture of the folder also becomes an item of the media catalog, named by its path in the folder without the extension; a picture that is there already changes nothing, but is sent again when the server has lost its file.
 
 ```text
 foliwake asset push [FOLDER] [flags]
@@ -910,7 +912,7 @@ foliwake code release cd_… --latest-live --rev <sha> --sequence <ci run id> --
 
 ### `foliwake code rollback`
 
-Make earlier live code live again; pages stay as they are; refused when live is not the release you expected (core code.rollback)
+Make earlier live code live again; pages stay as they are. Asks first. Refused when live is not the release you expected (core code.rollback)
 
 ```text
 foliwake code rollback [TO] [flags]
@@ -927,11 +929,12 @@ foliwake code rollback [TO] [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
+| `--yes` | do not ask; required without a terminal and with --json |
 
 ```bash
 foliwake site status --json   # earlier code ids are listed under history
 foliwake code rollback cd_… --expect sr_…
-foliwake code rollback cd_… --latest-live
+foliwake code rollback cd_… --latest-live --yes --json   # scripts
 ```
 
 ### `foliwake collection check`
@@ -1056,7 +1059,7 @@ foliwake connect [flags]
 | `--create <value>` | create this new site and link the folder to it |
 | `--force` | replace the link of a folder that is linked already |
 | `--insecure-storage` | keep the token of a sign-in in a 0600 file even when a system keychain works (without one, the file is used anyway) |
-| `--interactive` | ask for what the flags leave open (default: only when stdin and stdout are a terminal) |
+| `--interactive` | ask for what the flags leave open (default: only when stdin and stderr are a terminal) |
 | `--json` | Format output as json. |
 | `--link <value>` | link the folder to this existing site |
 | `--org <value>` | the new site's organisation (default: the only one where you may create sites; several: asked in a terminal, refused without one) |
@@ -1134,7 +1137,7 @@ foliwake credential list --site my-site --json
 
 ### `foliwake credential rm`
 
-Removes a stored credential (the installation's owner); refused while a source uses it (core credentials.remove)
+Removes a stored credential (the installation's owner); refused while a source uses it. Its value is gone then, so it asks first (core credentials.remove)
 
 ```text
 foliwake credential rm [NAME] [flags]
@@ -1146,9 +1149,11 @@ foliwake credential rm [NAME] [flags]
 | `--debug` | print the underlying error on stderr |
 | `--json` | Format output as json. |
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
+| `--yes` | do not ask; required without a terminal and with --json |
 
 ```bash
 foliwake credential rm OLD_DRIVE_KEY
+foliwake credential rm OLD_DRIVE_KEY --yes   # scripts
 ```
 
 ### `foliwake credential set`
@@ -1330,7 +1335,7 @@ foliwake data restore --from /backup/foliwake.tar.gz --settings /instance
 
 ### `foliwake docker backup`
 
-Back up an instance's data volume to one .tar.gz on this computer: consistent copies of its databases, its other files, no caches. The server may keep running. The archive holds the server's secrets (0600).
+Back up an instance to one .tar.gz on this computer: its data, its settings and which image ran. With --include also other files. `docker restore` brings the instance back from it, on a new computer too. The server keeps running. The archive holds the server's secrets and is not encrypted: it is private (0600); keep it so. A bucket on S3 or R2 is not in it. With an older Foliwake image, or when the settings are not on this computer, it holds the data alone: the command says so and exits 1. With --to-remote an encrypted copy also goes to the bucket that `docker backup-setup` was told, and is read back. Exit code 0 then means that this new copy is good and recorded; for anything else it is 1 or 2.
 
 ```text
 foliwake docker backup [NAME] [flags]
@@ -1338,12 +1343,87 @@ foliwake docker backup [NAME] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--include <value>` | a file of this computer to take along, such as a proxy configuration or a finished dump (repeatable) |
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
+| `--keep-local <value>` | once the copy is good, keep only so many of the archives that --to-remote made in the default place on this computer; one whose copy was not verified is never deleted (default: all) |
 | `--out <value>` | the archive to write (default: ~/.config/foliwake/docker/&lt;name&gt;/backups/&lt;name&gt;-&lt;time&gt;.tar.gz) |
+| `--to-remote` | also send an encrypted copy to the bucket (`docker backup-setup`) |
 
 ```bash
 foliwake docker backup
 foliwake docker backup staging --out ./staging.tar.gz
+foliwake docker backup --include /etc/caddy/Caddyfile --include ./cms-dump.sql
+foliwake docker backup --to-remote --keep-local 7
+```
+
+### `foliwake docker backup-setup`
+
+Set up encrypted copies of an instance in a bucket of its own. It asks for the bucket, its key and the public keys, tries them, and keeps them in `backup.env` (0600) beside the settings of the instance. Without a terminal they come from FOLIWAKE_BACKUP_ENDPOINT, _REGION, _BUCKET, _ACCESS_KEY_ID, _SECRET_ACCESS_KEY, _RECIPIENTS (public keys of age, with commas) and _INSTANCE in the environment; what is not given stays as it is. Secrets are never flags. Make the keys on another computer: a private key must never be on this server. Only settings that work are saved. Exit code 1: a backup would fail with these, and what was there is as it was.
+
+```text
+foliwake docker backup-setup [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
+
+```bash
+foliwake docker backup-setup
+foliwake docker backup-setup staging
+```
+
+### `foliwake docker backup-status`
+
+The age of the last good encrypted copy of an instance, one that was uploaded and read back. It is known from the state on this computer; --bucket asks the bucket whether the copy is still there. Exit code 1: there is none, it is older than --max-age, or its state is not known.
+
+```text
+foliwake docker backup-status [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--bucket` | ask the bucket |
+| `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
+| `--json` | Format output as json. |
+| `--max-age <value>` | the hours after which a copy is too old (default: 30) |
+
+```bash
+foliwake docker backup-status
+foliwake docker backup-status staging --bucket --json
+```
+
+### `foliwake docker backup-timer`
+
+Print a systemd timer and a cron line that run `docker backup --to-remote` every night; nothing is installed. They name the programs and folders of this computer by their absolute paths.
+
+```text
+foliwake docker backup-timer [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
+
+```bash
+foliwake docker backup-timer
+```
+
+### `foliwake docker compare`
+
+Compare what an instance knows of each site with its bucket: the live and the preview release. It only reads. For an instance that was restored from a backup, before it is started. Exit code 1: something differs or cannot be read.
+
+```text
+foliwake docker compare [NAME] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
+
+```bash
+foliwake docker compare
+foliwake docker compare staging
 ```
 
 ### `foliwake docker configure`
@@ -1497,7 +1577,7 @@ foliwake docker logs --service jaeger
 
 ### `foliwake docker remove`
 
-Stop and remove an instance's containers and network, and its settings on this computer. The data volume is kept unless --delete-data (then the name is typed to confirm, or --yes without a terminal). A kept volume shows in `docker list` as "data only"; `docker install <name>` offers to reuse it.
+Stop and remove an instance's containers and network, and its settings on this computer. The data volume is kept unless --delete-data (then the name is typed to confirm, or --yes without a terminal). Backups in the default place stay. A kept volume shows in `docker list` as "data only"; `docker install <name>` offers to reuse it.
 
 ```text
 foliwake docker remove [NAME] [flags]
@@ -1534,7 +1614,7 @@ foliwake docker restart staging
 
 ### `foliwake docker restore`
 
-Restore a `docker backup` archive into an instance's data volume. The instance must be stopped. An empty volume takes it as it is; one with data needs --replace (its data is deleted first: the name is typed to confirm, or --yes without a terminal).
+Bring an instance back from a `docker backup` archive, and leave its server stopped. Where nothing of the instance is, its data and its settings come from the archive. Where it is, only its data is restored and its settings stay: it must be stopped, and its present data needs --replace (confirmed by typing the name, or by --yes without a terminal). To take the settings of the archive too, remove the instance with its data first. With --from-remote the archive is an encrypted copy from the bucket. That needs `backup.env` and the file of one private key, also on a new computer. Only the program `age` in a helper container reads the key, and the decrypted archive is deleted at the end.
 
 ```text
 foliwake docker restore [NAME] [flags]
@@ -1542,19 +1622,24 @@ foliwake docker restore [NAME] [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--copy <value>` | with --from-remote: another copy, by its name in the bucket (`<instance>/daily/…`) |
 | `--from <value>` | the archive `docker backup` wrote |
+| `--from-remote <value>` | `backup.env`: fetch the last good copy from its bucket, or, when the bucket has no record of one, the newest by its name, which is said (never with --replace --yes); its key only has to read |
+| `--identity <value>` | with --from-remote: the file of the private key |
+| `--image <value>` | the image that restores (default: the one the backup is of); a newer one can too. With --from-remote it also fetches |
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
-| `--replace` | delete the data the volume holds first (cannot be undone) |
+| `--replace` | put the backup in the place of the data that is there (cannot be undone) |
 | `--yes` | do not ask before --replace; required without a terminal |
 
 ```bash
-foliwake docker restore staging --from ./staging.tar.gz
-foliwake docker restore staging --from ./staging.tar.gz --replace --yes
+foliwake docker restore --from ./foliwake.tar.gz
+foliwake docker restore staging --from ./staging.tar.gz --replace
+foliwake docker restore --from-remote ./backup.env --identity ./backup-key-1.txt
 ```
 
 ### `foliwake docker start`
 
-Start the containers of a stopped instance
+Start a stopped instance, or one that `docker restore` has brought back
 
 ```text
 foliwake docker start [NAME] [flags]
@@ -1606,7 +1691,7 @@ foliwake docker stop staging
 
 ### `foliwake docker update`
 
-Pull the instance's image; when it changed, back up the data volume (`docker backup`), recreate the server and drop every site's cached HTML. The data volume stays. Prints the command that rolls back. Needs the instance's settings on this computer (~/.config/foliwake/docker/&lt;name&gt;/).
+Pull the instance's image; when it changed, back up the instance (`docker backup`), recreate the server and drop every site's cached HTML. The data volume stays. Prints the command that rolls back. Needs the instance's settings on this computer (~/.config/foliwake/docker/&lt;name&gt;/).
 
 ```text
 foliwake docker update [NAME] [flags]
@@ -1614,7 +1699,7 @@ foliwake docker update [NAME] [flags]
 
 | Flag | Description |
 | --- | --- |
-| `--backup` | back up the data volume before the switch (default; --no-backup skips it) |
+| `--backup` | back up the instance before the switch (default; --no-backup skips it) |
 | `--image <value>` | pin another image (tag, digest, or the id of a local build), kept in the settings |
 | `--interactive` | ask for missing values (default: only when stdin and stdout are a terminal) |
 | `--pull <value>` | always (default): pull, a failed pull stops the update; missing: use the image if it is on this engine already (e.g. the id of a local build to roll back to) |
@@ -2128,7 +2213,7 @@ foliwake page replace [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--with <value>` | the native ID of the source item that should feed it (a Drive file ID; `source sync --json` lists the items' native_id) |
-| `--yes` | apply the plan without asking (required when not in a terminal) |
+| `--yes` | do not ask; required without a terminal and with --json |
 
 ```bash
 foliwake page replace --path /lessons/signs/ru --with 1AbCdEfGhIjK
@@ -2163,7 +2248,7 @@ foliwake page unpreview --path /old-draft --latest-preview
 
 ### `foliwake page unpublish`
 
-Remove pages from the live site; refused when live is not the release you expected (core channels.unpublish)
+Remove pages from the live site. Asks first. Refused when live is not the release you expected (core channels.unpublish)
 
 ```text
 foliwake page unpublish [PAGES] [flags]
@@ -2180,10 +2265,11 @@ foliwake page unpublish [PAGES] [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
+| `--yes` | do not ask; required without a terminal and with --json |
 
 ```bash
 foliwake page unpublish help --expect sr_…   # the live release `site status` shows
-foliwake page unpublish old-page other --latest-live
+foliwake page unpublish old-page other --latest-live --yes --json   # scripts
 ```
 
 ### `foliwake preview`
@@ -2240,7 +2326,7 @@ foliwake project preview --json
 
 Publish the pages your last preview changed (or the pages of the given files and folders) to live
 
-In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages in one release, which one `release rollback` undoes: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). That release takes every live page as the sources have it, so it is refused when you chose some pages and another live page has edits too. Code that a migration prepared waits in the preview: then the pages go live alone, also with --yes, unless you pass --with-code. --json answers what happened in outcome. In a linked folder, `foliwake publish` runs this command.
+In a folder linked to a site: with no paths, the pages the last `foliwake preview` of this folder changed, refused when the preview changed since; with paths (files or folders under content/), their pages; --page names a page by its id or address, also one that has no file here. Lists them and asks in a terminal; --yes for scripts. --expect sr_… publishes a preview you reviewed elsewhere. When the preview was built with new site code (the last commit's styles, scripts or blocks, not live yet), that code goes live with the pages in one release, which one `release rollback` undoes: the one question names both, and scripts pass --yes --with-code (--yes alone refuses). That release takes every live page as the sources have it, so it is refused when you chose some pages and another live page has edits too. Code that a migration prepared waits in the preview: then the pages go live alone, also with --yes, unless you pass --with-code. --json answers what happened in outcome. In a linked folder, `foliwake publish` runs this command.
 
 ```text
 foliwake project publish [PATHS] [flags]
@@ -2250,6 +2336,7 @@ foliwake project publish [PATHS] [flags]
 | --- | --- |
 | `--expect <value>` | the preview release you reviewed (sr_…); default: the one the last `foliwake preview` here made |
 | `--json` | Format output as json. |
+| `--page <id|address>` | publish this page: its id, or its address in the preview (may be given several times) |
 | `--with-code` | also release the preview's new site code (styles, scripts, blocks), in one release with the pages |
 | `--yes` | do not ask (scripts) |
 
@@ -2257,6 +2344,7 @@ foliwake project publish [PATHS] [flags]
 foliwake publish
 foliwake publish content/index.md
 foliwake publish content/lessons/ --yes
+foliwake publish --page /lessons/signs
 foliwake publish --yes --with-code
 ```
 
@@ -2336,7 +2424,7 @@ foliwake release diff --json --exit-code   # scripts: exit 2 when there are warn
 
 ### `foliwake release rollback`
 
-Make an earlier site release live again, code and pages as they were, as a new release. Without a release: one step back (undo the latest change to live: the release live before it), after showing what changes and asking. Refused when live is not the release you expected (core channels.rollback)
+Make an earlier site release live again, code and pages as they were, as a new release. Without a release: one step back (undo the latest change to live: the release live before it), after showing what changes and asking. With a release it asks too. Refused when live is not the release you expected (core channels.rollback)
 
 ```text
 foliwake release rollback [TO] [flags]
@@ -2353,14 +2441,14 @@ foliwake release rollback [TO] [flags]
 | `--server <value>` | call this Foliwake server (origin or host) instead of the local configuration (default: the folder's .foliwake/connection.json, then $FOLIWAKE_SERVER, then your default server) |
 | `--site <value>` | site id (default: the site this folder is linked to, else the only site of the configuration or server) |
 | `--wait-timeout <value>` | limit of the wait for this write's cache refresh, in seconds (default: settle delay + 30 s); still pending then: exit 3, `operation recover` finishes it |
-| `--yes` | one step back without asking (required when not in a terminal; with --json: act, not only plan) |
+| `--yes` | do not ask; required without a terminal and with --json (one step back with --json and without it: the plan) |
 
 ```bash
 foliwake release rollback   # one step back: shows the plan, then asks
 foliwake release rollback --yes   # one step back without asking (scripts)
 foliwake release rollback --json   # the plan as JSON; nothing changes
 foliwake release rollback sr_… --expect sr_…
-foliwake release rollback sr_… --latest-live
+foliwake release rollback sr_… --latest-live --yes --json   # scripts
 ```
 
 ### `foliwake servers`
@@ -2454,7 +2542,7 @@ foliwake site delete [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
-| `--confirm <value>` | the site id, typed again: confirms without a question (needed without a terminal) |
+| `--confirm <value>` | the site id, typed again: confirms without a question (needed without a terminal and with --json) |
 | `--debug` | print the underlying error on stderr |
 | `--force` | delete a site whose live release has pages (they stop being served) |
 | `--json` | Format output as json. |
@@ -2582,7 +2670,7 @@ foliwake site reset-storage [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
-| `--confirm <value>` | the site id, typed again: confirms the reset without a question (needed without a terminal) |
+| `--confirm <value>` | the site id, typed again: confirms the reset without a question (needed without a terminal and with --json) |
 | `--debug` | print the underlying error on stderr |
 | `--dry-run` | print the plan (what is lost, what is done) and change nothing |
 | `--json` | Format output as json. |

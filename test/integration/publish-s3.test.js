@@ -189,7 +189,7 @@ describe('publication against SeaweedFS', { skip }, () => {
     const status = JSON.parse((await cli('site', 'status', '--json')).stdout);
     const first = status.operations.find((o) => o.kind === 'content_publish' && o.pages?.length === 3);
     const target = first.site_release ?? first.siteRelease;
-    const result = await cli('release', 'rollback', target, '--expect', status.live.site_release, '--json');
+    const result = await cli('release', 'rollback', target, '--expect', status.live.site_release, '--yes', '--json');
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.deepEqual([JSON.parse(result.stdout).kind, JSON.parse(result.stdout).state, JSON.parse(result.stdout).delivery.state], ['rollback', 'succeeded', 'not_required']);
     const serve = await startServe();
