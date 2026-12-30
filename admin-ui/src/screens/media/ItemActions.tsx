@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 
 export type ItemDialog =
   | { kind: 'move' | 'trash' | 'untrash' }
+  | { kind: 'store-again' }
   | { kind: 'replace'; file: File | null }
   | { kind: 'restore'; version: SizedVersion };
 
@@ -32,7 +33,11 @@ export function ItemActions({ item, isSettling, onReplace, onAsk }: ItemActionsP
         <Button type="button" onClick={onReplace}>
           Replace…
         </Button>
-      ) : null}
+      ) : (
+        <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'store-again' })}>
+          Store the file again…
+        </Button>
+      )}
       <Button type="button" variant="outline" onClick={() => onAsk({ kind: 'move' })}>
         Rename or move…
       </Button>

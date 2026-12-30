@@ -376,12 +376,15 @@ A link to a file is an ordinary `<a>` that says what it leads to:
 
 **A file is gone from the storage.** It can stop the publication of other pages too.
 
-- A picture: open it in Media, choose **Replace…**, take the same file and **store it again**. The picture, its versions
-  and its pages stay as they are.
-- Any kind of file, when you still have exactly the one of the current version:
-  `foliwake asset add <file> --as <name> --update`, with `--as-file` when you added it so. It says that the file was stored
-  again, and the item stays as it is. Another file becomes a new version. This needs the command 0.31.0 or newer.
-- Without the file: whoever runs the server can restore the object from a backup of the bucket.
+When you still have exactly the file of the current version, the item, its versions and its pages stay as they are:
+
+- A picture: open it in Media, choose **Replace…**, take the same file and **store it again**.
+- Any other file: open it in Media, press **Store the file again…** and choose the file. The dashboard compares it
+  first, and says so when it is another one. Then press **store it again**.
+- With the command line: `foliwake asset add <file> --as <name> --update`, with `--as-file` when you added it so. It
+  says that the file was stored again. Another file becomes a new version. This needs the command 0.31.0 or newer.
+
+Without the file, whoever runs the server can restore the object from a backup of the bucket.
 
 ## With the engine from a checkout {#checkout}
 

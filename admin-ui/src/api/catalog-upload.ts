@@ -42,17 +42,20 @@ export interface SendingFile {
   /** How much of a file in parts the server has, from 0 to 1. */
   onShare(share: number): void;
   /** The address of an upload in parts. */
-  onSession(href: string): void;
+  onSession?(href: string): void;
 }
 
-/** Sends the file unless the storage has it; settles when the storage has it and the server checked it. */
+/**
+ * Sends the file unless the storage has it; settles when the storage has it and the server checked it. Whether any of
+ * it was sent now: false when the storage had the file.
+ */
 export async function sendFile(
   api: AdminApi,
   site: string,
   { sha256, bytes, ext }: StoredFile,
   file: File,
   { signal, onShare, onSession }: SendingFile,
-): Promise<void> {
+): Promise<boolean> {
   const read = async (offset: number, length: number) =>
     new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
   const options = {
@@ -63,10 +66,11 @@ export async function sendFile(
     signal,
     sha256: sha256Of,
     onTaken: (taken: number) => onShare(taken / bytes),
-    onSession,
+    ...(onSession ? { onSession } : {}),
   };
   try {
-    await runUpload(options, { sha256, bytes, ext, name: file.name, read });
+    const { sent } = await runUpload(options, { sha256, bytes, ext, name: file.name, read });
+    return sent > 0;
   } catch (error) {
     signal.throwIfAborted();
     throw failureOf(api, error);
