@@ -209,8 +209,8 @@ test('image workflow: a published image gets its identity from the full history;
   const stepOf = (job, action) => job.steps.find((step) => step.uses?.startsWith(`${action}@`));
   assert.equal(stepOf(publish, 'actions/checkout').with['fetch-depth'], 0);
   const engine = publish.steps.find((step) => step.id === 'engine');
-  assert.match(engine.run, /node tools\/engine-identity\.mjs "\$BUILD" "\$REF_NAME"/);
-  assert.equal(engine.env.BUILD, "${{ steps.ref.outputs.kind == 'main' && 'main' || 'release' }}");
+  assert.match(engine.run, /^node tools\/release\.mjs published > "\$RUNNER_TEMP\/published\.json"$/m);
+  assert.match(engine.run, /node tools\/engine-identity\.mjs main "\$RUNNER_TEMP\/published\.json"/);
   const push = stepOf(publish, 'docker/build-push-action');
   assert.equal(push.with['build-args'], '${{ steps.engine.outputs.arguments }}');
   assert.ok(publish.steps.indexOf(engine) < publish.steps.indexOf(push));
@@ -272,14 +272,14 @@ test('image workflow: actions pinned by commit; only the publish job may write p
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(build.permissions, { contents: 'read' });
   assert.deepEqual(publish.permissions, { contents: 'read', packages: 'write' });
-  assert.equal(publish.if, "github.event_name != 'pull_request' && vars.IMAGE_PUBLISH_ENABLED == 'true'");
-  assert.equal(build.if, "github.event_name == 'pull_request' || vars.IMAGE_PUBLISH_ENABLED != 'true'");
+  assert.equal(publish.if, "github.event_name == 'push' && vars.IMAGE_PUBLISH_ENABLED == 'true'");
+  assert.equal(build.if, "github.event_name != 'push' || vars.IMAGE_PUBLISH_ENABLED != 'true'");
   for (const job of [build, publish]) for (const step of job.steps) if (step.uses) assert.match(step.uses, /^[\w-]+\/[\w-]+@[0-9a-f]{40}$/, `${step.uses} pinned by commit`);
   assert.equal(build.steps.find((step) => step.uses?.startsWith('docker/build-push-action@')).with.push, false);
   assert.ok(!build.steps.some((step) => step.uses?.startsWith('docker/login-action@')), 'the build job never signs in');
   const push = publish.steps.find((step) => step.uses?.startsWith('docker/build-push-action@'));
   assert.equal(push.with.platforms, 'linux/amd64,linux/arm64');
-  assert.equal(push.if, "steps.ref.outputs.kind != 'none'");
+  assert.equal(push.if, undefined);
 });
 
 test('.dockerignore keeps local state, secrets and other deployments out of the build context', async () => {

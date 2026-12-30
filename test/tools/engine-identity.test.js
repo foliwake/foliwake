@@ -3,7 +3,7 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
@@ -37,6 +37,14 @@ function commit(message) {
   git('commit', '--quiet', '--allow-empty', '-m', message);
   return git('rev-parse', 'HEAD');
 }
+
+/** The file with the published releases that the workflow makes. */
+function releasesFile(releases) {
+  const file = path.join(mkdtempSync(path.join(tmp, 'published-')), 'published.json');
+  writeFileSync(file, JSON.stringify(releases));
+  return file;
+}
+const noReleases = () => releasesFile([]);
 
 const identity = (more = {}) => officialIdentity({ cwd: repo, kind: 'main', main: 'main', ...more });
 
@@ -98,7 +106,11 @@ describe('the identity of an official build', () => {
   test('a shallow checkout is refused: its count would be wrong', () => {
     const shallow = path.join(repo, 'shallow');
     gitIn(tmp, 'clone', '--quiet', '--depth', '1', pathToFileURL(repo).href, shallow);
-    const run = spawnSync(process.execPath, [TOOL, 'main'], { cwd: shallow, encoding: 'utf8', timeout: TIMEOUT });
+    const run = spawnSync(process.execPath, [TOOL, 'main', noReleases()], {
+      cwd: shallow,
+      encoding: 'utf8',
+      timeout: TIMEOUT,
+    });
     assert.equal(run.status, 1);
     assert.equal(run.stdout, '');
     assert.match(run.stderr, /checkout is shallow/);
@@ -107,9 +119,16 @@ describe('the identity of an official build', () => {
   test('the command prints the build arguments of a full clone', () => {
     const clone = path.join(repo, 'clone');
     gitIn(tmp, 'clone', '--quiet', pathToFileURL(repo).href, clone);
-    const run = spawnSync(process.execPath, [TOOL, 'main'], { cwd: clone, encoding: 'utf8', timeout: TIMEOUT });
-    assert.equal(run.stderr, '');
-    assert.equal(run.stdout, `${buildArguments(identity()).join('\n')}\n`);
+    const printed = (...args) => {
+      const run = spawnSync(process.execPath, [TOOL, ...args], { cwd: clone, encoding: 'utf8', timeout: TIMEOUT });
+      assert.equal(run.stderr, '');
+      return run.stdout;
+    };
+    const textOf = (more) => `${buildArguments(identity(more)).join('\n')}\n`;
+    assert.equal(printed('main', noReleases()), textOf());
+    const publishedReleases = [{ number: '9.8.7', commit: git('rev-parse', 'HEAD~1') }];
+    assert.equal(printed('main', releasesFile(publishedReleases)), textOf({ publishedReleases }));
+    assert.equal(printed('release', 'v9.8.7'), textOf({ kind: 'release', tag: 'v9.8.7' }));
   });
 
   test('an unknown kind and a name that is no release tag are refused', () => {

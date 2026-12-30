@@ -12,7 +12,8 @@ One container, one port, one volume. The user guide is [website/guide/docker-ins
 | `write-version.mjs` | Build step: writes `/app/version.json` ([below](#which-build-an-image-is)). |
 | `jaeger/` | The Jaeger configurations of the profile (memory, Badger); in the template of `foliwake docker` as environment variables (`--config=env:…`). |
 | `smoke-test.mjs` | The owner's flow against a real container (below). |
-| `../../.github/workflows/docker-image.yml` | Builds amd64 + arm64. Job `build` (pull requests, forks): no registry rights. Job `publish` (this repository only; the only job with `packages: write`): `main` → `:main`, `:sha-<short>`; `vX.Y.Z` → `:X.Y.Z`, `:X.Y`, `:latest`; `vX.Y.Z-pre` → `:X.Y.Z-pre` only; other tags nothing. |
+| `../../.github/workflows/docker-image.yml` | Builds amd64 + arm64. Job `build` (pull requests, forks): no registry rights. Job `publish` (pushes to `main` in this repository; the only job with `packages: write`): `:sha-<short>`, and `:main` while the commit is the newest one. |
+| `../../.github/workflows/release.yml` | Releases what `CHANGELOG.md` asks for, once a person has approved it: `:X.Y.Z`, `:X.Y`, `:latest` ([RELEASING.md](../../RELEASING.md)). |
 
 ## How it runs
 
@@ -66,7 +67,8 @@ and its release. The official workflow finds them (`tools/engine-identity.mjs`) 
 They are what the builder says, not a proof. Anybody can build an image with the same values, and an image made `FROM`
 an official one inherits them. Only the registry and the digest say where an image comes from.
 
-`:main` is moved by every run of the workflow on `main`. An old run that is started again puts its older image there.
+`:main` follows the newest commit of `main`: an old run that is started again leaves it. `:X.Y.Z`, `:X.Y` and `:latest`
+come only from a release ([RELEASING.md](../../RELEASING.md)).
 
 ## Pulling the private image
 

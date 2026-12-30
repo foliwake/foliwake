@@ -23,8 +23,6 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   previews as missing.
 - **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know which of
   two official images is newer, compare their labels `dev.foliwake.engine.position`: the higher number is newer.
-- **`:main` can go back to an older image** when a maintainer starts an old build again. Compare the position before
-  you update, or name an exact image by its digest.
 - **The version and the labels of an image prove nothing by themselves.** Anybody can build an image with the same
   ones. Pull from `ghcr.io/foliwake/foliwake`, and check the digest when it matters.
 - **The notice of a newer engine compares only servers of `foliwake docker` that run an official image.** With your own

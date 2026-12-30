@@ -19,6 +19,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** The command line that the flow runs: this checkout's, or another one's entry file (a published version). */
+const CLI = process.env.FOLIWAKE_SMOKE_CLI ?? path.join(REPO, 'src/cli/foliwake.js');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A request to 127.0.0.1:<port> for `url` (its host becomes the Host header): { status, headers, body }. */
@@ -103,7 +105,7 @@ export async function cliLogin(target, session) {
   delete env.FOLIWAKE_CONFIG;
   delete env.FOLIWAKE_SERVER;
   delete env.FOLIWAKE_TOKEN;
-  const cli = (args) => spawn(process.execPath, [path.join(REPO, 'src/cli/foliwake.js'), ...args], { cwd: home, env });
+  const cli = (args) => spawn(process.execPath, [CLI, ...args], { cwd: home, env });
   try {
     const login = cli(['login', target.origin, '--no-browser', '--insecure-storage']);
     let stderr = '';
@@ -199,7 +201,7 @@ export async function assertSharedFilesLimit(target, session, token) {
 /** `out`: everything the command printed; `stdout` alone is what `--json` answers. */
 function run(client, args, cwd = client.home) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(REPO, 'src/cli/foliwake.js'), ...args], { cwd, env: client.env });
+    const child = spawn(process.execPath, [CLI, ...args], { cwd, env: client.env });
     let out = '';
     let stdout = '';
     child.stdout.on('data', (d) => {

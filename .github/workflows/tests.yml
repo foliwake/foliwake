@@ -12,11 +12,14 @@ name: Tests
 on:
   pull_request:
   workflow_dispatch:
+  # The release of an engine runs them again on its commit (release.yml).
+  workflow_call:
 
 permissions: {}
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A release calls this from a push to main: each such run has a group of its own, so none ends another.
+  group: tests-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:

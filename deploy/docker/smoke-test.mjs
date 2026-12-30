@@ -11,7 +11,8 @@
 // pages published by the container's CLI (until `foliwake preview`/`publish` from the folder, #122/#123)
 // → the site on mytest.live.localhost:<port> without a restart and, after the hand-over, its preview →
 // `docker restart` keeps data, session and site. Removes its container and volume at the end.
-// Needs Docker and a built checkout (pnpm build) for the host CLI.
+// Needs Docker and a built checkout (pnpm build) for the host CLI. FOLIWAKE_SMOKE_CLI names the entry file of another
+// one, such as the newest published version.
 import { execFileSync } from 'node:child_process';
 
 import {

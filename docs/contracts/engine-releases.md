@@ -3,7 +3,8 @@
 Every release of the engine on GitHub has a file `releases.json`. A server reads the one of the newest release, at
 `https://github.com/foliwake/foliwake/releases/latest/download/releases.json`, to tell its owner about newer engines
 ([Versions and updates](../../website/guide/versions-and-updates.md)). The reader is `src/engine-updates/feed.ts`.
-Nothing writes this file yet: there is no release.
+The writer is `tools/release/feed.mjs`,
+from the sections of `CHANGELOG.md` and the tags. There is no release yet, so there is no such file.
 
 ```json
 {
