@@ -79,6 +79,9 @@ export const isAddedAsPicture = ({ file, asDownload }: Pick<UploadRow, 'file' | 
 export const nounOfRow = (row: Pick<UploadRow, 'file' | 'asDownload'>): 'picture' | 'file' =>
   isAddedAsPicture(row) ? 'picture' : 'file';
 
+/** Whether the row becomes a video of the catalog. */
+export const isAddedAsVideo = ({ form }: Pick<UploadRow, 'form'>): boolean => form?.ext === 'mp4';
+
 /** The server has parts of the file, and waits for the others. */
 export const isPartlySent = ({ session, state }: Pick<UploadRow, 'session' | 'state'>): boolean =>
   session !== null && state.kind !== 'saved';
@@ -153,7 +156,8 @@ export function verdictOf(row: UploadRow, rows: readonly UploadRow[], folder: st
 
 /** Whether a row can be sent now: for the first time, again after a failure, or the same request once more. */
 export function isSendable(row: UploadRow, rows: readonly UploadRow[], folder: string): boolean {
-  if (row.leaving === 'asked') return false;
+  // Also when the server could not be told: the person does not want it, until they say otherwise.
+  if (row.leaving !== null) return false;
   if (row.state.kind === 'unknown') return true;
   return !isFixed(row) && verdictOf(row, rows, folder).kind === 'send';
 }
@@ -168,16 +172,19 @@ export interface UploadCounts {
   copies: number;
   problems: number;
   saved: number;
+  /** Being left out, or not left out yet because the server could not be told. */
+  leaving: number;
   /** On their way now. */
   sending: number;
   waiting: number;
 }
 
 export function countsOf(rows: readonly UploadRow[], folder: string): UploadCounts {
-  const counts: UploadCounts = { toSend: 0, copies: 0, problems: 0, saved: 0, sending: 0, waiting: 0 };
+  const counts: UploadCounts = { toSend: 0, copies: 0, problems: 0, saved: 0, leaving: 0, sending: 0, waiting: 0 };
   for (const row of rows) {
     if (row.state.kind === 'saved') counts.saved += 1;
     else if (row.state.kind === 'storing' || row.state.kind === 'sending') counts.sending += 1;
+    else if (row.leaving !== null) counts.leaving += 1;
     else if (isSendable(row, rows, folder)) counts.toSend += 1;
     else {
       const { kind } = verdictOf(row, rows, folder);

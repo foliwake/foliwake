@@ -9,7 +9,7 @@ import { sendOriginal } from '../../api/media-files';
 import type { PlannedFile } from '../../api/media-types';
 import { ChangeRun } from './change-run';
 import { newRequestId } from './request-id';
-import { type UploadRow, isPartlySent, isSendable, pathOf, unplanned } from './upload-rows';
+import { type UploadRow, isAddedAsVideo, isPartlySent, isSendable, pathOf, unplanned } from './upload-rows';
 import { callsOf } from './use-change';
 import { useReading, wholePercent } from './use-reading';
 import { type Rows, useRows } from './use-rows';
@@ -107,7 +107,11 @@ function useSending(target: UploadTarget, state: Rows, folder: string, onSaved: 
     isStopping.current = false;
     setIsRunning(true);
     const tried = new Set<number>();
-    const next = () => latest.current.find((row) => !tried.has(row.key) && isSendable(row, latest.current, folder));
+    // A video that is added meanwhile waits for the next time: use-first-video.ts may have something to say before.
+    const videos = new Set(latest.current.filter(isAddedAsVideo).map(({ key }) => key));
+    const isNext = (row: UploadRow) =>
+      !tried.has(row.key) && (!isAddedAsVideo(row) || videos.has(row.key)) && isSendable(row, latest.current, folder);
+    const next = () => latest.current.find(isNext);
     for (let row = next(); row && !isStopping.current; row = next()) {
       tried.add(row.key);
       running.current = runOf(row);
@@ -165,6 +169,8 @@ export function useUpload(target: UploadTarget, folder: string, dropped: File[],
     keep: (key: number, isKept: boolean) => patch(key, { isKept, ...again }),
     asDownload,
     remove,
+    /** Takes back that a file is left out, which the server could not be told. */
+    keepAfterAll: (key: number) => patch(key, { leaving: null }),
   };
 }
 

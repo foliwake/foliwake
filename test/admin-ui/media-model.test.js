@@ -294,6 +294,18 @@ test('a row that was sent is counted by what became of it', () => {
   assert.deepEqual([counts.saved, counts.toSend, counts.copies, counts.problems], [1, 2, 0, 0]);
 });
 
+test('a file that could not be left out is not sent, until the person keeps it', () => {
+  const [row] = ready(['a.zip']);
+  const stopped = { ...inState(row, { kind: 'stopped' }), session: '/up_1' };
+  for (const leaving of ['asked', { failed: 'no answer' }]) {
+    const left = { ...stopped, leaving };
+    assert.equal(upload.isSendable(left, [left], ''), false);
+    const { toSend, leaving: count, waiting } = upload.countsOf([left], '');
+    assert.deepEqual([toSend, count, waiting], [0, 1, 0]);
+  }
+  assert.equal(upload.isSendable(stopped, [stopped], ''), true);
+});
+
 test('an unknown row keeps the path it was sent with, whatever the folder is now; a refused one moves', () => {
   const [row] = ready(['a.png']);
   assert.equal(upload.pathOf(inState(row, { kind: 'unknown', message: '' }, 'old/a'), 'new'), 'old/a');

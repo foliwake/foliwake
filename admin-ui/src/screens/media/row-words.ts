@@ -58,7 +58,7 @@ const sendingText = ({ share }: UploadRow): string =>
 function leavingSaid({ leaving }: UploadRow): Said | null {
   if (leaving === null) return null;
   if (leaving === 'asked') return { tone: 'busy', text: 'Leaving it out…' };
-  const text = `The server still has a part of this file: ${leaving.failed} Leave it out again to try once more.`;
+  const text = `The server still has a part of this file: ${leaving.failed} Leave it out again, or keep it.`;
   return { tone: 'problem', text };
 }
 

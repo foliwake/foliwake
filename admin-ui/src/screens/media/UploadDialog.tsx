@@ -5,12 +5,13 @@ import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { plural } from '../shared';
 import { useHold } from '../../shell/leave-guard';
-import { FirstVideo } from './FirstVideo';
+import { FirstVideoNote } from './FirstVideoNote';
 import { FirstUploadWarning } from './MediaStates';
 import { UploadRows } from './UploadRows';
 import { HASH_NEEDS_HTTPS, canHash } from './hash-file';
 import { heardOf } from './row-words';
 import { FILES_MAX, type UploadCounts, countsOf, isPartlySent, nounOfRow, pathOf, verdictOf } from './upload-rows';
+import { useFirstVideo } from './use-first-video';
 import { useHeard } from './use-heard';
 import { useKeptFocus } from './use-kept-focus';
 import { type Upload, useUpload } from './use-upload';
@@ -80,13 +81,14 @@ function DropZone({ onFiles, hasRows }: { onFiles: (files: File[]) => void; hasR
   );
 }
 
-function summary({ toSend, copies, problems, saved, sending, waiting }: UploadCounts): string {
+function summary({ toSend, copies, problems, saved, leaving, sending, waiting }: UploadCounts): string {
   const parts = [
     saved > 0 ? `${saved} saved` : '',
     sending > 0 ? `${sending} being sent` : '',
     toSend > 0 ? `${toSend} to send` : '',
     copies > 0 ? `${plural(copies, 'copy', 'copies')} left out` : '',
     problems > 0 ? `${problems} cannot be sent` : '',
+    leaving > 0 ? `${leaving} to be left out` : '',
     waiting > 0 ? `${waiting} being checked` : '',
   ];
   return parts.filter(Boolean).join(' · ');
@@ -105,7 +107,15 @@ function holdOf(upload: Upload, { toSend, waiting }: UploadCounts): string | nul
 }
 
 /** The buttons at the foot: send, stop after this file, or close when nothing is left. */
-function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCounts; onClose: () => void }) {
+interface FootProps {
+  upload: Upload;
+  counts: UploadCounts;
+  /** Something is being found out that is said before anything is sent. */
+  isHeld: boolean;
+  onClose: () => void;
+}
+
+function Foot({ upload, counts, isHeld, onClose }: FootProps) {
   if (upload.isRunning) {
     return (
       <Button type="button" variant="outline" onClick={upload.stop}>
@@ -121,7 +131,11 @@ function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCount
         {counts.saved > 0 ? 'Close' : 'Cancel'}
       </Button>
       {isDone ? null : (
-        <Button type="button" disabled={counts.toSend === 0 || counts.waiting > 0} onClick={() => void upload.start()}>
+        <Button
+          type="button"
+          disabled={counts.toSend === 0 || counts.waiting > 0 || isHeld}
+          onClick={() => void upload.start()}
+        >
           {counts.toSend === 0 ? 'Upload' : `Upload ${plural(counts.toSend, noun)}`}
         </Button>
       )}
@@ -134,6 +148,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
   const upload = useUpload({ api, core, site }, folder, dropped, onSaved);
   const counts = countsOf(upload.rows, folder);
   const hasRows = upload.rows.length > 0;
+  const video = useFirstVideo(core, site, upload.rows);
   const { leave } = useHold(holdOf(upload, counts), upload.stop);
   const close = () => leave(onClose);
   const inside = useRef<HTMLParagraphElement>(null);
@@ -150,7 +165,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
       testId="media-upload"
       footer={
         <div className="contents" data-foot="">
-          <Foot upload={upload} counts={counts} onClose={close} />
+          <Foot upload={upload} counts={counts} isHeld={video === 'asking'} onClose={close} />
         </div>
       }
     >
@@ -158,7 +173,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
         {heard}
       </p>
       {isFirst && counts.saved === 0 ? <FirstUploadWarning /> : null}
-      <FirstVideo core={core} site={site} rows={upload.rows} />
+      <FirstVideoNote video={video} />
       {canHash() ? (
         <DropZone onFiles={(files) => void upload.add(files)} hasRows={hasRows} />
       ) : (

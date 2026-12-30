@@ -85,6 +85,19 @@ function AsDownload({ row, upload }: Pick<RowProps, 'row' | 'upload'>) {
   );
 }
 
+function KeepAfterAll({ row, upload }: Pick<RowProps, 'row' | 'upload'>) {
+  return (
+    <button
+      type="button"
+      className={cn(textButtonClass, 'w-fit text-xs pointer-coarse:min-h-11')}
+      aria-label={`Keep it: ${row.file.name}`}
+      onClick={() => upload.keepAfterAll(row.key)}
+    >
+      Keep it
+    </button>
+  );
+}
+
 function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
   const { tone, text, offersDownload } = saidOf(row, verdict, path);
   const isOpen = !isFixed(row) && row.leaving !== 'asked';
@@ -118,6 +131,7 @@ function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
         </span>
         <Share row={row} isBusy={tone === 'busy'} />
         {offersDownload && isOpen && !upload.isRunning ? <AsDownload row={row} upload={upload} /> : null}
+        {isOpen && !upload.isRunning && row.leaving !== null ? <KeepAfterAll row={row} upload={upload} /> : null}
         {isOpen && !upload.isRunning && isPartlySent(row) ? (
           <span className="text-muted-foreground text-xs">
             Leaving it out also ends the upload of this file in your other tabs.

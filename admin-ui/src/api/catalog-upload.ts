@@ -1,12 +1,13 @@
 // A file of any kind sent from the browser into the storage of a site, as the command line sends it: the same client of
 // the same routes (src/files/upload/client-run.ts, docs/contracts/files-api.md "Files of the media catalog"), with the
-// session in place of a key. At most one part of it is in memory. What the server has of a file stays there for a week,
-// so the same file chosen again goes on where it stopped, also after the page was closed.
+// session in place of a key. At most one part of it is in memory. The server keeps what it has of a file for a week,
+// if it is not restarted meanwhile (website/guide/media.md), so the same file chosen again goes on where it stopped.
 import { UploadClientError } from '../../../src/files/upload/client-http';
 import { runUpload } from '../../../src/files/upload/client-run';
 import { type AdminApi, ApiError, CSRF_HEADER } from './client';
 import { send } from './media-files';
 import type { StoredFile } from './media-types';
+import { shortJson } from './read-bytes';
 
 /** The SHA-256 of bytes in memory, in lowercase hex. */
 export async function sha256Of(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
@@ -72,16 +73,33 @@ export async function sendFile(
   }
 }
 
-/** The upload is not there any more: it ended, or nobody knows it. */
-const isGone = (status: number): boolean => status === 404 || status === 410;
+/** How long the server has to give up an upload. */
+const CANCEL_MS = 15_000;
 
-/** Has the server give up what it has of an upload; fails with the reason when it did not. */
-export async function cancelUpload(api: AdminApi, href: string): Promise<void> {
-  await send(api, href, { method: 'DELETE' }).then(
-    // Read to its end, so that the browser gives the connection back.
-    (response) => response.arrayBuffer(),
-    (error: unknown) => {
-      if (!(error instanceof ApiError) || !isGone(error.status)) throw error;
-    },
-  );
+const failed = (code: string, message: string) => new ApiError(0, { code, message });
+
+/** Whether the server says that the upload ended, whatever ended it. */
+const isEnded = (answer: unknown): boolean => {
+  const { state } = (answer ?? {}) as { state?: unknown };
+  return typeof state === 'string' && state !== 'open';
+};
+
+async function askToCancel(api: AdminApi, href: string, signal: AbortSignal): Promise<void> {
+  try {
+    const response = await send(api, href, { method: 'DELETE', signal });
+    if (!isEnded(await shortJson(response))) throw failed('UPLOAD_UNCONFIRMED', 'The server did not confirm it.');
+  } catch (error) {
+    const isUnknown = error instanceof ApiError && error.code === 'UPLOAD_UNKNOWN';
+    if (!isUnknown) throw error;
+  }
+}
+
+/** Has the server give up what it has of an upload; fails with the reason unless the server says that it ended. */
+export async function cancelUpload(api: AdminApi, href: string, withinMs: number = CANCEL_MS): Promise<void> {
+  const signal = AbortSignal.timeout(withinMs);
+  try {
+    await askToCancel(api, href, signal);
+  } catch (error) {
+    throw signal.aborted ? failed('UPLOAD_UNCONFIRMED', 'The server did not answer in time.') : error;
+  }
 }

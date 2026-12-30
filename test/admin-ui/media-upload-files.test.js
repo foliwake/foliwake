@@ -262,17 +262,35 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await second.release();
     await says('Unwanted.zip', 'Leaving it out also ends the upload of this file in your other tabs.');
     const uploads = /\/media\/files\/uploads\/[^/]+$/;
-    await page.route(uploads, (route) => route.abort());
-    await button('Leave out Unwanted.zip').click();
-    await says('Unwanted.zip', /^The server still has a part of this file: .* Leave it out again to try once more\.$/);
+    const refused = /^The server still has a part of this file: .* Leave it out again, or keep it\.$/;
+    const page200 = { status: 200, contentType: 'text/html', body: '<p>a proxy</p>' };
+    const gone404 = { status: 404, contentType: 'application/json', body: '{"error":{"code":"NOT_FOUND"}}' };
+    const answers = {
+      'a lost connection': (route) => route.abort(),
+      'an answer of something else': (route) => route.fulfill(page200),
+      'an address nobody knows': (route) => route.fulfill(gone404),
+      'no answer at all': () => {},
+    };
+    for (const answer of Object.values(answers)) {
+      await page.route(uploads, answer);
+      await button('Leave out Unwanted.zip').click();
+      await says('Unwanted.zip', refused);
+      await page.unroute(uploads);
+    }
     await shot('09-not-left-out');
-    await page.unroute(uploads);
+    await choose([fileFor('Wanted.txt', Buffer.from('wanted'))]);
+    await button('Upload 1 file').click();
+    await says('Wanted.txt', 'Saved as wanted');
+    await says('Unwanted.zip', refused);
+    await row('Unwanted.zip').getByRole('button', { name: 'Keep it: Unwanted.zip' }).click();
+    await says('Unwanted.zip', /^Stopped at \d+%/);
+    await button('Upload 1 file').waitFor();
     const gone = page.waitForResponse((response) => response.request().method() === 'DELETE');
     await button('Leave out Unwanted.zip').click();
     const response = await gone;
     assert.deepEqual([response.status(), (await response.json()).state], [200, 'aborted']);
     await row('Unwanted.zip').waitFor({ state: 'detached' });
-    await button('Cancel').click();
+    await button('Close').click();
   });
 
   test('a busy server and the limit of a minute are waited out, for a picture and for any file', async () => {
@@ -357,13 +375,24 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
 
   test('on a phone, on a site that allows videos', async () => {
     const phone = await open(PHONE, 'b');
+    const lists = /\/api\/rpc\/media\.list/;
     await phone.getByTestId('media-empty').getByRole('button', { name: 'Upload files' }).click();
+    let answer;
+    const answered = new Promise((resolve) => (answer = resolve));
+    await phone.route(lists, async (route) => {
+      await answered;
+      await route.continue();
+    });
     await choose(
       [fileFor('A left turn.mp4', smallVideo()), fileFor('long name '.repeat(6) + '.docx', Buffer.from('x'))],
       phone,
     );
     await says('A left turn.mp4', 'New file', phone);
+    await phone.getByTestId('first-video').getByText('Looking whether the site has a video already').waitFor();
+    assert.ok(await button('Upload 2 files', phone).isDisabled(), 'nothing is sent before that is known');
+    answer();
     await phone.getByTestId('first-video').getByText('The first video in Media cannot be undone.').waitFor();
+    await phone.unroute(lists);
     await button('Upload 2 files', phone).waitFor();
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     await shot('08-phone', phone);
@@ -376,6 +405,31 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await button('Upload 1 file', phone).waitFor();
     await phone.waitForLoadState('networkidle');
     assert.equal(await phone.getByTestId('first-video').innerText(), '', 'there is one now');
+    await button('Leave out Another turn.mp4', phone).click();
+    await phone.route(lists, (route) => route.abort());
+    await choose([fileFor('A third turn.mp4', smallVideo('3'))], phone);
+    await phone.getByTestId('first-video').getByText('did not say whether this site has a video').waitFor();
+    assert.equal(await button('Upload 1 file', phone).isDisabled(), false);
+    await phone.unroute(lists);
+    await button('Leave out A third turn.mp4', phone).click();
+
+    let release;
+    const released = new Promise((resolve) => (release = resolve));
+    const files = /\/media\/files\/[0-9a-f]{64}\.txt$/;
+    await phone.route(files, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await choose([fileFor('slow.txt', Buffer.from('slow'))], phone);
+    await button('Upload 1 file', phone).click();
+    await says('slow.txt', 'Sending the file…', phone);
+    await choose([fileFor('Late turn.mp4', smallVideo('4'))], phone);
+    await row('Late turn.mp4', phone).getByText('Looking for copies…').waitFor();
+    release();
+    await says('slow.txt', 'Saved as slow', phone);
+    await button('Upload 1 file', phone).waitFor();
+    await says('Late turn.mp4', 'New file', phone);
+    await phone.unroute(files);
     await phone.context().close();
   });
 

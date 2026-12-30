@@ -42,7 +42,7 @@ function uploading(bytes, { complete = async () => json({ status: 'present' }), 
     if (pathname.endsWith('/batch')) return batch();
     if (pathname.endsWith('/complete')) return complete();
     if (init.method === 'PUT') taken += 1;
-    else if (status) return status(seen);
+    else if (status) return status(init.signal);
     return json({ nextPart: taken + 1 });
   };
   const options = {
@@ -77,17 +77,22 @@ test('the bytes the server has are told, never more than the file has', async ()
   assert.deepEqual(seen, [HREF, 0, 64, 128, 150]);
 });
 
-test('the address of an upload is known before the first question about it, which may be stopped', async () => {
-  const stop = new AbortController();
-  const status = () => {
-    stop.abort(new Error('stopped'));
-    return never();
-  };
-  const { seen, run } = uploading(150, { status });
-  const fetching = run({ signal: stop.signal });
-  await assert.rejects(Promise.race([fetching, new Promise((_, no) => setTimeout(no, 100, new Error('waits')))]));
-  assert.deepEqual(seen, [HREF]);
-});
+test(
+  'the address of an upload is known before the first question about it, which may be stopped',
+  { timeout: 5000 },
+  async () => {
+    const stop = new AbortController();
+    // As fetch does: a request ends when its signal is aborted, and only then.
+    const status = (signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        stop.abort(new Error('stopped'));
+      });
+    const { seen, run } = uploading(150, { status });
+    await assert.rejects(run({ signal: stop.signal }), /^Error: stopped$/);
+    assert.deepEqual(seen, [HREF]);
+  },
+);
 
 test('a server that is busy, or a limit of a minute, passes; any other refusal does not', () => {
   assert.equal(busyPauseOf('RATE_LIMITED'), 15);

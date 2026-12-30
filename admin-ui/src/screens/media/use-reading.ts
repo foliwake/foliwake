@@ -94,7 +94,12 @@ export function useReading(core: CoreClient, site: string, rows: Rows) {
     if (isWorking.current) return;
     isWorking.current = true;
     setProblem(null);
-    await readAll(closed.current.signal).catch((error: unknown) => setProblem(messageOf(error)));
+    let signal: AbortSignal;
+    do {
+      ({ signal } = closed.current);
+      await readAll(signal).catch((error: unknown) => setProblem(messageOf(error)));
+      // Closed and open again (as React does in development): what was given up is read after all.
+    } while (signal.aborted && !closed.current.signal.aborted);
     isWorking.current = false;
   }
 

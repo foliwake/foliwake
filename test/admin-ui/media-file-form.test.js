@@ -102,5 +102,8 @@ test('a file that could not be left out says why', () => {
   const row = rowOf({ kind: 'stopped' }, { share: 0.5, leaving: { failed: 'The admin server could not be reached.' } });
   const { tone, text } = saidOf(row, SEND, 'a');
   assert.equal(tone, 'problem');
-  assert.match(text, /^The server still has a part of this file: The admin server could not be reached\. Leave it out/);
+  assert.match(
+    text,
+    /^The server still has a part of this file: The admin server could not be reached\. Leave it out again, or keep it\.$/,
+  );
 });

@@ -203,7 +203,7 @@ describe('what an upload holds', { timeout: 60_000 }, () => {
     assert.equal(bodies.heldBytes, 0);
   });
 
-  test('a whole file sent again counts beside the one that is stored, and is refused without room for both', async () => {
+  test('a whole file sent again counts beside the stored one, and is refused without room for both', async () => {
     const whole = holdingWhole(store);
     bodies = new BodyBudget(2 * bytes.length);
     assert.equal((await send(contextOf(whole.store), bytes)).created, true);
