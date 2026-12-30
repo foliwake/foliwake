@@ -183,7 +183,7 @@ test("Dockerfile: the server's configuration is a default; an empty /data can be
   assert.match(dockerfile, /chmod 0711 \/data/);
 });
 
-test('Dockerfile: which build it is comes last, as version.json and the same labels; a development build by default', async () => {
+test('Dockerfile: version.json and the same labels come last; a development build by default', async () => {
   const dockerfile = await read('deploy/docker/Dockerfile');
   const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
   const given = [...dockerfile.matchAll(/^ARG (ENGINE_\w+)=(.*)$/gm)].map(([, name, value]) => [name, value]);
@@ -204,7 +204,7 @@ test('Dockerfile: which build it is comes last, as version.json and the same lab
   assert.match(runtime, /^ {4}node \/tmp\/write-version\.mjs \/app && foliwake --version$/m);
 });
 
-test('image workflow: a published image gets its identity from the full history; any other build claims none', async () => {
+test('image workflow: a published image gets its identity from the full history; others claim none', async () => {
   const { build, publish } = YAML.parse(await read('.github/workflows/docker-image.yml')).jobs;
   const stepOf = (job, action) => job.steps.find((step) => step.uses?.startsWith(`${action}@`));
   assert.equal(stepOf(publish, 'actions/checkout').with['fetch-depth'], 0);

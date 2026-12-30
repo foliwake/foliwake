@@ -442,10 +442,10 @@ export function createFixtureApi(options = {}) {
   async function route(method, pathname, body, req, res) {
     if (pathname === '/api/session' && method === 'GET') {
       const s = sessionOf(req);
-      if (s?.installation === false) {
-        return [200, { authenticated: true, csrf: s.csrf, email: ORG_ADMIN_EMAIL, installation: false, engine: ENGINE }];
-      }
-      return [200, s ? { authenticated: true, csrf: s.csrf, email: 'owner@example.com', engine: ENGINE } : { authenticated: false, signIn: '/auth/sign-in?returnTo=%2F' }];
+      if (!s) return [200, { authenticated: false, signIn: '/auth/sign-in?returnTo=%2F' }];
+      const signedIn = { authenticated: true, csrf: s.csrf, engine: ENGINE };
+      if (s.installation === false) return [200, { ...signedIn, email: ORG_ADMIN_EMAIL, installation: false }];
+      return [200, { ...signedIn, email: 'owner@example.com' }];
     }
     const session = sessionOf(req);
     if (!session) throw new HttpError(401, 'UNAUTHENTICATED', 'Sign in first (e-mail link).');
