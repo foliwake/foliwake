@@ -4,7 +4,7 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { constants, readFileSync } from 'node:fs';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import os from 'node:os';
@@ -13,10 +13,9 @@ import { after, before, describe, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-import { z } from 'zod';
-
 import { manifestOf } from '../../dist/server/backup/manifest.js';
-import { request } from '../server/one-port-flow.js';
+import { manifestBeforePosition } from '../fixtures/backup/manifest-reader-before-position.js';
+import { request, signInWithLink } from '../server/one-port-flow.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLI_PACKAGE = path.dirname(createRequire(import.meta.url).resolve('@foliwake/cli/package.json'));
@@ -156,23 +155,36 @@ describe('a server of that engine', () => {
     assert.match(block, /one-time sign-in link \([^)]*\): (\S+)/);
   });
 
-  test('answers it at /api/version', async () => {
-    const response = await request(port, `http://localhost:${port}/api/version`);
-    assert.equal(JSON.parse(response.body).engine, VERSION);
+  test('no answer to a stranger names the version or the commit', async () => {
+    const paths = ['/', '/api/version', '/api/session', '/api/project', '/api/rpc/account.me', '/api/nothing'];
+    paths.push('/auth/sign-in', '/auth/nothing', '/device', '/_foliwake/preview', '/version.json', '/nothing');
+    const hosts = [`localhost:${port}`, `mysite.live.localhost:${port}`, `mysite.preview.localhost:${port}`];
+    const authorizations = [{}, { authorization: 'Bearer fwk_wrong' }];
+    for (const host of hosts) {
+      for (const each of paths) {
+        for (const headers of authorizations) {
+          const answer = await request(port, `http://${host}${each}`, { headers });
+          const text = JSON.stringify([answer.headers, answer.body]);
+          assert.doesNotMatch(text, /27abf9a|unreleased/, `${host}${each}`);
+        }
+      }
+    }
+    const { body } = await request(port, `http://localhost:${port}/api/version`);
+    assert.equal(JSON.parse(body).engine, '0.0.0');
   });
 
-  test('records its commit and position; an older engine reads the record and a backup with it', async () => {
+  test('the session of a signed-in account names it', async () => {
+    const origin = `http://localhost:${port}`;
+    const cookie = await signInWithLink({ port, origin }, log);
+    const { body } = await request(port, `${origin}/api/session`, { headers: { cookie } });
+    assert.equal(JSON.parse(body).engine, VERSION);
+  });
+
+  test('records its commit and position', async () => {
     const record = JSON.parse(await readFile(path.join(data, '.server-start.json'), 'utf8'));
     const { engine: started } = record;
     assert.deepEqual([started.version, started.commit, started.position], [VERSION, COMMIT, 52]);
     assert.match(started.build, /^[0-9a-f]{12}$/);
-
-    // The engine and server fields as the releases before the commit and the position check them.
-    const oldEngine = z.object({ version: z.string(), build: z.string().nullable() });
-    const oldServer = z.object({ engine: oldEngine, startedAt: z.string(), image: z.string().nullable() }).nullable();
-    const old = z.object({ engine: oldEngine, server: oldServer });
-    const read = old.parse({ engine: started, server: record });
-    assert.deepEqual(read.server.engine, { version: VERSION, build: started.build });
   });
 });
 
@@ -196,6 +208,38 @@ describe('the manifest of a backup', () => {
     const engine = { version: VERSION, build: '1a2b3c4d5e6f', commit: COMMIT, position: 52 };
     const manifest = manifestOf(manifestWith(engine));
     assert.deepEqual([manifest.engine, manifest.server.engine], [engine, engine]);
+  });
+
+  test('is read by an older engine, and by the released command line', async () => {
+    const build = '1a2b3c4d5e6f';
+    const text = manifestWith({ version: VERSION, build, commit: COMMIT, position: 52 });
+    const read = manifestBeforePosition.parse(JSON.parse(text));
+    const known = { version: VERSION, build };
+    assert.deepEqual([read.engine, read.server.engine], [known, known]);
+
+    const folder = path.join(tmp, 'archive');
+    await mkdir(path.join(folder, '.backup-snapshots'), { recursive: true });
+    await writeFile(path.join(folder, '.backup-snapshots/foliwake-backup.json'), text);
+    const archive = path.join(tmp, 'archive.tar.gz');
+    await run('tar', ['-czf', archive, '-C', folder, '.backup-snapshots/foliwake-backup.json'], { timeout: TIMEOUT });
+    const reader = pathToFileURL(path.join(CLI_PACKAGE, 'dist/docker/archive-head.js')).href;
+    const { readArchiveHead } = await import(reader);
+    assert.equal((await readArchiveHead(archive)).engine, `${VERSION} (build ${build})`);
+  });
+
+  test('with a commit or a position that is wrong or alone is read, and names neither', () => {
+    const known = { version: VERSION, build: '1a2b3c4d5e6f' };
+    const wrong = [
+      { commit: 'main', position: 52 },
+      { commit: COMMIT, position: 0 },
+      { commit: COMMIT, position: '52' },
+      { commit: COMMIT },
+      { position: 52 },
+    ];
+    for (const place of wrong) {
+      const { engine } = manifestOf(manifestWith({ ...known, ...place }));
+      assert.deepEqual(engine, { ...known, commit: null, position: null }, JSON.stringify(place));
+    }
   });
 
   test('of an older engine has neither, and is read', () => {

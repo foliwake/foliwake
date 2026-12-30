@@ -153,11 +153,38 @@ describe('dashboard shell', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: server.origin });
     await page.getByTestId('account-button').click();
     const menu = page.locator('#account-menu');
-    assert.equal(await menu.getByTestId('engine-version').innerText(), 'Engine unreleased (0123abc)');
+    await menu.getByText('Engine unreleased (0123abc)', { exact: true }).waitFor();
     await menu.getByRole('button', { name: 'Copy the engine version' }).click();
     await menu.getByText('Copied', { exact: true }).waitFor();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.equal(copied, 'Foliwake engine unreleased (0123abc)');
+    await context.close();
+  });
+
+  test('after an update under an open dashboard the menu names the new engine, or none', async () => {
+    const { page, context } = await signIn();
+    let answer = 'unreleased (4567def)';
+    await page.route('**/api/session', async (route) => {
+      if (answer === null) return route.abort();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...(await response.json()), engine: answer } });
+    });
+    const button = page.getByTestId('account-button');
+    const line = page.getByTestId('engine-version');
+    const shows = async (text) => {
+      await button.click();
+      await line.filter({ hasText: text }).waitFor();
+      assert.equal(await line.innerText(), text);
+      const copies = await page.getByRole('button', { name: 'Copy the engine version' }).count();
+      await button.click();
+      await line.waitFor({ state: 'detached' });
+      return copies;
+    };
+    assert.equal(await shows('Engine unreleased (4567def)'), 1);
+    answer = 'unreleased (89abcde)';
+    assert.equal(await shows('Engine unreleased (89abcde)'), 1);
+    answer = null;
+    assert.equal(await shows('Engine: the server did not say'), 0, 'an old version is not offered');
     await context.close();
   });
 

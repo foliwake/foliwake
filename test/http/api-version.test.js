@@ -26,13 +26,29 @@ describe('/api/version and X-Foliwake-Cli', () => {
   });
   after(() => t.close());
 
+  const versionWith = async (authorization) => {
+    const response = await fetch(`${t.base}/api/version`, { headers: authorization ? { authorization } : {} });
+    return { status: response.status, body: await response.json() };
+  };
+
+  test('only a valid key learns which engine it is; whoever has a wrong one is a stranger', async () => {
+    const { version, build } = engineIdentity();
+    const stranger = { api: CORE_API, engine: '0.0.0', build, contract: contractDigest() };
+    assert.notEqual(version, '0.0.0');
+    assert.deepEqual(await versionWith(null), { status: 200, body: stranger });
+    for (const wrong of ['Bearer fwk_wrong', 'Bearer fwci_wrong', 'Bearer ', 'Basic b3duZXI6eA==']) {
+      assert.deepEqual(await versionWith(wrong), { status: 200, body: stranger }, wrong);
+    }
+    assert.deepEqual(await versionWith(`Bearer ${key}`), { status: 200, body: { ...stranger, engine: version } });
+  });
+
   test('answers the API version, the engine and the contract digest without a sign-in', async () => {
     const response = await fetch(`${t.base}/api/version`);
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.api, CORE_API);
     assert.equal(body.contract, contractDigest());
-    assert.equal(body.engine, engineIdentity().version);
+    assert.equal(body.engine, '0.0.0');
     assert.deepEqual(Object.keys(body), ['api', 'engine', 'build', 'contract']);
     assert.equal((await fetch(`${t.base}/api/version`, { method: 'POST' })).status, 405);
   });

@@ -1,22 +1,23 @@
 // Which build of the engine this is. The image carries it as version.json (deploy/docker/write-version.mjs), made
 // from what the official workflow found in Git (tools/engine-identity.mjs). `position` is the number of commits on
-// main up to this one, first parents only: the only thing that says which of two builds is newer.
+// main up to this one, first parents only: it orders the official builds. The file is a statement, not a proof:
+// anybody can build an image with the same values, and an image made from an official one inherits them.
 import { z } from 'zod';
 
 const NUMBER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 
-const position = z.number().int().positive();
-const commit = z.string().regex(/^[0-9a-f]{40}$/);
-const release = z.strictObject({ number: z.string().max(100).regex(NUMBER), position });
+export const positionForm = z.number().int().positive();
+export const commitForm = z.string().regex(/^[0-9a-f]{40}$/);
+const release = z.strictObject({ number: z.string().max(100).regex(NUMBER), position: positionForm });
 
 /** Built from main; `release`: the newest published release in it. */
 const mainBuild = z
-  .strictObject({ kind: z.literal('main'), commit, position, release: release.nullable() })
+  .strictObject({ kind: z.literal('main'), commit: commitForm, position: positionForm, release: release.nullable() })
   .refine((build) => build.release === null || build.release.position <= build.position);
 
 /** A release: `release` names itself. */
 const releaseBuild = z
-  .strictObject({ kind: z.literal('release'), commit, position, release })
+  .strictObject({ kind: z.literal('release'), commit: commitForm, position: positionForm, release })
   .refine((build) => build.release.position === build.position);
 
 /** Any other build. It claims no commit and no position: nobody checked them. */

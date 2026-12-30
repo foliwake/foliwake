@@ -21,8 +21,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   An older one also does not send indexed files, or files that are only downloaded, as it should.
 - **Update a separate preview service together with the engine.** An older one shows the pictures and files of newer
   previews as missing.
-- **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know whether one
-  image is newer than another, compare the label `dev.foliwake.engine.position` of both, a number that only grows.
+- **The engine has no numbered releases yet.** An official image says `unreleased` and its commit. To know which of
+  two official images is newer, compare their labels `dev.foliwake.engine.position`: the higher number is newer.
+- **`:main` can go back to an older image** when a maintainer starts an old build again. Compare the position before
+  you update, or name an exact image (`sha-…` or a digest).
+- **The version and the labels of an image prove nothing by themselves.** Anybody can build an image with the same
+  ones. Pull from `ghcr.io/foliwake/foliwake`, and check the digest when it matters.
 - **`foliwake docker list`, `status` and `update` do not show the version of the engine**, and an update to an older
   image is not refused. Look in the [account menu](/guide/operate#engine-version) before and after.
 - The server does not refuse an old command line by its version. When a command behaves oddly, update it:

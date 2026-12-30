@@ -5,6 +5,7 @@ name: Docker image
 #   publish  only where the repository variable IMAGE_PUBLISH_ENABLED is 'true' (the upstream repository): a push to main → :main and :sha-<short>; a tag vX.Y.Z →
 #            :X.Y.Z, :X.Y and :latest; a prerelease tag vX.Y.Z-<pre> → :X.Y.Z-<pre> only (never
 #            :latest); any other v* tag publishes nothing. Only this job may write packages.
+# A run for an older commit of main that is started again moves :main back to that commit's image.
 # The package's visibility is set on GitHub: public in the upstream organisation.
 on:
   push:

@@ -7,7 +7,8 @@ interruption. If you write pages, [preview and publish](/guide/preview-publish) 
 
 A site has six screens in the rail on the left. The site switcher at the top changes the site and remembers the last
 one. **Sites** and **Members** are under **Installation** at the foot of the rail. The account menu at the top right
-holds the theme, your signed-in computers, **Sign out** and [which engine runs](#engine-version). On a phone the rail opens from the menu button.
+holds the theme, your signed-in computers, **Sign out** and [which engine runs](#engine-version). On a phone the rail
+opens from the menu button.
 
 - **Pages**: each page in the sources, the preview and live. See
   [with the dashboard](/guide/preview-publish#use-the-dashboard).
@@ -26,15 +27,20 @@ Only accounts with authority over the installation see these screens. See
 
 ## Which engine runs {#engine-version}
 
-The last line of the account menu names the engine, and **Copy** takes it for a bug report. The first line of the
-server's log says the same, and so does `foliwake --version` inside the container:
+The last line of the account menu names the engine that runs at that moment, and **Copy** takes it for a bug report.
+The first line of the server's log says the same, and so does `foliwake --version` inside the container:
 
 - `unreleased (27abf9a)`: an official image made before the first release, and its commit;
 - `development build 1a2b3c4d5e6f`: a checkout, or an image you built. The number names its sources;
 - `unknown version (build …)`: the file in the image that says it is damaged. Everything else works.
 
+Only people who have signed in see this. `GET /api/version` answers a stranger with `0.0.0` and the hash of the build.
+
 An official image also has the labels `dev.foliwake.engine.commit` and `dev.foliwake.engine.position`. The position
-counts the commits on `main` up to the image: of two images, the one with the higher number is newer.
+counts the commits on `main` up to the image: of two official images, the one with the higher number is newer.
+
+The version and the labels are what the builder of the image wrote, not a proof. Anybody can build an image with the
+same ones. Trust an image for where you pulled it from: `ghcr.io/foliwake/foliwake`, and its digest.
 
 ## Commands on the server {#server-commands}
 

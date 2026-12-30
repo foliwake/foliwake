@@ -5,6 +5,7 @@
 // settings.
 import { z } from 'zod';
 
+import { commitForm, positionForm } from '../../shared/engine-version.js';
 import { DataBackupError, SNAPSHOTS, isInside } from './data-files.js';
 import type { SiteFacts } from './site-facts.js';
 
@@ -28,13 +29,23 @@ const databases = z
   .array(place.refine((rel) => rel.split('/')[0] !== SNAPSHOTS && rel.split('/')[0] !== INSTANCE))
   .refine((names) => new Set(names).size === names.length);
 const count = z.number().int().nonnegative();
-/** An engine as records name it. Engines before the commit and the position were known wrote neither. */
-export const engineRecord = z.object({
-  version: shown,
-  build: shown.nullable(),
-  commit: shown.nullish(),
-  position: count.nullish(),
-});
+const isWhole = (commit: unknown, position: unknown): boolean =>
+  ((commit ?? null) === null) === ((position ?? null) === null);
+
+/**
+ * An engine as records name it. Engines before the commit and the position were known wrote neither. One of them that
+ * is wrong or alone makes both unknown, so that nothing is ordered by it; it never makes an archive unreadable.
+ */
+export const engineRecord = z
+  .object({
+    version: shown,
+    build: shown.nullable(),
+    commit: commitForm.nullish().catch(null),
+    position: positionForm.nullish().catch(null),
+  })
+  .transform((engine) =>
+    isWhole(engine.commit, engine.position) ? engine : { ...engine, commit: null, position: null },
+  );
 
 const instanceManifest = z.object({
   version: z.literal(2),

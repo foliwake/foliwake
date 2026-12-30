@@ -12,7 +12,6 @@ import { useLoadedSite } from './loaded-site';
 import { useSiteChecks } from './site-checks';
 import { writeSite } from './site-save';
 import { siteHash } from './routes';
-import { NOBODY, accountOf } from './signed-in-account';
 import { PeopleApp, PeopleScreen } from './people/PeopleArea';
 import { SetupScreen } from './screens/setup/SetupScreen';
 import { InstallationSites } from './screens/installation/InstallationSites';
@@ -37,7 +36,7 @@ type Phase =
 export function App() {
   const api = useMemo(() => new AdminApi(), []);
   const [phase, setPhase] = useState<Phase>({ kind: 'starting' });
-  const [account, setAccount] = useState(NOBODY);
+  const [account, setAccount] = useState({ email: '', installation: false });
   const core = useMemo(() => new CoreClient(api), [api]);
   // The account's memberships, for its role in the header and the people screens: read once signed in.
   const organizations = useOrganizations(core, phase.kind === 'ready');
@@ -90,7 +89,7 @@ export function App() {
           setPhase({ kind: 'signed-out', ...(session.error ? { error: session.error } : {}) });
           return;
         }
-        setAccount(accountOf(session));
+        setAccount({ email: session.email ?? '', installation: session.installation !== false });
         // Without installation authority: the organisation and account screens only.
         if (session.installation === false) return setPhase({ kind: 'people' });
       } catch {
@@ -214,7 +213,7 @@ export function App() {
   }
   if (phase.kind === 'signed-out') return <SignIn error={phase.error} />;
   if (phase.kind === 'people')
-    return <PeopleApp api={api} route={route} account={account} onSignOut={() => void signOut()} />;
+    return <PeopleApp api={api} route={route} email={account.email} onSignOut={() => void signOut()} />;
   if (phase.kind === 'failed' || !project || !plugins || !cdn) {
     return (
       <LoadFailed message={phase.kind === 'failed' ? phase.message : 'Not loaded.'} onRetry={() => void enter()} />
@@ -254,7 +253,7 @@ export function App() {
         route={route}
         siteId={shownSite}
         account={{
-          ...account,
+          email: account.email,
           role: roleLabel(organizations, account.installation, selectedId),
           onSignOut: () => void signOut(),
         }}

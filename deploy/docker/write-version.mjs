@@ -1,6 +1,7 @@
 // Build step of the image (deploy/docker/Dockerfile, runtime stage): writes version.json, which build of the engine
 // this is, from the build arguments ENGINE_*. The labels of the image have the same values. Without arguments it is
-// a development build; arguments that do not make a valid identity fail the build.
+// a development build; arguments that do not make a valid identity fail the build. Whether they are true is not
+// checked: they are what the builder says.
 // Usage: node write-version.mjs [<engine folder>]   (default: /app)
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';

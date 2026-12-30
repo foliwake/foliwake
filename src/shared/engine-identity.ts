@@ -13,7 +13,7 @@ export interface EngineIdentity {
   /** The version as people read it. */
   version: string;
   build: string | null;
-  /** Of an official build; null: unknown. */
+  /** As the image says; null: unknown. Nothing proves it: anybody can build an image that says the same. */
   commit: string | null;
   position: number | null;
 }
@@ -27,7 +27,8 @@ function readOrNull(file: string): string | null {
   }
 }
 
-function packageVersion(): string {
+/** The version of package.json, which no release changes: what a stranger may know. */
+export function packageVersion(): string {
   const text = readOrNull(path.join(ENGINE_ROOT, 'package.json'));
   const version = text ? (JSON.parse(text) as { version?: unknown }).version : undefined;
   return typeof version === 'string' ? version : 'unknown';

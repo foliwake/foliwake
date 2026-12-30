@@ -108,7 +108,7 @@ function apiRoutes(
   const grantOf = (key: string) => flow.grantOf(key);
   const mayCall = (key: string, procedure: string) => flow.mayCall(key, procedure);
   return [
-    versionRoute(),
+    versionRoute(grantOf),
     rpcRoute({ runtime, grantOf, mayCall }),
     filesRoutes({ runtime, publicOrigin, grantOf, mayCall, ...files }),
     mediaRoutes({ runtime, grantOf, mayCall }),

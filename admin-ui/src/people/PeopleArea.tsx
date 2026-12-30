@@ -11,7 +11,6 @@ import { AccountMenu } from '../shell/AccountMenu';
 import { AppShell } from '../shell/AppShell';
 import { Brand } from '../shell/Brand';
 import { InstallationGroup } from '../shell/RailNav';
-import type { SignedInAccount } from '../signed-in-account';
 import { ComputersScreen } from './ComputersScreen';
 import { MembersScreen } from './MembersScreen';
 
@@ -75,19 +74,19 @@ export function PeopleScreen({
 export function PeopleApp({
   api,
   route,
-  account: { email, engine },
+  email,
   onSignOut,
 }: {
   api: AdminApi;
   route: Route;
-  account: SignedInAccount;
+  email: string;
   onSignOut: () => void;
 }) {
   const people: PeopleRoute = route.kind === 'org' || route.kind === 'account' ? route : { kind: 'org', org: null };
   const core = useMemo(() => new CoreClient(api), [api]);
   const organizations = useOrganizations(core, true);
   const mainRef = useRef<HTMLElement>(null);
-  const account = { email, engine, role: roleLabel(organizations, false, null), onSignOut, core };
+  const account = { email, role: roleLabel(organizations, false, null), onSignOut, core, api };
   return (
     <AppShell rail={<PeopleRail route={people} />} topbar={<AccountMenu {...account} />} mainRef={mainRef}>
       <PeopleScreen core={core} route={people} email={email} installation={false} organizations={organizations} />

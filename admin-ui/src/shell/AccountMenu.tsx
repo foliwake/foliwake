@@ -2,10 +2,11 @@
 // signed-in computers (each with Sign out), Sign out and which engine the server runs.
 import { ChevronDown, Laptop, LogOut } from 'lucide-react';
 
+import type { AdminApi } from '../api/client';
 import type { CoreClient } from '../api/core';
-import { CopyButton } from '../components/copy-button';
 import { ACCOUNT_HASH } from '../routes';
 import { AccountComputers } from './AccountComputers';
+import { EngineLine } from './EngineLine';
 import { popoverItem, popoverPanel, topbarTrigger } from './shell-classes';
 import { useTheme, type ThemeChoice } from './theme';
 import { usePopover } from './use-popover';
@@ -59,29 +60,17 @@ function Who({ email, role }: { email: string; role: string }) {
   );
 }
 
-/** The line for a bug report. */
-function EngineLine({ engine }: { engine: string }) {
-  return (
-    <p className="text-muted-foreground mt-1 flex items-center justify-between gap-2 border-t px-2 pt-2 pb-1 text-xs">
-      <span className="min-w-0 break-words" data-testid="engine-version">
-        Engine {engine}
-      </span>
-      <CopyButton text={`Foliwake engine ${engine}`} label="the engine version" />
-    </p>
-  );
-}
-
 interface AccountMenuProps {
+  /** Reads which engine the server runs, each time the menu opens. */
+  api: AdminApi;
   email: string;
   role: string;
-  /** The version of the engine; empty: unknown. */
-  engine: string;
   onSignOut: () => void;
   /** Lists the signed-in computers in the menu (left out: only the link to their screen). */
   core?: CoreClient;
 }
 
-export function AccountMenu({ email, role, engine, onSignOut, core }: AccountMenuProps) {
+export function AccountMenu({ api, email, role, onSignOut, core }: AccountMenuProps) {
   const popover = usePopover();
   return (
     <div className="relative ml-auto" onKeyDown={popover.onKeyDown} data-testid="session-account">
@@ -126,7 +115,7 @@ export function AccountMenu({ email, role, engine, onSignOut, core }: AccountMen
               Sign out
             </button>
           </div>
-          {engine ? <EngineLine engine={engine} /> : null}
+          <EngineLine api={api} />
         </div>
       ) : null}
     </div>
