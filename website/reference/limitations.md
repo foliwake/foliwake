@@ -58,12 +58,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - On a server that creates its sites (`provisioning`, every Docker instance), the dashboard's «Add site» shows the
   `sites.create` ID rule (up to 12 characters, a letter first, single hyphens) but does not refuse an ID that breaks
   it yet ([#41](https://github.com/foliwake/foliwake/issues/41)); `foliwake create … --create-site` does.
-- The dashboard manages the whole installation, so only the owner (or another account with installation authority) can use it. Other roles work through the CLI against a server.
-- A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`); delete the
-  site and create it again instead. The server has `org.create` (the installation's owner only), `org.list` and
-  `sites.delete` (see [delete a site](/guide/accounts#delete-a-site)); their commands (`org list`, `org create`,
-  `site delete`, `connect --create --org/--repository`) come with the next `@foliwake/cli` release, which the
-  engine then pins. `site delete` never touches the bucket: the operator empties it before the id is used again.
+- The site screens of the dashboard manage the whole installation, so only the owner (or another account with installation authority) sees them.
+  Other accounts see **Signed-in computers** and, except authors, the list of **Members**. Authors cannot preview
+  through the CLI either ([what authors can use](/guide/accounts#what-authors-can-use)).
+- A site belongs to exactly one organisation, for good: `site set org` is refused (`SITE_ORG_FIXED`). Create
+  a site with another id there, or delete this one first: an id exists once on a server. The new site starts empty. Only the installation's owner creates an organisation (`foliwake org create`).
+  `foliwake site delete` (see [delete a site](/guide/accounts#delete-a-site)) never touches the bucket. Only a new
+  site that uses the same bucket (by default: the same id in the same organisation) needs it emptied first, which
+  destroys the old site's versions and media.
   The dashboard's site screens do not offer deletion yet.
 - `sources.probe` (`source check`) reaches the upstream with the site's credentials but is still a query (a GET):
   the published `@foliwake/cli` calls it so, and API 1 changes only by adding. Through the dashboard every core
@@ -115,6 +117,26 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
 - **History › Activity** shows this admin's jobs only while this admin runs: they are kept in memory, and a restart
   forgets them (the operations core records stay).
+- **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
+  - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
+    nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
+    first when it may go live) or by `foliwake operation recover --wait`.
+  - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
+    hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
+    the site; one without a lock that comes back later stops, for its claim is gone.
+  - Claims are compared by the clock of whoever reads them. Finishing holds no lock while it waits for the cache between
+    two attempts, so another recovery whose clock runs fast may take its operation then. The first one stops writing to
+    that operation, and the other one closes it.
+  - A live version from before the state database was restored counts as refreshed only after a purge of the whole
+    site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
+  - A purge that recovery queued while no cache was configured names none. It is run as before by the first cache that
+    is connected, and not by a second one. Cloudflare alone does not run it: it waits until a Varnish is configured.
+  - The question says that redirects go live with an interrupted change, not which ones.
+  - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.
+  - Nothing is offered while the server that runs an operation still works on it, and for a site whose lock another
+    host holds the command stays: `foliwake operation recover --break-lock --wait`.
+  - Everybody who may update the preview may finish, also when that brings an interrupted publication live; it was
+    confirmed by somebody who may publish. This is the rule of `operations.recover` for every client.
 - **History** has no make-live animation yet: after «Make live again» the list and the panel change at once.
 - **Sources › Edit settings** is still the form built from each plugin's settings: it has no «Where pages go» table
   of repository folders and site paths, and «Add a token» opens the form without unfolding the token field. The
@@ -508,8 +530,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       - A publication started in the dashboard or by CI cannot see that a draft was not sent. It shows the picture the
         catalog has, or refuses a name the catalog does not have. `foliwake asset drafts` tells on your computer.
       - `page check` ignores drafts, and so does `foliwake dev --remote`.
-      - `asset send` is for pictures only. Nothing shows the drafts it would send beside the pictures they replace: look at
-        them in `foliwake dev`.
+      - `asset send` is for pictures only, and so is `asset review`, which shows each draft beside the version it replaces
+        and writes the list that `asset send` takes.
       - Nothing removes a draft that was sent. A file with the bytes of a version is shown as the catalog shows it, so it
         does no harm.
       - There is one folder: `.foliwake/drafts` of the site code, or the one that `draftPicturesDir` names
@@ -592,8 +614,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
         take all the places. `foliwake asset fetch` of `@foliwake/cli` up to 0.26.0 does not ask again by itself: run it
         again.
       - The Media page shows files that are no pictures with their name, type and size, and renames, trashes and
-        downloads them (up to 200 MB, since the page holds the whole file). It has no filter by type, takes no new ones
-        and no new versions of them.
+        downloads them (up to 200 MB, since the page holds the whole file). It takes no new ones and no new
+        versions of them: use `foliwake asset add <file> --as <name>`, with `--update` for a new version.
       - <a id="media-models"></a>The Media page shows 3D models as `.glb` files of glTF 2.0 up to 50 MB, and no others:
         not `.gltf` with files beside it, nor `.blend`, FBX, OBJ, STL or USDZ.
         - Shapes packed with `EXT_meshopt_compression` and `KHR_mesh_quantization` are read. Draco, KTX2 pictures, the
@@ -933,9 +955,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     are not rendered (`renderPages`) do not list their art keys in `images`.
   - Checked with a fake Google Drive only. Against the real Drive it ran once, read-only, on a sandbox folder that
     holds no picture: sign-in and the folder listing worked; a real picture download is not checked yet.
-- The Google Drive Markdown connector is in use on a live site, but it is still off by default: an operator turns it
-  on in the plugin list. It does not follow Drive shortcuts, and its page identity setting cannot be changed after
-  the source is created. See [connect a Google Drive folder](/guide/connect-google-drive).
+- The Google Drive Markdown connector does not follow Drive shortcuts, and its page identity setting cannot be
+  changed after the source is created. See [connect a Google Drive folder](/guide/connect-google-drive).
 - Google Docs documents in a Drive folder are read only with `docs: read` (default `skip`: skipped with a warning)
   and `identity: file-id`. A document is one page with one tab (a second tab is an error); one document per
   language (`ru`, `en`, `ka`), no language tabs. A document and a Markdown file with the same name in one folder
@@ -1043,9 +1064,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   connections are not managed from the dashboard or the CLI.
 - A new source's `operator` settings (a Drupal on a private host: `operator.allowPrivateHosts`) are accepted from
   the installation's owner in `sources.probe` and `sources.add` (an organisation admin's are refused,
-  `OPERATOR_ONLY`); the `source add` flags for them, for a Drupal list title and Google Docs pages, a source that
-  fails its check not being saved without `--force`, and `source check` of a candidate come with the next
-  `@foliwake/cli` release.
+  `OPERATOR_ONLY`). On the command line that is `source add --allow-private-host`.
 - (demo) The source `site create` makes for the project's `content/` owns the whole site (`/`):
   another source can be added only after narrowing it (`site set sources.0.owns '["=/"]'`).
 - (demo) Block fields cannot hold links (blocks-v3 inline: text, bold, italic, code), so a block
@@ -1077,7 +1096,7 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   server asks the repository for that branch's tip on every such request, also when its checkout has the commit, so
   the repository must be reachable. `code deploy` itself still needs the full SHA.
 - The starter workflows of `create-foliwake` 0.8.0 deploy with `npx @foliwake/cli code deploy`, `FOLIWAKE_SERVER`
-  and a CI key, and have no rollback (a CI key cannot roll back). (demo) The "Next steps" that
+  and a CI key, and have no rollback (a CI key cannot roll back a whole site). (demo) The "Next steps" that
   `site create` / `connect --create` print still describe the old SSH secrets (`BRANCH_PREVIEW_SSH_KEY`, …) and
   suggest a private repository and a code token; a public repository needs no token (checked: a commit the server
   had never seen was fetched without `<SITE>__CODE_TOKEN`). The starter README shows branch preview addresses

@@ -959,12 +959,16 @@ describe('admin dashboard against a real `foliwake admin`', () => {
       const result = page.locator('[data-testid="publish-result"][data-state="succeeded"]');
       await result.waitFor({ timeout: 60_000 });
       assert.match(await result.innerText(), /^1 page published\. Open live/);
-      // W3 (in the redesigned Pages result): published (never failed); the refresh is reported as not confirmed after the bounded wait, with the recovery command.
+      // W3 (in the redesigned Pages result): published (never failed); the refresh is reported as not confirmed
+      // after the bounded wait, with the button that finishes it.
       assert.equal(await result.getAttribute('data-delivery'), 'pending');
       assert.equal(await result.getAttribute('data-phase'), 'unconfirmed');
       assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is version \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
       // The recovery action is visible in the main view (not only in the closed Troubleshooting); the raw reason is in Troubleshooting.
-      assert.match(await result.getByTestId('recovery-action').innerText(), /^To finish it, run foliwake operation recover --wait on the server, then Check now in step 1\. It completes the cache update; it does not publish again\.$/);
+      const finish = result.getByTestId('recover-action');
+      assert.equal(await finish.getByRole('button', { name: 'Finish it' }).isVisible(), true);
+      const promise = /^Finishing sends the cache update again and waits for the cache\. It publishes no pages again\./;
+      assert.match(await finish.innerText(), promise);
       assert.equal(await result.getByTestId('delivery-troubleshooting').getAttribute('open'), null, 'Troubleshooting stays closed');
       assert.match((await result.getByTestId('refresh-reason').textContent()) ?? '', /^Reason: the cache purge failed .+$/);
       assert.equal(await result.getByRole('link', { name: /Open live/ }).getAttribute('href'), 'http://l.localhost:28580/help');

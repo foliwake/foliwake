@@ -31,6 +31,9 @@ head:
 chrome:
   header: /nav
   footer: /footer
+redirects:
+  from:
+    - path: moves.csv
 ```
 
 | Key | Default | Meaning |
@@ -41,7 +44,6 @@ chrome:
 | `delivery.csp` | `off` | `strict`: live pages send a `Content-Security-Policy` that allows the page's own host and the hash of its import map. See [below](#delivery-csp). |
 | `links.external` | none | Path globs of pages another system serves on the same host. Links to them are not reported as `CONTENT_LINK_UNKNOWN_PATH`. Same glob grammar as `query.yaml`: `*` within a segment, `**` for whole segments, at most 200 globs. |
 | `blocks` | none | For an app that embeds the site's pages (`@foliwake/next`): `entry` (the blocks module, such as `scripts/blocks.js`), `contract` (the blocks contract major, `2`) and `eventPrefix`. It goes into the descriptor the engine generates from the block folders, and every `.plain.html` answer names it in `X-Foliwake-Blocks`. A site with a hand-written `components/components.json` names it there instead (both is an error). |
-
 | `chrome` | none | The pages whose bodies every page shows in its `<header>` and `<footer>`: `header`, `footer` or both, each a page path other than `/`. See [below](#chrome). |
 | `head.fields` | none | Page fields (front matter or a path mapping rule's `metadata`) that every page names in its `<head>`, so the site's scripts can read them: see [below](#head-fields). At most 32 page field names; `title`, `description`, `lang`, `template`, `id`, `path` and `authoring` are not page fields. |
 | `head.icon` | none | The site's icon, an `.svg` or `.png` file of the site code: `<link rel="icon">` on every page, and the target of `/favicon.ico`. See [below](#head-icons-and-link-previews). |
@@ -49,6 +51,7 @@ chrome:
 | `head.themeColor` | none | A hex colour (`"#1f6feb"`), or `light` and/or `dark` colours: `<meta name="theme-color">`, one per scheme. |
 | `head.siteName` | none | The site's name in link previews (`og:site_name`): one line of at most 100 characters. |
 | `head.image` | none | The link preview image of a page without its own `image`: a `.png`, `.jpg` or `.jpeg` file of the site code. |
+| `redirects.from` | none | The tables of old and new addresses: a list of 1 to 32 CSV files or Google Sheets tabs in the site's sources. See [below](#redirects). |
 
 Any other key refuses the code release.
 
@@ -157,6 +160,23 @@ every page in the caches.
 
 Every delivery service that serves the site must know the key before a code release uses it, as for `head`:
 an older engine refuses the code release, and an older Worker origin answers `503` for live pages.
+
+### `redirects`
+
+`redirects.from` lists the tables that say where old addresses lead. The guide [redirects](/guide/redirects) explains
+the columns of a table, and how to review and publish it.
+
+| Key of an entry | Default | Meaning |
+|---|---|---|
+| `path` | required | The file in the source: a `.csv` file, or a Google Sheet by its path without an extension. JSON files are refused. |
+| `source` | `content` | The ID of the content source that holds the file. |
+| `tab` | none | The tab of a Google Sheet. Not for a CSV file. |
+
+The same table twice, or another key, refuses the code release. The list goes live with the code; the rows are read
+from the sources, so authors change addresses without a code release.
+
+Update the engine and the [Worker origin](/guide/deploy-cloudflare-worker) before a code release uses the key, as for
+`head`: an older engine refuses the code release.
 
 ## `query.yaml`: `sitemap.target`
 

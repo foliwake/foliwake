@@ -220,6 +220,14 @@ function lastAttempt(jobs: readonly Job[], recorded: Awaited<ReturnType<typeof l
   };
 }
 
+/** The recorded cache refresh of live; a state database that cannot be read says nothing about it. */
+function deliveryOf(site: Site, { operation, release }: Channel): Promise<LiveDelivery> {
+  const notRead = { pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 };
+  return liveDelivery(site.dbPath, operation, site, release).catch(
+    (): LiveDelivery => ({ operation, state: 'unknown', ...notRead }),
+  );
+}
+
 export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: { signal: AbortSignal; timeoutMs: number; jobs?: readonly Job[] }) {
   const selections = await readSourceInputs(site).catch(() => ({}) as SourceInputs);
   const identity = await readIdentityFile(site.dbPath, site.id).catch(() => null);
@@ -240,7 +248,7 @@ export async function siteRelease(site: Site, { signal, timeoutMs, jobs = [] }: 
     return { available: false as const, reason: describeFailure(error), selections, links: linkInfo };
   }
   const recorded = preview ? await recordedPreview(site.dbPath, preview.release).catch(() => null) : null;
-  const delivery = live ? await liveDelivery(site.dbPath, live.operation, site).catch((): LiveDelivery => ({ operation: live.operation, state: 'unknown', pending: 0, lastError: null, finalDueAt: null, pendingAll: 0 })) : null;
+  const delivery = live ? await deliveryOf(site, live) : null;
   const attempt = lastAttempt(jobs, await latestRecordedAttempt(site.dbPath).catch(() => null), site);
   // §2.2: problems of the last attempt. A failed attempt left the older preview in place: its problem is shown
   // once, above the list. The current preview's attempt may have left pages out (content errors).

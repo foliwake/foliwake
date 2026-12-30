@@ -113,6 +113,8 @@ export interface Job {
   /** Preview jobs: the steps reported so far (absent from older servers). */
   progress?: ProgressStep[];
   result: {
+    /** The engine's own operation (`sites.status` lists it; absent from older servers). */
+    operationId?: string;
     state: string;
     siteRelease: string | null;
     generation: number | null;

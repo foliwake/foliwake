@@ -2,11 +2,26 @@
 // notice or the starting line first, the elapsed time.
 import type { Job } from '../../api/types';
 import { OperationRow, StepChip } from '../../components/operation-row';
-import { Elapsed, overdueLine, startingLine, useElapsed } from '../../operations';
+import { Elapsed, startingLine, useElapsed } from '../../operations';
+import { overdueLine } from '../../publication-state';
 import { STEP_LABEL } from './step-labels';
 
 /** `title`, `className`, `fetching`: as card 1 of the path strip shows it (default: the stand-alone row). */
-export function PreviewProgress({ job, jobs, title = 'Update preview', className = 'mb-4', fetching, live = true }: { job: Job; jobs: readonly Job[]; title?: string; className?: string; fetching?: string; /** false: no live region (card 1 announces its count line only, not the elapsed time). */ live?: boolean }) {
+export function PreviewProgress({
+  job,
+  jobs,
+  title = 'Update preview',
+  className = 'mb-4',
+  fetching,
+  live = true,
+}: {
+  job: Job;
+  jobs: readonly Job[];
+  title?: string;
+  className?: string;
+  fetching?: string;
+  /** false: no live region (card 1 announces its count line only, not the elapsed time). */ live?: boolean;
+}) {
   const steps = job.progress ?? [];
   const seconds = useElapsed(job.startedAt, job.finishedAt);
   // No step reported yet: queued behind another operation only when one is known to run (startingLine).
@@ -24,7 +39,12 @@ export function PreviewProgress({ job, jobs, title = 'Update preview', className
       steps={
         <>
           {overdue ? (
-            <li data-testid="overdue" data-state="overdue" data-committed={String(overdue.committed)} className="bg-warning-surface text-warning basis-full rounded-md px-2 py-1 text-xs font-medium">
+            <li
+              data-testid="overdue"
+              data-state="overdue"
+              data-committed={String(overdue.committed)}
+              className="bg-warning-surface text-warning basis-full rounded-md px-2 py-1 text-xs font-medium"
+            >
               {overdue.text}
             </li>
           ) : steps.length === 0 ? (
@@ -40,7 +60,13 @@ export function PreviewProgress({ job, jobs, title = 'Update preview', className
           ))}
         </>
       }
-      summary={job.state === 'running' ? <p className="text-muted-foreground text-xs">The current preview and live stay as they are until the new preview is ready.</p> : null}
+      summary={
+        job.state === 'running' ? (
+          <p className="text-muted-foreground text-xs">
+            The current preview and live stay as they are until the new preview is ready.
+          </p>
+        ) : null
+      }
     />
   );
 }

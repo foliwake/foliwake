@@ -89,6 +89,8 @@ export interface Job {
   progress: ProgressStep[];
   /** preview/publish: the operation result (site release, inputs). */
   result: {
+    /** The engine's own operation (`sites.status` lists it). */
+    operationId: string;
     state: string;
     siteRelease: string | null;
     generation: number | null;

@@ -4,6 +4,7 @@
 import { ApiError, type AdminApi } from './client';
 import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
+import type { EngineStatus, RecoveryAnswer } from './recovery-types';
 import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
@@ -66,6 +67,8 @@ export interface CoreOperation {
   /** What it does now, in words ("rebuild: 120 of 900 pages"). */
   stage?: string;
   steps?: { name: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'cancelled' }[];
+  /** A hint: its claim ran out, so it seems to have stopped (recovery/). Recovery decides under the site's locks. */
+  abandoned?: true;
   cancellable: boolean;
   cancelRequested: boolean;
   error?: { code: string; message: string };
@@ -259,6 +262,14 @@ export class CoreClient {
     this.call<{ site: string; operations: CoreOperation[] }>('query', 'operations.list', { site, limit });
   /** One recorded operation of the site. */
   operation = (site: string, id: string) => this.call<CoreOperation>('query', 'operations.get', { site, id });
+  /**
+   * Settles what stopped halfway on the site, waiting `waitMs` for the cache updates still due. `liveWrites`: the
+   * interrupted writes of live that were confirmed; with another one open it is refused and nothing is touched.
+   */
+  recover = (site: string, waitMs: number, liveWrites: string[]) =>
+    this.call<RecoveryAnswer>('mutation', 'operations.recover', { site, waitMs, liveWrites });
+  /** Live and the engine's own operations with their states, from the site's state database. */
+  engineStatus = (site: string) => this.call<EngineStatus>('query', 'sites.status', { site, operations: 'all' });
   /** What a reset of the site's storage would lose and do; changes nothing (the installation's owner only). */
   resetStoragePlan = (site: string) => this.call<ResetStoragePlan>('query', 'sites.resetStoragePlan', { site });
   /** The site's preview token; each call is written to the audit (a mutation, so never cached). */
