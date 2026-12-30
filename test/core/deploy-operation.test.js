@@ -26,9 +26,9 @@ test('the lease is renewed while the deploy waits, without any progress', async 
   const table = await openOperationTable(dbPath);
   const leases = [];
   const done = await asDeployOperation(dbPath, site, grant, input, async (operation, fence) => {
-    // Longer than one lease; the lease is long enough for a computer that stops for a moment.
+    // Three leases long, and each is long enough for a computer that stops for a moment.
     for (let i = 0; i < 6; i++) {
-      await sleep(400);
+      await sleep(750);
       leases.push(table.get('acme', operation).leaseUntil - Date.now());
     }
     fence();
