@@ -27,6 +27,7 @@ import { withoutPaths } from '../shared/without-paths.js';
 import { messageText } from './message-text.js';
 import { type Problem, problemOf } from '../shared/problems.js';
 import type { SkippedPage } from '../publish/db.js';
+import { storedFacts } from '../publish/intent-facts.js';
 import { type Job, type ProgressStepId } from './operations.js';
 import { blockedReasons } from './release-blocked.js';
 import { type SharedPart, readChrome, reviewPaths, sharedParts } from './release-chrome.js';
@@ -106,13 +107,13 @@ async function latestRecordedAttempt(dbPath: string): Promise<{ state: string; c
     if (!hasTable) return null;
     const row = db.prepare("SELECT state, intent, created_at, message FROM operations WHERE kind = 'preview' ORDER BY created_at DESC, rowid DESC LIMIT 1").get() as { state: unknown; intent: unknown; created_at: unknown; message: unknown } | undefined;
     if (!row) return null;
-    const intent: unknown = JSON.parse(String(row.intent));
+    const intent = storedFacts(row.intent);
     return {
       state: String(row.state),
       createdAt: String(row.created_at),
-      code: isObject(intent) && typeof intent.error_code === 'string' ? intent.error_code : null,
+      code: typeof intent?.error_code === 'string' ? intent.error_code : null,
       message: typeof row.message === 'string' ? row.message : null,
-      release: isObject(intent) && isObject(intent.target) && typeof intent.target.site_release === 'string' ? intent.target.site_release : null,
+      release: isObject(intent?.target) && typeof intent.target.site_release === 'string' ? intent.target.site_release : null,
     };
   } finally {
     db.close();

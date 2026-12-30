@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { traceLink } from '../../observability/trace-link.js';
+import { addColumn, addMissingColumn } from '../../shared/sqlite-columns.js';
 import { refusal } from '../errors.js';
 import { type Delivery, FINISHED_STATES, type Operation, type OperationKind, type OperationState, type Step, type Warning, operationKindSchema } from './schemas.js';
 
@@ -38,7 +39,8 @@ CREATE TABLE IF NOT EXISTS core_operations (
   lease_until INTEGER NOT NULL,
   started_at TEXT NOT NULL,
   finished_at TEXT,
-  trace_id TEXT
+  trace_id TEXT,
+  details_removed_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS core_operations_retry ON core_operations (site, kind, idempotency_key) WHERE idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS core_operations_site ON core_operations (site, started_at);
@@ -100,6 +102,8 @@ function toRow(row: Record<string, unknown>): OperationRow {
   };
   const optional = { stage: text(row.stage), steps: parsed(row.steps) as Step[] | undefined, delivery: parsed(row.delivery) as Delivery | undefined, result: parsed(row.result), warnings: parsed(row.warnings) as Warning[] | undefined, error: parsed(row.error) as Operation['error'], finishedAt: text(row.finished_at) };
   for (const [key, value] of Object.entries(optional)) if (value !== undefined) Object.assign(operation, { [key]: value });
+  const detailsRemovedAt = text(row.details_removed_at);
+  if (detailsRemovedAt !== undefined) operation.detailsRemovedAt = detailsRemovedAt;
   // The trace's address is built as the row is read, from the template of the process that reads it.
   const trace = traceLink(row.trace_id);
   if (trace) operation.trace = trace;
@@ -133,25 +137,14 @@ export async function openOperationTable(dbPath: string) {
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
-  if (!hasTraceColumn(db)) addTraceColumn(db);
+  addMissingColumn(db, 'core_operations', 'trace_id', 'TEXT');
+  addMissingColumn(db, 'core_operations', 'details_removed_at', 'TEXT');
   return operationTable(db);
 }
 
-/** Whether the operations table has the column of trace IDs (a table created before them has not). */
-function hasTraceColumn(db: DatabaseSync): boolean {
-  return db.prepare('PRAGMA table_info(core_operations)').all().some((column) => column.name === 'trace_id');
-}
-
-/**
- * Adds the column of trace IDs, after the caller found it missing. Another process opening the same
- * table may have added it since that check: its ALTER then fails as a duplicate column, which is done.
- */
+/** Adds the column of trace IDs, after the caller found it missing. */
 export function addTraceColumn(db: DatabaseSync): void {
-  try {
-    db.exec('ALTER TABLE core_operations ADD COLUMN trace_id TEXT');
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error))) throw error;
-  }
+  addColumn(db, 'core_operations', 'trace_id', 'TEXT');
 }
 
 export type OperationTable = ReturnType<typeof operationTable>;
@@ -168,6 +161,11 @@ function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+// The condition of every write by a worker: its claim is still the row's.
+const HELD = 'id = ? AND claim_generation = ?';
+// A result is not written over one whose lists were removed: the row says that it is without them.
+const HELD_AND_WHOLE = `${HELD} AND details_removed_at IS NULL`;
+
 function operationTable(db: DatabaseSync) {
   const one = (sql: string, ...args: Array<string | number | null>): OperationRow | null => {
     const row = db.prepare(sql).get(...args);
@@ -175,8 +173,6 @@ function operationTable(db: DatabaseSync) {
   };
   const transaction = <T>(fn: () => T): T => inTransaction(db, fn);
   const get = (site: string, id: string): OperationRow | null => one('SELECT * FROM core_operations WHERE site = ? AND id = ?', site, id);
-  // The condition of every write by a worker: its claim is still the row's.
-  const HELD = 'id = ? AND claim_generation = ?';
 
   return {
     get,
@@ -282,7 +278,7 @@ function operationTable(db: DatabaseSync) {
     /** `unknown`: the worker stopped without knowing, so recovery may take the row at once. */
     finish(id: string, generation: number, outcome: Outcome, now: Date): boolean {
       const finishedAt = FINISHED_STATES.has(outcome.state) ? now.toISOString() : null;
-      return db.prepare(`UPDATE core_operations SET state = ?, result = ?, error = ?, warnings = ?, delivery = ?, steps = COALESCE(?, steps), cancellable = 0, finished_at = ?, lease_until = CASE WHEN ? = 'unknown' THEN 0 ELSE lease_until END WHERE ${HELD}`).run(outcome.state, json(outcome.result), json(outcome.error), json(outcome.warnings), json(outcome.delivery), json(outcome.steps), finishedAt, outcome.state, id, generation).changes === 1;
+      return db.prepare(`UPDATE core_operations SET state = ?, result = ?, error = ?, warnings = ?, delivery = ?, steps = COALESCE(?, steps), cancellable = 0, finished_at = ?, lease_until = CASE WHEN ? = 'unknown' THEN 0 ELSE lease_until END WHERE ${HELD_AND_WHOLE}`).run(outcome.state, json(outcome.result), json(outcome.error), json(outcome.warnings), json(outcome.delivery), json(outcome.steps), finishedAt, outcome.state, id, generation).changes === 1;
     },
 
     /** The cache refresh after the commit; the claim still decides who writes. */

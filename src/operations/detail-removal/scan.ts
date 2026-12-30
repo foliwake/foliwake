@@ -85,7 +85,12 @@ function collect({ db, scan }: Reading, sql: string, factOf: (row: Row) => Opera
   }
 }
 
-const PUBLISHER_ROWS = 'SELECT operation_id AS id, kind, state, updated_at, intent FROM operations';
+/** The mark of a row whose lists are gone; NULL in a table from before the column. */
+const removedAt = (tables: StateTables, table: 'operations' | 'core_operations'): string =>
+  `${tables.hasColumn(table, 'details_removed_at') ? 'details_removed_at' : 'NULL'} AS removed_at`;
+
+const publisherRows = (tables: StateTables): string =>
+  `SELECT operation_id AS id, kind, state, updated_at, intent, ${removedAt(tables, 'operations')} FROM operations`;
 
 function publisherFact(row: Row, { id: site, mayHaveOtherNames }: ScannedSite): OperationFact {
   const intent = parsed(row.intent, 'intent');
@@ -100,7 +105,7 @@ function publisherFact(row: Row, { id: site, mayHaveOtherNames }: ScannedSite): 
     state: String(row.state),
     at: timeOf(row.updated_at, 'updated_at'),
     release: releaseOf(intent),
-    saved: intentSaving(String(row.intent), intent),
+    saved: row.removed_at === null ? intentSaving(String(row.intent), intent) : 0,
   };
 }
 
@@ -117,8 +122,8 @@ function branchFact(row: Row): OperationFact {
 
 // Only the result of a sync has lists; the other JSON columns are checked where they are, not handed over.
 const CHECKED_COLUMNS = ['steps', 'warnings', 'error', 'input'].map((name) => `json_valid(COALESCE(${name}, 'null'))`);
-const CORE_ROWS = `
-  SELECT id, kind, site, state, finished_at, delivery,
+const coreRows = (tables: StateTables): string => `
+  SELECT id, kind, site, state, finished_at, delivery, ${removedAt(tables, 'core_operations')},
          CASE WHEN kind = 'sync' THEN result END AS result,
          CASE WHEN kind = 'sync' THEN 1 ELSE json_valid(COALESCE(result, 'null')) END
            AND ${CHECKED_COLUMNS.join(' AND ')} AS ok
@@ -139,7 +144,7 @@ function savedBySync(row: Row): number {
   if (result === null) return 0;
   const saved = syncSaving(String(row.result), result);
   if (saved === null) throw new RowProblem('its record cannot be read (result)');
-  return saved;
+  return row.removed_at === null ? saved : 0;
 }
 
 /** The fact of a row of core. An open one has no end yet: the rule stops at its state, not at its time. */
@@ -163,7 +168,7 @@ function coreFact(row: Row, site: string, waiting: Set<string>): OperationFact {
 function readCore(reading: Reading): Set<string> {
   const pending = new Set<string>();
   if (!reading.tables.isUsable('core_operations')) return pending;
-  collect(reading, CORE_ROWS, (row) => coreFact(row, reading.site.id, pending));
+  collect(reading, coreRows(reading.tables), (row) => coreFact(row, reading.site.id, pending));
   for (const id of pending) reading.scan.waiting.add(id);
   return pending;
 }
@@ -234,7 +239,7 @@ function readRefreshes({ db, tables, scan }: Reading): void {
 function readPublisher(reading: Reading): void {
   const { db, tables } = reading;
   if (!tables.isUsable('operations')) return;
-  collect(reading, PUBLISHER_ROWS, (row) => publisherFact(row, reading.site));
+  collect(reading, publisherRows(reading.tables), (row) => publisherFact(row, reading.site));
   const hasRows = db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
   if (hasRows) readRefreshes(reading);
 }

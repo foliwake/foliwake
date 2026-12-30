@@ -152,7 +152,7 @@ async function buildOnReleaseOne(work: WorkContext, build: Build): Promise<Work>
 function recordedNoRelease(site: CredentialedSite, operationId: string): boolean {
   const db = openDatabase(site.dbPath);
   try {
-    const intent = db.loadIntent(operationId);
+    const intent = db.loadIntentFacts(operationId);
     return intent !== null && foundNoRelease(intent);
   } finally {
     db.close();

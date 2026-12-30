@@ -2,6 +2,8 @@
 // and never emitted or run. Each `@ts-expect-error` must be a real compile
 // error: if a boundary stops being enforced, tsc reports the directive as
 // unused and the typecheck fails.
+import type { PublishIntent, PublisherDatabase } from '../../src/publish/db.js';
+import type { IntentFacts } from '../../src/publish/intent-facts.js';
 import { codeReleaseKey, contentReleaseKey, siteReleaseKey } from '../../src/publish/records.js';
 import type { CodeReleaseId, ContentReleaseId, SiteReleaseId } from '../../src/publish/records.js';
 import type { RawSiteConfig, Site } from '../../src/sites/config.js';
@@ -53,3 +55,23 @@ void createSiteContext(raw);
 void createSiteContext(resolved);
 // @ts-expect-error a partial object is not a resolved site
 void createSiteContext({ id: 'a', stateDir: '/tmp/a' });
+
+// 4. An intent whose lists may be gone enters no recovery and no save, and nobody reads a list from it.
+declare const database: PublisherDatabase;
+declare const facts: IntentFacts;
+declare const whole: PublishIntent;
+declare function recoverIntent(intent: PublishIntent): void;
+const readable: IntentFacts = whole; // a whole one has the facts too
+void readable;
+// @ts-expect-error the facts are not a whole intent
+recoverIntent(facts);
+// @ts-expect-error the facts cannot be saved over the row
+database.saveIntent(facts, text);
+// @ts-expect-error nor as the body alone
+database.saveIntentBody(facts);
+// @ts-expect-error a finished preview, as its readers get it, is not saved
+database.saveIntent(database.committedPreview(text)!, text);
+// @ts-expect-error the pinned pages are one of the lists
+void facts.snapshot;
+// @ts-expect-error and so is the selection
+void facts.selected;

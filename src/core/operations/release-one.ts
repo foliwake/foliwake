@@ -2,6 +2,7 @@
 // live, whatever became of the preview itself; one without code on a site without release 1 has nothing to build on.
 // Here is what each says, the same when it fails at once and when recovery finds it.
 import type { PublishIntent } from '../../publish/db.js';
+import type { IntentFacts } from '../../publish/intent-facts.js';
 import type { CoreError } from '../errors.js';
 import type { Outcome } from './table.js';
 
@@ -35,7 +36,7 @@ export const SITE_NO_RELEASE: CoreError = {
  * target is another case: the preview was built, and the record of the preview channel was gone when recovery looked
  * for it.
  */
-export const foundNoRelease = (intent: PublishIntent): boolean =>
+export const foundNoRelease = (intent: IntentFacts): boolean =>
   intent.state === 'failed' && intent.error_code === 'PUBLISH_NOT_INITIALIZED' && !intent.target;
 
 /** The error of a preview that failed after its release 1. */

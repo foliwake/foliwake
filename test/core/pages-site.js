@@ -30,10 +30,12 @@ export const lessonFiles = (count, edits = {}) => Array.from({ length: count }, 
 export async function pagesSite({ count, store = localStoreConfig(), site = 'lessons', query = null }) {
   const prefix = `foliwake-test-fp${randomBytes(3).toString('hex')}`;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'foliwake-pages-site-'));
-  process.env.FP_TEST_ACCESS_KEY = store.accessKeyId;
-  process.env.FP_TEST_SECRET_KEY = store.secretAccessKey;
+  // A folder (`file://…`) needs neither keys nor a store that runs.
+  const isFolder = store.endpoint.startsWith('file:');
+  const keys = { region: store.region, accessKeyEnv: 'FP_TEST_ACCESS_KEY', secretKeyEnv: 'FP_TEST_SECRET_KEY' };
+  if (!isFolder) Object.assign(process.env, { FP_TEST_ACCESS_KEY: store.accessKeyId, FP_TEST_SECRET_KEY: store.secretAccessKey });
   const configFile = path.join(dir, 'foliwake.config.json');
-  const provisioning = { sitesDir: 'sites', stateDir: 'state', storage: { endpoint: store.endpoint, region: store.region, bucket: `${prefix}-{site}`, accessKeyEnv: 'FP_TEST_ACCESS_KEY', secretKeyEnv: 'FP_TEST_SECRET_KEY', createBucket: true } };
+  const provisioning = { sitesDir: 'sites', stateDir: 'state', storage: { endpoint: store.endpoint, bucket: `${prefix}-{site}`, createBucket: true, ...(isFolder ? {} : keys) } };
   await writeFile(configFile, `${JSON.stringify({ version: 1, addresses: { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' }, sites: [], provisioning }, null, 2)}\n`);
   const workspace = await createWorkspace();
   let code;
@@ -63,17 +65,19 @@ export async function pagesSite({ count, store = localStoreConfig(), site = 'les
   return {
     site,
     dir,
+    configFile,
     runtime,
     core,
     wait,
     ok,
     push,
     stateDir: path.join(dir, 'state', site),
+    dbPath: path.join(dir, 'state', site, 'publisher.sqlite'),
     bucket: { ...store, bucket: `${prefix}-${site}` },
     preview: async () => (await core.sites.status({ site })).preview?.site_release ?? null,
     async close() {
       await closeCore(runtime);
-      await deleteTestBucket({ ...store, bucket: `${prefix}-${site}` }).catch(() => {});
+      if (!isFolder) await deleteTestBucket({ ...store, bucket: `${prefix}-${site}` }).catch(() => {});
       await rm(dir, { recursive: true, force: true });
     },
   };

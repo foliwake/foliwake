@@ -107,6 +107,8 @@ export const syncOutcome = z.object({
   acquisition: acquisition.optional(),
   /** What a scoped or incremental sync read and kept: native IDs and counts. */
   scope: z.unknown().optional(),
+  /** Lists of an old sync that were removed (the operation's `detailsRemovedAt`): how many entries each had. */
+  removedCounts: z.object({ items: z.number(), scope: z.record(z.string(), z.number()).optional() }).optional(),
 });
 
 export const syncResultSchema = z.object({ results: z.array(syncOutcome) });

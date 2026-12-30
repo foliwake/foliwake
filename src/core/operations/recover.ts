@@ -171,7 +171,7 @@ async function settleTaken(runtime: CoreRuntime, site: CoreSite, options: Settli
         .links(row.operation.id)
         .filter((link) => link.kind === 'intent')
         .at(-1);
-      const intent = intentLink && engineDb.loadIntent(intentLink.ref);
+      const intent = intentLink && engineDb.loadIntentFacts(intentLink.ref);
       const delivery = intent ? intentDelivery(intent) : undefined;
       if (delivery && delivery.state !== 'pending' && table.settleDelivery(row.operation.id, delivery))
         changed.add(row.operation.id);
