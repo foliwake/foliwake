@@ -26,8 +26,8 @@ import { type JsonObject, isObject } from './config-file.js';
 import { ApiError } from './errors.js';
 import { readBody, send, sendError } from './json-io.js';
 import { Operations, previewRequest, publishRequest } from './operations.js';
-import { RequestTracker, stopWork } from './server-stop.js';
-import { siteRelease } from './release.js';
+import { RequestTracker, allWork, stopWork } from './server-stop.js';
+import { releaseView } from './release-data-updated.js';
 import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
 import { SourceChecks, pluginsView, registryOf } from './sources.js';
@@ -243,7 +243,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        return send(res, 200, await siteRelease(site, { signal: AbortSignal.timeout(checkTimeoutMs), timeoutMs: checkTimeoutMs, jobs: operations.list(siteId) }));
+        return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations }));
       }
       // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
       if (rest === '/pending' && method === 'GET') {
@@ -373,7 +373,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     // Its work first (./server-stop.ts), then what that work uses.
     stopCleaning: background.stopCleaning,
     close: async () => {
-      await stopWork(server, requests, operations, background.stopCleaning);
+      await stopWork(server, requests, allWork(operations, coreRuntime), background.stopCleaning);
       await Promise.all([history?.close(), background.stop()]);
       people.close();
       await serverAuth?.close();

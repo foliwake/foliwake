@@ -29,7 +29,14 @@ const counts = (changed = 0, added = 0, removed = 0, unknown = 0) => ({ changed,
 const answer = (extra = {}) => ({ source: 'lessons', status: 'ok', code: null, reason: null, checkedAt: 'now', retryAfterMs: null, counts: counts(), changes: [], ...extra });
 const pendingOf = (...sources) => ({ site: 's', checkedAt: 'now', sources, refs: { preview: 'p1', live: 'l1', selected: { lessons: 'snap1' } }, refsError: null });
 const page = (pageId, state = 'changed') => ({ pageId, title: pageId, path: `/${pageId}`, previewPath: `/${pageId}`, livePath: `/${pageId}`, state, selectable: state !== 'same' && state !== 'live-only', source: 'lessons', previewed: true, links: { preview: `https://p/${pageId}`, live: `https://l/${pageId}` }, problem: null });
-const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = null, waiting = null } = {}) => ({
+const view = ({
+  pages = [page('a')],
+  blocked = [],
+  preview = true,
+  delivery = null,
+  waiting = null,
+  dataUpdated = [],
+} = {}) => ({
   available: true,
   live: { release: 'l1', generation: 4, at: '2026-11-15T18:40:00Z', code: 'c1', pages: 1, delivery },
   preview: preview ? { release: 'p1', generation: 9, at: '2026-11-16T14:02:00Z', previewed: null, inputs: {}, current: true, code: 'c1', codeCurrent: true, liveChangedSince: false } : null,
@@ -40,6 +47,7 @@ const view = ({ pages = [page('a')], blocked = [], preview = true, delivery = nu
   lastAttempt: null,
   blocked,
   waiting,
+  dataUpdated,
   links: { mode: 'local-no-password', preview: { base: 'https://p', origin: 'explicit', missing: null }, live: { base: 'https://l', origin: 'explicit', missing: null }, previewPasswordConfigured: false },
 });
 const input = (extra = {}) => ({ sources: [drive], pending: null, pendingError: null, view: view(), runningPreview: null, runningPublish: null, unusable: false, readFailed: false, ...extra });
@@ -75,6 +83,38 @@ describe('step 1: the source', () => {
     const one = step1(input({ pending: pendingOf(answer()), view: view({ blocked: [{ code: 'SNAPSHOT_CHANGED', message: 'A newer version of "lessons" was fetched after this preview was prepared.', action: '', evidence: {} }] }) }));
     assert.deepEqual([one.button.kind, one.button.label, one.button.disabled], ['rebuild', 'Update preview', false]);
     assert.equal(one.fetchedElsewhere, true);
+  });
+
+  test('only a file in Media or the data of a collection changed: the update is offered and says why', () => {
+    const outdated = view({ pages: [page('a', 'same'), page('b', 'same')], dataUpdated: ['a'] });
+    const one = step1(input({ pending: pendingOf(answer()), view: outdated }));
+    assert.deepEqual([one.state, one.waiting], ['pending', 1]);
+    assert.deepEqual([one.button.label, one.button.disabled, one.button.reason], ['Update preview (1)', false, null]);
+    assert.equal(statusLine(one, 'Drive'), '1 page waiting: 1 data updated');
+  });
+
+  test('whether data changed is not known: the line says so and the update stays allowed', () => {
+    const unknown = view({ pages: [page('a', 'same')], dataUpdated: null });
+    const { dataUpdated: _, ...ofOlderServer } = unknown;
+    const notKnown = 'Whether files in Media or collections changed could not be told.';
+    for (const answered of [unknown, ofOlderServer]) {
+      const none = step1(input({ pending: pendingOf(answer()), view: answered }));
+      assert.deepEqual([none.state, none.waiting, none.dataUpdated], ['none', 0, null]);
+      assert.deepEqual([none.button.label, none.button.disabled, none.button.reason], ['Update preview', false, null]);
+      assert.equal(statusLine(none, 'Drive'), `No new edits in Drive. ${notKnown}`);
+    }
+    const some = step1(input({ pending: pendingOf(answer({ counts: counts(1) })), view: unknown }));
+    assert.equal(statusLine(some, 'Drive'), `1 page waiting: 1 changed. ${notKnown}`);
+    const known = step1(input({ pending: pendingOf(answer()), view: view({ pages: [page('a', 'same')] }) }));
+    assert.equal(known.button.disabled, true);
+  });
+
+  test('a page with an edit in its source and newer data waits once', () => {
+    const changes = [{ nativeId: 'a', pageId: 'a', path: 'a.md', kind: 'changed', modifiedAt: null, modifiedBy: null }];
+    const pending = pendingOf(answer({ counts: counts(1), changes }));
+    const one = step1(input({ pending, view: view({ dataUpdated: ['a', 'b'] }) }));
+    assert.equal(one.waiting, 2);
+    assert.equal(statusLine(one, 'Drive'), '2 pages waiting: 1 changed · 1 data updated');
   });
 
   test('pages fetched but not in the preview (a push or a CLI sync): «N pages waiting», never «No new edits»', () => {

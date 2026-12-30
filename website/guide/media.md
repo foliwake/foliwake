@@ -349,9 +349,12 @@ A link to a file is an ordinary `<a>` that says what it leads to:
 | `PUBLISH_BINDING_UNAVAILABLE` | Preview the page again. If the message says that the storage no longer holds a file, see below. |
 | `PUBLISH_DATA_LIMIT`: … the Worker that delivers this site sends files of at most … | Link a smaller file, or [state a larger limit](/guide/deploy-cloudflare-worker#largest-file). |
 
-**A file is gone from the storage.** It can stop the publication of other pages too, and adding the same file again
-under its name does not repair it. Whoever runs the server can restore the object from a backup of the bucket. Or add a different
-file as a new version, for example the picture saved again, and preview the pages that use it.
+**A file is gone from the storage.** It can stop the publication of other pages too.
+
+- A picture: open it in Media, choose **Replace…**, take the same file and **store it again**. The picture, its versions
+  and its pages stay as they are.
+- Another kind of file: whoever runs the server can restore the object from a backup of the bucket. Or add a changed file
+  as a new version, and preview the pages that use it.
 
 ## With the engine from a checkout {#checkout}
 

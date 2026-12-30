@@ -130,7 +130,8 @@ async function putOnePart(
   const { key, uploadId, partNumber } = target;
   const declared = await checkedPart(key, partNumber, body, options);
   const url = `${deps.objectUrl(key)}?partNumber=${partNumber}&${uploadQuery(uploadId)}`;
-  const headers = { 'Content-Length': String(declared.bytes), 'X-Amz-Content-Sha256': declared.sha256 };
+  const md5: Record<string, string> = options.contentMd5 ? { 'Content-MD5': options.contentMd5 } : {};
+  const headers = { 'Content-Length': String(declared.bytes), 'X-Amz-Content-Sha256': declared.sha256, ...md5 };
   const sign = (parts: RequestParts) => deps.sign('putPart', key, url, parts);
   const request = { key, label: `putPart ${key} ${partNumber}`, op: 'putPart', headers, sign };
   const { answer, guarded } = await sendGuarded(deps, request, body, declared);

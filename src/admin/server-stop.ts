@@ -8,6 +8,7 @@ import type { Server, ServerResponse } from 'node:http';
 import { drainJobs } from '../observability/admin.js';
 import { stopAccepting } from '../shared/http-stop.js';
 import type { Operations } from './operations.js';
+import { type CoreRuntime, closeCore } from '../core/index.js';
 
 /** The requests a server is answering, each until its handler has settled and its response has ended. */
 export class RequestTracker {
@@ -34,6 +35,17 @@ export class RequestTracker {
   }
 }
 
+type Draining = Pick<Operations, 'drain'>;
+
+/** The jobs of the dashboard, and the operations core runs in this process (a preview, a rollback). */
+export function allWork(operations: Draining, runtime: CoreRuntime): Draining {
+  return {
+    drain: async () => {
+      await Promise.all([operations.drain(), closeCore(runtime)]);
+    },
+  };
+}
+
 /**
  * Stops the dashboard's work in order: no new requests, the requests in flight, the jobs and their traces.
  * `stopFirst` ends, before anything is waited for, what those may be waiting for themselves (a cleaning).
@@ -41,7 +53,7 @@ export class RequestTracker {
 export async function stopWork(
   server: Server,
   requests: RequestTracker,
-  operations: Operations,
+  operations: Draining,
   stopFirst: () => Promise<void> = async () => {},
 ): Promise<void> {
   const ended = stopFirst();

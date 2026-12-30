@@ -117,6 +117,27 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
 - **History › Activity** shows this admin's jobs only while this admin runs: they are kept in memory, and a restart
   forgets them (the operations core records stay).
+- **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
+  - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
+    nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
+    first when it may go live) or by `foliwake operation recover --wait`. The preview that the removal of a source
+    makes is recorded, and **Sources** says that it stopped.
+  - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
+    hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
+    the site; one without a lock that comes back later stops, for its claim is gone.
+  - Claims are compared by the clock of whoever reads them. Finishing holds no lock while it waits for the cache between
+    two attempts, so another recovery whose clock runs fast may take its operation then. The first one stops writing to
+    that operation, and the other one closes it.
+  - A live version from before the state database was restored counts as refreshed only after a purge of the whole
+    site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
+  - A purge that recovery queued while no cache was configured names none. It is run as before by the first cache that
+    is connected, and not by a second one. Cloudflare alone does not run it: it waits until a Varnish is configured.
+  - The question says that redirects go live with an interrupted change, not which ones.
+  - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.
+  - Nothing is offered while the server that runs an operation still works on it, and for a site whose lock another
+    host holds the command stays: `foliwake operation recover --break-lock --wait`.
+  - Everybody who may update the preview may finish, also when that brings an interrupted publication live; it was
+    confirmed by somebody who may publish. This is the rule of `operations.recover` for every client.
 - **History** has no make-live animation yet: after «Make live again» the list and the panel change at once.
 - **Sources › Edit settings** is still the form built from each plugin's settings: it has no «Where pages go» table
   of repository folders and site paths, and «Add a token» opens the form without unfolding the token field. The
@@ -240,8 +261,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
   preview» with the sync's reason. The dashboard calls a disabled source *paused*.
 - [Removing a source for good](/guide/sources#remove-a-source-for-good) works for a disabled source with a remote
-  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, and no
-  button in the dashboard, which only names a removed source that the settings still have: use `foliwake source remove`.
+  upstream only, not for a local Markdown folder. It is done on the **Sources** screen of the dashboard or with
+  `foliwake source remove`. There is no undo, and no transfer of its pages to another source.
+  - The steps after the first one are made by the open page of the dashboard, not by the server. When the page is closed,
+    the removal waits under **Removed sources** until somebody goes on with it and confirms the plan of then.
+  - A preview that stopped halfway is looked for among the 50 newest recorded operations of the site. An older one is
+    not named on **Sources**, and the removal then starts a new preview.
+  - **Removed sources** is worked out from the plan of each source that was ever removed, so it takes longer to appear on
+    a site with many of them. Only site admins see it.
+  - A removal that both the settings and the state folder lost is found on **Sources** by asking for the plan of one
+    source, also on a site with a single local folder. While its plan cannot be read, **Sources** says so, but not
+    when core answers that the storage of the site is not there: a new site has none yet, and nothing tells of a removal
+    then.
+  - The dashboard reads the plan right before each step. The settings can still change between that read and the start
+    of the preview, and the preview is then made with the new ones; the plan is asked about again after it.
+  - When the storage did not say whether an **Update preview** of the Pages screen arrived, that is finished on Pages,
+    not on **Sources**. A removal that goes on before that makes its own preview.
   - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
     Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made
@@ -526,7 +561,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.
     - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
       not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
-      got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
+      got another picture. The warnings about the text of the pages (a block shown as text) are not repeated either,
+      for any preview, and the command does not say that they are missing. Only the result of the operation itself, as
+      the
+      API gives it for a preview that a server had started, says that they were not kept. `foliwake page check` tells
+      them ([#223](https://github.com/foliwake/foliwake/issues/223)).
     - <a id="media-downloads"></a>Files of every type can be added: recordings, tables, indexed files, videos on a site
       that [allows them](#videos), and any other file (PDF, ZIP, HTML; at most 5,000,000,000 bytes) as one that is only
       downloaded
@@ -705,6 +744,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       time and sends them one after another, each in one request. A batch that is closed is not kept: choose the files
       again, and those already there are told as copies. The browser hashes every file, which it does only on a secure
       address (https, or localhost).
+    - A file that the storage lost is brought back in Media for pictures only: **Replace…** with the same file, then
+      **store it again**. For a recording, a video or another file the server takes the same bytes again (the uploads of
+      the media catalog), but neither the dashboard nor `foliwake asset add` offers it: both see that the item has this
+      file already and send nothing.
     - The Media page is for accounts with authority over the installation, like every screen of a site in the dashboard.
       The server answers other members by their role (`media.read`, `media.write`), and the CLI serves them.
     - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
@@ -1153,8 +1196,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   live, one request each. Publishing still compiles the page again instead of copying the previewed objects.
 - Pages learns about a preview, a push or a sync made elsewhere (the CLI, another admin) at its next check, at most a
   minute later while the tab is visible, or at **Check now**; until then its steps and its result show the earlier
-  state. «N pages waiting» counts the edits of sources that can be checked and the pages a sync already fetched; the
-  edits of a local folder, or of a project not pushed yet, are only known when the preview is updated.
+  state. «N pages waiting» counts the edits of sources that can be checked, the pages a sync already fetched and the
+  pages whose data changed; the edits of a local folder, or of a project not pushed yet, are only known when the
+  preview is updated. On a site with very many such pages, or a slow bucket, the time of the request may end before
+  their records are read: step 1 then says that it could not be told whether data changed, and **Update preview**
+  stays possible. A
+  file replaced in Media while Pages stays open is counted at **Check now**, or when Pages is opened again.
 - The check for waiting edits (`foliwake source pending`, the Pages screen) names a changed table of a collection only
   for a Git source; a changed table file or Sheet in Google Drive is not counted: update the source to take it in. A Git
   page whose data file has a companion record is counted as unknown after every commit, and so is every page of a Git
@@ -1348,7 +1395,37 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   the backup starts once more by itself; when that happens twice, it fails and is run again.
 - An archive of a whole instance (`foliwake data backup --instance`, `data restore --settings`, `data compare`) is a command
   of the engine: `foliwake docker backup` and `foliwake docker restore` do not have it yet, so it is run with `docker run`.
-  - The archive is not encrypted and is not sent anywhere. There is no schedule, no status and no rehearsal of a restore.
+  - The archive itself is not encrypted. `foliwake data backup-send` keeps an encrypted copy of it in a bucket
+    ([guide](/guide/docker-installation#backup-bucket)):
+    - There is no schedule, no `foliwake docker` command, no line in the dashboard and no rehearsal of a restore.
+      Whoever runs `backup-status` hears of a copy that is too old; nobody else is told. With
+      `--settings` it asks the bucket for the copy's presence and size, with `--state` it reads the file alone; the
+      bytes are compared after the upload and by a fetch, not in between.
+    - Foliwake never deletes a copy. The bucket's own rules do, and they and its locks are set at the provider; a check
+      sees the lock only where the service tells it in S3's way, and does not try whether the key can delete.
+    - The service must take uploads in parts and conditional writes (`If-None-Match`, `If-Match`), also at the end of an
+      upload in parts. One that refuses or ignores them is not supported; `backup-check` finds that out, a send does not
+      try it. Tried with SeaweedFS only.
+    - The bucket is known as the storage of a site by its `site.json` or `refs/live.json`. A key that may neither read
+      nor list outside of its own folder cannot tell; that is said, and the copy is sent.
+    - Two buckets of one name in two partitions of Amazon (such as `aws` and `aws-cn`) are taken for one and refused.
+    - Two first sends of a month that run at the same time can both make a monthly copy; the record names one of them.
+    - A record that cannot be read (damaged, or of a newer version) is never repaired or replaced: move it away by hand.
+      Until then each send exits with 1, though its copy is good; without the bucket's record it makes no monthly copy.
+    - A fetch that is killed can leave a folder beside its target with a part of the decrypted archive. The next fetch
+      names it, by the form of its name, and does not delete it.
+    - The state file is that of one bucket. When the settings name another one, take a new folder for `--state`: the old
+      file can go on naming a newer copy of the bucket before.
+    - An archive is uploaded and read back whole each time, and twice for the first copy of a month: nothing is shared
+      between copies. An upload that was stopped begins again from its start.
+    - A process that is killed can leave parts of an upload without a name in the bucket, for the rule of the bucket to
+      remove. They are no copy, and no command shows them.
+    - Recipients are the classic native public keys of `age` (`age1…`, X25519), not post-quantum ones (`age1pq1…`), SSH
+      keys, passphrases or plugins: the `age` in the image is 1.1.
+    - The clock is not checked. A copy is dated by the server's clock. One from the future counts as no good copy and
+      never takes the place of one with a real time. Clocks differ a little, so up to five minutes ahead are no future:
+      such a copy counts as any other.
+    - Two instances with one name in one bucket mix their copies: that is not noticed.
   - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
     from the bucket: a site that was adopted and never published from this server has none there.
   - It and a whole `foliwake docker update` do not exclude each other. An update stops at its own backup while this one

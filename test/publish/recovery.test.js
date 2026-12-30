@@ -142,6 +142,25 @@ test('6.6 unresolvable right now (GET fails) → commit_unknown; recover() later
   publisher.close();
 });
 
+test('a write of live that was not confirmed refuses the recovery before anything is resolved', async () => {
+  const c = await crashing('beforeCas');
+  await writeContent(c.ws, 'questions.md', questionsPage('Not confirmed.'));
+  c.arm();
+  await assert.rejects(c.publisher.publish({ pages: ['questions'] }), Crash);
+  c.publisher.close();
+  const fresh = await open(c.ws, c.store);
+  const [write] = (await fresh.status()).operations.filter((o) => o.state === 'commit_pending');
+  const mark = c.store.log.length;
+  await assert.rejects(fresh.recover({ liveWrites: [] }), { code: 'RECOVERY_NOT_CONFIRMED' });
+  assert.equal(casCount(c.store, mark), 0, 'nothing was sent');
+  const after = (await fresh.status()).operations.find((o) => o.operation_id === write.operation_id);
+  assert.equal(after.state, 'commit_pending', 'nothing was resolved');
+  const report = await fresh.recover({ liveWrites: [write.operation_id] });
+  assert.equal(report.operations[0].state, 'committed');
+  assert.equal((await live(c.store)).ref.generation, 2, 'the confirmed one went live');
+  fresh.close();
+});
+
 test('6.7 crash after CAS before SQLite write → recover proves commit and enqueues invalidation', async () => {
   const c = await crashing('afterCas');
   c.arm();

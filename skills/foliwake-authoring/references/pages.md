@@ -304,6 +304,7 @@ block is clean. Different blocks and pages are reported independently.
 | `CONTENT_IMAGE_ALT_MISSING` | `![](…)` | Describe it, or `![ ](…)` if decorative |
 | `MARKDOWN_BLOCK_UNCLOSED` | A block without its closing `:::` | Add `:::` after its content |
 | `MARKDOWN_BLOCK_NESTED` | `:::b` inside `:::a` | Close `:::a` first |
+| `MARKDOWN_BLOCK_AS_TEXT` | `:::name` glued to text, or no `authoring` on the page | Blank lines around each marker; `authoring: blocks-v3` |
 | `MARKDOWN_BLOCK_CLOSE_UNEXPECTED` | A `:::` with no open block | Remove it (often follows a nesting error) |
 | `BLOCKS_UNKNOWN` | Not a block of this site | Use a name the `fix:` lists |
 | `BLOCKS_VARIANT_UNKNOWN` / `BLOCKS_ARGUMENT_INVALID` | A word after the name the block does not take | See its definition |

@@ -152,6 +152,7 @@ export function MakeLiveOverlays({ state }: { state: MakeLiveState }) {
           site={site}
           onUndo={undo}
           onDismiss={live.dismiss}
+          onSettled={() => void live.reread()}
         />
       ) : null}
       {request ? (

@@ -7,6 +7,8 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
 
+import { bucketAdmin } from '../../dist/store/bucket-admin.js';
+import { openStore } from '../../dist/store/index.js';
 import { signInBrowser, startAdmin } from '../admin/helpers.js';
 import { mediaSites, newRequest } from '../core/media-site.js';
 import { launchBrowser } from '../helpers/browser.js';
@@ -336,6 +338,8 @@ describe('Media', { timeout: 280_000 }, () => {
     await file.setInputFiles(fileFor('same.jpg', await picture('dunes', { format: 'jpeg' })));
     await dialog.getByText('This is the current picture.').waitFor();
     assert.equal(await dialog.getByRole('button', { name: 'Replace with version 2' }).isDisabled(), true);
+    await dialog.getByRole('button', { name: 'store it again' }).click();
+    await dialog.getByText('The storage has the file of this picture.').waitFor();
     await file.setInputFiles(fileFor('market.png', await picture('market')));
     await dialog.getByText(/market.png/).waitFor();
     await shot('08-replace-light');
@@ -352,6 +356,73 @@ describe('Media', { timeout: 280_000 }, () => {
     assert.deepEqual([kept.length, current, kept[2].sha256], [3, 3, kept[0].sha256]);
     await closeDrawer();
   });
+
+  test('a picture whose file the storage lost gets it back, under its version', async () => {
+    const before = await catalogItem('trips/desert/dunes');
+    const { sha256, ext } = before.versions.at(-1);
+    const { store: config } = await t.runtime.siteSettings('a');
+    const store = openStore(config);
+    const key = `private/${sha256}.${ext}`;
+    await bucketAdmin(config).remove([key]);
+    await openItem('trips/desert/dunes');
+    await drawer().getByRole('button', { name: 'Replace…' }).click();
+    const dialog = page.getByTestId('media-replace');
+    const dunes = fileFor('dunes.jpg', await picture('dunes', { format: 'jpeg' }));
+    await dialog.getByLabel('New picture', { exact: true }).setInputFiles(dunes);
+    const again = dialog.getByRole('button', { name: 'store it again' });
+    const onceAnswered = (handler) => page.route('**/api/sites/a/files/**', handler, { times: 1 });
+    await onceAnswered((route) => route.fulfill({ status: 413, json: { error: { message: 'It is too large.' } } }));
+    await again.click();
+    await dialog.getByText('The file was not stored.').waitFor();
+    await onceAnswered((route) => route.abort());
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await dialog.getByText('It is not known whether the file was stored.').waitFor();
+    assert.equal((await store.get(key)).status, 'missing');
+    await dialog.getByRole('button', { name: 'Look again' }).click();
+    await dialog.getByText('The file was brought back.').waitFor();
+    assert.equal((await store.get(key)).status, 'ok');
+    assert.deepEqual(await catalogItem('trips/desert/dunes'), before, 'the item and its versions are as they were');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await closeDrawer();
+  });
+
+  for (const [name, answer] of [
+    ['is cut off', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"crea' })],
+    ['is lost', (route) => route.abort()],
+    ['is a failure of a server between', (route) => route.fulfill({ status: 502, body: 'Bad gateway' })],
+  ]) {
+    test(`the file is stored, its answer ${name}: not known, and looking again shows the picture`, async () => {
+      const { versions, current } = await catalogItem('trips/desert/dunes');
+      const { sha256, ext } = versions.at(-1);
+      const { store: config } = await t.runtime.siteSettings('a');
+      const key = `private/${sha256}.${ext}`;
+      await bucketAdmin(config).remove([key]);
+      await openItem('trips/desert/dunes');
+      await drawer().getByRole('button', { name: 'Replace…' }).click();
+      const dialog = page.getByTestId('media-replace');
+      const dunes = fileFor('dunes.jpg', await picture('dunes', { format: 'jpeg' }));
+      await dialog.getByLabel('New picture', { exact: true }).setInputFiles(dunes);
+      const storedThen = async (route) => (await route.fetch(), answer(route));
+      await page.route('**/api/sites/a/files/**', storedThen, { times: 1 });
+      await dialog.getByRole('button', { name: 'store it again' }).click();
+      await dialog.getByText('It is not known whether the file was stored.').waitFor();
+      assert.equal((await openStore(config).get(key)).status, 'ok');
+      const refused = { status: 429, json: { error: { message: 'Too many requests.' } } };
+      await page.route('**/api/sites/a/files/**', (route) => route.fulfill(refused), { times: 1 });
+      await dialog.getByRole('button', { name: 'Look again' }).click();
+      await dialog.getByText('Too many requests.').waitFor();
+      await dialog.getByText('It is not known whether the file was stored.').waitFor();
+      const isThumbnail = (response) => response.url().includes(`/versions/${current}/`) && response.ok();
+      const shownAgain = page.waitForResponse(isThumbnail);
+      await dialog.getByRole('button', { name: 'Look again' }).click();
+      await dialog.getByText('The storage has the file of this picture.').waitFor();
+      await shownAgain;
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+      await closeDrawer();
+    });
+  }
 
   test('a replacement cancelled while its file is on the way changes nothing', async () => {
     const before = await catalogItem('trips/desert/dunes');

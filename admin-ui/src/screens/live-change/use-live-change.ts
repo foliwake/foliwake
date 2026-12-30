@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CoreClient, type CoreOperation, type SiteAccess } from '../../api/core';
 import { useApp } from '../../app-context';
-import { isActive } from '../../core-operations';
+import { isActive, isStopped } from '../../operation-state';
 
 const POLL_MS = 1500;
 
@@ -28,22 +28,34 @@ export function useCore(): CoreClient {
   return useMemo(() => new CoreClient(api), [api]);
 }
 
-/** What the account may do on the site; null until read, and when the server cannot say. */
-export function useSiteAccess(siteId: string): SiteAccess | null {
+export interface SiteAccessRead {
+  /** Null until read, and when the server cannot say. */
+  access: SiteAccess | null;
+  isFailed: boolean;
+  readAgain: () => void;
+}
+
+/** What the account may do on the site, with a way to ask again when the read failed. */
+export function useSiteAccessRead(siteId: string): SiteAccessRead {
   const core = useCore();
-  const [access, setAccess] = useState<SiteAccess | null>(null);
+  const [read, setRead] = useState<Omit<SiteAccessRead, 'readAgain'>>({ access: null, isFailed: false });
+  const [mark, setMark] = useState(0);
   useEffect(() => {
     let active = true;
     core.access(siteId).then(
-      (value) => active && setAccess(value),
-      () => active && setAccess(null),
+      (access) => active && setRead({ access, isFailed: false }),
+      () => active && setRead({ access: null, isFailed: true }),
     );
     return () => {
       active = false;
     };
-  }, [core, siteId]);
-  return access;
+  }, [core, siteId, mark]);
+  const readAgain = useCallback(() => setMark((now) => now + 1), []);
+  return { ...read, readAgain };
 }
+
+/** What the account may do on the site; null until read, and when the server cannot say. */
+export const useSiteAccess = (siteId: string): SiteAccess | null => useSiteAccessRead(siteId).access;
 
 const errorOf = (e: unknown) => ({
   code: (e as { code?: string }).code ?? 'ERROR',
@@ -77,6 +89,7 @@ function useFollow(
 }
 
 export function useLiveChange(siteId: string, onFinished: () => void) {
+  const core = useCore();
   const [change, setChange] = useState<LiveChange | null>(null);
   useFollow(siteId, change, setChange, onFinished);
   const start = useCallback(
@@ -93,9 +106,18 @@ export function useLiveChange(siteId: string, onFinished: () => void) {
     },
     [onFinished],
   );
+  /** Reads the operation again, after a recovery settled it. */
+  const operationId = change?.operation?.id ?? null;
+  const reread = useCallback(async () => {
+    if (!operationId) return;
+    const next = await core.operation(siteId, operationId).catch(() => null);
+    if (!next) return;
+    setChange((c) => (c?.operation?.id === next.id ? { ...c, operation: next } : c));
+    if (!isStopped(next) && !isActive(next)) onFinished();
+  }, [core, siteId, operationId, onFinished]);
   const dismiss = useCallback(() => setChange(null), []);
   const running = change !== null && change.error === null && (change.operation === null || isActive(change.operation));
-  return { change, start, dismiss, running };
+  return { change, start, reread, dismiss, running };
 }
 
 export type LiveChangeState = ReturnType<typeof useLiveChange>;

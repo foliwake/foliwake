@@ -1028,7 +1028,30 @@ describe('admin dashboard (fixture API)', () => {
     const startedAt = new Date(Date.now() - 12_000).toISOString();
     const running = { id: 'job_fixture_take', site: 'learn', kind: 'preview', sources: ['help'], pages: null, state: 'running', stage: 'sync help', cancellable: true, startedAt, finishedAt: null, code: null, message: 'Syncing…', steps: [{ kind: 'sync', source: 'help', state: 'running', code: null, message: 'Syncing help: 2 of 3 files read…', progress: { done: 2, total: 3 } }], progress: [{ id: 'fetching', state: 'running' }], result: null, delivery: null };
     const changes = { changed: ['roundabouts', 'opening-hours'], added: [], removed: [], deferred: [{ pageId: 'roundabouts', file: 'lessons/roundabouts.md', message: 'still being saved' }], affected: [] };
-    const ended = { ...running, state: 'succeeded', stage: null, cancellable: false, finishedAt: new Date().toISOString(), message: 'Preview updated.', steps: [{ ...running.steps[0], state: 'succeeded', progress: undefined }, { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' }], progress: [{ id: 'fetching', state: 'done' }, { id: 'checking', state: 'done' }, { id: 'preparing', state: 'done' }, { id: 'ready', state: 'done' }], result: { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null, warnings: [], changes } };
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const done = (id) => ({ id, state: 'done' });
+    const made = {
+      state: 'committed',
+      siteRelease: 'sr_fixture_preview_0007',
+      generation: 7,
+      inputs: null,
+      warnings: [asText],
+      changes,
+    };
+    const ended = {
+      ...running,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      finishedAt: new Date().toISOString(),
+      message: 'Preview updated.',
+      steps: [
+        { ...running.steps[0], state: 'succeeded', progress: undefined },
+        { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' },
+      ],
+      progress: ['fetching', 'checking', 'preparing', 'ready'].map(done),
+      result: made,
+    };
     let list = [];
     await page.route('**/api/sites/learn/preview', (route) => ((list = [running]), route.fulfill({ status: 202, json: { job: running } })));
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
@@ -1048,8 +1071,48 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await result.getAttribute('role'), 'status');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'take-result', 'focus moves to the result of this tab’s fetch');
     assert.match(await result.getByTestId('take-result-deferred').innerText(), /^Deferred: lessons\/roundabouts\.md is still being saved to Google Drive/);
+    assert.equal(await result.getByTestId('take-result-warning').innerText(), asText);
     assert.match(await result.innerText(), /Live is unchanged\./);
     await result.getByRole('button', { name: 'Dismiss' }).click();
+    assert.equal(await page.getByTestId('take-result').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('Pages: a finished preview that could not be compared still shows what it warns of', async () => {
+    const { page, context } = await signIn();
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const startedAt = new Date(Date.now() - 12_000).toISOString();
+    const result = { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null };
+    const job = {
+      id: 'job_fixture_not_compared',
+      site: 'learn',
+      kind: 'preview',
+      sources: [],
+      pages: null,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      code: null,
+      message: 'Preview updated.',
+      steps: [],
+      progress: [{ id: 'ready', state: 'done' }],
+      result: { ...result, warnings: [asText], changes: null },
+      delivery: null,
+    };
+    const running = { ...job, state: 'running', finishedAt: null, result: null };
+    let list = [];
+    await page.route('**/api/sites/learn/preview', (route) => {
+      list = [job];
+      return route.fulfill({ status: 202, json: { job: running } });
+    });
+    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
+    await page.getByTestId('take-into-preview').click();
+    const warning = page.getByTestId('take-result-warning');
+    await warning.waitFor();
+    assert.equal(await warning.innerText(), asText);
     assert.equal(await page.getByTestId('take-result').count(), 0);
     await page.collectCsp();
     await context.close();
@@ -1754,8 +1817,10 @@ describe('admin dashboard (fixture API)', () => {
       const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
       await note.waitFor();
       assert.match(await note.innerText(), /^Live version 2 is published — cache update pending\.\s+Some visitors may briefly see the previous version until it is complete\. The last update attempt failed \(see Troubleshooting\)\./);
-      assert.match(await note.getByTestId('live-delivery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1\./);
-      assert.equal(await note.getByTestId('live-delivery-action').isVisible(), true, 'the recovery action is visible, not only in Troubleshooting');
+      const action = await note.getByTestId('live-delivery-action').innerText();
+      assert.match(action, /^No publication of this server is finishing it: .* It stays recorded\.$/);
+      const isOffered = await note.getByRole('button', { name: 'Finish it' }).isVisible();
+      assert.equal(isOffered, true, 'the recovery action is visible, not only in Troubleshooting');
       assert.equal(await note.getByTestId('delivery-troubleshooting').evaluate((d) => d.open), false);
       assert.doesNotMatch(await note.innerText(), /ECONNREFUSED/, 'the raw error is not in the main view');
       assert.match((await note.getByTestId('live-delivery-error').textContent()) ?? '', /ECONNREFUSED/);
@@ -1776,7 +1841,7 @@ describe('admin dashboard (fixture API)', () => {
     });
   }
 
-  test('Pages: a pending refresh of a website without a cache purge token points to the purge token setting, not only to recover --wait', async () => {
+  test('Pages: a pending refresh without a cache purge token points to its setting and offers no button', async () => {
     const { page, context } = await openPage();
     await page.route('**/api/sites/learn', async (route) => {
       const response = await route.fetch();
@@ -1792,7 +1857,11 @@ describe('admin dashboard (fixture API)', () => {
     await waitForSite(page, 'learn');
     const action = page.locator('[data-testid="live-delivery"][data-delivery="pending"]').getByTestId('live-delivery-action');
     await action.waitFor();
-    assert.match(await action.innerText(), /this website has no cache purge token, so recovery cannot send the update\. Set a purge token variable in Settings › Addresses & access › Cache purge, then run foliwake operation recover --wait/);
+    const why = await action.innerText();
+    assert.match(why, /^This website has no cache purge token, so the update cannot be sent\. /);
+    assert.match(why, /\. Set a purge token variable in /);
+    assert.match(why, /Settings › Addresses & access › Cache purge; then you can finish the update here\.$/);
+    assert.equal(await page.getByTestId('recover-button').count(), 0, 'finishing would not send it');
     assert.equal(await action.getByRole('link', { name: 'Settings › Addresses & access › Cache purge' }).getAttribute('href'), '#/sites/learn/settings/addresses');
     await page.collectCsp();
     await context.close();
@@ -1834,7 +1903,7 @@ describe('admin dashboard (fixture API)', () => {
     // The job ended unconfirmed and the durable state is pending too: the recovery instruction is shown.
     const card = page.locator('[data-testid="publish-result"][data-phase="unconfirmed"]');
     await card.waitFor();
-    assert.match(await card.getByTestId('recovery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1/);
+    await card.getByRole('button', { name: 'Finish it' }).waitFor();
     await openDetails(page, 'recent-activity');
     const activity = page.getByTestId('job-publish').getByTestId('job-summary');
     assert.match(await activity.innerText(), /Cache update not confirmed yet/);
@@ -1847,8 +1916,10 @@ describe('admin dashboard (fixture API)', () => {
     const liveHref = new URL(await done.locator('[data-link="publish-live"]').getAttribute('href'));
     const liveText = `${liveHref.host}${liveHref.pathname.replace(/^\/$/, '')}`;
     assert.equal(await done.getByTestId('publish-live-address').innerText(), liveText);
-    assert.match(await done.getByTestId('refresh-complete').innerText(), /^Live is version 2\. It finished after this operation ended \(for example by foliwake operation recover\); confirmed at .+\.$/);
-    assert.equal(await page.getByTestId('recovery-action').count(), 0, 'no recover instruction once the durable state is complete');
+    const complete = await done.getByTestId('refresh-complete').innerText();
+    assert.match(complete, /^Live is version 2\. It finished after this operation ended; confirmed at .+\.$/);
+    const offered = await page.getByTestId('recover-action').count();
+    assert.equal(offered, 0, 'nothing to finish once the durable state is complete');
     assert.doesNotMatch(await done.innerText(), /not confirmed|recover --wait/);
     assert.match(await activity.innerText(), /^1 page published\. Cache update complete\. It finished after this operation ended/);
     assert.equal(await page.getByTestId('job-publish').locator('[data-slot="badge"]').first().innerText(), 'Published · cache update complete');
@@ -1919,7 +1990,11 @@ describe('admin dashboard (fixture API)', () => {
     const first = card.locator('[data-testid="overdue"][data-committed="false"]');
     await first.waitFor();
     assert.equal(await card.locator('p').first().getAttribute('data-testid'), 'overdue', 'it is the first line');
-    assert.equal(await first.innerText(), 'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or fail on its own. If it does not end, foliwake operation recover on the server resolves an unfinished operation.');
+    const overdueText =
+      'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or ' +
+      'fail on its own. If it does not end, it cannot be finished from here, because this server still works on it: whoever ' +
+      'runs the server restarts it, then runs foliwake operation recover --wait there.';
+    assert.equal(await first.innerText(), overdueText);
     await openDetails(page, 'recent-activity');
     const activity = page.getByTestId('job-publish').getByTestId('job-summary');
     assert.equal(await activity.innerText(), await first.innerText());
@@ -1964,7 +2039,9 @@ describe('admin dashboard (fixture API)', () => {
     const first = progress.locator('li').first();
     await progress.locator('[data-testid="overdue"][data-committed="false"]').waitFor();
     assert.equal(await first.getAttribute('data-testid'), 'overdue');
-    assert.match(await first.innerText(), /^This preview update is past its deadline and still running\. .* foliwake operation recover on the server resolves an unfinished operation\.$/);
+    const text = await first.innerText();
+    assert.match(text, /^This preview update is past its deadline and still running\. /);
+    assert.match(text, /whoever runs the server restarts it, then runs foliwake operation recover --wait there\.$/);
     assert.equal(await progress.locator('li[data-step]').count(), 2, 'the reported steps stay listed');
     // Committed (the engine reported a stage after its commit): in place, no recovery instruction.
     list = [{ ...running, stage: 'committed' }];

@@ -55,7 +55,10 @@ import {
  *   catalog  under the lease and the binding check (src/catalog/site-catalog.ts, the only way to a commit), and never
  *            copied: a move of a site with a catalog is refused, so what a move could meet is a late write of a
  *            bootstrap that lost its writer (catalog-write-fence.test.js, storage-move-protected-keys.test.js,
- *            docs/contracts/media-catalog.md §2.4).
+ *            docs/contracts/media-catalog.md §2.4);
+ *   backup   the bucket of the instance's encrypted copies. Before anything is written there it is refused when it has
+ *            a site.json or refs/live.json (src/server/backup/remote/own-storage.ts), unless the key may not look; that
+ *            is told then. Every name written is new or the instance's own, below its folder.
  */
 const WRITERS = {
   // Release records, blobs, media, code: putImmutable from the publisher's commit and the branch manager.
@@ -89,6 +92,10 @@ const WRITERS = {
   'src/bindings/usage-cache.ts': 'sweep',
   // The media catalog journal: candidates and genesis create-only, the root by a conditional write, all in one file.
   'src/catalog/journal/io.ts': 'catalog',
+  // Copies of the instance's archive, new objects only (upload.ts), and the record of the last good one.
+  'src/server/backup/remote/backup-bucket.ts': 'backup',
+  'src/server/backup/remote/conditions.ts': 'backup', // over the small objects of a check
+  'src/server/backup/remote/upload.ts': 'backup',
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];

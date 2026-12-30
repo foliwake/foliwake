@@ -118,6 +118,17 @@ test('an older stored record without a revision still reads', async () => {
   assert.equal((await statusOf({ previewVersion })).previewVersion.inputs.docs.revision, null);
 });
 
+test('an open write of live that brings redirects says so; the others say nothing', async () => {
+  const status = () => {
+    const told = hostileStatus();
+    const [operation] = told.operations;
+    told.operations = [{ ...operation, state: 'commit_unknown', redirects: true }, operation];
+    return told;
+  };
+  const { operations } = await statusOf({ status });
+  assert.deepEqual(operations.map((operation) => operation.redirects), [true, undefined]);
+});
+
 test('a new engine field does not cross the boundary without a decision', async () => {
   const status = () => {
     const engine = hostileStatus();

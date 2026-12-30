@@ -1,6 +1,8 @@
 // The S3 adapter's whole-object calls (s3.ts): get, create-only put (If-None-Match: *) and conditional put (If-Match),
 // each sent through the adapter's throttled request with the caller's deadline (StoreCallOptions, s3-deadline.ts). A
 // 404 that names a missing bucket is a misconfiguration, never "the key is absent".
+import { createHash } from 'node:crypto';
+
 import type { StoreError } from './errors.js';
 import { s3ErrorCode } from './s3-errors.js';
 import type { GetResult, PutCreateOnlyResult, PutIfMatchResult, StoreCallOptions, StoreToken } from './types.js';
@@ -33,6 +35,9 @@ export interface ObjectCallContext {
 const isMissingBucket = (answer: BufferedAnswer): boolean =>
   s3ErrorCode(answer.body.toString('utf8')) === 'NoSuchBucket';
 
+const md5Header = (bytes: Uint8Array, withMd5 = false): Record<string, string> =>
+  withMd5 ? { 'Content-MD5': createHash('md5').update(bytes).digest('base64') } : {};
+
 /** The store's get, putCreateOnly and putIfMatch. */
 export function objectCalls(context: ObjectCallContext) {
   const { request, objectUrl, tokenOf, unexpected } = context;
@@ -55,9 +60,9 @@ export function objectCalls(context: ObjectCallContext) {
     key: string,
     bytes: Uint8Array,
     contentType = 'application/octet-stream',
-    { signal }: StoreCallOptions = {},
+    { signal, withMd5 }: StoreCallOptions = {},
   ): Promise<PutCreateOnlyResult> {
-    const headers = { 'If-None-Match': '*', 'Content-Type': contentType };
+    const headers = { 'If-None-Match': '*', 'Content-Type': contentType, ...md5Header(bytes, withMd5) };
     const options = { method: 'PUT', headers, body: Buffer.from(bytes), write: true, deadline: signal };
     const res = await request('putCreateOnly', key, objectUrl(key), options);
     if (res.status === 200) return { status: 'created', token: tokenOf(res, 'putCreateOnly', key) };
@@ -70,12 +75,12 @@ export function objectCalls(context: ObjectCallContext) {
     bytes: Uint8Array,
     token: StoreToken,
     contentType = 'application/json',
-    { signal }: StoreCallOptions = {},
+    { signal, withMd5 }: StoreCallOptions = {},
   ): Promise<PutIfMatchResult> {
     if (typeof token !== 'string' || token === '') {
       throw new TypeError(`putIfMatch ${key}: token must be a non-empty string`);
     }
-    const headers = { 'If-Match': token, 'Content-Type': contentType };
+    const headers = { 'If-Match': token, 'Content-Type': contentType, ...md5Header(bytes, withMd5) };
     const options = { method: 'PUT', headers, body: Buffer.from(bytes), write: true, deadline: signal };
     const res = await request('putIfMatch', key, objectUrl(key), options);
     if (res.status === 200) return { status: 'ok', token: tokenOf(res, 'putIfMatch', key) };

@@ -14,6 +14,7 @@ import { syncSource } from '../../dist/sources/coordinator.js';
 import { readSelection } from '../../dist/sources/snapshots.js';
 import { NO_PUBLISHED, installPlugins, makeFolder, makeSite, registryOf, removeDir, tempDir } from '../sources/helpers.js';
 import { coreErrorOf, fakeRuntime, memberOf, operator } from './helpers.js';
+import { recoverUnderLock } from './publisher-recovery.js';
 
 let deployment;
 let registry;
@@ -41,7 +42,12 @@ const runtimeOf = (site) => ({
   logDetail: () => {},
   sites: async () => [coreSite],
   siteSettings: async () => site,
-  openPublisher: async () => ({ recover: async () => ({ operations: [], invalidations: { processed: 0, pending: 0 } }), runInvalidations: async () => ({ processed: 0, pending: 0 }), status: async () => ({ live: null, pendingInvalidations: 0 }), close: () => {} }),
+  openPublisher: async () => ({
+    recover: (options) => recoverUnderLock(site, options),
+    runInvalidations: async () => ({ processed: 0, pending: 0 }),
+    status: async () => ({ live: null, pendingInvalidations: 0 }),
+    close: () => {},
+  }),
   openBranches: async () => ({ recover: async () => [], close: () => {} }),
 });
 

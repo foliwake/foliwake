@@ -24,6 +24,8 @@ export function useSourceEditor({ site, view, raw, onWritten, onSaved }: SourceE
   const [errors, setErrors] = useState<FieldErrors>({});
   const [outcome, setOutcome] = useState<SaveOutcome | null>(null);
   const [busy, setBusy] = useState(false);
+  // The settings can be read again under an open form: what it started from says whether this entry changed since.
+  const [startedFrom] = useState(() => JSON.stringify(raw ?? null));
   const plugin = installed.find((p) => p.id === draft.plugin);
   const base = `sources.${draft.id || '(new)'}`;
 
@@ -42,6 +44,7 @@ export function useSourceEditor({ site, view, raw, onWritten, onSaved }: SourceE
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setOutcome(null);
+    if (JSON.stringify(raw ?? null) !== startedFrom) return setOutcome({ kind: 'conflict' });
     const next: RawSiteConfig = structuredClone(site.raw);
     if (!plugin) {
       setOutcome({

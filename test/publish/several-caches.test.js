@@ -52,6 +52,47 @@ function rowsOf(ws) {
   }
 }
 
+function change(ws, sql) {
+  const db = new DatabaseSync(dbIn(ws));
+  try {
+    db.exec(sql);
+  } finally {
+    db.close();
+  }
+}
+
+/** The cache decision on record for an operation. */
+function decisionOf(ws, operationId) {
+  const db = new DatabaseSync(dbIn(ws), { readOnly: true });
+  try {
+    const { intent } = db.prepare('SELECT intent FROM operations WHERE operation_id = ?').get(operationId);
+    return JSON.parse(intent).invalidation;
+  } finally {
+    db.close();
+  }
+}
+
+/** Live is explained only by a recovery of an older version, which purged pages and nothing else. */
+function forgetScope(ws) {
+  change(
+    ws,
+    `UPDATE operations SET kind = 'recovery_purge', intent = json_remove(
+       json_set(intent, '$.kind', 'recovery_purge', '$.reconciled_through', json_extract(intent, '$.target.site_release')),
+       '$.target')`,
+  );
+}
+
+/** A site with a release whose state database is gone. */
+async function lostHistory() {
+  const ws = await makeWorkspace();
+  const store = createMemoryStore();
+  const first = await open(ws, store, { purger: null });
+  await first.init({});
+  await first.close();
+  await rm(dbIn(ws));
+  return { ws, store };
+}
+
 test('a publication purges Varnish in two phases and Cloudflare once, each recorded', async (t) => {
   const caches = fakeCaches();
   const { publisher } = await publishedSite(t, caches.set);
@@ -166,6 +207,67 @@ test('a recovery purge with no decision on record owes every cache', async (t) =
   assert.ok(caches.calls.some((call) => call.kind === 'cloudflare'));
   assert.ok(caches.calls.some((call) => call.kind === 'varnish'));
   assert.equal((await recovering.status()).pendingInvalidations, 0);
+});
+
+for (const [name, only, kinds] of [
+  ['Varnish', 'varnish', ['varnish', 'varnish']],
+  ['Cloudflare alone', 'cloudflare', ['cloudflare']],
+  ['both', 'set', ['varnish', 'cloudflare', 'varnish']],
+]) {
+  test(`a purge of pages alone is queued again by name: ${name}`, async (t) => {
+    const caches = fakeCaches();
+    const { ws, publisher } = await publishedSite(t, caches[only]);
+    forgetScope(ws);
+    caches.calls.length = 0;
+    const { operations } = await publisher.recover();
+    assert.deepEqual(operations.map((o) => o.kind), ['recovery_purge']);
+    await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+    assert.deepEqual(caches.calls.map((call) => call.kind).sort(), [...kinds].sort());
+    const recorded = publisher.invalidations(operations[0].operationId);
+    assert.ok(recorded.every((row) => row.target !== null && row.state === 'acked'), JSON.stringify(recorded));
+    assert.equal((await publisher.status()).pendingInvalidations, 0);
+    assert.equal((await publisher.recover()).operations.length, 0, 'it is not queued a third time');
+    const { cache, caches: each } = decisionOf(ws, operations[0].operationId);
+    const names = { varnish: 'varnish http://v', cloudflare: 'cloudflare zone z' };
+    const both = Object.values(names);
+    assert.equal(cache, only === 'set' ? both.join(' + ') : names[only]);
+    assert.deepEqual(each, only === 'set' ? both : undefined, 'each of several is on record');
+  });
+}
+
+test('a whole refresh whose last phase was skipped is queued again; one that was purged is not', async (t) => {
+  const caches = fakeCaches();
+  const { ws, publisher } = await publishedSite(t, caches.varnish);
+  forgetScope(ws);
+  await publisher.recover();
+  await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+  change(ws, "UPDATE invalidations SET state = 'skipped' WHERE phase = 'final'");
+  assert.deepEqual((await publisher.recover()).operations.map((o) => o.kind), ['recovery_purge']);
+  await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+  assert.equal((await publisher.recover()).operations.length, 0);
+});
+
+test('recovery without a cache names none, also when an app subscriber is all there is', async (t) => {
+  const { ws, store } = await lostHistory();
+  const app = { kind: 'app', target: 'app shop', after: 'caches', purge: async () => {} };
+  const publisher = await open(ws, store, { purger: app, settleDelayMs: 0 });
+  t.after(() => publisher.close());
+  const { operations } = await publisher.recover();
+  const { operationId } = operations[0];
+  assert.equal('cache' in decisionOf(ws, operationId), false);
+  const rows = publisher.invalidations(operationId);
+  assert.ok(rows.length > 0 && rows.every((row) => row.target === null && row.state === 'pending'));
+});
+
+test('a whole refresh without the last row of one of its two caches is queued again', async (t) => {
+  const caches = fakeCaches();
+  const { ws, publisher } = await publishedSite(t, caches.set);
+  forgetScope(ws);
+  await publisher.recover();
+  await publisher.runInvalidations({ wait: true, timeoutMs: 2000 });
+  assert.equal((await publisher.recover()).operations.length, 0);
+  change(ws, "DELETE FROM invalidations WHERE target LIKE 'cloudflare%'");
+  assert.deepEqual((await publisher.recover()).operations.map((o) => o.kind), ['recovery_purge']);
 });
 
 test('a state database from a one-cache site moves to several caches and keeps its rows and their ids', async (t) => {
