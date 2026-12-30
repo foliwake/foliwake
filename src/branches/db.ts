@@ -110,9 +110,8 @@ CREATE TABLE IF NOT EXISTS branch_history (
 export function openBranchDatabase(dbPath: string): BranchDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  useWal(db); // a second process that opens the database meanwhile waits, it does not fail
-  db.exec('PRAGMA synchronous = FULL');
-  db.exec(SCHEMA);
+  // Another process that opens the database at the same time waits for a bounded time.
+  useWal(db, () => db.exec(`PRAGMA synchronous = FULL; ${SCHEMA}`));
   const stmt = new Map<string, StatementSync>();
   const q = (sql: string): StatementSync => {
     let statement = stmt.get(sql);

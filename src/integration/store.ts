@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
+import { addMissingColumn } from '../shared/sqlite-columns.js';
 import { useWal } from '../shared/sqlite-wal.js';
 import { type Row, SCHEMA, toCommand } from './store-schema.js';
 import { type StoreCore, commandInserts, commandLeases, commandReads, commandUpdates } from './store-commands.js';
@@ -293,13 +294,11 @@ export interface IntegrationStore {
 export function openIntegrationStore(file: string): IntegrationStore {
   if (file !== ':memory:') mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
-  useWal(db);
-  db.exec('PRAGMA synchronous = FULL');
-  db.exec(SCHEMA);
-  // Columns added after the first WIP schema (no deployed databases yet; kept cheap and idempotent).
-  const columns = (db.prepare('PRAGMA table_info(commands)').all() as Row[]).map((c) => String(c.name));
-  if (!columns.includes('related_pages')) db.exec("ALTER TABLE commands ADD COLUMN related_pages TEXT NOT NULL DEFAULT '[]'");
-  if (!columns.includes('confirm_command_id')) db.exec('ALTER TABLE commands ADD COLUMN confirm_command_id TEXT');
+  useWal(db, () => {
+    db.exec(`PRAGMA synchronous = FULL; ${SCHEMA}`);
+    addMissingColumn(db, 'commands', 'related_pages', "TEXT NOT NULL DEFAULT '[]'");
+    addMissingColumn(db, 'commands', 'confirm_command_id', 'TEXT');
+  });
 
   let depth = 0;
   function tx<T>(fn: () => T): T {

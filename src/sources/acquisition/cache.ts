@@ -101,7 +101,7 @@ export class AcquisitionCache {
       db = AcquisitionCache.#connect(dir);
     }
     const conn = db;
-    retryWhileBusy(() => {
+    retryWhileBusy(conn, () => {
       conn.exec('BEGIN IMMEDIATE');
       try {
         conn.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('binding', ?)").run(meta);

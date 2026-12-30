@@ -2,18 +2,16 @@
 // processes at once, and what core's own table does with a marked row.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import { openOperationTable } from '../../dist/core/operations/table.js';
 import { openDatabase } from '../../dist/publish/db.js';
 import { reportSite } from '../../dist/operations/detail-removal/site-report.js';
+import { openedTogether } from '../shared/opened-together.js';
 import { NOW, addCore, addIntent, intentOf, makeState, project } from './detail-removal-site.js';
 import { REMOVED_AT, reduceRows } from './reduced-rows.js';
 
@@ -47,15 +45,12 @@ async function oldSite() {
   return site;
 }
 
-const ENGINE = fileURLToPath(new URL('../../dist/', import.meta.url));
-// For each database that it is told: `<moment> <file>`. All processes wait for the same moment, then open it.
-const OPENER = `
-  import { createInterface } from 'node:readline';
-  const [engine] = process.argv.slice(1);
-  const { openDatabase } = await import(engine + 'publish/db.js');
-  const { openOperationTable } = await import(engine + 'core/operations/table.js');
-  const { openBranchDatabase } = await import(engine + 'branches/db.js');
-  const opened = async (file) => {
+/** Runs in the processes of `openedTogether`: opens the database as each part of the engine does. */
+async function openState(load) {
+  const { openDatabase } = await load('publish/db.js');
+  const { openOperationTable } = await load('core/operations/table.js');
+  const { openBranchDatabase } = await load('branches/db.js');
+  return async (file) => {
     const db = openDatabase(file);
     const table = await openOperationTable(file);
     const branches = openBranchDatabase(file);
@@ -64,33 +59,6 @@ const OPENER = `
     for (const one of [branches, table, db]) one.close();
     return states.join(' ');
   };
-  console.log('ready');
-  for await (const line of createInterface({ input: process.stdin })) {
-    const [moment, file] = line.split('\\t');
-    while (Date.now() < Number(moment));
-    console.log(await opened(file).catch((error) => 'failed: ' + error.message));
-  }`;
-
-/** What each of four processes says when all of them open these databases, one after the other, at the same moments. */
-async function openedTogether(files) {
-  const args = ['--no-warnings', '--input-type=module', '-e', OPENER, ENGINE];
-  const children = Array.from({ length: 4 }, () =>
-    spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'inherit'] }),
-  );
-  try {
-    const lines = children.map((child) => createInterface({ input: child.stdout })[Symbol.asyncIterator]());
-    const next = async () => (await Promise.all(lines.map((line) => line.next()))).map(({ value }) => value);
-    assert.deepEqual(await next(), ['ready', 'ready', 'ready', 'ready']);
-    const answers = [];
-    for (const file of files) {
-      const moment = Date.now() + 20;
-      for (const child of children) child.stdin.write(`${moment}\t${file}\n`);
-      answers.push(...(await next()));
-    }
-    return answers;
-  } finally {
-    for (const child of children) child.kill('SIGKILL');
-  }
 }
 
 function assertOneOfEach(dbPath) {
@@ -104,7 +72,7 @@ function assertOneOfEach(dbPath) {
 
 test('several processes open an old database at once: each works, and each column is there once', T, async () => {
   const { dbPath } = await oldSite();
-  assert.deepEqual(new Set(await openedTogether([dbPath])), new Set(['done succeeded 0']));
+  assert.deepEqual(new Set(await openedTogether(openState, [dbPath])), new Set(['done succeeded 0']));
   assertOneOfEach(dbPath);
 });
 
@@ -124,7 +92,7 @@ test('several processes open a database that was just restored: none finds it lo
   const copies = Array.from({ length: 24 }, (_, i) =>
     restoredCopy(dbPath, path.join(stateDir, `restored-${i}.sqlite`)),
   );
-  assert.deepEqual(new Set(await openedTogether(copies)), new Set(['done succeeded 0']));
+  assert.deepEqual(new Set(await openedTogether(openState, copies)), new Set(['done succeeded 0']));
   for (const copy of copies) assertOneOfEach(copy);
 });
 

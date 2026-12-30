@@ -34,8 +34,8 @@ async function breakLock(dbPath: string): Promise<string> {
   const { DatabaseSync } = await import('node:sqlite');
   const { breakStateLock } = await import('../shared/state-lock.js');
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA busy_timeout = 5000;');
   try {
+    db.exec('PRAGMA busy_timeout = 5000;');
     const holder = breakStateLock(db);
     if (!holder) return 'No state lock was held.';
     const command = holder.command ?? 'unknown';

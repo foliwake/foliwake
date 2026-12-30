@@ -14,8 +14,8 @@ export function openDatabase(file: string, busyTimeoutMs: number, schema: string
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs};`);
-    retryWhileBusy(() => db.exec('PRAGMA journal_mode = WAL;'));
-    retryWhileBusy(() => {
+    retryWhileBusy(db, () => db.exec('PRAGMA journal_mode = WAL;'));
+    retryWhileBusy(db, () => {
       db.exec('BEGIN IMMEDIATE');
       try {
         db.exec(schema);

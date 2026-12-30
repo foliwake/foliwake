@@ -350,9 +350,11 @@ export function openDatabase(
 ): PublisherDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  useWal(db); // a second process that opens the database meanwhile waits, it does not fail
-  db.exec('PRAGMA synchronous = FULL');
-  createSchema(db);
+  // Another process that opens the database at the same time waits for a bounded time.
+  useWal(db, () => {
+    db.exec('PRAGMA synchronous = FULL');
+    createSchema(db);
+  });
   return wrap(db, onIntentInserted);
 }
 

@@ -136,10 +136,11 @@ export async function openOperationTable(dbPath: string) {
   // Loaded here, like the publisher: importing node:sqlite warns on Node 22.
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath);
-  useWal(db);
-  db.exec(SCHEMA);
-  addMissingColumn(db, 'core_operations', 'trace_id', 'TEXT');
-  addMissingColumn(db, 'core_operations', 'details_removed_at', 'TEXT');
+  useWal(db, () => {
+    db.exec(SCHEMA);
+    addMissingColumn(db, 'core_operations', 'trace_id', 'TEXT');
+    addMissingColumn(db, 'core_operations', 'details_removed_at', 'TEXT');
+  });
   return operationTable(db);
 }
 

@@ -4,6 +4,7 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { addMissingColumn } from '../shared/sqlite-columns.js';
 import { useWal } from '../shared/sqlite-wal.js';
 
 const SCHEMA = `
@@ -96,16 +97,11 @@ export class AuthStore {
   /** `file`: our accounts database, made private by the server's auth set-up. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
-    useWal(this.#db);
-    this.#db.exec(SCHEMA);
-    this.#addClientAddressColumn();
-  }
-
-  /** A database made before requests kept their start address gets the column; its old rows show none. */
-  #addClientAddressColumn(): void {
-    const columns = this.#db.prepare('PRAGMA table_info(device_requests)').all() as Row[];
-    if (columns.some((column) => column.name === 'client_address')) return;
-    this.#db.exec('ALTER TABLE device_requests ADD COLUMN client_address TEXT');
+    useWal(this.#db, () => {
+      this.#db.exec(SCHEMA);
+      // A database made before requests kept their start address: its old rows show none.
+      addMissingColumn(this.#db, 'device_requests', 'client_address', 'TEXT');
+    });
   }
 
   close(): void {

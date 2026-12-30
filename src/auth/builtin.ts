@@ -88,6 +88,26 @@ function hostOnlyCookies(publicOrigin: string) {
   };
 }
 
+/** More than the tables and indexes there are: each failure means that another process made one of them. */
+const MIGRATION_TRIES = 20;
+const MADE_MEANWHILE = /already exists|duplicate column/i;
+
+/**
+ * Makes the tables of Better Auth, which looks what is missing and then creates it: another process that opens the same
+ * new database may have made some in between. It then looks again. The database is closed when it cannot be made ready.
+ */
+async function migrated(database: DatabaseSync, options: Parameters<typeof getMigrations>[0]): Promise<void> {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await (await getMigrations(options)).runMigrations();
+    } catch (error) {
+      if (tries < MIGRATION_TRIES && MADE_MEANWHILE.test(String(error))) continue;
+      database.close();
+      throw error;
+    }
+  }
+}
+
 export async function createBuiltinAdapter(options: BuiltinOptions): Promise<BuiltinAdapter> {
   if (options.secret.length < 32) throw new TypeError('The authentication secret must be at least 32 characters long.');
   // A link a server command asked for goes to that call instead of the mail; per call, so a browser's
@@ -130,7 +150,7 @@ export async function createBuiltinAdapter(options: BuiltinOptions): Promise<Bui
       }),
     ],
   });
-  await (await getMigrations(auth.options)).runMigrations();
+  await migrated(database, auth.options);
 
   const requestLink = (email: string, returnTo: string, headers: Headers) => auth.api.signInMagicLink({ body: { email, callbackURL: safeReturn(returnTo) }, headers });
 

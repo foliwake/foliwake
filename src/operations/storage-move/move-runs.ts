@@ -6,6 +6,7 @@
 // operation (recovery took it, a resume started another one) changes nothing any more.
 import type { DatabaseSync } from 'node:sqlite';
 
+import { addMissingColumn } from '../../shared/sqlite-columns.js';
 import { moveOf } from './move-ledger.js';
 import { type Row, now, run, textOrNull } from './move-ledger-rows.js';
 import type { MoveRecord, MoveState, MoveStep } from './records.js';
@@ -98,10 +99,7 @@ const ONE_KEPT_COPY = `CREATE UNIQUE INDEX IF NOT EXISTS storage_moves_previous 
 
 /** Adds the run columns a `storage_moves` table lacks, and the one-kept-copy index. */
 export function ensureRunColumns(db: DatabaseSync): void {
-  const have = new Set((db.prepare('PRAGMA table_info(storage_moves)').all() as Row[]).map((row) => String(row.name)));
-  for (const [name, type] of RUN_COLUMNS) {
-    if (!have.has(name)) db.exec(`ALTER TABLE storage_moves ADD COLUMN ${name} ${type}`);
-  }
+  for (const [name, type] of RUN_COLUMNS) addMissingColumn(db, 'storage_moves', name, type);
   db.exec(ONE_KEPT_COPY);
 }
 

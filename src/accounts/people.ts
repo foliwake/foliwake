@@ -96,10 +96,20 @@ function liveKeyViews(keys: AuthStore, accounts: Accounts, accountId: string, at
   return live.map((key) => keyView(key, installation));
 }
 
+/** The keys of people and of CI, on connections of their own; both or none. */
+export function openKeyStores(accountsFile: string): { keys: AuthStore; ciKeys: CiKeyStore } {
+  const keys = new AuthStore(accountsFile);
+  try {
+    return { keys, ciKeys: new CiKeyStore(accountsFile) };
+  } catch (error) {
+    keys.close();
+    throw error;
+  }
+}
+
 export function openPeople({ accounts, accountsFile, mail, signIn, now = Date.now, limits: limitOptions }: PeopleOptions): People & { close(): void } {
   const { store } = accounts;
-  const keys = new AuthStore(accountsFile);
-  const ciKeys = new CiKeyStore(accountsFile);
+  const { keys, ciKeys } = openKeyStores(accountsFile);
   const limits = { ...INVITATION_LIMITS, ...limitOptions };
   const audit = (actor: Actor, action: string, org: string | null, details: Record<string, unknown>) =>
     store.audit({ accountId: accountIdOf(actor), action, org, details: accountIdOf(actor) ? details : { ...details, by: actor } });

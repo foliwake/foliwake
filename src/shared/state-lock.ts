@@ -34,6 +34,8 @@ import { randomBytes } from 'node:crypto';
 import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
+import { addMissingColumn } from './sqlite-columns.js';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS state_lock (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -191,11 +193,7 @@ export interface StateLock {
 /** Creates the lease table, or adds the start-time column to an older one. */
 function ensureSchema(db: DatabaseSync): void {
   db.exec(SCHEMA);
-  const columns = db
-    .prepare('PRAGMA table_info(state_lock)')
-    .all()
-    .map((c) => c.name);
-  if (!columns.includes('proc_start')) db.exec('ALTER TABLE state_lock ADD COLUMN proc_start INTEGER');
+  addMissingColumn(db, 'state_lock', 'proc_start', 'INTEGER');
 }
 
 function readHolder(db: DatabaseSync): LeaseHolder | null {

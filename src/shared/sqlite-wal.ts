@@ -20,24 +20,39 @@ function pause(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Runs a step on a database, again while the file is busy, for a bounded time. */
-export function retryWhileBusy<T>(step: () => T, timeoutMs = 10_000): T {
-  const end = Date.now() + timeoutMs;
-  for (let wait = FIRST_PAUSE_MS; ; wait = Math.min(wait * 2, LONGEST_PAUSE_MS)) {
-    try {
-      return step();
-    } catch (error) {
-      if (!isBusy(error) || Date.now() + wait > end) throw error;
-      pause(wait);
+const waitAtMost = (db: DatabaseSync, ms: number): void => db.exec(`PRAGMA busy_timeout = ${Math.ceil(ms)}`);
+
+/**
+ * Runs a step on a database, again while the file is busy, for at most `timeoutMs` in all: SQLite's own wait inside a
+ * step counts too, so each try may wait only for the time that is left. By a clock that nobody sets.
+ */
+export function retryWhileBusy<T>(db: DatabaseSync, step: () => T, timeoutMs = 10_000): T {
+  const usual = Number(db.prepare('PRAGMA busy_timeout').get()?.timeout);
+  const end = performance.now() + timeoutMs;
+  try {
+    for (let wait = FIRST_PAUSE_MS; ; wait = Math.min(wait * 2, LONGEST_PAUSE_MS)) {
+      waitAtMost(db, Math.max(1, end - performance.now()));
+      try {
+        return step();
+      } catch (error) {
+        if (!isBusy(error) || performance.now() + wait >= end) throw error;
+        pause(wait);
+      }
     }
+  } finally {
+    waitAtMost(db, usual);
   }
 }
 
-/** The connection waits for the locks of others, and its database has a write-ahead log. Closed when that fails. */
-export function useWal(db: DatabaseSync): void {
+/**
+ * Makes a new connection ready: it waits for the locks of others, its database has a write-ahead log, and `prepare`
+ * has run (the tables and columns that the caller needs). It is closed when any of that fails, also for a full disk.
+ */
+export function useWal(db: DatabaseSync, prepare: () => void = () => {}): void {
   try {
-    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
-    retryWhileBusy(() => db.exec('PRAGMA journal_mode = WAL'), BUSY_TIMEOUT_MS);
+    waitAtMost(db, BUSY_TIMEOUT_MS);
+    retryWhileBusy(db, () => db.exec('PRAGMA journal_mode = WAL'), BUSY_TIMEOUT_MS);
+    prepare();
   } catch (error) {
     db.close();
     throw error;

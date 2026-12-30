@@ -12,7 +12,6 @@ import { type CoreRuntime, closeCore } from '../core/index.js';
 import type { Grant } from '../core/grants.js';
 import { approvalRoutes } from './approval-routes.js';
 import { authRoutes } from './auth-routes.js';
-import { AuthStore } from './auth-store.js';
 import { DEFAULT_DEVICE_FLOW, DeviceFlow, type DeviceFlowOptions } from './device-flow.js';
 import { BodyTooLarge, sendResponse, toRequest } from '../auth/node-bridge.js';
 import { LargeChecks } from '../files/upload/large-checks.js';
@@ -20,8 +19,7 @@ import { type FilesRoutesOptions, filesRoutes } from './files-routes.js';
 import { mediaRoutes } from './media-routes.js';
 import { rpcRoute } from './rpc.js';
 import { versionRoute } from './version.js';
-import { openPeople } from '../accounts/people.js';
-import { CiKeyStore } from './ci-keys.js';
+import { openKeyStores, openPeople } from '../accounts/people.js';
 import { noMail } from '../auth/mail.js';
 import { limitRequestTimes } from '../shared/request-times.js';
 import { HttpRefusal, SECURITY_HEADERS, clientKeyFor, sendJson } from './wire.js';
@@ -147,6 +145,22 @@ async function listen(server: Server, port: number): Promise<number> {
   return typeof address === 'object' && address ? address.port : 0;
 }
 
+type KeyStores = ReturnType<typeof openKeyStores>;
+
+function closeStores(stores: KeyStores | null): void {
+  stores?.keys.close();
+  stores?.ciKeys.close();
+}
+
+/** Members, invitations and CLI keys for core's `org.*` and `account.*`. */
+const peopleOf = (auth: ServerAuth, publicOrigin: string) =>
+  openPeople({
+    accounts: auth.accounts,
+    accountsFile: auth.accountsFile,
+    mail: auth.mail === noMail ? null : auth.mail,
+    signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}`,
+  });
+
 export async function startApiServer(options: ApiServerOptions): Promise<ApiServer> {
   const configuredOrigin = options.publicOrigin === undefined ? null : originOf(options.publicOrigin);
   const trustProxy = options.trustProxy ?? false;
@@ -155,7 +169,8 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
   let publicOrigin = '';
   let routes: Route[] = [];
   let auth: ServerAuth | null = null;
-  let store: AuthStore | null = null;
+  let stores: KeyStores | null = null;
+  let people: ReturnType<typeof openPeople> | null = null;
 
   const hostAllowed = (host: string | undefined) =>
     host === new URL(publicOrigin).host ||
@@ -180,25 +195,17 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
     port = await listen(server, options.port ?? DEFAULT_API_PORT);
     publicOrigin = configuredOrigin ?? `http://127.0.0.1:${port}`;
     auth = await options.openAuth(publicOrigin);
-    store = new AuthStore(auth.accountsFile);
+    stores = openKeyStores(auth.accountsFile);
+    people = options.runtime.people ? null : peopleOf(auth, publicOrigin);
   } catch (error) {
     server.close();
+    closeStores(stores);
     await auth?.close();
     throw error;
   }
-  // Members, invitations and CLI keys for core's `org.*` and `account.*`.
-  const people = options.runtime.people
-    ? null
-    : openPeople({
-        accounts: auth.accounts,
-        accountsFile: auth.accountsFile,
-        mail: auth.mail === noMail ? null : auth.mail,
-        signIn: `${publicOrigin}${auth.adapter.signInUrl('/device')}`,
-      });
   if (people) options.runtime.people = people;
-  const ciKeys = new CiKeyStore(auth.accountsFile);
   const flowOptions = { ...DEFAULT_DEVICE_FLOW, ...options.deviceFlow };
-  const flow = new DeviceFlow(store, auth.accounts, flowOptions, Date.now, ciKeys);
+  const flow = new DeviceFlow(stores.keys, auth.accounts, flowOptions, Date.now, stores.ciKeys);
   const largeChecks = openLargeChecks(options.runtime);
   const files = { largeChecks, ...options.files };
   routes = apiRoutes(options.runtime, flow, auth, publicOrigin, clientKey, files);
@@ -216,8 +223,7 @@ export async function startApiServer(options: ApiServerOptions): Promise<ApiServ
       await largeChecks.close();
       // Takes no new core work and waits for what runs (the executor of this runtime).
       await closeCore(options.runtime);
-      store?.close();
-      ciKeys.close();
+      closeStores(stores);
       if (people) {
         delete options.runtime.people;
         people.close();

@@ -116,9 +116,7 @@ export class AccountStore {
   constructor(file: string, private readonly now: () => number = Date.now) {
     if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     this.#db = new DatabaseSync(file);
-    useWal(this.#db);
-    this.#db.exec('PRAGMA foreign_keys = ON');
-    this.#db.exec(ACCOUNTS_SCHEMA);
+    useWal(this.#db, () => this.#db.exec(`PRAGMA foreign_keys = ON; ${ACCOUNTS_SCHEMA}`));
   }
 
   close(): void {
