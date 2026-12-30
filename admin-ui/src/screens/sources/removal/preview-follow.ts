@@ -46,12 +46,17 @@ export function previewFollower({ server, site, pause, show }: PreviewPorts) {
     return found;
   }
 
+  const all = async () => [...jobsIn(await server.jobs(), site), ...(await recorded())];
+
   return {
+    /** One that is being made, and ends by itself. */
+    running: async (): Promise<PreviewWork | null> => (await all()).find(isRunning) ?? null,
+
     stopped: async (): Promise<PreviewWork | null> => stoppedIn(await recorded()),
 
-    /** One that is being made comes first: it ends by itself. */
+    /** Either of them; one that is being made comes first. */
     async unfinished(): Promise<PreviewWork | null> {
-      const previews = [...jobsIn(await server.jobs(), site), ...(await recorded())];
+      const previews = await all();
       return previews.find(isRunning) ?? stoppedIn(previews);
     },
 

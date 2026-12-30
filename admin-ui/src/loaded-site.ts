@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, type AdminApi } from './api/client';
 import type { SiteView } from './api/types';
+import { siteReads } from './site-reads';
 
 interface Wanted {
   siteId: string | null;
@@ -26,6 +27,7 @@ function textOf(error: unknown, siteId: string): string {
 export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Wanted) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [siteError, setSiteError] = useState<string | null>(null);
+  const [startRead] = useState(siteReads);
   const isLoaded = loaded !== null && loaded.site.id === siteId && loaded.revision === revision;
   const latest = useRef({ revision, isLoaded });
   latest.current = { revision, isLoaded };
@@ -36,6 +38,7 @@ export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Want
   }, []);
 
   const reloadSite = useCallback(async () => {
+    const isLatest = startRead();
     if (!siteId) {
       setLoaded(null);
       setSiteError(null);
@@ -43,12 +46,14 @@ export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Want
     }
     const of = latest.current.revision;
     try {
-      show(await api.site(siteId), of);
+      const site = await api.site(siteId);
+      if (isLatest()) show(site, of);
     } catch (error) {
+      if (!isLatest()) return;
       setLoaded(null);
       setSiteError(textOf(error, siteId));
     }
-  }, [api, siteId, show]);
+  }, [api, siteId, show, startRead]);
 
   useEffect(() => {
     // Shown with these settings already (refresh-in-place.ts): a second read could fail, and take the screen away with
@@ -58,5 +63,5 @@ export function useLoadedSite(api: AdminApi, { siteId, revision, isReady }: Want
     void reloadSite();
   }, [isReady, reloadSite, revision, siteId]);
 
-  return { site: isLoaded ? loaded.site : null, siteError, reloadSite, show };
+  return { site: isLoaded ? loaded.site : null, siteError, reloadSite, show, shown: { siteId, revision, startRead } };
 }

@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import type { AdminApi } from './api/client';
 import type { CdnProvidersView, PluginRegistryView, ProjectView, SiteView } from './api/types';
+import type { StartRead } from './site-reads';
 
 const NO_PLUGINS: PluginRegistryView = { plugins: [], planned: [] };
 
@@ -25,12 +26,14 @@ interface Shown {
   siteId: string | null;
   /** Of the settings that are loaded. */
   revision: string | null;
+  /** Numbers the reads of the site, together with the ordinary reloads (loaded-site.ts). */
+  startRead: StartRead;
 }
 
 /**
  * `shownRevision`: the revision the screen was drawn for, for its key. `show` takes everything that was read at
- * once, so the screen never sees a site of other settings. False: another site is open by now, and nothing was
- * shown.
+ * once, so the screen never sees a site of other settings. False: another site is open by now, or was read again
+ * since, and nothing was shown.
  */
 export function useRefreshInPlace(
   api: AdminApi,
@@ -41,17 +44,19 @@ export function useRefreshInPlace(
   const shownRevision = kept !== null && kept.revision === shown.revision ? kept.as : shown.revision;
   const latest = useRef({ siteId: shown.siteId, shownRevision, show });
   latest.current = { siteId: shown.siteId, shownRevision, show };
+  const { startRead } = shown;
   const refreshInPlace = useCallback(
     async (siteId: string): Promise<boolean> => {
+      const isLatest = startRead();
       const read = await readInstallation(api);
       const site = await api.site(siteId);
       const now = latest.current;
-      if (now.siteId !== siteId) return false;
+      if (now.siteId !== siteId || !isLatest()) return false;
       setKept({ revision: read.project.revision, as: now.shownRevision });
       now.show({ ...read, site });
       return true;
     },
-    [api],
+    [api, startRead],
   );
   return { shownRevision, refreshInPlace };
 }

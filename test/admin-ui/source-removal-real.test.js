@@ -144,7 +144,10 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await site.writeSettings(settings);
     await agree(view, 'drive');
     await view.dialog.getByTestId('removal-again').waitFor(STEP);
-    assert.match(await view.dialog.getByTestId('removal-again').innerText(), /settings changed since they were read/);
+    assert.match(
+      await view.dialog.getByTestId('removal-again').innerText(),
+      /it is another one\. That step was not started/,
+    );
     assert.equal(await view.dialog.getByTestId('removal-confirm-id').inputValue(), '', 'the old answer is gone');
     assert.equal((await site.plan('drive')).retired, undefined, 'nothing was written');
     await agree(view, 'drive');
@@ -205,7 +208,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     assert.notEqual((await site.plan('docs')).retired, undefined);
   });
 
-  test('a second tab finished it: the old question of the first one replaces no preview', async (t) => {
+  test('a second tab finished it: the old question of the first one sends nothing', async (t) => {
     const prepare = async (site) => {
       await site.remove('drive', (await site.plan('drive')).expect);
     };
@@ -221,7 +224,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await agree(first, 'drive');
     await bodyIn(first, 'ended').waitFor(STEP);
     assert.equal(await site.previewNow(), theirs, 'the preview of the second tab stays');
-    assert.deepEqual(first.names(), ['channels.preview'], 'refused by the server, and not sent again');
+    assert.deepEqual(first.names(), [], 'the plan is read again first');
   });
 
   test('hidden while it works: a draft of another source stays, and is saved with the settings of now', async (t) => {
@@ -361,6 +364,66 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
     await leftOf(view, 'drive', 'waiting').waitFor(STEP);
     assert.equal(await view.page.getByTestId('removed-sources-failed').count(), 0);
   });
+
+  test('what the account may do cannot be read: the removal that ended is not «Reading…» for good', async (t) => {
+    const { admin, open } = await dashboard(t);
+    const view = await open();
+    const release = await holdPreview(view);
+    await askToRemove(view, 'drive');
+    await agree(view, 'drive');
+    await previewStep(view).waitFor(STEP);
+    await view.dialog.getByRole('button', { name: 'Hide' }).click();
+    await view.page.goto(`${admin.origin}/#/sites/a/history`);
+    await view.page.route(/\/api\/rpc\/sites\.access\?/, (route) => route.abort());
+    await view.sources();
+    release();
+    const failed = view.page.getByTestId('removed-sources-failed');
+    await failed.getByText(/What your account may do here could not be read/).waitFor(STEP);
+    await leftOf(view, 'drive', 'unread').waitFor(STEP);
+    await view.page.unroute(/\/api\/rpc\/sites\.access\?/);
+    await failed.getByRole('button', { name: 'Try again' }).click();
+    await leftOf(view, 'drive', 'waiting').waitFor(STEP);
+    assert.equal(await failed.count(), 0);
+  });
+
+  for (const answer of ['fails', 'tells of the old settings']) {
+    test(`a read of the site from before the removal ended ${answer}: an open draft stays`, async (t) => {
+      const { open } = await dashboard(t);
+      const view = await open();
+      const { page } = view;
+      const release = await holdPreview(view);
+      await askToRemove(view, 'drive');
+      await agree(view, 'drive');
+      await previewStep(view).waitFor(STEP);
+      await view.dialog.getByRole('button', { name: 'Hide' }).click();
+      let answerLate;
+      const late = new Promise((resolve) => (answerLate = resolve));
+      const hold = async (route) => {
+        const response = await route.fetch();
+        await late;
+        await (answer === 'fails' ? route.abort() : route.fulfill({ response }));
+      };
+      // An update that ends reads the site again; that read is the slow one.
+      const slow = page.waitForRequest('**/api/sites/a', STEP);
+      await page.route('**/api/sites/a', hold, { times: 1 });
+      await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
+      await page.getByRole('button', { name: 'Update', exact: true }).click();
+      await slow;
+      release();
+      await page
+        .locator('li[data-removed-source="drive"]:not([data-state="working"], [data-state="reading"])')
+        .waitFor(STEP);
+      await page.locator('li[data-source="git"]').getByTestId('source-menu-button').click();
+      await page.locator('li[data-source="git"]').getByRole('button', { name: 'Edit settings' }).click();
+      const name = page.getByRole('textbox', { name: 'Display name' });
+      await name.fill('Handbook');
+      answerLate();
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(500);
+      assert.equal(await name.inputValue(), 'Handbook');
+      assert.deepEqual(view.problems, []);
+    });
+  }
 
   test('an open draft stays when a second read of the site would fail', async (t) => {
     const { open } = await dashboard(t);

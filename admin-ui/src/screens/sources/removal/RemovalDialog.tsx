@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 
 import type { RemovePlan } from '../../../api/source-removal-types';
 import { RemovalBody, type TypedId } from './RemovalBody';
-import { type RemovalState, isRepair, planOf } from './removal-run';
+import { isRepair } from './plan-steps';
+import { type RemovalState, planOf } from './removal-run';
 import { statusText, titleOf } from './removal-texts';
 import type { OpenRemoval } from './site-removals';
 

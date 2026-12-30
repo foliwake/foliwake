@@ -5,7 +5,8 @@ import { type FormEvent, useId } from 'react';
 import { RecoverAction } from '../../../recovery/RecoverAction';
 import { StepList } from '../../storage/run/StepList';
 import { PlanView, Refusals, Warnings } from './PlanView';
-import { type RemovalState, type RemovalView, isRepair } from './removal-run';
+import { isRepair } from './plan-steps';
+import type { RemovalState, RemovalView } from './removal-run';
 import { againText, doneText, endText, statusText, stepLines, thenText } from './removal-texts';
 
 import { ProblemList } from '@/components/problem-list';
@@ -109,10 +110,10 @@ function WorkingBody({ view, state }: BodyProps<Working>) {
 function StoppedBody({ view, state: { plan, preview } }: BodyProps<Stopped>) {
   return (
     <>
-      <Steps view={view} />
+      {plan.retired ? <Steps view={view} /> : null}
       <p>
-        <strong>The preview of every page stopped halfway.</strong> Finish it first. Then the plan is read again, and
-        you go on from there.
+        <strong>A preview stopped halfway.</strong> Finish it first. Then the plan is read again, and you go on from
+        there.
       </p>
       <RecoverAction siteId={plan.site} target={{ kind: 'operation', id: preview.id }} onSettled={() => undefined} />
     </>

@@ -127,7 +127,7 @@ function WorkingRow({ removal, show }: { removal: OpenRemoval; show: SourceRemov
 }
 
 export function RemovedSources({ site, removals }: { site: string; removals: SourceRemovals }) {
-  const { rows, working, settled, open, show, readAgain, takeFocus } = removals;
+  const { rows, working, settled, open, show, readAgain, takeFocus, isAccessUnread } = removals;
   useEffect(() => {
     if (rows.isWhole === null) return;
     const source = takeFocus();
@@ -137,7 +137,8 @@ export function RemovedSources({ site, removals }: { site: string; removals: Sou
   const isElsewhere = new Set([...working, ...over, ...(open ? [open] : [])].map((one) => one.source));
   const left = rows.rows.filter((row) => !isElsewhere.has(row.source));
   const shared = { site, show, onFinished: readAgain };
-  const failed = rows.isWhole === false ? <ReadFailed onAgain={readAgain} /> : null;
+  const isUnread = isAccessUnread || rows.isWhole === false;
+  const failed = isUnread ? <ReadFailed isAccess={isAccessUnread} onAgain={readAgain} /> : null;
   if (working.length + over.length + left.length === 0) return failed;
   return (
     <section className="grid gap-2" aria-labelledby="removed-sources" data-testid="removed-sources">
@@ -151,7 +152,7 @@ export function RemovedSources({ site, removals }: { site: string; removals: Sou
           );
         })}
         {over.map(({ source, name }) => (
-          <LeftRow key={source} row={settledRow(source, rows.isWhole === false)} name={name} {...shared} />
+          <LeftRow key={source} row={settledRow(source, isUnread)} name={name} {...shared} />
         ))}
         {left.map((row) => (
           <LeftRow key={row.source} row={row} {...shared} />
@@ -162,10 +163,12 @@ export function RemovedSources({ site, removals }: { site: string; removals: Sou
   );
 }
 
-function ReadFailed({ onAgain }: { onAgain: () => void }) {
+function ReadFailed({ isAccess, onAgain }: { isAccess: boolean; onAgain: () => void }) {
   return (
     <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-sm" data-testid="removed-sources-failed">
-      Whether a removal is not finished, or was lost, could not be read.
+      {isAccess
+        ? 'What your account may do here could not be read, so removals are not shown.'
+        : 'Whether a removal is not finished, or was lost, could not be read.'}
       <Button type="button" variant="outline" size="sm" onClick={onAgain}>
         Try again
       </Button>

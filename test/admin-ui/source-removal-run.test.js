@@ -8,6 +8,7 @@ import { RemovalServer, failure, jobOf, network } from './source-removal-server.
 import { importSource } from './ts-source.js';
 
 const { RemovalRun } = await importSource('screens/sources/removal/removal-run.ts');
+const { isSamePlan } = await importSource('screens/sources/removal/plan-steps.ts');
 const { isOwnChange } = await importSource('screens/sources/removal/own-change.ts');
 
 let isClosed = false;
@@ -51,6 +52,13 @@ function start(server = new RemovalServer()) {
 }
 
 const names = (server) => server.sent.map((one) => one.name);
+
+/** A server that took the source out already. */
+function stepped() {
+  const server = new RemovalServer();
+  server.step(server.plan().expect);
+  return server;
+}
 
 describe('the whole way', () => {
   test('nothing is sent before the yes; then remove, one preview of every page, compare, and the date', async () => {
@@ -134,6 +142,54 @@ describe('the yes counts only while nothing but these steps changed the plan', (
       assert.deepEqual(server.sent[1].expect, second.plan.expect);
     });
   }
+
+  /** The source is out, and the preview after it was made: only the comparison is left. */
+  function comparisonLeft() {
+    const server = new RemovalServer();
+    server.step(server.plan().expect);
+    server.madeAfter = server.preview;
+    return server;
+  }
+
+  for (const [what, server, change] of [
+    ['a removal', new RemovalServer(), (one) => one.editSettings()],
+    ['a preview', stepped(), (one) => one.editSettings()],
+    ['a comparison', comparisonLeft(), (one) => void (one.difference = 'Made from other snapshots.')],
+    ['a repair', Object.assign(new RemovalServer(), { lost: ['docs'] }), (one) => one.lost.push('wiki')],
+  ]) {
+    test(`changed while the question about ${what} was open: nothing is sent, and it is asked again`, async () => {
+      const { run, until, yes } = start(server);
+      const first = await until('asking');
+      change(server);
+      await yes();
+      const second = await until('asking');
+      assert.deepEqual(names(server), []);
+      assert.equal(second.again, 'changed');
+      assert.notDeepEqual(second.plan, first.plan);
+      assert.match(run.view.notice, /That step was not started/);
+    });
+  }
+
+  test('a yes to a comparison alone never makes a preview', async () => {
+    const server = comparisonLeft();
+    // Another source is updated after the plan was read, right before core compares.
+    server.before.remove = [() => void (server.difference = 'Made from other snapshots.')];
+    const { until, yes } = start(server);
+    assert.equal((await until('asking')).plan.next, 'remove');
+    await yes();
+    const asked = await until('asking');
+    assert.deepEqual([asked.again, asked.plan.next], ['changed', 'preview']);
+    assert.deepEqual(names(server), ['remove']);
+  });
+
+  test('which plans are the same one', () => {
+    const plan = new RemovalServer().plan();
+    const warned = { ...plan, warnings: [{ code: 'SOURCE_REMOVE_INTEGRATION', message: 'Stop it.' }] };
+    assert.equal(isSamePlan(plan, structuredClone(plan)), true);
+    assert.equal(isSamePlan(warned, plan), true, 'a warning is gone');
+    assert.equal(isSamePlan(plan, warned), false, 'a new one was not shown');
+    assert.equal(isSamePlan(plan, { ...plan, pages: { ...plan.pages, previewOnly: 9 } }), false);
+  });
 
   test('settings changed by somebody else during the preview: asked before the comparison', async () => {
     const server = new RemovalServer();
@@ -233,7 +289,22 @@ describe('the preview', () => {
     assert.deepEqual(names(server), []);
   });
 
-  test('an old question answered after somebody else finished the removal: their preview stays', async () => {
+  test('somebody else finishes the removal right before the preview is asked for: theirs stays', async () => {
+    const server = stepped();
+    server.before.preview = [
+      () => void Object.assign(server, { preview: 'sr_theirs', madeAfter: 'sr_theirs', checked: true }),
+    ];
+    const { run, over, yes } = start(server);
+    await yes();
+    await over;
+    assert.equal(server.preview, 'sr_theirs');
+    assert.deepEqual(names(server), ['preview'], 'refused, and not sent again');
+    assert.equal(run.view.state.outcome, 'waiting');
+    assert.equal(run.view.notice, 'The preview changed.');
+    assert.deepEqual(run.view.steps, [], 'this run did nothing');
+  });
+
+  test('an old question answered after somebody else finished the removal: nothing is sent', async () => {
     const server = new RemovalServer();
     server.step(server.plan().expect);
     const { run, over, until, yes } = start(server);
@@ -245,9 +316,8 @@ describe('the preview', () => {
     await yes();
     await over;
     assert.equal(server.preview, 'sr_theirs');
-    assert.deepEqual(names(server), ['preview'], 'refused, and not sent again');
+    assert.deepEqual(names(server), []);
     assert.equal(run.view.state.outcome, 'waiting');
-    assert.equal(run.view.notice, 'The preview changed.');
     assert.deepEqual(run.view.steps, [], 'this run did nothing');
   });
 
@@ -386,6 +456,63 @@ describe('a preview whose work stopped halfway', { timeout: 20_000 }, () => {
     await yes();
     await until('stopped');
     assert.deepEqual(names(server), []);
+  });
+
+  /** The server died after the preview was there, and before its operation ended. */
+  function madeButOpen() {
+    const server = stoppedBefore('abandoned');
+    server.madeAfter = server.preview;
+    return server;
+  }
+
+  test('its preview is there already, so only the comparison is left: finished first all the same', async () => {
+    const server = madeButOpen();
+    assert.equal(server.plan().next, 'remove');
+    const { over, until, yes } = start(server);
+    await until('stopped');
+    server.recover('cancelled');
+    await yes();
+    await over;
+    assert.deepEqual(names(server), ['remove']);
+  });
+
+  test('the same, and its list could not be read before the question: found before anything is sent', async () => {
+    const server = madeButOpen();
+    server.before.operations = [
+      () => {
+        throw network();
+      },
+    ];
+    const { until, yes } = start(server);
+    await yes();
+    await until('stopped');
+    assert.deepEqual(names(server), []);
+  });
+
+  test('the plan is blocked by the work that stopped: it can be finished here', async () => {
+    const server = new RemovalServer();
+    server.previewStates = ['abandoned'];
+    server.accept();
+    server.refusals = [{ code: 'SOURCE_REMOVE_UNFINISHED', message: 'Work has not finished.', pages: [], more: 0 }];
+    const { until } = start(server);
+    await until('stopped');
+    server.refusals = [];
+    server.recover('cancelled');
+    assert.equal((await until('asking')).plan.next, 'remove');
+    assert.deepEqual(names(server), []);
+  });
+
+  test('two that stopped, one after the other: the second one is the one to finish then', async () => {
+    const server = stoppedBefore('abandoned');
+    const [second] = server.operations;
+    server.previewStates = ['abandoned'];
+    const first = server.accept();
+    const { states, until } = start(server);
+    assert.equal((await until('stopped')).preview.id, first.id);
+    server.recover('failed', first);
+    while (states.at(-1).preview?.id !== second.id) await turn();
+    server.recover('failed', second);
+    await until('asking');
   });
 
   test('its first answer was lost too: the same', async () => {

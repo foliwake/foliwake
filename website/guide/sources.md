@@ -211,16 +211,21 @@ moved to another source and the old one is never needed again, take it out:
    publishes.
 4. Its files go about a week later. **Removed sources**, under the list, says when.
 
-Your yes covers the later steps as long as nothing else changes the plan. When the settings, the preview or the removal
-changed meanwhile, or an answer of the server was lost, the plan of now is shown and you are asked again.
+Your yes covers the steps the question names, and no others: a yes to comparing the preview never makes a new one.
+Right before each step that changes something, the plan is read again. When it is not the one you agreed to, or an
+answer of the server was lost, that step is not started, and you are asked about the plan of now. The server itself
+checks once more that the preview is the same one, and, when it takes the source out or compares, that the settings
+are. It does not check the settings when it makes the preview: one that starts in the moment they are saved may be
+made with the new ones. You are asked again after it then.
 
 You can close the dialog, or the whole page, at any moment. A removal that is not finished stays under **Removed
 sources** with **Go on…**, which starts with what the plan says now; steps that are done are not repeated. A preview that
 failed or was cancelled is not made again by itself.
 
 When the server stopped while it made the preview, or the storage did not say whether it arrived, the dialog and the
-row say that the removal stopped halfway and offer [**Finish it**](/guide/preview-publish#finish-what-stopped-halfway).
-Nothing else is started before that. Then the plan is read again, and you confirm what it says now.
+row say that it stopped halfway, also when the preview is there already, and offer
+[**Finish it**](/guide/preview-publish#finish-what-stopped-halfway). Nothing else is started before that. Then the plan is read
+again, and you confirm what it says now.
 
 From the command line, `foliwake source remove <source-id>` does steps 2 to 4: it shows the plan (`--dry-run`: only
 that), asks for the source's ID, makes the preview and lets the server compare it. It never publishes. When something

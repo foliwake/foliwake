@@ -137,7 +137,7 @@ export function App() {
     }
   }, [loadAll, toast]);
 
-  const { shownRevision, refreshInPlace } = useRefreshInPlace(api, { siteId: selectedId, revision }, (read) => {
+  const { shownRevision, refreshInPlace } = useRefreshInPlace(api, loaded.shown, (read) => {
     setProject(read.project);
     setPlugins(read.plugins);
     setCdn(read.cdn);

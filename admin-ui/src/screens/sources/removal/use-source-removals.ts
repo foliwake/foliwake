@@ -6,7 +6,7 @@ import type { CoreClient } from '../../../api/core';
 import type { RemovePlan } from '../../../api/source-removal-types';
 import type { Job, SiteView } from '../../../api/types';
 import { useApp } from '../../../app-context';
-import { useCore, useSiteAccess } from '../../live-change/use-live-change';
+import { useCore, useSiteAccessRead } from '../../live-change/use-live-change';
 import { planIn } from './answers';
 import { stoppedIn } from './preview-follow';
 import { operationsIn } from './preview-work';
@@ -17,6 +17,7 @@ import {
   candidatesOf,
   isProbeUnread,
   isRefusedForLost,
+  isUnderway,
   rowOf,
   rowsOf,
   withStopped,
@@ -32,6 +33,8 @@ export interface RowsRead {
 export interface SourceRemovals {
   /** Null: not known, or the server cannot say. */
   isAllowed: boolean | null;
+  /** What the account may do could not be read; `readAgain` begins with it. */
+  isAccessUnread: boolean;
   open: OpenRemoval | null;
   working: OpenRemoval[];
   /** Over, and what is left of them is not read yet. */
@@ -61,26 +64,24 @@ async function stoppedPreview(core: CoreClient, site: string): Promise<string | 
   );
 }
 
-async function readRows(core: CoreClient, site: SiteView, isRefused: boolean): Promise<RowsRead> {
+async function readRows(core: CoreClient, site: SiteView): Promise<RowsRead> {
   const { retired = [] } = await core.sourcesList(site.id);
-  const read: { candidate: Candidate; plan: RemovePlan | null }[] = [];
+  const read: { row: RemovedRow | null; plan: RemovePlan | null }[] = [];
+  let isWhole = true;
   // One after the other: each plan looks at releases and folders.
-  for (const candidate of candidatesOf(site, retired, isRefused)) {
+  for (const candidate of candidatesOf(site, retired)) {
     const plan = await planNow(core, site.id, candidate).catch(() => null);
-    read.push({ candidate, plan });
+    if (isProbeUnread(candidate, plan)) isWhole = false;
+    read.push({ row: rowOf(candidate, plan), plan });
   }
-  const isWaiting = read.some(({ plan }) => plan?.next === 'preview');
-  const stopped = isWaiting ? await stoppedPreview(core, site.id) : null;
-  return {
-    rows: rowsOf(read.map(({ candidate, plan }) => withStopped(rowOf(candidate, plan), plan, stopped))),
-    isWhole: !read.some(({ candidate, plan }) => isProbeUnread(candidate, plan)),
-  };
+  const stopped = read.some(({ row, plan }) => isUnderway(row, plan)) ? await stoppedPreview(core, site.id) : null;
+  return { rows: rowsOf(read.map(({ row, plan }) => withStopped(row, plan, stopped))), isWhole };
 }
 
 interface RowsWanted {
   site: SiteView;
   isAllowed: boolean;
-  /** Work was refused for a lost removal. */
+  /** Work was refused for a lost removal: the rows are read again. */
   isRefused: boolean;
   /** Another value reads them again. */
   mark: number;
@@ -107,7 +108,7 @@ function useRows(removals: SiteRemovals, { site, isAllowed, isRefused, mark, onF
       onFresh();
     };
     const readAll = async () => {
-      const now = await readRows(core, site, isRefused);
+      const now = await readRows(core, site);
       if (!isCurrent) return;
       setRead(now);
       removals.forgetSettled();
@@ -123,12 +124,12 @@ function useRows(removals: SiteRemovals, { site, isAllowed, isRefused, mark, onF
 /** `onFresh`: the settings and the site were read again after a removal. */
 export function useSourceRemovals(site: SiteView, jobs: readonly Job[], onFresh: () => void): SourceRemovals {
   const { api } = useApp();
-  const access = useSiteAccess(site.id);
+  const { access, isFailed: isAccessUnread, readAgain: readAccess } = useSiteAccessRead(site.id);
   const isAllowed = access?.actions['site.admin'] ?? null;
   const removals = removalsOf(api, site.id, () => removalServer(api, site.id));
   useSyncExternalStore(removals.subscribe, () => removals.version);
   const [mark, setMark] = useState(0);
-  const readAgain = useCallback(() => setMark((now) => now + 1), []);
+  const readRowsAgain = useCallback(() => setMark((now) => now + 1), []);
   const rows = useRows(removals, {
     site,
     isAllowed: isAllowed === true,
@@ -143,6 +144,7 @@ export function useSourceRemovals(site: SiteView, jobs: readonly Job[], onFresh:
   }, [removals]);
   return {
     isAllowed,
+    isAccessUnread,
     open: removals.open,
     working: removals.working(),
     settled: removals.settled(),
@@ -150,7 +152,8 @@ export function useSourceRemovals(site: SiteView, jobs: readonly Job[], onFresh:
     show: (source, name) => removals.show(source, name),
     startAgain: () => removals.startAgain(),
     hide: () => removals.hide(),
-    readAgain,
+    // The rows follow by themselves once it is known who may read them.
+    readAgain: isAccessUnread ? readAccess : readRowsAgain,
     takeFocus,
   };
 }

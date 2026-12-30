@@ -131,11 +131,14 @@ describe('what is left under the list of sources', () => {
     assert.equal(rowOf(drive, null, NOW).state, 'unread', 'a plan that cannot be read is not silence');
   });
 
-  test('a preview that stopped halfway is told by a removal that needs one, and by no other row', () => {
+  test('a preview that stopped halfway is told by a removal that has to go on, and by no other row', () => {
     const row = withStopped(rowOf(drive, OUT, NOW), OUT, 'op_1');
     assert.deepEqual([row.state, row.title, row.stopped], ['stopped', 'Removal stopped halfway', 'op_1']);
     assert.equal(withStopped(rowOf(drive, OUT, NOW), OUT, null).state, 'unfinished');
+    const compare = { ...OUT, next: 'remove', inSettings: false };
+    assert.equal(withStopped(rowOf(drive, compare, NOW), compare, 'op_1').state, 'stopped', 'also when it is there');
     assert.equal(withStopped(rowOf(drive, WAITING, NOW), WAITING, 'op_1').state, 'waiting');
+    assert.equal(withStopped(rowOf(drive, PLAN, NOW), PLAN, 'op_1').state, 'unfinished', 'never taken out');
     assert.equal(withStopped(null, null, 'op_1'), null);
   });
 
@@ -146,7 +149,6 @@ describe('what is left under the list of sources', () => {
       asked.map((one) => one.source),
       ['drive', 'docs'],
     );
-    assert.deepEqual(candidatesOf({ sources: [folder] }, []), []);
   });
 
   test('nothing tells of a removal: one source is asked, a paused one first, and shown only for lost removals', () => {
@@ -164,11 +166,15 @@ describe('what is left under the list of sources', () => {
     assert.deepEqual(asked, [{ source: 'drive', plugin: 'google-docs', isProbe: true }]);
   });
 
-  test('a site with one folder is asked only after work was refused for a lost removal', () => {
-    const refused = isRefusedForLost([{ code: null }, { code: 'SOURCE_RETIREMENT_LOST' }]);
-    assert.deepEqual([refused, isRefusedForLost([{ code: 'SOURCE_NOT_SYNCED' }])], [true, false]);
-    assert.deepEqual(candidatesOf({ sources: [folder] }, [], false), []);
-    assert.equal(candidatesOf({ sources: [folder] }, [], refused).length, 1);
+  test('a site with one folder is asked too', () => {
+    const asked = [{ source: 'content', plugin: 'local-markdown', isProbe: true }];
+    assert.deepEqual(candidatesOf({ sources: [folder] }, []), asked);
+    assert.deepEqual(candidatesOf({ sources: [] }, []), []);
+  });
+
+  test('work that was refused for a lost removal is known by its code', () => {
+    assert.equal(isRefusedForLost([{ code: null }, { code: 'SOURCE_RETIREMENT_LOST' }]), true);
+    assert.equal(isRefusedForLost([{ code: 'SOURCE_NOT_SYNCED' }]), false);
   });
 
   test('a probe without an answer is told', () => {

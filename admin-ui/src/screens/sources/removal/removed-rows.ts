@@ -2,7 +2,7 @@
 // server tells which removals are not finished, so the plan of each candidate is asked for. No React here.
 import type { RemovePlan, RetiredSource } from '../../../api/source-removal-types';
 import type { Job, SiteView, SourceView } from '../../../api/types';
-import { isRepair } from './removal-run';
+import { isRepair } from './plan-steps';
 import { STOPPED, filesGoText, quoted } from './removal-texts';
 
 export interface Candidate {
@@ -46,14 +46,11 @@ export function listedSources(site: Pick<SiteView, 'sources' | 'diagnostics'>, o
 /**
  * Any plan tells the removals that were lost. When both the settings and the state folder are older copies, nothing
  * else does: the source is listed as if it had never been removed, and even the ledger may be empty again. So one is
- * always asked about, a paused one first, as it was paused then. A site with one folder keeps no ledger, and its plan
- * could not tell: it is asked only when work was refused for a lost removal.
+ * always asked about, a paused one first, as it was paused then, and the folder of a site that has nothing else.
  */
-function probeOf({ sources }: Pick<SiteView, 'sources'>, isRefusedForLost: boolean): Candidate[] {
-  const isOneFolder = sources.length === 1 && sources[0]?.plugin === 'local-markdown';
+function probeOf({ sources }: Pick<SiteView, 'sources'>): Candidate[] {
   const asked = sources.find(isRemovalOffered) ?? sources[0];
-  if (asked === undefined || (isOneFolder && !isRefusedForLost)) return [];
-  return [{ source: asked.id, plugin: asked.plugin, isProbe: true }];
+  return asked === undefined ? [] : [{ source: asked.id, plugin: asked.plugin, isProbe: true }];
 }
 
 /** Whether an update or a preview of the dashboard was refused because a removal was lost. */
@@ -67,7 +64,6 @@ export const isRefusedForLost = (jobs: readonly Pick<Job, 'code'>[]): boolean =>
 export function candidatesOf(
   site: Pick<SiteView, 'sources' | 'identity'>,
   retired: readonly RetiredSource[],
-  isRefused = false,
 ): Candidate[] {
   const named = new Set([...site.sources.map((one) => one.id), ...retired.map((one) => one.id)]);
   const missing = (site.identity?.boundSources ?? []).filter((one) => !named.has(one.source));
@@ -75,7 +71,7 @@ export function candidatesOf(
     ...retired.map(({ id, plugin }) => ({ source: id, plugin, isProbe: false })),
     ...missing.map(({ source, plugin }) => ({ source, plugin, isProbe: false })),
   ];
-  return found.length > 0 ? found : probeOf(site, isRefused);
+  return found.length > 0 ? found : probeOf(site);
 }
 
 /** The plan of a source in use cannot tell what was lost while the published releases cannot be read. */
@@ -105,9 +101,13 @@ export function rowOf(candidate: Candidate, plan: RemovePlan | null, now: Date =
   return row('unfinished', 'Removal not finished', 'its files stay until it is');
 }
 
-/** The row of a removal that needs a preview while one stopped halfway (`stopped`: its operation). */
+/** Whether somebody has to go on with the removal: what stopped halfway is finished first, whatever comes next. */
+export const isUnderway = (row: RemovedRow | null, plan: RemovePlan | null): row is RemovedRow =>
+  row?.state === 'unfinished' && plan?.retired !== undefined;
+
+/** The row of a removal that has to go on while a preview stopped halfway (`stopped`: its operation). */
 export function withStopped(row: RemovedRow | null, plan: RemovePlan | null, stopped: string | null) {
-  if (row === null || stopped === null || plan?.next !== 'preview') return row;
+  if (!isUnderway(row, plan) || stopped === null) return row;
   return { ...row, ...STOPPED, state: 'stopped' as const, stopped };
 }
 

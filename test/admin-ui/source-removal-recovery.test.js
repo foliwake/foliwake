@@ -159,6 +159,31 @@ describe('a removal whose preview stopped halfway', { timeout: 600_000 }, () => 
     assert.deepEqual(all.problems, []);
   });
 
+  test('the server died when the preview was there already: it is finished before the comparison', async (t) => {
+    const all = await dashboard(t);
+    const { site, sent } = all;
+    await site.remove('drive', (await site.plan('drive')).expect);
+    await site.startPreview();
+    const [{ id }] = site.sql("SELECT id FROM core_operations WHERE kind = 'preview' ORDER BY rowid DESC LIMIT 1");
+    const died = "SET state = 'running', result = NULL, finished_at = NULL, lease_until = 1";
+    site.sql(`UPDATE core_operations ${died} WHERE id = ?`, id);
+    assert.equal((await site.plan('drive')).next, 'remove', 'only the comparison is left');
+    const view = await all.open();
+    await rowOf(view, 'stopped').getByTestId('recover-button').waitFor(STEP);
+    await rowOf(view, 'stopped')
+      .getByRole('button', { name: /^Go on…/ })
+      .click();
+    await bodyIn(view, 'stopped').waitFor(STEP);
+    await view.dialog.getByTestId('recover-button').click();
+    await bodyIn(view, 'asking').waitFor(STEP);
+    assert.match(await view.dialog.getByTestId('removal-again').innerText(), /The preview was made after all/);
+    await agree(view);
+    await bodyIn(view, 'ended').waitFor(STEP);
+    assert.deepEqual(sent, ['operations.recover', 'sources.remove'], 'no other preview');
+    const closed = await site.core((core) => core.operations.get({ site: 'a', id }));
+    assert.equal(closed.state, 'succeeded');
+  });
+
   for (const state of ['running', 'unknown']) {
     test(`a page opened later (${state}): finished in its row or in the dialog, before any question`, async (t) => {
       const all = await dashboard(t);

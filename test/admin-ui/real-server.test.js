@@ -61,7 +61,18 @@ after(async () => {
   if (project) await rm(project.dir, { recursive: true, force: true });
 });
 
-async function openPage() {
+/** The site a request asks a removal plan for; null: it asks for something else. */
+function planAskedFor(url) {
+  const { pathname, searchParams } = new URL(url, 'http://127.0.0.1');
+  if (pathname !== '/api/rpc/sources.removePlan') return null;
+  return JSON.parse(searchParams.get('input') ?? '{}').site ?? null;
+}
+
+/**
+ * `withoutStorage`: the one site of the test whose storage does not exist, so its plan cannot tell whether a removal
+ * was lost. Only that refusal is expected; `refusedPlans` has the codes, once they are read.
+ */
+async function openPage({ withoutStorage = null } = {}) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const record = { console: [], external: [], csp: [], api: [] };
@@ -80,13 +91,18 @@ async function openPage() {
     if (m.type() !== 'error' && m.type() !== 'warning') return;
     // Expected API refusals of the flows under test (session ended, conflict, deliberate 403 probe).
     if (/status of (401|403|409|422)/.test(m.text()) && m.location().url.includes('/api/')) return;
-    // Whether `sigma` lost the removal of a source is asked, and its storage, which does not exist, cannot tell.
-    if (/status of 503/.test(m.text()) && m.location().url.includes('/api/rpc/sources.removePlan')) return;
+    const isPlanRefused = /status of 503/.test(m.text()) && withoutStorage !== null;
+    if (isPlanRefused && planAskedFor(m.location().url) === withoutStorage) return;
     record.console.push(`${m.type()}: ${m.text()} (${m.location().url})`);
   });
   page.on('pageerror', (e) => record.console.push(`pageerror: ${e.message}`));
   page.on('request', (r) => {
     if (r.url().includes('/api/')) record.api.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  });
+  page.refusedPlans = [];
+  page.on('response', (response) => {
+    if (planAskedFor(response.url()) === null || response.status() !== 503) return;
+    page.refusedPlans.push(response.json().then((body) => body.error.data.coreError.code));
   });
   page.collectCsp = async () => record.csp.push(...(await page.evaluate(() => window.__csp ?? [])));
   page.record = record;
@@ -196,7 +212,7 @@ describe('admin dashboard against a real `foliwake admin`', () => {
   });
 
   test('single-folder site: the folder is editable in its source drawer; the plugin catalog lists installed, unavailable and planned plugins with the registry problem', async () => {
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ withoutStorage: 'beta' });
     await signIn(page);
     await go(page, '#/sites/beta/sources');
     await page.locator('li[data-source="content"]').waitFor();
@@ -227,13 +243,16 @@ describe('admin dashboard against a real `foliwake admin`', () => {
   });
 
   test('sources site: four separate states, operator settings read-only, diagnostics; check passes (labelled), Git check is "not supported" (no Git transport in this build); add and edit a source through the schema form', async () => {
-    const { page, context } = await openPage();
+    const { page, context } = await openPage({ withoutStorage: 'sigma' });
     await signIn(page);
     await go(page, '#/sites/sigma/sources');
     await page.locator('li[data-source="guides"]').waitFor();
     await openDisclosure(page, 'sources-more');
     assert.match(await page.getByTestId('site-diagnostics').innerText(), /SOURCE_PLUGIN_UNAVAILABLE \(source wiki\)/);
     await page.getByTestId('removed-sources-failed').waitFor();
+    // No bucket, or no store at all where the test runs.
+    const refused = await Promise.all(page.refusedPlans);
+    assert.ok(refused.length > 0 && refused.every((code) => /^STORE_(MISSING|UNAVAILABLE)$/.test(code)), `${refused}`);
     assert.match(await page.getByTestId('removal-guidance').innerText(), /choose Remove source… under ⋯/);
     // Each source's states are under Details in its drawer.
     let guides = await openSourceDetails(page, 'guides');

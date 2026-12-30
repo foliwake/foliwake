@@ -270,8 +270,12 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   - **Removed sources** is worked out from the plan of each source that was ever removed, so it takes longer to appear on
     a site with many of them. Only site admins see it.
   - A removal that both the settings and the state folder lost is found on **Sources** by asking for the plan of one
-    source. A site with a single local folder is asked only after an update or a preview in the dashboard was refused with
-    `SOURCE_RETIREMENT_LOST`: such a site keeps no page ledger, and its plan cannot tell.
+    source, also on a site with a single local folder. Until the storage of a site exists, its plan cannot be read, and
+    **Sources** says so.
+  - The dashboard reads the plan right before each step. The settings can still change between that read and the start
+    of the preview, and the preview is then made with the new ones; the plan is asked about again after it.
+  - When the storage did not say whether an **Update preview** of the Pages screen arrived, that is finished on Pages,
+    not on **Sources**. A removal that goes on before that makes its own preview.
   - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
     Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made

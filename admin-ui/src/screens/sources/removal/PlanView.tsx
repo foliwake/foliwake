@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { RemovalRefusal, RemovalWarning, RemovePlan } from '../../../api/source-removal-types';
 import { siteHash } from '../../../routes';
-import { isRepair } from './removal-run';
+import { isRepair } from './plan-steps';
 import { goesLines, quoted, staysLines, takenOutText } from './removal-texts';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';

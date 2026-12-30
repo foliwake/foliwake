@@ -9,15 +9,18 @@
 // A preview whose work stopped halfway is not waited for as one that runs: the run says so, and goes on once a person
 // had it finished (recovery/). The plan is then read anew and asked about.
 //
+// One rule stands before every step that writes (`check`): nothing stopped halfway, and the plan of now is the one that
+// was agreed to. A yes covers the steps its question named; anything else is asked about again.
+//
 // Nothing is remembered outside this page: after a reload another run asks for the plan and goes on from there. No
 // React here: use-source-removals.ts gives it to the views, test/admin-ui/source-removal-run.test.js runs it in node.
 import type { RemovalExpect, RemovePlan } from '../../../api/source-removal-types';
 import { codeOf, isUndecided, planIn } from './answers';
 import { isOwnChange } from './own-change';
+import { type RemovalStep, coveredBy, isRepair, isSamePlan, isSameStep, stepOf, waitsForWork } from './plan-steps';
+import { PreviewClosed, PreviewFailed, closedText } from './preview-end';
 import { type FollowedPreview, previewFollower } from './preview-follow';
 import { type PreviewWork, operationIn } from './preview-work';
-
-export type RemovalStep = 'repair' | 'remove' | 'preview' | 'compare';
 
 /**
  * How a run ended. `waiting`: all is done but for the cleanup of the server; `done`: nothing is left. The others did
@@ -91,57 +94,18 @@ const failureOf = (error: unknown): RemovalFailure => ({
 /** The plan a state is about; null while the first one is read. */
 export const planOf = (state: RemovalState): RemovePlan | null => (state.at === 'reading' ? null : state.plan);
 
-export const isRepair = ({ expect }: RemovePlan): boolean => expect.repair.length > 0;
-
-/** Whether the same step is still to be done: a request without an answer changed nothing that shows. */
-const isSameStep = (a: RemovePlan, b: RemovePlan): boolean => stepKey(a) === stepKey(b);
-
-const stepKey = ({ next, retired, inSettings, expect }: RemovePlan): string =>
-  JSON.stringify([next, retired !== undefined, inSettings, expect.repair]);
-
-/** The step that is sent for this plan. */
-function stepOf(plan: RemovePlan): RemovalStep {
-  if (isRepair(plan)) return 'repair';
-  if (plan.next === 'preview') return 'preview';
-  return plan.retired === undefined || plan.inSettings ? 'remove' : 'compare';
-}
-
 function endOf({ next }: RemovePlan): RemovalOutcome | null {
   if (next === 'blocked') return 'blocked';
   if (next === 'wait') return 'waiting';
   return next === 'done' ? 'done' : null;
 }
 
-const whyNoPreview = ({ state, error }: PreviewWork): string => {
-  if (state === 'cancelled') return 'The preview was cancelled.';
-  return error?.message ?? 'The server does not say why the preview failed.';
-};
-
-/** The preview ended without success: its own reason. */
-class PreviewFailed extends Error {
-  readonly code: string;
-
-  constructor(preview: PreviewWork) {
-    super(whyNoPreview(preview));
-    this.code = preview.state === 'cancelled' ? 'PREVIEW_CANCELLED' : (preview.error?.code ?? 'PREVIEW_FAILED');
-  }
+/** The plan of now is not the one that was agreed to; nothing was sent for it. */
+class PlanChanged extends Error {
+  readonly code = 'PLAN_CHANGED';
 }
 
-/** The preview that was followed had stopped halfway, and is over now: the plan is read anew, whatever came of it. */
-class PreviewClosed extends Error {
-  readonly code = 'PREVIEW_CLOSED';
-  readonly preview: PreviewWork;
-
-  constructor(preview: PreviewWork) {
-    super('The preview had stopped halfway.');
-    this.preview = preview;
-  }
-}
-
-const closedText = (preview: PreviewWork): string =>
-  preview.state === 'succeeded'
-    ? 'The preview was made after all.'
-    : `The preview was not made: ${whyNoPreview(preview)}`;
+const MOVED = 'The plan was read again before the next step, and it is another one. That step was not started.';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -152,11 +116,8 @@ export class RemovalRun {
   private plan: RemovePlan | null = null;
   /** Takes the yes to the plan that is shown; null: nothing is asked, or it was answered. */
   private accept: (() => void) | null = null;
-  /**
-   * The yes to the removal of the source, for the steps after it too: as long as nothing but these steps changed the
-   * plan. A yes to a repair does not count.
-   */
-  private agreed = false;
+  /** The steps that are agreed to, as long as nothing but these steps changed the plan. */
+  private covered: readonly RemovalStep[] = [];
   /** Why it has to be asked again; null: it was not asked yet. */
   private again: AskedAgain | null = null;
   /** An answer was lost: what this run did and what somebody else did cannot be told apart. */
@@ -175,8 +136,8 @@ export class RemovalRun {
     try {
       await this.askPlan();
       for (;;) {
-        const plan = this.plan!;
-        const outcome = endOf(plan) ?? (await this.goOn(plan));
+        if (await this.closeStopped(this.plan!)) continue;
+        const outcome = endOf(this.plan!) ?? (await this.goOn(this.plan!));
         if (outcome !== null) return this.enter({ at: 'ended', plan: this.plan!, outcome });
       }
     } catch (error) {
@@ -184,13 +145,29 @@ export class RemovalRun {
     }
   }
 
-  /** Before a question about a preview: one that stopped halfway is finished first, so nobody has to agree twice. */
-  private async goOn(plan: RemovePlan): Promise<RemovalOutcome | null> {
-    const isAsked = !this.agreed && plan.next === 'preview';
-    // A list that cannot be read now is read again before anything is started.
+  /**
+   * Before a question: a preview that stopped halfway is finished first, so nobody has to agree twice. True: there was
+   * one. A list that cannot be read now is read again before anything is sent.
+   */
+  private async closeStopped(plan: RemovePlan): Promise<boolean> {
+    const isAsked = !this.isCovered(plan) && (endOf(plan) === null || waitsForWork(plan));
     const stopped = isAsked ? await this.previews.stopped().catch(() => null) : null;
-    if (stopped === null) return this.step(await this.agreedPlan(plan));
-    return this.afterClosed((await this.previews.follow(stopped)).preview);
+    if (stopped === null) return false;
+    await this.afterClosed((await this.previews.follow(stopped)).preview);
+    return true;
+  }
+
+  private isCovered(plan: RemovePlan): boolean {
+    return this.covered.includes(stepOf(plan));
+  }
+
+  /** The step the plan names, once somebody agreed to it: at once when an earlier yes covers it. */
+  private async goOn(plan: RemovePlan): Promise<RemovalOutcome | null> {
+    if (!this.isCovered(plan)) {
+      if (this.covered.length > 0) this.askAgain('changed');
+      await this.askYes(plan);
+    }
+    return this.step(plan);
   }
 
   /** The yes to the plan that is shown. The first one counts; without a question it does nothing. */
@@ -215,25 +192,37 @@ export class RemovalRun {
     return this.plan;
   }
 
-  /** The plan once somebody agreed to it: at once when an earlier yes still counts. */
-  private async agreedPlan(plan: RemovePlan): Promise<RemovePlan> {
-    if (this.agreed) return plan;
+  private async askYes(plan: RemovePlan): Promise<void> {
     await new Promise<void>((resolve) => {
       this.accept = resolve;
       this.enter({ at: 'asking', plan, again: this.again });
     });
-    this.agreed = !isRepair(plan);
+    this.covered = coveredBy(plan);
     this.isUnsure = false;
     this.previewed = false;
     this.waited = false;
     this.change({ notice: null });
-    return plan;
   }
 
   /** Null: go on with the plan as it is now. */
-  private step(plan: RemovePlan): Promise<RemovalOutcome | null> {
+  private async step(plan: RemovePlan): Promise<RemovalOutcome | null> {
     this.enter({ at: 'working', plan, step: stepOf(plan), making: null });
-    return plan.next === 'preview' ? this.previewStep(plan) : this.removeStep(plan);
+    try {
+      return await (plan.next === 'preview' ? this.previewStep(plan) : this.send(plan, () => this.removeStep(plan)));
+    } catch (error) {
+      if (error instanceof PreviewClosed) return this.afterClosed(error.preview);
+      if (!(error instanceof PlanChanged)) throw error;
+      this.askAgain('changed', MOVED);
+      return null;
+    }
+  }
+
+  /** The one way to a step that writes. What still changes between this read and the request is core's to refuse. */
+  private async send(plan: RemovePlan, write: () => Promise<RemovalOutcome | null>): Promise<RemovalOutcome | null> {
+    const stopped = await this.previews.stopped();
+    if (stopped !== null) await this.follow(stopped);
+    if (!isSamePlan(plan, await this.askPlan())) throw new PlanChanged();
+    return write();
   }
 
   private async removeStep(before: RemovePlan): Promise<RemovalOutcome | null> {
@@ -281,7 +270,7 @@ export class RemovalRun {
   }
 
   private askAgain(why: AskedAgain, notice: string | null = this.view.notice): void {
-    this.agreed = false;
+    this.covered = [];
     this.again = why;
     this.change({ notice });
   }
@@ -298,15 +287,6 @@ export class RemovalRun {
     this.change({ notice: LOST });
   }
 
-  private async previewStep(before: RemovePlan): Promise<RemovalOutcome | null> {
-    try {
-      return await this.waitOrPreview(before);
-    } catch (error) {
-      if (error instanceof PreviewClosed) return this.afterClosed(error.preview);
-      throw error;
-    }
-  }
-
   /** What was agreed to was about the time before it stopped: the plan of now is asked about, whatever came of it. */
   private async afterClosed(preview: PreviewWork): Promise<null> {
     await this.askPlan();
@@ -314,13 +294,13 @@ export class RemovalRun {
     return null;
   }
 
-  private async waitOrPreview(before: RemovePlan): Promise<RemovalOutcome | null> {
+  private async previewStep(before: RemovePlan): Promise<RemovalOutcome | null> {
     if (this.previewed) return 'differs';
-    const unfinished = await (this.waited ? this.previews.stopped() : this.previews.unfinished());
-    if (unfinished === null) return this.ownPreview(before);
+    const running = this.waited ? null : await this.previews.running();
+    if (running === null) return this.send(before, () => this.ownPreview(before));
     // Perhaps of a page that was closed. Whether it will do is seen in the plan after it.
     this.waited = true;
-    const made = this.succeeded(await this.follow(unfinished));
+    const made = this.succeeded(await this.follow(running));
     const after = await this.askPlan();
     // It may be somebody else's: comparing it is agreed to, replacing a newer one is not.
     this.keepYes(before, after.next === 'preview' ? before.expect.preview : made.release);
@@ -376,7 +356,8 @@ export class RemovalRun {
   private showPreview({ preview, wasStopped }: FollowedPreview): void {
     const { state } = this.view;
     if (state.at === 'working' && !wasStopped) this.enter({ ...state, making: preview });
-    if (state.at !== 'stopped' && wasStopped) this.enter({ at: 'stopped', plan: this.plan!, preview });
+    const isShown = state.at === 'stopped' && state.preview.id === preview.id;
+    if (wasStopped && !isShown) this.enter({ at: 'stopped', plan: this.plan!, preview });
   }
 
   private succeeded(preview: PreviewWork): PreviewWork {

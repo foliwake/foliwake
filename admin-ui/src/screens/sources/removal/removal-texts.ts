@@ -2,18 +2,12 @@
 // the steps and how a run ended. Reasons and warnings are the server's own words. Kept apart so a test reads them
 // without a browser.
 import type { RemovePlan } from '../../../api/source-removal-types';
+import { type RemovalStep, coveredBy, isRepair } from './plan-steps';
 import type { PreviewWork } from './preview-work';
 import { day, when } from '../../../lib/time';
 import type { StepLine, StepState } from '../../storage/run/run-texts';
 import { formatBytes } from '../../storage/summary-texts';
-import {
-  type RemovalOutcome,
-  type RemovalState,
-  type RemovalStep,
-  type RemovalView,
-  isRepair,
-  planOf,
-} from './removal-run';
+import { type RemovalOutcome, type RemovalState, type RemovalView, planOf } from './removal-run';
 
 const counted = (n: number, one: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
 
@@ -68,13 +62,17 @@ const ENDED: Readonly<Record<RemovalOutcome, (name: string) => string>> = {
   done: (name) => `${name} is removed`,
 };
 
+/** Nothing of the removal was done yet when the source is still one of the site. */
+const titleOfStopped = ({ retired }: RemovePlan, name: string): string =>
+  retired === undefined ? 'A preview stopped halfway' : `The removal of ${name} stopped halfway`;
+
 /** The title of the dialog. */
 export function titleOf(state: RemovalState, name: string): string {
   if (state.at === 'asking') return titleOfAsking(state.plan, name);
   if (state.at === 'ended') return ENDED[state.outcome](name);
   if (state.at === 'working') return state.step === 'repair' ? 'Writing back lost removals' : `Removing ${name}`;
   if (state.at === 'failed') return `The removal of ${name} stopped`;
-  if (state.at === 'stopped') return `The removal of ${name} stopped halfway`;
+  if (state.at === 'stopped') return titleOfStopped(state.plan, name);
   return `Remove ${name}`;
 }
 
@@ -96,11 +94,12 @@ function makingNote(making: PreviewWork | null): string {
   return making.step === 'preparing' ? 'Preparing it…' : 'Waiting for its turn…';
 }
 
-/** What follows the yes to a plan. */
-export function thenText({ retired, next, inSettings, preview }: RemovePlan): string {
-  const isCompareOnly = next === 'remove' && !inSettings && preview?.problem === null;
-  if (retired !== undefined && isCompareOnly) return 'Then the preview is compared, before any file goes.';
-  return 'Then a preview of every page is made and compared, before any file goes.';
+/** What follows the yes to a plan, by the steps it covers. */
+export function thenText(plan: RemovePlan): string {
+  if (coveredBy(plan).includes('preview')) {
+    return 'Then a preview of every page is made and compared, before any file goes.';
+  }
+  return 'Then the preview is compared, before any file goes.';
 }
 
 /** What a run did before it was blocked; null: nothing. */
@@ -167,6 +166,7 @@ export function statusText({ state }: RemovalView): string {
   if (state.at === 'reading') return 'Reading what the removal would do…';
   if (state.at === 'working') return WORKING[state.step];
   if (state.at === 'failed') return `Stopped: ${state.error.message}`;
+  if (state.at === 'stopped' && state.plan.retired === undefined) return 'A preview of this site stopped halfway.';
   if (state.at === 'stopped') return `${STOPPED.title}: ${STOPPED.note}.`;
   if (state.at === 'asking') return 'The plan is shown. Nothing goes on before you agree to it.';
   return endText(state.plan, state.outcome);
