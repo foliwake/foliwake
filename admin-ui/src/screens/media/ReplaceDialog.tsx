@@ -62,12 +62,12 @@ interface ReplaceDialogProps extends ItemDialogProps {
   using: Using;
   /** The file that was dropped on the details and opened this dialog; null for none. */
   dropped: File | null;
-  /** The storage had lost the file of the current version and has it again. */
-  onBroughtBack: () => void;
+  /** The storage has the file of the current version, which it may have lost before. */
+  onStored: () => void;
 }
 
 export function ReplaceDialog(props: ReplaceDialogProps) {
-  const { api, core, site, item, using, dropped, onBroughtBack, onSaved, onClose } = props;
+  const { api, core, site, item, using, dropped, onStored, onSaved, onClose } = props;
   const { chosen, choose } = useChosenFile();
   const input = useRef<HTMLInputElement>(null);
   const current = currentOf(item);
@@ -92,9 +92,9 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
     changing.clear();
   };
   const [thumb, setThumb] = useState(0);
-  const broughtBack = () => {
+  const readAgain = () => {
     setThumb((n) => n + 1);
-    onBroughtBack();
+    onStored();
   };
   const { target, tooMany } = useOneFile(take);
   useEffect(() => {
@@ -162,7 +162,7 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
             key={`${file.name}:${file.lastModified}`}
             {...{ api, site, file, stored }}
             version={current.n}
-            onBack={broughtBack}
+            onStored={readAgain}
           />
         ) : null}
         {problem ? (

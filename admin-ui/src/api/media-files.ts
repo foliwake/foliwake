@@ -32,7 +32,7 @@ async function send(api: AdminApi, path: string, init: RequestInit): Promise<Res
 
 /**
  * Stores the original in the site's private storage; sending the same bytes again changes nothing. Whether they were
- * stored now: false when the storage had them.
+ * stored now: false when the storage had them, null when the server's answer does not say it (cut off on its way).
  */
 export async function sendOriginal(
   api: AdminApi,
@@ -40,11 +40,11 @@ export async function sendOriginal(
   file: StoredFile,
   body: Blob,
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<boolean | null> {
   const path = `/api/sites/${enc(site)}/files/${file.sha256}.${file.ext}`;
   const response = await send(api, path, { method: 'PUT', body, signal });
-  const answer = (await shortJson(response)) as { created?: boolean } | null;
-  return answer?.created === true;
+  const answer = (await shortJson(response)) as { created?: unknown } | null;
+  return typeof answer?.created === 'boolean' ? answer.created : null;
 }
 
 const versionPath = ({ site, item, version }: PictureOf): string =>

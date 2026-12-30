@@ -154,7 +154,7 @@ export function ItemDrawer(props: ItemDrawerProps) {
   const [holds, setHolds] = useState<FormHolds>(null);
   /** Another number is another form: one that starts from the saved words. */
   const [form, setForm] = useState(0);
-  /** Another number reads the picture again: its file is back in the storage. */
+  /** Another number reads the picture again: the storage may have its file again. */
   const [face, setFace] = useState(0);
   const using = useUses(core, site, item, pages);
   const isBusy = dialog !== null || looking !== null;
@@ -247,7 +247,7 @@ export function ItemDrawer(props: ItemDrawerProps) {
             {...change}
             {...{ api, using }}
             dropped={dialog.file}
-            onBroughtBack={() => setFace((n) => n + 1)}
+            onStored={() => setFace((n) => n + 1)}
             onClose={closeDialog}
           />
         ) : null}
