@@ -12,6 +12,7 @@ import { after, before, beforeEach, describe, test } from 'node:test';
 import { createMemoryStore } from '@foliwake/versioned-repository/store';
 
 import { uploadFile } from '../../dist/files/upload/client.js';
+import { BodyBudget } from '../../dist/files/upload/body-budget.js';
 import { completeUpload } from '../../dist/files/upload/complete.js';
 import { declare } from '../../dist/files/upload/declared.js';
 import { receivePart } from '../../dist/files/upload/parts.js';
@@ -67,6 +68,7 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
     const context = {
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: MiB, verifyExisting: false, now: () => clock },
+      bodies: new BodyBudget(),
       principal: record.principal,
       purpose: 'sources',
     };
@@ -117,6 +119,7 @@ describe('upload resume and concurrency', { timeout: 60_000 }, () => {
       purpose: 'sources',
       site: { id: 'acme', store, settings: SETTINGS, scratchDir: t.scratch },
       settings: { partBytes: MiB, verifyExisting: false, now: () => clock },
+      bodies: new BodyBudget(),
       principal,
     });
     const sessions = await Promise.all(
