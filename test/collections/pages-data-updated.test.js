@@ -31,12 +31,16 @@ test('the rows of the Pages answers carry "data updated" and their folders count
     await previewed(site);
     const reading = folderReading(site.workspace.file('content'));
     const unchanged = await dataUpdatedPages(reading, site.store, await previewSide(site));
-    assert.deepEqual(unchanged, { known: true, keep: true, pages: new Set() });
+    const { now } = unchanged;
+    assert.deepEqual([...now.keys()], ['events']);
+    assert.deepEqual(unchanged, { known: true, keep: true, pages: new Set(), now, unread: new Set() });
 
     await site.writeRows(ROWS.map((row) => (row.id === 'qld-1859' ? { ...row, title: 'Queensland!' } : row)));
     const side = await previewSide(site);
     const updated = await dataUpdatedPages(reading, site.store, side);
-    assert.deepEqual(updated, { known: true, keep: true, pages: new Set(['qld']) });
+    assert.notEqual(updated.now.get('events'), now.get('events'));
+    const marked = { pages: new Set(['qld']), now: updated.now, unread: new Set() };
+    assert.deepEqual(updated, { known: true, keep: true, ...marked });
     const rows = rowsOf(side, updated.pages);
     assert.deepEqual(
       rows.filter((row) => row.dataUpdated).map((row) => row.id),
@@ -44,7 +48,8 @@ test('the rows of the Pages answers carry "data updated" and their folders count
     );
     assert.equal(buildFolders(rows).get('/').summary.dataUpdated, 1);
 
-    assert.deepEqual(await dataUpdatedPages(null, site.store, side), { known: true, keep: true, pages: new Set() });
+    const none = { pages: new Set(), now: new Map(), unread: new Set() };
+    assert.deepEqual(await dataUpdatedPages(null, site.store, side), { known: true, keep: true, ...none });
   } finally {
     await site.close();
   }
@@ -60,7 +65,8 @@ test('a page whose uses record is gone is marked; the others are compared as usu
     hidden.add(`bindings/v1/entities/uses/${hex}.json`);
     const reading = folderReading(site.workspace.file('content'));
     const updates = await dataUpdatedPages(reading, store, side);
-    assert.deepEqual(updates, { known: true, keep: true, pages: new Set(['nsw']) });
+    const gone = { pages: new Set(['nsw']), unread: new Set(['nsw']), now: updates.now };
+    assert.deepEqual(updates, { known: true, keep: true, ...gone });
   } finally {
     await site.close();
   }

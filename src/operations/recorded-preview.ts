@@ -11,6 +11,11 @@ export interface RecordedPreview {
   isFull: boolean;
   pages: string[];
   inputs: SourceInputs | null;
+  /**
+   * The pages of the sources that a preview of every page builds, as this one found them; the other pages of the
+   * preview are those of live. Null: every page (new code, which takes no page that is in no source).
+   */
+  fromSources: string[] | null;
   /** Pages the preview operation omitted (page IDs or source files). */
   skipped: string[];
   /** Why each was omitted (recorded since 2026-11-16; [] for older previews). */
@@ -25,12 +30,18 @@ const isObject = (value: unknown): value is Json =>
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
+function fromSources({ preview_mode: mode, pages, source_pages: sources }: Json): string[] | null {
+  if (mode === 'full') return strings(pages);
+  return mode === 'selected' && Array.isArray(sources) ? strings(sources) : null;
+}
+
 function recordedOf(intent: Json): RecordedPreview {
   const problems = Array.isArray(intent.skipped_problems) ? intent.skipped_problems.filter(isObject) : [];
   return {
     isFull: intent.preview_mode === 'full',
     pages: strings(intent.pages),
     inputs: isObject(intent.inputs) ? (intent.inputs as SourceInputs) : null,
+    fromSources: fromSources(intent),
     skipped: strings(intent.skipped),
     skippedProblems: problems as unknown as SkippedPage[],
   };

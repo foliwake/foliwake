@@ -243,7 +243,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
-        return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, jobs: operations.list(siteId) }));
+        return send(res, 200, await releaseView(site, { runtime: coreRuntime, timeoutMs: checkTimeoutMs, operations }));
       }
       // Pages path strip (design 2026-11-13 §8.1): edits waiting in the sources, read-only, coalesced and cached.
       if (rest === '/pending' && method === 'GET') {

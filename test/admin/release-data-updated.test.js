@@ -4,6 +4,8 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+import { updatedPages } from '../../dist/admin/release-data-updated.js';
+import { openStore } from '../../dist/store/index.js';
 import { page } from '../catalog/asset-site.js';
 import { mediaSites, newRequest, png } from '../core/media-site.js';
 import { signIn, startAdmin } from './helpers.js';
@@ -79,4 +81,69 @@ test('a page that waits for its text already is not named twice', async () => {
   await push({ home: 'Hello.', signs: 'Look: ![](asset:signals/arm)' });
   const { waiting, dataUpdated } = await release();
   assert.deepEqual([waiting, dataUpdated], [{ pages: 1, sources: ['content'] }, []]);
+});
+
+/** The site's store, counting what is read; `onRead` runs before each read. */
+async function countedStore(onRead = () => {}) {
+  const site = await t.runtime.siteSettings('a');
+  const store = openStore(site.store);
+  const reads = [];
+  const counted = (kind) => async (key) => {
+    reads.push(`${kind} ${key}`);
+    onRead(reads.length);
+    return store[kind](key);
+  };
+  return { site, reads, store: { get: counted('get'), head: counted('head') } };
+}
+
+async function releasesNow() {
+  const { preview, live } = await core.sites.status({ site: 'a' });
+  return { preview: preview.site_release, live: live.site_release };
+}
+
+test('the first count reads the records, a repeated one only whether the catalog changed', async () => {
+  await preview();
+  const releases = await releasesNow();
+  const { site, reads, store } = await countedStore();
+  const count = () => {
+    const time = { signal: new AbortController().signal, timeoutMs: 10_000 };
+    return updatedPages({ runtime: t.runtime, site, store }, releases, time);
+  };
+  assert.deepEqual(await count(), []);
+  assert.ok(reads.length > 1);
+  reads.length = 0;
+  assert.deepEqual(await count(), []);
+  assert.equal(reads.length, 1, reads.join(', '));
+  const item = await core.media.get({ site: 'a', item: `~${arm.id}` });
+  const file = await t.upload('a', await png(30, 30, { r: 7, g: 7, b: 7 }));
+  await core.media.addVersion({ site: 'a', request: newRequest(), item: `~${arm.id}`, rev: item.rev, file });
+  assert.deepEqual(await count(), ['signs']);
+});
+
+test('when the time is over no read begins any more, and the answer is «not known»; it is not kept', async () => {
+  await preview();
+  const releases = await releasesNow();
+  const stop = new AbortController();
+  const { site, reads, store } = await countedStore((count) => count === 2 && stop.abort());
+  const time = { signal: stop.signal, timeoutMs: 10_000 };
+  assert.equal(await updatedPages({ runtime: t.runtime, site, store }, releases, time), null);
+  const atTheEnd = reads.length;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual([atTheEnd, reads.length], [2, 2], reads.join(', '));
+  assert.deepEqual((await release()).dataUpdated, []);
+});
+
+test('a live page that no source has any more is not offered: the preview shows it as live has it', async () => {
+  const { preview: reviewed } = await releasesNow();
+  await wait(await core.channels.publish({ site: 'a', pages: ['home', 'signs'], expect: { preview: reviewed } }));
+  await push({ home: 'Hello.' });
+  await preview();
+  const item = await core.media.get({ site: 'a', item: `~${arm.id}` });
+  const file = await t.upload('a', await png(20, 20, { r: 3, g: 3, b: 3 }));
+  await core.media.addVersion({ site: 'a', request: newRequest(), item: `~${arm.id}`, rev: item.rev, file });
+  const marked = async () => (await core.pages.list({ site: 'a', filter: 'dataUpdated' })).pages.map(({ id }) => id);
+  assert.deepEqual(await marked(), ['signs']);
+  assert.deepEqual((await release()).dataUpdated, []);
+  await preview();
+  assert.deepEqual(await marked(), ['signs'], 'an update would not have changed it');
 });

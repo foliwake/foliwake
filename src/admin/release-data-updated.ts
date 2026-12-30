@@ -1,40 +1,112 @@
-// The pages of the preview that show older data than there is now: a version of a file in Media that was replaced,
-// an alt text, or the data of a collection. Pages marks them «Data updated»; the release view names them, so that
-// the dashboard offers «Update preview» for them too, though no source has an edit.
-import { readView } from '../core/pages/view.js';
+// The pages of the preview that show older data than there is now and that «Update preview» would bring up to date: a
+// version of a file in Media that was replaced, an alt text, or the data of a collection. The release view names them,
+// so that the dashboard offers the update though no source has an edit. Telling them reads a record of each such page,
+// so the answer is kept: for the same releases, snapshots and media catalog it costs one read. The first one stops
+// with the time of the request, and is then said to be unknown.
+import { readCatalogWithin } from '../catalog/index.js';
+import { siteReading } from '../collections/reading.js';
+import { catalogRoot, dataUpdatedPages, mediaUpdates } from '../core/pages/data-updated.js';
+import { editedPages, readSelections } from '../core/pages/edited.js';
+import { pagesToRefresh } from '../core/pages/pages-to-refresh.js';
+import { readSide } from '../core/pages/release-sides.js';
+import { keptOr } from '../core/pages/view-cache.js';
+import { pinnedOf } from '../core/pages/view.js';
 import type { CoreRuntime } from '../core/runtime.js';
-import type { Site } from '../sites/config.js';
-import type { Job } from './operations.js';
+import { recordedPreview } from '../operations/recorded-preview.js';
+import { type CredentialedSite, type Site, assertCredentials } from '../sites/config.js';
+import { DEFAULT_ORG } from '../sites/org.js';
+import type { Store } from '../store/types.js';
+import { abortableStore } from './checks.js';
+import type { Operations } from './operations.js';
 import { siteRelease } from './release.js';
 
-/** Page IDs without those `waiting` counts already (their source changed); null: cannot be told. */
-async function updatedPages(runtime: CoreRuntime, siteId: string, preview: string): Promise<string[] | null> {
-  const view = await readView(runtime, siteId, preview);
-  if (!view.dataKnown) return null;
-  return view.rows.filter((row) => row.dataUpdated && !row.edited).map((row) => row.id);
+type Reads = Pick<Store, 'get' | 'head'>;
+
+/** The time of one request. */
+interface Time {
+  /** Aborted when it is over. */
+  signal: AbortSignal;
+  timeoutMs: number;
 }
 
-/** Rejects when the time of the request is over. */
-function overTime(signal: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-  });
+/** The releases the view shows. */
+interface Releases {
+  preview: string;
+  live: string | null;
+}
+
+/** The reads of `store`, of which none begins once the time is over. */
+export function readsWithin(store: Reads, signal: AbortSignal): Reads {
+  const { head } = store;
+  const get: Reads['get'] = async (key) => {
+    signal.throwIfAborted();
+    return store.get(key);
+  };
+  if (head === undefined) return { get };
+  const headWithin: Reads['head'] = async (key) => {
+    signal.throwIfAborted();
+    return head.call(store, key);
+  };
+  return { get, head: headWithin };
+}
+
+type Selections = Awaited<ReturnType<typeof readSelections>>;
+
+/** Read from the records of the pages. Rejects when it cannot be told, so that nothing of it is kept. */
+async function readUpdated(
+  site: CredentialedSite,
+  store: Reads,
+  { preview, live }: Releases,
+  { selections, root, time }: { selections: Selections; root: string | null; time: Time },
+): Promise<string[]> {
+  const recorded = await recordedPreview(site.dbPath, preview);
+  const edited = await editedPages(site, recorded?.inputs ?? null, selections);
+  if (recorded === null || selections === null || !edited.known) throw new Error('the preview is not recorded here');
+  const [shown, onLive] = await Promise.all([
+    readSide(store, 'preview', preview),
+    live === null ? null : readSide(store, 'live', live),
+  ]);
+  const reading = site.collections === true ? siteReading(site) : null;
+  const collections = await dataUpdatedPages(reading, store, shown, pinnedOf(selections));
+  const scope = { org: site.org ?? DEFAULT_ORG, site: site.id };
+  const catalog = { read: () => readCatalogWithin(scope, store, time.timeoutMs) };
+  const media = await mediaUpdates({ catalog, store }, shown, { root, missing: [] });
+  time.signal.throwIfAborted(); // a read that was stopped may have been taken for a record that is gone
+  if (!collections.known || !media.known) throw new Error('the marks of the pages cannot be told');
+  const marked = { collections, media: media.pages };
+  return pagesToRefresh({ preview: shown, live: onLive, recorded, edited: edited.pages, ...marked });
+}
+
+/** The pages an update would refresh, for the time of one request; null: not known. */
+export async function updatedPages(
+  { runtime, site, store }: { runtime: CoreRuntime; site: CredentialedSite; store: Reads },
+  releases: Releases,
+  time: Time,
+): Promise<string[] | null> {
+  const reads = readsWithin(store, time.signal);
+  try {
+    const [selections, root] = await Promise.all([readSelections(site), catalogRoot(reads)]);
+    const key = JSON.stringify(['to refresh', releases, selections, root]);
+    return await keptOr(runtime, site.id, key, () => readUpdated(site, reads, releases, { selections, root, time }));
+  } catch {
+    return null;
+  }
 }
 
 interface Asked {
   runtime: CoreRuntime;
   /** For the whole answer: the reads of the bucket stop at it. */
   timeoutMs: number;
-  jobs: readonly Job[];
+  operations: Pick<Operations, 'list'>;
 }
 
 /** `GET /api/sites/:id/release`: the release view (release.ts) with `dataUpdated`, which never fails it. */
-export async function releaseView(site: Site, { runtime, timeoutMs, jobs }: Asked) {
-  const signal = AbortSignal.timeout(timeoutMs);
-  const view = await siteRelease(site, { signal, timeoutMs, jobs });
+export async function releaseView(site: Site, { runtime, timeoutMs, operations }: Asked) {
+  const time = { signal: AbortSignal.timeout(timeoutMs), timeoutMs };
+  const view = await siteRelease(site, { ...time, jobs: operations.list(site.id) });
   if (!view.available || view.preview === null) return view;
-  const pages = updatedPages(runtime, site.id, view.preview.release);
-  const dataUpdated = await Promise.race([pages, overTime(signal)]).catch(() => null);
-  return { ...view, dataUpdated };
+  assertCredentials({ file: '' }, site);
+  const store = abortableStore(site.store, time.signal, timeoutMs);
+  const releases = { preview: view.preview.release, live: view.live?.release ?? null };
+  return { ...view, dataUpdated: await updatedPages({ runtime, site, store }, releases, time) };
 }

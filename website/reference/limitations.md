@@ -546,7 +546,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       each page of the preview that shows a picture of the catalog, so it is slower on a site with thousands of them.
     - When `operation recover` completes a publication or a migration preview whose outcome was unknown, its result does
       not repeat the notices of the first attempt: that pages may look different while new code waits, and which pages
-      got another picture ([#223](https://github.com/foliwake/foliwake/issues/223)).
+      got another picture. The warnings about the text of the pages (a block shown as text) are not repeated either,
+      for any preview; its result says that they were not kept, and `foliwake page check` tells them ([#223](https://github.com/foliwake/foliwake/issues/223)).
     - <a id="media-downloads"></a>Files of every type can be added: recordings, tables, indexed files, videos on a site
       that [allows them](#videos), and any other file (PDF, ZIP, HTML; at most 5,000,000,000 bytes) as one that is only
       downloaded
@@ -1179,8 +1180,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   minute later while the tab is visible, or at **Check now**; until then its steps and its result show the earlier
   state. «N pages waiting» counts the edits of sources that can be checked, the pages a sync already fetched and the
   pages whose data changed; the edits of a local folder, or of a project not pushed yet, are only known when the
-  preview is updated. A file replaced in Media while Pages stays open is counted at **Check now**, or when Pages is
-  opened again.
+  preview is updated. On a site with very many such pages, or a slow bucket, the time of the request may end before
+  their records are read: step 1 then says that newer data could not be told, and **Update preview** stays possible. A
+  file replaced in Media while Pages stays open is counted at **Check now**, or when Pages is opened again.
 - The check for waiting edits (`foliwake source pending`, the Pages screen) names a changed table of a collection only
   for a Git source; a changed table file or Sheet in Google Drive is not counted: update the source to take it in. A Git
   page whose data file has a companion record is counted as unknown after every commit, and so is every page of a Git
