@@ -65,6 +65,7 @@ describe('foliwake server behind a gateway with a domain: website history', () =
     delete env.MYTEST__PREVIEW_TOKEN;
     return {
       ...env,
+      FOLIWAKE_NO_UPDATE_CHECK: '1',
       FOLIWAKE_DATA_DIR: path.join(dir, 'data'),
       FOLIWAKE_PORT: String(port),
       FOLIWAKE_OWNER_EMAIL: target.ownerEmail,

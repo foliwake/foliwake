@@ -155,6 +155,8 @@ export const ENGINE_VARIABLES: ReadonlySet<string> = new Set([
   'ENVIRONMENT',
   'HISTORY_DOMAIN',
   'IMAGE', // the image of this instance, for the record of a start (src/server/one-port/server-start.ts)
+  'INSTANCE', // the name of this instance in `foliwake docker` (src/engine-updates/followed-image.ts)
+  'NO_UPDATE_CHECK', // no check for a newer engine or command line (src/engine-updates/index.ts)
   'HISTORY_PORT',
   'HOST_LEDGER_DIR',
   'INTEGRATION_TIMINGS_DIR',

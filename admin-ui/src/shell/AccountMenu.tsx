@@ -4,6 +4,8 @@ import { ChevronDown, Laptop, LogOut } from 'lucide-react';
 
 import type { AdminApi } from '../api/client';
 import type { CoreClient } from '../api/core';
+import { EngineCheckLine } from '../engine-updates/EngineCheckLine';
+import type { EngineUpdates } from '../engine-updates/use-engine-updates';
 import { ACCOUNT_HASH } from '../routes';
 import { AccountComputers } from './AccountComputers';
 import { EngineLine } from './EngineLine';
@@ -66,11 +68,13 @@ interface AccountMenuProps {
   email: string;
   role: string;
   onSignOut: () => void;
+  /** Of who manages the installation: when the server looked for newer engines. */
+  updates?: EngineUpdates;
   /** Lists the signed-in computers in the menu (left out: only the link to their screen). */
   core?: CoreClient;
 }
 
-export function AccountMenu({ api, email, role, onSignOut, core }: AccountMenuProps) {
+export function AccountMenu({ api, email, role, onSignOut, core, updates }: AccountMenuProps) {
   const popover = usePopover();
   return (
     <div className="relative ml-auto" onKeyDown={popover.onKeyDown} data-testid="session-account">
@@ -116,6 +120,7 @@ export function AccountMenu({ api, email, role, onSignOut, core }: AccountMenuPr
             </button>
           </div>
           <EngineLine api={api} />
+          {updates ? <EngineCheckLine updates={updates} /> : null}
         </div>
       ) : null}
     </div>

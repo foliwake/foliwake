@@ -37,6 +37,8 @@ services:
       # compose.observability.yaml sets it for its Jaeger.
       FOLIWAKE_TRACE_URL_TEMPLATE: ${FOLIWAKE_TRACE_URL_TEMPLATE:-}
       FOLIWAKE_ENVIRONMENT: ${FOLIWAKE_ENVIRONMENT:-}
+      # `1`: the server never asks GitHub for the list of engine releases (website/guide/versions-and-updates.md).
+      FOLIWAKE_NO_UPDATE_CHECK: ${FOLIWAKE_NO_UPDATE_CHECK:-}
     volumes:
       - data:/data
     read_only: true

@@ -17,6 +17,7 @@ import { type ServerAuth, openServerAuth } from '../../auth/server-auth.js';
 import { stopAccepting } from '../../shared/http-stop.js';
 import { limitRequestTimes } from '../../shared/request-times.js';
 import type { CoreRuntime } from '../../core/index.js';
+import { startEngineUpdates } from '../../engine-updates/index.js';
 import { newFilesLimits } from '../../http/files-limits.js';
 import { startApiServer } from '../../http/server.js';
 import { closeLocalStores } from '../../store/index.js';
@@ -70,19 +71,22 @@ function adminSettings(settings: ServerSettings) {
  * the requests of one account and the memory of this process count once.
  */
 async function startListeners(
-  { settings, configFile, runtime }: Omit<OnePortOptions, 'log'>,
+  { settings, configFile, runtime, log }: Required<OnePortOptions>,
   openAuth: () => Promise<ServerAuth>,
   parts: Array<() => Promise<void>>,
 ) {
   const { publicOrigin, trustProxy } = settings;
   const limits = newFilesLimits();
   const common = { openAuth, port: 0, publicOrigin, trustProxy };
+  const engineUpdates = startEngineUpdates({ log });
+  parts.push(async () => engineUpdates.stop());
   const admin = await startAdminServer({
     ...common,
     ...adminSettings(settings),
     configFile,
     create: true,
     filesLimits: limits,
+    engineUpdates,
   });
   parts.push(() => admin.close());
   const api = await startApiServer({ ...common, runtime, files: { limits } });
@@ -123,7 +127,7 @@ export async function startOnePortServer({ settings, configFile, runtime, log = 
   const shared = async (): Promise<ServerAuth> => ({ ...auth, close: async () => {} });
   const parts: Array<() => Promise<void>> = [];
   try {
-    const { admin, api } = await startListeners({ settings, configFile, runtime }, shared, parts);
+    const { admin, api } = await startListeners({ settings, configFile, runtime, log }, shared, parts);
     const origins = await startOriginSet({ configFile, log, onProject: vclWriter(settings, log), slices });
     parts.push(async () => origins.close());
     // Last to start, first to close: its worker ends before the parts it publishes through.

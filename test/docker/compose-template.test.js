@@ -26,7 +26,11 @@ test('server service: the same image default, port, volume and hardening as depl
   assert.equal(template.image, deploy.image);
   assert.equal(deploy.image, `\${FOLIWAKE_IMAGE:-${DEFAULT_IMAGE}}`);
   for (const key of ['ports', 'volumes', 'read_only', 'tmpfs', 'security_opt', 'restart', 'logging']) assert.deepEqual(template[key], deploy[key], key);
-  for (const [key, value] of Object.entries(deploy.environment)) assert.equal(template.environment[key], value, key);
+  // The template passes its whole .env to the server; the file here names each variable.
+  assert.deepEqual(template.env_file, ['.env']);
+  const { FOLIWAKE_NO_UPDATE_CHECK: noCheck, ...named } = deploy.environment;
+  assert.equal(noCheck, '${FOLIWAKE_NO_UPDATE_CHECK:-}');
+  for (const [key, value] of Object.entries(named)) assert.equal(template.environment[key], value, key);
   assert.equal(template.build, undefined, 'the CLI pulls; it does not build from a checkout');
   assert.equal(template.profiles, undefined);
 });

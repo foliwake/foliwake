@@ -27,6 +27,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   you update, or name an exact image by its digest.
 - **The version and the labels of an image prove nothing by themselves.** Anybody can build an image with the same
   ones. Pull from `ghcr.io/foliwake/foliwake`, and check the digest when it matters.
+- **The notice of a newer engine compares only servers of `foliwake docker` that run an official image.** With your own
+  image, `docker run` or Compose by hand it says at most that a release exists, and gives no security warning. Watch the
+  [releases](https://github.com/foliwake/foliwake/releases) yourself.
+- The notice is in the dashboard only: no mail is sent. After each restart the server needs 10 to 60 minutes for its
+  first check, and until then says nothing. A server that reaches the internet only through a proxy is not supported
+  by the check.
 - **`foliwake docker list`, `status` and `update` do not show the version of the engine**, and an update to an older
   image is not refused. Look in the [account menu](/guide/operate#engine-version) before and after.
 - The server does not refuse an old command line by its version. When a command behaves oddly, update it:

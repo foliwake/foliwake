@@ -3,6 +3,9 @@
 import { useMemo, type ReactNode, type RefObject } from 'react';
 
 import { useApp } from '../app-context';
+import type { EngineNotice } from '../api/types';
+import { EngineNewsLine, SecurityWarning } from '../engine-updates/EngineNotice';
+import { useEngineUpdates } from '../engine-updates/use-engine-updates';
 import { ACTIVITY_TAB, siteHash, type Route } from '../routes';
 import { DraftLinks } from '../screens/setup/DraftLinks';
 import { CoreClient } from '../api/core';
@@ -26,7 +29,7 @@ function widthOf(route: Route): ContentWidth {
   return route.section === 'history' && route.sub !== ACTIVITY_TAB ? 'history' : 'regular';
 }
 
-function Rail({ route, siteId }: { route: Route; siteId: string | null }) {
+function Rail({ route, siteId, notice }: { route: Route; siteId: string | null; notice: EngineNotice | null }) {
   const { project } = useApp();
   const setup = route.kind === 'setup';
   const draft = setup ? route.draftId : null;
@@ -46,6 +49,7 @@ function Rail({ route, siteId }: { route: Route; siteId: string | null }) {
         refreshKey={`${setup ? (draft ?? 'new') : ''}:${siteId ?? ''}:${project.revision ?? ''}`}
       />
       <InstallationGroup route={route} />
+      <EngineNewsLine notice={notice} />
     </>
   );
 }
@@ -70,21 +74,24 @@ export function Workspace({
   const section = route.kind === 'site' ? route.section : 'pages';
   const { api } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
+  const updates = useEngineUpdates(api);
+  const notice = updates.view?.notice ?? null;
   return (
     <AppShell
-      rail={<Rail route={route} siteId={siteId} />}
+      rail={<Rail route={route} siteId={siteId} notice={notice} />}
       topbar={
         <>
           <SiteSwitcher siteId={siteId} section={section} setup={route.kind === 'setup'} />
           <div className="min-w-0">
             <RunningStrip siteId={route.kind === 'site' ? route.siteId : null} />
           </div>
-          <AccountMenu {...account} core={core} api={api} />
+          <AccountMenu {...account} core={core} api={api} updates={updates} />
         </>
       }
       width={widthOf(route)}
       mainRef={mainRef}
     >
+      <SecurityWarning notice={notice} />
       {children}
     </AppShell>
   );
