@@ -28,6 +28,8 @@ export interface UploadRunOptions extends UploadClientOptions {
   isCheckedLater(file: DeclaredUpload): boolean;
   /** Told how many parts the server has: when the upload begins or goes on, and after each part. */
   onTaken?(taken: number, parts: number): void;
+  /** Told the address of the upload when it is sent in parts: a `DELETE` there cancels it. */
+  onSession?(href: string): void;
 }
 
 /** What an upload did: the file is stored; how many of its bytes this client sent. */
@@ -203,6 +205,7 @@ async function putParts(
   const { href, partBytes, parts } = upload;
   const status = await clock.run(({ signal, until }) => call(options, href, { signal: signal ?? null }, until));
   const n = nextPartIn(status); // resume where the server is
+  options.onSession?.(href);
   options.onTaken?.(n - 1, parts);
   const walk: Walk = { href, partBytes, parts, n, tally, left: requestBudgetOf(parts) };
   for (;;) {

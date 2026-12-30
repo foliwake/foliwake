@@ -1,4 +1,4 @@
-// Uploading pictures: choose or drop files, see which are copies of pictures that are there already, name them, send.
+// Uploading pictures and other files: choose or drop files, see which are copies of what is there already, name them, send.
 import { useRef, useState, type DragEvent } from 'react';
 
 import type { AdminApi } from '../../api/client';
@@ -6,10 +6,9 @@ import type { CoreClient } from '../../api/core';
 import { plural } from '../shared';
 import { useHold } from '../../shell/leave-guard';
 import { FirstUploadWarning } from './MediaStates';
-import { ACCEPT } from './ReplaceDialog';
 import { UploadRows } from './UploadRows';
 import { HASH_NEEDS_HTTPS, canHash } from './hash-file';
-import { FILES_MAX, type UploadCounts, countsOf } from './upload-rows';
+import { FILES_MAX, type UploadCounts, type UploadRow, countsOf, nounOfRow } from './upload-rows';
 import { type Upload, useUpload } from './use-upload';
 
 import { TextField } from '@/components/fields';
@@ -24,7 +23,7 @@ interface UploadDialogProps {
   core: CoreClient;
   site: string;
   folder: string;
-  /** The site has no picture yet: this upload founds its catalog. */
+  /** The site has no file yet: this upload founds its catalog. */
   isFirst: boolean;
   /** Files dropped on the screen. */
   dropped: File[];
@@ -58,10 +57,9 @@ function DropZone({ onFiles, hasRows }: { onFiles: (files: File[]) => void; hasR
         ref={input}
         type="file"
         multiple
-        accept={ACCEPT}
         className="sr-only"
         tabIndex={-1}
-        aria-label="Pictures to upload"
+        aria-label="Files to upload"
         onChange={(event) => {
           onFiles([...(event.target.files ?? [])]);
           event.target.value = '';
@@ -71,7 +69,8 @@ function DropZone({ onFiles, hasRows }: { onFiles: (files: File[]) => void; hasR
         {hasRows ? 'Add more files' : 'Choose files'}
       </Button>
       <span className="text-muted-foreground text-xs">
-        or drop them here. Still pictures: JPEG, PNG, WebP, AVIF, GIF; at most {FILES_MAX} at a time.
+        or drop them here, at most {FILES_MAX} at a time: still pictures (JPEG, PNG, WebP, AVIF, GIF), recordings,
+        videos and any other file.
       </span>
     </div>
   );
@@ -88,13 +87,19 @@ function summary({ toSend, copies, problems, saved, waiting }: UploadCounts): st
   return parts.filter(Boolean).join(' · ');
 }
 
+/** The server has parts of the file, and waits for the others. */
+const isPartlySent = ({ session, state }: UploadRow): boolean => session !== null && state.kind !== 'saved';
+
 /** What closing the dialog now would lose or hide. */
 function holdOf(upload: Upload, { toSend, waiting }: UploadCounts): string | null {
-  if (upload.isRunning) return 'Pictures are being sent. Leaving stops the upload after the one that is being saved.';
+  if (upload.isRunning) return 'Files are being sent. Leaving stops the upload after the one that is being saved.';
   if (upload.rows.some(({ state }) => state.kind === 'unknown')) {
-    return 'It is not known yet whether a picture was saved. If you leave now, look for it before you upload it again.';
+    return 'It is not known yet whether a file was saved. If you leave now, look for it before you upload it again.';
   }
-  return toSend + waiting > 0 ? 'The pictures you chose are not all sent.' : null;
+  if (upload.rows.some(isPartlySent)) {
+    return 'A file is sent in part. To go on later, choose the same file again within a week.';
+  }
+  return toSend + waiting > 0 ? 'The files you chose are not all sent.' : null;
 }
 
 /** The buttons at the foot: send, stop after this file, or close when nothing is left. */
@@ -107,6 +112,7 @@ function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCount
     );
   }
   const isDone = counts.saved > 0 && counts.toSend === 0;
+  const noun = upload.rows.every((row) => nounOfRow(row) === 'picture') ? 'picture' : 'file';
   return (
     <>
       <Button type="button" variant={isDone ? 'default' : 'outline'} onClick={onClose}>
@@ -114,7 +120,7 @@ function Foot({ upload, counts, onClose }: { upload: Upload; counts: UploadCount
       </Button>
       {isDone ? null : (
         <Button type="button" disabled={counts.toSend === 0 || counts.waiting > 0} onClick={() => void upload.start()}>
-          {counts.toSend === 0 ? 'Upload' : `Upload ${plural(counts.toSend, 'picture')}`}
+          {counts.toSend === 0 ? 'Upload' : `Upload ${plural(counts.toSend, noun)}`}
         </Button>
       )}
     </>
@@ -130,7 +136,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
   const close = () => leave(onClose);
   return (
     <Modal
-      title="Upload pictures"
+      title="Upload files"
       onClose={close}
       wide
       testId="media-upload"
@@ -165,10 +171,16 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
           <p role="status" className="text-muted-foreground text-xs" data-testid="upload-summary">
             {summary(counts)}
           </p>
+          {upload.rows.some((row) => nounOfRow(row) === 'file') ? (
+            <p className="text-muted-foreground text-xs">
+              Anybody who has the address can download a file that is no picture, once a page that links it is
+              published.
+            </p>
+          ) : null}
         </>
       ) : null}
       {upload.planProblem ? (
-        <Note title="Copies could not be looked for." warning>
+        <Note title="The server could not be asked about the files." warning>
           {upload.planProblem}{' '}
           <button type="button" className={textButtonClass} onClick={upload.retryPlan}>
             Try again

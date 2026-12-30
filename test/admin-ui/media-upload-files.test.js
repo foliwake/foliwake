@@ -1,0 +1,340 @@
+// Files that are no pictures in the upload dialog of Media, in Chrome against a real `foliwake admin` and real sites on
+// local folders: what is refused before a byte is read, large files in parts with their progress, stopped, lost,
+// continued after a reload and given up, the limit of a minute, the keyboard and a phone. FOLIWAKE_SHOTS=<folder> keeps
+// screenshots.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, afterEach, before, describe, test } from 'node:test';
+
+import { signInBrowser, startAdmin } from '../admin/helpers.js';
+import { mediaSites } from '../core/media-site.js';
+import { mp3Bytes } from '../files/upload-helpers.js';
+import { launchBrowser } from '../helpers/browser.js';
+import { smallVideo } from '../helpers/video.js';
+import { fileFor, picture } from './media-pictures.js';
+
+const SHOTS = process.env.FOLIWAKE_SHOTS;
+const WIDE = { width: 1280, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const MiB = 1024 * 1024;
+const PARTS = /\/media\/files\/uploads\/[^/]+\/parts\/(\d+)$/;
+
+describe('Media, uploads of any file', { timeout: 280_000 }, () => {
+  let t;
+  let admin;
+  let browser;
+  let page;
+  let folder;
+  const problems = [];
+  /** Every request that sends or gives up bytes: its method and path. */
+  const sent = [];
+
+  async function open(viewport, site = 'a') {
+    const context = await browser.newContext({ viewport, colorScheme: 'light', hasTouch: viewport === PHONE });
+    const opened = await context.newPage();
+    const isExpected = (m) => /status of (4\d\d|5\d\d)|net::ERR_/.test(m.text());
+    opened.on('console', (m) => m.type() === 'error' && !isExpected(m) && problems.push(m.text()));
+    opened.on('pageerror', (error) => problems.push(String(error)));
+    opened.on('request', (r) => {
+      if (['PUT', 'DELETE'].includes(r.method())) sent.push(`${r.method()} ${new URL(r.url()).pathname}`);
+    });
+    await signInBrowser(opened, admin);
+    await opened.getByRole('heading', { level: 1, name: 'Pages' }).waitFor();
+    await opened.evaluate((id) => (window.location.hash = `#/sites/${id}/media`), site);
+    await opened.getByRole('heading', { level: 1, name: 'Media' }).waitFor();
+    return opened;
+  }
+
+  async function shot(name, of = page) {
+    if (!SHOTS) return;
+    await mkdir(SHOTS, { recursive: true });
+    await of.waitForTimeout(400);
+    await of.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  }
+
+  const dialogOf = (of = page) => of.getByTestId('media-upload');
+  const row = (file, of = page) => dialogOf(of).locator(`[data-file="${file}"]`);
+  const button = (name, of = page) => dialogOf(of).getByRole('button', { name, exact: true });
+  const says = (file, text, of = page) => row(file, of).getByText(text).waitFor();
+  const choose = (files, of = page) => of.getByLabel('Files to upload').setInputFiles(files);
+  const openDialog = (of = page) => of.getByRole('button', { name: 'Upload files' }).first().click();
+  const close = async () => {
+    await button('Close').click();
+    await dialogOf().waitFor({ state: 'detached' });
+  };
+  const catalogItem = (at, site = 'a') => t.author.media.get({ site, item: at });
+  const partsSent = () => sent.flatMap((each) => PARTS.exec(each)?.[1] ?? []).map(Number);
+
+  /** A file on the disk, as a person chooses one: the browser reads it only as the page asks. */
+  async function onDisk(name, bytes) {
+    const file = path.join(folder, name);
+    await writeFile(file, bytes);
+    return file;
+  }
+
+  /** Holds the requests of a part until `release`; `asked` settles with the first. */
+  async function holdPart(n, of = page) {
+    let release;
+    let ask;
+    const released = new Promise((resolve) => (release = resolve));
+    const asked = new Promise((resolve) => (ask = resolve));
+    const url = new RegExp(`/media/files/uploads/[^/]+/parts/${n}$`);
+    await of.route(url, async (route) => {
+      ask();
+      await released;
+      await route.continue().catch(() => {});
+    });
+    return {
+      asked,
+      release: async () => {
+        release();
+        await of.unroute(url);
+      },
+    };
+  }
+
+  before(async () => {
+    t = await mediaSites({ ids: ['a', 'b'], files: { b: { allow: ['video'] } } });
+    folder = await mkdtemp(path.join(tmpdir(), 'foliwake-upload-'));
+    admin = await startAdmin(t.project.file);
+    browser = await launchBrowser();
+    page = await open(WIDE);
+  });
+  afterEach(async (each) => {
+    if (each.passed) return;
+    await shot(`failed-${each.name.slice(0, 40).replaceAll(' ', '-')}`).catch(() => {});
+    await page.context().close();
+    page = await open(WIDE);
+  });
+  after(async () => {
+    await browser?.close();
+    await admin?.stop();
+    await t?.close();
+    if (folder) await rm(folder, { recursive: true, force: true });
+  });
+
+  test('one dialog takes pictures and every other file, and refuses by the rule of the server', async () => {
+    await openDialog();
+    await shot('01-choose');
+    await choose([
+      fileFor('Harbour.png', await picture('harbour')),
+      fileFor('Greeting.mp3', mp3Bytes(4000)),
+      fileFor('Manual.pdf', Buffer.from('%PDF-1.7 a manual')),
+      fileFor('prices.csv', Buffer.from('a,b\n1,2\n')),
+      fileFor('page.html', Buffer.from('<script>alert(1)</script>')),
+      fileFor('turn.mp4', smallVideo()),
+      fileFor('empty.txt', Buffer.alloc(0)),
+    ]);
+    await choose(await onDisk('long.mp3', mp3Bytes(21 * MiB)));
+    await says('Manual.pdf', 'New file, only to be downloaded');
+    await says('page.html', 'New file, only to be downloaded');
+    await says('Harbour.png', 'New picture');
+    await says('Greeting.mp3', 'New file');
+    await says('empty.txt', 'The file is empty.');
+    await says('turn.mp4', /"files\.allow" of the site does not name "video"\.$/);
+    await says('long.mp3', /at most 20 MB .*"files\.limits\.audio\.maxBytes" raises that/);
+    assert.deepEqual(sent, [], 'nothing was sent before');
+    await shot('02-chosen');
+
+    await button('Leave out turn.mp4').click();
+    await button('Leave out empty.txt').click();
+    await button('Upload 5 files').waitFor();
+    await row('long.mp3').getByRole('button', { name: 'Add it unchecked, only to be downloaded' }).focus();
+    await page.keyboard.press('Enter');
+    await says('long.mp3', 'New file, only to be downloaded');
+    await button('Upload 6 files').click();
+    await says('long.mp3', 'Saved as long');
+    await shot('03-saved');
+    await close();
+
+    const kinds = {};
+    for (const at of ['harbour', 'greeting', 'manual', 'prices', 'page', 'long']) kinds[at] = await catalogItem(at);
+    const told = Object.entries(kinds).map(([at, { kind, versions }]) => [at, kind, versions[0].original]);
+    assert.deepEqual(told, [
+      ['harbour', 'image', null],
+      ['greeting', 'audio', null],
+      ['manual', 'file', 'pdf'],
+      ['prices', 'text', null],
+      ['page', 'file', 'html'],
+      ['long', 'file', 'mp3'],
+    ]);
+    assert.equal(kinds.manual.title, 'Manual');
+    assert.match(sent[0], /^PUT \/api\/sites\/a\/files\/[0-9a-f]{64}\.png$/, 'a picture goes the way it always went');
+  });
+
+  test('a file that is not what its name says is refused when it is sent, and can be kept as it is', async () => {
+    await openDialog();
+    await choose([fileFor('broken.mp3', Buffer.from('this is no recording'))]);
+    await button('Upload 1 file').click();
+    await says('broken.mp3', /^Not saved: /);
+    assert.doesNotMatch(await row('broken.mp3').innerText(), /fwdl/, 'no words that are meant for a program');
+    await row('broken.mp3').getByRole('button', { name: 'Add it unchecked, only to be downloaded' }).click();
+    await says('broken.mp3', 'New file, only to be downloaded');
+    await button('Upload 1 file').click();
+    await says('broken.mp3', 'Saved as broken');
+    await close();
+  });
+
+  test('a copy of a file that is there is told before it is sent', async () => {
+    const before = sent.length;
+    await openDialog();
+    await choose([fileFor('again.pdf', Buffer.from('%PDF-1.7 a manual'))]);
+    await says('again.pdf', 'The same file as manual, which is used instead.');
+    await row('again.pdf').getByLabel('Keep it as a separate file').waitFor();
+    await button('Cancel').click();
+    assert.equal(sent.length, before);
+  });
+
+  test('a large file goes in parts: stopped, it goes on where it was, also after a reload', async () => {
+    const file = await onDisk('Lecture.zip', randomBytes(50 * MiB));
+    sent.length = 0;
+    await openDialog();
+    await choose(file);
+    const second = await holdPart(2);
+    await button('Upload 1 file').click();
+    await second.asked;
+    await says('Lecture.zip', 'Sending the file… 25%');
+    await shot('04-sending');
+    await button('Stop').click();
+    await second.release();
+    await says('Lecture.zip', 'Stopped at 25%. Upload again to go on from there.');
+    await shot('05-stopped');
+    assert.deepEqual(partsSent(), [1, 2]);
+
+    const third = await holdPart(3);
+    await button('Upload 1 file').click();
+    await third.asked;
+    await page.reload();
+    await third.release();
+    await openDialog();
+    await choose(file);
+    sent.length = 0;
+    await button('Upload 1 file').click();
+    await says('Lecture.zip', 'Saved as lecture');
+    assert.deepEqual(partsSent(), [3, 4], 'the server had the first two');
+    await close();
+    const { versions } = await catalogItem('lecture');
+    assert.deepEqual([versions[0].bytes, versions[0].original], [50 * MiB, 'zip']);
+  });
+
+  test('a connection that breaks is told in plain words, and the upload goes on', async () => {
+    sent.length = 0;
+    await openDialog();
+    await choose(await onDisk('Film.zip', randomBytes(20 * MiB)));
+    const url = /\/media\/files\/(batch|uploads\/[^/]+\/parts\/2)$/;
+    let isCut = false;
+    await page.route(url, async (route) => {
+      if (route.request().method() === 'PUT') isCut = true;
+      return isCut ? route.abort() : route.continue();
+    });
+    await button('Upload 1 file').click();
+    await says('Film.zip', 'Not saved: The connection was lost. Upload again to go on where it stopped.');
+    await shot('06-lost');
+    await page.unroute(url);
+    sent.length = 0;
+    await button('Upload 1 file').click();
+    await says('Film.zip', 'Saved as film');
+    assert.deepEqual(partsSent(), [2]);
+    await close();
+  });
+
+  test('a file that is left out after it was sent in part is given up at the server', async () => {
+    sent.length = 0;
+    await openDialog();
+    await choose(await onDisk('Unwanted.zip', randomBytes(20 * MiB)));
+    const second = await holdPart(2);
+    await button('Upload 1 file').click();
+    await second.asked;
+    await button('Stop').click();
+    await second.release();
+    const gone = page.waitForResponse((response) => response.request().method() === 'DELETE');
+    await button('Leave out Unwanted.zip').click();
+    const response = await gone;
+    assert.deepEqual([response.status(), (await response.json()).state], [200, 'aborted']);
+    await button('Cancel').click();
+  });
+
+  test('at the limit of a minute the upload waits and goes on, for a picture and for any file', async () => {
+    await openDialog();
+    await choose([
+      fileFor('patient.png', await picture('dunes')),
+      fileFor('patient.txt', Buffer.from('a patient text')),
+    ]);
+    const limited = new Set();
+    const url = /\/api\/sites\/a\/(media\/)?files\/[0-9a-f]{64}\./;
+    await page.route(url, async (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (limited.has(pathname)) return route.continue();
+      limited.add(pathname);
+      const error = { code: 'RATE_LIMITED', message: 'Too many file requests from this key; wait a minute.' };
+      return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error }) });
+    });
+    await button('Upload 2 files').click();
+    await says('patient.png', 'Sending the file…');
+    await row('patient.txt').getByText('Saved as patient-2').waitFor({ timeout: 60_000 });
+    await says('patient.png', 'Saved as patient');
+    assert.equal(limited.size, 2);
+    await page.unroute(url);
+    await close();
+  });
+
+  test('the page answers while a very large file is read', async () => {
+    const file = await onDisk('huge.zip', randomBytes(300 * MiB));
+    await openDialog();
+    await page.evaluate(() => {
+      window.longest = 0;
+      new PerformanceObserver((list) => {
+        for (const { duration } of list.getEntries()) window.longest = Math.max(window.longest, duration);
+      }).observe({ type: 'longtask' });
+    });
+    await choose(file);
+    await says('huge.zip', /Reading the file… [1-9]\d?%/);
+    await dialogOf().getByLabel('Folder').fill('talks');
+    await shot('07-reading');
+    await button('Upload 1 file').waitFor();
+    await dialogOf().locator('[data-verdict="send"]').waitFor({ timeout: 60_000 });
+    const longest = await page.evaluate(() => window.longest);
+    assert.ok(longest < 200, `the page did not answer for ${longest} ms`);
+    await button('Cancel').click();
+    await page.getByTestId('leave-dialog').getByRole('button', { name: 'Leave', exact: true }).click();
+  });
+
+  test('a question the server cannot answer is asked again', async () => {
+    await openDialog();
+    const url = /\/api\/rpc\/media\.createPlan/;
+    await page.route(url, (route) => route.abort());
+    await choose([fileFor('later.txt', Buffer.from('later'))]);
+    await dialogOf().getByText('The server could not be asked about the files.').waitFor();
+    await page.unroute(url);
+    await button('Try again').click();
+    await says('later.txt', 'New file');
+    await button('Leave out later.txt').click();
+    await button('Cancel').click();
+  });
+
+  test('on a phone, on a site that allows videos', async () => {
+    const phone = await open(PHONE, 'b');
+    await phone.getByTestId('media-empty').getByRole('button', { name: 'Upload files' }).click();
+    await choose(
+      [fileFor('A left turn.mp4', smallVideo()), fileFor('long name '.repeat(6) + '.docx', Buffer.from('x'))],
+      phone,
+    );
+    await says('A left turn.mp4', 'New file', phone);
+    await button('Upload 2 files', phone).waitFor();
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    await shot('08-phone', phone);
+    await button('Upload 2 files', phone).click();
+    await says('A left turn.mp4', 'Saved as a-left-turn', phone);
+    await button('Close', phone).click();
+    assert.equal((await catalogItem('a-left-turn', 'b')).kind, 'video');
+    await phone.context().close();
+  });
+
+  test('no console error, and no page breaks the content policy', () => {
+    assert.deepEqual(problems, []);
+  });
+});

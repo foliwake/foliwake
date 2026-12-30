@@ -33,7 +33,7 @@ function UploadButton({ onClick, wide = false }: { onClick: () => void; wide?: b
   return (
     <Button type="button" className={wide ? 'h-11 w-full' : 'max-md:hidden'} onClick={onClick}>
       <ICON.publish aria-hidden="true" />
-      Upload pictures
+      Upload files
     </Button>
   );
 }

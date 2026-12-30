@@ -3,6 +3,7 @@
 // §11). A copy is not sent unless the person keeps it as a picture of its own.
 import type { PlannedFile, StoredFile } from '../../api/media-types';
 import type { ChangeState } from './change-run';
+import type { FileForm } from './file-form';
 import { extensionOf, freeName, joinPath, nameFromFile, pathProblem, stemOf } from './path-name';
 
 export interface UploadRow {
@@ -13,7 +14,13 @@ export interface UploadRow {
   title: string;
   /** Known once the file was read. */
   stored: StoredFile | null;
-  /** Why the file itself cannot be a picture here; found without the server. */
+  /** As what it is added; null for a picture, and for a file the server was not asked about yet. */
+  form: FileForm | null;
+  /** How much of it was read, and later is on the server, from 0 to 1; null when that is not known. */
+  share: number | null;
+  /** Where the server takes its parts. */
+  session: string | null;
+  /** Why the file itself cannot be added here. */
   unusable: string | null;
   /** What the server said, and for which path. */
   plan: (PlannedFile & { path: string }) | null;
@@ -51,18 +58,43 @@ export function unusableFile({ name, size }: Pick<File, 'name' | 'size'>): strin
   return size > BYTES_MAX ? 'The file is over 64 MiB.' : null;
 }
 
+export const isPictureFile = ({ name }: Pick<File, 'name'>): boolean =>
+  (EXTENSIONS as readonly string[]).includes(extensionOf(name));
+
+/** Why a file cannot be added, as far as its name and size say; the server judges a file that is no picture. */
+function unusableHere(file: File): string | null {
+  if (isPictureFile(file)) return unusableFile(file);
+  return file.size === 0 ? 'The file is empty.' : null;
+}
+
+/** What a row is called: a picture, or any other file. */
+export const nounOfRow = ({ file }: Pick<UploadRow, 'file'>): 'picture' | 'file' =>
+  isPictureFile(file) ? 'picture' : 'file';
+
+const FRESH = {
+  stored: null,
+  form: null,
+  share: null,
+  session: null,
+  plan: null,
+  isKept: false,
+  sentPath: null,
+  state: { kind: 'ready' },
+} as const;
+
 /** Rows for the files a person chose, each with a name no other row has. */
 export function rowsFor(files: readonly File[], before: readonly UploadRow[], firstKey: number): UploadRow[] {
   const names = new Set(before.map(({ name }) => name));
   return files.map((file, index) => {
     const name = freeName(nameFromFile(file.name), (candidate) => !names.has(candidate));
     names.add(name);
-    const fresh = { stored: null, plan: null, isKept: false, sentPath: null, state: { kind: 'ready' } as const };
-    return { key: firstKey + index, file, name, title: stemOf(file.name), unusable: unusableFile(file), ...fresh };
+    return { ...FRESH, key: firstKey + index, file, name, title: stemOf(file.name), unusable: unusableHere(file) };
   });
 }
 
-const isSame = (a: StoredFile | null, b: StoredFile | null) => a !== null && b !== null && a.sha256 === b.sha256;
+/** The same bytes; files that are only downloaded are others when they have other extensions. */
+const isSame = (a: StoredFile | null, b: StoredFile | null) =>
+  a !== null && b !== null && a.sha256 === b.sha256 && a.original === b.original;
 
 /** The path a row goes to: the one its change names while that stands, and the one it got once it is saved. */
 export function pathOf(row: UploadRow, folder: string): string {
@@ -75,16 +107,16 @@ function namedTwice(row: UploadRow, rows: readonly UploadRow[], folder: string):
   return rows.some((other) => other !== row && other.unusable === null && pathOf(other, folder) === path);
 }
 
-function plannedVerdict({ outcome, item, problem }: PlannedFile, isKept: boolean): Verdict {
+function plannedVerdict({ outcome, item, problem }: PlannedFile, isKept: boolean, noun: string): Verdict {
   if (outcome === 'unchanged') return { kind: 'here', path: item?.path ?? null };
   if (outcome === 'duplicate' && !isKept) return { kind: 'copy', path: item?.path ?? null };
   if (outcome === 'refused' && problem?.code !== 'CATALOG_NAME_TAKEN') {
     return { kind: 'refused', message: problem?.message ?? 'The server refused this file.' };
   }
   if (outcome === 'trashed') {
-    return { kind: 'name', message: 'A picture in the trash keeps this path. Restore it, or choose another name.' };
+    return { kind: 'name', message: `A ${noun} in the trash keeps this path. Restore it, or choose another name.` };
   }
-  if (outcome === 'taken' || outcome === 'refused') return { kind: 'name', message: 'Another picture has this path.' };
+  if (outcome === 'taken' || outcome === 'refused') return { kind: 'name', message: `Another ${noun} has this path.` };
   return { kind: 'send' };
 }
 
@@ -99,7 +131,7 @@ export function verdictOf(row: UploadRow, rows: readonly UploadRow[], folder: st
   if (problem !== null) return { kind: 'name', message: problem };
   if (namedTwice(row, rows, folder)) return { kind: 'name', message: 'Another file of this upload has this name.' };
   if (row.plan === null || row.plan.path !== path) return { kind: 'checking' };
-  return plannedVerdict(row.plan, row.isKept);
+  return plannedVerdict(row.plan, row.isKept, nounOfRow(row));
 }
 
 /** Whether a row can be sent now: for the first time, again after a failure, or the same request once more. */

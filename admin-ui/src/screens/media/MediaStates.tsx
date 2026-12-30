@@ -29,14 +29,15 @@ export function NoPictures({ onUpload }: { onUpload: (() => void) | null }) {
       <div className="grid gap-1">
         <h2 className="text-lg font-semibold">No pictures yet</h2>
         <p className="text-muted-foreground max-w-prose">
-          Pictures you upload here get a name and keep every version. The originals stay private.
+          Pictures and other files you upload here get a name and keep every version. The originals of pictures stay
+          private.
         </p>
       </div>
       <FirstUploadWarning />
       {onUpload ? (
         <Button type="button" onClick={onUpload}>
           <ICON.publish aria-hidden="true" />
-          Upload pictures
+          Upload files
         </Button>
       ) : null}
     </section>

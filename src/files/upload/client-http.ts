@@ -122,10 +122,16 @@ function answerOf(response: Response, text: string): Record<string, unknown> {
 /** The answers of a server that took nothing of the request and will take it later. */
 const BUSY_CODES: ReadonlySet<string> = new Set(['FILE_CHECK_BUSY', 'FILE_UPLOADS_BUSY', 'RATE_LIMITED', 'STORE_BUSY']);
 
+/** A limit counts the requests of a minute, and every try sends its body again: so not at once. In seconds. */
+export const RATE_LIMIT_PAUSE_S = 15;
+
+const pauseAfter = ({ code, retryAfter }: UploadClientError): number =>
+  retryAfter ?? (code === 'RATE_LIMITED' ? RATE_LIMIT_PAUSE_S : 5);
+
 /** How long to wait before the same request is sent again to a busy server, in ms; null: it is not busy. */
 function busyFor(options: UploadClientOptions, error: unknown): number | null {
   if (!(error instanceof UploadClientError) || !BUSY_CODES.has(error.code)) return null;
-  return options.pollMs ?? (error.retryAfter ?? 5) * 1000;
+  return options.pollMs ?? pauseAfter(error) * 1000;
 }
 
 /**
