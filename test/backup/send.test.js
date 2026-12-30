@@ -342,6 +342,28 @@ describe('an upload that is disturbed', () => {
     assertNothingKept();
   });
 
+  test(
+    'a signal that comes when all is done: the copy is recorded, and the command ends with its code',
+    T,
+    async () => {
+      await send();
+      let child;
+      // The month has its copy already: the record is the last that is written to the bucket.
+      s3.state.fault = async ({ kind, key }) => {
+        if (kind !== 'put' || key !== RECORD) return null;
+        child.kill('SIGTERM');
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return null;
+      };
+      const before = s3.json(RECORD).readBack.object;
+      const args = ['--from', archive.file, '--settings', settingsFile, '--state', stateDir];
+      const ran = await runCli(['data', 'backup-send', ...args], (started) => (child = started));
+      assert.equal(ran.code, 143, ran.stderr);
+      assert.match(ran.stderr, /Stopped \(SIGTERM\)\. The work was already done/);
+      assert.notEqual(s3.json(RECORD).readBack.object, before);
+    },
+  );
+
   test('an archive that changes while it is sent is no copy', T, async () => {
     const changing = await makeArchive(tmp, { size: PART + 1000 });
     s3.state.fault = ({ kind }) => void (kind === 'create' && appendFileSync(changing.file, 'more')) ?? null;
