@@ -13,7 +13,6 @@ import {
   candidateOf,
   carriesRequest,
   establishedRecord,
-  knowableRecord,
   keyOf,
   parse,
   rootsRead,
@@ -24,6 +23,7 @@ import {
 } from './oracle-history.js';
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
 import { checkPhases } from './oracle-phases.js';
+import { knowableRecord } from './oracle-proposals.js';
 import { schemaOf, timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';

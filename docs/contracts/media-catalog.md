@@ -358,9 +358,10 @@ bytes. A write abandoned at its deadline, answered ambiguously, or answered by a
 answer without an ETag) stays.
 
 - A root read with the very bytes of a root this call proposed proves that the candidate it names is committed, whenever
-  it is read (in the recheck after the write, a later round or the reconciliation) and whatever the write was answered:
-  a writer that adopted the same candidate writes the same root. The entry is the call's own candidate or one it
-  adopted; it is applied from memory, as after an answered write (step 8), before any other store call. This is
+  it is read (in the recheck after the write, a later round or the reconciliation) and whatever the write was answered,
+  also when the deadline came before it was sent: a writer that adopted the same candidate writes the same root. The
+  entry is the call's own candidate or one it adopted; it is applied from memory, as after an answered write (step 8),
+  as soon as the root is read: before any other store call and before the deadline is looked at again. This is
   evidence, not an attempt: it changes nothing of `submitted`.
 - `submitted: maybe`: an attempt of this call is left; it may have installed or committed an entry of the request.
 - `submitted: false`: no attempt is left. It says nothing about other calls with the same request; its status (§3.6)
