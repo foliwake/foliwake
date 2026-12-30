@@ -206,7 +206,8 @@ A long index is read in parts, with `?offset=` and `?limit=` (at most 1,000 rows
 ::: warning Update first, then use `image.src` or more than 10 properties
 Either one needs newer versions. Before a code release has `image.src`, or an index with 11 to 20 properties, update
 every server that publishes the site, the [Worker origin](/guide/deploy-cloudflare-worker) and `@foliwake/site-check`.
-An older server refuses such a code release, and with one live it can neither publish nor preview the site. Before you go
+An older server refuses such a code release, and with one live it can neither publish nor preview the site. (An older
+Worker still serves these indexes; it is updated to be on the safe side.) Before you go
 back to an older server, make a code release live that has neither.
 :::
 
