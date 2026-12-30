@@ -324,7 +324,7 @@ describe('a source is taken out in the dashboard', { timeout: 600_000 }, () => {
   };
 
   for (const answer of ['is answered', 'fails']) {
-    test(`checks of a site end after another one was opened, whose read ${answer}: only that one is shown`, async (t) => {
+    test(`checks of a site end after another was opened, whose read ${answer}: only that one is shown`, async (t) => {
       const { admin, open } = await dashboard(t, { prepare: addSite });
       const { page, problems } = await open();
       const check = await holdFirst(page, '**/api/sites/a/checks/storage-access', (route) => route.continue());
