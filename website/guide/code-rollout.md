@@ -39,7 +39,7 @@ foliwake migration prepare cd_… --rev <sha>        # every page rebuilt in pre
 foliwake migration commit --expect sr_…@cd_…       # code and pages go live together
 foliwake site status --json                        # codeRollout: mode, lastDeploy, rollbackTo
 foliwake release rollback                          # one step back: shows what changes, then asks
-foliwake release rollback <sr_…> --expect <live sr_…>  # or a release you name
+foliwake release rollback <sr_…> --expect <live sr_…>  # or a release you name; it asks too
 ```
 
 `--expect` names what you reviewed. For a rollback it is the live release you saw, so a rollback never drops a release nobody looked at. `release rollback` without a release finds both itself: it makes the release before live current again (code and pages), after listing what changes and asking (`--yes` in scripts), and refuses if live changes while it asks (`@foliwake/cli` 0.14.0 or newer). When live is itself a rollback, **Make previous code live…** in **Code** is not offered, and `release rollback` without a release undoes that rollback; to go further back, choose the version in **History** and press **Make live again…**, or name it with `release rollback <sr_…>`.
@@ -73,7 +73,7 @@ The site has one preview, and while new code waits there it shows the future liv
 
 ## Emergencies
 
-`foliwake code release <cd_…> --expect <live sr_…>` (or `--latest-live`) switches live code alone and keeps live content. It skips the rebuild and the review, so use it only in an emergency. `foliwake code rollback <previous cd_…> --latest-live` brings back earlier code without changing content.
+`foliwake code release <cd_…> --expect <live sr_…>` (or `--latest-live`) switches live code alone and keeps live content. It skips the rebuild and the review, so use it only in an emergency. `foliwake code rollback <previous cd_…> --latest-live` brings back earlier code without changing content; it asks first (`--yes` in scripts). `code release` does not ask.
 
 ## The workflow in the repository
 

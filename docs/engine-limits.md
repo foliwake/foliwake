@@ -726,8 +726,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       address (https, or localhost).
     - A file that the storage lost is brought back in Media for pictures only: **Replace…** with the same file, then
       **store it again**. For a recording, a video or another file the server takes the same bytes again (the uploads of
-      the media catalog), but neither the dashboard nor `foliwake asset add` offers it: both see that the item has this
-      file already and send nothing.
+      the media catalog), and `foliwake asset add --update` sends them; the dashboard does not offer it, and `asset send` and
+      `asset import` see that the item has this file already and send nothing.
     - The Media page is for accounts with authority over the installation, like every screen of a site in the dashboard.
       The server answers other members by their role (`media.read`, `media.write`), and the CLI serves them.
     - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
@@ -1345,16 +1345,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   A site's preview token (for scripts and apps) is derived from `FOLIWAKE_PREVIEW_SECRET`. Admins of the site
   see it in the dashboard (Settings → Preview token, written to the audit) and through core `sites.previewToken`;
   the command `foliwake site preview-token` prints it. A server without accounts (a local project) refuses it: read the variable there.
-- `foliwake docker backup` copies the data volume only, not the instance's settings and not an S3 or R2 bucket. Its databases are each consistent,
-  not consistent with one another; there are no scheduled backups or retention (old archives stay until you delete
-  them), and a restore on another computer needs an installed instance there first. It holds each site's code checkout
-  with its Git history, also when the site has a repository. When the server cleans a checkout during the backup,
-  the backup starts once more by itself; when that happens twice, it fails and is run again.
-- An archive of a whole instance (`foliwake data backup --instance`, `data restore --settings`, `data compare`) is a command
-  of the engine: `foliwake docker backup` and `foliwake docker restore` do not have it yet, so it is run with `docker run`.
+- `foliwake docker backup` ([guide](https://docs.foliwake.org/guide/backup-and-restore)) makes one archive of an instance.
+  An instance whose image is too old for such archives, or whose settings are not on this computer, saves its data alone
+  (exit code 1). The backup that an update makes while it leaves such an image needs `--image` with a newer one to be
+  restored. A command killed with `kill -9` leaves its helper container and a private folder, which can hold the archive.
   - The archive itself is not encrypted. `foliwake data backup-send` keeps an encrypted copy of it in a bucket
     ([guide](https://docs.foliwake.org/guide/docker-installation#backup-bucket)):
-    - There is no schedule, no `foliwake docker` command, no line in the dashboard and no rehearsal of a restore.
+    - `foliwake docker backup-timer` prints a timer; there is no line in the dashboard and no rehearsal of a restore.
       Whoever runs `backup-status` hears of a copy that is too old; nobody else is told. With
       `--settings` it asks the bucket for the copy's presence and size, with `--state` it reads the file alone; the
       bytes are compared after the upload and by a fetch, not in between.
@@ -1385,10 +1382,6 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
     - Two instances with one name in one bucket mix their copies: that is not noticed.
   - An S3 or R2 bucket is not in it. The releases in its manifest are the ones that the server's state knows, not read
     from the bucket: a site that was adopted and never published from this server has none there.
-  - It and a whole `foliwake docker update` do not exclude each other. An update stops at its own backup while this one
-    runs, but not with `--no-backup`, nor when the image is the same. An update writes `.env` before it downloads the
-    image, so a backup made in just that time has the new settings beside the old data; the manifest names the image
-    that the server recorded at its start. A server of an older engine records nothing, and its start ends no backup.
   - A command that was killed while it held a site's state looks like one that runs, also to a backup. It says which
     one; `foliwake operation recover --break-lock` removes it.
   - A backup needs room for a copy of every database and of the included files in the data volume while it runs.

@@ -158,8 +158,7 @@ It shows your new text, still with the styles that are live; the orange accent c
 ([see new code before it goes live](/guide/operate#review-new-code)).
 
 `publish` lists the pages it will put live and asks first. When the preview has new site code (your style change),
-it says so and asks once to release the code together with the pages, because new code changes every page of the
-site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes --with-code`. The live site is open
+it says so and asks to release the code together with the pages, because new code changes every page of the site. In scripts, `--yes` alone never releases code: use `foliwake publish --yes --with-code`. The live site is open
 to everyone who can reach the port.
 
 ::: tip In the dashboard
