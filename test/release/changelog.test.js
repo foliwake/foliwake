@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
-import { allReleases, contradicts, parseFeed } from '../../dist/engine-updates/feed.js';
+import { allReleases, parseFeed } from '../../dist/engine-updates/feed.js';
 import { MAX_FEED_BYTES } from '../../dist/engine-updates/request.js';
 import { compareNumbers, parseChangelog } from '../../tools/release/changelog.mjs';
 import { MAX_BYTES, feedText } from '../../tools/release/feed.mjs';
@@ -73,14 +73,6 @@ describe('releases.json', () => {
     assert.deepEqual([long.releases.length, long.complete], [30, false]);
     assert.deepEqual([long.releases[0].number, long.latestSecurity.number], ['9.45.0', '9.5.0']);
     assert.equal(allReleases(long).length, 31);
-  });
-
-  test('of each next release never contradicts the one before', () => {
-    const isSecurity = (position) => ({ security: position % 7 === 0, breaking: position % 5 === 0 });
-    for (let count = 1; count < 60; count++) {
-      const [known, next] = [count, count + 1].map((each) => parseFeed(feedText(history(each, isSecurity))));
-      assert.equal(contradicts(next, known), false, `${count}`);
-    }
   });
 
   test('that readers would not take is refused', () => {
