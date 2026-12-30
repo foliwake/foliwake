@@ -82,6 +82,7 @@ test('only the end that belongs to a block counts: another `:::` is text', async
   assert.deepEqual(found(await render(`${read}\n\nProse\n:::\nmore`)), []);
   assert.deepEqual(found(await render(':::note\n\nProse\n:::\nmore.\n\n:::')), []);
   assert.deepEqual(found(await render(`:::other\nProse.\n\n${read}`)), []);
+  assert.deepEqual(found(await render('> :::other\n> Quoted.\n\nProse\n:::\nmore')), []);
   assert.deepEqual(found(await render(`:::other\nProse.\n:::\n\n${read}`)), warned('1:1'));
   assert.deepEqual(found(await render(`${read}\n\n:::note\nMore.\n:::\n\nProse\n:::\nmore`)), warned('7:1'));
 });

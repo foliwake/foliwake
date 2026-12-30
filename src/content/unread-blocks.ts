@@ -22,6 +22,8 @@ interface MarkerLine {
   position: SourcePosition;
   /** The paragraph it is in. */
   node: Nodes;
+  /** The quote, the list item or the page it is written in. */
+  container: Nodes;
   /** It is a paragraph of its own at the top level: a page with blocks reads it. */
   isRead: boolean;
 }
@@ -59,22 +61,24 @@ function markerLines(tree: Root, text: string): MarkerLine[] {
   const found: MarkerLine[] = [];
   visitParents(tree, (node, ancestors) => {
     if ((node.type !== 'paragraph' && node.type !== 'heading') || !node.position) return;
+    const container = ancestors.at(-1) ?? tree;
     const isRead = ancestors.length === 1 && blockMarkerOf(node, text) !== null;
     for (let line = node.position.start.line; line <= node.position.end.line; line += 1) {
       const marker = inCode.has(line) ? null : markerIn(lines[line - 1]);
-      if (marker) found.push({ name: marker.name, position: { line, column: marker.column }, node, isRead });
+      if (marker) found.push({ ...marker, position: { line, column: marker.column }, node, container, isRead });
     }
   });
   return found;
 }
 
-/** Each closing marker with the nearest opening one above it that is not closed yet; one without any is left out. */
+/** Each closing marker with the nearest open one above it in the same quote, list item or page, if there is one. */
 function closedBy(markers: readonly MarkerLine[]): Map<MarkerLine, MarkerLine> {
   const pairs = new Map<MarkerLine, MarkerLine>();
   const open: MarkerLine[] = [];
   for (const marker of markers) {
     if (marker.name !== null) open.push(marker);
-    else if (open.length > 0) pairs.set(open.pop()!, marker);
+    const at = marker.name === null ? open.findLastIndex(({ container }) => container === marker.container) : -1;
+    if (at !== -1) pairs.set(open.splice(at, 1)[0], marker);
   }
   return pairs;
 }
