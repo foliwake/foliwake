@@ -548,8 +548,8 @@ Additive: no migration of stored records.
     stored file (`image.src`) at its own width: the CDN serves live images only. The attribute `sizes` is the reader's.
   - A cell has at most 1,000 characters (code points), as every other. Four sizes under the engine's own URLs are below
     that with any asset prefix. With a CDN whose host name has about 100 characters or more they are not: the live
-    operation is refused (`PUBLISH_INDEX_LIMIT`, naming the index, the property and the page's ID), although the preview,
-    with its one candidate, was built.
+    operation is refused (`PUBLISH_INDEX_LIMIT`, naming the index, the property and the page's ID), although the
+    preview, with its one candidate, was built.
   - The prefix is applied when the index is built, not when it is served. `site.yaml` is part of the code release and a
     site release pairs an index with exactly one code release, so a changed prefix always comes with a new site release
     and new indexes. The digest, the ETag, the purge scope and a full rollback therefore need no rule of their own.

@@ -1,4 +1,5 @@
-// A page that differs from its reviewed entry only because the entry is of an earlier engine: the author changed nothing.
+// A page that differs from its reviewed entry only because an earlier engine wrote that entry: the author changed
+// nothing.
 import { PublishError } from './errors.js';
 import type { ContentEntry } from './records.js';
 
