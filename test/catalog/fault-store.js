@@ -46,8 +46,9 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
 
   /**
    * The clock a catalog over this store is given: the monotonic one, noting each look with the invocation and the
-   * order it came after. A look counts as the time of what the engine does in the same synchronous step (sending a
-   * call, beginning a work): the machine may stand still between the two, and the engine decided by what it read.
+   * order it came after. A look counts as the time of the one thing its invocation does next in the same synchronous
+   * step (sending a call, beginning a work): the machine may stand still between the two, and the engine decided by
+   * what it read. It counts once: a second call in that step needs a look of its own.
    */
   const clock = {
     now() {
@@ -62,13 +63,19 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
     },
   };
 
-  /** The time by the engine: its look at the clock in this same step, or the time now when it made none. */
-  const timeOfStep = () => current?.ms ?? time();
+  /** Takes the look the running invocation made for what it does now: undefined when it made none. */
+  function takeLook() {
+    const { invocation = null } = context.getStore() ?? {};
+    if (current?.invocation !== invocation) return undefined;
+    const { ms } = current;
+    current = null;
+    return ms;
+  }
 
   /** Notes that the running invocation began another kind of work, and when that work ends (`onPhase` of a catalog). */
   function phase(name, endsAtMs) {
     const { invocation = null } = context.getStore() ?? {};
-    phases.push({ name, endsAtMs, invocation, at: ++order, atMs: timeOfStep() });
+    phases.push({ name, endsAtMs, invocation, at: ++order, atMs: takeLook() ?? time() });
   }
 
   function take(op, key, bytes) {
@@ -82,7 +89,8 @@ export function faultStore({ base = createMemoryStore(), rules = [] } = {}) {
 
   function record(op, key, bytes) {
     const { invocation = null, request = null } = context.getStore() ?? {};
-    const sent = { invokedAt: ++order, invokedAtMs: timeOfStep() };
+    const lookedAtMs = takeLook();
+    const sent = { invokedAt: ++order, invokedAtMs: lookedAtMs ?? time(), hasLook: lookedAtMs !== undefined };
     const call = { op, key, bytes, invocation, request, ...sent, appliedAt: null, outcome: null };
     log.push(call);
     return call;

@@ -17,29 +17,33 @@ import { EPOCH_KEY } from './reference-store.js';
 /**
  * How the times are taken. The machine may stand still between any two statements, so no time of the engine is compared
  * with a stamp taken "right after" it. What the engine does in one step with a look at its clock (sending a call,
- * beginning readiness or the reconciliation) has the time of that look (fault-store.js, `clock`). When a commit was
- * queued lies between two stamps of its caller: before the call, and after the call gave its promise back.
+ * beginning readiness or the reconciliation) has the time of that look (fault-store.js, `clock`). A commit was queued
+ * when its call first looked at the clock, and in any case before the call gave its promise back.
  */
 
-/** A timer may fire this much early. */
-const CLOCK_MS = 5;
+/**
+ * A wait ends by a timer, which may fire this much before the time it was set for: the one tolerance, for ordinary
+ * work that waited until its deadline and went on to the reconciliation. No deadline is given it.
+ */
+const EARLY_TIMER_MS = 5;
 /** Sums of the same times in another order differ by less than this. */
 const ROUNDING_MS = 0.001;
 
-const near = (value, expected) => Math.abs(value - expected) <= CLOCK_MS;
+const same = (value, expected) => Math.abs(value - expected) <= ROUNDING_MS;
 const isRootRead = (call) => call.op === 'get' && call.key === EPOCH_KEY;
 const isRootWrite = (call) => call.op === 'putIfMatch' && call.key === EPOCH_KEY;
 
 /** One commit as it is checked: its calls and reported works in order, and the budgets its catalog was given. */
 function commitOf(oracle, outcome) {
   const { invocation, deliveredAt, startedAtMs, queuedByMs } = outcome;
+  const firstLook = oracle.looks.find((look) => look.invocation === invocation);
   const reported = oracle.phases.filter((phase) => phase.invocation === invocation);
   const work = (name) => reported.find((phase) => phase.name === name);
   return {
     name: invocation,
     deliveredAt,
     startedAtMs,
-    queuedByMs,
+    queuedByMs: Math.min(queuedByMs, firstLook?.ms ?? Infinity),
     budgets: { ...DEFAULT_BUDGETS, ...outcome.budgets },
     calls: oracle.callsOf(invocation, deliveredAt),
     names: reported.map(({ name }) => name),
@@ -92,6 +96,7 @@ function checkComplete(oracle, commit) {
     const work = phaseOf(oracle, call);
     const shown = `${name}: ${call.op} ${call.key}`;
     assert.ok(work !== undefined, `${shown} belongs to no reported work`);
+    assert.ok(call.hasLook, `${shown} was sent without a look at the clock of its own`);
     const late = call.invokedAtMs - work.endsAtMs;
     assert.ok(late < 0, `${shown} was sent after its reported work, ${work.name}, by ${late.toFixed(3)} ms`);
     const isLate = work.name === 'ordinary' && call.invokedAt > lastRound;
@@ -102,7 +107,7 @@ function checkComplete(oracle, commit) {
 
 /** Readiness reads the root once, and writes nothing: more than that is other work. */
 function checkReadiness(oracle, { name, calls, budgets, readiness }) {
-  assert.ok(near(readiness.endsAtMs, readiness.atMs + budgets.readinessMs), `${name}: readiness has another budget`);
+  assert.ok(same(readiness.endsAtMs, readiness.atMs + budgets.readinessMs), `${name}: readiness has another budget`);
   const mine = calls.filter((call) => phaseOf(oracle, call) === readiness);
   assert.ok(
     mine.every((call) => call.op === 'get'),
@@ -130,7 +135,7 @@ function checkOrdinary(oracle, commit) {
   const latest = queuedByMs + budget + most;
   const shown = `${name}: ordinary work ends`;
   assert.ok(
-    ordinary.endsAtMs >= startedAtMs + budget + least - CLOCK_MS,
+    ordinary.endsAtMs >= startedAtMs + budget + least - ROUNDING_MS,
     `${shown} before its budget and the time of readiness`,
   );
   assert.ok(ordinary.endsAtMs <= latest + ROUNDING_MS, `${shown} after its budget and the time of readiness`);
@@ -139,12 +144,12 @@ function checkOrdinary(oracle, commit) {
 function checkReconciliation(commit) {
   const { name, calls, budgets, ordinary, last } = commit;
   assert.ok(ordinary, `${name}: a reconciliation is reported without ordinary work`);
-  const ranOut = last.atMs >= ordinary.endsAtMs - CLOCK_MS;
+  const ranOut = last.atMs >= ordinary.endsAtMs - EARLY_TIMER_MS;
   const lost = calls.filter((call) => call.invokedAt < last.at && mayHaveLost(commit, call)).length;
   assert.ok(ranOut || lost >= budgets.lostRounds, `${name}: reconciled early, after ${lost} lost rounds`);
   const absolute = ordinary.endsAtMs + budgets.reserveMs;
   const expected = Math.min(last.atMs + budgets.reserveMs, absolute);
-  assert.ok(near(last.endsAtMs, expected), `${name}: the reconciliation has another deadline than its reserve`);
+  assert.ok(same(last.endsAtMs, expected), `${name}: the reconciliation has another deadline than its reserve`);
 }
 
 /**

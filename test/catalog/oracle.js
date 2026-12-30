@@ -12,7 +12,6 @@ import {
   Oracle,
   candidateOf,
   carriesRequest,
-  establishedRecord,
   keyOf,
   parse,
   rootsRead,
@@ -23,12 +22,13 @@ import {
 } from './oracle-history.js';
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
 import { checkPhases } from './oracle-phases.js';
-import { knowableRecord } from './oracle-proposals.js';
+import { establishedRecord, knowableRecord } from './oracle-proposals.js';
 import { schemaOf, timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
 
-export { Oracle, establishedRecord, keyOf, unresolvedAttempts } from './oracle-history.js';
+export { Oracle, keyOf, unresolvedAttempts } from './oracle-history.js';
+export { establishedRecord } from './oracle-proposals.js';
 
 function checkSubmitted(oracle, outcome) {
   const { invocation, request, error, deliveredAt } = outcome;
@@ -92,12 +92,22 @@ function checkCommitted(oracle, outcome) {
   }
 }
 
+/** Whether the invocation stopped in readiness, and the engine had looked at its clock after its deadline. */
+function readinessRanOut(oracle, { invocation, deliveredAt }) {
+  const work = oracle.phases.filter((phase) => phase.invocation === invocation).at(-1);
+  if (work?.name !== 'readiness') return false;
+  const during = (look) => look.invocation === invocation && look.after >= work.at && look.after < deliveredAt;
+  return oracle.looks.some((look) => during(look) && look.ms >= work.endsAtMs);
+}
+
+/** An unavailable store is one that left a read unanswered, or whose answers came too late for the work they served. */
 function checkUnavailable(oracle, outcome) {
   if (outcome.error?.code !== 'STORE_UNAVAILABLE') return;
   const calls = oracle.callsOf(outcome.invocation, outcome.deliveredAt);
   const known = (call) => seenOutcome(call, outcome.deliveredAt);
   const unknown = calls.some((call) => ['ambiguous', 'unavailable', null].includes(known(call)));
-  assert.ok(unknown, `${outcome.invocation}: STORE_UNAVAILABLE after no unknown read`);
+  const isExcused = unknown || readinessRanOut(oracle, outcome);
+  assert.ok(isExcused, `${outcome.invocation}: STORE_UNAVAILABLE after no unknown read`);
 }
 
 /** The refusal codes a void reason gives a writer (refusals.ts). */

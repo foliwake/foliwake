@@ -8,8 +8,8 @@
 // memory: a state once applied can be dropped later, but then the next commit makes store calls; and a state applied
 // again only grows. What the process may hold: records an earlier operation could know, a necessary condition for
 // a committed answer that did not come from the operation's own observations.
-import { establishedRecord, keyOf, rootsRead } from './oracle-history.js';
-import { knowableRecord } from './oracle-proposals.js';
+import { keyOf, rootsRead } from './oracle-history.js';
+import { establishedRecord, knowableRecord } from './oracle-proposals.js';
 
 /** The answer a first record gives an outcome: its result and sequence, or the reuse of the id. */
 export function answerOfRecord(record, request) {

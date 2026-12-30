@@ -7,12 +7,12 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { payloadOf } from '../../dist/catalog/index.js';
+import { CatalogError, EPOCH_KEY, payloadOf } from '../../dist/catalog/index.js';
 import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { as } from './fault-store.js';
 import { createPicture, request } from './journal-helpers.js';
 import { checkHealthyRun } from './oracle.js';
-import { QUICK, ROOT, Scenario, assertError, entryAt } from './scenario.js';
+import { GENESIS, QUICK, ROOT, Scenario, assertError, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
 /** The time of ordinary work: standing still this long at any point of it brings its deadline. */
@@ -22,8 +22,23 @@ const accepts = (run, outcomes, others) => checkHealthyRun(run, run.scope, outco
 const rejects = (run, outcomes, others, problem) =>
   assert.throws(() => checkHealthyRun(run, run.scope, outcomes, others), problem);
 
+/** The outcome as an engine would give it that said busy instead. */
+const busyInstead = (outcome) => ({
+  ...outcome,
+  answer: undefined,
+  error: new CatalogError('CATALOG_BUSY', 'forged', { submitted: 'maybe' }),
+});
+
 /** What the oracle reads of a scene: its log, works and looks, with `changes` in place of some of them. */
 const runOf = (scene, changes = {}) => ({ ...scene.store, scope: scene.scope, ...changes });
+
+/** A read of process P as invocation `name`, as the oracle's history takes it. */
+async function readAs(scene, catalog, name) {
+  const read = { kind: 'read', invocation: name, process: 'P', request: null, startedAt: scene.store.mark() };
+  read.read = await as(name, null, () => catalog.read());
+  read.deliveredAt = scene.store.mark();
+  return read;
+}
 
 /** A logged journal with one picture, and a process P that has read it: `reader` is that read. */
 async function warmProcess(internals) {
@@ -32,43 +47,42 @@ async function warmProcess(internals) {
   await scene.commit(scene.process(), request([create]), 'setup');
   scene.item = create.item;
   const catalog = scene.process(QUICK, internals?.(scene.store));
-  const reader = { kind: 'read', invocation: 'reader', process: 'P', request: null, startedAt: scene.store.mark() };
-  reader.read = await as('reader', null, () => catalog.read());
-  reader.deliveredAt = scene.store.mark();
-  return { scene, catalog, reader };
+  return { scene, catalog, reader: await readAs(scene, catalog, 'reader') };
 }
 
-/** Commits `value` as invocation A of process P: the outcome as the oracle takes it. */
-async function commitAsA(scene, catalog, value) {
+/** Commits `value` as one invocation, A of process P by default: the outcome as the oracle takes it. */
+async function commitAsA(scene, catalog, value, { name = 'A', process = 'P' } = {}) {
   const startedAt = scene.store.mark();
   const startedAtMs = scene.store.time();
-  const { answer, error, queuedByMs } = await scene.commit(catalog, value, 'A');
+  const { answer, error, queuedByMs } = await scene.commit(catalog, value, name);
   const asked = { ...value, payload: payloadOf(value.changes) };
   const times = { startedAt, startedAtMs, queuedByMs, deliveredAt: scene.store.mark(), budgets: QUICK };
-  return { invocation: 'A', process: 'P', request: asked, answer, error, ...times };
+  return { invocation: name, process, request: asked, answer, error, ...times };
 }
+
+/** Commits `value` in a process without a state: it replays the journal first. */
+const commitCold = (scene, value) => commitAsA(scene, scene.process(), value, { name: 'cold', process: 'C' });
 
 /**
  * A creates its candidate; another writer adopts and commits it; the machine stands still, and the deadline comes
  * before A sends its root write. A's reconciliation reads the very root A would have written.
  */
-async function proposalNeverSent() {
-  const { scene, catalog, reader } = await warmProcess();
+async function proposalNeverSent({ scene, catalog, reader }, seq = 3) {
   const mine = scene.version(1);
   const adopted = async () => {
     await scene.commit(scene.process(), mine, 'adopter');
     scene.store.standStill(ORDINARY_MS);
   };
-  scene.fault({ op: 'putCreateOnly', key: entryAt(3), invocation: 'A', afterApply: adopted });
+  scene.fault({ op: 'putCreateOnly', key: entryAt(seq), invocation: 'A', afterApply: adopted });
   const real = await commitAsA(scene, catalog, mine);
-  assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+  assert.deepEqual(real.answer, { result: 'applied', seq });
   const calls = scene.calls('A').map((call) => call.op);
-  assert.deepEqual(calls, ['get', 'putCreateOnly', 'get'], 'no root write was sent, and no entry was read');
+  assert.deepEqual(calls.slice(-2), ['putCreateOnly', 'get'], 'no root write was sent, and no entry was read after');
   return { scene, real, reader };
 }
 
 test('the answer of a proposal the deadline kept from being sent is known; it needs all it stands on', T, async () => {
-  const { scene, real, reader } = await proposalNeverSent();
+  const { scene, real, reader } = await proposalNeverSent(await warmProcess());
   accepts(runOf(scene), [real], [reader]);
   const { log } = scene.store;
   const [base, create] = scene.calls('A');
@@ -79,6 +93,28 @@ test('the answer of a proposal the deadline kept from being sent is known; it ne
   rejects(withoutCall(base), [real], [reader], /could not know/);
   rejects(unanswered, [real], [reader], /could not know/);
 });
+
+test('busy after the root it had decided to write was read back is rejected', T, async () => {
+  const { scene, real, reader } = await proposalNeverSent(await warmProcess());
+  rejects(runOf(scene), [busyInstead(real)], [reader], /established/);
+});
+
+for (const catchesUp of ['A', 'catcher']) {
+  test(`a proposal over a catch-up of ${catchesUp} that skipped an entry is no knowledge`, T, async () => {
+    const warm = await warmProcess();
+    const { scene, catalog, reader } = warm;
+    for (const path of ['scene/three', 'scene/four']) {
+      await scene.commit(scene.process(), request([createPicture(scene.scope, path)]), 'elsewhere');
+    }
+    const others = catchesUp === 'A' ? [reader] : [reader, await readAs(scene, catalog, catchesUp)];
+    const { real } = await proposalNeverSent(warm, 5);
+    accepts(runOf(scene), [real], others);
+    const isSkipped = (call) => call.invocation === catchesUp && call.op === 'get' && entryAt(3).test(call.key);
+    assert.equal(scene.store.log.filter(isSkipped).length, 1, 'the catch-up read entry 3');
+    const log = scene.store.log.filter((call) => !isSkipped(call));
+    rejects(runOf(scene, { log }), [real], others, /could not know/);
+  });
+}
 
 test('a commit queued after the machine stood still has its deadlines from then, and no later', T, async () => {
   const { scene, reader } = await warmProcess();
@@ -96,6 +132,9 @@ test('a commit queued after the machine stood still has its deadlines from then,
   assert.ok(ordinary.endsAtMs > real.startedAtMs + 100 + ORDINARY_MS, 'counted from when it was queued');
   const later = (work) => (work === ordinary ? { ...work, endsAtMs: work.endsAtMs + 50 } : work);
   rejects(runOf(scene, { phases: store.phases.map(later) }), [real], [reader], /ends after its budget/);
+  const pausedAfter = { ...real, queuedByMs: real.queuedByMs + 100 };
+  accepts(runOf(scene), [pausedAfter], [reader]);
+  rejects(runOf(scene, { phases: store.phases.map(later) }), [pausedAfter], [reader], /ends after its budget/);
 });
 
 /** Process internals whose clock stands still right after the look A takes before it sends its root write. */
@@ -140,4 +179,59 @@ test('entries read in time teach nothing once the engine saw the deadline pass; 
   assertError(real, 'CATALOG_BUSY', false);
   accepts(runOf(scene), [real], [reader]);
   rejects(runOf(scene, { looks: [] }), [real], [reader], /established/);
+});
+
+test('a second send in the step of the first, without a look of its own, is rejected', T, async () => {
+  const { scene, catalog, reader } = await warmProcess();
+  const { store } = scene;
+  const sendAgain = () => {
+    store.standStill(ORDINARY_MS);
+    void store.get(EPOCH_KEY);
+  };
+  scene.fault({ op: 'putCreateOnly', key: entryAt(3), invocation: 'A', onCall: sendAgain });
+  const real = await commitAsA(scene, catalog, scene.version(1));
+  assertError(real, 'CATALOG_BUSY', 'maybe');
+  rejects(runOf(scene), [real], [reader], /was sent without a look at the clock of its own/);
+});
+
+test('a look at the clock counts for its own invocation only', T, async () => {
+  const { store } = new Scenario();
+  await as('looks', null, () => {
+    store.clock.now();
+    return as('sends', null, () => store.get(EPOCH_KEY));
+  });
+  assert.equal(store.log.at(-1).hasLook, false);
+});
+
+test('a deadline of readiness or of the reconciliation 1 ms off its budget is rejected', T, async () => {
+  const { scene, real, reader } = await proposalNeverSent(await warmProcess());
+  const cold = await commitCold(scene, request([createPicture(scene.scope, 'scene/cold')]));
+  for (const [name, outcome] of [
+    ['readiness', cold],
+    ['reconciliation', real],
+  ]) {
+    accepts(runOf(scene), [outcome], [reader]);
+    for (const ms of [-1, 1]) {
+      const isMine = (work) => work.name === name && work.invocation === outcome.invocation;
+      const moved = (work) => (isMine(work) ? { ...work, endsAtMs: work.endsAtMs + ms } : work);
+      const phases = scene.store.phases.map(moved);
+      rejects(runOf(scene, { phases }), [outcome], [reader], /another (budget|deadline)/);
+    }
+  }
+});
+
+test('a cold commit that saw its readiness end right after its last read may say the store was late', T, async () => {
+  const { scene } = await warmProcess();
+  const mine = scene.version(1);
+  await scene.commit(scene.process(), mine, 'elsewhere');
+  const standStill = () => scene.store.standStill(QUICK.readinessMs);
+  scene.fault({ op: 'get', key: GENESIS, invocation: 'cold', afterApply: standStill });
+  const real = await commitCold(scene, mine);
+  assertError(real, 'STORE_UNAVAILABLE', false);
+  assert.ok(
+    scene.calls('cold').every((call) => call.outcome === 'ok'),
+    'every read was answered',
+  );
+  accepts(runOf(scene), [real], []);
+  rejects(runOf(scene, { looks: [] }), [real], [], /established|no unknown read/);
 });

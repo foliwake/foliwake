@@ -129,24 +129,24 @@ export function rootsRead(oracle, invocation, deliveredAt) {
 }
 
 /** The calls of an invocation after `from` and before its next root read (the work done on that root). */
-function workOn(oracle, invocation, from, deliveredAt) {
+export function workOn(oracle, invocation, from, deliveredAt) {
   const calls = oracle.callsOf(invocation, deliveredAt).filter((call) => call.invokedAt > from.invokedAt);
   const next = calls.findIndex((call) => call.op === 'get' && call.key === EPOCH_KEY);
   return next < 0 ? calls : calls.slice(0, next);
 }
 
 /** The keys whose bytes the gets of `calls` delivered by `deliveredAt`. */
-const keysSeen = (calls, deliveredAt) =>
+export const keysSeen = (calls, deliveredAt) =>
   new Set(calls.filter((call) => bytesSeen(call, deliveredAt)).map((call) => call.key));
 
 /** Whether `keys` holds every entry of `epoch` from `first` through `last`. */
-function holdsRange(keys, epoch, first, last) {
+export function holdsRange(keys, epoch, first, last) {
   for (let at = first; at <= last; at += 1) if (!keys.has(keyOf(epoch, at))) return false;
   return true;
 }
 
 /** The lowest sequence of the root's epoch whose entry the work asked for; Infinity when it asked for none. */
-function lowestAsked(sent, root) {
+export function lowestAsked(sent, root) {
   const seqs = sent.map((call) => ENTRY_KEY.exec(call.key)).filter((m) => m !== null && m[1] === root.epoch);
   return Math.min(...seqs.map((m) => Number(m[2])));
 }
@@ -222,7 +222,7 @@ function sawDeadlinePass(oracle, { invocation, deliveredAt }, work, reads) {
  * did not send at its deadline leaves no call in the log), the engine did not find that deadline passed right after
  * them (sawDeadlinePass), and the chain it applies was delivered whole (chainAuthenticated).
  */
-function authenticatedFrom(oracle, outcome, read, seq) {
+export function authenticatedFrom(oracle, outcome, read, seq) {
   const { deliveredAt } = outcome;
   const phase = phaseOf(oracle, read.call);
   const cutoff = (phase?.endsAtMs ?? Infinity) - MARGIN_MS;
@@ -260,18 +260,6 @@ export function rootsWritten(oracle, outcome) {
   const isDone = (write) => ['ok', 'created'].includes(seenOutcome(write, deliveredAt));
   const committed = (write) => isDone(write) || readBack(write);
   return writes.filter(committed).map((write) => parse(write.bytes));
-}
-
-/**
- * The first record of request id `id` (the outcome's own by default) that the invocation's own observations
- * established, if they did: committing its own request, or another one whose replay applied that record.
- */
-export function establishedRecord(oracle, outcome, id = outcome.request.id) {
-  for (const root of rootsWritten(oracle, outcome)) {
-    const record = oracle.held(root) ? oracle.stateOf(root).requests[id] : undefined;
-    if (record !== undefined) return record;
-  }
-  return recordOfReads(oracle, outcome, id, authenticatedFrom);
 }
 
 /** The first record of `id` at a root the invocation read, when `holds(oracle, outcome, read, seq)` says so. */
