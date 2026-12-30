@@ -75,7 +75,8 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = Object.freeze({
   chrome: null,
 });
 
-export type SiteConfigResult = { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
+export type SiteConfigResult =
+  { config: SiteConfig; problems?: undefined } | { config?: undefined; problems: string[] };
 
 type Report = (node: unknown, message: string) => void;
 type Pair = { key: unknown; value: unknown };

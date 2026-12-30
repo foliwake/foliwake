@@ -120,7 +120,11 @@ export class PublishError extends Error {
   declare readonly code: PublishErrorCode;
   declare readonly diagnostics: Diagnostic[] | null;
 
-  constructor(code: PublishErrorCode, message: string | undefined, { diagnostics, cause }: { diagnostics?: Diagnostic[] | undefined; cause?: unknown } = {}) {
+  constructor(
+    code: PublishErrorCode,
+    message: string | undefined,
+    { diagnostics, cause }: { diagnostics?: Diagnostic[] | undefined; cause?: unknown } = {},
+  ) {
     super(message, { cause });
     this.name = 'PublishError';
     this.code = code;
@@ -130,7 +134,10 @@ export class PublishError extends Error {
 
 // `cause?.message ?? cause` for any thrown value.
 function describeCause(cause: unknown): unknown {
-  const message = (typeof cause === 'object' || typeof cause === 'function') && cause !== null && 'message' in cause ? cause.message : undefined;
+  const message =
+    (typeof cause === 'object' || typeof cause === 'function') && cause !== null && 'message' in cause
+      ? cause.message
+      : undefined;
   return message ?? cause;
 }
 
