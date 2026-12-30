@@ -41,8 +41,9 @@ export function retryWhileBusy<T>(db: DatabaseSync, step: () => T, timeoutMs = 1
       try {
         return step();
       } catch (error) {
-        if (!isBusy(error) || performance.now() + wait >= end) throw error;
-        pause(wait);
+        if (!isBusy(error)) throw error;
+        pause(Math.min(wait, Math.max(0, end - performance.now())));
+        if (performance.now() >= end) throw error;
       }
     }
   } finally {
