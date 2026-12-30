@@ -226,7 +226,7 @@ Admins and developers then work with the command line. An author previews and pu
 | You see | What it means | What to do |
 | --- | --- | --- |
 | **Preview not updated**, or `Reading the pages did not succeed` | Often a page has an error or a source could not be read; it can also have been cancelled, or the wait was over. Live is unchanged. | Read the reason. Correct the page and line it names ([usual errors](/guide/writing-content#check)), or the [source](/guide/sources#check-a-source), then preview again. |
-| **Not published**, or `The preview changed since your last foliwake preview` | Most often the preview, a source or the site code changed after you looked. | Read the reason, make a new preview, look at it and publish. |
+| **Not published**, or `The preview changed since it was reviewed` | Most often the preview, a source or the site code changed after you looked. | Read the reason, make a new preview, look at it and publish. |
 | **published — cache update pending** | The page is live. Some visitors may see the former version for a short time. | Nothing. |
 | **Cache update not confirmed yet** | The page is live, but the cache was not told in time. | Press [**Finish it**](#finish-what-stopped-halfway), or run `foliwake operation recover --wait`. |
 | An operation **seems to have stopped** | The server restarted, or the storage did not answer, in the middle of it. | Press [**Finish it**](#finish-what-stopped-halfway). |
