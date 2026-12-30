@@ -144,7 +144,7 @@ foliwake account keys revoke ci_0123456789abcdef
 
 ### `foliwake account link`
 
-Print a one-time sign-in link for an existing account (a server without mail)
+Print a one-time sign-in link for an account or an invited address (a server without mail)
 
 ```text
 foliwake account link [flags]
@@ -153,7 +153,7 @@ foliwake account link [flags]
 | Flag | Description |
 | --- | --- |
 | `--config <value>` | project configuration (default: $FOLIWAKE_CONFIG, else ./foliwake.config.json in this folder) |
-| `--email <value>` | e-mail address of the account |
+| `--email <value>` | e-mail address of the account, or one with an open invitation |
 | `--json` | Format output as json. |
 | `--public-origin <value>` | where browsers reach this server (default: $FOLIWAKE_PUBLIC_ORIGIN) |
 | `--return-to <value>` | path to open after signing in |
@@ -1194,6 +1194,83 @@ foliwake data backup [flags]
 ```bash
 foliwake data backup --data /data --out /backup/foliwake.tar.gz
 foliwake data backup --out /backup/foliwake.tar.gz --instance /instance --include /proxy/Caddyfile
+```
+
+### `foliwake data backup-check`
+
+Try the settings of `data backup-send`: the public keys, and the bucket and its key with a small encrypted object, which stays there. Refuses the storage of a site, of this server or another one, and a service that ignores the condition of a write. Says whether the lock of the bucket can be seen, and what cannot be known from here. Exit code 1: a backup would fail
+
+```text
+foliwake data backup-check [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--data <value>` | the data folder whose storages the bucket must not be (default: $FOLIWAKE_DATA_DIR, else /data) |
+| `--json` | Format output as json. |
+| `--settings <value>` | backup.env: the bucket, its key, the public keys (0600) |
+
+```bash
+foliwake data backup-check --settings /secrets/backup.env --data /data
+```
+
+### `foliwake data backup-fetch`
+
+Fetch a copy that `data backup-send` made to a new private file. With --identity, the file of a private key of `age`, it is decrypted; do that on the computer where the server is brought back, never on the server that is backed up. Without it the encrypted file is kept, and the command says how to decrypt it
+
+```text
+foliwake data backup-fetch [OBJECT] [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--identity <value>` | the file of the private key; only the program age reads it |
+| `--json` | Format output as json. |
+| `--out <value>` | the new file |
+| `--settings <value>` | backup.env: the bucket and a key that reads (0600) |
+
+```bash
+foliwake data backup-fetch latest --settings backup.env --out foliwake.tar.gz --identity key.txt
+foliwake data backup-fetch latest --settings backup.env --out foliwake.tar.gz.age
+```
+
+### `foliwake data backup-send`
+
+Encrypt an archive of `data backup --instance` with `age`, for public keys alone, and upload it to a bucket of its own under a name that never repeats; the first good one of a month also below monthly/. The object is then read back and compared: only then the copy counts as good, and &lt;instance&gt;/last-good.json in the bucket names it. Nothing in the bucket is ever deleted, and no copy is written over. The storage of a site is refused. The settings are in a private file of their own, never in the .env of the server. Exit code 1: there is no good copy, or there is one and it could not be recorded, or the one of this month could not be made: the message tells which
+
+```text
+foliwake data backup-send [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--from <value>` | the archive that `data backup --instance` wrote |
+| `--json` | Format output as json. |
+| `--settings <value>` | backup.env: the bucket, its key, the public keys (0600) |
+| `--state <value>` | a folder for backup-state.json, which `data backup-status` reads |
+
+```bash
+foliwake data backup-send --from /backup/foliwake.tar.gz --settings /secrets/backup.env --state /state
+```
+
+### `foliwake data backup-status`
+
+The last good copy that `data backup-send` made: its age, its size, and which copies were uploaded, read back and restored in a rehearsal. From the state file, or with --settings from the bucket itself, where it is asked whether the copy is there and has its size, not whether its bytes are the same: only `data backup-fetch` reads them. Exit code 1: there is no good copy, it is too old, or the record cannot be read
+
+```text
+foliwake data backup-status [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--json` | Format output as json. |
+| `--max-age <value>` | the hours after which a copy is too old |
+| `--settings <value>` | backup.env: ask the bucket |
+| `--state <value>` | the folder of backup-state.json, as `data backup-send --state` has it |
+
+```bash
+foliwake data backup-status --state /state
+foliwake data backup-status --settings /secrets/backup.env --max-age 48 --json
 ```
 
 ### `foliwake data compare`

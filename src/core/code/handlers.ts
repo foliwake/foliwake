@@ -30,8 +30,7 @@ async function prepareOrInitialize(work: WorkContext): Promise<Work> {
     work,
     async (publisher) => {
       const result = await publisher.prepareCode({ requestedBy: work.principal, ...(rev === undefined ? {} : { rev }) });
-      // The code's descriptor warnings are diagnostics of its files; an identical artifact is said so.
-      return { ...result, diagnostics: [...(result.diagnostics ?? []), ...(result.warnings ?? [])], ...(result.created === false ? { message: 'Identical code was already prepared.' } : {}) };
+      return result.created === false ? { ...result, message: 'Identical code was already prepared.' } : result;
     },
     { live: false, checkout: settings },
   );

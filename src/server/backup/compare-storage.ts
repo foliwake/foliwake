@@ -85,7 +85,8 @@ async function compareSite(site: Site): Promise<SiteComparison> {
   }
 }
 
-function sitesIn(file: string): unknown[] {
+/** The entries of the sites in the server's database at a path. */
+export function sitesIn(file: string): unknown[] {
   try {
     return readStoredSites(file);
   } catch {

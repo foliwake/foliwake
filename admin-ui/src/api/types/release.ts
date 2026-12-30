@@ -113,6 +113,8 @@ export interface Job {
   /** Preview jobs: the steps reported so far (absent from older servers). */
   progress?: ProgressStep[];
   result: {
+    /** The engine's own operation (`sites.status` lists it; absent from older servers). */
+    operationId?: string;
     state: string;
     siteRelease: string | null;
     generation: number | null;
@@ -241,5 +243,10 @@ export type ReleaseView =
       blocked: BlockedReason[];
       /** Pages fetched from the sources but not in the preview yet (null: unknown; absent from older servers). */
       waiting?: { pages: number; sources: string[] } | null;
+      /**
+       * Pages of the preview that show older data than there is now (a file in Media, a collection), without those
+       * `waiting` counts (null: unknown; absent from older servers, and then unknown too).
+       */
+      dataUpdated?: string[] | null;
       links: ReleaseLinks;
     };

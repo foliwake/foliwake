@@ -1,8 +1,11 @@
 // The durable delivery state a release view reads from the site's state database (opened read-only):
 // the cache refresh of the live release and the refreshes still queued (moved out of release.ts).
 import { existsSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 
 import { durableDeliveryState } from '../operations/delivery.js';
+import { type InvalidationRow, parseIntentBody } from '../publish/db.js';
+import { refreshStands } from '../publish/purge-scope.js';
 import { messageText } from './message-text.js';
 import type { Site } from '../sites/config.js';
 import { isObject } from './config-file.js';
@@ -13,7 +16,7 @@ import type { PendingRefreshes } from './refresh-retry.js';
  * admin restart). `pending`: committed, the final refresh is not acknowledged yet (visitors may briefly
  * see the previous version); `complete`: acknowledged; `not_required`: committed with no cache
  * configured; `unknown`: the operation is not in this state database (another installation, a
- * restored database) — never presented as delivered.
+ * restored database) and no recovery refreshed the cache for it — never presented as delivered.
  */
 export interface LiveDelivery {
   operation: string | null;
@@ -28,7 +31,44 @@ export interface LiveDelivery {
   pendingAll: number;
 }
 
-export async function liveDelivery(dbPath: string, operationId: string | null, site: Site): Promise<LiveDelivery> {
+interface OperationRecord {
+  operation_id: string;
+  state: string;
+  intent: string;
+}
+
+type PurgeRow = Pick<InvalidationRow, 'phase' | 'state' | 'target' | 'all_mutable'>;
+
+const purgesOf = (db: DatabaseSync, operationId: string): PurgeRow[] =>
+  db
+    .prepare('SELECT phase, state, target, all_mutable FROM invalidations WHERE operation_id = ?')
+    .all(operationId) as unknown as PurgeRow[];
+
+/**
+ * The recovery that queued a refresh of the whole site for `release`: a live release this database has no
+ * operation for gets one (src/publish/recover.ts). It counts while its refresh waits, and afterwards only when the
+ * cache acknowledged it; a purge of pages alone never does.
+ */
+function recoveryOf(db: DatabaseSync, release: string): OperationRecord | undefined {
+  const rows = db
+    .prepare(
+      `SELECT operation_id, state, intent FROM operations
+       WHERE kind = 'recovery_purge' AND json_extract(intent, '$.reconciled_through') = ? ORDER BY rowid DESC`,
+    )
+    .all(release) as unknown as OperationRecord[];
+  return rows.find((row) => {
+    const { invalidation } = parseIntentBody(row.intent);
+    return refreshStands({ state: row.state, invalidation }, purgesOf(db, row.operation_id));
+  });
+}
+
+/** `release`: the live site release, for one whose own operation is not in this database. */
+export async function liveDelivery(
+  dbPath: string,
+  operationId: string | null,
+  site: Site,
+  release: string | null = null,
+): Promise<LiveDelivery> {
   const unknown: LiveDelivery = {
     operation: operationId,
     state: 'unknown',
@@ -52,20 +92,22 @@ export async function liveDelivery(dbPath: string, operationId: string | null, s
     const pendingAll = Number(
       (db.prepare("SELECT COUNT(*) AS n FROM invalidations WHERE state = 'pending'").get() as { n: unknown }).n,
     );
-    const row = db.prepare('SELECT state, intent FROM operations WHERE operation_id = ?').get(operationId) as
-      { state: unknown; intent: unknown } | undefined;
+    const own = db
+      .prepare('SELECT operation_id, state, intent FROM operations WHERE operation_id = ?')
+      .get(operationId) as OperationRecord | undefined;
+    const row = own ?? (release ? recoveryOf(db, release) : undefined);
     if (!row) return { ...unknown, pendingAll };
     const rows = db
       .prepare(
         "SELECT phase, due_at, last_error FROM invalidations WHERE operation_id = ? AND state = 'pending' ORDER BY id",
       )
-      .all(operationId) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
+      .all(row.operation_id) as Array<{ phase: unknown; due_at: unknown; last_error: unknown }>;
     const intent: unknown = JSON.parse(String(row.intent));
     const invalidation = isObject(intent) && isObject(intent.invalidation) ? intent.invalidation.state : null;
     const final = rows.find((r) => r.phase === 'final');
     const failed = rows.find((r) => typeof r.last_error === 'string' && r.last_error !== '');
     const base = {
-      operation: operationId,
+      operation: row.operation_id,
       pending: rows.length,
       lastError: failed ? messageText(String(failed.last_error), site) : null,
       finalDueAt: final && Number.isFinite(Number(final.due_at)) ? new Date(Number(final.due_at)).toISOString() : null,

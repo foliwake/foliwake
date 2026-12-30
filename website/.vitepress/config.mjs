@@ -63,11 +63,15 @@ export default defineConfig({
         text: 'Write and publish',
         items: [
           { text: 'Writing content', link: '/guide/writing-content' },
+          { text: 'Media', link: '/guide/media' },
           { text: 'Preview and publish', link: '/guide/preview-publish' },
+          { text: 'Data files', link: '/guide/data-files' },
+          { text: 'References in text', link: '/guide/references-in-text' },
           { text: 'Redirects', link: '/guide/redirects' },
           { text: 'Structured content', link: '/guide/structured-content' },
           { text: 'Author extension', link: '/guide/author-extension' },
           { text: 'Work with an AI agent', link: '/guide/ai-agents' },
+          { text: 'Older page forms', link: '/guide/older-page-forms' },
         ],
       },
       {
@@ -102,6 +106,7 @@ export default defineConfig({
         items: [
           { text: 'Install with Docker', link: '/guide/docker-installation' },
           { text: 'Run Foliwake for a team', link: '/guide/run-for-a-team' },
+          { text: 'Operate a site', link: '/guide/operate' },
           { text: 'Configuration and storage', link: '/guide/configuration-storage' },
           { text: 'Accounts, roles and sign-in', link: '/guide/accounts' },
           { text: 'Deploy the Cloudflare Worker delivery service', link: '/guide/deploy-cloudflare-worker' },

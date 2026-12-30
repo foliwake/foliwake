@@ -43,8 +43,12 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **A backup of a running server is not one moment of it.** Each database is whole in itself, but a publication
   meanwhile may be in one and not in another. Back up between publications. The whole archive does not have this
   problem.
-- **No backup is encrypted, scheduled, sent anywhere or tidied up.** An archive holds the server's secrets. Copy it to
-  another place yourself, and try a restore.
+- **No backup is made, sent away or tidied up by itself.** An archive holds the server's secrets and is not encrypted.
+  Commands of the engine can keep an [encrypted copy in a bucket](/guide/docker-installation#backup-bucket), without a
+  schedule and without a screen. Try a restore yourself.
+- **An encrypted copy needs a private key that only you have.** When it is lost, nobody can read any copy. Foliwake
+  never deletes a copy: the rules of the bucket must. The bucket must take conditional writes; tried with SeaweedFS
+  only, so run `backup-check` first. Two instances need two names.
 - **A state upgrade can be undone only with the backup from before it.**
 - **The whole archive and `foliwake docker update` do not exclude each other.** A backup made in the moment of an update
   can have the new settings beside the old data. Do not run them together.
@@ -78,9 +82,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   it](/guide/docker-installation#ci-key-expiry-and-rotation). There is no rotate command, and no screen for CI keys.
 - **A removed member can still open previews for up to 12 hours** in a browser that has them open already. Commands stop
   at once.
-- Sign-in is by e-mail link only. Without mail on the server, an operator prints a link for an account that exists, but
-  a newly invited person has none yet and cannot sign in: [set up mail](/guide/accounts#sign-in-links-and-mail) before
-  you invite.
+- Sign-in is by e-mail link only. Without mail on the server, an operator prints each link, also for a person who was
+  just invited ([how](/guide/accounts#sign-in-links-and-mail)). It works for 15 minutes.
 - A site belongs to one organisation for good. To have it in another one, create a site with another ID there, or delete
   this one first. The new site starts empty. Only the owner of the installation creates an organisation.
 - `foliwake site delete` leaves the bucket as it is. Do not empty it unless a new site must use that same bucket, by
@@ -94,8 +97,11 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 - **Add site** accepts a site ID that the server then refuses: at most 12 characters, a letter first, single hyphens
   ([#41](https://github.com/foliwake/foliwake/issues/41)). When you run the dashboard and the delivery service as
   separate processes, restart the delivery service after you add a site.
-- **History › Activity** forgets the dashboard's jobs when the server restarts. `foliwake operation list` has them all.
-- These have no screen: deleting a site, CI keys, removing a source, comparing the whole preview with live
+- **History › Activity** forgets the dashboard's jobs when the server restarts, and then nothing says that one stopped
+  halfway. `foliwake operation list` has them all, and the next [**Finish it**](/guide/operate#interrupted) settles it.
+- An operation can seem to have stopped when it is only slow, for example after the computer slept. **Finish it** leaves
+  one alone that still holds the site.
+- These have no screen: deleting a site, CI keys, comparing the whole preview with live
   (`foliwake release diff`), and [cancelling a storage move](#storage).
 - One page at a time goes off live. For several in one step use `foliwake page unpublish a b c --expect <live sr_…>`
   ([#44](https://github.com/foliwake/foliwake/issues/44)).
@@ -104,9 +110,10 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 ## Writing pages and blocks {#content}
 
-- **A block written wrongly can be published as plain text, without a message.** This happens when the lines `:::name`
-  and `:::` have no blank line before and after them, and on a page without an `authoring` that has blocks, such as
-  `blocks-v3`, in its front matter or as the default in `site.yaml`. Look at the page before you publish.
+- **A block written wrongly can be published as plain text.** This happens when the lines `:::name` and `:::` have no
+  blank line before and after them, and on a page without an `authoring` that has blocks, such as `blocks-v3`, in its
+  front matter or as the default in `site.yaml`. The preview warns of it (`MARKDOWN_BLOCK_AS_TEXT`), but not of
+  `::: name` with a space. Look at the page before you publish.
 - A block takes no ordinary links, no tables, no numbered lists, no code blocks and no nested blocks. Put a link, such
   as the buttons of a hero, outside the block.
 - A block of repeated groups, such as cards with several fields each, or with free Markdown inside does not exist yet:
@@ -143,9 +150,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 ### Removing a source {#remove-a-source}
 
 - **[Removing a source](/guide/sources#remove-a-source-for-good) cannot be undone**, and its pages cannot be handed to
-  another source. It works for a paused source with a remote upstream, not for a local folder, and only from the command
-  line. Its files on the server can go from a week after the removal, even with `keepDays` set to `"forever"`: save what
-  you need first.
+  another source. It works for a paused source with a remote upstream, not for a local folder. Its files on the server
+  can go from a week after the removal, even with `keepDays` set to `"forever"`: save what you need first.
 - **Do not go back to an older engine or an older state folder afterwards.** Pages of the removed source can come back
   to live. If you must restore, take the newest backup of the state folder and of the settings, and release nothing
   before that. With a state folder from before the site had connected sources, nothing warns you, the removal cannot be
@@ -154,6 +160,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   syncs, previews and publications stop. Only a backup of the bucket helps, or new storage, which a site with a media
   catalog cannot have.
 - When previews are refused with `SOURCE_RETIREMENT_LOST`, run the removal again.
+- In the dashboard the open page makes the steps, not the server. When you close it, the removal waits under **Removed
+  sources** until somebody goes on with it.
 - A site with more than 100,000 releases cannot write a lost removal back. Restore the newest backup of the state
   folder.
 - Stop an editor integration before a removal, else it goes on with the old list of sources. Take the connection that
@@ -231,7 +239,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   so choose the storage before. To start over, create a new site; do not empty the bucket by hand and use it again.
 - <a id="image-originals"></a>**Nothing in Media is ever deleted, and no quota bounds it.** Every version stays in the
   storage and is paid for, and so does an upload that was never finished or named. Watch the size of the bucket.
-- <a id="media-trash"></a>**The [trash](/guide/writing-content#media-trash) is never emptied**, and the names in it stay
+- <a id="media-trash"></a>**The [trash](/guide/media#trash) is never emptied**, and the names in it stay
   taken. It refuses a file that a page of live or the preview shows, but not one that a page nobody previewed, or an
   earlier version, names. Such a page cannot be previewed until the file is restored. When a rollback brought one back
   to live, `code deploy` is refused too.
@@ -248,6 +256,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   may begin a new catalog. Never restore or replace a part of the bucket alone.
 - **After a damaged entry the catalog of a site is refused as a whole**, reading included. There is no repair: restore
   the bucket from a backup and restart every server.
+- **A file that the storage lost can be stored again in the dashboard for pictures only**
+  ([how](/guide/media#messages)). For another file, restore the object from a backup of the bucket.
 - <a id="asset-references"></a>When new code goes live through the preview (`code deploy`, `migration prepare`), its
   pages take the current version of every picture, not the one that is live. The preview names them, and an automatic
   release waits for a person. `code release` alone keeps the pages as they are.
@@ -276,7 +286,7 @@ What works is in [feature status](/reference/status). Errors and their fixes are
 
 ### Pictures and files while you work {#draft-pictures}
 
-- **A publication from the dashboard or CI does not notice a [draft](/guide/writing-content#draft-pictures) that was not
+- **A publication from the dashboard or CI does not notice a [draft](/guide/media#draft-pictures) that was not
   sent.** It shows the picture that Media has. Run `foliwake asset drafts` before you publish.
 - `foliwake page check` and `foliwake dev --remote` ignore drafts. Only pictures can be drafts, and a sent draft stays
   in its folder.
@@ -376,6 +386,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   pages. For one page, change its source and publish again.
 - **`foliwake publish` does not name the live version you saw.** When other pages went live meanwhile, yours are
   published on top; only a change of the same page is refused.
+- **Finishing an interrupted operation can bring it live now**, as it was confirmed then. The dashboard names it and
+  asks; `foliwake operation recover` does not ask. Everybody who may update the preview may finish.
 - **After an interrupted publication was recovered, its notices are not repeated**, for example which pages got another
   picture ([#223](https://github.com/foliwake/foliwake/issues/223)), and missing files are not looked for again. Look at
   the live pages.

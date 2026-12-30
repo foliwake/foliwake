@@ -84,6 +84,8 @@ export interface CoreRuntime {
    * (src/operations/content-operation.ts); absent: this runtime does not run them through core.
    */
   runContent?(siteId: string, request: ContentOperationRequest): Promise<ContentOperationOutcome>;
+  /** What `runContent` is for; absent: all of it. */
+  contentKinds?: readonly ContentKind[];
   /** Where `sites.create` registers sites; absent: this runtime cannot create sites. */
   siteRegistry?: SiteRegistry;
   /** The stored site entries of a server that keeps its sites in a database; absent: a file lists them. */
@@ -138,7 +140,11 @@ export interface SiteRegistry {
    * (src/operations/site-creation.ts claimFolders), so a crash in between leaves a mark a retry knows; it
    * answers the mark's token. Registrations of one site id run one at a time (claim, write, release).
    */
-  register(entry: Record<string, unknown>, claim: (folders: { stateDir: string; codeRoot: string }) => Promise<string>, actor?: string): Promise<void>;
+  register(
+    entry: Record<string, unknown>,
+    claim: (folders: { stateDir: string; codeRoot: string }) => Promise<string>,
+    actor?: string,
+  ): Promise<void>;
 }
 
 /**
@@ -149,7 +155,11 @@ export interface SiteEntries {
   /** False when this configuration lists its sites in its file (the other methods are then not called). */
   available(): Promise<boolean>;
   get(siteId: string): Promise<StoredSite | null>;
-  update(siteId: string, entry: JsonObject, options: { expectRevision: number; actor: string }): Promise<{ revision: number }>;
+  update(
+    siteId: string,
+    entry: JsonObject,
+    options: { expectRevision: number; actor: string },
+  ): Promise<{ revision: number }>;
   history(siteId: string, limit: number): Promise<SiteRevision[]>;
   /** Removes the site's entry (`sites.delete`); absent: this runtime cannot remove sites. */
   remove?(
@@ -157,3 +167,10 @@ export interface SiteEntries {
     options: { expectRevision: number; actor: string; details: JsonObject },
   ): Promise<SiteRemoveResult>;
 }
+
+/** `pushed-code`: a preview that brings its code, which can make the first live release of a site. */
+export type ContentKind = ContentOperationRequest['kind'] | 'pushed-code';
+
+/** Whether this runtime makes them through core. */
+export const runsContent = (runtime: CoreRuntime, kind: ContentKind): boolean =>
+  runtime.runContent !== undefined && (runtime.contentKinds?.includes(kind) ?? true);

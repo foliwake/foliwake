@@ -7,12 +7,14 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /**
  * «4 pages waiting: 2 changed · 1 new · 1 fetched, not in the preview yet» (zero parts left out), or null when
  * nothing waits. `fetched`: pages a sync already took from the sources that the preview does not have yet.
- * `noun`: what waits (waitingNoun).
+ * `noun`: what waits (waitingNoun). `dataUpdated`: pages that show older data than there is now, in the words of
+ * their mark.
  */
 export function countLine(
   counts: { changed: number; new: number; removed: number; unknown?: number },
   fetched = 0,
   noun = 'page',
+  dataUpdated = 0,
 ): string | null {
   const parts: Array<[number, string]> = [
     [counts.changed, 'changed'],
@@ -20,6 +22,7 @@ export function countLine(
     [counts.removed, 'removed'],
     [counts.unknown ?? 0, 'unchecked'],
     [fetched, 'fetched, not in the preview yet'],
+    [dataUpdated, 'data updated'],
   ];
   const shown = parts.filter(([n]) => n > 0);
   const total = shown.reduce((sum, [n]) => sum + n, 0);
@@ -30,9 +33,18 @@ export function countLine(
 /** What waits: pages, or edits once a table is among them. */
 export const waitingNoun = (one: Pick<Step1, 'tables'>): string => (one.tables > 0 ? 'edit' : 'page');
 
-/** Card 1's count line, decided from the state and the waiting pages. */
+const DATA_NOT_KNOWN = 'Whether files in Media or collections changed could not be told.';
+
+/** Card 1's count line, decided from the state and the waiting pages; it says when the newer data is not known. */
 export function statusLine(one: Step1, short: string): string | null {
-  const count = countLine(one.counts, one.fetched, waitingNoun(one));
+  const line = countedLine(one, short);
+  const isAnswer = !['checking', 'busy', 'running'].includes(one.state);
+  if (one.dataUpdated !== null || !isAnswer) return line;
+  return line === null ? DATA_NOT_KNOWN : `${line}. ${DATA_NOT_KNOWN}`;
+}
+
+function countedLine(one: Step1, short: string): string | null {
+  const count = countLine(one.counts, one.fetched, waitingNoun(one), one.dataUpdated ?? 0);
   if (one.state === 'checking') return `Checking ${short}…`;
   if (one.state === 'busy') return 'Already being fetched (CLI or another tab)…';
   if (one.state === 'running')

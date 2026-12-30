@@ -58,7 +58,7 @@ Foliwake checks Drupal while preparing the preview, when confirming the review, 
 | **Cannot verify** / `CANNOT_VERIFY` | Foliwake could not establish freshness. Publication is blocked; restore access to Drupal and retry. |
 | **Live changed** / `LIVE_CHANGED` | Another publication or rollback changed the page after confirmation. Foliwake will not silently undo it. Inspect live, update preview and review again. |
 | **Already published** | That exact reviewed version is already live. The repeated request creates no new release or purge. It does not publish newer edits from Drupal. |
-| **Published; cache refresh pending** | The live release changed, but cache refresh is unfinished. Follow the request status; an operator can [recover pending refresh work](/guide/preview-publish#when-does-a-visitor-see-the-new-version). Do not assume the publication failed. |
+| **Published; cache refresh pending** | The live release changed, but cache refresh is unfinished. Follow the request status; an operator can [recover pending refresh work](/guide/operate#when-does-a-visitor-see-the-new-version). Do not assume the publication failed. |
 
 If a connection fails just after you click a button, Drupal retains the request. **Retry now** resends that same request rather than creating another publication. Scheduled Drupal cron also reconciles uncertain requests. Refreshing a status page only reads status; it does not resubmit a command.
 

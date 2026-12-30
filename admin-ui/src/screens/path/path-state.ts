@@ -3,13 +3,14 @@
 // imports only) so the states of §4 are tested directly (test/admin-ui/path-state.test.js).
 //
 // Card 1 counts the pages waiting: edits in the sources (GET …/pending) and pages already fetched but not
-// in the preview (the release view's `waiting`); its one action updates the preview from every enabled
+// in the preview (the release view's `waiting`), and pages that show older data than there is now (its `dataUpdated`,
+// the mark «Data updated»); its one action updates the preview from every enabled
 // source («Update preview (N)», the one verb for it everywhere). Card 2 is the
 // prepared preview, card 3 live. Publish rules are not decided here: the footer's blocked reasons
 // and the confirmation stay as they were.
 import type { BlockedReason, Job, PendingChange, PendingView, ReleaseView, SourcePendingView, SourceView } from '../../api/types';
 import type { Tone } from '../../components/icons';
-import { NOTHING_SENT_REASON, waitingForPush } from '../sources/cli-push';
+import { step1Button } from './update-button';
 
 type View = Extract<ReleaseView, { available: true }>;
 
@@ -64,7 +65,12 @@ export interface Step1 {
   total: number | null;
   /** Pages already fetched from the sources but not in the preview yet (the release view's `waiting`). */
   fetched: number;
-  /** Every page waiting: `total` (0 when not known) and `fetched`. */
+  /**
+   * Pages of the preview whose data (a file in Media, a collection) changed since, and that wait for nothing else;
+   * null when not known.
+   */
+  dataUpdated: number | null;
+  /** Every page waiting: `total`, `fetched` and `dataUpdated` (0 for what is not known). */
   waiting: number;
   counts: { changed: number; new: number; removed: number; unknown: number };
   /** How many of the waiting files are tables that collections read, not pages. */
@@ -101,6 +107,14 @@ export interface StripInput {
 /** The blocked reasons of the release view that ask for a new preview. */
 export const rebuildReasons = (view: View | null): BlockedReason[] => (view?.blocked ?? []).filter((b) => REBUILD.has(b.code));
 
+/** How many pages wait only for newer data: a page with an edit in its source is counted there. Null: not known. */
+function dataUpdatedOnly(view: View | null, pending: PendingView | null): number | null {
+  // Null: the server could not tell. Absent beside a preview: an older server, which does not count them.
+  if (view?.preview && !view.dataUpdated) return null;
+  const edited = pendingByPage(pending);
+  return (view?.dataUpdated ?? []).filter((id) => !edited.has(id)).length;
+}
+
 export function step1(input: StripInput): Step1 {
   const { pending, view } = input;
   const label = sourceLabel(input.sources.filter((s) => s.mode !== 'working-folder'));
@@ -126,7 +140,8 @@ export function step1(input: StripInput): Step1 {
   const total = pending && ok > 0 ? counts.changed + counts.new + counts.removed + counts.unknown : null;
   const busyElsewhere = !input.runningPreview && (notes.some((n) => n.kind === 'busy') || input.sources.some((s) => s.enabled && s.latestAttempt?.status === 'running'));
   const fetched = view?.waiting?.pages ?? 0;
-  const waiting = (total ?? 0) + fetched;
+  const dataUpdated = dataUpdatedOnly(view, pending);
+  const waiting = (total ?? 0) + fetched + (dataUpdated ?? 0);
   let state: Step1State;
   if (input.runningPreview) state = 'running';
   else if (busyElsewhere) state = 'busy';
@@ -139,52 +154,10 @@ export function step1(input: StripInput): Step1 {
 
   const rebuild = rebuildReasons(view);
   const fetchedElsewhere = !input.runningPreview && rebuild.some((b) => b.code === 'SNAPSHOT_CHANGED');
-  const button = step1Button({ input, state, waiting, rebuild: rebuild.length > 0, notes, label });
+  const isDataKnown = dataUpdated !== null;
+  const button = step1Button({ input, state, waiting, rebuild: rebuild.length > 0, notes, label, isDataKnown });
   const tables = files.filter((file) => file.table).length;
-  return { state, total, fetched, waiting, counts, tables, files, notes, fetchedElsewhere, button };
-}
-
-/** Why no preview can be started now (null: it can). */
-function previewBlockedBy(input: StripInput): string | null {
-  if (input.unusable) return 'This site cannot prepare a preview now.';
-  if (input.readFailed) return 'The site state could not be read.';
-  if (input.runningPublish) return 'A publication is in progress.';
-  // A source waiting for its first push has nothing to fetch: the preview would only fail on it.
-  if (waitingForPush(input.sources).length > 0) return NOTHING_SENT_REASON;
-  return null;
-}
-
-const UPDATE = 'Update preview';
-
-/** «Update preview (N)» with the pages waiting, or «Build first preview» while there is no preview. */
-function updateLabel(view: View | null, waiting: number): string {
-  if (!view?.preview) return 'Build first preview';
-  return waiting > 0 ? `${UPDATE} (${waiting})` : UPDATE;
-}
-
-interface ButtonInput {
-  input: StripInput;
-  state: Step1State;
-  waiting: number;
-  rebuild: boolean;
-  notes: Step1['notes'];
-  label: { short: string };
-}
-
-/** Card 1's one action: «Update preview» (the one verb), with the count of waiting pages when known. */
-function step1Button({ input, state, waiting, rebuild, notes, label }: ButtonInput): Step1['button'] {
-  const reason = previewBlockedBy(input);
-  const counted = updateLabel(input.view, waiting);
-  const take = (primary: boolean, disabled = reason !== null, why = reason): Step1['button'] => ({ label: counted, kind: 'take', primary, disabled, reason: why });
-  if (state === 'running') return { label: 'Updating preview…', kind: 'take', primary: true, disabled: true, reason: 'The preview is being prepared.' };
-  if (state === 'busy') return take(false, true, 'Already being fetched (CLI or another tab)…');
-  if (rebuild) return { ...take(true), kind: 'rebuild' };
-  if (waiting > 0) return take(true);
-  // A source that cannot be checked (a local folder, CLI push) may hold edits nobody can count: the update stays allowed.
-  const uncounted = notes.some((n) => n.kind === 'unsupported' && n.code !== 'DISABLED');
-  if (state === 'none' && !uncounted) return take(false, true, reason ?? `No new edits in ${label.short}`);
-  // Not known (checking, unreachable, access, unsupported): the update is allowed; it reads and reports itself.
-  return take(false);
+  return { state, total, fetched, dataUpdated, waiting, counts, tables, files, notes, fetchedElsewhere, button };
 }
 
 // ---- card 1's rows of a site with several sources: one per source, each with its own state

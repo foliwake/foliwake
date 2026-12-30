@@ -25,8 +25,8 @@ A key issued to `foliwake-extension` is an **extension key**:
   `operations.get` and `operations.wait`. Any other call is refused with `KEY_FORBIDS` (403);
 - what it may do on a site is its account's grant, read on every call: an author previews and publishes, a developer
   publishes only with the live permission, a CI role does neither;
-- the person sees it among their keys (`account keys list`, the dashboard's People → keys) as kind `extension`, and
-  revokes it there like any other.
+- the person sees it on **Signed-in computers** in the dashboard's account menu, with the name of the client, and ends
+  it there with **Revoke**. `foliwake account keys list` shows it too.
 
 ## Calls
 
@@ -79,7 +79,36 @@ previews of different pages both land; with `expect.preview` it is refused (`PRE
 
 **View** is a page of the preview host, not an API call: the extension opens `viewUrl`
 (`https://<site>.preview.example.org/_foliwake/view/<document>`) in a tab, and the browser passes the preview's
-sign-in hand-over there. See [preview and publish](/guide/preview-publish).
+sign-in hand-over there.
+
+#### See a document as a page {#author-view}
+
+An author who edits a Google Docs document can see it as a page **now**, before any sync or preview. The
+site needs live code for it, so its first release must be there:
+
+```text
+https://<site>.<preview domain>/_foliwake/view/<document id>
+```
+
+`<document id>` is the ID in the document's address (`docs.google.com/document/d/<document id>/edit`). The browser
+extension opens this address with its **View** button; it can also be opened by hand. The page is compiled with the
+site's live code and shown in its page shell, with a banner of the page's problems (each with the line of the
+generated Markdown and the element of the document where it is). Images load from the document as the browser asks
+for them. Add `?fresh` to read the document again even when it has not changed; `?tab=<tab id>` picks a tab of a
+document with several tabs.
+
+Nothing is saved: no sync, no snapshot, no preview release. A view cannot be published; **Preview** and **Publish**
+work as before. A view checks the page alone: links to other pages, page paths taken by other pages and image files
+are checked by preview.
+
+Who may open a view: an account with access to the site (any role), signed in through the preview hand-over (the
+browser is sent to the dashboard's sign-in once and comes back) or with a sign-in key (`Authorization: Bearer
+fwk_…`, as the browser extension and the CLI have). The site's shared preview password does not open a view, since it
+does not say who looks. Over core the same view is `authors.view` (and its images `authors.viewMedia`).
+
+The document must be in the folder of one of the site's sources (a `google-drive-markdown` source with
+`"docs": "read"`); any other document is "not found". The first view of a document takes about half a second to a
+second and a half (Google's answers), a second view of an unchanged document a few tenths of a second.
 
 ## Behind a proxy with its own sign-in
 

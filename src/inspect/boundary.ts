@@ -9,6 +9,7 @@
 
 import { type Channel, type ContentReleaseId, type SiteReleaseId, channelPrefix } from '../publish/records.js';
 import type { BindingReads } from '../sites/binding-checks.js';
+import { placeFields } from '../store/place-fields.js';
 import type { S3StoreOptions } from '../store/s3.js';
 import type { Store } from '../store/types.js';
 import type { RequestBudget } from './budget.js';
@@ -113,12 +114,6 @@ function typedRead(context: RecordReadContext, key: string | null, what: string)
   context.budget.take('records');
   context.budget.refusedKey();
   return Promise.reject(KEY_REFUSED(what));
-}
-
-/** What names the place of a store (storePlace): the catalog keeps one state per place and process. */
-function placeFields(store: ReadPrimitives): object {
-  const { kind, endpoint, bucket, root } = store as Partial<Record<'kind' | 'endpoint' | 'bucket' | 'root', unknown>>;
-  return { kind, endpoint, bucket, root };
 }
 
 /**

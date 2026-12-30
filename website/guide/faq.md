@@ -137,7 +137,7 @@ The component should receive the same named fields regardless of their origin. A
 
 CSS decides whether the title sits over the image or beside it. JavaScript adds behaviour where needed. This separation requires explicit mappings; an arbitrary Drupal bundle does not become a working component just because its name is “hero”.
 
-A broader shared component library is a proposal. Current component support and readable Markdown prototypes are described in [writing content](/guide/writing-content) and [frontend components](/guide/frontend-components).
+A broader shared component library is a proposal. Blocks are described in [writing content](/guide/writing-content#site-blocks) and [frontend components](/guide/frontend-components).
 
 ## Is this mainly for AI agents?
 

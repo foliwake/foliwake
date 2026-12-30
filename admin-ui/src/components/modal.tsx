@@ -25,7 +25,7 @@ export function Modal({ title, onClose, children, footer, wide = false, initialF
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className={cn(wide && 'sm:max-w-3xl')} initialFocus={initialFocus} data-testid={testId} {...drop}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
         </DialogHeader>
         <div className="grid gap-3 text-sm">{children}</div>
         <DialogFooter>

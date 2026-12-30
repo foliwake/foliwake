@@ -13,6 +13,7 @@ import { sourceAttention, sourceLeg } from './source-leg';
 import { AttentionAction, SourceTile } from './SourceList';
 import { PauseOffer, SwitchDialog, useSwitch, verbOf } from './SourceSwitch';
 import { cardJob } from './source-failure';
+import { RemoveAction } from './removal/RemoveAction';
 import { SourceTroubleshooting } from './SourceTroubleshooting';
 import { pagesWord, pageTotal, plainReason, statusParts, type View } from './source-status';
 import type { DrawerMode } from './useSourceDrawer';
@@ -28,6 +29,9 @@ interface DrawerArgs {
   ops: Operations;
   mode: DrawerMode;
   setMode: (mode: DrawerMode) => void;
+  /** Null: not known. */
+  isRemovalAllowed: boolean | null;
+  onRemove: () => void;
   onClose: () => void;
   onSaved: (sourceId: string) => void;
 }
@@ -45,13 +49,14 @@ export function SourceDrawer({
   ops,
   mode = 'status',
   setMode = () => undefined,
+  isRemovalAllowed = null,
+  onRemove = () => undefined,
   onClose,
   onSaved,
-}: Omit<DrawerArgs, 'source' | 'mode' | 'setMode'> & {
-  source: SourceView | null;
-  mode?: DrawerMode;
-  setMode?: (mode: DrawerMode) => void;
-}) {
+}: Pick<DrawerArgs, 'site' | 'view' | 'ops' | 'onClose' | 'onSaved'> &
+  Partial<Pick<DrawerArgs, 'mode' | 'setMode' | 'isRemovalAllowed' | 'onRemove'>> & {
+    source: SourceView | null;
+  }) {
   if (!source) {
     return (
       <Drawer
@@ -66,7 +71,7 @@ export function SourceDrawer({
       </Drawer>
     );
   }
-  const args = { site, source, view, ops, mode, setMode, onClose, onSaved };
+  const args = { site, source, view, ops, mode, setMode, isRemovalAllowed, onRemove, onClose, onSaved };
   return mode === 'settings' ? <SettingsDrawer {...args} /> : <StatusDrawer {...args} />;
 }
 
@@ -100,7 +105,8 @@ function SettingsDrawer({ site, source, setMode, onClose, onSaved }: DrawerArgs)
   );
 }
 
-function StatusDrawer({ site, source, view, ops, setMode, onClose }: DrawerArgs) {
+function StatusDrawer(args: DrawerArgs) {
+  const { site, source, view, ops, setMode, isRemovalAllowed, onRemove, onClose } = args;
   const { plugins, sourcesAvailable } = useApp();
   const plugin = plugins.plugins.filter(isInstalled).find((p) => p.id === source.plugin);
   const anyPlugin = plugins.plugins.find((p) => p.id === source.plugin);
@@ -120,7 +126,10 @@ function StatusDrawer({ site, source, view, ops, setMode, onClose }: DrawerArgs)
       lead={<SourceTile source={source} />}
       narrow
       footer={
-        <StatusActions site={site} source={source} ops={ops} canRun={canRun} onEdit={() => setMode('settings')} />
+        <>
+          <StatusActions site={site} source={source} ops={ops} canRun={canRun} onEdit={() => setMode('settings')} />
+          <RemoveAction source={source} isAllowed={isRemovalAllowed} onRemove={onRemove} />
+        </>
       }
     >
       <div className="rounded-md border px-4 py-3.5" data-testid={`drawer-status-${source.id}`}>
