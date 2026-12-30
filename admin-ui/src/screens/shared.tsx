@@ -175,7 +175,7 @@ export function SiteDiagnostics({ site }: { site: SiteView }) {
             </li>
           ))}
         </ul>
-        Live and preview delivery keep serving the last published releases; the dashboard never repairs identity state.
+        Live and preview delivery keep serving the last published releases; nothing is repaired without your yes.
       </Note>
     </div>
   );

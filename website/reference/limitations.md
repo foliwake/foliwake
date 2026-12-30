@@ -120,7 +120,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
   - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
     nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
-    first when it may go live) or by `foliwake operation recover --wait`.
+    first when it may go live) or by `foliwake operation recover --wait`. The preview that the removal of a source
+    makes is recorded, and **Sources** says that it stopped.
   - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
     hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
     the site; one without a lock that comes back later stops, for its claim is gone.
@@ -260,8 +261,22 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   Markdown folder cannot be disabled. A Drupal editor integration bound to a disabled source fails its «Update
   preview» with the sync's reason. The dashboard calls a disabled source *paused*.
 - [Removing a source for good](/guide/sources#remove-a-source-for-good) works for a disabled source with a remote
-  upstream only, not for a local Markdown folder. There is no undo, no transfer of its pages to another source, and no
-  button in the dashboard, which only names a removed source that the settings still have: use `foliwake source remove`.
+  upstream only, not for a local Markdown folder. It is done on the **Sources** screen of the dashboard or with
+  `foliwake source remove`. There is no undo, and no transfer of its pages to another source.
+  - The steps after the first one are made by the open page of the dashboard, not by the server. When the page is closed,
+    the removal waits under **Removed sources** until somebody goes on with it and confirms the plan of then.
+  - A preview that stopped halfway is looked for among the 50 newest recorded operations of the site. An older one is
+    not named on **Sources**, and the removal then starts a new preview.
+  - **Removed sources** is worked out from the plan of each source that was ever removed, so it takes longer to appear on
+    a site with many of them. Only site admins see it.
+  - A removal that both the settings and the state folder lost is found on **Sources** by asking for the plan of one
+    source, also on a site with a single local folder. While its plan cannot be read, **Sources** says so, but not
+    when core answers that the storage of the site is not there: a new site has none yet, and nothing tells of a removal
+    then.
+  - The dashboard reads the plan right before each step. The settings can still change between that read and the start
+    of the preview, and the preview is then made with the new ones; the plan is asked about again after it.
+  - When the storage did not say whether an **Update preview** of the Pages screen arrived, that is finished on Pages,
+    not on **Sources**. A removal that goes on before that makes its own preview.
   - An engine from before this version knows nothing of removals, and what it does with such a site is not defined.
     Update every engine of the site first; going back needs the state folder and the settings from before the removal.
   - When both the settings and the state folder are restored from before the removal, and no preview or release was made

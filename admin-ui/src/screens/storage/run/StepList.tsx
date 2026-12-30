@@ -1,5 +1,5 @@
-// The four steps of a move (copy, check, switch, caches), each with a plain line under it, and where the move
-// is: done, now, stopped, failed or next. Each step says its state in words for a screen reader.
+// The steps of a long change (a storage move, the removal of a source), each with a plain line beside it, and where the
+// change is: done, now, stopped, failed or next. Each step says its state in words for a screen reader.
 import { Check, Pause, X } from 'lucide-react';
 
 import type { StepLine, StepState } from './run-texts';
@@ -17,9 +17,9 @@ function Mark({ state }: { state: StepState }) {
   return <span className="border-muted-foreground mx-1 size-2 rounded-full border-[1.5px]" aria-hidden="true" />;
 }
 
-export function StepList({ steps }: { steps: StepLine[] }) {
+export function StepList({ steps, testId = 'move-steps-run' }: { steps: StepLine[]; testId?: string }) {
   return (
-    <ol className="grid text-sm" data-testid="move-steps-run">
+    <ol className="grid text-sm" data-testid={testId}>
       {steps.map((step) => (
         <li
           key={step.id}

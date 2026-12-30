@@ -26,7 +26,7 @@ import { type JsonObject, isObject } from './config-file.js';
 import { ApiError } from './errors.js';
 import { readBody, send, sendError } from './json-io.js';
 import { Operations, previewRequest, publishRequest } from './operations.js';
-import { RequestTracker, stopWork } from './server-stop.js';
+import { RequestTracker, allWork, stopWork } from './server-stop.js';
 import { siteRelease } from './release.js';
 import { comparePage } from './compare.js';
 import { pageSourceLink } from './source-links.js';
@@ -373,7 +373,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     // Its work first (./server-stop.ts), then what that work uses.
     stopCleaning: background.stopCleaning,
     close: async () => {
-      await stopWork(server, requests, operations, background.stopCleaning);
+      await stopWork(server, requests, allWork(operations, coreRuntime), background.stopCleaning);
       await Promise.all([history?.close(), background.stop()]);
       people.close();
       await serverAuth?.close();
