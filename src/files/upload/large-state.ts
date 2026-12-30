@@ -5,7 +5,7 @@ import { withWayOut } from './catalog-files.js';
 import { type UploadContext, isReadApart } from './context.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import type { KnownCheck } from './large-checks.js';
-import { type KnownBytes, type StoredState, storedState } from './stored.js';
+import { type KnownBytes, type StoredState, revisionOf, storedOf } from './stored.js';
 
 /** How long a caller waits before it asks again about a check that runs, in seconds. */
 export const CHECK_POLL_S = 5;
@@ -25,7 +25,7 @@ const VERIFYING: Unaccepted = { status: 'verifying', retryAfter: CHECK_POLL_S };
 const started = (context: UploadContext, file: DeclaredFile, bytes: KnownBytes): Unaccepted =>
   context.largeChecks.start(context.site, file, bytes) === 'verifying' ? VERIFYING : BUSY;
 
-/** Starts the check of a large file this request wrote: what was found of an object that is gone says nothing of it. */
+/** Starts the check of a large file this request wrote. */
 export const startNewCheck = (context: UploadContext, file: DeclaredFile): Unaccepted =>
   started(context, file, 'written-now');
 
@@ -34,15 +34,24 @@ export const startNewCheck = (context: UploadContext, file: DeclaredFile): Unacc
  * checked again while the refusal is remembered (large-checks.ts): asking again and again would keep every other file
  * waiting.
  */
-export function startCheck(context: UploadContext, file: DeclaredFile): Unaccepted | RefusedNow {
-  const known = context.largeChecks.known(context.site, file);
+export async function startCheck(context: UploadContext, file: DeclaredFile): Promise<Unaccepted | RefusedNow> {
+  const known = await knownNow(context, file);
   if (known?.status === 'refused') return { status: 'refused', ...withWayOut(file, known.refusal) };
   return started(context, file, 'unknown');
 }
 
+/** What is known of the object that is stored now: a refusal was of one object, and goes when that is replaced. */
+async function knownNow({ largeChecks, site }: UploadContext, file: DeclaredFile): Promise<KnownCheck | null> {
+  const known = largeChecks.known(site, file);
+  // Without a mark nobody can tell the objects apart (a store that gives none).
+  if (known?.status !== 'refused' || known.revision === null) return known;
+  return (await revisionOf(site.store, file.key)) === known.revision ? known : null;
+}
+
 function stateOfCheck(file: DeclaredFile, known: KnownCheck): StoredState | Unaccepted {
   if (known.status === 'verifying') return VERIFYING;
-  return known.status === 'refused' ? { ...known, refusal: withWayOut(file, known.refusal) } : known;
+  if (known.status !== 'refused') return known;
+  return { status: 'refused', refusal: withWayOut(file, known.refusal) };
 }
 
 /**
@@ -51,7 +60,7 @@ function stateOfCheck(file: DeclaredFile, known: KnownCheck): StoredState | Unac
  * as still running, never as unknown.
  */
 export async function stateOf(context: UploadContext, file: DeclaredFile): Promise<StoredState | Unaccepted> {
-  const known = isReadApart(file, context.run) ? context.largeChecks.known(context.site, file) : null;
-  const stored = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  const known = isReadApart(file, context.run) ? await knownNow(context, file) : null;
+  const stored = await storedOf(context, file);
   return stored.status === 'unverified' && known !== null ? stateOfCheck(file, known) : stored;
 }

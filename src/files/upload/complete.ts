@@ -29,7 +29,7 @@ import type { FileFacts } from '../facts.js';
 import { WHOLE_VALIDATION_MAX } from '../limits.js';
 import { abortStoreUpload, endGoneUpload, isEndedBySight } from './claims.js';
 import { type UploadContext, isLarge } from './context.js';
-import { holdingBody } from './body-budget.js';
+import { heldByCheck, holdingBody } from './body-budget.js';
 import { withWayOut } from './catalog-files.js';
 import { completionTurns } from './completion-turns.js';
 import type { DeclaredFile, Refusal } from './declared.js';
@@ -46,7 +46,7 @@ import { type SpoolReaders, SpoolRemoved, holdSpooled, removeSpool, spoolReaders
 import { sessionDir } from './spool-files.js';
 import { inStepTime } from './step-time.js';
 import type { Stored } from './store-json.js';
-import { storedState } from './stored.js';
+import { storedOf } from './stored.js';
 
 /** How a stored file stands: accepted (`present`), or a large one without a receipt of its whole check. */
 export type StoredAs = { status: 'present' } | Unaccepted;
@@ -158,7 +158,7 @@ async function markComplete(
 // it is refused, and its store upload and spooled parts are dropped. A store failure stays an error to ask again.
 // Null: there is no object. It only looks: no check is started.
 async function findStored(context: UploadContext, file: DeclaredFile, current: Stored<UploadSessionRecord>) {
-  const found = await storedState(context.site.store, file, context.settings.verifyExisting, context.run);
+  const found = await storedOf(context, file);
   if (found.status === 'missing') return null;
   if (found.status !== 'refused') return found;
   throw await refuseStored(context, current, found.refusal);
@@ -179,7 +179,7 @@ async function alreadyStored(
 ): Promise<StoredAs | null> {
   const found = await findStored(context, file, current);
   if (found?.status !== 'unverified') return found;
-  const answer = startCheck(context, file);
+  const answer = await startCheck(context, file);
   if (answer.status === 'refused') throw await refuseStored(context, current, answer);
   return answer;
 }
@@ -281,7 +281,7 @@ async function completeFromSpool(context: UploadContext, upload: SpooledUpload, 
   try {
     release = await holdSpooled(context.site, current.value, context.run?.signal);
     ends.throwIfAborted();
-    return await holdingBody(context.bodies, bytesToCheck(file.format, file.bytes), () =>
+    return await holdingBody(context.bodies, heldByCheck(file), () =>
       holdingScratch(context, { session: current.value, file }, copy),
     );
   } catch (error) {

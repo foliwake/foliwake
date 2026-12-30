@@ -1,5 +1,5 @@
-// The dashboard and the API of `foliwake server` share the checks of large files: one that runs is seen through both, and
-// a second file waits, whichever of them asks.
+// The dashboard and the API of `foliwake server` share the checks of large files: one that runs is seen through both,
+// and a second file waits, whichever of them asks.
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 

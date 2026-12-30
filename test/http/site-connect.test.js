@@ -248,7 +248,7 @@ describe('site create and site link against a server', { timeout: 600_000, skip:
     const release = JSON.parse(previewed.stdout).siteRelease;
 
     const unasked = await run(['publish'], { cwd: project });
-    assert.equal(unasked.code, 1);
+    assert.equal(unasked.code, 2);
     assert.match(unasked.stderr, /pass --yes/);
     const published = await run(['publish', '--yes'], { cwd: project });
     assert.equal(published.code, 0, published.stdout + published.stderr);
@@ -268,7 +268,7 @@ describe('site create and site link against a server', { timeout: 600_000, skip:
     await writeFile(lastFile, JSON.stringify({ ...last, siteRelease: release }));
     const stale = await run(['publish', 'content/index.md', '--yes'], { cwd: project });
     assert.equal(stale.code, 1);
-    assert.match(stale.stderr, /The preview changed since your last `foliwake preview`; run it again/);
+    assert.match(stale.stderr, /The preview changed since it was reviewed\. Run `foliwake preview`, review it/);
     await writeFile(lastFile, JSON.stringify(last));
     const byPath = await run(['publish', 'content/index.md', '--yes'], { cwd: project });
     assert.equal(byPath.code, 0, byPath.stderr);
