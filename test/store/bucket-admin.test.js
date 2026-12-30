@@ -89,6 +89,13 @@ function behaves(kind, setup) {
     assert.deepEqual(keysOf(await collect(admin, { prefix: 'nothing/' })), []);
   });
 
+  test(`${kind}: the strict listing takes its answers for whole lists, page by page and with no object`, async () => {
+    const admin = bucketAdmin(config);
+    const keys = keysOf(await collect(admin, { strict: true }));
+    assert.deepEqual(keys, [...manyKeys, ...otherKeys].sort());
+    assert.deepEqual(keysOf(await collect(admin, { strict: true, prefix: 'nothing/' })), []);
+  });
+
   test(`${kind}: reads and checks one object; a missing one is null and false`, async () => {
     const admin = bucketAdmin(config);
     assert.deepEqual(await admin.read('p/00042'), bodyOf('p/00042'));

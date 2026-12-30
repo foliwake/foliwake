@@ -11,6 +11,7 @@ import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
 import { countLocal, deleteLocalObjects, hasLocalObject, listLocalPage, localFreeBytes } from './local-admin.js';
 import { openStore } from './open.js';
 import { createS3Store, type S3StoreOptions } from './s3.js';
+import { isWholeList } from './whole-list.js';
 
 /** One object of a listing. `sha256`: the hash the local store recorded (hex); S3 listings have none. */
 export interface BucketObject {
@@ -221,18 +222,6 @@ function parseListPage(xml: string): { items: BucketObject[]; next: string | nul
   return { items, next: next || null };
 }
 
-const WHOLE_LIST = /<ListBucketResult[\s>][\s\S]*<\/ListBucketResult>\s*$/;
-const countOf = (xml: string, tag: string): number => xml.split(tag).length - 1;
-
-/** Throws unless `xml` is a list from its beginning to its end, with a name for each object and the way to go on. */
-function assertWholeList(xml: string, { items, next }: ReturnType<typeof parseListPage>): void {
-  const isEachRead = ['<Contents>', '</Contents>'].every((tag) => countOf(xml, tag) === items.length);
-  const isEachNamed = items.every((item) => item.key !== '');
-  const isTold = !/<IsTruncated>\s*true/.test(xml) || next !== null;
-  if (WHOLE_LIST.test(xml) && isEachRead && isEachNamed && isTold) return;
-  throw new InvalidListing();
-}
-
 function listUrl(base: string, prefix: string, after: string, continuation: string | null): string {
   const url = new URL(base);
   url.searchParams.set('list-type', '2');
@@ -254,8 +243,8 @@ async function* listS3(client: AwsClient, base: string, options: ListOptions): A
     if (res.status === 404 && !strict) return;
     if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
     const listed = parseListPage(xml);
-    if (strict) assertWholeList(xml, listed);
     const { items, next } = listed;
+    if (strict && !isWholeList(xml, items.length, next)) throw new InvalidListing();
     // Never a key outside the prefix or before the cursor, whatever the service answered.
     const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && isAfter(item.key, after));
     if (kept.length > 0) yield kept;

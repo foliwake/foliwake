@@ -254,6 +254,9 @@ describe('what is beside the new file already', () => {
     assert.match(message, /disk is full/);
     assert.ok(message.includes(`${left} (19 bytes)`), message);
     assert.deepEqual(readdirSync(left), ['part']);
+    const { code, stdout } = await runCli([...decryptingArgs(), '--json']);
+    assert.equal(code, 1);
+    assert.match(JSON.parse(stdout).warnings.join('\n'), /abcdef \(19 bytes\)/);
   });
 
   test('of two runs for one file the later one ends with an error and writes over nothing', T, async () => {

@@ -158,9 +158,9 @@ export async function fetchBackup(request: FetchRequest): Promise<FetchSummary> 
   const options = patience(request.patience);
   const bucket = new BackupBucket(readBackupSettings(request.settingsFile), options);
   const wanted = await find(bucket, request.object, warn);
-  checkRoom(outFile, wanted.size);
   const left = leftBeside(outFile);
   if (left) warn(left);
+  checkRoom(outFile, wanted.size);
   const read: Read = (take) => bucket.read(wanted.object, take);
   const got = await withFolderBeside(outFile, async (folder) => {
     const part = path.join(folder, PART);

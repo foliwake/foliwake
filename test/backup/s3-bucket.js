@@ -1,7 +1,7 @@
 // A bucket of an S3 service over HTTP, in memory: objects with conditions, ranges and lists, and multipart uploads. It
 // takes one key, notes every request, and refuses what a test says. `fault(call)` answers for a request: null (as
-// usual), `{ status, code }` or `{ status, body }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is done,
-// the answer is lost), or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default
+// usual), `{ status, code }` or `{ status, body }`, 'drop' (the connection breaks, nothing is done), 'lose' (it is
+// done, the answer is lost), or `{ after: n }` (the answer breaks off after n bytes). `locksAll`: as S3 with a default
 // retention, it takes no write without a checksum header. `ignoresConditions({ kind, headers })`: the condition of this
 // write (`put`, `complete`) is ignored, without a word.
 import { createHash } from 'node:crypto';
@@ -70,7 +70,8 @@ export async function startBucket({ bucket = 'copies' } = {}) {
     const items = keys.map(
       (key) => `<Contents><Key>${key}</Key><Size>${objects.get(key).body.length}</Size></Contents>`,
     );
-    return { status: 200, body: `<ListBucketResult>${items.join('')}</ListBucketResult>` };
+    const page = `<IsTruncated>false</IsTruncated>${items.join('')}`;
+    return { status: 200, body: `<ListBucketResult>${page}</ListBucketResult>` };
   }
 
   function complete(key, id, body, headers) {
