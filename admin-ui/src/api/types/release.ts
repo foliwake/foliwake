@@ -243,5 +243,10 @@ export type ReleaseView =
       blocked: BlockedReason[];
       /** Pages fetched from the sources but not in the preview yet (null: unknown; absent from older servers). */
       waiting?: { pages: number; sources: string[] } | null;
+      /**
+       * Pages of the preview that show older data than there is now (a file in Media, a collection), without those
+       * `waiting` counts (null: unknown; absent from older servers, and then unknown too).
+       */
+      dataUpdated?: string[] | null;
       links: ReleaseLinks;
     };

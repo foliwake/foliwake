@@ -14,7 +14,8 @@
 // the same on both channels, so the reviewed preview is what goes live.
 
 const OPTIONS = 'format=auto,quality=80,metadata=none';
-const TRANSFORM_PATH = /^\/cdn-cgi\/image\/width=([1-9]\d{0,4}),format=auto,quality=80,metadata=none(\/media\/[0-9a-f]{64}\.(?:png|jpe?g|webp|avif|gif))$/;
+const TRANSFORM_PATH =
+  /^\/cdn-cgi\/image\/width=([1-9]\d{0,4}),format=auto,quality=80,metadata=none(\/media\/[0-9a-f]{64}\.(?:png|jpe?g|webp|avif|gif))$/;
 const IP_LITERAL = /^(\[.*\]|\d+\.\d+\.\d+\.\d+)$/;
 // A DNS name after URL parsing (lower case, punycode): no wildcard or other character a CSP source would read.
 const DNS_NAME = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
@@ -33,11 +34,14 @@ export function cdnOrigin(value: unknown): { ok: true; origin: string } | { ok: 
     return { ok: false, problem: must };
   }
   if (url.protocol !== 'https:') return { ok: false, problem: must };
-  if (url.username || url.password) return { ok: false, problem: `${must}: credentials are never allowed in an address` };
+  if (url.username || url.password)
+    return { ok: false, problem: `${must}: credentials are never allowed in an address` };
   if (url.port) return { ok: false, problem: `${must}: no port` };
   if (IP_LITERAL.test(url.hostname)) return { ok: false, problem: `${must}: a host name, not an IP address` };
-  if (!DNS_NAME.test(url.hostname)) return { ok: false, problem: `${must}: a host name (letters, digits, hyphens and dots; no wildcard)` };
-  if (url.pathname !== '/' || url.search || url.hash || /[?#]/.test(value)) return { ok: false, problem: `${must}: no path, query or fragment` };
+  if (!DNS_NAME.test(url.hostname))
+    return { ok: false, problem: `${must}: a host name (letters, digits, hyphens and dots; no wildcard)` };
+  if (url.pathname !== '/' || url.search || url.hash || /[?#]/.test(value))
+    return { ok: false, problem: `${must}: no path, query or fragment` };
   return { ok: true, origin: url.origin };
 }
 
@@ -131,7 +135,8 @@ export function previewMediaUrls(body: Buffer, cdnBase: string, mediaKeys: reado
 const ENGINE_MEDIA_URL = /^\/media\/[0-9a-f]{64}\.[a-z0-9]+$/;
 const MEDIA_ATTRIBUTES: ReadonlySet<string> = new Set(['src', 'srcset', 'href', 'poster']);
 
-function prefixedMediaUrl(url: string, prefix: string): string {
+/** An engine media URL under the asset prefix; any other URL as it is. */
+export function prefixedMediaUrl(url: string, prefix: string): string {
   return ENGINE_MEDIA_URL.test(url) ? `${prefix}${url}` : url;
 }
 

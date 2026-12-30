@@ -48,7 +48,9 @@ If you installed the npm package too, remove it (`npm uninstall -g foliwake`) so
 - **Contracts.** The HTML of blocks, release records, the delivery behaviour and the plugin interface are specified
   in [docs/contracts/](docs/contracts/). A change to any of them updates the contract in the same pull request.
 - **Documentation.** A change users see updates the guides or reference in [website/](website/README.md). Something
-  that is knowingly left out goes into [website/reference/limitations.md](website/reference/limitations.md).
+  that is knowingly left out goes into [website/reference/limitations.md](website/reference/limitations.md): one or
+  two sentences under its topic, with whom it hurts and the way round. Measurements and internals go into
+  [docs/engine-limits.md](docs/engine-limits.md).
 - **Generated files.** When you change CLI help, run `pnpm cli:reference`; when you change block schemas,
   `pnpm blocks:schema`. Commit the regenerated files.
 

@@ -10,6 +10,7 @@ import type { SourcePosition } from '@foliwake/release-formats/yaml';
 import { type ComponentBlockNode, type MappedBlock, extractBlocks } from './blocks.js';
 import type { BlockPack } from './pack.js';
 import { type SectionLayout, readSections } from './sections.js';
+import { reportUnreadBlocks } from './unread-blocks.js';
 import { type AssetStep, readAssetNames } from './page-assets.js';
 import { type CatalogLinks, resolveCatalogLinks } from './catalog-links.js';
 import { headingAnchors } from './page-heading-anchors.js';
@@ -61,7 +62,7 @@ export interface PageBlocksStep {
   dialect: string | null;
   siteBlocks: { pack: BlockPack | null; problem?: string; soft?: boolean } | undefined;
   templates: TemplateRegistry | null | undefined;
-  frontMatter: { template: string | null };
+  frontMatter: { template: string | null; authoringInvalid: boolean };
   references: PageReferences | undefined;
   result: PageResult;
   file: string;
@@ -91,6 +92,13 @@ function keepResolved(result: PageResult, resolved: ResolvedReferences): void {
   if (resolved.entities) result.entities = resolved.entities;
 }
 
+/** Warns about blocks shown as text. `blocks-v1` refuses them itself; an invalid `authoring` is an error already. */
+function warnUnreadBlocks({ tree, text, dialect, siteBlocks, frontMatter, report }: PageBlocksStep): void {
+  if (dialect === 'blocks-v1' || frontMatter.authoringInvalid) return;
+  const isKnown = (name: string): boolean => siteBlocks?.pack?.blocks.has(name) === true;
+  reportUnreadBlocks(tree, text, { readsBlocks: dialect !== null, isKnown, report });
+}
+
 type BlockIssue = ReturnType<typeof extractBlocks>['issues'][number];
 
 const blockDiagnostic = (file: string, { position, ...issue }: BlockIssue): Diagnostic =>
@@ -117,6 +125,7 @@ export async function readPageBlocks(step: PageBlocksStep): Promise<PageBlocks |
   };
   let catalogLinks: CatalogLinks | null = dialect === 'blocks-v3' ? null : await readCatalogLinks();
   const resolve = (): void => {
+    warnUnreadBlocks(step); // the sections are out of the tree, the blocks are still in it
     const resolved = resolveReferences(tree, result, references, report);
     referenceKinds = resolved.kinds;
     keepResolved(result, resolved);

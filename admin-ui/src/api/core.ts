@@ -5,6 +5,7 @@ import { ApiError, type AdminApi } from './client';
 import type * as Media from './media-types';
 import type { PageSelect, PagesFilter, PagesList, PagesSearch, PagesTree, SelectedChanges } from './pages-types';
 import type { EngineStatus, RecoveryAnswer } from './recovery-types';
+import type { RemovalExpect, RemovePlan, SourcesList } from './source-removal-types';
 import type { StorageGraph, StorageGraphQuery } from './storage-graph-types';
 import type { MoveStorageInput, MoveStoragePlan, MoveView, StorageMoveAnswer } from './storage-move-types';
 import type { CheckStorageResult, CheckStorageTargetResult, StorageSummary, StorageTarget } from './storage-types';
@@ -89,6 +90,17 @@ export interface OperationResult {
   siteRelease: string | null;
   generation: number | null;
   previousSiteRelease: string | null;
+  /** What was found in the pages; absent from kinds that read none. */
+  diagnostics?: OperationDiagnostic[];
+}
+
+export interface OperationDiagnostic {
+  code: string;
+  severity: 'error' | 'warning';
+  file: string;
+  line: number;
+  message: string;
+  fix: string | null;
 }
 
 /** What the caller may do on one site (`sites.access`, src/core/sites/access.ts): action → allowed. */
@@ -229,7 +241,7 @@ export class CoreClient {
 
   me = () => this.call<Me>('query', 'account.me');
   organizations = () => this.call<Organization[]>('query', 'org.list');
-  sites = () => this.call<{ sites: { id: string; org: string }[] }>('query', 'sites.list');
+  sites = () => this.call<{ sites: { id: string; org: string; binding?: string }[] }>('query', 'sites.list');
   members = (org: string) => this.call<Member[]>('query', 'org.members.list', { org });
   updateMember = (org: string, account: string, value: MembershipValue, expect: MembershipValue) =>
     this.call<Member>('mutation', 'org.members.update', { org, account, value, expect });
@@ -265,6 +277,20 @@ export class CoreClient {
   /** Switches a source off (not synced, not fetched by a preview) or on again. */
   setSourceEnabled = (site: string, source: string, enabled: boolean) =>
     this.call<SourceEnabled>('mutation', enabled ? 'sources.enable' : 'sources.disable', { site, source });
+  /** The sources taken out of the site for good (`retired`; absent: none). */
+  sourcesList = (site: string) => this.call<SourcesList>('query', 'sources.list', { site });
+  /** What taking a source out for good would do, or what is left of it. Changes nothing. */
+  removeSourcePlan = (site: string, source: string) =>
+    this.call<RemovePlan>('query', 'sources.removePlan', { site, source });
+  /** One step of the removal; `expect` as the shown plan gave it. Answers the plan after it. */
+  removeSource = (site: string, source: string, expect: RemovalExpect) =>
+    this.call<RemovePlan>('mutation', 'sources.remove', { site, source, expect });
+  /**
+   * A preview of every page from what the sources have now, in place of `preview` (null: there is none) and of no other
+   * one: refused, also right before it is committed, when the preview is another by then. Answers the operation.
+   */
+  previewEveryPage = (site: string, preview: string | null) =>
+    this.call<CoreOperation>('mutation', 'channels.preview', { site, pages: null, expect: { preview } });
   /** What the signed-in account may do on the site, by the role table. */
   access = (site: string) => this.call<SiteAccess>('query', 'sites.access', { site });
   /** What making an earlier release live again would change on live now. Read-only. */

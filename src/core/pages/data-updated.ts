@@ -23,10 +23,27 @@ export interface DataUpdates {
   pages: ReadonlySet<string>;
 }
 
+/** The marks of the pages that show data of collections, and what they were told from. */
+export interface CollectionUpdates extends DataUpdates {
+  /** The version of each collection that could be derived now. */
+  now: ReadonlyMap<string, string>;
+  /** The marked pages whose uses record could not be read: whether their data changed is not known. */
+  unread: ReadonlySet<string>;
+}
+
 const NONE: DataUpdates = { known: true, keep: true, pages: new Set() };
 
 /** The marks when they cannot be told now. */
 export const UNTOLD: DataUpdates = { known: false, keep: false, pages: new Set() };
+
+const NO_VERSIONS = { now: new Map<string, string>(), unread: new Set<string>() };
+
+function versionsNow(entities: PageEntities | null): Map<string, string> {
+  const derived = [...(entities?.collections ?? [])].flatMap(([name, item]) =>
+    item.kind === 'derived' ? [[name, item.version.id] as const] : [],
+  );
+  return new Map(derived);
+}
 
 /** Whether every collection was derived: only then may marks be kept with the releases and selections. */
 function allDerived(entities: PageEntities | null): boolean {
@@ -55,7 +72,8 @@ export interface MediaSeen {
   missing: string[];
 }
 
-async function rootSeen(store: Store): Promise<string | null> {
+/** The digest of the media catalog's one mutable record, in one read; null: the site has no catalog. */
+export async function catalogRoot(store: Pick<Store, 'get'>): Promise<string | null> {
   const root = await store.get(EPOCH_KEY);
   return root.status === 'ok' ? digestBytes(root.body) : null;
 }
@@ -65,7 +83,7 @@ export async function seeMedia(store: Store, preview: Side | null): Promise<Medi
   const bound = mediaEntries(preview);
   if (bound.length === 0) return null;
   const records = new Map(bound.map(({ page_id, assets }) => [page_id, assets.uses as Digest]));
-  const [root, missing] = await Promise.all([rootSeen(store), missingPages(store, 'assets', records)]);
+  const [root, missing] = await Promise.all([catalogRoot(store), missingPages(store, 'assets', records)]);
   return { root, missing };
 }
 
@@ -80,7 +98,7 @@ export function bothUpdates(a: DataUpdates, b: DataUpdates): DataUpdates {
  * §7.5), and those whose uses record is gone. Told for `seen`, and not kept when the store reads differently by now.
  */
 export async function mediaUpdates(
-  { catalog, store }: { catalog: AssetCatalog; store: Store },
+  { catalog, store }: { catalog: AssetCatalog; store: Pick<Store, 'get'> },
   preview: Side | null,
   seen: MediaSeen | null,
 ): Promise<DataUpdates> {
@@ -90,7 +108,7 @@ export async function mediaUpdates(
   try {
     const { state } = await catalog.read();
     const { pages, whole } = await mediaUpdatedPages(store, state, there);
-    const keep = whole && (await rootSeen(store)) === seen.root;
+    const keep = whole && (await catalogRoot(store)) === seen.root;
     return { known: true, keep, pages: new Set([...gone, ...pages]) };
   } catch {
     return UNTOLD;
@@ -104,20 +122,22 @@ export async function mediaUpdates(
  */
 export async function dataUpdatedPages(
   reading: CollectionReading | null,
-  store: Store,
+  store: Pick<Store, 'get'> & Partial<Pick<Store, 'head' | 'putCreateOnly'>>,
   preview: Side | null,
   pinned: PinnedSnapshots | null = null,
-): Promise<DataUpdates> {
-  if (preview === null || reading === null) return NONE;
+): Promise<CollectionUpdates> {
+  const none = { ...NONE, ...NO_VERSIONS };
+  if (preview === null || reading === null) return none;
   const entries = boundEntries(preview);
-  if (entries.length === 0) return NONE;
+  if (entries.length === 0) return none;
   try {
     const channel = { channel: 'preview' as const, siteRelease: preview.release, code: preview.code, entries };
     const { marking, entities } = await channelMarks(reading, store, channel, pinned);
-    if (marking === null) return NONE;
-    const pages = new Set([...marking.marked.keys(), ...marking.unknown]);
-    return { known: true, keep: allDerived(entities), pages };
+    if (marking === null) return none;
+    const unread = new Set(marking.unknown);
+    const pages = new Set([...marking.marked.keys(), ...unread]);
+    return { known: true, keep: allDerived(entities), pages, now: versionsNow(entities), unread };
   } catch {
-    return UNTOLD;
+    return { ...UNTOLD, ...NO_VERSIONS };
   }
 }

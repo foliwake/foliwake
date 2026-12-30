@@ -67,7 +67,7 @@ refs/preview.json                     MUTABLE    preview reference (CAS only)
   at that key (its name is their SHA-256), for example from a backup; publishing the same pages again is a
   no-op and does not restore it. Nothing in Foliwake deletes stored objects. The recheck runs in the publishing
   process only: when the commit's outcome was unknown and a later `operation recover` confirms it, the skipped
-  keys are not known any more and nothing is rechecked (limitations).
+  keys are not known any more and nothing is rechecked ([engine limits](../engine-limits.md)).
   Stored is not public: §2.1 is unchanged, so a file stored for a preview answers `404 no-store` on live until a
   committed live release lists it. Bodies and Markdown keep their `preview/` keys. Entries of previews written before this amendment list
   `preview/media/<sha256>.<ext>`; those keys stay valid: the preview origin reads the key an entry lists (the
@@ -500,11 +500,36 @@ Everything above applies per site.
 
 Additive: no migration of stored records.
 
-- **Configuration.** `query.yaml` in the code release (§3.2): `version: 1`, `indices.<name>` with `include`/`exclude` (bounded globs: `/`-separated segments of `[a-z0-9_-]` and `*`, `**` as a whole segment; a page must match an include and no exclude; `/x/**` matches `/x`), `target` (a normalised absolute `.json` path, unique, outside the reserved prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or `authoring`; `path` is always the first column), optional `sitemap.source`. Limits: 10 indexes, 10 properties, 20 globs per list, 200 characters per glob or target, 64 characters per index name, 64 KiB per file.
-- **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, extractor version 1): rows by path in code-unit order, string cells, `""` for missing values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish, `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
+- **Configuration.** `query.yaml` in the code release (§3.2): `version: 1`, `indices.<name>` with `include`/`exclude` (bounded globs: `/`-separated segments of `[a-z0-9_-]` and `*`, `**` as a whole segment; a page must match an include and no exclude; `/x/**` matches `/x`), `target` (a normalised absolute `.json` path, unique, outside the reserved prefixes, not `/sitemap.xml`) and `properties` (the built-in `id`, `title`, `description`, `lang`, or the name of a page field, whose cell is the field's text, a list as JSON text, `""` when the page has none; not `template` or `authoring`; `path` is always the first column; or the computed `image.src`, amendment below), optional `sitemap.source`. Limits: 10 indexes, 20 properties (10 before 2026-12-30), 20 globs per list, 200 characters per glob or target, 64 characters per index name, 64 KiB per file.
+- **Build.** A pure function of (content release entries, `query.yaml`, the shell's `lang`, the channel's media prefix, extractor version 1 or 2): rows by path in code-unit order, string cells, `""` for missing values, `lang` = the page's, else the shell's. Every operation that creates a site release builds them after the final (content, code, parent) is chosen and before the record is uploaded and `prepared` is recorded: publish, unpublish, `init`, code promotion and rollback, preview (full, selected, rebase) and every rebase. A **full rollback copies** the target's `indexes` and `sitemap` as they are (including their absence or an older origin) after reading and digest-checking each object (`PUBLISH_INDEX_INVALID`). Recovery of an ambiguous CAS reuses the prepared release and never rebuilds. Limits (50,000 rows per index, 1,000 characters per value, 10 MB per index object, 50 MB per release with the sitemap) refuse the operation (`PUBLISH_INDEX_LIMIT`); nothing is truncated.
 - **Storage.** `<prefix>indexes/sha256/<hex>` (`application/json`, canonical `{schema: "foliwake-index/1", extractor, columns, rows}`) and `<prefix>sitemaps/sha256/<hex>` (`application/xml`), create-only like bodies.
 - **Sitemap.** Built from the `sitemap.source` index under `sites[].sitemap.origin` (project configuration; an `https://` origin, normalised): sitemap protocol namespace, XML-escaped `<loc>`, no `<lastmod>`, at most 50,000 URLs and 50 MB. The origin is pinned on the intent and recorded in the release; a changed setting takes effect at the next site release actually created. Without the setting no sitemap is built (`code prepare` warns `SITEMAP_ORIGIN_MISSING`).
 - **Routes** (§8.1). Live: `GET`/`HEAD <target>` and `/sitemap.xml` from the release `refs/live.json` selects. The plain preview host serves the preview release's, protected as every preview response. Branch hosts answer `404 no-store` with `X-Index-Unavailable: branch-host`. There is no digest-addressed index route.
+- **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
+  author; no page field name has a dot. There is one, `image.src`; any other is refused with the allowed names
+  (`QUERY_CONFIG_INVALID`).
+  - The cell is the URL of the page image, `entry.metadata.image` (content-components.md §2.2), or `""` when the entry
+    has none. A page field `image` listed as `image` stays the author's text. The site's `head.image` is never used: it
+    is a fallback of link previews only.
+  - On **live**, an engine media URL (`/media/<sha256>.<ext>`) is under the `delivery.assetPrefix` of the site
+    release's own code release, by the rule that rewrites page bodies (§7). In a **preview** it is `/media/…`: the
+    preview host serves its pages without the prefix. The entry's metadata is the same in both.
+  - The prefix is applied when the index is built, not when it is served. `site.yaml` is part of the code release and a
+    site release pairs an index with exactly one code release, so a changed prefix always comes with a new site release
+    and new indexes. The digest, the ETag, the purge scope and a full rollback therefore need no rule of their own.
+  - An index that lists a computed property has extractor version 2. Every other index keeps version 1, and with it its
+    bytes, digest and ETag.
+  - Entries published before the amendment work: nothing is compiled again and no body is read.
+- **Older engines (amendment 2026-12-30).** Two things in `query.yaml` are refused by a publisher from before this
+  amendment: the name `image.src`, and an index with 11 to 20 properties, whatever they are. The second leaves no other
+  mark: without `image.src` such an index has extractor version 1.
+  - That publisher refuses new code with either (`CODE_RELEASE_INVALID`). With such code live, its publications,
+    unpublications and previews fail with `PUBLISH_INDEX_INVALID`, and live is unchanged. Its full rollback to a release
+    whose code has neither works.
+  - An older origin or Worker serves these indexes as they are: it neither parses `query.yaml` nor depends on the
+    extractor version.
+  - So every publisher of the site, and `@foliwake/site-check`, is updated before a code release uses either. Before a
+    publisher is downgraded, a code release that has neither is live again.
 
 ## 4. The commit point
 

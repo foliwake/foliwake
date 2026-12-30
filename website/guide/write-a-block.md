@@ -11,7 +11,7 @@ To start a site's code, see [Start a site's code](https://sdk.foliwake.org/block
 
 ## Data files in a block {#data-files}
 
-A link to a [data file](/guide/writing-content#data-files) reaches a block as an ordinary `<a>`. Its `href` has a
+A link to a [data file](/guide/data-files) reaches a block as an ordinary `<a>`. Its `href` has a
 different shape in development and on the published site:
 
 ```html
@@ -42,7 +42,7 @@ export default function init(root) {
   (`decodeURIComponent`) if authors write `%20`.
 - Two files in different folders can have the same name. Give such files different names, or tell them apart by the
   link's `title`.
-- For a [large file behind a pointer](/guide/writing-content#data-files) the name is the file's
+- For a [large file behind a pointer](/guide/data-files#pointers) the name is the file's
   (`chapter-1.mp3`), not the pointer's.
 - A path with a control character (a tab or a line break, also escaped as `%0D`) is refused, so a name never has one.
 

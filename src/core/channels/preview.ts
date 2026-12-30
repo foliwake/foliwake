@@ -18,7 +18,7 @@ import { executorOf } from '../operations/executor-of.js';
 import { SITE_NO_RELEASE, afterReleaseOne, foundNoRelease } from '../operations/release-one.js';
 import type { Operation } from '../operations/schemas.js';
 import { openOperationTable } from '../operations/table.js';
-import type { CoreRuntime, CoreSite } from '../runtime.js';
+import { type CoreRuntime, type CoreSite, runsContent } from '../runtime.js';
 import { scrubberFor } from '../scrub.js';
 import { credentialedSite } from '../sites/settings.js';
 import { bundlesInUse, dropPreviewBundle, keepPreviewBundle, reclaimBundles } from './preview-bundles.js';
@@ -32,6 +32,7 @@ type PreviewWork = z.output<typeof previewWork>;
 type Build = (onStarted: (operationId: string) => void) => Promise<Work>;
 
 const NO_PREVIEWS = 'This server does not build previews through core.';
+const NO_PUSHED_CODE = 'This server does not build previews of pushed code.';
 const BEING_ACCEPTED = 'Another preview of this site is being accepted; try again.';
 const UNREADABLE = 'The current preview of this site cannot be read; try again.';
 const CHANGED_SINCE = 'The preview changed since you read it; read it again and preview again.';
@@ -41,7 +42,9 @@ export async function submitPreview(ctx: Context, input: PreviewInput): Promise<
   const site = await requireSiteAccess(ctx, input.site, 'preview');
   // Pushed code is prepared on the server: only who may prepare code may bring it (again when it runs).
   if (input.code) await requireSiteAccess(ctx, input.site, 'code.prepare');
-  if (!ctx.runtime.runContent) throw refusal('PREVIEW_UNAVAILABLE', 'refused', NO_PREVIEWS);
+  if (!runsContent(ctx.runtime, 'preview')) throw refusal('PREVIEW_UNAVAILABLE', 'refused', NO_PREVIEWS);
+  if (input.code && !runsContent(ctx.runtime, 'pushed-code'))
+    throw refusal('PREVIEW_UNAVAILABLE', 'refused', NO_PUSHED_CODE);
   const settings = await ctx.runtime.siteSettings(site.id);
   // Under one lock per site: bundles no unfinished preview names are reclaimed, this one is kept, and the
   // operation accepted; nothing can fall between.

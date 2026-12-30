@@ -16,10 +16,14 @@ in apps) are documented at https://sdk.foliwake.org.
 
 ## Write content
 
-- [Writing content](https://docs.foliwake.org/guide/writing-content): Markdown pages, front matter, sections and blocks
-- [Preview and publish](https://docs.foliwake.org/guide/preview-publish): from an edit to a live page, and rollback
+- [Writing content](https://docs.foliwake.org/guide/writing-content): a first page, front matter, text, blocks, languages and the messages of the check
+- [Media](https://docs.foliwake.org/guide/media): pictures and files under names, their versions, drafts from a working folder
+- [Preview and publish](https://docs.foliwake.org/guide/preview-publish): from an edit to a live page with the dashboard or the command line, what differs, undo, and who may do what
+- [Data files](https://docs.foliwake.org/guide/data-files): recordings, map data, tables, videos and indexed files beside a page; large files behind a pointer
+- [References in text](https://docs.foliwake.org/guide/references-in-text): labels, articles and rows of a table by a short code
 - [Redirects](https://docs.foliwake.org/guide/redirects): a table of old and new addresses, reviewed and released with the site
 - [Structured content](https://docs.foliwake.org/guide/structured-content): models, collections and table files; references to entities in text, published as previewed
+- [Older page forms](https://docs.foliwake.org/guide/older-page-forms): `component` fences, `blocks-v1` and `blocks-v2`, for sites that have such pages
 
 ## Content sources
 
@@ -48,6 +52,7 @@ in apps) are documented at https://sdk.foliwake.org.
 - [Configuration and storage](https://docs.foliwake.org/guide/configuration-storage): the configuration files and where data is kept
 - [Accounts, roles and sign-in](https://docs.foliwake.org/guide/accounts): who may do what, invitations, CLI sign-in and CI keys
 - [Run Foliwake for a team](https://docs.foliwake.org/guide/run-for-a-team): what one server serves and what stays outside it
+- [Operate a site](https://docs.foliwake.org/guide/operate): site code and dialect migrations, cache refresh, interrupted work and recovery
 - [Deploy the Cloudflare Worker delivery service](https://docs.foliwake.org/guide/deploy-cloudflare-worker): live pages from Cloudflare Workers and R2
 - [Migrate step by step](https://docs.foliwake.org/guide/migrate-step-by-step): move a website one section at a time
 
@@ -61,6 +66,7 @@ in apps) are documented at https://sdk.foliwake.org.
 
 ## Agents
 
+- [Work with an AI agent](https://docs.foliwake.org/guide/ai-agents): what an agent may do, the smallest access to give it, commands with JSON answers, a working day
 - [Foliwake authoring skill](https://github.com/foliwake/foliwake/tree/main/skills/foliwake-authoring): SKILL.md and its references for pages and blocks
 - [SDK documentation](https://sdk.foliwake.org/llms.txt): llms.txt of the npm packages (blocks, data files, embedding)
 

@@ -1028,7 +1028,30 @@ describe('admin dashboard (fixture API)', () => {
     const startedAt = new Date(Date.now() - 12_000).toISOString();
     const running = { id: 'job_fixture_take', site: 'learn', kind: 'preview', sources: ['help'], pages: null, state: 'running', stage: 'sync help', cancellable: true, startedAt, finishedAt: null, code: null, message: 'Syncing…', steps: [{ kind: 'sync', source: 'help', state: 'running', code: null, message: 'Syncing help: 2 of 3 files read…', progress: { done: 2, total: 3 } }], progress: [{ id: 'fetching', state: 'running' }], result: null, delivery: null };
     const changes = { changed: ['roundabouts', 'opening-hours'], added: [], removed: [], deferred: [{ pageId: 'roundabouts', file: 'lessons/roundabouts.md', message: 'still being saved' }], affected: [] };
-    const ended = { ...running, state: 'succeeded', stage: null, cancellable: false, finishedAt: new Date().toISOString(), message: 'Preview updated.', steps: [{ ...running.steps[0], state: 'succeeded', progress: undefined }, { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' }], progress: [{ id: 'fetching', state: 'done' }, { id: 'checking', state: 'done' }, { id: 'preparing', state: 'done' }, { id: 'ready', state: 'done' }], result: { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null, warnings: [], changes } };
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const done = (id) => ({ id, state: 'done' });
+    const made = {
+      state: 'committed',
+      siteRelease: 'sr_fixture_preview_0007',
+      generation: 7,
+      inputs: null,
+      warnings: [asText],
+      changes,
+    };
+    const ended = {
+      ...running,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      finishedAt: new Date().toISOString(),
+      message: 'Preview updated.',
+      steps: [
+        { ...running.steps[0], state: 'succeeded', progress: undefined },
+        { kind: 'preview', state: 'succeeded', code: null, message: 'Preview updated.' },
+      ],
+      progress: ['fetching', 'checking', 'preparing', 'ready'].map(done),
+      result: made,
+    };
     let list = [];
     await page.route('**/api/sites/learn/preview', (route) => ((list = [running]), route.fulfill({ status: 202, json: { job: running } })));
     await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
@@ -1048,8 +1071,48 @@ describe('admin dashboard (fixture API)', () => {
     assert.equal(await result.getAttribute('role'), 'status');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')), 'take-result', 'focus moves to the result of this tab’s fetch');
     assert.match(await result.getByTestId('take-result-deferred').innerText(), /^Deferred: lessons\/roundabouts\.md is still being saved to Google Drive/);
+    assert.equal(await result.getByTestId('take-result-warning').innerText(), asText);
     assert.match(await result.innerText(), /Live is unchanged\./);
     await result.getByRole('button', { name: 'Dismiss' }).click();
+    assert.equal(await page.getByTestId('take-result').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
+  test('Pages: a finished preview that could not be compared still shows what it warns of', async () => {
+    const { page, context } = await signIn();
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const startedAt = new Date(Date.now() - 12_000).toISOString();
+    const result = { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null };
+    const job = {
+      id: 'job_fixture_not_compared',
+      site: 'learn',
+      kind: 'preview',
+      sources: [],
+      pages: null,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      code: null,
+      message: 'Preview updated.',
+      steps: [],
+      progress: [{ id: 'ready', state: 'done' }],
+      result: { ...result, warnings: [asText], changes: null },
+      delivery: null,
+    };
+    const running = { ...job, state: 'running', finishedAt: null, result: null };
+    let list = [];
+    await page.route('**/api/sites/learn/preview', (route) => {
+      list = [job];
+      return route.fulfill({ status: 202, json: { job: running } });
+    });
+    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
+    await page.getByTestId('take-into-preview').click();
+    const warning = page.getByTestId('take-result-warning');
+    await warning.waitFor();
+    assert.equal(await warning.innerText(), asText);
     assert.equal(await page.getByTestId('take-result').count(), 0);
     await page.collectCsp();
     await context.close();

@@ -7,8 +7,8 @@ The five things to do:
 
 1. [Look at what is in a backup](#what-is-in-it), and what is not.
 2. [Make one now](#make-one).
-3. [Make one every night](#every-night).
-4. [Keep a copy somewhere else](#keep-a-copy-somewhere-else), encrypted.
+3. [Set up a bucket](#a-copy-every-night-in-a-bucket) for encrypted copies.
+4. [Send one every night](#every-night).
 5. [Check a copy once a month](#check-a-copy-once-a-month).
 
 [Bring a lost server back](#bring-a-lost-server-back) has the steps for the day you need it.
@@ -56,8 +56,8 @@ for your user alone (0600), and it is **not encrypted**.
 `foliwake docker update` makes the same backup by itself before it changes the image, unless you tell it `--no-backup`.
 
 **Does it have the settings?** With an older image, or when `.env` or `compose.yaml` of the instance is not on this
-computer, only the data is saved. The command says so, but does not fail. (With `--include` it refuses instead.) This
-prints two lines when the settings are there; put in the path that `backup` printed:
+computer, only the data is saved. The command then says so and ends with exit code 1. (With `--include` it refuses
+instead.) To look into an archive yourself; this prints two lines when the settings are there:
 
 ```sh
 tar -tzf ~/foliwake.tar.gz | grep -xF -e .backup-snapshots/.instance/.env -e .backup-snapshots/.instance/compose.yaml
@@ -66,95 +66,72 @@ tar -tzf ~/foliwake.tar.gz | grep -xF -e .backup-snapshots/.instance/.env -e .ba
 When it does not: update an instance with an older image and make the backup again. When the settings are on another
 computer, make the backup there. If you have to rely on archives of the data alone, keep a copy of `.env` yourself.
 
-## Every night
+## A copy every night, in a bucket {#a-copy-every-night-in-a-bucket}
 
-Foliwake has no timer of its own. A small script and `cron` do it, on Linux or a Mac. It makes the backup, checks that the
-settings are in it, encrypts it, sends it away, and only then deletes what is older than two weeks. It needs
-[age](https://age-encryption.org) and the public key from the [next section](#keep-a-copy-somewhere-else).
+A backup on the server is lost with the server. Foliwake can encrypt it and keep it in a bucket of its own, at R2, S3 or
+another service. It needs a newer image and command than `@foliwake/cli` 0.30.0. On Windows, use WSL.
 
-Save it as `~/foliwake-backup.sh`, with your instance, your files, your key and your other place:
+**1. Make the keys**, on your own computer, never on the server. [How](/guide/docker-installation#backup-bucket): one
+command makes two pairs.
 
-```sh
-#!/bin/sh
-set -eu
-umask 077
-PATH=/usr/local/bin:/usr/bin:/bin
+- The **public keys** (`age1…`) go to the server. They can only encrypt.
+- The **private keys** are the two files. Keep them in your password manager and in one more place. Whoever has one can read
+  every copy. **When both are lost, nobody can read any copy**, and nobody can help.
 
-instance=foliwake
-key=age1…                                  # your whole public key
-folder="$HOME/foliwake-backups/$instance"  # for this instance alone
-file="$folder/$instance-$(date +%Y-%m-%d-%H%M%S).tar.gz"
+**2. Make the bucket**, at another provider than the one of your sites if you can, with a key for this bucket alone, a lock
+and rules that remove old copies. [What to set at R2, S3 and B2](/guide/docker-installation#backup-bucket). Foliwake
+itself never deletes a copy.
 
-mkdir -p "$folder"
-foliwake docker backup "$instance" --out "$file" --include /etc/caddy/Caddyfile
-
-# The whole archive can be read, and the settings are in it.
-tar -tzf "$file" > "$folder/contents.txt"
-grep -qxF .backup-snapshots/.instance/.env "$folder/contents.txt"
-grep -qxF .backup-snapshots/.instance/compose.yaml "$folder/contents.txt"
-
-age -r "$key" -o "$file.age" "$file"
-scp "$file.age" backup@other.example.com:foliwake/
-
-find "$folder" -name '*.tar.gz*' -mtime +14 -delete
-echo "$(date): $file is ready"
-```
-
-`PATH` must have the folders of `foliwake`, `node`, `docker` and `age`: `which foliwake node docker age` prints them. Leave
-`--include` out when you have nothing to take along. The `scp` line is an example: any command will do that fails when the
-copy did not arrive, and that asks for no password. The script stops at the first thing that fails, and deletes nothing then. It deletes only here, not
-in the other place.
-
-Run it once by hand with `sh ~/foliwake-backup.sh`. Then, as the same user, `crontab -e` and this line:
-
-```text
-30 3 * * * /bin/sh "$HOME/foliwake-backup.sh" >> "$HOME/foliwake-backup.log" 2>&1
-```
-
-Make a backup every night even when nobody published: accounts, settings and the state of the sources change too. And look
-at the date of the newest file now and then, because nothing tells you when the job stopped working.
-
-The backups that `foliwake docker update` makes are in another folder,
-`~/.config/foliwake/docker/<name>/backups/`. They stay until you delete them.
-
-## Keep a copy somewhere else
-
-A backup on the server is lost with the server. Copy it to another place, encrypted.
-
-**Once, on your own computer**, not on the server:
+**3. Tell the server**, and send the first copy:
 
 ```sh
-age-keygen -o foliwake-backup-key.txt      # prints the public key, age1…
+foliwake docker backup-setup              # asks for the bucket, its key and the public keys, and tries them
+foliwake docker backup --to-remote        # makes a backup, encrypts it, sends it, reads it back
+foliwake docker backup-status             # when the last good copy was made
 ```
 
-- The **public key** (`age1…`, the whole line) goes into the script on the server. It can only encrypt.
-- The **private key** is the file. Keep it in your password manager and in one more place, never on the server. Whoever has
-  it can read every copy. **When it is lost, nobody can read any copy**, and nobody can help.
+`backup-setup` writes `~/.config/foliwake/docker/<name>/backup.env`. **Keep a copy of this file with your private keys**:
+together they bring a server back, and nothing else is needed.
 
-Send only the `.age` files to the other place: another computer, or a bucket at another provider than the one of your
-sites. Best is a place where the server can add files and not delete them, so that somebody who breaks into the server
-cannot remove your backups too.
+### Every night
+
+```sh
+foliwake docker backup-timer
+```
+
+This prints a systemd timer and a line for `cron`, with the right paths for this computer. It installs nothing: put in
+the one you use, as the same user. After a night when the computer was off, systemd catches up and `cron` does not.
+
+The printed command keeps the newest archives on the server too, with `--keep-local`. It deletes an older one only when that
+one has a good copy in the bucket. Archives of a night that failed stay, and each run says how many there are.
+
+Send one every night even when nobody published: accounts, settings and the state of the sources change too. Nobody is told
+when the nights stop working, so let your monitoring run `foliwake docker backup-status`: its exit code is 1 when there is
+no good copy, or none in the last 30 hours.
+
+### Without a bucket
+
+Run `foliwake docker backup` every night with `cron` and take the archive away by yourself, encrypted. Its exit code is 1
+when the settings are not in it. Old archives stay in `~/.config/foliwake/docker/<name>/backups/` until you delete them,
+also those that `foliwake docker update` made.
 
 ## Bring a lost server back
 
-You need a computer with Docker (Compose 2.24 or newer) and Node.js 22.22 or newer, the command (`npm install -g @foliwake/cli`), a
-backup and, when it is encrypted, your private key. **Do not run `foliwake docker install` first.**
+You need a computer with Docker (Compose 2.24 or newer) and Node.js 22.22 or newer, the command (`npm install -g @foliwake/cli`),
+and either an archive, or `backup.env` and one private key. **Do not run `foliwake docker install` first.**
 
 **1. Make sure that the old server does not run.** Two servers must not publish into the same bucket.
 
-**2. Decrypt the copy** where you keep the private key, not on the new server. In a new private folder:
+**2. Restore it.** On a computer that has nothing of this instance, from the bucket:
 
 ```sh
-umask 077
-mkdir foliwake-restore &&
-  age -d -i foliwake-backup-key.txt -o foliwake-restore/foliwake.tar.gz foliwake-2026-12-30-033000.tar.gz.age
+foliwake docker restore --from-remote ./backup.env --identity ./foliwake-backup-key.txt
 ```
 
-When the folder exists already, take another name. When `age` reports an error, delete the new `foliwake.tar.gz` and take
-another copy. Then bring the archive to the new server over a
-private way, such as `scp`, and keep it readable for your user alone (`chmod 600`).
+It takes the last good copy. `--copy <name>` takes another one, by its full name in the bucket. The private key is only
+read, and the decrypted archive is deleted at the end. When the server runs again, delete the key from this computer.
 
-**3. Restore it.** On a computer that has nothing of this instance:
+Or from an archive that you have:
 
 ```sh
 foliwake docker restore --from ./foliwake.tar.gz
@@ -164,11 +141,11 @@ The name, the data and the settings come from the archive, and the image that ra
 image you built yourself, or one that is not `ghcr.io/foliwake/foliwake`, must be named: `--image <image>`. If the archive
 has the data alone, see [below](#only-the-data).
 
-**4. Read the settings** in `~/.config/foliwake/docker/<name>/.env`: addresses, ports, storage. The files that you took
+**3. Read the settings** in `~/.config/foliwake/docker/<name>/.env`: addresses, ports, storage. The files that you took
 along with `--include` are in `include/host/` beside it. `compose.yaml` is made again from the template of the command, as
 every update does: changes made in it by hand are not kept.
 
-**5. Compare with the storage.** This changes nothing:
+**4. Compare with the storage.** This changes nothing:
 
 ```sh
 foliwake docker compare
@@ -187,14 +164,15 @@ look at the files of a release. The exit code is 1 when anything differs or cann
 Look in your provider's console before you change a bucket, and never put an old copy over one that has pages: it may be
 the newer of the two. The address of a site's bucket is in the restored data, not in `.env`.
 
-**6. Start it when every site is the same, or newer for a reason you know**, and point your proxy and your DNS to the new computer:
+**5. Start it when every site is the same, or newer for a reason you know**, and point your proxy and your DNS to the new computer:
 
 ```sh
 foliwake docker start
 ```
 
-The server stays on the image it had. `restore` printed the command that follows new versions again. Then delete the
-decrypted archive in both places.
+The server stays on the image it had. `restore` printed the command that follows new versions again. Then run
+`foliwake docker backup-setup` again: a restored server does not send copies by itself, so that a trial on another computer
+never writes into your bucket.
 
 ### Only the data
 
@@ -208,7 +186,7 @@ foliwake docker restore foliwake --from ./foliwake.tar.gz --replace
 foliwake docker compare foliwake
 ```
 
-Read what `compare` says as in step 5, and only then: `foliwake docker start foliwake`.
+Read what `compare` says as in step 4, and only then: `foliwake docker start foliwake`.
 
 ### Go back to an older state on the same server
 
@@ -227,7 +205,7 @@ foliwake docker restore --from ./foliwake.tar.gz --replace
 foliwake docker compare
 ```
 
-Read what `compare` says as in step 5, and only then: `foliwake docker start`.
+Read what `compare` says as in step 4, and only then: `foliwake docker start`.
 
 `--replace` deletes the present data for good. The archive is checked first, and you type the name of the instance; without
 a terminal the command needs `--yes`. The present settings and image stay. **A bucket does not go back:** its pages stay as
@@ -245,14 +223,14 @@ docker context inspect --format '{{.Endpoints.docker.Host}}'     # unix://… or
 foliwake docker list                                             # no instance of this name
 ```
 
-1. Take the newest copy from the other place, not from the server, and [decrypt it](#bring-a-lost-server-back). This proves
-   that the copy arrives there and that you have the right key.
-2. `foliwake docker restore --from ./foliwake.tar.gz`
+1. Take `backup.env` and a private key from the place where you keep them, not from the server. This proves that you have
+   the right ones.
+2. `foliwake docker restore --from-remote ./backup.env --identity ./foliwake-backup-key.txt`
 3. `foliwake docker compare`. "The bucket is newer" is normal here when somebody published since.
 4. **Do not start it.** It has the keys of your real server: it would work on the same buckets, sources and caches.
 5. Only when step 2 made this instance: `foliwake docker remove <name> --delete-data`. It asks for the name, and also
    removes the settings. `foliwake docker list` must not show it any more, not even as "data only". Then delete the
-   decrypted archive.
+   key and `backup.env` from this computer.
 
 ## Questions
 

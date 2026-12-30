@@ -28,8 +28,8 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Header, footer and page templates | One header and footer for all pages, and a style and allowed blocks for a group of pages. See [header and footer](/guide/header-and-footer) and [page templates](/guide/templates). |
 | Collections | Pages show entries of a table (CSV, JSON, JSONL) by reference. Off until the site has the setting `collections`. See [structured content](/guide/structured-content). |
 | Google Sheets | A tab of a Sheet in a connected Drive folder can be the table of a collection. See [Google Sheets](/guide/structured-content#google-sheets). |
-| Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/writing-content#data-files). |
-| Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/writing-content#data-files). |
+| Data files | Pages link GeoJSON and MP3 files and, if you allow them, CSV, JSON and text. Off until the site has the setting `files`. See [data files](/guide/data-files). |
+| Indexed files | A page looks up single records in a large `.fwix` file without loading all of it. See [data files](/guide/data-files). |
 | Videos | Pages link `.mp4` files once the site allows them; Foliwake does not convert them. See [videos](/guide/configuration-storage#videos). |
 | Redirects | A table of old and new addresses is previewed, published and rolled back with the site. It goes live through the server's API, or with a release of new code; the dashboard and the command line have no control of their own for it. See [redirects](/guide/redirects). |
 
@@ -37,13 +37,13 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 
 | Feature | What it does today |
 | --- | --- |
-| Files by name | Pictures, recordings, videos, tables, map data and other files have a name, folders and tags, and pages use them as `asset:<name>`. Originals of pictures are private; any other published file can be downloaded by anyone who has its address. See [pictures from the media catalog](/guide/writing-content#media-catalog). |
-| Upload | The **Media** screen takes pictures; `foliwake asset add <file> --as <name>` takes every kind. See [files from the media catalog](/guide/writing-content#media-files). |
-| Versions | A new file under the same name (`--update` on the command line) is a new version; earlier ones stay, and you can restore them. See [the dashboard](/guide/preview-publish#use-the-dashboard). |
-| Viewers | The **Media** screen shows pictures, 3D models (`.glb`), drawings, texts and PDFs, and plays recordings and videos. See [files from the media catalog](/guide/writing-content#media-files). |
-| Where a file is used | You see which pages use a file, and which files no page uses. See [the dashboard](/guide/preview-publish#media-on-no-page). |
-| Drafts | You try a picture on your computer, compare it with the current version and send the ones you choose. See [try a picture before you upload it](/guide/writing-content#draft-pictures). |
-| Trash | A file that no page shows can go to the trash and come back; nothing is deleted. See [the trash](/guide/writing-content#media-trash). |
+| Files by name | Pictures, recordings, videos, tables, map data and other files have a name, folders and tags, and pages use them as `asset:<name>`. Originals of pictures are private; any other published file can be downloaded by anyone who has its address. See [put a file on a page](/guide/media#on-a-page). |
+| Upload | The **Media** screen takes pictures; `foliwake asset add <file> --as <name>` takes every kind. See [other files](/guide/media#other-files). |
+| Versions | A new file under the same name (`--update` on the command line) is a new version; earlier ones stay, and you can restore them. See [change a file](/guide/media#change). |
+| Viewers | The **Media** screen shows pictures, 3D models (`.glb`), drawings, texts and PDFs, and plays recordings and videos. See [look at a file](/guide/media#look). |
+| Where a file is used | You see which pages use a file, and which files no page uses. See [where a file is used](/guide/media#uses). |
+| Drafts | You try a picture on your computer, compare it with the current version and send the ones you choose. See [try a picture before you upload it](/guide/media#draft-pictures). |
+| Trash | A file that no page shows can go to the trash and come back; nothing is deleted. See [the trash](/guide/media#trash). |
 
 ### Preview and publish
 
@@ -65,10 +65,10 @@ What each feature cannot do yet is in the [current limitations](/reference/limit
 | Docker package | `foliwake docker install` starts a server with dashboard, API, preview and live on one address. See [install with Docker](/guide/docker-installation). |
 | Dashboard | Pages, media, sources, code, history and settings of every site, for accounts with authority over the installation. An organisation's admin manages members there and sites with the command line; authors manage only their own computers there. See [who sees what](/guide/accounts#the-dashboard). |
 | Accounts and roles | Organisations with the roles `admin`, `developer` and `author`, invitations, and sign-in by e-mail link. See [accounts](/guide/accounts). |
-| Mail | The server sends sign-in links through Resend; without mail, an operator prints them. See [accounts](/guide/accounts). |
+| Mail | The server sends sign-in links through Resend; without mail, an operator prints them for accounts that exist; an invited person without an account cannot sign in. See [accounts](/guide/accounts). |
 | Several sites | One server runs many sites, each with its own storage, state and addresses. See [run Foliwake for a team](/guide/run-for-a-team). |
 | Sites on the server | The server keeps the settings of its sites, with their history; `foliwake site` creates, links, changes and deletes them. See [create a site](/guide/docker-installation#create-a-site-on-it). |
-| Backup of an instance | `foliwake docker backup` and `restore` save and bring back the data, the settings and the name of the image that ran, in one archive; an S3 or R2 bucket is not in it. No timer and no copy elsewhere yet. See [backup and restore](/guide/backup-and-restore). |
+| Backup of an instance | `foliwake docker backup` and `restore` save and bring back the data, the settings and the name of the image that ran, in one archive; an S3 or R2 bucket is not in it. An encrypted copy can go to a bucket every night. See [backup and restore](/guide/backup-and-restore). |
 | Storage move | The owner moves a site to another disk or bucket under **Settings › Storage**. It is refused once the site has a media catalog, and for files over 256 MiB. See [limitations](/reference/limitations#storage-move-large-files). |
 | Storage graph | An admin sees which stored files a page uses and whether one is missing: on **Pages** in the dashboard, or with `foliwake inspect page`. See [the storage graph](/guide/configuration-storage#storage-graph). |
 

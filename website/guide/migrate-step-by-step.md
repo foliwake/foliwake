@@ -261,5 +261,5 @@ These are the gaps today. Each has a workaround above or at the CDN.
 | On the Cloudflare Worker, every page is closed without `access.yaml`, and the sitemap is always closed. | Open the section in `access.yaml`; for a public sitemap, serve it from the Docker delivery service or keep the section in the CMS sitemap. |
 | No cache clearing for CloudFront and other CDNs. | A short page TTL, and invalidations by hand. |
 | Query strings of pages are ignored. | Keep them out of the cache key. |
-| Values in query indexes are served as stored, and `.plain.html` bodies keep `/media/…` addresses. | If a page field in an index holds a picture address, route `/media/*` too; apps that embed bodies rewrite picture addresses themselves. |
+| Page fields in query indexes are served as the author wrote them, and `.plain.html` bodies keep `/media/…` addresses. | For the pictures of pages list [`image.src`](/reference/site-settings#catalogue-with-pictures), which has the prefix; apps that embed bodies rewrite picture addresses themselves. |
 | A page links only its own language as `hreflang`. | Translations are not linked yet. |

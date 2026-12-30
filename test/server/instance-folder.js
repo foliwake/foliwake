@@ -47,27 +47,27 @@ export async function putRef(data, channel, n) {
   }
 }
 
-function siteEntry(data) {
+function siteEntry(data, id, storage) {
   return {
-    id: SITE,
-    code: { root: `./sites/${SITE}`, repository: null },
+    id,
+    code: { root: `./sites/${id}`, repository: null },
     sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: './content' } }],
-    storage: { endpoint: `file://${data}/storage`, bucket: SITE },
-    stateDir: `./state/${SITE}`,
-    liveHosts: ['mytest.localhost'],
-    previewBaseHost: 'preview.mytest.localhost',
+    storage: storage ?? { endpoint: `file://${data}/storage`, bucket: id },
+    stateDir: `./state/${id}`,
+    liveHosts: [`${id}.localhost`],
+    previewBaseHost: `preview.${id}.localhost`,
   };
 }
 
-/** One entry in the server's site store, as sites.create registers it. */
-async function registerSite(data) {
+/** One entry in the server's site store, as sites.create registers it. `storage`: null is a local one. */
+export async function registerSite(data, id = SITE, storage = null) {
   const accounts = new AccountStore(path.join(data, ACCOUNTS));
   accounts.ensureOrganization('default', 'Default');
   accounts.close();
   const store = new SqliteSiteStore(path.join(data, ACCOUNTS));
   try {
     const { revision } = await store.list();
-    const write = { id: SITE, entry: siteEntry(data), expect: { absent: true } };
+    const write = { id, entry: siteEntry(data, id, storage), expect: { absent: true } };
     const options = { basedOn: revision, actor: 'test', action: 'create', unchanged: () => true };
     const written = await store.write([write], options);
     if (!written.ok) throw new Error(JSON.stringify(written));

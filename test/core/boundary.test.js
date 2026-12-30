@@ -27,14 +27,13 @@ const DATA_FILES = [];
 // Existing files above their ceiling, with their exact size. These numbers only go down: a change
 // that shortens one of them lowers its number here, so it cannot grow back. Never raise one.
 const LARGE_FILES = {
-  'admin-ui/src/App.tsx': 358,
   'admin-ui/src/screens/Addresses.tsx': 320,
   'admin-ui/src/screens/addresses-managed.tsx': 317,
   'admin-ui/src/screens/setup/stages.tsx': 434,
   'admin-ui/src/screens/shared.tsx': 354,
   'packages/release-formats/src/branches.ts': 407,
   'packages/release-formats/src/catalog-nav.ts': 463,
-  'packages/release-formats/src/query.ts': 476,
+  'packages/release-formats/src/query.ts': 424,
   'packages/versioned-repository/src/store/s3.ts': 325,
   'src/admin/operations.ts': 480,
   'src/admin/sources.ts': 418,
@@ -115,7 +114,7 @@ const LONGEST_FUNCTIONS = {
 
 // Files whose longest React component is above MAX_COMPONENT_LINES: its exact length. Only down.
 const LONGEST_COMPONENTS = {
-  'admin-ui/src/App.tsx': 316,
+  'admin-ui/src/App.tsx': 254,
   'admin-ui/src/people/MembersScreen.tsx': 185,
   'admin-ui/src/screens/Addresses.tsx': 281,
   'admin-ui/src/screens/Cdn.tsx': 142,

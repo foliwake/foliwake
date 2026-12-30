@@ -3,6 +3,7 @@
 // marks nothing; a page whose uses record is gone is marked, as it cannot be published as it is.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { folderReading } from '../../dist/collections/reading.js';
@@ -10,7 +11,7 @@ import { dataUpdatedPages } from '../../dist/core/pages/data-updated.js';
 import { buildFolders } from '../../dist/core/pages/folders.js';
 import { pageRows } from '../../dist/core/pages/page-rows.js';
 import { readRefs, readSide } from '../../dist/core/pages/release-sides.js';
-import { entitySite, hidingStore, previewed, ROWS, T } from './entity-site.js';
+import { done, entitySite, hidingStore, previewed, ROWS, T } from './entity-site.js';
 
 const PAGES = { qld: 'In `events:qld-1859` it began.', nsw: 'In `events:nsw-1788` it began.', plain: 'Plain.' };
 
@@ -18,6 +19,16 @@ async function previewSide(site) {
   const refs = await readRefs(site.store);
   return readSide(site.store, 'preview', refs.preview);
 }
+
+/** The settings of the site as the release view gets them: one folder of files. */
+const countedSite = ({ cwd, file }) => ({
+  id: 'test',
+  dbPath: path.join(cwd, '.foliwake', 'publisher.sqlite'),
+  stateDir: path.join(cwd, '.foliwake'),
+  collections: true,
+  cache: { provider: 'none' },
+  sources: [{ id: 'content', plugin: 'local-markdown', owns: ['/'], settings: { root: file('content') } }],
+});
 
 function rowsOf(side, dataUpdated) {
   const none = new Set();
@@ -31,12 +42,16 @@ test('the rows of the Pages answers carry "data updated" and their folders count
     await previewed(site);
     const reading = folderReading(site.workspace.file('content'));
     const unchanged = await dataUpdatedPages(reading, site.store, await previewSide(site));
-    assert.deepEqual(unchanged, { known: true, keep: true, pages: new Set() });
+    const { now } = unchanged;
+    assert.deepEqual([...now.keys()], ['events']);
+    assert.deepEqual(unchanged, { known: true, keep: true, pages: new Set(), now, unread: new Set() });
 
     await site.writeRows(ROWS.map((row) => (row.id === 'qld-1859' ? { ...row, title: 'Queensland!' } : row)));
     const side = await previewSide(site);
     const updated = await dataUpdatedPages(reading, site.store, side);
-    assert.deepEqual(updated, { known: true, keep: true, pages: new Set(['qld']) });
+    assert.notEqual(updated.now.get('events'), now.get('events'));
+    const marked = { pages: new Set(['qld']), now: updated.now, unread: new Set() };
+    assert.deepEqual(updated, { known: true, keep: true, ...marked });
     const rows = rowsOf(side, updated.pages);
     assert.deepEqual(
       rows.filter((row) => row.dataUpdated).map((row) => row.id),
@@ -44,7 +59,8 @@ test('the rows of the Pages answers carry "data updated" and their folders count
     );
     assert.equal(buildFolders(rows).get('/').summary.dataUpdated, 1);
 
-    assert.deepEqual(await dataUpdatedPages(null, site.store, side), { known: true, keep: true, pages: new Set() });
+    const none = { pages: new Set(), now: new Map(), unread: new Set() };
+    assert.deepEqual(await dataUpdatedPages(null, site.store, side), { known: true, keep: true, ...none });
   } finally {
     await site.close();
   }
@@ -60,7 +76,8 @@ test('a page whose uses record is gone is marked; the others are compared as usu
     hidden.add(`bindings/v1/entities/uses/${hex}.json`);
     const reading = folderReading(site.workspace.file('content'));
     const updates = await dataUpdatedPages(reading, store, side);
-    assert.deepEqual(updates, { known: true, keep: true, pages: new Set(['nsw']) });
+    const gone = { pages: new Set(['nsw']), unread: new Set(['nsw']), now: updates.now };
+    assert.deepEqual(updates, { known: true, keep: true, ...gone });
   } finally {
     await site.close();
   }
@@ -118,3 +135,26 @@ test(
     }
   },
 );
+
+test('the release view counts a page anew while its uses record is gone: right again once it is back', T, async () => {
+  const { updatedPages } = await import('../../dist/admin/release-data-updated.js');
+  const site = await entitySite({ pages: PAGES });
+  try {
+    const result = await site.publisher.preview({ requestedBy: 'test', inputs: {} });
+    done(result);
+    const preview = result.siteRelease;
+    const { store, hidden } = hidingStore(site.store);
+    const uses = (await previewSide(site)).entries.get('nsw').bound.entities.uses.slice('sha256:'.length);
+    const settings = countedSite(site.workspace);
+    const runtime = {};
+    const time = () => ({ signal: new AbortController().signal, endsAt: performance.now() + 30_000 });
+    const count = () => updatedPages({ runtime, site: settings, store }, { preview, live: null }, time());
+
+    hidden.add(`bindings/v1/entities/uses/${uses}.json`);
+    assert.deepEqual(await count(), ['nsw']);
+    hidden.clear();
+    assert.deepEqual(await count(), []);
+  } finally {
+    await site.close();
+  }
+});

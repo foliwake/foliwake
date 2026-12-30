@@ -223,7 +223,7 @@ Set `MYSITE_CF_ZONE_ID` (the zone ID) and `MYSITE_CF_PURGE_TOKEN` (the purge tok
 | `provider` | `"cloudflare"`. Without it, the site's cache is Varnish. |
 | `zoneIdEnv`, `purgeTokenEnv` | Names of the variables holding the zone ID and the purge token. Both required. |
 | `plan` | The zone's plan: `free` (the default), `pro`, `business` or `enterprise`. It paces purges to Cloudflare's rate limit. `free` is safe on any plan, only slower. |
-| `maxAssetBytes` | <a id="largest-file"></a>The `MAX_ASSET_BYTES` of your delivery Worker, in bytes, if you set one: the engine cannot read it. Without it, the Worker's default counts (104857600, 100 MiB). A preview or publication with a [file of the media catalog](/guide/writing-content#media-files) larger than this is refused, because the Worker would answer `503` for it. Of the data files beside a page only videos are checked against it. |
+| `maxAssetBytes` | <a id="largest-file"></a>The `MAX_ASSET_BYTES` of your delivery Worker, in bytes, if you set one: the engine cannot read it. Without it, the Worker's default counts (104857600, 100 MiB). A preview or publication with a [file of the media catalog](/guide/media#on-a-page) larger than this is refused, because the Worker would answer `503` for it. Of the data files beside a page only videos are checked against it. |
 
 If a variable is missing, the cache still counts as configured: every purge fails with that reason and stays pending. It never means "no cache".
 
@@ -323,7 +323,7 @@ Each line is an expected answer through the Worker:
 | A closed page with a valid token | `200`, `private, no-store`, `X-Robots-Tag: noindex`, the page's `X-Page-Id` |
 | A token for `/a` used on `/a.plain.html` | `401` |
 | A token with another site's `aud`, `exp - iat` over 120 s, expired, or an unknown `kid` | `401` |
-| `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`; an indexed file over 8 MiB is sent [in parts only](/guide/writing-content#large-indexed-files): `403` without a closed range of at most 2 MiB, always `no-store`); HEAD without a body; `If-None-Match` `304` |
+| `/code/<code release>/…` and `/media/<hash>.<ext>` without a token | `200`, immutable; Range `206` (a `.geojson`, `.csv`, `.json` or `.txt` data file ignores Range: the whole `200`; an indexed file over 8 MiB is sent [in parts only](/guide/data-files#large-indexed-files): `403` without a closed range of at most 2 MiB, always `no-store`); HEAD without a body; `If-None-Match` `304` |
 | A media hash that does not exist | `404` |
 | `/access.yaml`, `/site.yaml`, `/_preview/…`, `/_dev/…` | not `200` |
 | `/sitemap.xml` | `401` |

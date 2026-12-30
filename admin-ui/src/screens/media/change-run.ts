@@ -32,7 +32,7 @@ export type ChangeState =
 /** What a change needs of the server. */
 export interface ChangeCalls {
   /** Puts the bytes the change names into the site's storage; absent when it brings none. */
-  store?(signal: AbortSignal): Promise<void>;
+  store?(signal: AbortSignal): Promise<unknown>;
   send(procedure: ChangeProcedure, input: ChangeInput): Promise<MediaChange>;
   /** What became of the request (`media.request`). */
   ask(request: string): Promise<MediaRequest>;

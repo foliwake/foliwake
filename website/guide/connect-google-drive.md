@@ -240,7 +240,7 @@ With `file-id`:
   The file ID is in the file's address (`https://drive.google.com/file/d/<file ID>/view`), or in
   `foliwake source sync --json` as `native_id`. The command shows its plan and asks before it changes anything. Then
   sync, preview and publish as usual. See
-  [a source file deleted and uploaded again](/guide/preview-publish#a-source-file-deleted-and-uploaded-again).
+  [a source file deleted and uploaded again](/guide/operate#a-source-file-deleted-and-uploaded-again).
 - **Two files for one page path** (for example a copied folder) are an error that names both files with their IDs and
   modification times. Delete or move one of them.
 
@@ -340,7 +340,7 @@ authors usually do not write it: a slide's ID is made from its heading text. An 
 **Editing a slide's heading changes its ID**, and a link to the old ID (`…#leyka-polna`) stops working; so does
 moving a slide above another one with the same heading text. To keep the old ID, add it at the end of the heading:
 `Лейка полна, стоп {#leyka-polna}`. A slide ID that changed is not reported yet (see
-[limitations](/reference/limitations#content)).
+[limitations](/reference/limitations#google-docs)).
 
 A block with a wrong label, a field given twice, a row of the wrong shape or an answer without ☑ / ☐ is an error of
 that row: the sync is refused with a message that names the document, the table row and the field, and the selected

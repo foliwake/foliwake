@@ -35,6 +35,7 @@ import {
 } from './snapshot.js';
 import { type ReviewedAssetUses, pinnedAssets } from './pinned-assets.js';
 import type { PublisherSteps } from './step-types.js';
+import { unreadBlocksOf } from './unread-block-warnings.js';
 import * as timings from '../observability/timings.js';
 
 /** Where the content root is and how its pages are pinned: fixed for one publisher. */
@@ -243,7 +244,7 @@ export function pinPrepare(core: PublisherCore, settings: PinSettings, steps: Pi
       const pages = chosen.filter((page): page is PageResult => page !== null); // none left (checked above)
       progress(intent, 'building', { built: { done: 0, total: pages.length } });
       for (const page of pages) {
-        prepared.push(await snapshot.prepareEntry(page));
+        prepared.push({ ...(await snapshot.prepareEntry(page)), ...unreadBlocksOf(page) });
         progress(intent, 'building', { built: { done: prepared.length, total: pages.length } });
       }
     });

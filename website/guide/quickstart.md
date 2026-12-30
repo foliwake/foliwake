@@ -65,7 +65,8 @@ published version and connects content sources. The steps below say where to fin
 People you invite as `admin`, `developer` or `author` do not see these screens. Their dashboard has **Signed-in
 computers** and, except for authors, the list of **Members**. Admins work with the `foliwake` command as here. Developers
 link a site that exists and preview it; to publish they need [live access](/guide/accounts#roles). Authors cannot run `foliwake preview` and use the author extension or Drupal
-([what authors can use](/guide/accounts#what-authors-can-use)).
+([what authors can use](/guide/accounts#what-authors-can-use)). A person without an account can accept an invitation
+only when the server [sends mail](/guide/accounts#sign-in-links-and-mail).
 
 Where things are kept: everything the server stores (sites, releases, pictures, accounts) is in the Docker volume
 `foliwake_data`. "Where to keep the sites · The data volume" is the default; an S3 or R2 bucket of your own is an
@@ -105,9 +106,13 @@ is a *block*. The author marks it in the page with `:::` and its name:
 
 ```md
 :::note
+
 Don't forget to commit your changes.
+
 :::
 ```
+
+The blank lines are needed: without them the page shows `:::note` as text.
 
 The site's code decides how a `note` looks. The author only writes the text.
 
@@ -149,6 +154,8 @@ foliwake publish              # http://mytest.live.localhost:8080/
 
 `preview` sends the pages of `content/` and the code of your last commit to the server and builds a preview. The
 preview is for signed-in accounts of the site; open it in the browser you signed in with.
+It shows your new text, still with the styles that are live; the orange accent comes with `publish`
+([see new code before it goes live](/guide/operate#review-new-code)).
 
 `publish` lists the pages it will put live and asks first. When the preview has new site code (your style change),
 it says so and asks once to release the code together with the pages, because new code changes every page of the
@@ -159,8 +166,8 @@ to everyone who can reach the port.
 **Pages** shows each page as the server last received it, in the preview and live. The dashboard does not see the
 files on your computer: the pages of `content/` reach it when you run `foliwake preview` in the folder. Pages from Git
 or Google Drive arrive when the source syncs (**Sources** › **Update this source**). **Update preview** builds
-the preview from what the server has, **Select changed** picks the pages that differ from live, and **Publish N
-pages…** asks once and puts them live. The three columns link to the preview and the live site.
+the preview from what the server has, every page that differs from live is ticked, and **Publish N pages…** asks
+once and puts the ticked ones live. The three columns link to the preview and the live site.
 :::
 
 Browsers and `curl` resolve `*.localhost` to your computer, so no DNS is needed. Other programs may not: Node.js uses
@@ -188,8 +195,8 @@ The rollback changes live, not your files: `content/index.md` still has your edi
 puts it live again unless you change the file back. More in [preview and publish](/guide/preview-publish).
 
 ::: tip In the dashboard
-**History** lists every published version; **Open website** shows the whole site as it was then, and **Make
-this version live** makes it live again (pages and code) after a confirmation. On **Pages**, the result of a
+**History** lists every published version; **Browse version N** shows the whole site as it was then, and **Make
+live again…** makes it live again (pages and code) after a confirmation. On **Pages**, the result of a
 publication offers **Undo**, and a page's details offer **Take off live…**.
 :::
 
