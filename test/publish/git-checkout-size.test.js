@@ -116,6 +116,8 @@ describe('the size of a server checkout', () => {
     return git(source, 'rev-parse', 'HEAD');
   }
 
+  const gcLock = () => path.join(checkout, '.git', 'gc.pid.lock');
+
   /** A checkout as earlier engines left it: each commit fetched with no ref that remembers it. */
   function bloat(count) {
     const shas = [];
@@ -412,6 +414,7 @@ describe('the size of a server checkout', () => {
       '#!/bin/sh',
       '[ "$1" = config ] && exit 1',
       '[ "$1" = rev-parse ] && echo "$PWD/.git" && exit',
+      'echo > "$PWD/.git/gc.pid.lock"',
       `( ${helper} ) &`,
       'wait',
     ];
@@ -425,9 +428,22 @@ describe('the size of a server checkout', () => {
       stopping.abort();
       await cleaning;
       assert.equal(existsSync(last), true, "the helper's last act came first");
+      assert.equal(existsSync(gcLock()), false, 'the lock of the stopped Git stops no later cleaning');
     } finally {
       process.env.PATH = PATH;
     }
+  });
+
+  test('a lock of a cleaning that was killed: an old one goes, a new one may belong to a running Git', async () => {
+    bloat(6);
+    writeFileSync(gcLock(), '');
+    await assert.rejects(cleanCheckout(checkout), /gc\.pid\.lock/);
+    await assert.rejects(cleanCheckout(checkout, { signal: AbortSignal.abort() }), /stopped before it was done/);
+    assert.equal(existsSync(gcLock()), true, 'it was there before, so it is not of the stopped cleaning');
+    utimesSync(gcLock(), 1_000_000_000, 1_000_000_000);
+    await cleanCheckout(checkout);
+    assert.equal(existsSync(gcLock()), false);
+    assert.equal(await needsCleaning(checkout), false);
   });
 
   test('a checkout whose owner turned the cleaning of Git off is not cleaned', async () => {
