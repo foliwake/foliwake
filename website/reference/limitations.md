@@ -117,6 +117,26 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   stamp) is a static «Live · version N» stamp. «Update this page» is in the page drawer only.
 - **History › Activity** shows this admin's jobs only while this admin runs: they are kept in memory, and a restart
   forgets them (the operations core records stay).
+- **Finish it** ([more](/guide/preview-publish#finish-what-stopped-halfway)):
+  - A preview or publication started in the dashboard is forgotten when the server restarts in the middle of it, so
+    nothing on the screen says that it stopped. It is settled with the next «Finish it» of the site (which names it
+    first when it may go live) or by `foliwake operation recover --wait`.
+  - An operation whose process was killed shows as running for up to 30 seconds, until its claim runs out. That is a
+    hint: a paused process or another clock can cause it too. Finishing leaves an operation alone that holds a lock of
+    the site; one without a lock that comes back later stops, for its claim is gone.
+  - Claims are compared by the clock of whoever reads them. Finishing holds no lock while it waits for the cache between
+    two attempts, so another recovery whose clock runs fast may take its operation then. The first one stops writing to
+    that operation, and the other one closes it.
+  - A live version from before the state database was restored counts as refreshed only after a purge of the whole
+    site: a purge of pages alone, as older versions recorded it, is sent again with the next recovery.
+  - A purge that recovery queued while no cache was configured names none. It is run as before by the first cache that
+    is connected, and not by a second one. Cloudflare alone does not run it: it waits until a Varnish is configured.
+  - The question says that redirects go live with an interrupted change, not which ones.
+  - A cache update that somebody else is finishing is not shown as running. Finishing it a second time does no harm.
+  - Nothing is offered while the server that runs an operation still works on it, and for a site whose lock another
+    host holds the command stays: `foliwake operation recover --break-lock --wait`.
+  - Everybody who may update the preview may finish, also when that brings an interrupted publication live; it was
+    confirmed by somebody who may publish. This is the rule of `operations.recover` for every client.
 - **History** has no make-live animation yet: after «Make live again» the list and the panel change at once.
 - **Sources › Edit settings** is still the form built from each plugin's settings: it has no «Where pages go» table
   of repository folders and site paths, and «Add a token» opens the form without unfolding the token field. The

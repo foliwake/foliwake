@@ -1,22 +1,35 @@
 // The operations core records for a site (`operations.list`): those started by the CLI, a code deploy,
 // Release, Roll back … — also the ones this admin process did not start. Read once when a reader
-// mounts, then every two seconds while one of them is queued or running.
+// mounts, then every two seconds while one of them is queued or running, and every ten while one of them
+// stopped halfway.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CoreClient, type CoreOperation } from './api/core';
 import { useApp } from './app-context';
+import { isActive, isStopped } from './operation-state';
+
+export { isActive, isStopped };
 
 const POLL_MS = 2000;
-
-/** Whether the operation is still waiting or running. */
-export const isActive = (operation: CoreOperation): boolean => operation.state === 'queued' || operation.state === 'running';
+/** While one stopped halfway: somebody else may finish it. */
+const STOPPED_POLL_MS = 10_000;
 
 /** The site's code deploy that is still waiting or running (the newest, as listed), or null. */
 export const activeDeploy = (operations: CoreOperation[] | null): CoreOperation | null =>
   operations?.find((operation) => operation.kind === 'code.deploy' && isActive(operation)) ?? null;
 
+/** How often the list is read again; null: it does not change by itself. */
+function pollEvery(operations: CoreOperation[] | null): number | null {
+  if (operations?.some(isActive)) return POLL_MS;
+  return operations?.some(isStopped) ? STOPPED_POLL_MS : null;
+}
+
 /** The site's recorded operations, newest first (null until read), the read error and a re-read. */
-export function useCoreOperations(siteId: string): { operations: CoreOperation[] | null; error: string | null; reload: () => Promise<void> } {
+export function useCoreOperations(siteId: string): {
+  operations: CoreOperation[] | null;
+  error: string | null;
+  reload: () => Promise<void>;
+} {
   const { api } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
   const [operations, setOperations] = useState<CoreOperation[] | null>(null);
@@ -32,12 +45,12 @@ export function useCoreOperations(siteId: string): { operations: CoreOperation[]
   useEffect(() => {
     void reload();
   }, [reload]);
-  const active = operations?.some(isActive) ?? false;
+  const every = pollEvery(operations);
   useEffect(() => {
-    if (!active) return undefined;
-    const timer = window.setInterval(() => void reload(), POLL_MS);
+    if (every === null) return undefined;
+    const timer = window.setInterval(() => void reload(), every);
     return () => window.clearInterval(timer);
-  }, [active, reload]);
+  }, [every, reload]);
   return { operations, error, reload };
 }
 

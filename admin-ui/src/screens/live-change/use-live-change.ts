@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { CoreClient, type CoreOperation, type SiteAccess } from '../../api/core';
 import { useApp } from '../../app-context';
-import { isActive } from '../../core-operations';
+import { isActive, isStopped } from '../../operation-state';
 
 const POLL_MS = 1500;
 
@@ -77,6 +77,7 @@ function useFollow(
 }
 
 export function useLiveChange(siteId: string, onFinished: () => void) {
+  const core = useCore();
   const [change, setChange] = useState<LiveChange | null>(null);
   useFollow(siteId, change, setChange, onFinished);
   const start = useCallback(
@@ -93,9 +94,18 @@ export function useLiveChange(siteId: string, onFinished: () => void) {
     },
     [onFinished],
   );
+  /** Reads the operation again, after a recovery settled it. */
+  const operationId = change?.operation?.id ?? null;
+  const reread = useCallback(async () => {
+    if (!operationId) return;
+    const next = await core.operation(siteId, operationId).catch(() => null);
+    if (!next) return;
+    setChange((c) => (c?.operation?.id === next.id ? { ...c, operation: next } : c));
+    if (!isStopped(next) && !isActive(next)) onFinished();
+  }, [core, siteId, operationId, onFinished]);
   const dismiss = useCallback(() => setChange(null), []);
   const running = change !== null && change.error === null && (change.operation === null || isActive(change.operation));
-  return { change, start, dismiss, running };
+  return { change, start, reread, dismiss, running };
 }
 
 export type LiveChangeState = ReturnType<typeof useLiveChange>;

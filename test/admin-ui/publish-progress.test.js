@@ -8,7 +8,7 @@ import '../isolate-ledger.js';
 //   complete"): the commit is shown before the final refresh, and "delivered" is never shown
 //   before the final BAN was acknowledged by the cache;
 // - cache unreachable: published, never "failed"; after the unchanged bounded wait "Cache refresh
-//   not confirmed" with the explicit `foliwake operation recover --wait` action; a reload reconstructs the
+//   not confirmed" with the button that finishes it; a reload reconstructs the
 //   pending state from the state database; the existing recovery completes it (no new release);
 // - admin killed while the refresh is pending: the restarted admin reports it as pending (nobody
 //   finishes it on its own, and it says so), never as complete, until `foliwake operation recover --wait`;
@@ -245,7 +245,8 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     assert.match(await result.innerText(), /^1 page published\. Open live/);
     assert.match(await result.getByTestId('refresh-pending').innerText(), /^Cache update not confirmed yet\. Live is version \d+ and stays published \(nothing is rolled back\); visitors may still see the previous version until the update is finished\.$/);
     // The recovery action is visible in the main view (not only in the closed Troubleshooting); the raw reason is in Troubleshooting.
-    assert.match(await result.getByTestId('recovery-action').innerText(), /^To finish it, run foliwake operation recover --wait on the server, then Check now in step 1\. It completes the cache update; it does not publish again\.$/);
+    const offer = await result.getByTestId('recover-action').innerText();
+    assert.match(offer, /^Finishing sends the cache update again .* It publishes no pages again\.\s+Finish it$/);
     assert.equal(await result.getByTestId('delivery-troubleshooting').getAttribute('open'), null, 'Troubleshooting stays closed');
     assert.match((await result.getByTestId('refresh-reason').textContent()) ?? '', /^Reason: .+$/);
     const seen = (await phases()).slice(mark);
@@ -258,7 +259,7 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
     await note.waitFor();
     assert.match(await note.innerText(), new RegExp(`^Live version ${generation} is published — cache update pending\\.`));
-    assert.match(await note.getByTestId('live-delivery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1\./);
+    assert.match(await note.getByTestId('live-delivery-action').innerText(), /It stays recorded\.$/);
     assert.equal(await page.getByTestId('publish-result').count(), 0, 'no stale per-job result after the reload');
 
     // The existing recovery, once the cache answers again.
@@ -287,7 +288,9 @@ describe('publication progress in Pages (real admin, fake cache, SeaweedFS)', { 
     const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
     await note.waitFor();
     assert.match(await note.innerText(), new RegExp(`^Live version ${generation} is published — cache update pending\\.`));
-    assert.match(await note.getByTestId('live-delivery-action').innerText(), /No operation of this admin is finishing it \(it was published elsewhere, or the admin restarted\)\. It stays recorded: run foliwake operation recover --wait on the server, then Check now in step 1\./);
+    const action = await note.getByTestId('live-delivery-action').innerText();
+    assert.match(action, /^No publication of this server is finishing it: it was published elsewhere, /);
+    assert.match(action, / or the server restarted\. It stays recorded\.$/);
 
     // Past the time the final refresh was due, it is still pending: the restarted admin does not finish it.
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, killedAt + SETTLE_MS + 1500 - Date.now())));

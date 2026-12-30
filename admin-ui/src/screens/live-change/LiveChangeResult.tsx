@@ -5,7 +5,8 @@ import { CircleCheck, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import type { CoreOperation } from '../../api/core';
-import { isActive } from '../../core-operations';
+import { isActive, isStopped } from '../../operation-state';
+import { RecoverAction } from '../../recovery/RecoverAction';
 import { refusalText, versionName } from './texts';
 import type { LiveChange } from './use-live-change';
 
@@ -30,10 +31,13 @@ export function LiveChangeResult({
   change,
   liveUrl,
   onDismiss,
+  onSettled,
 }: {
   change: LiveChange;
   liveUrl: string | null;
   onDismiss: () => void;
+  /** Reads the change again, after a recovery settled it. */
+  onSettled: () => void;
 }) {
   const { operation, error } = change;
   const attrs = { 'data-testid': 'live-change-result', 'data-kind': change.kind };
@@ -42,16 +46,20 @@ export function LiveChangeResult({
       Dismiss
     </Button>
   );
-  if (operation?.state === 'unknown') {
+  if (operation && isStopped(operation)) {
     return (
       <Alert variant="warning" className="mb-4" role="status" data-state="unknown" {...attrs}>
         <TriangleAlert aria-hidden="true" />
         <AlertDescription>
           <p>
-            <strong>Not known yet whether live changed.</strong> Run{' '}
-            <code className="font-mono text-xs">foliwake operation recover --wait</code> on the server, then look at
-            History. {dismiss}
+            <strong>Not known yet whether live changed.</strong> It seems to have stopped. {dismiss}
           </p>
+          <RecoverAction
+            siteId={operation.site}
+            target={{ kind: 'operation', id: operation.id }}
+            onSettled={onSettled}
+            announces={false}
+          />
         </AlertDescription>
       </Alert>
     );

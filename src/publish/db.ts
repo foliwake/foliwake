@@ -203,6 +203,8 @@ export interface PublishIntent {
    * field existed; it is never rebased (a lost CAS ends in `conflict`).
    */
   refresh_redirects?: boolean;
+  /** Live operation: the prepared release has other redirects than the live one it replaces (`true` only). */
+  changes_redirects?: true;
   previous_redirects?: string;
   redirect_activation?: true;
   redirect_urls?: string[];
