@@ -1079,6 +1079,45 @@ describe('admin dashboard (fixture API)', () => {
     await context.close();
   });
 
+  test('Pages: a finished preview that could not be compared still shows what it warns of', async () => {
+    const { page, context } = await signIn();
+    const asText = 'lessons/signs.md:8: `:::note` is shown as text: this page has no `authoring`.';
+    const startedAt = new Date(Date.now() - 12_000).toISOString();
+    const result = { state: 'committed', siteRelease: 'sr_fixture_preview_0007', generation: 7, inputs: null };
+    const job = {
+      id: 'job_fixture_not_compared',
+      site: 'learn',
+      kind: 'preview',
+      sources: [],
+      pages: null,
+      state: 'succeeded',
+      stage: null,
+      cancellable: false,
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      code: null,
+      message: 'Preview updated.',
+      steps: [],
+      progress: [{ id: 'ready', state: 'done' }],
+      result: { ...result, warnings: [asText], changes: null },
+      delivery: null,
+    };
+    const running = { ...job, state: 'running', finishedAt: null, result: null };
+    let list = [];
+    await page.route('**/api/sites/learn/preview', (route) => {
+      list = [job];
+      return route.fulfill({ status: 202, json: { job: running } });
+    });
+    await page.route('**/api/sites/learn/operations', (route) => route.fulfill({ json: { operations: list } }));
+    await page.getByTestId('take-into-preview').click();
+    const warning = page.getByTestId('take-result-warning');
+    await warning.waitFor();
+    assert.equal(await warning.innerText(), asText);
+    assert.equal(await page.getByTestId('take-result').count(), 0);
+    await page.collectCsp();
+    await context.close();
+  });
+
   const navPage = (body) => {
     const shownOn = 'https://preview.example.com/lessons/roundabouts';
     const nav = { ...body.pages[0], pageId: 'nav', title: 'Navigation', path: '/nav', previewPath: '/nav', livePath: '/nav', state: 'changed', selectable: true, source: 'lessons' };

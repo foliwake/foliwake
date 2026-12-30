@@ -8,6 +8,7 @@ import { useEffect, useRef } from 'react';
 
 import type { Job, ReleasePage } from '../../api/types';
 import { StepIcon } from '../../components/operation-row';
+import { JobWarnings } from './JobWarnings';
 import { resultSummary } from './result-summary';
 import { STEP_LABEL } from './step-labels';
 
@@ -67,11 +68,7 @@ export function TakeResult({ job, expected, pages, focus, busy, cleared = false,
             </p>
           );
         })}
-        {warnings.map((warning) => (
-          <p key={warning} className="break-words" data-testid="take-result-warning">
-            {warning}
-          </p>
-        ))}
+        <JobWarnings warnings={warnings} />
         {cleared ? <p data-testid="selection-cleared">Your selection was reset: every page to publish is ticked again. Review them before you publish.</p> : null}
         <p>
           Live is unchanged. {summary.noop ? '' : 'Select pages, then Publish…. '}
