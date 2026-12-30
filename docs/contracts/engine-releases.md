@@ -41,6 +41,5 @@ start with), never fewer facts: `latestSecurity` and `complete` keep what the sh
 size before the file is published.
 
 **A reader uses the whole file or none of it.** One wrong field refuses all of it, and the reader keeps what it knew. A
-file that contradicts the one before is refused too. A release is never taken back, and its number, position and commit
-never change; a new release is the newest one. `security` and `breaking` may be added to a release later, never removed.
-Leaving old releases out of the list is no contradiction.
+right file replaces the one before, whatever it changes: a flag that is corrected simply counts, and so would a release
+that is gone. Keeping the history right is the matter of whoever writes the file. A reader takes no more than 300 entries.

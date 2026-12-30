@@ -12,7 +12,6 @@ import type {
   CheckResult,
   CodeRolloutBranches,
   CodeRolloutView,
-  EngineUpdatesView,
   ExpectedVersion,
   HistoryAt,
   HistoryAvailability,
@@ -61,9 +60,6 @@ type Method = 'GET' | 'POST' | 'PUT';
 
 const enc = encodeURIComponent;
 
-/** Read without a person asking: a 401 to them never leaves the screen, where edits may wait to be saved. */
-const KEEPS_THE_SCREEN = ['/api/session', '/api/engine-updates'];
-
 export class AdminApi {
   private csrf: string | null = null;
   /** Called on any 401 so the app can return to sign-in. */
@@ -96,7 +92,7 @@ export class AdminApi {
       }
     }
     if (!response.ok) {
-      if (response.status === 401 && !KEEPS_THE_SCREEN.includes(path)) this.onUnauthorized?.();
+      if (response.status === 401 && path !== '/api/session') this.onUnauthorized?.();
       const error = (parsed as ApiErrorBody | undefined)?.error;
       throw new ApiError(response.status, error);
     }
@@ -114,11 +110,6 @@ export class AdminApi {
   /** The engine that the server runs now; undefined: it did not say. */
   async engineVersion(): Promise<string | undefined> {
     return (await this.request<SessionState>('GET', '/api/session')).engine;
-  }
-
-  /** What the server knows of newer engines; for who manages the installation. */
-  engineUpdates(): Promise<EngineUpdatesView> {
-    return this.request('GET', '/api/engine-updates');
   }
 
   /** For core calls (api/core.ts): the CSRF value of this session. */

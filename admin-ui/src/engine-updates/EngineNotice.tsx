@@ -1,8 +1,7 @@
 // A newer engine: one quiet line at the foot of the rail, or a warning above every screen when the running engine
 // lacks a security release. Neither can be dismissed, and neither updates anything: they name the command or the notes.
-import type { EngineAdvice, EngineNotice, EngineRelease } from '../api/types';
+import type { EngineAdvice, EngineNotice, EngineRelease, EngineStatus, EngineUpdatesView } from '../api/types';
 import { CopyButton } from '../components/copy-button';
-import type { EngineNews } from './use-engine-updates';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { when } from '@/lib/time';
@@ -93,40 +92,25 @@ function Advice({ notice: { advice, security } }: { notice: EngineNotice }) {
   }
 }
 
-/** How old the news is, when the last check of the server failed or the server does not answer. */
-function Age({ news: { view, silentSince } }: { news: EngineNews }) {
-  const { check, notice } = view;
-  if (!notice || (check.state !== 'failed' && silentSince === null)) return null;
-  const why = silentSince === null ? 'the checks since then have failed' : 'the server does not answer now';
-  return <span data-testid="engine-news-age">{`As of ${when(silentSince ?? notice.asOf)}; ${why}.`}</span>;
+/** What is known when there is no newer release to name. The date is always the one of GitHub's last good answer. */
+function statusText(status: EngineStatus): string {
+  if (status.state === 'off') return 'The check for newer engines is off.';
+  if (status.state === 'known') return `No newer engine release as of ${when(status.asOf)}.`;
+  if (status.state === 'unknown' && status.since) return `Nothing known of newer engines since ${when(status.since)}.`;
+  return 'Nothing known of newer engines yet.';
 }
 
-/** Nothing is known any more: silence would look like good news. */
-function Outdated({ since }: { since: string }) {
-  return (
-    <p className="text-muted-foreground px-2.5 text-xs" data-testid="engine-news-outdated">
-      The check for newer engines has failed since {when(since)}. Security releases may be missing here.
-    </p>
-  );
-}
-
-/** The quiet line; what to do is folded under it. Nothing when the warning says it already. */
-export function EngineNewsLine({ news }: { news: EngineNews | null }) {
-  if (!news) return null;
-  const { check, notice } = news.view;
-  if (!notice) return check.state === 'failed' && check.isOutdated ? <Outdated since={check.since} /> : null;
-  if (notice.security) return null;
+function News({ notice, asOf }: { notice: EngineNotice; asOf: string }) {
   const { newest, breaking, advice } = notice;
   const text =
     advice.kind === 'unknown'
       ? `There is an engine release ${named(newest)}`
       : `Engine ${named(newest)} is available${BREAKING[breaking]}`;
   return (
-    <div className="text-muted-foreground grid min-w-0 gap-1 px-2.5 text-xs" data-testid="engine-news">
+    <>
       <p>
-        {text}: <Notes release={newest}>read the notes</Notes>.
+        {text}: <Notes release={newest}>read the notes</Notes>. As of {when(asOf)}.
       </p>
-      <Age news={news} />
       <details>
         <summary className="focus-visible:ring-ring/50 cursor-pointer rounded-sm outline-none focus-visible:ring-[3px]">
           About this server
@@ -135,15 +119,28 @@ export function EngineNewsLine({ news }: { news: EngineNews | null }) {
           <Advice notice={notice} />
         </div>
       </details>
+    </>
+  );
+}
+
+/** The quiet line at the foot of the rail. It always says how old the news is, or that there is none. */
+export function EngineNewsLine({ view }: { view: EngineUpdatesView | null }) {
+  if (!view || view.status.state === 'none') return null;
+  const { status, notice } = view;
+  return (
+    <div className="text-muted-foreground grid min-w-0 gap-1 px-2.5 text-xs" data-testid="engine-news">
+      {notice && status.state === 'known' ? <News notice={notice} asOf={status.asOf} /> : <p>{statusText(status)}</p>}
     </div>
   );
 }
 
 /** The warning. No click takes it away; an engine with the fix does. */
-export function SecurityWarning({ news }: { news: EngineNews | null }) {
-  const notice = news?.view.notice;
-  if (!news || !notice?.security) return null;
-  const { newest, security, breaking } = notice;
+export function SecurityWarning({ view }: { view: EngineUpdatesView | null }) {
+  if (view?.status.state !== 'known' || !view.notice) return null;
+  const { asOf } = view.status;
+  const { notice } = view;
+  const { newest, breaking, security } = notice;
+  if (!security) return null;
   return (
     <Alert variant="warning" className="mb-6" role="alert" data-testid="engine-security">
       <TriangleAlert aria-hidden="true" />
@@ -153,9 +150,8 @@ export function SecurityWarning({ news }: { news: EngineNews | null }) {
       <AlertDescription>
         <p>
           The engine that runs here does not contain {named(security)}. The newest known release is {named(newest)}
-          {BREAKING[breaking]}.
+          {BREAKING[breaking]}. As of {when(asOf)}.
         </p>
-        <Age news={news} />
         <span className="flex flex-wrap gap-x-4">
           <Notes release={security} />
           {newest.number === security.number ? null : <Notes release={newest} />}

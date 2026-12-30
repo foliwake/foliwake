@@ -1,13 +1,11 @@
 // API types: newer releases of the engine. Re-exported by ../types.ts.
 
-/** Whether and when the server looked for a newer engine; `none`: this process never does. */
-export type EngineCheckState =
-  | { state: 'none' }
-  | { state: 'off' }
-  | { state: 'waiting' }
-  | { state: 'checked'; at: string }
-  /** `isOutdated`: for so long that nothing can be said of newer engines any more. */
-  | { state: 'failed'; since: string; isOutdated: boolean };
+/**
+ * What the server can say of newer engines. `none`: this process never checks. The times are those of GitHub's last
+ * good answer; `since` null: there was none yet.
+ */
+export type EngineStatus =
+  { state: 'none' } | { state: 'off' } | { state: 'known'; asOf: string } | { state: 'unknown'; since: string | null };
 
 export interface EngineRelease {
   number: string;
@@ -35,16 +33,6 @@ export interface EngineNotice {
 
 /** `GET /api/engine-updates`: for accounts with authority over the installation. */
 export interface EngineUpdatesView {
-  check: EngineCheckState;
-  /** `asOf`: when the list of releases it rests on was last confirmed. */
-  notice: (EngineNotice & { asOf: string }) | null;
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
-
-/** Whether an answer has the parts that the screen reads first; a proxy may have answered instead of the server. */
-export function isEngineUpdatesView(value: unknown): value is EngineUpdatesView {
-  if (!isObject(value) || !isObject(value.check) || typeof value.check.state !== 'string') return false;
-  const { notice } = value;
-  return notice === null || (isObject(notice) && isObject(notice.newest) && isObject(notice.advice));
+  status: EngineStatus;
+  notice: EngineNotice | null;
 }

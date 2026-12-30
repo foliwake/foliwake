@@ -2,9 +2,10 @@
 // installation group) and the topbar (site switcher, running work, account) around the open screen.
 import { useMemo, type ReactNode, type RefObject } from 'react';
 
+import type { EngineUpdatesView } from '../api/types';
 import { useApp } from '../app-context';
 import { EngineNewsLine, SecurityWarning } from '../engine-updates/EngineNotice';
-import { type EngineNews, useEngineUpdates } from '../engine-updates/use-engine-updates';
+import { useEngineUpdates } from '../engine-updates/use-engine-updates';
 import { ACTIVITY_TAB, siteHash, type Route } from '../routes';
 import { DraftLinks } from '../screens/setup/DraftLinks';
 import { CoreClient } from '../api/core';
@@ -28,7 +29,7 @@ function widthOf(route: Route): ContentWidth {
   return route.section === 'history' && route.sub !== ACTIVITY_TAB ? 'history' : 'regular';
 }
 
-function Rail({ route, siteId, news }: { route: Route; siteId: string | null; news: EngineNews | null }) {
+function Rail({ route, siteId, engine }: { route: Route; siteId: string | null; engine: EngineUpdatesView | null }) {
   const { project } = useApp();
   const setup = route.kind === 'setup';
   const draft = setup ? route.draftId : null;
@@ -48,7 +49,7 @@ function Rail({ route, siteId, news }: { route: Route; siteId: string | null; ne
         refreshKey={`${setup ? (draft ?? 'new') : ''}:${siteId ?? ''}:${project.revision ?? ''}`}
       />
       <InstallationGroup route={route} />
-      <EngineNewsLine news={news} />
+      <EngineNewsLine view={engine} />
     </>
   );
 }
@@ -73,23 +74,23 @@ export function Workspace({
   const section = route.kind === 'site' ? route.section : 'pages';
   const { api } = useApp();
   const core = useMemo(() => new CoreClient(api), [api]);
-  const updates = useEngineUpdates(api);
+  const engine = useEngineUpdates();
   return (
     <AppShell
-      rail={<Rail route={route} siteId={siteId} news={updates.news} />}
+      rail={<Rail route={route} siteId={siteId} engine={engine.view} />}
       topbar={
         <>
           <SiteSwitcher siteId={siteId} section={section} setup={route.kind === 'setup'} />
           <div className="min-w-0">
             <RunningStrip siteId={route.kind === 'site' ? route.siteId : null} />
           </div>
-          <AccountMenu {...account} core={core} api={api} updates={updates} />
+          <AccountMenu {...account} core={core} api={api} onOpen={engine.reload} />
         </>
       }
       width={widthOf(route)}
       mainRef={mainRef}
     >
-      <SecurityWarning news={updates.news} />
+      <SecurityWarning view={engine.view} />
       {children}
     </AppShell>
   );

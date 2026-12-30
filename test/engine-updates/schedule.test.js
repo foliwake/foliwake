@@ -20,13 +20,20 @@ let updates;
 let answers;
 let asked;
 let lines;
+let dataDir;
+
+const folders = [];
+function newFolder() {
+  folders.push(mkdtempSync(path.join(os.tmpdir(), 'foliwake-engine-updates-')));
+  return folders.at(-1);
+}
 
 /** Starts the check; each request takes the next of `answers`, and an Error among them is thrown. */
 function start(more = {}) {
   updates = startEngineUpdates({
     log: (line) => lines.push(line),
     env: MANAGED,
-    dataDir: null,
+    dataDir,
     identity: { position: 40, version: 'unreleased (0123abc)' },
     random: () => 0,
     request: async ({ signal }) => {
@@ -47,16 +54,18 @@ async function pass(ms) {
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: START });
   [answers, asked, lines] = [[FEED], [], []];
+  dataDir = newFolder();
 });
 afterEach(() => {
   updates?.stop();
   mock.timers.reset();
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
 describe('when it asks', () => {
   test('10 to 60 minutes after the start, then once a day', async () => {
     start();
-    assert.deepEqual(updates.view(), { check: { state: 'waiting' }, notice: null });
+    assert.deepEqual(updates.view(), { status: { state: 'unknown', since: null }, notice: null });
     await pass(10 * MINUTE - 1);
     assert.equal(asked.length, 0);
     await pass(1);
@@ -68,7 +77,7 @@ describe('when it asks', () => {
     updates.stop();
 
     asked = [];
-    start({ random: () => 1 });
+    start({ random: () => 1, dataDir: newFolder() });
     await pass(60 * MINUTE - 1);
     assert.equal(asked.length, 0);
     await pass(1);
@@ -79,7 +88,7 @@ describe('when it asks', () => {
     for (const value of ['1', 'true', 'yes']) {
       start({ env: { ...MANAGED, FOLIWAKE_NO_UPDATE_CHECK: value } });
       await pass(3 * DAY);
-      assert.deepEqual([asked, updates.view()], [[], { check: { state: 'off' }, notice: null }], value);
+      assert.deepEqual([asked, updates.view()], [[], { status: { state: 'off' }, notice: null }], value);
     }
   });
 
@@ -108,83 +117,99 @@ describe('when it asks', () => {
   });
 });
 
-describe('what it keeps', () => {
-  const at = (ms) => new Date(START + ms).toISOString();
+const at = (ms) => new Date(START + ms).toISOString();
+const failure = new FeedFailure('no connection');
+/** The state, its time and the newest release that the notice names. */
+function said() {
+  const { status, notice } = updates.view();
+  return [status.state, status.asOf ?? status.since, notice?.newest.number];
+}
 
-  test('a release: the notice, and when it was checked', async () => {
+describe('what it says', () => {
+  test('news, no news, and no release yet, each as of the answer', async () => {
     start();
     await pass(10 * MINUTE);
-    const { check, notice } = updates.view();
-    assert.deepEqual(check, { state: 'checked', at: at(10 * MINUTE) });
-    assert.equal(notice.newest.number, '9.9.0');
-    assert.deepEqual(notice.advice, { kind: 'update', command: 'foliwake docker update main-site' });
-  });
-
-  test('no release yet is a check that worked: no notice, no line in the log', async () => {
-    answers = [null];
-    start();
-    await pass(10 * MINUTE + DAY);
-    assert.deepEqual(updates.view(), { check: { state: 'checked', at: at(10 * MINUTE + DAY) }, notice: null });
-    assert.deepEqual(lines, []);
-  });
-
-  test('a failure keeps the last answer, says so once in the log, and names no address', async () => {
-    answers = [FEED, new FeedFailure('no connection')];
-    start();
-    await pass(10 * MINUTE);
-    await pass(DAY);
-    await pass(DAY);
-    const { check, notice } = updates.view();
-    assert.deepEqual(check, { state: 'failed', since: at(10 * MINUTE + DAY), isOutdated: false });
-    assert.equal(notice.asOf, at(10 * MINUTE));
-    assert.equal(notice.newest.number, '9.9.0');
-    assert.equal(lines.length, 1);
-    assert.match(lines[0], /^The check for a newer engine failed \(no connection\)\./);
-    answers = [new TypeError('secret https://example.com')];
+    assert.deepEqual(said(), ['known', at(10 * MINUTE), '9.9.0']);
+    assert.deepEqual(updates.view().notice.advice, { kind: 'update', command: 'foliwake docker update main-site' });
     updates.stop();
-    start();
-    await pass(10 * MINUTE);
-    assert.doesNotMatch(lines[1], /secret|https/);
-  });
-
-  test('a wrong or an older list, or none any more, changes nothing', async () => {
-    const older = JSON.stringify(feedOf([release('9.8.0', 40)]));
-    for (const next of ['{}', older, null]) {
-      answers = [FEED, next];
-      start();
+    for (const [answer, position] of [
+      [FEED, 60],
+      [null, 40],
+    ]) {
+      answers = [answer];
+      start({ dataDir: newFolder(), identity: { position, version: 'unreleased (0123abc)' } });
       await pass(10 * MINUTE);
-      await pass(DAY);
-      const { check, notice } = updates.view();
-      assert.deepEqual([check.state, notice.newest.number], ['failed', '9.9.0'], String(next));
+      const [state, , newest] = said();
+      assert.deepEqual([state, newest, lines], ['known', undefined, []]);
       updates.stop();
     }
   });
 
-  test('an answer that nothing confirmed for 14 days is forgotten; the next one counts again', async () => {
-    answers = [FEED, new FeedFailure('no connection')];
+  test('a failure keeps the last answer and its date, is said once in the log, and names no address', async () => {
+    answers = [FEED, failure, new TypeError('secret https://example.com')];
+    start();
+    await pass(10 * MINUTE);
+    for (let day = 0; day < 3; day++) await pass(DAY);
+    assert.deepEqual(said(), ['known', at(10 * MINUTE), '9.9.0']);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^The check for a newer engine failed \(no connection\)\./);
+    updates.stop();
+    start({ dataDir: newFolder() });
+    await pass(10 * MINUTE);
+    assert.doesNotMatch(lines[1], /secret|https/);
+  });
+
+  test('a right list replaces the one before, whatever it changes; a wrong one and none do not', async () => {
+    const other = JSON.stringify(feedOf([release('9.8.9', 45)]));
+    for (const [next, expected] of [
+      [other, '9.8.9'],
+      ['{}', '9.9.0'],
+      [null, '9.9.0'],
+    ]) {
+      answers = [FEED, next];
+      start({ dataDir: newFolder() });
+      await pass(10 * MINUTE);
+      await pass(DAY);
+      assert.equal(said()[2], expected, String(next));
+      updates.stop();
+    }
+  });
+
+  test('after 14 days without a good answer nothing is known since then, until the next one', async () => {
+    answers = [FEED, failure];
     start();
     await pass(10 * MINUTE);
     for (let day = 0; day < 14; day++) await pass(DAY);
-    assert.notEqual(updates.view().notice, null);
+    assert.equal(said()[0], 'known');
     await pass(1);
-    const { check, notice } = updates.view();
-    assert.deepEqual([notice, check.isOutdated], [null, true]);
+    assert.deepEqual(said(), ['unknown', at(10 * MINUTE), undefined]);
     answers = [FEED];
     await pass(DAY);
-    assert.deepEqual([updates.view().check.state, updates.view().notice.newest.number], ['checked', '9.9.0']);
+    assert.equal(said()[0], 'known');
+  });
+
+  test('"no release yet" is wrong for an engine that is a release or was built after one', async () => {
+    answers = [null];
+    for (const version of ['9.8.0', '9.8.0 + 2 commits (0123abc)']) {
+      start({ dataDir: newFolder(), identity: { position: 40, version } });
+      await pass(10 * MINUTE);
+      assert.equal(said()[0], 'unknown', version);
+      updates.stop();
+    }
   });
 });
 
-describe('over a restart', () => {
-  let dataDir;
-  beforeEach(() => {
-    dataDir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-engine-updates-'));
-  });
-  afterEach(() => rmSync(dataDir, { recursive: true, force: true }));
+describe('the file in the data folder', () => {
+  const fileIn = (folder) => path.join(folder, '.engine-updates.json');
+  const asksIn = async (ms) => {
+    const before = asked.length;
+    await pass(ms);
+    return asked.length - before;
+  };
 
   test('a server that starts again and again asks once a day, also when the request ended with it', async () => {
     for (let run = 0; run < 30; run++) {
-      start({ dataDir, request: async () => (asked.push(Date.now() - START), new Promise(() => {})) });
+      start({ request: async () => (asked.push(Date.now() - START), new Promise(() => {})) });
       for (let minute = 0; minute < 61; minute++) await pass(MINUTE);
       updates.stop();
     }
@@ -192,52 +217,68 @@ describe('over a restart', () => {
     assert.ok(asked[1] - asked[0] >= DAY);
   });
 
-  test('what was found stays: the notice, since when it fails, and what the next list may say', async () => {
-    answers = [FEED, new FeedFailure('no connection')];
-    start({ dataDir });
+  test('a restart keeps the answer; one that is too old is said to be so, not left out', async () => {
+    start();
     await pass(10 * MINUTE);
-    await pass(DAY);
-    const before = updates.view();
     updates.stop();
-    answers = ['{}'];
-    start({ dataDir });
-    assert.deepEqual(updates.view(), before);
-    assert.deepEqual([before.check.state, before.notice.newest.number], ['failed', '9.9.0']);
-    await pass(2 * DAY);
-    assert.equal(lines.length, 1, 'the same failure is said once');
+    start();
+    assert.deepEqual(said(), ['known', at(10 * MINUTE), '9.9.0']);
+    updates.stop();
+    mock.timers.tick(15 * DAY);
+    start();
+    assert.deepEqual(said(), ['unknown', at(10 * MINUTE), undefined]);
   });
 
-  test('a file that is damaged, of a wrong clock, or cannot be written does no harm', async () => {
-    const file = path.join(dataDir, '.engine-updates.json');
-    const future = new Date(START + 30 * DAY).toISOString();
-    const memory = { version: 1, attemptedAt: future, confirmedAt: null, failedSince: null, feed: null };
-    for (const text of [
-      '{',
-      '{}',
-      JSON.stringify(memory),
-      JSON.stringify({ ...memory, attemptedAt: null, feed: '{}' }),
-    ]) {
-      writeFileSync(file, text);
-      start({ dataDir });
-      assert.deepEqual(updates.view().check, { state: 'waiting' }, text);
+  test('a damaged answer does not lose the time of the request; a file that is no file of ours is nothing', async () => {
+    writeFileSync(
+      fileIn(dataDir),
+      JSON.stringify({ askedAt: START - MINUTE, answer: { at: START, feed: { version: 1 } } }),
+    );
+    start();
+    assert.equal(said()[0], 'unknown');
+    assert.equal(await asksIn(DAY - 2 * MINUTE), 0);
+    assert.equal(await asksIn(MINUTE), 1);
+    updates.stop();
+    const future = JSON.stringify({ askedAt: START + 30 * DAY, answer: null });
+    for (const text of ['{', '[]', 'null', future, `"${'x'.repeat(300 * 1024)}"`]) {
+      dataDir = newFolder();
+      writeFileSync(fileIn(dataDir), text);
+      start();
+      assert.equal(await asksIn(10 * MINUTE), 1, text.slice(0, 40));
       updates.stop();
     }
-    start({ dataDir: path.join(dataDir, 'missing') });
-    await pass(10 * MINUTE);
-    assert.equal(updates.view().check.state, 'checked');
   });
-});
 
-test('"no release yet" is wrong for an engine that is a release or was built after one', async () => {
-  answers = [null];
-  for (const version of ['9.8.0', '9.8.0 + 2 commits (0123abc)']) {
-    start({ identity: { position: 40, version } });
+  test('that cannot be written: one request in the whole run, and the log says why', async () => {
+    dataDir = path.join(dataDir, 'missing');
+    start();
+    for (let day = 0; day < 4; day++) await pass(DAY);
+    assert.equal(asked.length, 1);
+    assert.equal(said()[0], 'known');
+    assert.deepEqual(lines, [
+      'The check for a newer engine cannot remember when it ran: it runs once now, and not again.',
+    ]);
+  });
+
+  test('of two servers: one asks for both, and the failure of one loses nothing of the other', async () => {
+    start({ random: () => 0.5 });
+    const second = updates;
+    start();
+    const first = updates;
     await pass(10 * MINUTE);
-    assert.equal(updates.view().check.state, 'failed', version);
-    updates.stop();
-  }
+    await pass(50 * MINUTE);
+    assert.equal(asked.length, 1);
+    assert.equal(second.view().notice.newest.number, '9.9.0');
+    answers = [failure];
+    await pass(DAY);
+    assert.equal(asked.length, 2);
+    for (const each of [first, second]) {
+      assert.equal(each.view().notice.newest.number, '9.9.0');
+      each.stop();
+    }
+  });
 });
 
 test('a process without a check says that it has none', () => {
-  assert.deepEqual(NO_UPDATES.view(), { check: { state: 'none' }, notice: null });
+  assert.deepEqual(NO_UPDATES.view(), { status: { state: 'none' }, notice: null });
 });

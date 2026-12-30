@@ -20,12 +20,14 @@ Only accounts with authority over the installation see any of this.
 - **A newer engine**: a quiet line at the foot of the rail, with the date, the notes, and whether there are breaking
   changes. **About this server** under it opens the advice.
 - **A security release that your engine does not contain**: a warning above every screen. Nobody can close it.
-- **In the account menu**: whether the server checks, and when it did.
 
-**When it can be missing.** The dashboard knows what the last check that worked found. When later checks fail, it still
-shows that, and says how old it is. After 14 days without a check that worked it is forgotten, a security warning too;
-a line in the rail then says since when nothing is known. No warning is therefore not a proof that no security release
-is missing.
+The line always says how old this is. The date is the one of GitHub's last good answer:
+
+- `Engine 1.2.3 … is available … As of 3 Jan 09:31.`
+- `No newer engine release as of 3 Jan 09:31.`
+- `Nothing known of newer engines since 3 Jan 09:31.` No check has worked for 14 days, so the last answer is forgotten,
+  a security warning too.
+- `The check for newer engines is off.`
 
 What it advises depends on the image in the settings of the instance (`FOLIWAKE_IMAGE` in `.env`):
 
@@ -40,7 +42,7 @@ What it advises depends on the image in the settings of the instance (`FOLIWAKE_
 ## The request {#request}
 
 The server asks GitHub for one public file, the list of releases. The first time is 10 to 60 minutes after its start,
-then once a day. A server that starts again asks no sooner than a day after its last request. This is all it sends:
+then once a day. This is all it sends:
 
 ```http
 GET /foliwake/foliwake/releases/latest/download/releases.json HTTP/1.1
@@ -55,18 +57,20 @@ Host: github.com
 - GitHub answers with a redirect to its download host, and the same headers go there. At most three redirects are
   followed, only over HTTPS and only to `github.com`, `release-assets.githubusercontent.com` and
   `objects.githubusercontent.com`.
-- The whole request has 5 seconds, and the answer at most 64 KiB. A wrong or an older list is not used.
-- The answer and the time of the request are kept in the file `.engine-updates.json` of the data folder. An answer that
-  no later check confirmed is forgotten after 14 days.
-- When the check fails, nothing else changes. The log has one line, and the account menu says since when.
+- The whole request has 5 seconds, and the answer at most 64 KiB. A list with anything wrong in it is not used.
+- The time of the request and the last good answer are kept in the file `.engine-updates.json` of the data folder, so a
+  server that starts again asks no sooner than a day after its last request. When the file cannot be written, the
+  server asks once after each start and not again, and the log says that it cannot remember. A restored backup brings
+  back the file as it was then.
+- When the check fails, nothing else changes, and the log has one line.
 - Your browser asks GitHub for nothing until you open the notes. `foliwake dev` and `foliwake admin` never ask.
 
 The `foliwake` command from npm has a check of its own, for its own version.
 
 ## Turn the check off {#turn-off}
 
-Set `FOLIWAKE_NO_UPDATE_CHECK=1`. Then the server makes no such request at all, and the account menu says that the check
-is off.
+Set `FOLIWAKE_NO_UPDATE_CHECK=1`. Then the server makes no such request at all, and the dashboard says that the check is
+off.
 
 - **With `foliwake docker`**: add the line `FOLIWAKE_NO_UPDATE_CHECK=1` to the instance's `.env`, above the managed
   block, and run `foliwake docker update`. It makes the container anew, with a newer image if there is one. A `restart`

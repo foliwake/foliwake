@@ -3,8 +3,9 @@
 import { type Env, setting } from '@foliwake/release-formats/brand';
 
 import { type EngineIdentity, engineIdentity } from '../shared/engine-identity.js';
-import { type CheckState, Findings } from './findings.js';
+import { parseFeed } from './feed.js';
 import { followedImage } from './followed-image.js';
+import { type Answer, readMemory, updateMemory } from './memory.js';
 import { type EngineNotice, noticeOf } from './notice.js';
 import { FeedFailure, requestFeed } from './request.js';
 
@@ -17,11 +18,20 @@ const DAY_MS = 24 * 60 * MINUTE_MS;
 const FIRST_FROM_MS = 10 * MINUTE_MS;
 const FIRST_TO_MS = 60 * MINUTE_MS;
 
-/** `GET /api/engine-updates`. */
+/** An answer is forgotten after this, when no later one came. */
+const FORGOTTEN_AFTER_MS = 14 * DAY_MS;
+
+/**
+ * What the server can say of newer engines. `none`: this process never checks (`foliwake admin`). `known`: it had a
+ * good answer at `asOf`. `unknown`: it has none, or the last one, at `since`, is too old. Times are ISO 8601.
+ */
+export type EngineStatus =
+  { state: 'none' } | { state: 'off' } | { state: 'known'; asOf: string } | { state: 'unknown'; since: string | null };
+
+/** `GET /api/engine-updates`. `notice` null while the status is `known`: there is no newer release. */
 export interface EngineUpdatesView {
-  check: CheckState;
-  /** `asOf`: when the list it rests on was last confirmed. */
-  notice: (EngineNotice & { asOf: string }) | null;
+  status: EngineStatus;
+  notice: EngineNotice | null;
 }
 
 export interface EngineUpdates {
@@ -32,8 +42,8 @@ export interface EngineUpdates {
 
 export interface EngineUpdatesOptions {
   log: (line: string) => void;
-  /** The server's data folder, where the time of the last request is kept; null: nowhere. */
-  dataDir: string | null;
+  /** The server's data folder, where the time of the last request and the last answer are kept. */
+  dataDir: string;
   env?: Env;
   identity?: Pick<EngineIdentity, 'position' | 'version'>;
   /** The list's text; null: there is no release yet. */
@@ -48,33 +58,74 @@ export function isCheckOn(env: Env): boolean {
   return value === '' ? CHECKS_BY_DEFAULT : value === '0';
 }
 
-const view = (state: 'none' | 'off'): EngineUpdatesView => ({ check: { state }, notice: null });
+const silent = (state: 'none' | 'off'): EngineUpdates => ({
+  view: () => ({ status: { state }, notice: null }),
+  stop: () => {},
+});
 
 /** Of a process that has no check. */
-export const NO_UPDATES: EngineUpdates = { view: () => view('none'), stop: () => {} };
-
-/** Runs `check` after `firstMs` and then daily, until the function it returns is called. */
-function daily(check: () => Promise<void>, firstMs: number): () => void {
-  let timer: NodeJS.Timeout;
-  const after = (ms: number): void => {
-    timer = setTimeout(() => {
-      after(DAY_MS);
-      void check();
-    }, ms);
-    timer.unref();
-  };
-  after(firstMs);
-  return () => clearTimeout(timer);
-}
-
-/** Not soon after the start, and not within a day of the last request of an earlier run. */
-function firstDelay(attemptedAt: number | null, random: number): number {
-  const afterStart = FIRST_FROM_MS + random * (FIRST_TO_MS - FIRST_FROM_MS);
-  return attemptedAt === null ? afterStart : Math.max(afterStart, attemptedAt + DAY_MS - Date.now());
-}
+export const NO_UPDATES = silent('none');
 
 /** Only an engine that is a release, or was built after one, has a version that begins with a number. */
 const namesRelease = ({ version }: Pick<EngineIdentity, 'version'>): boolean => /^\d/.test(version);
+
+/** The answer in `text`; null means that there is no release yet, which `hasRelease` can know better. */
+function answerIn(text: string | null, hasRelease: boolean): Answer {
+  if (text === null && hasRelease) throw new FeedFailure('the list of releases is gone');
+  const feed = text === null ? null : parseFeed(text);
+  if (text !== null && feed === null) throw new FeedFailure('the answer is not a right list of releases');
+  return { at: Date.now(), feed };
+}
+
+/** What a server knows, in memory and in the file of its data folder, which another server may share. */
+class Knowledge {
+  #answer: Answer | null = null;
+  #askedAt: number | null = null;
+  #cannotRemember = false;
+
+  constructor(
+    private readonly dataDir: string,
+    private readonly log: (line: string) => void,
+  ) {}
+
+  /** The newest answer, here or in the file. */
+  get answer(): Answer | null {
+    const { answer } = readMemory(this.dataDir);
+    if (answer && answer.at > (this.#answer?.at ?? 0)) this.#answer = answer;
+    return this.#answer;
+  }
+
+  /** How long until a day has passed since the last request, of this server or another one. */
+  get waitMs(): number {
+    const askedAt = Math.max(readMemory(this.dataDir).askedAt ?? 0, this.#askedAt ?? 0);
+    return Math.max(0, askedAt + DAY_MS - Date.now());
+  }
+
+  /** Notes a request that is about to be made. False: it must not be made. */
+  mayAsk(): boolean {
+    if (this.waitMs > 0) return false;
+    const isKept = updateMemory(this.dataDir, { askedAt: Date.now() });
+    if (!isKept && !this.#cannotRemember) {
+      this.log('The check for a newer engine cannot remember when it ran: it runs once now, and not again.');
+    }
+    this.#cannotRemember = !isKept;
+    if (!isKept && this.#askedAt !== null) return false;
+    this.#askedAt = Date.now();
+    return true;
+  }
+
+  keep(answer: Answer): void {
+    this.#answer = answer;
+    updateMemory(this.dataDir, { answer });
+  }
+}
+
+function statusOf(answer: Answer | null): EngineStatus {
+  if (answer === null) return { state: 'unknown', since: null };
+  const at = new Date(answer.at).toISOString();
+  const isOver = Date.now() - answer.at > FORGOTTEN_AFTER_MS;
+  return isOver ? { state: 'unknown', since: at } : { state: 'known', asOf: at };
+}
 
 export function startEngineUpdates({
   log,
@@ -84,32 +135,44 @@ export function startEngineUpdates({
   request = requestFeed,
   random = Math.random,
 }: EngineUpdatesOptions): EngineUpdates {
-  if (!isCheckOn(env)) return { view: () => view('off'), stop: () => {} };
-  const findings = new Findings(dataDir, namesRelease(identity));
+  if (!isCheckOn(env)) return silent('off');
+  const knowledge = new Knowledge(dataDir, log);
   const stopping = new AbortController();
   const followed = followedImage(env);
+  let timer: NodeJS.Timeout;
+  let hasFailed = false;
 
   async function check(): Promise<void> {
-    findings.noteAttempt();
+    if (!knowledge.mayAsk()) return;
     try {
-      findings.take(await request({ signal: stopping.signal }));
+      const text = await request({ signal: stopping.signal });
+      knowledge.keep(answerIn(text, namesRelease(identity) || Boolean(knowledge.answer?.feed)));
+      hasFailed = false;
     } catch (error) {
-      if (stopping.signal.aborted || !findings.fail()) return;
+      if (stopping.signal.aborted || hasFailed) return;
+      hasFailed = true;
       const why = error instanceof FeedFailure ? error.message : 'unexpected error';
       log(`The check for a newer engine failed (${why}). It runs again once a day; nothing else depends on it.`);
     }
   }
 
-  const stopTimer = daily(check, firstDelay(findings.attemptedAt, random()));
+  const checkAfter = (ms: number): void => {
+    if (stopping.signal.aborted) return;
+    timer = setTimeout(() => void check().then(() => checkAfter(knowledge.waitMs || DAY_MS)), ms);
+    timer.unref();
+  };
+  checkAfter(Math.max(FIRST_FROM_MS + random() * (FIRST_TO_MS - FIRST_FROM_MS), knowledge.waitMs));
+
   return {
     view: () => {
-      const { feed, check: state, confirmedAt } = findings;
-      const notice = feed && noticeOf(feed, identity.position, followed);
-      return { check: state, notice: notice && confirmedAt ? { ...notice, asOf: confirmedAt } : null };
+      const { answer } = knowledge;
+      const status = statusOf(answer);
+      const feed = status.state === 'known' ? answer?.feed : null;
+      return { status, notice: feed ? noticeOf(feed, identity.position, followed) : null };
     },
     stop: () => {
-      stopTimer();
       stopping.abort();
+      clearTimeout(timer);
     },
   };
 }

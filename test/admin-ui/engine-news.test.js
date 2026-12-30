@@ -15,13 +15,14 @@ const NOTES = 'https://github.com/foliwake/foliwake/releases/tag/v';
 const releaseOf = (number, date = '2027-01-12') => ({ number, date, notes: `${NOTES}${number}` });
 const UPDATE = { kind: 'update', command: 'foliwake docker update main-site' };
 const LINE = { kind: 'line', line: '9.8', command: UPDATE.command };
-const CHECKED = { state: 'checked', at: '2027-01-20T09:31:00.000Z' };
+const AS_OF = '2026-01-20T09:31:00.000Z';
+const KNOWN = { state: 'known', asOf: AS_OF };
+const AGE = 'As of 20 Jan( 2026)? \\d\\d:\\d\\d\\.';
 const noticeWith = (more = {}) => ({
   newest: releaseOf('9.9.0'),
   breaking: 'no',
   security: null,
   advice: UPDATE,
-  asOf: '2027-01-20T09:31:00.000Z',
   ...more,
 });
 
@@ -48,8 +49,8 @@ after(async () => {
 afterEach(() => context?.close());
 
 /** A signed-in dashboard whose server gives `answer` at each reading. */
-async function open(notice, { check = CHECKED, login = server.loginUrl } = {}) {
-  answer = { check, notice };
+async function open(notice, { status = KNOWN, login = server.loginUrl } = {}) {
+  answer = { status, notice };
   context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
   const asked = [];
@@ -57,7 +58,8 @@ async function open(notice, { check = CHECKED, login = server.loginUrl } = {}) {
     asked.push(route.request().url());
     const now = answer;
     if (now.afterMs) await new Promise((resolve) => setTimeout(resolve, now.afterMs));
-    return route.fulfill({ status: now.status ?? 200, json: now.body ?? now });
+    if (typeof now.status !== 'number') return route.fulfill({ json: now.body ?? now });
+    return route.fulfill({ status: now.status, contentType: 'application/json', body: now.text ?? '' });
   });
   await page.goto(login);
   await page.getByTestId('account-button').waitFor();
@@ -68,17 +70,31 @@ const textOf = async (locator) => (await locator.innerText()).replace(/\s+/g, ' 
 
 const unfold = (line) => line.getByText('About this server').click();
 
-test('nothing new: no line and no warning', async () => {
-  const { page, line, warning } = await open(null);
-  await page.waitForTimeout(200);
-  assert.deepEqual([await line.count(), await warning.count()], [0, 0]);
+test('without news the line still says what is known, and since when', async () => {
+  const cases = [
+    [KNOWN, /^No newer engine release as of 20 Jan( 2026)? \d\d:\d\d\.$/],
+    [{ state: 'unknown', since: AS_OF }, /^Nothing known of newer engines since 20 Jan( 2026)? \d\d:\d\d\.$/],
+    [{ state: 'unknown', since: null }, /^Nothing known of newer engines yet\.$/],
+    [{ state: 'off' }, /^The check for newer engines is off\.$/],
+  ];
+  for (const [status, expected] of cases) {
+    const { line, warning } = await open(null, { status });
+    await line.waitFor();
+    assert.match(await textOf(line), expected);
+    assert.equal(await warning.count(), 0);
+    await context.close();
+  }
+  const { page, asked, line } = await open(null, { status: { state: 'none' } });
+  while (asked.length === 0) await page.waitForTimeout(10);
+  await page.waitForTimeout(100);
+  assert.equal(await line.count(), 0, 'a process that never checks says nothing');
 });
 
 test('a newer engine: one line with its date, the notes and the command', async () => {
   const { page, line, warning } = await open(noticeWith({ breaking: 'yes' }));
   await line.waitFor();
-  const news = 'Engine 9.9.0 (12 January 2027) is available, with breaking changes: read the notes.';
-  assert.equal(await textOf(line), `${news} About this server`, 'the advice is folded');
+  const news = 'Engine 9\\.9\\.0 \\(12 January 2027\\) is available, with breaking changes: read the notes\\.';
+  assert.match(await textOf(line), new RegExp(`^${news} ${AGE} About this server$`), 'the advice is folded');
   const notes = line.getByRole('link', { name: 'read the notes' });
   assert.equal(await notes.getAttribute('href'), `${NOTES}9.9.0`);
   await unfold(line);
@@ -115,7 +131,7 @@ test('the advice fits the image', async () => {
   const cases = [
     [
       newest(true),
-      /follows 9\.8\. Its newest known release is 9\.8\.7\. .*that 9\.8 names at that moment.*Another line is a decision/,
+      /follows 9\.8\. Its newest known release is 9\.8\.7\. .*that 9\.8 names at that moment.*Another line/,
       true,
     ],
     [{ ...LINE, newest: null }, /follows 9\.8\. No newer release of 9\.8 is known\. Another line is a decision/, false],
@@ -135,13 +151,12 @@ test('an image that cannot be compared: that a release exists, and no more', asy
   const { line } = await open(noticeWith({ breaking: 'unknown', advice: { kind: 'unknown' } }));
   await line.waitFor();
   await unfold(line);
-  const expected =
-    'There is an engine release 9.9.0 (12 January 2027): read the notes. About this server ' +
-    'Foliwake cannot tell whether this server has it.';
-  assert.equal(await textOf(line), expected);
+  const text = await textOf(line);
+  assert.match(text, /^There is an engine release 9\.9\.0 \(12 January 2027\): read the notes\. As of /);
+  assert.match(text, /About this server Foliwake cannot tell whether this server has it\.$/);
 });
 
-test('a missed security release: a warning above every screen until the server has it, no second line', async () => {
+test('a missed security release: a warning above every screen until the server has it', async () => {
   const security = releaseOf('9.8.7', '2027-01-05');
   const { page, line, warning } = await open(noticeWith({ security, breaking: 'unknown' }));
   await warning.waitFor();
@@ -152,70 +167,65 @@ test('a missed security release: a warning above every screen until the server h
   );
   assert.match(text, /; the releases before it may have breaking changes\./);
   assert.equal(await warning.getByRole('link').count(), 2, 'the notes of both');
-  assert.equal(await line.count(), 0);
+  assert.match(text, new RegExp(AGE));
+  assert.equal(await line.count(), 1);
   await page.evaluate(() => (window.location.hash = '#/installation/sites'));
   await page.getByRole('heading', { level: 1, name: 'Sites' }).waitFor();
   assert.equal(await warning.isVisible(), true);
 
   // The server was updated: opening the account menu reads the news again.
-  answer = { check: { state: 'waiting' }, notice: null };
+  answer = { status: KNOWN, notice: null };
   await page.getByTestId('account-button').click();
   await warning.waitFor({ state: 'detached' });
 });
 
 const openMenu = (page) => page.getByTestId('account-button').click();
 
-test('a reading that fails keeps the warning and says how old it is; the next good one replaces it', async () => {
-  const { page, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
+test('a reading that fails changes nothing, not even the date; the next good one counts', async () => {
+  const { page, asked, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
   await warning.waitFor();
-  for (const failure of [{ status: 502 }, { status: 200, body: {} }]) {
+  const before = await textOf(warning);
+  const wrong = { status: KNOWN, notice: noticeWith({ advice: { kind: 'update', command: {} } }) };
+  for (const failure of [{ status: 502 }, { body: {} }, { body: wrong }]) {
     answer = failure;
+    const count = asked.length;
     await openMenu(page);
-    await warning
-      .getByTestId('engine-news-age')
-      .filter({ hasText: /^As of .*; the server does not answer now\.$/ })
-      .waitFor();
+    while (asked.length === count) await page.waitForTimeout(10);
+    await page.waitForTimeout(100);
+    assert.equal(await textOf(warning), before);
     await openMenu(page);
   }
-  answer = { check: CHECKED, notice: null };
+  answer = { body: { status: KNOWN, notice: null } };
   await openMenu(page);
   await warning.waitFor({ state: 'detached' });
 });
 
-test('a sign-in that ended takes the news away and leaves the screen as it is', async () => {
-  const { page, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
-  await warning.waitFor();
-  await page.getByPlaceholder('Find a page').fill('typed and not saved');
-  answer = { status: 401, body: { error: { code: 'UNAUTHENTICATED', message: 'Sign in first.' } } };
-  await openMenu(page);
-  await warning.waitFor({ state: 'detached' });
-  assert.equal(await page.getByPlaceholder('Find a page').inputValue(), 'typed and not saved');
+test('a refusal takes the news away, by its status alone, and leaves the screen as it is', async () => {
+  for (const status of [401, 403]) {
+    const { page, line, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }));
+    await warning.waitFor();
+    await page.getByPlaceholder('Find a page').fill('typed and not saved');
+    answer = { status, text: '{"error":' };
+    await openMenu(page);
+    await warning.waitFor({ state: 'detached' });
+    assert.equal(await line.count(), 0);
+    assert.equal(await page.getByPlaceholder('Find a page').inputValue(), 'typed and not saved');
+    await context.close();
+  }
 });
 
 test('an answer that comes late does not replace a newer one', async () => {
   const { page, asked, warning } = await open(null);
   await page.waitForTimeout(100);
-  answer = { afterMs: 600, body: { check: CHECKED, notice: null } };
+  answer = { afterMs: 600, body: { status: KNOWN, notice: null } };
   await openMenu(page);
   while (asked.length < 2) await page.waitForTimeout(10);
   await openMenu(page);
-  answer = { check: CHECKED, notice: noticeWith({ security: releaseOf('9.9.0') }) };
+  answer = { status: KNOWN, notice: noticeWith({ security: releaseOf('9.9.0') }) };
   await openMenu(page);
   await warning.waitFor();
   await page.waitForTimeout(800);
   assert.equal(await warning.isVisible(), true);
-});
-
-test('news of a server whose checks fail has its age; news that was forgotten leaves a line', async () => {
-  const failed = { state: 'failed', since: CHECKED.at, isOutdated: false };
-  const { line } = await open(noticeWith(), { check: failed });
-  await line.waitFor();
-  assert.match(await textOf(line), /As of .*; the checks since then have failed\./);
-  await context.close();
-  const { page } = await open(null, { check: { ...failed, isOutdated: true } });
-  const outdated = page.getByTestId('engine-news-outdated');
-  await outdated.waitFor();
-  assert.match(await textOf(outdated), /has failed since .*\. Security releases may be missing here\.$/);
 });
 
 test('a line without the fix is said to have none', async () => {
@@ -226,28 +236,6 @@ test('a line without the fix is said to have none', async () => {
   assert.equal(await warning.getByRole('link').count(), 1);
 });
 
-test('the account menu says whether and when the server looked', async () => {
-  const cases = [
-    [{ state: 'off' }, /^Check for newer engines: off$/],
-    [{ state: 'waiting' }, /^Check for newer engines: not yet$/],
-    [CHECKED, /^Checked for newer engines: .*\d\d:\d\d$/],
-    [
-      { state: 'failed', since: CHECKED.at, isOutdated: false },
-      /^The check for newer engines has failed since .*\d\d:\d\d$/,
-    ],
-  ];
-  for (const [check, expected] of cases) {
-    const { page } = await open(null, { check });
-    await page.getByTestId('account-button').click();
-    assert.match(await page.getByTestId('engine-check').innerText(), expected);
-    await context.close();
-  }
-  const { page } = await open(null, { check: { state: 'none' } });
-  await page.getByTestId('account-button').click();
-  await page.getByTestId('engine-version').waitFor();
-  assert.equal(await page.getByTestId('engine-check').count(), 0);
-});
-
 test('an account without authority over the installation is told nothing, and does not ask', async () => {
   const { page, asked, line, warning } = await open(noticeWith({ security: releaseOf('9.9.0') }), {
     login: server.orgAdminLoginUrl,
@@ -255,5 +243,4 @@ test('an account without authority over the installation is told nothing, and do
   await page.getByTestId('account-button').click();
   await page.getByTestId('engine-version').waitFor();
   assert.deepEqual([asked.length, await line.count(), await warning.count()], [0, 0, 0]);
-  assert.equal(await page.getByTestId('engine-check').count(), 0);
 });
