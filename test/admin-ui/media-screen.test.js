@@ -408,6 +408,11 @@ describe('Media', { timeout: 280_000 }, () => {
       await dialog.getByRole('button', { name: 'store it again' }).click();
       await dialog.getByText('It is not known whether the file was stored.').waitFor();
       assert.equal((await openStore(config).get(key)).status, 'ok');
+      const refused = { status: 429, json: { error: { message: 'Too many requests.' } } };
+      await page.route('**/api/sites/a/files/**', (route) => route.fulfill(refused), { times: 1 });
+      await dialog.getByRole('button', { name: 'Look again' }).click();
+      await dialog.getByText('Too many requests.').waitFor();
+      await dialog.getByText('It is not known whether the file was stored.').waitFor();
       const isThumbnail = (response) => response.url().includes(`/versions/${current}/`) && response.ok();
       const shownAgain = page.waitForResponse(isThumbnail);
       await dialog.getByRole('button', { name: 'Look again' }).click();
