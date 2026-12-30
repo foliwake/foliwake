@@ -185,7 +185,7 @@ describe('a run that is started again', () => {
     return services.writes.length - before;
   }
 
-  test('after any write failed, before it took effect or after: all ends in place, with the image of the tag', async () => {
+  test('after any write failed, before or after it took effect: all ends in place, with the tagged image', async () => {
     const setUp = () => release(FIRST);
     const writes = await countWrites(setUp);
     assert.equal(writes, 8, 'tag object, tag, name, draft, file, page, line, latest');
