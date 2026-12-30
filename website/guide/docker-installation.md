@@ -255,12 +255,13 @@ Restarting or recreating the container with the same volume keeps everything. Th
 
 ```sh
 foliwake docker backup                       # the server keeps running; one private archive on this computer
-foliwake docker restore --from <archive>     # on a new computer: data, settings and the image that ran
+foliwake docker restore --from ./foliwake.tar.gz   # on a new computer; the server is not started
 foliwake docker compare                      # each site against its storage; changes nothing
-foliwake docker start
 ```
 
-The archive has the data volume, the instance's `.env` and `compose.yaml`, and which image ran. It holds the server's
+Start a restored instance only after you have read what `compare` says.
+
+The archive has the data volume, the instance's `.env` and `compose.yaml`, and the name of the image that ran. It holds the server's
 secrets and is not encrypted. An S3 or R2 bucket is not in it. [Backup and restore](/guide/backup-and-restore) has all of
 it: a backup every night, an encrypted copy elsewhere, and the monthly check.
 
