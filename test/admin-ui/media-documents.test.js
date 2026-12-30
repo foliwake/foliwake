@@ -427,12 +427,14 @@ const FRAMES = {
   'one React makes': "createElement('object', { data: at });",
   'a name for later': "const tag = 'iframe';",
   'a text of HTML': 'const html = `<b>${title}</b><iframe src="${at}">`;',
+  'a name chosen in the call': "document.createElement(isShown ? 'object' : 'div')",
 };
 const NO_FRAMES = {
   'a type argument': 'const known = new WeakMap<object, string>();',
   'the only type argument': 'const all = new Set<object>();',
   'a question about a type': "const is = typeof it === 'object';",
   'a comment': '// Never an <iframe>.\nconst a = 1;',
+  'a typeof beside an element': "document.createElement(typeof a === 'object' ? 'p' : 'div')",
 };
 for (const [what, source] of Object.entries(FRAMES)) {
   test(`a frame is found: ${what}`, () => assert.equal(hasFrame(source), true));

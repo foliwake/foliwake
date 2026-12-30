@@ -12,13 +12,23 @@ const isElement = (node) => ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingE
 const isText = (node) =>
   ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node);
 
+const isMaking = (node) => ts.isCallExpression(node) && /createElement/.test(node.expression.getText());
+
+/** Whether the text is anywhere in what `createElement` makes an element of. */
+function isMadeOf(text) {
+  for (let node = text; node.parent; node = node.parent) {
+    if (isMaking(node.parent)) return node !== node.parent.expression;
+  }
+  return false;
+}
+
+const isOfTypeof = ({ parent }) =>
+  ts.isBinaryExpression(parent) && [parent.left, parent.right].some((side) => ts.isTypeOfExpression(side));
+
 /** The name alone: `object` is also what `typeof` says, so it counts only where something is made of it. */
-function namesFrame({ text, parent }) {
-  if (!NAME.test(text)) return false;
-  return (
-    text.toLowerCase() !== 'object' ||
-    (ts.isCallExpression(parent) && /createElement/.test(parent.expression.getText()))
-  );
+function namesFrame(node) {
+  if (!NAME.test(node.text)) return false;
+  return node.text.toLowerCase() !== 'object' || (isMadeOf(node) && !isOfTypeof(node));
 }
 
 function isFrame(node) {
