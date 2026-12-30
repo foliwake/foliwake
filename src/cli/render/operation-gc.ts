@@ -42,16 +42,28 @@ function blockerLine({ operation, detail }: Blocker): string {
 const shellWord = (text: string): string =>
   /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 
-/** The same configuration again: another one could be another installation, where recovery would change live. */
-function recoverAdvice(site: string, configFile: string): string[] {
+/** The configuration that the report is of. */
+export interface ReportConfig {
+  file: string;
+  /** Named by the person (`--config`, FOLIWAKE_CONFIG), not found in the folder. */
+  isNamed: boolean;
+}
+
+/**
+ * The same configuration again: another one could be another installation, where recovery would change live. One that
+ * was found in the folder gets no command: with `--config` the engine would not ask whether it is trusted.
+ */
+function recoverAdvice(site: string, { file, isNamed }: ReportConfig): string[] {
+  const command = isNamed
+    ? `For this configuration it is:\n      foliwake operation recover --config ${shellWord(file)} --site ${site}`
+    : `Look at\n    ${file} first; then run \`operation recover\` for site ${site} with it.`;
   return [
     '    When the process of an unfinished operation is gone, recovery finds out what happened to it. It can bring an',
-    '    interrupted publication LIVE, and it does not settle everything. For this configuration it is:',
-    `      foliwake operation recover --config ${shellWord(configFile)} --site ${site}`,
+    `    interrupted publication LIVE, and it does not settle everything. ${command}`,
   ];
 }
 
-function blockedLines({ site, blocked }: SiteDetailReport, configFile: string): string[] {
+function blockedLines({ site, blocked }: SiteDetailReport, config: ReportConfig): string[] {
   if (blocked === null) return [];
   const { total, first } = blocked;
   const more = total > first.length ? [`    and ${total - first.length} more`] : [];
@@ -60,7 +72,7 @@ function blockedLines({ site, blocked }: SiteDetailReport, configFile: string): 
     '  BLOCKED: as it is now, nothing of this site would go, whatever the sizes below say:',
     ...first.map(blockerLine),
     ...more,
-    ...(isUnfinished ? recoverAdvice(site, configFile) : []),
+    ...(isUnfinished ? recoverAdvice(site, config) : []),
   ];
 }
 
@@ -81,18 +93,18 @@ function sizeLines(report: SiteDetailReport, { bytes, reusableBytes }: { bytes: 
   ];
 }
 
-function siteLines(report: SiteDetailReport, configFile: string): string[] {
+function siteLines(report: SiteDetailReport, config: ReportConfig): string[] {
   const { database, blocked, scannedAt, scanMs } = report;
   const sizes = database === null ? [] : sizeLines(report, database);
   const nothing = database === null && blocked === null ? ['  No operations yet.'] : [];
   const scan = `  Read at ${scannedAt}, in ${(scanMs / 1000).toFixed(1)} s.`;
-  return [`Site ${report.site}`, ...blockedLines(report, configFile), ...nothing, ...sizes, scan];
+  return [`Site ${report.site}`, ...blockedLines(report, config), ...nothing, ...sizes, scan];
 }
 
-/** The sites of `configFile` one after the other, then what holds for all of them. */
-export function detailReportLines(reports: readonly SiteDetailReport[], configFile: string): string[] {
+/** The sites of the configuration one after the other, then what holds for all of them. */
+export function detailReportLines(reports: readonly SiteDetailReport[], config: ReportConfig): string[] {
   return [
-    ...reports.flatMap((report) => [...siteLines(report, configFile), '']),
+    ...reports.flatMap((report) => [...siteLines(report, config), '']),
     'The operations themselves stay in the list. The file would not get smaller: the space is used again.',
     NOT_REMOVED_YET,
   ];

@@ -16,7 +16,7 @@ import { fillLarge, makeState, project } from './detail-removal-site.js';
 const MEASURE = fileURLToPath(new URL('./detail-removal-measure.mjs', import.meta.url));
 const DATABASE_MB = 200;
 /** Limits the old space of the heap; the memory of the whole process, SQLite's included, is larger. */
-const HEAP_MB = 96;
+const HEAP_MB = 64;
 
 const dir = mkdtempSync(path.join(os.tmpdir(), 'foliwake-detail-large-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -42,7 +42,7 @@ async function measured() {
   return JSON.parse(stdout);
 }
 
-test('a database of twice the heap of the process', { timeout: 120_000 }, async (t) => {
+test('a database of three times the heap of the process', { timeout: 120_000 }, async (t) => {
   assert.ok(statSync(site.dbPath).size > 0.9 * DATABASE_MB * 1024 ** 2);
   const { report, startMB, peakMB } = await measured();
   t.diagnostic(`${DATABASE_MB} MB in ${report.scanMs} ms; memory ${startMB} MB at the start, ${peakMB} MB at most`);

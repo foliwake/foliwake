@@ -12,6 +12,7 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { detailReportLines } from '../../dist/cli/render/operation-gc.js';
+import { trustConfig } from '../../dist/shared/config-trust.js';
 import { reportSite } from '../../dist/operations/detail-removal/site-report.js';
 import { closeSiteStores, serverDatabaseFile } from '../../dist/sites/store/open.js';
 import { hostedServer } from '../sites/sites-database-helpers.js';
@@ -454,10 +455,30 @@ describe('the command', () => {
   test('the advice to recover names the configuration of this run as one word, and only when it can help', async () => {
     const { site } = await filled((db) => addIntent(db, { id: 'op_x', state: 'prepared' }));
     const report = await reportSite(site, () => NOW);
-    const text = detailReportLines([report], "/srv/it's here/foliwake.config.json").join('\n');
+    const text = detailReportLines([report], { file: "/srv/it's here/foliwake.config.json", isNamed: true }).join('\n');
     assert.ok(text.includes(`--config '/srv/it'\\''s here/foliwake.config.json' --site docs`), text);
     const damaged = await reported((db) => addIntent(db, { id: 'op_x', kind: 'later-kind' }));
-    assert.doesNotMatch(detailReportLines([damaged], '/srv/a.json').join('\n'), /operation recover/);
+    assert.doesNotMatch(
+      detailReportLines([damaged], { file: '/srv/a.json', isNamed: true }).join('\n'),
+      /operation recover/,
+    );
+  });
+
+  test('a configuration found in the folder: no command that would take it without asking for trust', T, async () => {
+    const { dir, file } = await filled((db) => addIntent(db, { id: 'op_x', state: 'prepared' }));
+    const env = {
+      ...process.env,
+      FOLIWAKE_CONFIG: '',
+      FOLIWAKE_CONFIG_DIR: path.join(dir, 'home'),
+      NODE_NO_WARNINGS: '1',
+    };
+    trustConfig(file, env);
+    const options = { cwd: dir, encoding: 'utf8', timeout: 60_000, env };
+    const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, 'operation', 'gc'], options);
+    assert.equal(status, 0, stderr);
+    assert.match(stdout, /can bring an\s+interrupted publication LIVE/);
+    assert.ok(stdout.includes(`${path.basename(file)} first; then run`), stdout);
+    assert.doesNotMatch(stdout, /--config/);
   });
 
   test('the text: sizes, reasons, and that removing is not there yet', T, async () => {
