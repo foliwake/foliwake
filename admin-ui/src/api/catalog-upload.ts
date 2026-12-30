@@ -78,11 +78,11 @@ const CANCEL_MS = 15_000;
 
 const failed = (code: string, message: string) => new ApiError(0, { code, message });
 
+/** The states an upload ends in (src/files/upload/sessions.ts). */
+const ENDED: ReadonlySet<unknown> = new Set(['aborted', 'complete', 'refused']);
+
 /** Whether the server says that the upload ended, whatever ended it. */
-const isEnded = (answer: unknown): boolean => {
-  const { state } = (answer ?? {}) as { state?: unknown };
-  return typeof state === 'string' && state !== 'open';
-};
+const isEnded = (answer: unknown): boolean => ENDED.has((answer as { state?: unknown } | null)?.state);
 
 async function askToCancel(api: AdminApi, href: string, signal: AbortSignal): Promise<void> {
   try {

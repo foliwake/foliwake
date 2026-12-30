@@ -269,6 +269,7 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
       'a lost connection': (route) => route.abort(),
       'an answer of something else': (route) => route.fulfill(page200),
       'an address nobody knows': (route) => route.fulfill(gone404),
+      'a state that is no end': (route) => route.fulfill({ status: 200, json: { state: 'pending' } }),
       'no answer at all': () => {},
     };
     for (const answer of Object.values(answers)) {

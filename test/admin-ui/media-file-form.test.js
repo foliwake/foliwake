@@ -99,11 +99,9 @@ test('what is heard names the file and changes with its state, not with every pe
 });
 
 test('a file that could not be left out says why', () => {
-  const row = rowOf({ kind: 'stopped' }, { share: 0.5, leaving: { failed: 'The admin server could not be reached.' } });
+  const row = rowOf({ kind: 'stopped' }, { share: 0.5, leaving: { failed: 'It did not answer.' } });
   const { tone, text } = saidOf(row, SEND, 'a');
   assert.equal(tone, 'problem');
-  assert.match(
-    text,
-    /^The server still has a part of this file: The admin server could not be reached\. Leave it out again, or keep it\.$/,
-  );
+  const expected = 'The server still has a part of this file: It did not answer. Leave it out again, or keep it.';
+  assert.equal(text, expected);
 });
