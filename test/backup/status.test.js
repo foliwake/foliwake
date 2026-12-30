@@ -2,7 +2,7 @@
 // restored are never mixed.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
@@ -73,7 +73,6 @@ test('a state that cannot be read is an error, not the same as none', T, async (
   const good = recordWith({ readBack: copyOf(1) });
   const wrong = {
     damaged: '{ damaged',
-    'too large': `${good}${' '.repeat(70_000)}`,
     'of a newer version': good.replace('"version": 1', '"version": 2'),
     'with the name of something else': good.replace('/daily/', '/other/'),
   };
@@ -83,6 +82,9 @@ test('a state that cannot be read is an error, not the same as none', T, async (
     assert.equal(ran.code, 1, what);
     assert.match(saidBy(ran), /cannot be read: it is damaged/, what);
   }
+  // More than can be read at once: only its size is looked at. The file has holes and takes no room.
+  truncateSync(path.join(stateDir, STATE_FILE), 3 * 2 ** 30);
+  assert.match(await messageOf(status()), /cannot be read: it is damaged/);
 });
 
 test('the age is that of the archive, not of the upload', T, async () => {
