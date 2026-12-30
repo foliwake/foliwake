@@ -99,8 +99,9 @@ const WRITERS = {
 };
 
 const ADAPTERS = ['packages/versioned-repository/src/store/', 'src/store/'];
-const WRITE_CALL =
-  /\.(putCreateOnly|putIfMatch|putStreamCreateOnly|completeMultipartCreateOnly|putPart)\(|\b(putImmutable(Stream)?|createImmutable)\(/;
+const STORE_WRITE = /\.(putCreateOnly|putIfMatch|putStreamCreateOnly|completeMultipartCreateOnly|putPart)\(/;
+const IMMUTABLE_WRITE = /\b(putImmutable(Stream)?|createImmutable)\(/;
+const isWriteCall = (line) => STORE_WRITE.test(line) || IMMUTABLE_WRITE.test(line);
 
 async function sourceFiles() {
   const files = [];
@@ -123,7 +124,7 @@ test('every file that writes a site storage is classified; no new writer goes un
   const writers = [];
   for (const file of await sourceFiles()) {
     const text = await readFile(path.join(PROJECT_ROOT, file), 'utf8');
-    if (text.split('\n').some((line) => isCode(line) && WRITE_CALL.test(line))) writers.push(file);
+    if (text.split('\n').some((line) => isCode(line) && isWriteCall(line))) writers.push(file);
   }
   assert.deepEqual(writers.sort(), Object.keys(WRITERS).sort());
 });

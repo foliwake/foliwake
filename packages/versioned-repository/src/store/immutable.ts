@@ -29,7 +29,8 @@ export async function createImmutable(
   if (result.status === 'created') {
     count('upload.created');
     count('upload.created.bytes', bytes.byteLength);
-    rememberContentEtag(digest, bytes); // a later check of these bytes (another key, a later operation) needs no read of them
+    // A later check of these bytes (another key, a later operation) needs no read of them.
+    rememberContentEtag(digest, bytes);
     return { digest, created: true };
   }
   // Opt-in timings: an existing immutable object is reused after a read-back.
