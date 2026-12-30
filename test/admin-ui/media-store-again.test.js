@@ -163,7 +163,9 @@ describe('Media, a file stored again', { timeout: 120_000 }, () => {
     await dialog().getByText('The file was brought back.').waitFor();
     assert.deepEqual(sent, [], 'the server had every part');
     assert.equal(await isStored(key), true);
-    problems.length = 0; // the refusal above, which the browser logs as a failed load
+    const refusals = problems.filter((text) => /status of 409/.test(text));
+    assert.equal(refusals.length, 1, 'the browser logs the refusal above as a failed load');
+    problems.splice(problems.indexOf(refusals[0]), 1);
     await close();
   });
 
