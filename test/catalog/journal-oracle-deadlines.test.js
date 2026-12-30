@@ -1,0 +1,195 @@
+// The history oracle on answers that stand or fall by one look at the clock or one read (oracle-deadlines.js,
+// oracle-proposals.js). Each schedule stands still at one point (fault-store.js, `standStill`) and gets an answer the
+// contract allows; the same history without the look or the read that allows it, or with an answer that look does not
+// excuse, must be rejected.
+import '../isolate-ledger.js';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { CatalogError } from '../../dist/catalog/index.js';
+import { gate } from './fault-store.js';
+import { createPicture, request } from './journal-helpers.js';
+import {
+  ORDINARY_MS,
+  accepts,
+  commitAsA,
+  commitCold,
+  proposalNeverSent,
+  rejects,
+  runOf,
+  warmProcess,
+} from './oracle-scenes.js';
+import { ENTRY, GENESIS, QUICK, ROOT, Scenario, assertError, entryAt } from './scenario.js';
+
+const T = { timeout: 30_000 };
+const COLD = { name: 'cold', process: 'C' };
+
+/** The clock of `store` that stands still for `ms` once, right after the first look `isPoint` picks. */
+function clockStandingAfter(store, ms, isPoint) {
+  let isDone = false;
+  const now = () => {
+    const at = store.clock.now();
+    if (!isDone && isPoint(store.looks.at(-1))) {
+      isDone = true;
+      store.standStill(ms);
+    }
+    return at;
+  };
+  return { clock: { now } };
+}
+
+/** The looks of a scene without those of `invocation` at or after `ms`. */
+const withoutLate = (scene, invocation, ms) =>
+  scene.store.looks.filter((look) => look.invocation !== invocation || look.ms < ms);
+
+const readinessOf = (scene, name) =>
+  scene.store.phases.find((phase) => phase.name === 'readiness' && phase.invocation === name);
+
+test('a founding root gives the state after its opening only to one that had the opening and genesis', T, async () => {
+  const scene = new Scenario();
+  scene.fault({ op: 'putCreateOnly', key: ROOT, invocation: 'stopped', fault: 'unavailable', times: Infinity });
+  await scene.commit(scene.process(), request([createPicture(scene.scope, 'scene/stopped')]), 'stopped');
+  const mine = request([createPicture(scene.scope, 'scene/a')]);
+  const { real } = await proposalNeverSent({ scene, catalog: scene.process() }, 2, mine);
+  accepts(runOf(scene), [real], []);
+  for (const key of [entryAt(1), GENESIS]) {
+    const isRead = (call) => call.invocation === 'A' && call.op === 'get' && key.test(call.key);
+    assert.ok(scene.store.log.some(isRead), 'it read what the stopped bootstrap had written');
+    const log = scene.store.log.filter((call) => !isRead(call));
+    rejects(runOf(scene, { log }), [real], [], /could not know/);
+  }
+});
+
+test('the time measured at the end of a readiness that was in time excuses no unavailable store', T, async () => {
+  const { scene } = await warmProcess();
+  const isCheck = (look) => {
+    const last = scene.calls('cold').at(-1);
+    return look.invocation === 'cold' && last !== undefined && GENESIS.test(last.key) && look.after >= last.answeredAt;
+  };
+  const catalog = scene.process(QUICK, clockStandingAfter(scene.store, QUICK.readinessMs, isCheck));
+  const real = await commitAsA(scene, catalog, request([createPicture(scene.scope, 'scene/cold')]), COLD);
+  assert.equal(real.answer?.result, 'applied');
+  accepts(runOf(scene), [real], []);
+  const { endsAtMs } = readinessOf(scene, 'cold');
+  const ordinary = scene.store.phases.find(({ name, invocation }) => name === 'ordinary' && invocation === 'cold');
+  assert.ok(ordinary.atMs > endsAtMs, 'readiness was measured longer than its budget');
+  const beforeWork = {
+    log: scene.store.log.filter((call) => call.invocation !== 'cold' || call.invokedAt < ordinary.at),
+    phases: scene.store.phases.filter((phase) => phase !== ordinary),
+  };
+  const error = new CatalogError('STORE_UNAVAILABLE', 'forged', { submitted: false });
+  const forged = { ...real, answer: undefined, error, deliveredAt: ordinary.at };
+  rejects(runOf(scene, beforeWork), [forged], [], /no unknown read/);
+});
+
+test('a commit whose turn came after its deadline may be busy although its process knew the answer', T, async () => {
+  const { scene, reader } = await warmProcess();
+  const isQueued = (look) => look.invocation === 'A';
+  const catalog = scene.process(QUICK, clockStandingAfter(scene.store, ORDINARY_MS, isQueued));
+  const mine = scene.version(1);
+  const process = { process: 'Q' };
+  const first = await commitAsA(scene, catalog, mine, { ...process, name: 'first' });
+  assert.equal(first.answer?.result, 'applied');
+  const real = await commitAsA(scene, catalog, mine, process);
+  assertError(real, 'CATALOG_BUSY', false);
+  assert.equal(scene.calls('A').length, 0, 'it never ran');
+  accepts(runOf(scene), [first, real], [reader]);
+  const looks = withoutLate(scene, 'A', real.startedAtMs + ORDINARY_MS);
+  rejects(runOf(scene, { looks }), [first, real], [reader], /from its process/);
+  const maybe = { ...real, error: new CatalogError('CATALOG_BUSY', 'forged', { submitted: 'maybe' }) };
+  rejects(runOf(scene), [first, maybe], [reader], /from its process/);
+});
+
+test('a whole replay stopped before it asked for entry 1 is no catch-up of the entries it read', T, async () => {
+  const { scene } = await warmProcess();
+  const mine = scene.version(1);
+  await scene.commit(scene.process(), mine, 'elsewhere');
+  const writer = scene.process();
+  for (let seq = 4; seq <= 17; seq += 1) {
+    await scene.commit(writer, request([createPicture(scene.scope, `scene/${seq}`)]), 'elsewhere');
+  }
+  // Sixteen reads run at once, all done in time. Entry 1 waits for the first answer, and its turn comes too late; the
+  // other answers arrive after that.
+  const late = gate();
+  const standStill = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    scene.store.standStill(QUICK.readinessMs);
+    setTimeout(late.open, 5);
+  };
+  const isOther = (key) => ENTRY.test(key) && !entryAt(17).test(key);
+  scene.fault(
+    { op: 'get', key: entryAt(17), invocation: 'cold', afterApply: standStill },
+    { op: 'get', key: isOther, invocation: 'cold', times: 15, afterApply: () => late.promise },
+  );
+  const real = await commitCold(scene, mine);
+  assertError(real, 'STORE_UNAVAILABLE', false);
+  assert.ok(!scene.calls('cold').some((call) => entryAt(1).test(call.key)), 'entry 1 was never asked for');
+  accepts(runOf(scene), [real], []);
+  const looks = withoutLate(scene, 'cold', readinessOf(scene, 'cold').endsAtMs);
+  rejects(runOf(scene, { looks }), [real], [], /no unknown read/);
+});
+
+test('a proposal counts as unsent only when a look at the clock shows its deadline had passed', T, async () => {
+  const { scene, real, reader } = await proposalNeverSent(await warmProcess());
+  accepts(runOf(scene), [real], [reader]);
+  const looks = withoutLate(scene, 'A', real.startedAtMs + ORDINARY_MS);
+  rejects(runOf(scene, { looks }), [real], [reader], /could not know/);
+});
+
+for (const [when, ms] of [
+  ['its deadline', 0],
+  ['the end of its round, over its deadline', ORDINARY_MS],
+]) {
+  test(`a root write missing from the log before ${when} was not kept from being sent`, T, async () => {
+    const { scene, catalog, reader } = await warmProcess();
+    const mine = scene.version(1);
+    const adopt = async () => {
+      await scene.commit(scene.process(), mine, 'adopter');
+      scene.store.standStill(ms);
+    };
+    scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'A', fault: 'unavailable', onCall: adopt });
+    const real = await commitAsA(scene, catalog, mine);
+    assert.deepEqual(real.answer, { result: 'applied', seq: 3 });
+    accepts(runOf(scene), [real], [reader]);
+    const log = scene.store.log.filter((call) => call.invocation !== 'A' || call.op !== 'putIfMatch');
+    rejects(runOf(scene, { log }), [real], [reader], /could not know/);
+  });
+}
+
+test('a log no run can leave is rejected: time that runs back, or a work without its root read', T, async () => {
+  const { scene } = await warmProcess();
+  const real = await commitCold(scene, request([createPicture(scene.scope, 'scene/cold')]));
+  accepts(runOf(scene), [real], []);
+  const { log, looks } = scene.store;
+  const [rootRead, entryRead] = scene.calls('cold');
+  const later = { ...entryRead, invokedAtMs: entryRead.invokedAtMs + 0.5 };
+  const shifted = log.map((call) => (call === entryRead ? later : call));
+  rejects(runOf(scene, { log: shifted }), [real], [], /another time than its look|run backwards/);
+  const back = looks.map((look, n) => (n === looks.length - 1 ? { ...look, ms: look.ms - 1000 } : look));
+  rejects(runOf(scene, { looks: back }), [real], [], /the looks at the clock run backwards/);
+  const early = { ...real, startedAtMs: looks.find((look) => look.invocation === 'cold').ms + 1 };
+  rejects(runOf(scene), [{ ...early, queuedByMs: early.startedAtMs + 1 }], [], /did not look at its clock/);
+  const secondRoot = scene.calls('cold').filter((call) => call.op === 'get' && ROOT.test(call.key))[1];
+  for (const [root, work] of [
+    [rootRead, 'readiness'],
+    [secondRoot, 'ordinary'],
+  ]) {
+    const problem = new RegExp(`${work} did not begin with a read of the root`);
+    rejects(runOf(scene, { log: log.filter((call) => call !== root) }), [real], [], problem);
+  }
+});
+
+test('no answer excuses a catch-up from an entry the process never held, nor one from the wrong work', T, async () => {
+  const { scene, catalog, reader } = await warmProcess();
+  const mine = scene.version(1);
+  await scene.commit(scene.process(), mine, 'elsewhere');
+  scene.fault({ op: 'putIfMatch', key: ROOT, invocation: 'A', fault: 'unavailable', times: Infinity });
+  const real = await commitAsA(scene, catalog, request([createPicture(scene.scope, 'scene/b')]));
+  assertError(real, 'CATALOG_BUSY', 'maybe');
+  accepts(runOf(scene), [real], [reader]);
+  const isGap = (call) => call.invocation === 'reader' && entryAt(2).test(call.key);
+  const log = scene.store.log.filter((call) => !isGap(call));
+  rejects(runOf(scene, { log }), [real], [reader], /caught up to 3 from an entry its process never held/);
+  const error = new CatalogError('STORE_UNAVAILABLE', 'forged', { submitted: 'maybe' });
+  rejects(runOf(scene), [{ ...real, error }], [reader], /STORE_UNAVAILABLE from reconciliation|no unknown read/);
+});

@@ -7,79 +7,25 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { CatalogError, EPOCH_KEY, payloadOf } from '../../dist/catalog/index.js';
+import { EPOCH_KEY } from '../../dist/catalog/index.js';
 import { newCatalogProcess, openCatalog } from '../../dist/catalog/journal/catalog.js';
 import { as } from './fault-store.js';
 import { createPicture, request } from './journal-helpers.js';
-import { checkHealthyRun } from './oracle.js';
+import {
+  ORDINARY_MS,
+  accepts,
+  busyInstead,
+  commitAsA,
+  commitCold,
+  proposalNeverSent,
+  readAs,
+  rejects,
+  runOf,
+  warmProcess,
+} from './oracle-scenes.js';
 import { GENESIS, QUICK, ROOT, Scenario, assertError, entryAt } from './scenario.js';
 
 const T = { timeout: 30_000 };
-/** The time of ordinary work: standing still this long at any point of it brings its deadline. */
-const ORDINARY_MS = QUICK.commitMs - QUICK.reserveMs;
-
-const accepts = (run, outcomes, others) => checkHealthyRun(run, run.scope, outcomes, others);
-const rejects = (run, outcomes, others, problem) =>
-  assert.throws(() => checkHealthyRun(run, run.scope, outcomes, others), problem);
-
-/** The outcome as an engine would give it that said busy instead. */
-const busyInstead = (outcome) => ({
-  ...outcome,
-  answer: undefined,
-  error: new CatalogError('CATALOG_BUSY', 'forged', { submitted: 'maybe' }),
-});
-
-/** What the oracle reads of a scene: its log, works and looks, with `changes` in place of some of them. */
-const runOf = (scene, changes = {}) => ({ ...scene.store, scope: scene.scope, ...changes });
-
-/** A read of process P as invocation `name`, as the oracle's history takes it. */
-async function readAs(scene, catalog, name) {
-  const read = { kind: 'read', invocation: name, process: 'P', request: null, startedAt: scene.store.mark() };
-  read.read = await as(name, null, () => catalog.read());
-  read.deliveredAt = scene.store.mark();
-  return read;
-}
-
-/** A logged journal with one picture, and a process P that has read it: `reader` is that read. */
-async function warmProcess(internals) {
-  const scene = new Scenario();
-  const create = createPicture(scene.scope, 'scene/a');
-  await scene.commit(scene.process(), request([create]), 'setup');
-  scene.item = create.item;
-  const catalog = scene.process(QUICK, internals?.(scene.store));
-  return { scene, catalog, reader: await readAs(scene, catalog, 'reader') };
-}
-
-/** Commits `value` as one invocation, A of process P by default: the outcome as the oracle takes it. */
-async function commitAsA(scene, catalog, value, { name = 'A', process = 'P' } = {}) {
-  const startedAt = scene.store.mark();
-  const startedAtMs = scene.store.time();
-  const { answer, error, queuedByMs } = await scene.commit(catalog, value, name);
-  const asked = { ...value, payload: payloadOf(value.changes) };
-  const times = { startedAt, startedAtMs, queuedByMs, deliveredAt: scene.store.mark(), budgets: QUICK };
-  return { invocation: name, process, request: asked, answer, error, ...times };
-}
-
-/** Commits `value` in a process without a state: it replays the journal first. */
-const commitCold = (scene, value) => commitAsA(scene, scene.process(), value, { name: 'cold', process: 'C' });
-
-/**
- * A creates its candidate; another writer adopts and commits it; the machine stands still, and the deadline comes
- * before A sends its root write. A's reconciliation reads the very root A would have written.
- */
-async function proposalNeverSent({ scene, catalog, reader }, seq = 3) {
-  const mine = scene.version(1);
-  const adopted = async () => {
-    await scene.commit(scene.process(), mine, 'adopter');
-    scene.store.standStill(ORDINARY_MS);
-  };
-  scene.fault({ op: 'putCreateOnly', key: entryAt(seq), invocation: 'A', afterApply: adopted });
-  const real = await commitAsA(scene, catalog, mine);
-  assert.deepEqual(real.answer, { result: 'applied', seq });
-  const calls = scene.calls('A').map((call) => call.op);
-  assert.deepEqual(calls.slice(-2), ['putCreateOnly', 'get'], 'no root write was sent, and no entry was read after');
-  return { scene, real, reader };
-}
 
 test('the answer of a proposal the deadline kept from being sent is known; it needs all it stands on', T, async () => {
   const { scene, real, reader } = await proposalNeverSent(await warmProcess());
@@ -90,7 +36,9 @@ test('the answer of a proposal the deadline kept from being sent is known; it ne
   const lost = { ...create, outcome: 'ambiguous' };
   const unanswered = runOf(scene, { log: log.map((call) => (call === create ? lost : call)) });
   rejects(runOf(scene), [real], [], /could not know/);
-  rejects(withoutCall(base), [real], [reader], /could not know/);
+  rejects(withoutCall(base), [real], [reader], /did not begin with a read of the root/);
+  // Judged by what it knew alone, without its works: the same refusal as for every other missing part.
+  rejects(withoutCall(base), [{ ...real, startedAtMs: undefined }], [reader], /could not know/);
   rejects(unanswered, [real], [reader], /could not know/);
 });
 
@@ -132,6 +80,8 @@ test('a commit queued after the machine stood still has its deadlines from then,
   assert.ok(ordinary.endsAtMs > real.startedAtMs + 100 + ORDINARY_MS, 'counted from when it was queued');
   const later = (work) => (work === ordinary ? { ...work, endsAtMs: work.endsAtMs + 50 } : work);
   rejects(runOf(scene, { phases: store.phases.map(later) }), [real], [reader], /ends after its budget/);
+  const shorter = (work) => (work === ordinary ? { ...work, endsAtMs: work.endsAtMs - 50 } : work);
+  rejects(runOf(scene, { phases: store.phases.map(shorter) }), [real], [reader], /ends before its budget/);
   const pausedAfter = { ...real, queuedByMs: real.queuedByMs + 100 };
   accepts(runOf(scene), [pausedAfter], [reader]);
   rejects(runOf(scene, { phases: store.phases.map(later) }), [pausedAfter], [reader], /ends after its budget/);
@@ -234,4 +184,8 @@ test('a cold commit that saw its readiness end right after its last read may say
   );
   accepts(runOf(scene), [real], []);
   rejects(runOf(scene, { looks: [] }), [real], [], /established|no unknown read/);
+  rejects(runOf(scene), [busyInstead(real, false)], [], /CATALOG_BUSY from readiness/);
+  const isEntry = (call) => call.invocation === 'cold' && entryAt(2).test(call.key);
+  const log = scene.store.log.filter((call) => !isEntry(call));
+  rejects(runOf(scene, { log }), [real], [], /no unknown read/);
 });

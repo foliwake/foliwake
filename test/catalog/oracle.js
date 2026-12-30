@@ -21,8 +21,9 @@ import {
   unresolvedAttempts,
 } from './oracle-history.js';
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
+import { expiredAtItsTurn, readinessRanOut } from './oracle-deadlines.js';
 import { checkPhases } from './oracle-phases.js';
-import { establishedRecord, knowableRecord } from './oracle-proposals.js';
+import { checkCatchUps, establishedRecord, knowableRecord } from './oracle-proposals.js';
 import { schemaOf, timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
@@ -51,15 +52,15 @@ const answerOfOutcome = (outcome) => (outcome.answer ? JSON.stringify(outcome.an
 
 /**
  * The answer an invocation established itself must be its answer. One that made no store call took its answer from
- * its process's memory, unless it expired in the queue behind an operation ahead of it: then a record the process had
- * authenticated before it took the queue is its answer.
+ * its process's memory: a record the process had authenticated before it took the queue is its answer. It is not when
+ * the commit expired in the queue, behind an operation ahead of it or by a look at the clock that came too late.
  */
 function checkEstablished(oracle, outcome, history) {
   const record = establishedRecord(oracle, outcome);
   const name = `${outcome.invocation}: established`;
   if (record !== undefined) assert.equal(answerOfOutcome(outcome), answerOfRecord(record, outcome.request), name);
   if (oracle.callsOf(outcome.invocation, outcome.deliveredAt).length > 0) return;
-  if (waitedInQueue(outcome, history)) return;
+  if (waitedInQueue(outcome, history) || expiredAtItsTurn(oracle, outcome)) return;
   const known = processAnswer(oracle, history, outcome);
   if (known !== undefined) assert.equal(answerOfOutcome(outcome), known, `${outcome.invocation}: from its process`);
 }
@@ -92,14 +93,6 @@ function checkCommitted(oracle, outcome) {
   }
 }
 
-/** Whether the invocation stopped in readiness, and the engine had looked at its clock after its deadline. */
-function readinessRanOut(oracle, { invocation, deliveredAt }) {
-  const work = oracle.phases.filter((phase) => phase.invocation === invocation).at(-1);
-  if (work?.name !== 'readiness') return false;
-  const during = (look) => look.invocation === invocation && look.after >= work.at && look.after < deliveredAt;
-  return oracle.looks.some((look) => during(look) && look.ms >= work.endsAtMs);
-}
-
 /** An unavailable store is one that left a read unanswered, or whose answers came too late for the work they served. */
 function checkUnavailable(oracle, outcome) {
   if (outcome.error?.code !== 'STORE_UNAVAILABLE') return;
@@ -108,6 +101,19 @@ function checkUnavailable(oracle, outcome) {
   const unknown = calls.some((call) => ['ambiguous', 'unavailable', null].includes(known(call)));
   const isExcused = unknown || readinessRanOut(oracle, outcome);
   assert.ok(isExcused, `${outcome.invocation}: STORE_UNAVAILABLE after no unknown read`);
+}
+
+/**
+ * The last work of a commit that gives an answer about time: busy comes from the reconciliation, or from a commit that
+ * never ran; an unavailable store from readiness, since an unknown read after it ends in the reconciliation.
+ */
+const ANSWERED_FROM = { CATALOG_BUSY: [undefined, 'reconciliation'], STORE_UNAVAILABLE: ['readiness'] };
+
+function checkAnsweredFrom(oracle, { invocation, startedAtMs, error }) {
+  const works = ANSWERED_FROM[error?.code];
+  if (startedAtMs === undefined || works === undefined) return;
+  const last = oracle.phases.filter((phase) => phase.invocation === invocation).at(-1)?.name;
+  assert.ok(works.includes(last), `${invocation}: ${error.code} from ${last ?? 'no work'}`);
 }
 
 /** The refusal codes a void reason gives a writer (refusals.ts). */
@@ -183,6 +189,21 @@ function checkCreatesAboveTip(oracle) {
 }
 
 /**
+ * The log is one a run can leave: time never runs back from one look at the clock or one call to the next, and a call
+ * sent by a look has the time of that look.
+ */
+function checkClock({ store, looks }) {
+  const isInOrder = (times) => times.every((ms, n) => n === 0 || ms >= times[n - 1]);
+  assert.ok(isInOrder(looks.map((look) => look.ms)), 'the looks at the clock run backwards');
+  assert.ok(isInOrder(store.log.map((call) => call.invokedAtMs)), 'the calls run backwards');
+  const byOrder = new Map(looks.map((look) => [`${look.invocation} ${look.after}`, look.ms]));
+  for (const { invocation, hasLook, invokedAt, invokedAtMs, key } of store.log) {
+    const look = byOrder.get(`${invocation} ${invokedAt - 1}`);
+    assert.ok(!hasLook || look === invokedAtMs, `${invocation}: ${key} has another time than its look at the clock`);
+  }
+}
+
+/**
  * The assertions of a healthy run, for every outcome of a commit (§3.4) and the history as a whole. `others` are the
  * delivered reads and statuses of the run, with their processes: what they authenticated is held by their process.
  */
@@ -200,8 +221,11 @@ export function checkHealthyRun(store, scope, outcomes, others = []) {
     checkSubmitted(oracle, outcome);
     checkUnavailable(oracle, outcome);
     checkRefusal(oracle, outcome);
+    checkAnsweredFrom(oracle, outcome);
+    checkCatchUps(oracle, outcome);
   }
   checkCreatesAboveTip(oracle);
+  checkClock(oracle);
   return oracle;
 }
 
