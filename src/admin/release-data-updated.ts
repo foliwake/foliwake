@@ -83,7 +83,9 @@ async function readUpdated(
   if (!collections.known || !media.known) throw new Error('the marks of the pages cannot be told');
   const marked = { collections, media: media.pages };
   const pages = pagesToRefresh({ preview: shown, live: onLive, recorded, edited: edited.pages, ...marked });
-  return { pages, keep: collections.keep && media.keep };
+  // A page whose uses record is missing is named, but the record can come back.
+  const isWhole = collections.unread.size === 0;
+  return { pages, keep: isWhole && collections.keep && media.keep };
 }
 
 /** The pages an update would refresh, for the time of one request; null: not known. */
