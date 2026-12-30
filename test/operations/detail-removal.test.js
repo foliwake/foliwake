@@ -11,6 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { detailReportLines } from '../../dist/cli/render/operation-gc.js';
 import { reportSite } from '../../dist/operations/detail-removal/site-report.js';
 import { closeSiteStores, serverDatabaseFile } from '../../dist/sites/store/open.js';
 import { hostedServer } from '../sites/sites-database-helpers.js';
@@ -211,6 +212,71 @@ describe('a blocked site', () => {
     },
   );
 
+  test('a publication of another site; not where an adopted installation had another name', T, async () => {
+    const add = (db) => addIntent(db, { id: 'op_x', intent: intentOf({ site: 'other' }) });
+    assert.deepEqual(await blockedBy(add), [['other-site', 'op_x']]);
+    const adopted = (db, site) => {
+      add(db);
+      bind(site, { adopted: true });
+    };
+    assert.deepEqual(await blockedBy(adopted), []);
+  });
+
+  test('a target without a valid release blocks, and does not take the place of the newest', T, async () => {
+    const target = { generation: 99, site_release: 'sr_99' };
+    const add = (db) => addIntent(db, { id: 'op_x', intent: intentOf({ target }) });
+    const report = await reported((db) => {
+      ordinaryHistory(db);
+      add(db);
+    });
+    assert.deepEqual(blockers(report), [['missing-evidence', 'op_x']]);
+    assert.equal(report.kept.newest.operations, 2);
+  });
+
+  test('a pending delivery that no link leads to a publication', T, async () => {
+    const pending = { id: 'co_x', kind: 'publish', delivery: { state: 'pending' } };
+    const unlinked = (db) => addCore(db, pending);
+    assert.deepEqual(await blockedBy(unlinked), [['missing-evidence', 'co_x']]);
+    const otherLink = (db) => {
+      addCore(db, pending);
+      addLink(db, 'co_x', 'content#4', 'attempt');
+    };
+    assert.deepEqual(await blockedBy(otherLink), [['missing-evidence', 'co_x']]);
+    const unknownLink = (db) => {
+      addCore(db, pending);
+      addLink(db, 'co_x', 'op_p1', 'later-kind');
+    };
+    assert.deepEqual(await blockedBy(unknownLink), [
+      ['unknown-kind', 'co_x'],
+      ['missing-evidence', 'co_x'],
+    ]);
+  });
+
+  test('a link to a publication from an operation whose record is gone', T, async () => {
+    assert.deepEqual(await blockedBy((db) => addLink(db, 'co_gone', 'op_p1')), [['missing-evidence', 'co_gone']]);
+    const withoutTable = (db) => {
+      addLink(db, 'co_gone', 'op_p1');
+      db.exec('DROP TABLE core_operations');
+    };
+    assert.deepEqual(await blockedBy(withoutTable), [['missing-evidence', 'co_gone']]);
+  });
+
+  test('a storage reset that stopped, although its operation has failed', T, async () => {
+    const stopped = (done) => (db, site) => {
+      for (const table of ['operations', 'invalidations', 'branch_operations']) db.exec(`DROP TABLE ${table}`);
+      addCore(db, { id: 'co_reset', kind: 'site.reset-storage', state: 'failed' });
+      rmSync(path.join(site.stateDir, 'site-binding.json'));
+      const marker = { schema: 'site-reset-storage/1', site: site.id, done };
+      writeFileSync(path.join(site.stateDir, 'reset-storage.json'), JSON.stringify(marker));
+    };
+    for (const done of [
+      ['archive-state', 'clear-state'],
+      ['archive-state', 'clear-state', 'clear-storage', 'bind'],
+    ]) {
+      assert.deepEqual(await blockedBy(stopped(done)), [['unfinished', null]]);
+    }
+  });
+
   test('many blockers are counted, and the first ones named', T, async () => {
     const report = await reported((db) => {
       for (let i = 0; i < 25; i++) addIntent(db, { id: `op_${i}`, state: 'prepared' });
@@ -256,7 +322,7 @@ describe('old and damaged schemas', () => {
       addCore(db, { id: 'co_pending', kind: 'publish', delivery: { state: 'pending' } });
       db.exec('DROP TABLE core_operation_links');
     });
-    assert.deepEqual(blockers(report), [['missing-evidence', null]]);
+    assert.deepEqual(blockers(report), [['missing-evidence', 'co_pending']]);
     assert.ok(report.byAge[3].bytes > 0);
   });
 
@@ -315,12 +381,15 @@ function withoutNewEmptyLogs(before, now) {
   return Object.fromEntries(Object.entries(now).filter((entry) => !isNewLog(entry)));
 }
 
+const LATE_OPERATION = `INSERT INTO operations (operation_id, kind, state, intent, created_at, updated_at)
+  VALUES ('op_late', 'preview', 'prepared', '{}', '${NOW.toISOString()}', '${NOW.toISOString()}')`;
+
 /** A server's connection in a process of its own, whose last commit is still in the `-wal` file. */
 async function openWriter(file) {
   const script = `const { DatabaseSync } = require('node:sqlite');
     const db = new DatabaseSync(${JSON.stringify(file)});
     db.exec('PRAGMA wal_autocheckpoint = 0');
-    db.exec("INSERT INTO meta (key, value) VALUES ('written-late', 'x')");
+    db.exec(${JSON.stringify(LATE_OPERATION)});
     console.log('open');
     setInterval(() => db, 1000);`;
   const child = spawn(process.execPath, ['--no-warnings', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -350,7 +419,8 @@ describe('it changes nothing', () => {
       assert.ok(statSync(`${site.dbPath}-wal`).size > 0);
       const ran = gc(file, ['--json']);
       assert.equal(ran.status, 0, ran.stderr);
-      assert.equal(JSON.parse(ran.stdout).sites[0].blocked, null);
+      // The operation that only the `-wal` file has is seen.
+      assert.deepEqual(blockers(JSON.parse(ran.stdout).sites[0]), [['unfinished', 'op_late']]);
       assert.deepEqual(fingerprints(dir), before);
     } finally {
       writer.kill('SIGKILL');
@@ -381,6 +451,15 @@ describe('it changes nothing', () => {
 });
 
 describe('the command', () => {
+  test('the advice to recover names the configuration of this run as one word, and only when it can help', async () => {
+    const { site } = await filled((db) => addIntent(db, { id: 'op_x', state: 'prepared' }));
+    const report = await reportSite(site, () => NOW);
+    const text = detailReportLines([report], "/srv/it's here/foliwake.config.json").join('\n');
+    assert.ok(text.includes(`--config '/srv/it'\\''s here/foliwake.config.json' --site docs`), text);
+    const damaged = await reported((db) => addIntent(db, { id: 'op_x', kind: 'later-kind' }));
+    assert.doesNotMatch(detailReportLines([damaged], '/srv/a.json').join('\n'), /operation recover/);
+  });
+
   test('the text: sizes, reasons, and that removing is not there yet', T, async () => {
     const { file } = await filled((db) => {
       ordinaryHistory(db);
@@ -391,7 +470,8 @@ describe('the command', () => {
     assert.match(stdout, /^Site docs$/m);
     assert.match(stdout, /BLOCKED: as it is now, nothing of this site would go/);
     assert.match(stdout, /"co_x": publish is not finished \(unknown\)/);
-    assert.match(stdout, /foliwake operation recover --site docs/);
+    assert.match(stdout, /can bring an\s+interrupted publication LIVE, and it does not settle everything/);
+    assert.ok(stdout.includes(`foliwake operation recover --config ${file} --site docs\n`), stdout);
     assert.match(stdout, /by age: 7 days \d+\.\d MB, 14 days .*, 30 days .*, 90 days /);
     assert.match(stdout, /With 90 days \(the default; there is no setting yet\): /);
     assert.match(stdout, /^Removing them is not there yet: this command only shows what could go\.$/m);

@@ -4,8 +4,9 @@
 import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
-import { readStateBinding } from '../../sites/binding-records.js';
+import { type StateBindingRecord, readStateBinding } from '../../sites/binding-records.js';
 import type { Site } from '../../sites/config.js';
+import { resetMarkerPath } from '../../sites/unfinished-reset.js';
 import {
   type Blocker,
   type Decision,
@@ -19,7 +20,8 @@ import {
   groupOf,
   shown,
 } from './rule.js';
-import { type StateScan, scanState } from './scan.js';
+import { type ScannedSite, type StateScan, scanState } from './scan.js';
+import { missingEvidence } from './state-tables.js';
 
 /** The ages at which a report tells how much could go. */
 export const REPORTED_DAYS = [7, 14, 30, 90] as const;
@@ -84,13 +86,13 @@ function numbersOf(scan: StateScan, now: number): Numbers {
   };
 }
 
-const emptyScan = (blockers: Blocker[]): StateScan => ({
+const EMPTY_SCAN: StateScan = {
   facts: [],
   waiting: new Set(),
-  blockers,
+  blockers: [],
   stored: { results: 0, intents: 0, purgeLists: 0, branchOperations: 0 },
   database: { bytes: 0, reusableBytes: 0 },
-});
+};
 
 const unreadable = (detail: string): Blocker => ({ reason: 'unreadable', operation: null, detail });
 
@@ -98,7 +100,7 @@ function doesExist(file: string): boolean {
   return statSync(file, { throwIfNoEntry: false }) !== undefined;
 }
 
-function scanFile(dbPath: string, site: string): StateScan {
+function scanFile(dbPath: string, site: ScannedSite): StateScan {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout = 5000');
@@ -109,40 +111,67 @@ function scanFile(dbPath: string, site: string): StateScan {
 }
 
 /** The scan of the state database; null: there is none, or it cannot be read, which `blockers` says. */
-function scanOrProblem({ dbPath, id }: Site): { scan: StateScan | null; blockers: Blocker[] } {
+function scanOrProblem(dbPath: string, site: ScannedSite): { scan: StateScan | null; blockers: Blocker[] } {
   try {
-    return { scan: doesExist(dbPath) ? scanFile(dbPath, id) : null, blockers: [] };
+    return { scan: doesExist(dbPath) ? scanFile(dbPath, site) : null, blockers: [] };
   } catch (error) {
     return { scan: null, blockers: [unreadable(`the state database cannot be read (${(error as Error).message})`)] };
   }
 }
 
-/** Whether the state folder is this site's. One without a record is, until something was published from it. */
-async function bindingBlockers({ id, stateDir, storageTarget }: Site, scan: StateScan | null): Promise<Blocker[]> {
+const codeOf = (error: unknown): string => String((error as { code?: unknown }).code ?? 'unknown error');
+
+interface Binding {
+  record: StateBindingRecord | null;
+  blockers: Blocker[];
+}
+
+/** The record of the site that the state folder belongs to, and whether it is this one. */
+async function readBinding({ id, stateDir, storageTarget }: Site): Promise<Binding> {
   try {
     const record = await readStateBinding(stateDir);
-    if (record === null) {
-      const isPublished = storageTarget !== null && scan?.facts.some(({ table }) => table === 'operations');
-      const detail = 'the state folder has publications, but no record of the site it belongs to';
-      return isPublished ? [{ reason: 'missing-evidence', operation: null, detail }] : [];
+    if (record === null || (record.site === id && record.storage_target === storageTarget)) {
+      return { record, blockers: [] };
     }
-    if (record.site === id && record.storage_target === storageTarget) return [];
     const owner = `the site ${shown(record.site)} with the storage ${shown(record.storage_target)}`;
-    return [{ reason: 'other-site', operation: null, detail: `the state folder belongs to ${owner}` }];
+    const detail = `the state folder belongs to ${owner}`;
+    return { record, blockers: [{ reason: 'other-site', operation: null, detail }] };
   } catch (error) {
-    return [unreadable(`the record of the site that the state folder belongs to cannot be read (${codeOf(error)})`)];
+    const detail = `the record of the site that the state folder belongs to cannot be read (${codeOf(error)})`;
+    return { record: null, blockers: [unreadable(detail)] };
   }
 }
 
-const codeOf = (error: unknown): string => String((error as { code?: unknown }).code ?? 'unknown error');
+/** A state folder without a record is the site's until something was published from it. */
+function unboundBlockers({ storageTarget }: Site, { record, blockers }: Binding, { facts }: StateScan): Blocker[] {
+  const isExplained = record !== null || blockers.length > 0 || storageTarget === null;
+  if (isExplained || !facts.some(({ table }) => table === 'operations')) return [];
+  return [missingEvidence('the state folder has publications, but no record of the site it belongs to')];
+}
+
+/**
+ * A storage reset keeps its progress record until its last step. Its operation can have failed meanwhile: only the
+ * reset, run again, ends it.
+ */
+function resetBlockers({ stateDir }: Site): Blocker[] {
+  try {
+    if (!doesExist(resetMarkerPath(stateDir))) return [];
+    const detail = 'a storage reset of the site has not ended; if it does not run any more, run the reset again';
+    return [{ reason: 'unfinished', operation: null, detail }];
+  } catch (error) {
+    return [unreadable(`whether a storage reset is unfinished cannot be read (${codeOf(error)})`)];
+  }
+}
 
 export async function reportSite(site: Site, now: () => Date = () => new Date()): Promise<SiteDetailReport> {
   const scannedAt = now();
   const started = performance.now();
-  const { scan, blockers: problems } = scanOrProblem(site);
-  const found = scan ?? emptyScan([]);
-  const binding = await bindingBlockers(site, scan);
-  const blockers = [...problems, ...binding, ...found.blockers, ...blockersOf(found.facts)];
+  const binding = await readBinding(site);
+  const mayHaveOtherNames = binding.record?.adopted !== false;
+  const { scan, blockers: problems } = scanOrProblem(site.dbPath, { id: site.id, mayHaveOtherNames });
+  const found = scan ?? EMPTY_SCAN;
+  const ofFolder = [...binding.blockers, ...unboundBlockers(site, binding, found), ...resetBlockers(site)];
+  const blockers = [...problems, ...ofFolder, ...found.blockers, ...blockersOf(found.facts)];
   const numbers = numbersOf(found, scannedAt.getTime());
   return {
     site: site.id,

@@ -2040,7 +2040,7 @@ foliwake operation cancel co_…
 
 Show how much the long lists of old operations hold, and what of them could go
 
-Only reads: removing them is not there yet. An old sync keeps the list of its items, a preview or publication the list of its pages. The report says how much of that is older than 7, 14, 30 and 90 days, what would stay and why, and which unfinished or unreadable operation blocks a site. It reads the state database on this computer, each site in one go, and never the store. SQLite may make its files `-wal` and `-shm` beside a database.
+Only reads: removing them is not there yet. An old sync keeps a list of its items. An old preview or publication keeps the details of the pages it prepared; those could go, the IDs of its pages stay. Shows how much of that is older than 7, 14, 30 and 90 days, what stays and why, and what blocks a site. Reads the state databases on this computer, never the store. SQLite may make its files `-wal` and `-shm` beside them.
 
 ```text
 foliwake operation gc [flags]

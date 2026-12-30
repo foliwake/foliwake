@@ -56,8 +56,11 @@ const pages = (count) =>
     entry: { title: 'Ä'.repeat(9) },
   }));
 
+/** The ID of the release that `intentOf` names for a generation. */
+const releaseId = (generation) => `sr_${String(generation).padStart(32, '0')}`;
+
 export function intentOf({ channel = 'preview', generation = 1, count = 20, ...fields } = {}) {
-  const target = generation === null ? null : { generation, site_release: `sr_${generation}` };
+  const target = generation === null ? null : { generation, site_release: releaseId(generation) };
   const kept = { channel, pages: ['page-0'], retained: [{ page_id: 'page-1' }], target };
   return { ...kept, selected: [], snapshot: pages(count), ...fields };
 }

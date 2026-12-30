@@ -2,8 +2,9 @@
 // megabytes, and what stays in memory of an operation is a few words. Nothing is written.
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
 
-import type { InvalidationRowState } from '../../publish/db.js';
 import { deliverySchema } from '../../core/operations/schemas.js';
+import type { LinkKind } from '../../core/operations/table.js';
+import type { InvalidationRowState } from '../../publish/db.js';
 import { type JsonRecord, intentSaving, isRecord, syncSaving } from './removable-lists.js';
 import { type Blocker, type OperationFact, shown } from './rule.js';
 import { type StateTables, missingEvidence, readStateTables } from './state-tables.js';
@@ -28,8 +29,15 @@ export interface StateScan {
   database: { bytes: number; reusableBytes: number };
 }
 
+/** Whose state it is. An adopted installation's older publications carry the name that the site had before. */
+export interface ScannedSite {
+  id: string;
+  mayHaveOtherNames: boolean;
+}
+
 interface Reading {
   db: DatabaseSync;
+  site: ScannedSite;
   tables: StateTables;
   scan: StateScan;
 }
@@ -54,9 +62,13 @@ function timeOf(value: SQLOutputValue | undefined, column: string): number {
   return at;
 }
 
+const RELEASE_ID = /^sr_[0-9a-f]{32}$/;
+
+/** Null also when the target is not whole: a generation without its release proves nothing. */
 function releaseOf({ channel, target }: JsonRecord): OperationFact['release'] {
   if (!isRecord(target) || (channel !== 'live' && channel !== 'preview')) return null;
-  const { generation } = target;
+  const { generation, site_release: release } = target;
+  if (typeof release !== 'string' || !RELEASE_ID.test(release)) return null;
   return typeof generation === 'number' && Number.isSafeInteger(generation) ? { channel, generation } : null;
 }
 
@@ -75,9 +87,12 @@ function collect({ db, scan }: Reading, sql: string, factOf: (row: Row) => Opera
 
 const PUBLISHER_ROWS = 'SELECT operation_id AS id, kind, state, updated_at, intent FROM operations';
 
-function publisherFact(row: Row): OperationFact {
+function publisherFact(row: Row, { id: site, mayHaveOtherNames }: ScannedSite): OperationFact {
   const intent = parsed(row.intent, 'intent');
   if (!isRecord(intent)) throw new RowProblem('its record cannot be read (intent)');
+  if (!mayHaveOtherNames && intent.site !== undefined && intent.site !== site) {
+    throw new OtherSite(`it belongs to the site ${shown(intent.site)}`);
+  }
   return {
     table: 'operations',
     id: String(row.id),
@@ -144,22 +159,50 @@ function coreFact(row: Row, site: string, waiting: Set<string>): OperationFact {
   };
 }
 
-function readCore(reading: Reading, site: string): void {
-  const { db, tables, scan } = reading;
-  if (!tables.isUsable('core_operations')) return;
+/** Reads the operations of core; the ones whose delivery is pending. */
+function readCore(reading: Reading): Set<string> {
   const pending = new Set<string>();
-  collect(reading, CORE_ROWS, (row) => coreFact(row, site, pending));
-  for (const id of pending) scan.waiting.add(id);
-  if (pending.size === 0) return;
-  if (!tables.isUsable('core_operation_links')) {
-    const detail = 'cache refreshes are pending, and the table core_operation_links does not say of which publications';
-    scan.blockers.push(missingEvidence(detail));
-    return;
+  if (!reading.tables.isUsable('core_operations')) return pending;
+  collect(reading, CORE_ROWS, (row) => coreFact(row, reading.site.id, pending));
+  for (const id of pending) reading.scan.waiting.add(id);
+  return pending;
+}
+
+const LINK_KINDS: Record<LinkKind, true> = { intent: true, attempt: true, branch: true, 'branch-delete': true };
+
+/** A link whose operation is gone: whether its delivery is pending cannot be told. */
+const linkRows = (hasOperations: boolean): string => `
+  SELECT operation_id, kind, ref,
+         ${hasOperations ? 'EXISTS (SELECT 1 FROM core_operations WHERE id = operation_id)' : '0'} AS has_operation
+  FROM core_operation_links`;
+
+function linkProblem({ kind, has_operation: hasOperation }: Row): Omit<Blocker, 'operation'> | null {
+  if (!Object.hasOwn(LINK_KINDS, String(kind))) {
+    return {
+      reason: 'unknown-kind',
+      detail: `the kind ${shown(kind)} of one of its links is not known to this version`,
+    };
   }
-  const links = db.prepare("SELECT operation_id, ref FROM core_operation_links WHERE kind = 'intent'");
-  for (const link of links.iterate()) {
-    if (pending.has(String(link.operation_id))) scan.waiting.add(String(link.ref));
+  if (kind !== 'intent' || hasOperation === 1) return null;
+  const detail = 'it is linked to a publication, but its own record is missing: its cache refresh may be pending';
+  return { reason: 'missing-evidence', detail };
+}
+
+/** The publications that pending deliveries hold. A delivery that does not lead to one blocks the site. */
+function readLinks({ db, tables, scan }: Reading, pending: ReadonlySet<string>): void {
+  const unlinked = new Set(pending);
+  if (tables.isUsable('core_operation_links')) {
+    for (const row of db.prepare(linkRows(tables.isUsable('core_operations'))).iterate() as Iterable<Row>) {
+      const operation = String(row.operation_id);
+      const problem = linkProblem(row);
+      if (problem !== null) scan.blockers.push({ ...problem, operation });
+      if (row.kind !== 'intent' || !pending.has(operation)) continue;
+      scan.waiting.add(String(row.ref));
+      unlinked.delete(operation);
+    }
   }
+  const detail = 'its cache refresh is pending, and no link says of which publication';
+  for (const operation of unlinked) scan.blockers.push({ reason: 'missing-evidence', operation, detail });
 }
 
 const REFRESH_STATES: Record<InvalidationRowState, 'pending' | 'settled'> = {
@@ -191,7 +234,7 @@ function readRefreshes({ db, tables, scan }: Reading): void {
 function readPublisher(reading: Reading): void {
   const { db, tables } = reading;
   if (!tables.isUsable('operations')) return;
-  collect(reading, PUBLISHER_ROWS, publisherFact);
+  collect(reading, PUBLISHER_ROWS, (row) => publisherFact(row, reading.site));
   const hasRows = db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
   if (hasRows) readRefreshes(reading);
 }
@@ -215,7 +258,7 @@ function databaseBytes(db: DatabaseSync): StateScan['database'] {
   return { bytes: pragma('page_count') * pageSize, reusableBytes: pragma('freelist_count') * pageSize };
 }
 
-function read(db: DatabaseSync, site: string): StateScan {
+function read(db: DatabaseSync, site: ScannedSite): StateScan {
   const tables = readStateTables(db);
   const scan: StateScan = {
     facts: [],
@@ -224,15 +267,15 @@ function read(db: DatabaseSync, site: string): StateScan {
     stored: storedBytes(db, tables),
     database: databaseBytes(db),
   };
-  const reading = { db, tables, scan };
-  readCore(reading, site);
+  const reading = { db, site, tables, scan };
+  readLinks(reading, readCore(reading));
   readPublisher(reading);
   if (tables.isUsable('branch_operations')) collect(reading, BRANCH_ROWS, branchFact);
   return scan;
 }
 
 /** The facts of the site, all of one moment of the database: the reads are one transaction. */
-export function scanState(db: DatabaseSync, site: string): StateScan {
+export function scanState(db: DatabaseSync, site: ScannedSite): StateScan {
   db.exec('BEGIN');
   try {
     return read(db, site);
