@@ -6,16 +6,19 @@
 // absent. `operation: "check"` (slice 4d, `foliwake asset status`) begins no upload session, ends none, claims nothing
 // and starts no check of a large file, so asking about a file never makes another uploader wait.
 import { mapBounded } from '../../shared/bounded.js';
+import type { CheckAnswer, ObjectAnswer, UploadAction } from './batch-answers.js';
 import { type ClaimAnswer, claimUpload, dropUnneeded, endOwnRedeclared, endUnfinished } from './claims.js';
 import { type UploadContext, isLarge, modeOf, overFallbackLimit } from './context.js';
 import { declareFor } from './catalog-files.js';
 import type { DeclaredFile, Refusal } from './declared.js';
 import { type UploadSessionRecord, nextPartOf, partCountOf } from './sessions.js';
-import { type Unaccepted, startCheck, stateOf } from './large-state.js';
+import { startCheck, stateOf } from './large-state.js';
 import { sweepUploadsNow } from './open-uploads.js';
 import { scratchRefusal } from './scratch-space.js';
 import { sweepScratchNow } from './scratch-sweep.js';
 import { storedState } from './stored.js';
+
+export type { ObjectAnswer, UploadAction } from './batch-answers.js';
 
 /** At most this many objects per batch (file-layer §6.1). */
 export const MAX_BATCH_OBJECTS = 1000;
@@ -24,26 +27,8 @@ const LOOKUPS_AT_ONCE = 8;
 /** How long a caller waits before it asks again about a file another caller is uploading, in seconds. */
 export const RETRY_AFTER_S = 5;
 
-/** Where the client sends a file: one PUT of the whole body, or the parts of a session. */
-export type UploadAction =
-  | { href: string; method: 'PUT' }
-  | { href: string; partBytes: number; nextPart: number; parts: number; expiresAt: string };
-
 /** What the batch is for: uploading the missing files, or only asking about them (begins nothing). */
 export type BatchOperation = 'upload' | 'check';
-
-export type ObjectAnswer =
-  | { sha256: string; status: 'present' }
-  | ({ sha256: string } & Unaccepted)
-  | { sha256: string; status: 'missing'; upload: UploadAction }
-  | { sha256: string; status: 'uploading'; retryAfter: number; progress: { received: number; parts: number } }
-  | ({ sha256: string; status: 'refused' } & Refusal);
-
-/** One object's answer in a `check` batch: what the store has; nothing begun. */
-export type CheckAnswer =
-  | { sha256: string; status: 'present' | 'missing' }
-  | ({ sha256: string } & Unaccepted)
-  | ({ sha256: string; status: 'refused' } & Refusal);
 
 /** How the routes name upload addresses (files-routes.ts). */
 export interface UploadLinks {

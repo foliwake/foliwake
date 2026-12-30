@@ -18,13 +18,22 @@ import {
   kindForAny,
   originalKindFor,
 } from '../kinds.js';
-import { type FileCeilings, DEFAULT_FILE_CEILINGS, kindLimitOf, limitOf, sizeText } from '../size-limits.js';
+import {
+  type FileCeilings,
+  type KindLimit,
+  DEFAULT_FILE_CEILINGS,
+  kindLimitOf,
+  limitOf,
+  sizeText,
+} from '../size-limits.js';
+import type { UploadPurpose } from './batch-answers.js';
 import { type Declaration, type DeclaredFile, type Refusal, declare, mediaKeyOf, refused } from './declared.js';
 import { type DeclaredInput, extensionOf, shapeRefusal } from './declared.js';
 import { declareOriginal, declareWhole } from './originals.js';
+import { wayOutOf } from './way-out.js';
 
-/** What a file is uploaded for: the data files of sources, or an item of the media catalog. */
-export type UploadPurpose = 'sources' | 'catalog';
+export type { UploadPurpose };
+export { wayOutOf };
 
 /** What a site and its installation say of the files the site takes. */
 export interface FileRules {
@@ -53,11 +62,6 @@ const ABOUT_FORMAT: ReadonlySet<string> = new Set([
   'FILE_ORIGINAL_ANIMATED',
 ]);
 
-/** How a file of any content is kept, which one of this extension can be too. */
-export const wayOutOf = (extension: string): string =>
-  `To keep the file as it is, only to be downloaded, upload it with the extension "fwdl" and name it with ` +
-  `ext "fwdl" and original "${extension.slice(1)}".`;
-
 /** The refusal of a file for the catalog, with the way out where there is one; any other stays as it is. */
 export function withWayOut(file: Pick<DeclaredFile, 'purpose' | 'format'>, refusal: Refusal): Refusal {
   const { ext } = file.format;
@@ -80,8 +84,16 @@ function declareDownload(sha256: string, bytes: number): Declaration {
 }
 
 /** The site's limit of a kind; that of the installation also where the site has no `files` setting. */
-const maxBytesOf = (kind: FileKind, { settings, ceilings = DEFAULT_FILE_CEILINGS }: FileRules): number =>
-  (settings === null ? kindLimitOf(kind, undefined, ceilings) : limitOf(kind, settings)).maxBytes;
+const limitFor = (kind: FileKind, { settings, ceilings = DEFAULT_FILE_CEILINGS }: FileRules): KindLimit =>
+  settings === null ? kindLimitOf(kind, undefined, ceilings) : limitOf(kind, settings);
+
+/** A file over the limit of its kind, with the setting that raises the limit while the installation allows more. */
+function overLimit(kind: FileKind, bytes: number, { maxBytes, ceilingBytes }: KindLimit): Refusal {
+  const refusal = tooLarge(`${kind.noun} of this site`, bytes, maxBytes);
+  if (maxBytes >= ceilingBytes) return refusal;
+  const setting = `The setting "files.limits.${kind.id}.maxBytes" raises that, up to ${sizeText(ceilingBytes)}.`;
+  return { ...refusal, message: `${refusal.message} ${setting}` };
+}
 
 const notAllowed = ({ id, noun }: FileKind): Refusal => ({
   code: 'FILE_KIND_NOT_ALLOWED',
@@ -102,9 +114,9 @@ function declareData(rules: FileRules, sha256: string, bytes: number, extension:
   }
   const file: DeclaredFile = { sha256, bytes, kind, format, key: mediaKeyOf(sha256, format), purpose: 'catalog' };
   if (!isTaken(kind, extension, rules)) return { ok: false, refusal: withWayOut(file, notAllowed(kind)) };
-  const maxBytes = maxBytesOf(kind, rules);
-  if (bytes <= maxBytes) return { ok: true, file };
-  return { ok: false, refusal: withWayOut(file, tooLarge(`${kind.noun} of this site`, bytes, maxBytes)) };
+  const limit = limitFor(kind, rules);
+  if (bytes <= limit.maxBytes) return { ok: true, file };
+  return { ok: false, refusal: withWayOut(file, overLimit(kind, bytes, limit)) };
 }
 
 function declarePicture(rules: FileRules, input: DeclaredInput, extension: string): Declaration {
