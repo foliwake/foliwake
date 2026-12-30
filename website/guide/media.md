@@ -353,8 +353,10 @@ A link to a file is an ordinary `<a>` that says what it leads to:
 
 - A picture: open it in Media, choose **Replace…**, take the same file and **store it again**. The picture, its versions
   and its pages stay as they are.
-- Another kind of file: whoever runs the server can restore the object from a backup of the bucket. Or add a changed file
-  as a new version, and preview the pages that use it.
+- Any kind of file, when you still have exactly the one of the current version:
+  `foliwake asset add <file> --as <name> --update`, with `--as-file` when you added it so. It says that the file was stored
+  again, and the item stays as it is. Another file becomes a new version. This needs the command 0.31.0 or newer.
+- Without the file: whoever runs the server can restore the object from a backup of the bucket.
 
 ## With the engine from a checkout {#checkout}
 

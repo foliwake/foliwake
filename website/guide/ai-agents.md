@@ -4,7 +4,7 @@ A coding or writing agent can work on a Foliwake site with the same files and co
 the person who lets it, and for the agent. It says what an agent can do, what stops it and what does not, and which
 commands answer a program.
 
-It describes version 0.30.0 of the `foliwake` command from npm. Where a command needs the engine itself, from a
+It describes version 0.31.0 of the `foliwake` command from npm. Where a command needs the engine itself, from a
 [checkout of the repository](https://github.com/foliwake/foliwake), the page says so.
 
 ## Who does what
@@ -31,14 +31,15 @@ The right column is a recommendation. The next section says how much of it Foliw
   deploy that goes live also puts the current text of the live pages live; a release made with `migration prepare` can
   add and remove pages too; `code release` and `code rollback` change the code alone. ([More](/guide/accounts#ci-keys).)
 
-**The command asks, but anybody who runs it can answer.** `publish`, `release rollback` without a release,
-`asset send`, `source remove` and `site delete` ask in a terminal. Without a terminal they stop, unless the answer is on
-the command line: `--yes`, `--confirm <id>` or `--approved <SHA-256>`. This prevents accidents. It does not prove that a
+**The command asks, but anybody who runs it can answer.** `publish`, `release rollback`, `code rollback`,
+`page unpublish`, `account keys revoke`, `credential rm`, `asset send`, `source remove` and `site delete` ask in a
+terminal. Without a terminal, or with `--json`, they stop with exit code 2 and change nothing, unless the answer is on the
+command line: `--yes`, `--confirm <id>` or `--approved <SHA-256>`. (`release rollback --json` without a release only shows its plan.) This prevents accidents. It does not prove that a
 person agreed, since an agent can write these flags too.
 
-**Some commands do not ask at all.** `page unpublish`, `code release`, `code rollback`, `migration commit` and `release
-rollback <sr_…>`, with a release named, change the live site at once. They have to name the release they expect; all but
-`migration commit` can fill it in with `--latest-live`. `asset trash`, `asset mv` and `asset tag` change Media at once,
+**Some commands do not ask at all**, because pipelines run them. `code release` and `migration commit` change
+the live site at once, and so does `code deploy` when the site releases code automatically and its checks pass. `code release` and `migration commit` have to name the release they expect; `code release`
+can fill it in with `--latest-live`. `asset trash`, `asset mv` and `asset tag` change Media at once,
 although the server refuses to trash a file that a page of live or the preview shows.
 
 **The rest is habit.** The [skill](#the-skill) tells an agent not to publish, delete or release code unless somebody asked
@@ -134,7 +135,7 @@ an agent should read that line before it goes on.
 | `foliwake release diff --json` | How the preview differs from live: pages, pictures and files, `warnings`, and in `publish` the command that publishes this preview | 1 when not all could be compared; with `--exit-code`, 2 when there are warnings |
 | `foliwake asset check --json` | Every wrong `asset:` name on the pages here, with its places. Needs the engine | 1 when a name is wrong or something was not checked |
 | `foliwake asset drafts --json` | Each draft of a picture: new, different, or the same as a version | 1 unless all are in Media |
-| `foliwake publish --json` | `outcome`: `published`, `nothing`, `refused` or `unknown` | 1 for the last two |
+| `foliwake publish --json` | `outcome`: `published`, `nothing`, `refused` or `unknown` | 1 for the last two; 2 when nobody agreed |
 | `foliwake site status --json` | The live release and the preview | |
 
 In general 0 is done, 1 failed, 2 a wrong command line, and 3 says that live changed while a cache still has to be
@@ -142,8 +143,7 @@ cleared ([all codes](/reference/cli#how-every-command-works)).
 
 **Look before you change.** These show a plan and change nothing: `asset send --list <file> --dry-run`,
 `asset import <folder> --dry-run`, `source remove <id> --dry-run`, `source add --check-only`, and
-`release rollback --json` without `--yes`, without a release and without `--input`. With a release named it rolls back at
-once, also with `--json`.
+`release rollback --json` without `--yes`, without a release and without `--input`.
 
 **What `page check` looks at depends on the folder.** In a project that is not linked to a site it checks the files
 there, in Docker. In a linked folder, with `--server` or when `FOLIWAKE_SERVER` is set, it checks the pages as the

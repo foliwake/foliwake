@@ -268,7 +268,7 @@ A source's `credentials` maps each field the connector needs to a name, such as
 foliwake credential set GOOGLE_SA_KEY --from-file key.json            # the installation's owner only
 printf %s "$TOKEN" | foliwake credential set DOCS_GIT_TOKEN --from-stdin
 foliwake credential list                                              # set or not, where from, which sources use it
-foliwake credential rm OLD_KEY                                        # refused while a source uses the name
+foliwake credential rm OLD_KEY                                        # asks; refused while a source uses the name
 ```
 
 A value is read from a file or standard input, never from the command line, and is never shown again: not by `list`,

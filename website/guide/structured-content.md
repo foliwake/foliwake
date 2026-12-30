@@ -439,7 +439,7 @@ removes, or reads from other columns, the command warns (`COLLECTION_CONFIG_CHAN
 new code makes private stays in those pages until you publish them again. After a collection is removed, a page that
 still references it fails when previewed (`COLLECTION_REMOVED`): remove the reference, or bring the collection back.
 
-A full `foliwake release rollback` brings back pages and code that were live together; it asks nothing.
+A full `foliwake release rollback` brings back pages and code that were live together. It asks first.
 
 ## Adopt collections on a live site {#adopt}
 

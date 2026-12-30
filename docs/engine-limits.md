@@ -726,8 +726,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
       address (https, or localhost).
     - A file that the storage lost is brought back in Media for pictures only: **Replace…** with the same file, then
       **store it again**. For a recording, a video or another file the server takes the same bytes again (the uploads of
-      the media catalog), but neither the dashboard nor `foliwake asset add` offers it: both see that the item has this
-      file already and send nothing.
+      the media catalog), and `foliwake asset add --update` sends them; the dashboard does not offer it, and `asset send` and
+      `asset import` see that the item has this file already and send nothing.
     - The Media page is for accounts with authority over the installation, like every screen of a site in the dashboard.
       The server answers other members by their role (`media.read`, `media.write`), and the CLI serves them.
     - Small pictures are made at each request and are not stored: a page of large originals takes a moment when it is
