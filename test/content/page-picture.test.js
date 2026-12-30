@@ -56,7 +56,7 @@ const assets = {
   },
 };
 
-/** One page `p` with the body, compiled as `foliwake dev` does, with the setting on unless `pageImage` says otherwise. */
+/** One page `p` with the body, compiled as `foliwake dev` does; the setting is on unless `pageImage` says otherwise. */
 async function pageOf(body, { front = 'authoring: blocks-v3\n', pageImage = 'first', rules = null } = {}) {
   const cwd = await mkdtemp(path.join(os.tmpdir(), 'foliwake-page-picture-'));
   dirs.push(cwd);
