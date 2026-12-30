@@ -256,8 +256,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   may begin a new catalog. Never restore or replace a part of the bucket alone.
 - **After a damaged entry the catalog of a site is refused as a whole**, reading included. There is no repair: restore
   the bucket from a backup and restart every server.
-- **A file that the storage lost can be stored again in the dashboard for pictures only**
-  ([how](/guide/media#messages)). For another file, restore the object from a backup of the bucket.
+- **A file that the storage lost can be stored again** with `foliwake asset add … --update` and the same file
+  ([how](/guide/media#messages)); in the dashboard for pictures only. `asset send` and `asset import` do not notice it.
 - <a id="asset-references"></a>When new code goes live through the preview (`code deploy`, `migration prepare`), its
   pages take the current version of every picture, not the one that is live. The preview names them, and an automatic
   release waits for a person. `code release` alone keeps the pages as they are.

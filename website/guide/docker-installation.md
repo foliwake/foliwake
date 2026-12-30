@@ -208,7 +208,8 @@ any key before it expires, in two steps, so the pipeline never runs without a wo
 1. Make a new key for the same sites and put it in the repository's secret `FOLIWAKE_TOKEN` in place of the old one:
    `foliwake account keys create --site mysite --label "GitHub Actions mysite" --server https://foliwake.example.com`.
 2. After the next workflow run has passed with the new key, revoke the old one:
-   `foliwake account keys revoke ci_… --server https://foliwake.example.com` (its ID is in `account keys list`).
+   `foliwake account keys revoke ci_… --server https://foliwake.example.com` (its ID is in `account keys list`). It asks
+   first; add `--yes` in a script.
 
 ## Content from Google Drive, Git or Drupal
 

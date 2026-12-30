@@ -64,11 +64,14 @@ foliwake publish        # lists the pages that changed, and asks
 `components/`, `scripts/` or `styles/` that are not committed, it stops and says so.
 
 `foliwake publish` publishes the preview that your last `foliwake preview` made. To publish one that you reviewed
-elsewhere, name it: `foliwake publish --expect <sr_…>`. In a script, add `--yes`.
+elsewhere, name it: `foliwake publish --expect <sr_…>`. In a script, add `--yes`: without a terminal it otherwise stops
+with exit code 2 and publishes nothing.
 
 **New site code goes live with the pages.** When your last commit has code that is not live yet, `publish` asks once
-and releases it for the whole site, also when you named one file. In a script that needs `--yes --with-code`. See
-[roll out frontend code](/guide/code-rollout).
+and releases it for the whole site, also when you named one file. In a script that needs `--yes --with-code`. The server
+prepares the pages anew for it, with what Media has now. When pictures or files of your pages are not those of the preview
+you looked at any more, it stops. It cannot see a changed alt text in Media, and says so. Redirects can go live with it: it
+tells how many. See [roll out frontend code](/guide/code-rollout).
 
 The preview's address goes on using the live code until then: it does not show a new style, and a page with a new
 component may not open there. Look at new code with `foliwake dev` first, or
@@ -101,6 +104,7 @@ In the dashboard, tick only these pages. In a project folder, name files or fold
 ```bash
 foliwake publish content/watering.md
 foliwake publish content/garden/
+foliwake publish --page /watering       # by its address or its id, also when the file is not here
 ```
 
 The others stay in the preview. Four things to know:
@@ -142,9 +146,7 @@ It changes nothing. It prints, in this order:
 
 Read the warnings first: a picture that is gone is easy to miss on the page itself.
 
-::: warning `--page` narrows what you see, not what the printed command publishes
-To publish only the page you looked at, name its file: `foliwake publish content/watering.md`.
-:::
+With `--page` the printed command publishes only this page. With new site code every live page is still built again.
 
 ## Undo {#undo-a-publication-take-a-page-off-live}
 
@@ -165,8 +167,8 @@ file and publish the page.
 The return is a new version too. So a second `release rollback` undoes the first one. In a script, add `--yes`; with
 `--json` and without `--yes` it only prints the plan.
 
-To go further back, name the version, and the live one that you saw. **This acts at once**: it shows no plan and does
-not ask, also with `--json`.
+To go further back, name the version, and the live one that you saw. It asks first, but shows no plan. In a script it needs
+`--yes`.
 
 ```bash
 foliwake release rollback <sr_…> --expect <live sr_…>
@@ -179,7 +181,7 @@ the dashboard.
 
 - **In the dashboard**: open the page's details and press **Take off live…**.
 - **In a project folder**: `foliwake project unpublish content/old.md`. It asks first.
-- **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`.
+- **By the page's id**: `foliwake page unpublish old-page --expect <live sr_…>`. It asks first; add `--yes` in a script.
 
 Visitors then get "not found" at its address. The page stays in the preview and in its source, so publishing it again
 brings it back. To send visitors to another page, add a [redirect](/guide/redirects).
