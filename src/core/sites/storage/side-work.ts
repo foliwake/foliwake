@@ -1,7 +1,8 @@
 // The unfinished cancels and removals of old copies of a site. One whose process is gone (its lease ran out
 // or its process ended) is settled by recovery before anything new is admitted: a replacement cancel or
 // removal, or a new move onto storage it may still be writing. Recovery runs outside any transaction.
-import { recoverSite, isAbandoned } from '../../operations/recover.js';
+import { isAbandoned } from '../../operations/claims.js';
+import { recoverSite } from '../../operations/recover.js';
 import type { OperationKind } from '../../operations/schemas.js';
 import { openOperationTable } from '../../operations/table.js';
 import type { CoreSite } from '../../runtime.js';

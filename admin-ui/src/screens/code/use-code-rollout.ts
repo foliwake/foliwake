@@ -12,14 +12,11 @@ const POLL_MS = 1500;
 
 export type Run = NonNullable<CodeRolloutReady['run']>;
 
-export function useCodeRollout(siteId: string, onChanged: () => void) {
+/** The rollout view, read when the screen opens and on `load`; a failed read keeps the last one. */
+function useRolloutView(siteId: string) {
   const app = useApp();
   const [view, setView] = useState<CodeRolloutView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // The run this page started: its result is shown only while live and the waiting release are what
-  // they were when it finished (`seen`); an explicit Refresh, a reload, or any later change (another
-  // deploy, another tab's release) ends it, so an old result never stands beside new state.
-  const [mine, setMine] = useState<{ startedAt: string; seen: string | null } | null>(null);
   const load = useCallback(async () => {
     try {
       setView(await app.api.codeRollout(siteId));
@@ -31,6 +28,16 @@ export function useCodeRollout(siteId: string, onChanged: () => void) {
   useEffect(() => {
     void load();
   }, [load]);
+  return { view, problem, setProblem, load };
+}
+
+export function useCodeRollout(siteId: string, onChanged: () => void) {
+  const app = useApp();
+  const { view, problem, setProblem, load } = useRolloutView(siteId);
+  // The run this page started: its result is shown only while live and the waiting release are what
+  // they were when it finished (`seen`); an explicit Refresh, a reload, or any later change (another
+  // deploy, another tab's release) ends it, so an old result never stands beside new state.
+  const [mine, setMine] = useState<{ startedAt: string; seen: string | null } | null>(null);
   const running = Boolean(view?.run && !view.run.finishedAt);
   // «Deploying»: the site's running `code deploy` as core records it (its steps and stage), or a page
   // rebuild against new code that the rollout view reports running (`lastAttempt`). The rebuild's
@@ -85,7 +92,18 @@ export function useCodeRollout(siteId: string, onChanged: () => void) {
     mine && view?.run && view.run.startedAt === mine.startedAt && (mine.seen === null || mine.seen === state)
       ? view.run
       : null;
-  return { view, problem, operationsProblem: operations.error, running, deploying, run: shown, act, reload: refresh };
+  return {
+    view,
+    problem,
+    operationsProblem: operations.error,
+    running,
+    deploying,
+    run: shown,
+    act,
+    reload: refresh,
+    /** Reads live and the next release again, without ending the result shown. */
+    reread: load,
+  };
 }
 
 export type CodeRollout = ReturnType<typeof useCodeRollout>;

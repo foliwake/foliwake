@@ -1756,8 +1756,10 @@ describe('admin dashboard (fixture API)', () => {
       const note = page.locator('[data-testid="live-delivery"][data-delivery="pending"]');
       await note.waitFor();
       assert.match(await note.innerText(), /^Live version 2 is published — cache update pending\.\s+Some visitors may briefly see the previous version until it is complete\. The last update attempt failed \(see Troubleshooting\)\./);
-      assert.match(await note.getByTestId('live-delivery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1\./);
-      assert.equal(await note.getByTestId('live-delivery-action').isVisible(), true, 'the recovery action is visible, not only in Troubleshooting');
+      const action = await note.getByTestId('live-delivery-action').innerText();
+      assert.match(action, /^No publication of this server is finishing it: .* It stays recorded\.$/);
+      const isOffered = await note.getByRole('button', { name: 'Finish it' }).isVisible();
+      assert.equal(isOffered, true, 'the recovery action is visible, not only in Troubleshooting');
       assert.equal(await note.getByTestId('delivery-troubleshooting').evaluate((d) => d.open), false);
       assert.doesNotMatch(await note.innerText(), /ECONNREFUSED/, 'the raw error is not in the main view');
       assert.match((await note.getByTestId('live-delivery-error').textContent()) ?? '', /ECONNREFUSED/);
@@ -1778,7 +1780,7 @@ describe('admin dashboard (fixture API)', () => {
     });
   }
 
-  test('Pages: a pending refresh of a website without a cache purge token points to the purge token setting, not only to recover --wait', async () => {
+  test('Pages: a pending refresh without a cache purge token points to its setting and offers no button', async () => {
     const { page, context } = await openPage();
     await page.route('**/api/sites/learn', async (route) => {
       const response = await route.fetch();
@@ -1794,7 +1796,11 @@ describe('admin dashboard (fixture API)', () => {
     await waitForSite(page, 'learn');
     const action = page.locator('[data-testid="live-delivery"][data-delivery="pending"]').getByTestId('live-delivery-action');
     await action.waitFor();
-    assert.match(await action.innerText(), /this website has no cache purge token, so recovery cannot send the update\. Set a purge token variable in Settings › Addresses & access › Cache purge, then run foliwake operation recover --wait/);
+    const why = await action.innerText();
+    assert.match(why, /^This website has no cache purge token, so the update cannot be sent\. /);
+    assert.match(why, /\. Set a purge token variable in /);
+    assert.match(why, /Settings › Addresses & access › Cache purge; then you can finish the update here\.$/);
+    assert.equal(await page.getByTestId('recover-button').count(), 0, 'finishing would not send it');
     assert.equal(await action.getByRole('link', { name: 'Settings › Addresses & access › Cache purge' }).getAttribute('href'), '#/sites/learn/settings/addresses');
     await page.collectCsp();
     await context.close();
@@ -1836,7 +1842,7 @@ describe('admin dashboard (fixture API)', () => {
     // The job ended unconfirmed and the durable state is pending too: the recovery instruction is shown.
     const card = page.locator('[data-testid="publish-result"][data-phase="unconfirmed"]');
     await card.waitFor();
-    assert.match(await card.getByTestId('recovery-action').innerText(), /run foliwake operation recover --wait on the server, then Check now in step 1/);
+    await card.getByRole('button', { name: 'Finish it' }).waitFor();
     await openDetails(page, 'recent-activity');
     const activity = page.getByTestId('job-publish').getByTestId('job-summary');
     assert.match(await activity.innerText(), /Cache update not confirmed yet/);
@@ -1849,8 +1855,10 @@ describe('admin dashboard (fixture API)', () => {
     const liveHref = new URL(await done.locator('[data-link="publish-live"]').getAttribute('href'));
     const liveText = `${liveHref.host}${liveHref.pathname.replace(/^\/$/, '')}`;
     assert.equal(await done.getByTestId('publish-live-address').innerText(), liveText);
-    assert.match(await done.getByTestId('refresh-complete').innerText(), /^Live is version 2\. It finished after this operation ended \(for example by foliwake operation recover\); confirmed at .+\.$/);
-    assert.equal(await page.getByTestId('recovery-action').count(), 0, 'no recover instruction once the durable state is complete');
+    const complete = await done.getByTestId('refresh-complete').innerText();
+    assert.match(complete, /^Live is version 2\. It finished after this operation ended; confirmed at .+\.$/);
+    const offered = await page.getByTestId('recover-action').count();
+    assert.equal(offered, 0, 'nothing to finish once the durable state is complete');
     assert.doesNotMatch(await done.innerText(), /not confirmed|recover --wait/);
     assert.match(await activity.innerText(), /^1 page published\. Cache update complete\. It finished after this operation ended/);
     assert.equal(await page.getByTestId('job-publish').locator('[data-slot="badge"]').first().innerText(), 'Published · cache update complete');
@@ -1921,7 +1929,11 @@ describe('admin dashboard (fixture API)', () => {
     const first = card.locator('[data-testid="overdue"][data-committed="false"]');
     await first.waitFor();
     assert.equal(await card.locator('p').first().getAttribute('data-testid'), 'overdue', 'it is the first line');
-    assert.equal(await first.innerText(), 'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or fail on its own. If it does not end, foliwake operation recover on the server resolves an unfinished operation.');
+    const overdueText =
+      'This publication is past its deadline and still running. It cannot be stopped safely; it will commit or ' +
+      'fail on its own. If it does not end, it cannot be finished from here, because this server still works on it: whoever ' +
+      'runs the server restarts it, then runs foliwake operation recover --wait there.';
+    assert.equal(await first.innerText(), overdueText);
     await openDetails(page, 'recent-activity');
     const activity = page.getByTestId('job-publish').getByTestId('job-summary');
     assert.equal(await activity.innerText(), await first.innerText());
@@ -1966,7 +1978,9 @@ describe('admin dashboard (fixture API)', () => {
     const first = progress.locator('li').first();
     await progress.locator('[data-testid="overdue"][data-committed="false"]').waitFor();
     assert.equal(await first.getAttribute('data-testid'), 'overdue');
-    assert.match(await first.innerText(), /^This preview update is past its deadline and still running\. .* foliwake operation recover on the server resolves an unfinished operation\.$/);
+    const text = await first.innerText();
+    assert.match(text, /^This preview update is past its deadline and still running\. /);
+    assert.match(text, /whoever runs the server restarts it, then runs foliwake operation recover --wait there\.$/);
     assert.equal(await progress.locator('li[data-step]').count(), 2, 'the reported steps stay listed');
     // Committed (the engine reported a stage after its commit): in place, no recovery instruction.
     list = [{ ...running, stage: 'committed' }];

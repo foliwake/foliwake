@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CoreClient, type CoreOperation, type ResetStoragePlan } from '../api/core';
 import type { SiteView } from '../api/types';
 import { useApp } from '../app-context';
-import { isActive } from '../core-operations';
+import { isActive } from '../operation-state';
 
 import { CoreOperationRow } from '@/components/core-operation-row';
 import { ICON } from '@/components/icons';
@@ -80,6 +80,8 @@ export function ResetStorageSection({ site }: { site: SiteView }) {
     return () => window.clearInterval(timer);
   }, [core, operation, site.id]);
 
+  const reread = (id: string) => core.operation(site.id, id).then(setOperation, () => undefined);
+
   const showPlan = async () => {
     setError(null);
     setBusy(true);
@@ -131,7 +133,13 @@ export function ResetStorageSection({ site }: { site: SiteView }) {
           {error}
         </Note>
       ) : null}
-      {operation ? <CoreOperationRow operation={operation} testId="reset-storage-operation" /> : null}
+      {operation ? (
+        <CoreOperationRow
+          operation={operation}
+          testId="reset-storage-operation"
+          onSettled={() => void reread(operation.id)}
+        />
+      ) : null}
       {open && plan ? (
         <Modal
           title={`Reset storage of ${site.id}`}

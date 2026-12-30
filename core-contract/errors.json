@@ -131,6 +131,8 @@
     "PUSH_BUSY": "busy",
     "PUSH_SELECTION_CHANGED": "conflict",
     "RATE_LIMITED": "busy",
+    "RECOVERY_INCOMPLETE": "busy",
+    "RECOVERY_NOT_CONFIRMED": "conflict",
     "REDIRECTS_NO_RELEASE": "not_found",
     "REPOSITORY_INVALID": "invalid",
     "RESET_CONFIRMATION_MISMATCH": "invalid",

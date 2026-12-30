@@ -82,7 +82,7 @@ const LONGEST_FUNCTIONS = {
   'src/content/page.ts': 100,
   'src/content/site.ts': 55,
   'src/core/operations/executor.ts': 138,
-  'src/core/operations/table.ts': 158,
+  'src/core/operations/table.ts': 154,
   'src/history/admin.ts': 231,
   'src/integration/engine.ts': 113,
   'src/integration/server.ts': 377,

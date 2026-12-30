@@ -43,6 +43,8 @@ const operation = z.object({
   source_repository: repository,
   block_warnings: z.array(blockWarning),
   preview_mode: z.enum(['selected', 'full', 'migration']).nullable().default(null),
+  /** A write of live whose outcome is open brings other redirects: recovery may bring them live. */
+  redirects: z.literal(true).optional(),
 });
 
 const live = z.object({

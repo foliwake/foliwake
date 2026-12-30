@@ -39,6 +39,26 @@ const job = (over) => ({
 });
 
 describe('Activity rows', () => {
+  test('what stopped halfway can be finished: a row whose worker is gone, an unknown outcome, a lost commit', () => {
+    const gone = operationRow(op({ state: 'running', abandoned: true, stage: 'rebuild' }));
+    assert.deepEqual([gone.state, gone.unfinished, gone.stage], ['stopped', true, null]);
+    assert.deepEqual(gone.recovery, { kind: 'operation', id: 'op_1' });
+    assert.equal(operationRow(op({ state: 'unknown' })).unfinished, true);
+    assert.equal(operationRow(op({ state: 'running' })).unfinished, false, 'it runs');
+    assert.equal(operationRow(op({})).unfinished, false);
+    const result = { state: 'commit_unknown', siteRelease: null, generation: null };
+    const lost = jobRow(
+      job({ kind: 'publish', state: 'failed', code: 'PUBLISH_COMMIT_UNKNOWN', result, pages: ['help'] }),
+    );
+    assert.deepEqual(
+      [lost.state, lost.unfinished, lost.failure, lost.recovery.kind],
+      ['unanswered', true, null, 'commit'],
+    );
+    assert.deepEqual([lost.title, lost.detail], ['Publication', '1 page'], 'named, not said to be done');
+    const failed = jobRow(job({ state: 'failed', code: 'PREVIEW_FAILED' }));
+    assert.deepEqual([failed.state, failed.recovery], ['failed', null], 'a failure is an end');
+  });
+
   test('a publication links to the version it made', () => {
     const result = {
       state: 'committed',

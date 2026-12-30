@@ -1,9 +1,13 @@
 // The banners of Pages above the list: the site's state, one result slot (the newest of a publication, a
 // preview update and a cleared selection), the durable cache-update state and a failed preview update.
-import { CircleAlert, Info, TriangleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 
 import type { Job, ReleasePage, SiteView } from '../../api/types';
 import { ProblemList, problemSummary } from '../../components/problem-list';
+import type { Outcome } from '../../recovery/outcome';
+import { cacheOf } from '../../recovery/target';
+import { useRecovery } from '../../recovery/use-recovery';
+import { isCommitUnknown } from '../../publication-state';
 import { SiteDiagnostics, whenPrepared } from '../shared';
 import { PreviewProgress } from '../path/PreviewProgress';
 import { STEP_LABEL } from '../path/step-labels';
@@ -98,6 +102,7 @@ export function PublishBanners({
   const publish = followedPublish && followed.publish ? followedPublish : null;
   const shown = newestResult(resultTimes(path, publish, cleared, changes));
   const change = changes.live.change;
+  const reload = () => void path.loadRelease();
   return (
     <>
       {shown === 'publish' && publish && followed.publish ? (
@@ -106,6 +111,7 @@ export function PublishBanners({
           pages={followed.publish.pages}
           view={view}
           onDismiss={dismissPublish}
+          onSettled={reload}
           actions={changes.undoFor(publish)}
         />
       ) : null}
@@ -114,13 +120,20 @@ export function PublishBanners({
           change={change}
           liveUrl={view?.links.live.base ? `${view.links.live.base}/` : null}
           onDismiss={changes.live.dismiss}
+          onSettled={() => void changes.live.reread()}
         />
       ) : null}
       {shown === 'take' ? (
         <TakeOutcome path={path} pages={view?.pages ?? []} cleared={cleared} onFetchAgain={startPreview} />
       ) : null}
       {shown === 'cleared' ? <SelectionCleared onDismiss={() => setCleared(false)} /> : null}
-      <DurableDelivery site={site} view={view} followedPublish={followedPublish} runningPublish={runningPublish} />
+      <DurableDelivery
+        site={site}
+        view={view}
+        followedPublish={followedPublish}
+        runningPublish={runningPublish}
+        onSettled={reload}
+      />
     </>
   );
 }
@@ -143,6 +156,23 @@ function SelectionCleared({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
+/** What finishing the cache update came to, once live no longer waits for it. */
+function CacheFinished({ outcome, onDismiss }: { outcome: Outcome; onDismiss: () => void }) {
+  return (
+    <Alert variant="info" className="mb-4" role="status" data-testid="live-delivery-finished">
+      <CircleCheck aria-hidden="true" />
+      <AlertDescription>
+        <p>
+          <strong>{outcome.text}</strong>{' '}
+          <button type="button" className={textButton} onClick={onDismiss}>
+            Dismiss
+          </button>
+        </p>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 /**
  * W3: the durable cache-update state of live (pending or unknown; a completed one is a line of card 3),
  * unless the followed publication already says the same about the same release.
@@ -152,23 +182,32 @@ function DurableDelivery({
   view,
   followedPublish,
   runningPublish,
+  onSettled,
 }: {
   site: SiteView;
   view: SitePath['view'];
   followedPublish: Job | null;
   runningPublish: Job | null;
+  onSettled: () => void;
 }) {
+  const { mine, recovery } = useRecovery(site.id, cacheOf(view?.live ?? { release: '', generation: 0 }));
   const delivery = view?.live?.delivery;
-  if (!view?.live || !delivery || (delivery.state !== 'pending' && delivery.state !== 'unknown')) return null;
+  // The followed publication's own result says that its commit is not known.
+  if (delivery?.state === 'unknown' && followedPublish && isCommitUnknown(followedPublish)) return null;
+  const waits = delivery?.state === 'pending' || delivery?.state === 'unknown';
+  if (!view?.live || !delivery) return null;
   const followedSays = followedPublish?.delivery;
   if (followedSays && followedSays.siteRelease === view.live.release && followedSays.state === delivery.state)
     return null;
+  if (!waits)
+    return mine.step === 'ended' ? <CacheFinished outcome={mine.outcome} onDismiss={recovery.forget} /> : null;
   return (
     <LiveDeliveryNote
       site={site}
       delivery={delivery}
-      generation={view.live.generation}
+      live={view.live}
       finishing={Boolean(runningPublish)}
+      onSettled={onSettled}
     />
   );
 }

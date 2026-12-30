@@ -27,6 +27,7 @@
 //   CODE_PROVENANCE_UNKNOWN       no SQLite or store provenance for (code ID, SHA)
 //   PUBLISH_STORE_FAILED          store failure before the CAS (nothing public changed)
 //   PUBLISH_INTERRUPTED           recovery found an intent that stopped before its CAS
+//   RECOVERY_NOT_CONFIRMED        recover: a write of live is open that the caller did not name; nothing changed
 //   PUBLISH_COMMIT_UNKNOWN        CAS outcome could not be resolved yet; run recover()
 //   PUBLISH_PREVIEW_CHANGED       expected version: the reviewed preview, a source snapshot it
 //                                 was built from, or a selected page changed since the review
@@ -109,6 +110,7 @@ export type PublishErrorCode =
   | 'PUBLISH_REDIRECTS_INVALID'
   | 'PUBLISH_REDIRECTS_UNSUPPORTED'
   | 'PUBLISH_SOURCE_RETIRED'
+  | 'RECOVERY_NOT_CONFIRMED'
   | 'RELEASE_RECORD_TOO_LARGE'
   | TemplateCode
   | `CODE_${string}`;
