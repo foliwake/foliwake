@@ -23,7 +23,7 @@ import {
 import { answerOfRecord, processAnswer, waitedInQueue } from './oracle-memory.js';
 import { expiredAtItsTurn, readinessRanOut } from './oracle-deadlines.js';
 import { checkPhases } from './oracle-phases.js';
-import { checkCatchUps, establishedRecord, knowableRecord } from './oracle-proposals.js';
+import { checkCatchUps, establishedRecord, hasLostState, knowableRecord } from './oracle-proposals.js';
 import { schemaOf, timeOfRequestId } from './reference-entry.js';
 import { applyEntry, replay } from './reference-replay.js';
 import { EPOCH_KEY, MAX_SEQ } from './reference-store.js';
@@ -53,7 +53,8 @@ const answerOfOutcome = (outcome) => (outcome.answer ? JSON.stringify(outcome.an
 /**
  * The answer an invocation established itself must be its answer. One that made no store call took its answer from
  * its process's memory: a record the process had authenticated before it took the queue is its answer. It is not when
- * the commit expired in the queue, behind an operation ahead of it or by a look at the clock that came too late.
+ * the commit expired in the queue, behind an operation ahead of it or by a look at the clock that came too late, nor
+ * when an operation before it lost the state to its deadline, and nothing replayed the journal since.
  */
 function checkEstablished(oracle, outcome, history) {
   const record = establishedRecord(oracle, outcome);
@@ -61,6 +62,7 @@ function checkEstablished(oracle, outcome, history) {
   if (record !== undefined) assert.equal(answerOfOutcome(outcome), answerOfRecord(record, outcome.request), name);
   if (oracle.callsOf(outcome.invocation, outcome.deliveredAt).length > 0) return;
   if (waitedInQueue(outcome, history) || expiredAtItsTurn(oracle, outcome)) return;
+  if (hasLostState(oracle, outcome)) return;
   const known = processAnswer(oracle, history, outcome);
   if (known !== undefined) assert.equal(answerOfOutcome(outcome), known, `${outcome.invocation}: from its process`);
 }

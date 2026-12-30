@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { CatalogError } from '../../dist/catalog/index.js';
-import { gate } from './fault-store.js';
+import { as, gate } from './fault-store.js';
 import { createPicture, request } from './journal-helpers.js';
 import {
   ORDINARY_MS,
@@ -193,3 +193,51 @@ test('no answer excuses a catch-up from an entry the process never held, nor one
   const error = new CatalogError('STORE_UNAVAILABLE', 'forged', { submitted: 'maybe' });
   rejects(runOf(scene), [{ ...real, error }], [reader], /STORE_UNAVAILABLE from reconciliation|no unknown read/);
 });
+
+/** A read of process P that fails, as the oracle's history takes it. */
+async function failedRead(scene, catalog, name) {
+  const read = { kind: 'read', invocation: name, process: 'P', request: null, startedAt: scene.store.mark() };
+  await assert.rejects(
+    as(name, null, () => catalog.read()),
+    (error) => (read.error = error).code === 'STORE_UNAVAILABLE',
+  );
+  return { ...read, deliveredAt: scene.store.mark() };
+}
+
+const newPicture = (scene, path) => request([createPicture(scene.scope, path)]);
+/** Operations of a process whose catch-up is stopped by its deadline as it applies what it read. */
+const LOSING = {
+  commit: (scene, catalog) => commitAsA(scene, catalog, newPicture(scene, 'scene/losing'), { name: 'losing' }),
+  read: (scene, catalog) => failedRead(scene, catalog, 'losing'),
+};
+
+for (const [kind, lose] of Object.entries(LOSING)) {
+  test(`a process whose ${kind} lost its state owes no answer from memory until it replays again`, T, async () => {
+    const { scene, catalog, reader } = await warmProcess((store) => {
+      const onPhase = (name, endsAtMs) => {
+        store.phase(name, endsAtMs);
+        if (name === 'readiness' && store.phases.at(-1).invocation === 'A') store.standStill(QUICK.readinessMs);
+      };
+      return { onPhase };
+    });
+    const mine = scene.version(1);
+    const first = await commitAsA(scene, catalog, mine, { name: 'first' });
+    await scene.commit(scene.process(), newPicture(scene, 'scene/elsewhere'), 'elsewhere');
+    const applying = () => scene.rules[0].taken === 1;
+    const standStill = () => scene.store.standStill(QUICK.readinessMs);
+    scene.fault(
+      { op: 'get', key: entryAt(4), invocation: 'losing', afterApply: standStill },
+      { op: 'get', key: (key) => ROOT.test(key) && applying(), invocation: 'losing', fault: 'unavailable', times: 9 },
+    );
+    const losing = await lose(scene, catalog);
+    const real = await commitAsA(scene, catalog, mine);
+    assertError(real, 'STORE_UNAVAILABLE', false);
+    assert.equal(scene.calls('A').length, 0, 'its readiness ended before the root read');
+    accepts(runOf(scene), [first, real], [reader, losing]);
+    const entry = scene.calls('losing').find((call) => entryAt(4).test(call.key));
+    const failed = { ...entry, outcome: 'unavailable', returned: undefined };
+    const log = scene.store.log.map((call) => (call === entry ? failed : call));
+    rejects(runOf(scene, { log }), [first, real], [reader, losing], /from its process/);
+    rejects(runOf(scene), [first, real], [reader], /from its process/);
+  });
+}
