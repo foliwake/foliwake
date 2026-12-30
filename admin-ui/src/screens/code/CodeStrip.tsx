@@ -121,7 +121,7 @@ export function CodeStrip({ site, rollout }: { site: SiteView; rollout: CodeRoll
       <NextStation site={site} rollout={rollout} />
       <LiveStation site={site} rollout={rollout} onRollback={() => setDialog('rollback')} />
       <ActionColumn rollout={rollout} onRelease={() => setDialog('release')} />
-      <ResultSlot rollout={rollout} onUndo={() => setDialog('rollback')} />
+      <ResultSlot siteId={site.id} rollout={rollout} onUndo={() => setDialog('rollback')} />
       {dialog === 'release' ? <ReleaseDialog site={site} rollout={rollout} onClose={close} /> : null}
       {dialog === 'rollback' ? <RollbackDialog site={site} rollout={rollout} onClose={close} /> : null}
     </section>

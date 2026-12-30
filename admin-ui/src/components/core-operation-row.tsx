@@ -1,7 +1,9 @@
 // A core operation (core-operations.ts) as an OperationRow: its kind, state, stage ("rebuild: 120 of
 // 900 pages"), "step x of n" and steps as chips, the error when it failed, the time it started, its trace.
 import type { CoreOperation } from '../api/core';
-import { isActive, stepPosition } from '../core-operations';
+import { stepPosition } from '../core-operations';
+import { isActive, isStopped } from '../operation-state';
+import { RecoverAction } from '../recovery/RecoverAction';
 
 import { OperationRow, StepChip, type OperationKind, type OperationState } from '@/components/operation-row';
 import { TraceLink } from '@/components/trace-link';
@@ -26,7 +28,10 @@ const KIND: Record<string, { label: string; icon: OperationKind }> = {
   'site.reset-storage': { label: 'Reset storage', icon: 'other' },
 };
 
-const STATE: Record<CoreOperation['state'], { row: OperationState; label: string; badge: 'info' | 'good' | 'warning' | 'neutral' }> = {
+const STATE: Record<
+  CoreOperation['state'],
+  { row: OperationState; label: string; badge: 'info' | 'good' | 'warning' | 'neutral' }
+> = {
   queued: { row: 'running', label: 'Queued', badge: 'info' },
   running: { row: 'running', label: 'Running', badge: 'info' },
   succeeded: { row: 'succeeded', label: 'Done', badge: 'good' },
@@ -34,6 +39,9 @@ const STATE: Record<CoreOperation['state'], { row: OperationState; label: string
   cancelled: { row: 'cancelled', label: 'Cancelled', badge: 'neutral' },
   unknown: { row: 'cancelled', label: 'Outcome unknown', badge: 'warning' },
 };
+
+/** Its claim ran out, whatever the row said last. */
+const STOPPED = { row: 'cancelled', label: 'Seems to have stopped', badge: 'warning' } as const;
 
 type CoreStep = NonNullable<CoreOperation['steps']>[number];
 
@@ -50,9 +58,18 @@ const STEP_LABEL: Record<CoreStep['state'], string> = {
 };
 
 /** One recorded operation of core as an OperationRow (Activity's «All recorded operations»). */
-export function CoreOperationRow({ operation, testId }: { operation: CoreOperation; testId?: string }) {
+export function CoreOperationRow({
+  operation,
+  testId,
+  onSettled,
+}: {
+  operation: CoreOperation;
+  testId?: string;
+  /** Reads the operation again, after a recovery settled it. */
+  onSettled: () => void;
+}) {
   const kind = KIND[operation.kind] ?? { label: operation.kind, icon: 'other' as const };
-  const state = STATE[operation.state];
+  const state = operation.abandoned ? STOPPED : STATE[operation.state];
   const position = stepPosition(operation);
   const active = isActive(operation);
   return (
@@ -70,18 +87,39 @@ export function CoreOperationRow({ operation, testId }: { operation: CoreOperati
         </Badge>
       }
       elapsed={`started ${formatTime(operation.startedAt)}${operation.finishedAt ? ` · ended ${formatTime(operation.finishedAt)}` : ''}`}
-      lead={active && operation.stage ? <p className="text-sm" data-testid="operation-stage">{operation.stage}</p> : null}
+      lead={
+        active && operation.stage ? (
+          <p className="text-sm" data-testid="operation-stage">
+            {operation.stage}
+          </p>
+        ) : null
+      }
       steps={
         operation.steps && operation.steps.length > 0
           ? operation.steps.map((step) => (
-              <StepChip key={step.name} state={STEP_STATE[step.state] ?? 'waiting'} data-step={step.name} data-state={step.state}>
+              <StepChip
+                key={step.name}
+                state={STEP_STATE[step.state] ?? 'waiting'}
+                data-step={step.name}
+                data-state={step.state}
+              >
                 {step.name}
                 <span className="sr-only">: {STEP_LABEL[step.state]}</span>
               </StepChip>
             ))
           : undefined
       }
-      summary={operation.error ? <p className="text-destructive text-sm">{operation.error.message}</p> : null}
+      summary={
+        <>
+          {operation.error ? <p className="text-destructive text-sm">{operation.error.message}</p> : null}
+          <RecoverAction
+            siteId={operation.site}
+            target={{ kind: 'operation', id: operation.id }}
+            needed={isStopped(operation)}
+            onSettled={onSettled}
+          />
+        </>
+      }
       trace={<TraceLink trace={operation.trace} />}
       details={
         <>

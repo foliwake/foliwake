@@ -10,7 +10,7 @@ This FAQ explains the direction and trade-offs. It is not a claim of production 
 
 No. Drupal is one authoring source. A site could use Drupal for articles, GitHub Markdown for documentation and Google Docs for editorial pages, with each page assigned to one owning source. A future Notion connector could extend the same approach.
 
-The Git Markdown, Google Docs and Drupal connectors are available, plus Markdown from a Google Drive folder (off by default). Each covers a defined part of its source. Notion is a possible future integration, not an implemented connector. See [current limitations](/reference/limitations) before planning around a source.
+The Git Markdown, Google Docs and Drupal connectors are available, plus Markdown and documents from a Google Drive folder. Each covers a defined part of its source. Notion is a possible future integration, not an implemented connector. See [current limitations](/reference/limitations) before planning around a source.
 
 Once content and its supported media are published, serving those pages does not require contacting their original authoring systems. Syncing new changes does. A separately integrated dynamic feature can still depend on its own API.
 

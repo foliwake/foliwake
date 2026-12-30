@@ -156,22 +156,24 @@ export function addTraceColumn(db: DatabaseSync): void {
 
 export type OperationTable = ReturnType<typeof operationTable>;
 
+function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 function operationTable(db: DatabaseSync) {
   const one = (sql: string, ...args: Array<string | number | null>): OperationRow | null => {
     const row = db.prepare(sql).get(...args);
     return row ? toRow(row) : null;
   };
-  const transaction = <T>(fn: () => T): T => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const result = fn();
-      db.exec('COMMIT');
-      return result;
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-  };
+  const transaction = <T>(fn: () => T): T => inTransaction(db, fn);
   const get = (site: string, id: string): OperationRow | null => one('SELECT * FROM core_operations WHERE site = ? AND id = ?', site, id);
   // The condition of every write by a worker: its claim is still the row's.
   const HELD = 'id = ? AND claim_generation = ?';
@@ -255,6 +257,12 @@ function operationTable(db: DatabaseSync) {
     /** Extends the lease. False when the claim is lost; the work must then write nothing. */
     renew(id: string, generation: number, leaseUntil: number): boolean {
       return db.prepare(`UPDATE core_operations SET lease_until = ? WHERE ${HELD}`).run(leaseUntil, id, generation).changes === 1;
+    },
+
+    /** A claim recovery took and did not settle: the row is as it was found, and may be taken again at once. */
+    giveBack(id: string, generation: number, state: OperationState): void {
+      const sql = `UPDATE core_operations SET state = ?, lease_until = 0 WHERE ${HELD} AND state = 'running'`;
+      db.prepare(sql).run(state, id, generation);
     },
 
     progress(id: string, generation: number, patch: { stage?: string; steps?: Step[]; cancellable?: boolean }): boolean {

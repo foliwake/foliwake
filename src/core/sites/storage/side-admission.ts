@@ -18,7 +18,7 @@ import { withMoveStore } from '../../../operations/storage-move/move-store.js';
 import { type CoreFailure } from '../../errors.js';
 import { requireGrant } from '../../grants.js';
 import { executorOf } from '../../operations/executor-of.js';
-import { isAbandoned } from '../../operations/recover.js';
+import { isAbandoned } from '../../operations/claims.js';
 import type { Operation } from '../../operations/schemas.js';
 import { type OperationTable, openOperationTable } from '../../operations/table.js';
 import type { CoreSite } from '../../runtime.js';

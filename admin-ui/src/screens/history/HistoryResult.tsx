@@ -5,7 +5,7 @@
 import { Check as Done } from 'lucide-react';
 
 import type { HistoryEntry, SiteView } from '../../api/types';
-import { isActive } from '../../core-operations';
+import { isActive } from '../../operation-state';
 import { LiveChangeResult } from '../live-change/LiveChangeResult';
 import type { LiveChange } from '../live-change/use-live-change';
 import { timeOf } from './version-text';
@@ -27,6 +27,7 @@ export function HistoryResult({
   site,
   onUndo,
   onDismiss,
+  onSettled,
 }: {
   change: LiveChange;
   entries: HistoryEntry[];
@@ -35,12 +36,20 @@ export function HistoryResult({
   /** Opens the confirmation to make `to` live again, expecting `expectLive` on live. */
   onUndo: (to: HistoryEntry, expectLive: string) => void;
   onDismiss: () => void;
+  onSettled: () => void;
 }) {
   const { operation } = change;
   const result = operation?.result ?? null;
   const done = operation !== null && !isActive(operation) && operation.state === 'succeeded';
   if (!done || !result || result.state === 'noop' || change.error) {
-    return <LiveChangeResult change={change} liveUrl={site.addresses?.liveUrl ?? null} onDismiss={onDismiss} />;
+    return (
+      <LiveChangeResult
+        change={change}
+        liveUrl={site.addresses?.liveUrl ?? null}
+        onDismiss={onDismiss}
+        onSettled={onSettled}
+      />
+    );
   }
   const before = entries.find((e) => e.release === result.previousSiteRelease) ?? null;
   const text = madeLiveText(change, result.generation, host, operation.finishedAt ?? null);

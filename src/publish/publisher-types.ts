@@ -245,6 +245,13 @@ export interface InvalidationSettlement {
   reason: string | null;
 }
 
+export interface RecoverOptions {
+  /** The open writes of live (operation IDs) that were confirmed; absent: all of them may be resolved. */
+  liveWrites?: readonly string[] | undefined;
+  /** Runs under the same state lock, once `liveWrites` was checked and before anything is changed. */
+  onConfirmed?: (() => Promise<void>) | undefined;
+}
+
 export interface RecoverResult {
   operations: PublishResult[];
   invalidations: InvalidationRun;
@@ -287,6 +294,8 @@ export interface PublisherStatus {
     block_warnings: BlockDefinitionWarning[];
     /** Previews: `migration` when it rebuilt every page against prepared code. */
     preview_mode: 'selected' | 'full' | 'migration' | null;
+    /** A write of live whose outcome is open brings other redirects (`true` only). */
+    redirects?: true;
   }>;
   pendingInvalidations: number;
   /** The cache this publisher purges (`configured: false`: none; refreshes are then not required). */
@@ -342,7 +351,7 @@ export interface Publisher {
   reviewMigration(preview: string): Promise<MigrationReview>;
   /** `operations` (default `all`): which operations the answer lists (StatusOptions). */
   status(options?: StatusOptions): Promise<PublisherStatus>;
-  recover(): Promise<RecoverResult>;
+  recover(options?: RecoverOptions): Promise<RecoverResult>;
   runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
   /**
    * Runs only `operationId`'s own pending cache refreshes until they are done

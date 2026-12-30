@@ -339,6 +339,9 @@ export function redirectSteps(core: PublisherCore, settings: PublisherSettings, 
     ...selectionSteps(core),
     async liveRedirects(...args: Parameters<typeof liveRedirects>) {
       await liveRedirects(...args);
+      const [intent, release, live] = args;
+      delete intent.changes_redirects;
+      if (release.redirects?.digest !== live.sr.redirects?.digest) intent.changes_redirects = true;
       reportKnownIssue(args[0], args[1]);
     },
     requireRedirectDelivery,

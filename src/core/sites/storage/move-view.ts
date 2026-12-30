@@ -3,7 +3,7 @@
 // settled yet is `stalled` and shown as failed: Resume settles it first. An operation admitted for a new run
 // that has not claimed the row yet makes the move `running` (it is starting), not resumable.
 import { type MoveRun, RUNNING_STATES } from '../../../operations/storage-move/move-runs.js';
-import { isAbandoned } from '../../operations/recover.js';
+import { isAbandoned } from '../../operations/claims.js';
 import type { OperationRow } from '../../operations/table.js';
 import type { MoveView } from './move-schemas.js';
 
