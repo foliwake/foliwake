@@ -54,8 +54,18 @@ const isJudged = ({ kind }: Verdict): boolean => kind !== 'send' && kind !== 'ch
 const sendingText = ({ share }: UploadRow): string =>
   share === 1 ? 'The server is checking the file…' : withShare('Sending the file…', share);
 
+/** The row is being left out, or could not be. */
+function leavingSaid({ leaving }: UploadRow): Said | null {
+  if (leaving === null) return null;
+  if (leaving === 'asked') return { tone: 'busy', text: 'Leaving it out…' };
+  const text = `The server still has a part of this file: ${leaving.failed} Leave it out again to try once more.`;
+  return { tone: 'problem', text };
+}
+
 export function saidOf(row: UploadRow, verdict: Verdict, path: string): Said {
   const { state, share } = row;
+  const leaving = leavingSaid(row);
+  if (leaving !== null) return leaving;
   switch (state.kind) {
     case 'storing':
       return { tone: 'busy', text: sendingText(row) };
@@ -74,3 +84,7 @@ export function saidOf(row: UploadRow, verdict: Verdict, path: string): Said {
       return verdictSaid(row, verdict);
   }
 }
+
+/** The same for somebody who hears it: the file and what became of it, without the percents, which change often. */
+export const heardOf = (row: UploadRow, verdict: Verdict, path: string): string =>
+  `${row.file.name}: ${saidOf({ ...row, share: row.share === 1 ? 1 : null }, verdict, path).text}`;

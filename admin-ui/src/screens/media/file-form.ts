@@ -25,7 +25,14 @@ export function downloadForm(fileName: string): FileForm {
   return { ext: 'fwdl', original: EXTENSION.test(extension) ? extension : 'bin' };
 }
 
-function firstForm(fileName: string): FileForm {
+/** A file as it was chosen; `asDownload`: to be added as one that is only downloaded, whatever its format. */
+export interface ChosenFile {
+  file: File;
+  asDownload: boolean;
+}
+
+function firstForm({ file: { name: fileName }, asDownload }: ChosenFile): FileForm {
+  if (asDownload) return downloadForm(fileName);
   const extension = extensionOf(fileName);
   return EXTENSION.test(extension) && extension !== 'fwdl' ? { ext: extension } : downloadForm(fileName);
 }
@@ -49,8 +56,8 @@ async function problemsOf(core: CoreClient, site: string, asked: readonly Asked[
 }
 
 /** Judges at most JUDGED_AT_ONCE files, in their order. One of a format the server does not know is only downloaded. */
-export async function judge(core: CoreClient, site: string, files: readonly File[]): Promise<JudgedFile[]> {
-  const first = files.map((file) => ({ file, form: firstForm(file.name) }));
+export async function judge(core: CoreClient, site: string, files: readonly ChosenFile[]): Promise<JudgedFile[]> {
+  const first = files.map((chosen) => ({ file: chosen.file, form: firstForm(chosen) }));
   const problems = await problemsOf(core, site, first);
   const isUnknown = (i: number) => problems[i]?.code === 'MEDIA_KIND_UNSUPPORTED';
   const downloads = first.filter((_, i) => isUnknown(i)).map(({ file }) => ({ file, form: downloadForm(file.name) }));

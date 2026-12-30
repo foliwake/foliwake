@@ -8,7 +8,7 @@ import { wayOutOf } from '../../dist/files/upload/way-out.js';
 import { importSource } from './ts-source.js';
 
 const { downloadForm, judge, refusalWords } = await importSource('screens/media/file-form.ts');
-const { saidOf } = await importSource('screens/media/row-words.ts');
+const { heardOf, saidOf } = await importSource('screens/media/row-words.ts');
 
 const file = (name, size = 3) => new File([new Uint8Array(size)], name);
 
@@ -31,7 +31,7 @@ function server() {
 test('every file has its answer, in their order, from two questions at most', async () => {
   const core = server();
   const names = ['a.pdf', 'b.mp3', 'c.csv', 'README', 'long.mp3', 'd.pdf'];
-  const files = names.map((name) => file(name, name === 'long.mp3' ? 11 : 3));
+  const files = names.map((name) => ({ file: file(name, name === 'long.mp3' ? 11 : 3), asDownload: false }));
   assert.deepEqual(await judge(core, 'a', files), [
     { form: { ext: 'fwdl', original: 'pdf' } },
     { form: { ext: 'mp3' } },
@@ -44,6 +44,13 @@ test('every file has its answer, in their order, from two questions at most', as
     ['pdf', 'mp3', 'csv', 'fwdl', 'mp3', 'pdf'],
     ['fwdl', 'fwdl'],
   ]);
+});
+
+test('a file that is to be added unchecked is judged as such, before it is read', async () => {
+  const core = server();
+  const chosen = { file: file('long.mp3', 11), asDownload: true };
+  assert.deepEqual(await judge(core, 'a', [chosen]), [{ form: { ext: 'fwdl', original: 'mp3' } }]);
+  assert.deepEqual(core.asked, [['fwdl']]);
 });
 
 const ORIGINALS = [
@@ -65,7 +72,10 @@ test('a refusal is told without the words for a program, and offers what they of
 });
 
 const SEND = { kind: 'send' };
-const rowOf = (state, more = {}) => ({ file: file('a.zip'), form: { ext: 'fwdl', original: 'zip' }, state, ...more });
+const rowOf = (state, more = {}) => ({
+  ...{ file: file('a.zip'), form: { ext: 'fwdl', original: 'zip' }, asDownload: false, leaving: null },
+  ...{ state, ...more },
+});
 const TEXTS = [
   [{ kind: 'ready' }, null, 'New file, only to be downloaded'],
   [{ kind: 'storing' }, null, 'Sending the file…'],
@@ -80,3 +90,17 @@ for (const [state, share, text] of TEXTS) {
     assert.equal(saidOf(rowOf(state, { share }), SEND, 'a').text, text);
   });
 }
+
+test('what is heard names the file and changes with its state, not with every percent', () => {
+  const heard = (share) => heardOf(rowOf({ kind: 'storing' }, { share }), SEND, 'a');
+  assert.equal(heard(0.1), 'a.zip: Sending the file…');
+  assert.equal(heard(0.6), heard(0.1));
+  assert.equal(heard(1), 'a.zip: The server is checking the file…');
+});
+
+test('a file that could not be left out says why', () => {
+  const row = rowOf({ kind: 'stopped' }, { share: 0.5, leaving: { failed: 'The admin server could not be reached.' } });
+  const { tone, text } = saidOf(row, SEND, 'a');
+  assert.equal(tone, 'problem');
+  assert.match(text, /^The server still has a part of this file: The admin server could not be reached\. Leave it out/);
+});

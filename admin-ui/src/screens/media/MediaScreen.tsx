@@ -135,9 +135,14 @@ export function MediaScreen({ siteId: site, open, noPage }: MediaScreenProps) {
   const isAsking = mayBeNew && !isNew;
   const wasRead = answered !== null;
   const hasPictures = wasRead && !isNew && !isAsking;
+  /** Files are dropped where the button for them is: not on a site whose catalog could not be read. */
+  const offersUpload = isNew || hasPictures;
 
   return (
-    <div data-testid="media-screen" {...dropProps(startUpload && ((files) => upload === null && startUpload(files)))}>
+    <div
+      data-testid="media-screen"
+      {...dropProps(offersUpload && startUpload ? (files) => upload === null && startUpload(files) : null)}
+    >
       <PageHeader
         title="Media"
         description={DESCRIPTION}

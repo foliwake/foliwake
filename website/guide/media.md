@@ -44,17 +44,24 @@ The upload takes at most 100 files at a time, and it needs a secure address: `ht
 
 ### Recordings, videos and other files {#other-files}
 
-The same button takes files of every kind. Before it reads a file, the dashboard says whether the site takes it: a
-video has to be [allowed](#before-you-begin), and every kind has a [largest size](#kinds). A refusal names the setting,
-if there is one. A file that is refused as a recording, for example, can still be added **unchecked, only to be
-downloaded**.
+The same button takes files of every kind. By the type and the size, the dashboard says before it reads a file whether
+the site takes it: a video has to be [allowed](#before-you-begin), and every kind has a [largest size](#kinds). Such a
+refusal names the setting, if there is one. What is in the file is checked when it is sent.
+
+A file that is refused as a recording, for example, can still be added **unchecked, only to be downloaded**. A picture
+can only when it is over the limit of the site: one that is damaged, animated or has too many pixels is refused, and so
+is one over 64 MB. Use `foliwake asset add … --as-file` for it.
 
 A file over 16 MB is sent in parts, and you see how far it is.
 
 - **Stop** keeps what was sent. Press **Upload** to go on from there.
-- When the connection breaks, or you closed the page, choose the same file again within a week: the upload goes on where
-  it stopped. The file is read once more first.
-- **Leave out** gives up what was sent of the file.
+- When the connection breaks, or you closed the page, choose the same file again. It is read once more, and the upload
+  goes on where it stopped.
+- The server keeps the parts for 7 days from the beginning of the upload. It may lose them when it restarts or is
+  updated: always with a local folder as storage, and with other storage for files that are checked whole, such as
+  videos of up to 64 MB. Then the file is sent from the beginning.
+- **Leave out** has the server give up the parts. When that fails, the file stays in the list and says why: try again.
+  It also ends an upload of the same file in your other tabs, which then begins again.
 
 Look at a video after the upload: the dashboard does not tell, as `foliwake asset add` does, that some browsers may not
 play it. For a new version of a file that is no picture, use the [command line](#add-file) with `--update`.
@@ -71,8 +78,8 @@ play it. For a new version of a file that is no picture, use the [command line](
 | Indexed data | `.fwix` | 100 MB | the whole file |
 | Other files | anything else: PDF, SVG, 3D models, ZIP | 5 GB | nothing |
 
-An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused. Add it
-**unchecked, only to be downloaded**, or with `foliwake asset add … --as-file`, to keep it all the same.
+An SVG file is no picture here: a page can link it, not show it. A file that fails its check is refused. To keep
+it all the same, add it **unchecked, only to be downloaded**, or with `foliwake asset add … --as-file`.
 
 The operator can [change these limits](/guide/configuration-storage#data-files), except the 5 GB and the 40
 megapixels. A picture never has more than 64 MB.

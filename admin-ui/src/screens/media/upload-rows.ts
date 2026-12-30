@@ -14,12 +14,16 @@ export interface UploadRow {
   title: string;
   /** Known once the file was read. */
   stored: StoredFile | null;
+  /** The person adds it unchecked, only to be downloaded, whatever its format. */
+  asDownload: boolean;
   /** As what it is added; null for a picture, and for a file the server was not asked about yet. */
   form: FileForm | null;
   /** How much of it was read, and later is on the server, from 0 to 1; null when that is not known. */
   share: number | null;
   /** Where the server takes its parts. */
   session: string | null;
+  /** It is being left out, and the server asked to give up its parts; or why the server did not. */
+  leaving: 'asked' | { failed: string } | null;
   /** Why the file itself cannot be added here. */
   unusable: string | null;
   /** What the server said, and for which path. */
@@ -67,15 +71,25 @@ function unusableHere(file: File): string | null {
   return file.size === 0 ? 'The file is empty.' : null;
 }
 
+/** Whether the row becomes a picture of the catalog; a picture that is only downloaded is a file like any other. */
+export const isAddedAsPicture = ({ file, asDownload }: Pick<UploadRow, 'file' | 'asDownload'>): boolean =>
+  isPictureFile(file) && !asDownload;
+
 /** What a row is called: a picture, or any other file. */
-export const nounOfRow = ({ file }: Pick<UploadRow, 'file'>): 'picture' | 'file' =>
-  isPictureFile(file) ? 'picture' : 'file';
+export const nounOfRow = (row: Pick<UploadRow, 'file' | 'asDownload'>): 'picture' | 'file' =>
+  isAddedAsPicture(row) ? 'picture' : 'file';
+
+/** The server has parts of the file, and waits for the others. */
+export const isPartlySent = ({ session, state }: Pick<UploadRow, 'session' | 'state'>): boolean =>
+  session !== null && state.kind !== 'saved';
 
 const FRESH = {
   stored: null,
+  asDownload: false,
   form: null,
   share: null,
   session: null,
+  leaving: null,
   plan: null,
   isKept: false,
   sentPath: null,
@@ -92,9 +106,12 @@ export function rowsFor(files: readonly File[], before: readonly UploadRow[], fi
   });
 }
 
-/** The same bytes; files that are only downloaded are others when they have other extensions. */
+/** The extension a file is stored with: of the formats that have two, one. */
+const storedExt = ({ ext }: StoredFile): string => (ext === 'jpeg' ? 'jpg' : ext);
+
+/** What the catalog takes for a copy (src/core/media/lookup.ts): the same bytes in the same format. */
 const isSame = (a: StoredFile | null, b: StoredFile | null) =>
-  a !== null && b !== null && a.sha256 === b.sha256 && a.original === b.original;
+  a !== null && b !== null && a.sha256 === b.sha256 && storedExt(a) === storedExt(b);
 
 /** The path a row goes to: the one its change names while that stands, and the one it got once it is saved. */
 export function pathOf(row: UploadRow, folder: string): string {
@@ -136,6 +153,7 @@ export function verdictOf(row: UploadRow, rows: readonly UploadRow[], folder: st
 
 /** Whether a row can be sent now: for the first time, again after a failure, or the same request once more. */
 export function isSendable(row: UploadRow, rows: readonly UploadRow[], folder: string): boolean {
+  if (row.leaving === 'asked') return false;
   if (row.state.kind === 'unknown') return true;
   return !isFixed(row) && verdictOf(row, rows, folder).kind === 'send';
 }

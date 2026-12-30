@@ -4,15 +4,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CoreClient } from '../../api/core';
-import { JUDGED_AT_ONCE, downloadForm, judge } from './file-form';
+import { JUDGED_AT_ONCE, judge } from './file-form';
 import { hashOf, storedFileOf } from './hash-file';
-import { FILES_MAX, type UploadRow, isPictureFile, rowsFor } from './upload-rows';
+import { FILES_MAX, type UploadRow, isAddedAsPicture, rowsFor } from './upload-rows';
 import type { Rows } from './use-rows';
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const isUnread = (row: UploadRow): boolean => row.stored === null && row.unusable === null;
-const isUnjudged = (row: UploadRow): boolean => isUnread(row) && row.form === null && !isPictureFile(row.file);
+const isUnjudged = (row: UploadRow): boolean => isUnread(row) && row.form === null && !isAddedAsPicture(row);
 
 /** Whole percents: a row is drawn again a hundred times at most. */
 export const wholePercent = (share: number): number => Math.floor(share * 100) / 100;
@@ -29,8 +29,7 @@ function useReader(core: CoreClient, site: string, { latest, patch }: Rows) {
 
   const judgeSome = useCallback(
     async (rows: readonly UploadRow[]) => {
-      const files = rows.map(({ file }) => file);
-      const judged = await judge(core, site, files);
+      const judged = await judge(core, site, rows);
       judged.forEach((answer, i) =>
         patch(rows[i]!.key, 'form' in answer ? { form: answer.form } : { unusable: answer.refused }),
       );
@@ -109,9 +108,9 @@ export function useReading(core: CoreClient, site: string, rows: Rows) {
   }
 
   /** Adds a file that was refused as one of its format as one that is only downloaded. */
-  function asDownload({ key, file }: UploadRow) {
-    const afresh = { unusable: null, stored: null, share: null, plan: null, session: null };
-    patch(key, { ...afresh, form: downloadForm(file.name), state: { kind: 'ready' } });
+  function asDownload({ key }: UploadRow) {
+    const afresh = { unusable: null, stored: null, form: null, share: null, plan: null, session: null };
+    patch(key, { ...afresh, asDownload: true, state: { kind: 'ready' } });
     void work();
   }
 

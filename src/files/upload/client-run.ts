@@ -6,6 +6,7 @@
 // disk, the dashboard what a person chose in the browser (admin-ui/src/api/catalog-upload.ts). So nothing here may
 // import from Node.
 import type { DeclaredUpload, ObjectAnswer, UploadAction } from './batch-answers.js';
+import { isCheckedLater } from './checked-later.js';
 import { CheckClock, type RequestLimit, requireNoEnd } from './client-check.js';
 import { type UploadClientOptions, type UploadStage, UploadClientError } from './client-http.js';
 import { call, filesUrl, isLost, unexpectedAnswer, waitOf } from './client-http.js';
@@ -25,10 +26,8 @@ type ReadableSource = UploadSource & { read: ReadRange };
 export interface UploadRunOptions extends UploadClientOptions {
   /** The SHA-256 of a body that is sent, in lowercase hex. */
   sha256(bytes: Uint8Array<ArrayBuffer>): string | Promise<string>;
-  /** Whether the server checks this file only after it is stored: its completion then belongs to the check's time. */
-  isCheckedLater(file: DeclaredUpload): boolean;
-  /** Told how many parts the server has: when the upload begins or goes on, and after each part. */
-  onTaken?(taken: number, parts: number): void;
+  /** Told how many bytes the server has: when an upload in parts begins or goes on, and after each part. */
+  onTaken?(bytes: number): void;
   /** Told the address of the upload when it is sent in parts: a `DELETE` there cancels it. */
   onSession?(href: string): void;
 }
@@ -180,7 +179,7 @@ async function sendParts(options: UploadRunOptions, file: ReadableSource, walk: 
       await options.onPart?.(n, parts);
     }
     walk.n = next;
-    options.onTaken?.(next - 1, parts);
+    options.onTaken?.(Math.min((next - 1) * partBytes, file.bytes));
   }
 }
 
@@ -204,16 +203,16 @@ async function putParts(
   { tally, clock }: Progress,
 ): Promise<Taken> {
   const { href, partBytes, parts } = upload;
+  options.onSession?.(href);
   const status = await clock.run(({ signal, until }) => call(options, href, { signal: signal ?? null }, until));
   const n = nextPartIn(status); // resume where the server is
-  options.onSession?.(href);
-  options.onTaken?.(n - 1, parts);
+  options.onTaken?.(Math.min((n - 1) * partBytes, file.bytes));
   const walk: Walk = { href, partBytes, parts, n, tally, left: requestBudgetOf(parts) };
   for (;;) {
     if (walk.n <= parts) clock.reset();
     await sendParts(options, file, walk);
     if (walk.left-- <= 0) throw outOfBudget(walk);
-    if (options.isCheckedLater(file)) clock.begin();
+    if (isCheckedLater(file, options.largeOver)) clock.begin();
     const taken = await complete(options, walk, clock);
     if (taken !== null) return taken;
   }

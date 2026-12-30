@@ -2,9 +2,10 @@
 // the same routes (src/files/upload/client-run.ts, docs/contracts/files-api.md "Files of the media catalog"), with the
 // session in place of a key. At most one part of it is in memory. What the server has of a file stays there for a week,
 // so the same file chosen again goes on where it stopped, also after the page was closed.
-import { RATE_LIMIT_PAUSE_S, UploadClientError, sleep } from '../../../src/files/upload/client-http';
+import { UploadClientError } from '../../../src/files/upload/client-http';
 import { runUpload } from '../../../src/files/upload/client-run';
 import { type AdminApi, ApiError, CSRF_HEADER } from './client';
+import { send } from './media-files';
 import type { StoredFile } from './media-types';
 
 /** The SHA-256 of bytes in memory, in lowercase hex. */
@@ -60,9 +61,7 @@ export async function sendFile(
     headers: headersOf(api),
     signal,
     sha256: sha256Of,
-    // The server says so in its answers when a check takes longer than a request.
-    isCheckedLater: () => false,
-    onTaken: (taken: number, parts: number) => onShare(taken / parts),
+    onTaken: (taken: number) => onShare(taken / bytes),
     onSession,
   };
   try {
@@ -73,25 +72,16 @@ export async function sendFile(
   }
 }
 
-/** Has the server give up what it has of an upload. When that fails, the server does it by itself within a week. */
-export async function cancelUpload(api: AdminApi, href: string): Promise<void> {
-  try {
-    const response = await fetch(href, { method: 'DELETE', credentials: 'same-origin', headers: headersOf(api) });
-    // Read to its end, so that the browser gives the connection back.
-    await response.arrayBuffer();
-  } catch {
-    // The page may be closing, or the server away.
-  }
-}
+/** The upload is not there any more: it ended, or nobody knows it. */
+const isGone = (status: number): boolean => status === 404 || status === 410;
 
-/** Does the work again a little later, for as long as the account made too many requests within a minute. */
-export async function withinLimit<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
-  for (;;) {
-    try {
-      return await work();
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== 'RATE_LIMITED') throw error;
-      await sleep(RATE_LIMIT_PAUSE_S * 1000, signal);
-    }
-  }
+/** Has the server give up what it has of an upload; fails with the reason when it did not. */
+export async function cancelUpload(api: AdminApi, href: string): Promise<void> {
+  await send(api, href, { method: 'DELETE' }).then(
+    // Read to its end, so that the browser gives the connection back.
+    (response) => response.arrayBuffer(),
+    (error: unknown) => {
+      if (!(error instanceof ApiError) || !isGone(error.status)) throw error;
+    },
+  );
 }

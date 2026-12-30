@@ -5,10 +5,14 @@ import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { plural } from '../shared';
 import { useHold } from '../../shell/leave-guard';
+import { FirstVideo } from './FirstVideo';
 import { FirstUploadWarning } from './MediaStates';
 import { UploadRows } from './UploadRows';
 import { HASH_NEEDS_HTTPS, canHash } from './hash-file';
-import { FILES_MAX, type UploadCounts, type UploadRow, countsOf, nounOfRow } from './upload-rows';
+import { heardOf } from './row-words';
+import { FILES_MAX, type UploadCounts, countsOf, isPartlySent, nounOfRow, pathOf, verdictOf } from './upload-rows';
+import { useHeard } from './use-heard';
+import { useKeptFocus } from './use-kept-focus';
 import { type Upload, useUpload } from './use-upload';
 
 import { TextField } from '@/components/fields';
@@ -88,9 +92,6 @@ function summary({ toSend, copies, problems, saved, sending, waiting }: UploadCo
   return parts.filter(Boolean).join(' · ');
 }
 
-/** The server has parts of the file, and waits for the others. */
-const isPartlySent = ({ session, state }: UploadRow): boolean => session !== null && state.kind !== 'saved';
-
 /** What closing the dialog now would lose or hide. */
 function holdOf(upload: Upload, { toSend, waiting }: UploadCounts): string | null {
   if (upload.isRunning) return 'Files are being sent. Leaving stops the upload after the one that is being saved.';
@@ -98,7 +99,7 @@ function holdOf(upload: Upload, { toSend, waiting }: UploadCounts): string | nul
     return 'It is not known yet whether a file was saved. If you leave now, look for it before you upload it again.';
   }
   if (upload.rows.some(isPartlySent)) {
-    return 'A file is sent in part. To go on later, choose the same file again within a week.';
+    return 'A file is sent in part. The server keeps that for a while: choose the same file again to go on.';
   }
   return toSend + waiting > 0 ? 'The files you chose are not all sent.' : null;
 }
@@ -135,15 +136,29 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
   const hasRows = upload.rows.length > 0;
   const { leave } = useHold(holdOf(upload, counts), upload.stop);
   const close = () => leave(onClose);
+  const inside = useRef<HTMLParagraphElement>(null);
+  useKeptFocus(inside);
+  const words = upload.rows.map((row): [number, string] => {
+    return [row.key, heardOf(row, verdictOf(row, upload.rows, folder), pathOf(row, folder))];
+  });
+  const heard = useHeard(new Map(words));
   return (
     <Modal
       title="Upload files"
       onClose={close}
       wide
       testId="media-upload"
-      footer={<Foot upload={upload} counts={counts} onClose={close} />}
+      footer={
+        <div className="contents" data-foot="">
+          <Foot upload={upload} counts={counts} onClose={close} />
+        </div>
+      }
     >
+      <p ref={inside} role="status" className="sr-only" data-testid="upload-heard">
+        {heard}
+      </p>
       {isFirst && counts.saved === 0 ? <FirstUploadWarning /> : null}
+      <FirstVideo core={core} site={site} rows={upload.rows} />
       {canHash() ? (
         <DropZone onFiles={(files) => void upload.add(files)} hasRows={hasRows} />
       ) : (
@@ -169,7 +184,7 @@ export function UploadDialog({ api, core, site, isFirst, dropped, onSaved, onClo
             onChange={(next) => setFolder(next.trim())}
           />
           <UploadRows upload={upload} folder={folder} />
-          <p role="status" className="text-muted-foreground text-xs" data-testid="upload-summary">
+          <p className="text-muted-foreground text-xs" data-testid="upload-summary">
             {summary(counts)}
           </p>
           {upload.rows.some((row) => nounOfRow(row) === 'file') ? (

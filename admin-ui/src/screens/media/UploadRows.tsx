@@ -5,7 +5,16 @@ import { formatBytes } from '../storage/summary-texts';
 import { FileMark, LocalPicture } from './Thumb';
 import { downloadForm } from './file-form';
 import { type Tone, saidOf } from './row-words';
-import { type UploadRow, type Verdict, isFixed, isPictureFile, nounOfRow, pathOf, verdictOf } from './upload-rows';
+import {
+  type UploadRow,
+  type Verdict,
+  isFixed,
+  isAddedAsPicture,
+  isPartlySent,
+  nounOfRow,
+  pathOf,
+  verdictOf,
+} from './upload-rows';
 import type { Upload } from './use-upload';
 
 import { Spinner } from '@/components/spinner';
@@ -46,8 +55,9 @@ function KeepCopy({ row, verdict, upload }: RowProps) {
 
 const FACE = 'h-14 w-18 shrink-0 rounded-md';
 
-function RowFace({ file }: Pick<UploadRow, 'file'>) {
-  if (isPictureFile(file)) return <LocalPicture file={file} alt="" className={FACE} />;
+function RowFace({ row }: Pick<RowProps, 'row'>) {
+  const { file } = row;
+  if (isAddedAsPicture(row)) return <LocalPicture file={file} alt="" className={FACE} />;
   const { ext, original = null } = downloadForm(file.name);
   return <FileMark version={{ ext, original }} className={FACE} />;
 }
@@ -67,6 +77,7 @@ function AsDownload({ row, upload }: Pick<RowProps, 'row' | 'upload'>) {
     <button
       type="button"
       className={cn(textButtonClass, 'w-fit text-xs pointer-coarse:min-h-11')}
+      aria-label={`Add it unchecked, only to be downloaded: ${row.file.name}`}
       onClick={() => upload.asDownload(row)}
     >
       Add it unchecked, only to be downloaded
@@ -76,15 +87,17 @@ function AsDownload({ row, upload }: Pick<RowProps, 'row' | 'upload'>) {
 
 function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
   const { tone, text, offersDownload } = saidOf(row, verdict, path);
-  const isOpen = !isFixed(row);
+  const isOpen = !isFixed(row) && row.leaving !== 'asked';
   const canName = row.unusable === null && row.state.kind !== 'saved';
   return (
     <li
-      className="flex items-start gap-3 border-b py-3 last:border-0"
+      className="flex items-start gap-3 border-b py-3 outline-none last:border-0"
+      data-row={row.key}
+      tabIndex={-1}
       data-file={row.file.name}
       data-verdict={verdict.kind}
     >
-      <RowFace file={row.file} />
+      <RowFace row={row} />
       <div className="grid min-w-0 flex-1 gap-1.5">
         {canName ? (
           <Input
@@ -105,6 +118,11 @@ function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
         </span>
         <Share row={row} isBusy={tone === 'busy'} />
         {offersDownload && isOpen && !upload.isRunning ? <AsDownload row={row} upload={upload} /> : null}
+        {isOpen && !upload.isRunning && isPartlySent(row) ? (
+          <span className="text-muted-foreground text-xs">
+            Leaving it out also ends the upload of this file in your other tabs.
+          </span>
+        ) : null}
         {isOpen ? <KeepCopy row={row} verdict={verdict} upload={upload} /> : null}
       </div>
       {isOpen && !upload.isRunning ? (
@@ -113,7 +131,7 @@ function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
           variant="ghost"
           size="icon"
           aria-label={`Leave out ${row.file.name}`}
-          onClick={() => upload.remove(row)}
+          onClick={() => void upload.remove(row)}
         >
           <X aria-hidden="true" />
         </Button>
@@ -124,7 +142,13 @@ function Row({ row, verdict, upload, path }: RowProps & { path: string }) {
 
 export function UploadRows({ upload, folder }: { upload: Upload; folder: string }) {
   return (
-    <ul className="max-h-[45dvh] overflow-y-auto border-y" data-testid="upload-rows">
+    <ul
+      className="max-h-[45dvh] overflow-y-auto border-y outline-none"
+      aria-label="Files"
+      tabIndex={-1}
+      data-rows=""
+      data-testid="upload-rows"
+    >
       {upload.rows.map((row) => (
         <Row
           key={row.key}

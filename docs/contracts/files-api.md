@@ -141,9 +141,9 @@ A server process holds at most 128 MiB of whole bodies at once, of files of ever
 sessions together, counted by their declared size before a byte is read and given back when the request ends, however it
 ends (one body larger than that is taken alone). Over it the request is refused at once: `503 FILE_UPLOADS_BUSY`,
 `Retry-After: 5` and `retryAfter` in the answer. The completion of an upload session counts what its check holds of the
-file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a stored
-object without a receipt. That one waits for room, as long as a check may take, since a batch may name many of them;
-then the request fails without a verdict ([below](#a-whole-check-without-a-verdict)).
+file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a
+stored object without a receipt. That one waits for room, as long as a check may take, since a batch may name many of
+them; then the request fails without a verdict ([below](#a-whole-check-without-a-verdict)).
 
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
@@ -384,7 +384,8 @@ A `fwdl` file is of the first row (`none`), a picture of the catalog of the seco
   first missing part. A completion that died after the object was written completes on any process: a session with every
   part whose object exists needs no parts. The client (`src/files/upload/client-run.ts`) bounds its part requests and
   fails with `UPLOAD_NO_PROGRESS` when processes keep losing each other's parts; a deployment with several server
-  processes needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is at most
+  processes needs sticky routing per upload session to avoid such rollbacks. A session's scratch space in one process is
+  at most
   the file and two parts, counted from an in-memory ledger of its folder, not from listing it: every byte the process
   may still hold there is charged, from a reservation the count admitted (`409 SPOOL_FULL` when others in the process
   hold the space) until its file is unlinked and nothing holds it open. Within the process, reserving, putting a part in

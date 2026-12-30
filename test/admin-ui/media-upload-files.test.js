@@ -143,11 +143,20 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await button('Leave out turn.mp4').click();
     await button('Leave out empty.txt').click();
     await button('Upload 5 files').waitFor();
-    await row('long.mp3').getByRole('button', { name: 'Add it unchecked, only to be downloaded' }).focus();
+    await row('long.mp3').getByRole('button', { name: 'Leave out long.mp3' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    const inFocus = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+    assert.equal(await inFocus(), 'Add it unchecked, only to be downloaded: long.mp3');
     await page.keyboard.press('Enter');
     await says('long.mp3', 'New file, only to be downloaded');
-    await button('Upload 6 files').click();
+    const isInRow = await row('long.mp3').evaluate((element) => element.contains(document.activeElement));
+    assert.ok(isInRow, 'the focus stays in the row');
+    await button('Upload 6 files').focus();
+    await page.keyboard.press('Enter');
     await says('long.mp3', 'Saved as long');
+    await dialogOf().getByTestId('upload-heard').getByText('long.mp3: Saved as long').waitFor({ state: 'attached' });
+    const isAtFoot = () => page.evaluate(() => document.activeElement.closest('[data-foot]') !== null);
+    assert.ok(await isAtFoot(), 'the focus is on a button again');
     await shot('03-saved');
     await close();
 
@@ -197,11 +206,11 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     const second = await holdPart(2);
     await button('Upload 1 file').click();
     await second.asked;
-    await says('Lecture.zip', 'Sending the file… 25%');
+    await says('Lecture.zip', 'Sending the file… 32%');
     await shot('04-sending');
     await button('Stop').click();
     await second.release();
-    await says('Lecture.zip', 'Stopped at 25%. Upload again to go on from there.');
+    await says('Lecture.zip', 'Stopped at 32%. Upload again to go on from there.');
     await shot('05-stopped');
     assert.deepEqual(partsSent(), [1, 2]);
 
@@ -251,34 +260,50 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await second.asked;
     await button('Stop').click();
     await second.release();
+    await says('Unwanted.zip', 'Leaving it out also ends the upload of this file in your other tabs.');
+    const uploads = /\/media\/files\/uploads\/[^/]+$/;
+    await page.route(uploads, (route) => route.abort());
+    await button('Leave out Unwanted.zip').click();
+    await says('Unwanted.zip', /^The server still has a part of this file: .* Leave it out again to try once more\.$/);
+    await shot('09-not-left-out');
+    await page.unroute(uploads);
     const gone = page.waitForResponse((response) => response.request().method() === 'DELETE');
     await button('Leave out Unwanted.zip').click();
     const response = await gone;
     assert.deepEqual([response.status(), (await response.json()).state], [200, 'aborted']);
+    await row('Unwanted.zip').waitFor({ state: 'detached' });
     await button('Cancel').click();
   });
 
-  test('at the limit of a minute the upload waits and goes on, for a picture and for any file', async () => {
+  test('a busy server and the limit of a minute are waited out, for a picture and for any file', async () => {
     await openDialog();
     await choose([
       fileFor('patient.png', await picture('dunes')),
       fileFor('patient.txt', Buffer.from('a patient text')),
     ]);
-    const limited = new Set();
+    const refusals = [
+      [503, 'FILE_UPLOADS_BUSY'],
+      [429, 'RATE_LIMITED'],
+    ];
+    const tries = new Map();
     const url = /\/api\/sites\/a\/(media\/)?files\/[0-9a-f]{64}\./;
     await page.route(url, async (route) => {
       const { pathname } = new URL(route.request().url());
-      if (limited.has(pathname)) return route.continue();
-      limited.add(pathname);
-      const error = { code: 'RATE_LIMITED', message: 'Too many file requests from this key; wait a minute.' };
-      return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error }) });
+      const before = tries.get(pathname) ?? [];
+      tries.set(pathname, [...before, Date.now()]);
+      if (before.length === refusals.length) return route.continue();
+      const [status, code] = refusals[before.length];
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code } }) });
     });
     await button('Upload 2 files').click();
     await says('patient.png', 'Sending the file…');
-    await row('patient.txt').getByText('Saved as patient-2').waitFor({ timeout: 60_000 });
+    await row('patient.txt').getByText('Saved as patient-2').waitFor({ timeout: 90_000 });
     await says('patient.png', 'Saved as patient');
-    assert.equal(limited.size, 2);
     await page.unroute(url);
+    assert.equal(tries.size, 2);
+    for (const [first, second, third] of tries.values()) {
+      assert.ok(second - first >= 4900 && third - second >= 14_900, 'it waits before it tries again');
+    }
     await close();
   });
 
@@ -290,6 +315,18 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
       new PerformanceObserver((list) => {
         for (const { duration } of list.getEntries()) window.longest = Math.max(window.longest, duration);
       }).observe({ type: 'longtask' });
+      const { arrayBuffer } = Blob.prototype;
+      window.reads = { now: 0, most: 0, largest: 0 };
+      Blob.prototype.arrayBuffer = async function read() {
+        window.reads.now += 1;
+        window.reads.most = Math.max(window.reads.most, window.reads.now);
+        window.reads.largest = Math.max(window.reads.largest, this.size);
+        try {
+          return await arrayBuffer.call(this);
+        } finally {
+          window.reads.now -= 1;
+        }
+      };
     });
     await choose(file);
     await says('huge.zip', /Reading the file… [1-9]\d?%/);
@@ -299,6 +336,8 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await dialogOf().locator('[data-verdict="send"]').waitFor({ timeout: 60_000 });
     const longest = await page.evaluate(() => window.longest);
     assert.ok(longest < 200, `the page did not answer for ${longest} ms`);
+    const { most, largest } = await page.evaluate(() => window.reads);
+    assert.deepEqual([most, largest], [1, MiB], 'one piece in memory at a time');
     await button('Cancel').click();
     await page.getByTestId('leave-dialog').getByRole('button', { name: 'Leave', exact: true }).click();
   });
@@ -324,6 +363,7 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
       phone,
     );
     await says('A left turn.mp4', 'New file', phone);
+    await phone.getByTestId('first-video').getByText('The first video in Media cannot be undone.').waitFor();
     await button('Upload 2 files', phone).waitFor();
     assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     await shot('08-phone', phone);
@@ -331,7 +371,39 @@ describe('Media, uploads of any file', { timeout: 280_000 }, () => {
     await says('A left turn.mp4', 'Saved as a-left-turn', phone);
     await button('Close', phone).click();
     assert.equal((await catalogItem('a-left-turn', 'b')).kind, 'video');
+    await openDialog(phone);
+    await choose([fileFor('Another turn.mp4', smallVideo('2'))], phone);
+    await button('Upload 1 file', phone).waitFor();
+    await phone.waitForLoadState('networkidle');
+    assert.equal(await phone.getByTestId('first-video').innerText(), '', 'there is one now');
     await phone.context().close();
+  });
+
+  test('a picture that is only downloaded is called a file, with what that means', async () => {
+    await openDialog();
+    const large = await onDisk('Poster.jpg', randomBytes(21 * MiB));
+    await choose(large);
+    await row('Poster.jpg').getByRole('button', { name: 'Add it unchecked, only to be downloaded' }).click();
+    await button('Upload 1 file').waitFor();
+    await dialogOf().getByText('Anybody who has the address can download').waitFor();
+    await button('Leave out Poster.jpg').click();
+    await button('Cancel').click();
+  });
+
+  test('files are not taken where the catalog cannot be read', async () => {
+    const other = await open(WIDE, 'a');
+    const url = /\/api\/rpc\/media\./;
+    await other.route(url, (route) => route.abort());
+    await other.reload();
+    await other.getByTestId('media-failed').waitFor();
+    const dropped = await other.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'x.txt'));
+      return transfer;
+    });
+    await other.getByTestId('media-screen').dispatchEvent('drop', { dataTransfer: dropped });
+    assert.equal(await dialogOf(other).count(), 0);
+    await other.context().close();
   });
 
   test('no console error, and no page breaks the content policy', () => {

@@ -246,6 +246,29 @@ test('a file that is no picture is told without the server', () => {
   assert.equal(upload.unusableFile({ name: 'A.JPEG', size: 64 * 1024 * 1024 }), null);
 });
 
+const TWINS = [
+  ['a.txt', 'b.csv', { ext: 'txt' }, { ext: 'csv' }, 'send'],
+  ['a.txt', 'b.txt', { ext: 'txt' }, { ext: 'txt' }, 'twin'],
+  ['a.jpg', 'b.jpeg', { ext: 'jpg' }, { ext: 'jpeg' }, 'twin'],
+  ['a.pdf', 'b.bak', { ext: 'fwdl', original: 'pdf' }, { ext: 'fwdl', original: 'bak' }, 'twin'],
+];
+for (const [first, second, a, b, kind] of TWINS) {
+  test(`the same bytes as ${first} and ${second}: the second is "${kind}", as in the catalog`, () => {
+    const [one, two] = ready([first, second], { shas: ['1', '1'] });
+    const rows = [
+      { ...one, stored: { ...one.stored, ...a } },
+      { ...two, stored: { ...two.stored, ...b } },
+    ];
+    assert.equal(kindOf(rows, 1), kind);
+  });
+}
+
+test('a picture that is only downloaded is called a file', () => {
+  const [row] = upload.rowsFor([file('a.png')], [], 1);
+  assert.equal(upload.nounOfRow(row), 'picture');
+  assert.equal(upload.nounOfRow({ ...row, asDownload: true }), 'file');
+});
+
 test('a file of an upload that is no picture is the server’s to judge, but for an empty one', () => {
   const rows = upload.rowsFor([file('a.heic'), file('b.zip', 0), file('c.png', 0)], [], 1);
   assert.deepEqual(

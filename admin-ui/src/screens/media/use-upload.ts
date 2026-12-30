@@ -2,14 +2,14 @@
 // are sent one after another, each as a change of its own (change-run.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { cancelUpload, sendFile, withinLimit } from '../../api/catalog-upload';
+import { cancelUpload, sendFile } from '../../api/catalog-upload';
 import type { AdminApi } from '../../api/client';
 import type { CoreClient } from '../../api/core';
 import { sendOriginal } from '../../api/media-files';
 import type { PlannedFile } from '../../api/media-types';
 import { ChangeRun } from './change-run';
 import { newRequestId } from './request-id';
-import { type UploadRow, isSendable, pathOf, unplanned } from './upload-rows';
+import { type UploadRow, isPartlySent, isSendable, pathOf, unplanned } from './upload-rows';
 import { callsOf } from './use-change';
 import { useReading, wholePercent } from './use-reading';
 import { type Rows, useRows } from './use-rows';
@@ -57,9 +57,7 @@ function usePlans({ core, site }: UploadTarget, { rows, update }: Rows, folder: 
 
 /** How the bytes of a row get into the storage: a picture whole, as ever; any other file as the server asks for it. */
 function storing({ api, site }: UploadTarget, { patch }: Rows, { key, file, form, stored }: UploadRow) {
-  if (form === null) {
-    return (signal: AbortSignal) => withinLimit(signal, () => sendOriginal(api, site, stored!, file, signal));
-  }
+  if (form === null) return (signal: AbortSignal) => sendOriginal(api, site, stored!, file, signal);
   const onShare = (share: number) => patch(key, { share: wholePercent(share) });
   const onSession = (session: string) => patch(key, { session });
   return (signal: AbortSignal) => sendFile(api, site, stored!, file, { signal, onShare, onSession });
@@ -94,7 +92,12 @@ function useSending(target: UploadTarget, state: Rows, folder: string, onSaved: 
     const made = { site, request: newRequestId(), procedure: 'create' as const, payload };
     const run = new ChangeRun(made, { ...callsOf(core, site), store }, (now) =>
       // After a refusal the server is asked about the path again: somebody may have taken it.
-      patch(row.key, { state: now, sentPath: payload.path, ...(now.kind === 'refused' ? { plan: null } : {}) }),
+      patch(row.key, {
+        state: now,
+        leaving: null,
+        sentPath: payload.path,
+        ...(now.kind === 'refused' ? { plan: null } : {}),
+      }),
     );
     runs.current.set(row.key, run);
     return run;
@@ -132,11 +135,18 @@ export function useUpload(target: UploadTarget, folder: string, dropped: File[],
     void add(dropped);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Leaves a file out. What the server has of it is given up. */
-  function remove({ key, session }: UploadRow) {
+  const drop = (key: number) => update((all) => all.filter((row) => row.key !== key));
+
+  /** Leaves a file out, once the server gave up what it has of it. When it did not, the row says so and stays. */
+  async function remove(row: UploadRow) {
+    const { key, session } = row;
     stopReading(key);
-    if (session !== null) void cancelUpload(target.api, session);
-    update((all) => all.filter((row) => row.key !== key));
+    if (session === null || !isPartlySent(row)) return drop(key);
+    patch(key, { leaving: 'asked' });
+    await cancelUpload(target.api, session).then(
+      () => drop(key),
+      (error: unknown) => patch(key, { leaving: { failed: messageOf(error) } }),
+    );
   }
 
   const again = { state: { kind: 'ready' } } as const;
