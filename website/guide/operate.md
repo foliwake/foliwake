@@ -62,7 +62,7 @@ with the `migration commit` command it prints; look at the [redirects](/guide/re
 
 ## Move the whole site to new code or a new default dialect
 
-Most changes are page by page, but changing `authoring` in `site.yaml` on a site with live pages is not: promoting such code is refused (`AUTHORING_DEFAULT_CHANGED`) and names this procedure. The same procedure rebuilds every page against any new code before it goes live.
+Most changes are page by page, but changing `authoring` or [`pageImage`](/reference/site-settings#page-image) in `site.yaml` on a site with live pages is not: promoting such code is refused (`AUTHORING_DEFAULT_CHANGED`, `PAGE_IMAGE_SETTING_CHANGED`) and names this procedure. The same procedure rebuilds every page against any new code before it goes live.
 
 Update the site code first. Then:
 
@@ -77,7 +77,7 @@ On a site with connected sources, if a sync rejects content that is valid only u
 
 `migration prepare` rebuilds every live page. A missing or invalid source stops it, so fix the page or name it with `--remove page-a,page-b`. Pages that are not live stay out unless named with `--add page-c`. If the preview changes before the commit, or live gets page content or code that the preview does not hold, the commit is refused: prepare and review again. Redirects that changed on live meanwhile do not stop it; live keeps them.
 
-To go back, run `foliwake release rollback` right after the commit (one step back, asked first), or `foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a default change is refused.
+To go back, run `foliwake release rollback` right after the commit (one step back, asked first), or `foliwake release rollback <sr_id> --expect <live sr_id>` with the release before it. It restores the old content and code together. `code rollback` across a change of `authoring` or `pageImage` is refused.
 
 ## After an engine upgrade {#after-an-upgrade}
 

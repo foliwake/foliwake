@@ -244,6 +244,7 @@ export function createDevSite(options: DevSiteOptions): DevSite {
       siteBlocks: { pack: code.pack, ...(problem ? { problem } : {}) },
       templates: code.templates,
       authoringDefault: code.authoringDefault,
+      pageImage: code.pageImage,
       externalLinks: code.externalLinks,
       mapper,
       sourceRoots,

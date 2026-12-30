@@ -35,7 +35,8 @@
 //   PUBLISH_PREVIEW_UNVERIFIED    expected version: the source snapshots of the reviewed preview
 //                                 are not recorded in this state database (prepare the preview again)
 //   PUBLISH_CODE_CHANGED          content + code pair: live code is not the code the
-//                                 reviewed preview was rendered with (review the preview again)
+//                                 reviewed preview was rendered with (review the preview again), or it
+//                                 changed to code with other settings for pages while they were prepared
 //   PUBLISH_PRECOMMIT_REJECTED    the caller's precommit check (run after preparation, right before
 //                                 the CAS) threw or did not answer in time; nothing was published
 //   PUBLISH_PREVIEW_RECONCILE     preview-preserve: a selected-page preview update cannot keep the
@@ -58,6 +59,7 @@
 //   AUTHORING_DEFAULT_CHANGED     code promotion / rollback: the code's default dialect (site.yaml)
 //                                 differs from live code's on a site with live pages, which needs a
 //                                 whole-site rebuild; live is unchanged
+//   PAGE_IMAGE_SETTING_CHANGED    the same for `pageImage` in site.yaml
 //   RELEASE_RECORD_TOO_LARGE      the size gate (size-gate.ts): a record of the target is over the budget that a
 //                                 Worker reads whole; refused before commit_pending, no reference moves
 //   PUBLISH_BINDING_UNAVAILABLE   a page to go live shows entities whose bound version or uses record the store no
@@ -75,6 +77,7 @@ import type { Diagnostic } from '../content/diagnostics.js';
 /** The codes above; `CODE_*` also covers repository-binding errors passed through from the site context. */
 export type PublishErrorCode =
   | 'AUTHORING_DEFAULT_CHANGED'
+  | 'PAGE_IMAGE_SETTING_CHANGED'
   | 'PUBLISH_NOT_INITIALIZED'
   | 'PUBLISH_ALREADY_INITIALIZED'
   | 'PUBLISH_BAD_REQUEST'

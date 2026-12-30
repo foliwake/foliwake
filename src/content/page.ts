@@ -7,6 +7,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkFrontmatter from 'remark-frontmatter';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
+import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import type { BlockName } from './blocks.js';
 import type { BlockPack } from './pack.js';
@@ -161,7 +162,7 @@ export interface ProcessPageOptions {
   /** How `asset:` references are resolved (page-assets.ts); absent or null: a page that has one is an error. */
   assets?: PageAssets | null | undefined;
   /** `first`: a page that names no image has the first picture of its body (page-picture.ts). Absent or null: none. */
-  pageImage?: 'first' | null | undefined;
+  pageImage?: PageImageSetting | null | undefined;
 }
 
 // No block definitions: a `blocks-v3` page may still have sections (see readSiteBlockPage).
@@ -305,7 +306,7 @@ interface RenderStep {
   diagnostics: readonly Diagnostic[];
   dialect: string | null;
   imageLoading: RenderOptions['imageLoading'];
-  pageImage: 'first' | null;
+  pageImage: PageImageSetting | null;
   assetStep: AssetStep;
 }
 

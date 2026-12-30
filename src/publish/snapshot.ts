@@ -19,6 +19,7 @@ import { type PageResult, type SiteResult, buildSite } from '../content/index.js
 import type { BlockPack } from '../content/pack.js';
 import type { PageMapper } from '../content/page-mapping.js';
 import { LOCAL_REFERENCE_ASSETS } from '../content/reference-resolve.js';
+import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { TemplateRegistry } from '@foliwake/release-formats/templates';
 import { bindingsCacheContext } from '../bindings/records.js';
 import { digestRecord } from '../shared/canonical.js';
@@ -117,13 +118,15 @@ export interface PinSnapshotOptions {
    * read against these definitions — never the working directory's — and
    * record the signatures and this code release in their metadata. Pages are
    * checked against its template registry (null: it has none) the same way, and read with the
-   * default dialect of its site.yaml (null or absent: no default).
+   * default dialect of its site.yaml (null or absent: no default), and get a page image as its
+   * `pageImage` says (null or absent: only one they name).
    */
   compilation: {
     codeRelease: string;
     pack: BlockPack | null;
     templates: TemplateRegistry | null;
     authoring?: string | null;
+    pageImage?: PageImageSetting | null;
     /** The `links.external` globs of its site.yaml (buildSite `externalLinks`). */
     externalLinks?: readonly string[];
     references?: CompiledReferences;
@@ -195,6 +198,7 @@ function compiledWith(options: PinSnapshotOptions) {
     templates: compilation.templates,
     references: referencesWith(compilation),
     authoringDefault: compilation.authoring ?? null,
+    pageImage: compilation.pageImage ?? null,
     externalLinks: compilation.externalLinks,
   };
 }

@@ -56,7 +56,7 @@ The lines between the two `---` are the front matter. They describe the page and
 | `description` | no | One sentence for search results. |
 | `authoring` | for blocks | Write `blocks-v3`. Without it the page has no blocks, unless `site.yaml` sets it for the whole site. |
 | `lang` | no | The [language](#languages) of the page, such as `en`. |
-| `image` | no | The picture of a [link preview](/guide/head-and-social-previews#a-page-s-own-preview-image). |
+| `image` | no | The picture that stands for the page in a [link preview](/guide/head-and-social-previews#a-page-s-own-preview-image) or a catalogue. Some sites take [the first picture of the page](/reference/site-settings#page-image) when it is not there. |
 
 In a connected source, [path rules](/guide/connect-google-drive#map-folders-to-page-paths) can give the path and other
 values from the names of folders and files. Then you do not write them.

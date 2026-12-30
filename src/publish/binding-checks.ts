@@ -28,7 +28,7 @@ import type { PublisherSteps } from './step-types.js';
 type BoundEntry = Pick<ContentEntry, 'page_id' | 'metadata'>;
 
 /** The pages to name in a message: at most ten, and how many more. */
-function named(pages: readonly string[]): string {
+export function named(pages: readonly string[]): string {
   const listed = pages.slice(0, 10).join(', ');
   return pages.length > 10 ? `${listed} and ${pages.length - 10} more` : listed;
 }

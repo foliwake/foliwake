@@ -4,6 +4,7 @@
 // rows and their guards are in db-rows.ts, the queries in db-intents.ts, db-invalidations.ts and
 // db-provenance.ts.
 import type { PageEvidence } from '../bindings/evidence.js';
+import type { CompilationPolicy } from './compilation-policy.js';
 import type { DialectBasis } from './dialects.js';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -190,6 +191,8 @@ export interface PublishIntent {
    * changes `target.code_release`, not this). Absent on intents from before it.
    */
   compilation_code_release?: CodeReleaseId;
+  /** The settings of that code the pages were compiled under (compilation-policy.ts); absent with no compiled page. */
+  compilation_policy?: CompilationPolicy;
   /**
    * Preview: the code release named by `preview --code`. Goes into the preview site release
    * as `prepared_for_code` when it differs from the code the release records, also on a rebase.

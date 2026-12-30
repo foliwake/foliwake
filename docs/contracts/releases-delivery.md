@@ -508,9 +508,9 @@ Additive: no migration of stored records.
 - **Computed properties (amendment 2026-12-30).** A name with a dot is a value the engine works out, never text of the
   author; no page field name has a dot. There is one, `image.src`; any other is refused with the allowed names
   (`QUERY_CONFIG_INVALID`).
-  - The cell is the URL of the page image, `entry.metadata.image` (content-components.md §2.2), or `""` when the entry
-    has none. A page field `image` listed as `image` stays the author's text. The site's `head.image` is never used: it
-    is a fallback of link previews only.
+  - The cell is the URL of the page image, `entry.metadata.image`, which the page names or `pageImage: first` chose
+    (content-components.md §2.2), or `""` when the entry has none. A page field `image` listed as `image` stays the
+    author's text. The site's `head.image` is never used: it is a fallback of link previews only.
   - On **live**, an engine media URL (`/media/<sha256>.<ext>`) is under the `delivery.assetPrefix` of the site
     release's own code release, by the rule that rewrites page bodies (§7). In a **preview** it is `/media/…`: the
     preview host serves its pages without the prefix. The entry's metadata is the same in both.
@@ -740,7 +740,26 @@ After `cd_example_02` goes live, that page still loads `components/components.js
 
 ### 6.12 Whole-site migration
 
-Strict equality leaves no page-by-page path from one HTML contract to the next, and the same holds for a change of the default dialect in `site.yaml`. The migration replaces the site as a whole, in two steps.
+**The compilation policy (amendment 2026-12-30).** Two keys of `site.yaml` decide how every page of a site is compiled:
+`authoring` (the default dialect) and `pageImage` (content-components.md §2.2). Pages compiled under different policies do
+not go live together, and one preview does not hold both:
+
+- Code with another policy than live code is not promoted or rolled back to alone while pages are live
+  (`AUTHORING_DEFAULT_CHANGED`, `PAGE_IMAGE_SETTING_CHANGED`). It goes live by the migration below. A full rollback
+  restores a pair of pages and code, so it may cross the change. Without live pages the code goes live as any other.
+- An entry records its dialect. It does not record `pageImage`, because that would change every entry and a missing image
+  proves nothing. The setting of a release's pages is read from the code that compiled them: the live release's code, and
+  for a preview `prepared_for_code`, else `code_release`. Code releases are immutable, and one without the key has the
+  setting off, so every earlier release has it off.
+- An operation that compiles pages keeps the policy of its compilation code (`compilation_policy`). A preview is refused
+  (`PUBLISH_PREVIEW_RECONCILE`) when its prepared pages, the pages kept from the preview before it or its copies of live
+  have another `pageImage` than the code it is for, also after a rebase; the dialect is compared page by page, since a
+  page may name its own. A publication that lost its CAS to code with another policy ends in `PUBLISH_CODE_CHANGED`.
+  Without evidence of the policy, pages are refused.
+- The key needs new readers first. An older engine refuses the code release, and an older origin or Worker answers `503`
+  for live pages, because it reads `site.yaml` too.
+
+Strict equality leaves no page-by-page path from one HTML contract to the next, and the same holds for a change of the compilation policy in `site.yaml`. The migration replaces the site as a whole, in two steps.
 
 **At engine deployment, before any migration.** Ordinary publication and preview fail with `PUBLISH_CONTRACT_MIGRATION_REQUIRED` from the first request, so an operator migrates straight after deploying. Existing contract 1 releases stay servable with their recorded components and templates. `code prepare` of unchanged code with a contract 1 descriptor fails. Newly prepared contract 2 code cannot be promoted over contract 1 content. Already prepared compatible contract 1 code can still be promoted, and unpublish still works. A site that never migrates stays restricted this way, and new sites start on contract 2.
 
@@ -760,7 +779,7 @@ Strict equality leaves no page-by-page path from one HTML contract to the next, 
 
 A content publication, unpublish or promotion that loses its CAS to a migration ends in `superseded`, as with a rollback.
 
-**Going back.** Immutable contract 1 releases stay and are served with their recorded versions. A full rollback restores the old pair; a code-only rollback across contracts is `INCOMPATIBLE_HTML_CONTRACT`, and across a default change `AUTHORING_DEFAULT_CHANGED`. On contract 1 live content, publish and preview are `PUBLISH_CONTRACT_MIGRATION_REQUIRED`: this engine compiles only for the current contract and never relabels entries. Unpublish still works there, and keeps contract 1. Migrate again to continue.
+**Going back.** Immutable contract 1 releases stay and are served with their recorded versions. A full rollback restores the old pair; a code-only rollback across contracts is `INCOMPATIBLE_HTML_CONTRACT`, and across a change of the compilation policy `AUTHORING_DEFAULT_CHANGED` or `PAGE_IMAGE_SETTING_CHANGED`. On contract 1 live content, publish and preview are `PUBLISH_CONTRACT_MIGRATION_REQUIRED`: this engine compiles only for the current contract and never relabels entries. Unpublish still works there, and keeps contract 1. Migrate again to continue.
 
 **New sites.** `init` starts on the current contract, with no migration.
 

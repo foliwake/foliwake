@@ -148,7 +148,7 @@ export type CodeTargetSteps = Pick<PublisherSteps, 'prepareIndexes' | 'uploadInd
 
 /** The prepared site release of a code operation. */
 export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherCore, steps: CodeTargetSteps) {
-  const { prepareIndexes, uploadIndexes, upload, refuseDefaultForSources, refuseDefaultChange } = steps;
+  const { prepareIndexes, uploadIndexes, upload, refuseDefaultForSources, refuseLivePolicyChange } = steps;
 
   // New site release = (current live content, target code), parent = live.
   // Compatibility is checked first, so an incompatible pair writes nothing.
@@ -158,7 +158,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
       throw new TypeError(`buildCodeTarget: unsupported kind ${kind}`);
     assertCompatible(live.cr, artifact);
     refuseDefaultForSources(artifact.authoring);
-    await refuseDefaultChange(live, artifact);
+    await refuseLivePolicyChange(live, artifact);
     assertTemplateRules(live.cr.entries, artifact.templates, artifact.id);
     // Live pages compiled with site block definitions, or bound to collection rules, this code changes or lacks:
     // reported, not refused. Entries are kept as they are (structured-content.md §6.8).

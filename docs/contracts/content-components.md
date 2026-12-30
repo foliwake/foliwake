@@ -59,7 +59,24 @@ Values are never coerced, so `id: 42` is a number and gives `CONTENT_FRONT_MATTE
 - Anything else is `CONTENT_FRONT_MATTER_FIELD_TYPE`: a number or boolean is not coerced ("quote it"), a mapping or a nested list is refused. (The front matter YAML has no date type: `date: 2026-11-14` is the text `"2026-11-14"`.) A value or list over its limit, or a page with more than 32 page fields, is `CONTENT_FRONT_MATTER_FIELD_LIMIT`.
 - A page field whose name is one edit away from a known key (`descripton`, `templte`), or from a page field a path mapping rule of the page's source writes (`subtopcs` next to a rule's `subtopics`), is kept, with the warning `CONTENT_FRONT_MATTER_FIELD_SUSPECT` naming the key it resembles; the page still renders.
 - Page fields carry no meaning for the engine and are not rendered in the body. Only the fields the code release's `site.yaml` lists in `head.fields` are named in the page's `<head>` when it is served, one `<meta name="foliwake:field:<name>" content="<text>">` per text (releases-delivery.md §7, amendment 2026-11-25); the stored body never changes for them. They are recorded as `entry.metadata.fields` (name → text or list, in front matter order) **only on pages that have some**, so other entries keep their digests, and a query index can list them as columns (releases-delivery.md, `query.yaml` properties). A known key never becomes a page field.
-- **Page image** (amendment 2026-12-05). The page field `image` names the page's link preview image: one path relative to the page, an art key or a catalogue reference (`asset:…`), checked and described exactly like a body image (so it is part of `media`, the source digest and the publication), with the same diagnostics, reported at the front matter with `field: "image"`; a list is `CONTENT_IMAGE_PATH`. The URL of its largest variant (`src`) is recorded as `entry.metadata.image`, **only on pages that name one**. It is the engine's own `/media/<sha256>.<ext>`, also when a CDN resizes the page's images: the CDN's URLs are in `srcset` only (§4.2). A query index gives it as `image.src` (releases-delivery.md §3.7). It stays a page field as well. Composition: releases-delivery.md §7, amendment 2026-12-05.
+- **Page image** (amendment 2026-12-05). The page field `image` names the page's link preview image: one path relative to the page, an art key or a catalogue reference (`asset:…`), checked and described exactly like a body image (so it is part of `media`, the source digest and the publication), with the same diagnostics, reported at the front matter with `field: "image"`; a list is `CONTENT_IMAGE_PATH`. The URL of its largest variant (`src`) is recorded as `entry.metadata.image`, only on pages that name one or get one from `pageImage: first` (next item). It is the engine's own `/media/<sha256>.<ext>`, also when a CDN resizes the page's images: the CDN's URLs are in `srcset` only (§4.2). A query index gives it as `image.src` (releases-delivery.md §3.7). It stays a page field as well. Composition: releases-delivery.md §7, amendment 2026-12-05.
+- **The first picture as the page image** (amendment 2026-12-30). With `pageImage: first` in `site.yaml` of the code a
+  page is compiled with, a page without the page field `image` has the first eligible picture of its body as its page
+  image: the first `<img>` in document order of the finished body, after all blocks and pictures are placed. A page
+  field `image`, also from a path mapping, always decides alone: when it is invalid its diagnostic stays and no picture
+  is chosen. `image:` with no value is no page field.
+  - Eligible: a Markdown picture, also in a link, a table, a list or a quote; a picture in an image field or in the text
+    of a site block; the picture of a hero, a lesson step or a question. It may be a file beside the page, an art key or
+    an item of the media catalog, and a GIF. A missing description (`![](…)`) does not exclude it.
+  - Not eligible: a picture the author marked as decorative (`![ ](…)`, `alt: ""` in YAML); a picture of an inline
+    reference or an entity (§3.7); a draft and a placeholder of local work; what is not in the body (a block shown as a
+    problem box, a link to a file, section metadata, the site's header and footer).
+  - Eligibility belongs to the place, not to the file: a file that is decorative at one place and content at a later one
+    is chosen for the later one.
+  - The choice adds no use, upload or input: the body, `media`, the source digest and the bindings of an entry are the
+    same with and without it. Only `metadata.image` differs, and with it the entry digest.
+  - `page check`, `dev`, preview and publication choose alike. Turning the setting on or off for a site with live pages
+    needs a whole-site migration (releases-delivery.md §6.12).
 
 ¹ Unless a path mapping of the page's source gives it (below).
 
@@ -626,7 +643,7 @@ A site defines its own blocks as data, `components/<name>/<name>.json` (fields i
 
 A page is a list of sections, on pages with the dialect `blocks-v3`. It inherits blocks-v2 block fields and heading anchors, and is allowed on a page with no site blocks. Older dialects are unchanged: there `---` is a rule. Full design and the migration: the spec "sections of a page".
 
-**Default dialect.** `site.yaml` at the root of the site code (`version: 1`, optional `authoring`, `delivery` and `links` — see [site settings](../../website/reference/site-settings.md); any other key or an invalid value refuses the code release) sets the default for the site's pages; front matter overrides it, and an empty or unknown `authoring` in front matter is an error, not the default. It is captured in the code release like `access.yaml` and not served. `page check` and `dev` read the working directory's file; preview, publish and sync read the code release's.
+**Default dialect.** `site.yaml` at the root of the site code (`version: 1`, optional `authoring`, `pageImage` (§2.2), `delivery` and `links` — see [site settings](../../website/reference/site-settings.md); any other key or an invalid value refuses the code release) sets the default for the site's pages; front matter overrides it, and an empty or unknown `authoring` in front matter is an error, not the default. It is captured in the code release like `access.yaml` and not served. `page check` and `dev` read the working directory's file; preview, publish and sync read the code release's.
 
 - The effective dialect is recorded in the entry metadata as `authoring`, and so covered by `entryDigest`: on every entry of a site with a default, and on pages naming `blocks-v3`. A site with no default keeps its entries as they were.
 - Kept preview entries are compared with the code's default before they are kept. Code changing the default on a site with live pages is refused (`AUTHORING_DEFAULT_CHANGED`).

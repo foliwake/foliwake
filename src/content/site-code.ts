@@ -17,6 +17,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { BlocksEntry } from '@foliwake/release-formats/blocks-entry';
 import type { SiteChrome } from '@foliwake/release-formats/site-chrome';
+import type { PageImageSetting } from '@foliwake/release-formats/site-config';
 import type { SiteHead } from '@foliwake/release-formats/site-head';
 import { isCodeExtension } from '@foliwake/release-formats/code-files';
 import { HTML_CONTRACT } from '@foliwake/release-formats/constants';
@@ -73,6 +74,8 @@ export interface SiteCode {
   templates: TemplateRegistry | null;
   /** the `authoring` of site.yaml; null with no file, no key or an invalid file */
   authoringDefault: string | null;
+  /** the `pageImage` of site.yaml; null with no file, no key or an invalid file */
+  pageImage: PageImageSetting | null;
   /** the `links.external` globs of site.yaml; empty with no file, no key or an invalid file */
   externalLinks: string[];
   /** the `head.fields` of site.yaml: page fields each page names in <head>; empty with no file, no key or an invalid
@@ -248,6 +251,7 @@ export async function siteCodeOf(tree: CodeTree, htmlContract: number): Promise<
     generated: isGenerated,
     templates,
     authoringDefault,
+    pageImage: settings.pageImage,
     externalLinks,
     ...(settings.redirects ? { redirects: settings.redirects } : {}),
     headFields: settings.headFields,

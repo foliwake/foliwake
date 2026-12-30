@@ -222,7 +222,7 @@ export function previewKeep(core: PublisherCore, steps: PreviewKeepSteps) {
     live: LiveState,
     baseId: SiteReleaseId,
     { selectedIds, recheck }: { selectedIds: ReadonlySet<string>; recheck: boolean },
-  ): Promise<{ kept: KeptEntries['kept']; baseCr: ContentReleaseRecord }> {
+  ): Promise<{ kept: KeptEntries['kept']; baseSr: SiteReleaseRecord; baseCr: ContentReleaseRecord }> {
     const snapshot = required(intent.snapshot, 'snapshot', intent);
     const base = await readBase(baseId, live);
     if (recheck) recheckSelected(intent, base, snapshot);
@@ -235,7 +235,7 @@ export function previewKeep(core: PublisherCore, steps: PreviewKeepSteps) {
     intent.dropped = dropped.sort();
     intent.kept_newer = keptNewer.sort();
     await checkKeptCode(base, live, kept);
-    return { kept, baseCr: base.cr };
+    return { kept, baseSr: base.sr, baseCr: base.cr };
   }
 
   return { keepFromBase };

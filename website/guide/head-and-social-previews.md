@@ -48,6 +48,15 @@ image: ./images/pricing-card.jpg
 The image goes through the same checks and resizing as the page's other images and is published with the page. The
 preview uses its largest size. A page without `image` uses the site's `image`.
 
+### The first picture of the page, without naming it {#first-picture}
+
+With `pageImage: first` in `site.yaml`, a page without `image` uses the first picture of its text. Only a page without
+one uses the site's `image`. A picture that only decorates, `![ ](./images/line.png)`, is passed over. If the first
+picture of a page is the wrong one, name another in its `image`.
+
+On a site with live pages, turning this on builds every page again: see
+[how, and what counts as the first picture](/reference/site-settings#page-image).
+
 ## A catalogue with pictures
 
 A list of pages can show the same pictures. Add `image.src` to an index in `query.yaml`:
@@ -56,8 +65,8 @@ A list of pages can show the same pictures. Add `image.src` to an index in `quer
 properties: [title, image.src]
 ```
 
-Each row of the index then has the address of the page's picture, or `""` for a page without `image`; the site's
-`image` is not used there:
+Each row of the index then has the address of the page's picture, named or [the first one](#first-picture), or `""` for
+a page without one; the site's `image` is not used there:
 
 ```json
 { "path": "/pricing", "title": "Pricing", "image.src": "/media/3f1c….jpg" }
