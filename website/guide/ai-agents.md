@@ -113,8 +113,8 @@ The repository has a skill for agents,
 
 `foliwake create` and `npm create foliwake` put a copy into a new project, in `.agents/skills/foliwake-authoring/`, and
 write an `AGENTS.md` that tells an agent to read it first. Agents that load skills from `.agents/skills/` find it by
-themselves. Others, such as Claude Code, which looks in `.claude/skills/`, are led to it by `AGENTS.md`; if yours does not
-read that file, name the skill in your request.
+themselves. Others look in a folder of their own, for example `.claude/skills/`, and are led to it by `AGENTS.md`; if
+yours does not read that file, name the skill in your request.
 
 - For a project without the skill, copy the folder from the repository and add the pointer to its `AGENTS.md`.
 - Do not edit the copy. Nothing updates it: replace it with the folder of the repository when you update Foliwake.
