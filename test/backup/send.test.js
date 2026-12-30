@@ -409,7 +409,8 @@ describe('an upload that is disturbed', () => {
   );
 
   test('an archive that changes while it is sent is no copy', T, async () => {
-    const changing = await makeArchive(tmp, { size: PART + 1000 });
+    // Large enough that it is still being read when the first part goes: a copy read whole before would be right.
+    const changing = await makeArchive(tmp, { size: 3 * PART });
     s3.state.fault = ({ kind }) => void (kind === 'create' && appendFileSync(changing.file, 'more')) ?? null;
     assert.match(await messageOf(send({ archive: changing.file })), /changed while it was sent/);
     assertNothingKept();
