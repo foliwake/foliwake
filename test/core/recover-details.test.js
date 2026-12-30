@@ -106,6 +106,26 @@ for (const [name, [kind, intents]] of Object.entries(WORK)) {
   });
 }
 
+test('an operation that cannot be recovered does not hold up the others', async () => {
+  const lost = await stopped('preview', [intentOf('op_lost', 'preview')]);
+  lost.table.close();
+  reduceRows(settings.dbPath);
+  const other = await stopped('preview', [intentOf('op_other', 'preview')]);
+  const waiting = await stopped('publish', [intentOf('op_live', 'content_publish')]);
+  const { table } = waiting;
+  try {
+    const outcome = { state: 'succeeded', result: {}, delivery: { state: 'pending' } };
+    table.finish(waiting.id, waiting.generation, outcome, new Date());
+    await assert.rejects(recoverSite(runtime(), site, { waitMs: null }), { code: 'OPERATION_DETAILS_REMOVED' });
+    const stateOf = (id) => table.get('acme', id).operation.state;
+    assert.deepEqual([stateOf(lost.id), stateOf(other.id)], ['running', 'succeeded']);
+    assert.deepEqual(table.get('acme', waiting.id).operation.delivery, { state: 'done' });
+  } finally {
+    table.close();
+    other.table.close();
+  }
+});
+
 test('a pending delivery is settled from the facts, with and without the lists', async () => {
   for (const isReduced of [false, true]) {
     settings.dbPath = path.join(dir, `delivery-${isReduced}.sqlite`);

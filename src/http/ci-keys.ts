@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import type { Grant } from '../core/grants.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import { hashOf } from './auth-store.js';
 
 const SCHEMA = `
@@ -74,7 +75,7 @@ export class CiKeyStore {
   /** `file`: our accounts database. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
-    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+    useWal(this.#db);
     this.#db.exec(SCHEMA);
     this.#addExpiryColumn();
   }

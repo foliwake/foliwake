@@ -4,6 +4,8 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { useWal } from '../shared/sqlite-wal.js';
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS device_requests (
   device_hash TEXT PRIMARY KEY,
@@ -94,7 +96,7 @@ export class AuthStore {
   /** `file`: our accounts database, made private by the server's auth set-up. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
-    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+    useWal(this.#db);
     this.#db.exec(SCHEMA);
     this.#addClientAddressColumn();
   }

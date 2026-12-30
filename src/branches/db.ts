@@ -6,6 +6,7 @@ import path from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
 import type { CodeReleaseId, OperationId } from '../publish/records.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { StoreToken } from '../store/types.js';
 import type { BranchLabel, BranchOperationKind, BranchSelectionRecord, SelectionId, SequenceLogEntry } from '@foliwake/release-formats/branches';
 
@@ -109,9 +110,8 @@ CREATE TABLE IF NOT EXISTS branch_history (
 export function openBranchDatabase(dbPath: string): BranchDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  // busy_timeout first: switching to WAL needs a lock, and a second process
-  // opening the database during another's write must wait, not fail.
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+  useWal(db); // a second process that opens the database meanwhile waits, it does not fail
+  db.exec('PRAGMA synchronous = FULL');
   db.exec(SCHEMA);
   const stmt = new Map<string, StatementSync>();
   const q = (sql: string): StatementSync => {

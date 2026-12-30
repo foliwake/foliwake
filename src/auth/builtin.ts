@@ -12,6 +12,7 @@ import { magicLink } from 'better-auth/plugins';
 import { pageFontResponse } from '../shared/page-assets.js';
 import { PLAIN_PAGE_CSP, plainPage } from '../shared/plain-page.js';
 import { RateLimit } from '../shared/rate-limit.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { AuthenticationAdapter, Identity } from './adapter.js';
 import type { MailSender } from './mail.js';
 
@@ -70,7 +71,7 @@ async function betterAuthRoute(handler: (request: Request) => Promise<Response>,
  */
 function openAuthDatabase(file: string): DatabaseSync {
   const database = new DatabaseSync(file);
-  database.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+  useWal(database);
   return database;
 }
 

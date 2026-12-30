@@ -84,6 +84,25 @@ export interface Submission {
   /** What the retry key is checked against, when the input stored is not the request itself; default the input. */
   request?: unknown;
   idempotencyKey: string | null;
+  /** Refuses a new request (it throws). A retry of an accepted one is not asked again: what it named may be gone. */
+  check?: () => void | Promise<void>;
+}
+
+/** Whether an earlier request has this retry key: `accept` answers that one, or refuses another request with it. */
+function isRetry(table: OperationTable, { site, kind, idempotencyKey }: Submission): boolean {
+  return idempotencyKey !== null && table.byKey(site.id, kind, idempotencyKey) !== null;
+}
+
+/** The table of the site's operations, once the request may be accepted; closed again when it is refused. */
+async function tableFor(submission: Submission, dbPath: string): Promise<OperationTable> {
+  const table = await openOperationTable(dbPath);
+  try {
+    if (!isRetry(table, submission)) await submission.check?.();
+    return table;
+  } catch (error) {
+    table.close();
+    throw error;
+  }
 }
 
 export const DEFAULT_LEASE_MS = 30_000;
@@ -182,7 +201,7 @@ export function createExecutor({ handlers, leaseMs = DEFAULT_LEASE_MS, heartbeat
   // acceptance run without an await between them: a request is refused, or accepted and running.
   async function admit(submission: Submission): Promise<Operation> {
     const settings = await submission.runtime.siteSettings(submission.site.id);
-    const table = await openOperationTable(settings.dbPath);
+    const table = await tableFor(submission, settings.dbPath);
     if (closing.signal.aborted) {
       table.close();
       throw new Error('the executor is closed');

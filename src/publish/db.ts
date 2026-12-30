@@ -27,6 +27,7 @@ import type {
 } from './db-rows.js';
 import { createSchema } from './db-schema.js';
 import type { Digest } from '../shared/canonical.js';
+import { useWal } from '../shared/sqlite-wal.js';
 import type { StoreToken } from '../store/types.js';
 import type {
   Channel,
@@ -349,9 +350,8 @@ export function openDatabase(
 ): PublisherDatabase {
   if (dbPath !== ':memory:') mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
-  // busy_timeout first: switching to WAL needs a lock, and a second process
-  // opening the database during another's write must wait, not fail.
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
+  useWal(db); // a second process that opens the database meanwhile waits, it does not fail
+  db.exec('PRAGMA synchronous = FULL');
   createSchema(db);
   return wrap(db, onIntentInserted);
 }

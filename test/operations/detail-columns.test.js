@@ -3,12 +3,11 @@
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { text } from 'node:stream/consumers';
+import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -49,37 +48,84 @@ async function oldSite() {
 }
 
 const ENGINE = fileURLToPath(new URL('../../dist/', import.meta.url));
-// Each process says that it is ready, and opens the database when all are.
+// For each database that it is told: `<moment> <file>`. All processes wait for the same moment, then open it.
 const OPENER = `
-  const [engine, file] = process.argv.slice(1);
+  import { createInterface } from 'node:readline';
+  const [engine] = process.argv.slice(1);
   const { openDatabase } = await import(engine + 'publish/db.js');
   const { openOperationTable } = await import(engine + 'core/operations/table.js');
+  const { openBranchDatabase } = await import(engine + 'branches/db.js');
+  const opened = async (file) => {
+    const db = openDatabase(file);
+    const table = await openOperationTable(file);
+    const branches = openBranchDatabase(file);
+    const states = [db.loadIntent('op_old').state, table.get('docs', 'co_old').operation.state];
+    states.push(branches.inStates(['done']).length);
+    for (const one of [branches, table, db]) one.close();
+    return states.join(' ');
+  };
   console.log('ready');
-  await new Promise((resolve) => process.stdin.once('data', resolve));
-  const db = openDatabase(file);
-  const table = await openOperationTable(file);
-  console.log(db.loadIntent('op_old').state, table.get('docs', 'co_old').operation.state);
-  table.close();
-  db.close();
-  process.exit(0);`;
+  for await (const line of createInterface({ input: process.stdin })) {
+    const [moment, file] = line.split('\\t');
+    while (Date.now() < Number(moment));
+    console.log(await opened(file).catch((error) => 'failed: ' + error.message));
+  }`;
 
-test('several processes open an old database at once: each works, and each column is there once', T, async () => {
-  const { dbPath } = await oldSite();
-  const args = ['--no-warnings', '--input-type=module', '-e', OPENER, ENGINE, dbPath];
+/** What each of four processes says when all of them open these databases, one after the other, at the same moments. */
+async function openedTogether(files) {
+  const args = ['--no-warnings', '--input-type=module', '-e', OPENER, ENGINE];
   const children = Array.from({ length: 4 }, () =>
     spawn(process.execPath, args, { stdio: ['pipe', 'pipe', 'inherit'] }),
   );
   try {
-    const answers = children.map((child) => text(child.stdout));
-    await Promise.all(children.map((child) => once(child.stdout, 'readable')));
-    for (const child of children) child.stdin.write('open');
-    for (const answer of answers) assert.equal(await answer, 'ready\ndone succeeded\n');
+    const lines = children.map((child) => createInterface({ input: child.stdout })[Symbol.asyncIterator]());
+    const next = async () => (await Promise.all(lines.map((line) => line.next()))).map(({ value }) => value);
+    assert.deepEqual(await next(), ['ready', 'ready', 'ready', 'ready']);
+    const answers = [];
+    for (const file of files) {
+      const moment = Date.now() + 20;
+      for (const child of children) child.stdin.write(`${moment}\t${file}\n`);
+      answers.push(...(await next()));
+    }
+    return answers;
   } finally {
     for (const child of children) child.kill('SIGKILL');
   }
+}
+
+function assertOneOfEach(dbPath) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  for (const [table, column] of LATER_COLUMNS) assert.equal(columnCount(db, table, column), 1, `${table}.${column}`);
+  try {
+    for (const [table, column] of LATER_COLUMNS) assert.equal(columnCount(db, table, column), 1, `${table}.${column}`);
+  } finally {
+    db.close();
+  }
+}
+
+test('several processes open an old database at once: each works, and each column is there once', T, async () => {
+  const { dbPath } = await oldSite();
+  assert.deepEqual(new Set(await openedTogether([dbPath])), new Set(['done succeeded 0']));
+  assertOneOfEach(dbPath);
+});
+
+/** As a backup has it: a copy without a write-ahead log, which the first connection has to turn on. */
+function restoredCopy(from, to) {
+  const db = new DatabaseSync(from, { readOnly: true });
+  db.prepare('VACUUM INTO ?').run(to);
   db.close();
+  const copy = new DatabaseSync(to, { readOnly: true });
+  assert.equal(copy.prepare('PRAGMA journal_mode').get().journal_mode, 'delete');
+  copy.close();
+  return to;
+}
+
+test('several processes open a database that was just restored: none finds it locked', T, async () => {
+  const { dbPath, stateDir } = await oldSite();
+  const copies = Array.from({ length: 24 }, (_, i) =>
+    restoredCopy(dbPath, path.join(stateDir, `restored-${i}.sqlite`)),
+  );
+  assert.deepEqual(new Set(await openedTogether(copies)), new Set(['done succeeded 0']));
+  for (const copy of copies) assertOneOfEach(copy);
 });
 
 test('an old row is whole: nothing says that its lists were removed', T, async () => {

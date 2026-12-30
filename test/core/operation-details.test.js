@@ -29,6 +29,12 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
   const status = () => s.core.sites.status({ site: s.site });
   const changes = (preview) => s.core.channels.changes({ site: s.site, preview, detail: true });
 
+  /** The live code for a branch, without its commit: the engine looks up which one it was prepared from. */
+  async function selectLiveCode(branch) {
+    const code = (await status()).live.code_release;
+    return s.core.branches.update({ site: s.site, branch, from: { code }, expect: { selection: null } });
+  }
+
   /** A push, a scoped sync, a preview of every page and a publication of a folder, each with a retry key. */
   async function makeHistory() {
     const { site, core } = s;
@@ -49,9 +55,10 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     const expect = { preview: previewed.result.siteRelease };
     const publish = { site, select: { folders: ['/lessons'] }, expect, idempotencyKey: 'publish-0001' };
     const published = await finished(await core.channels.publish(publish));
+    const branched = await finished(await selectLiveCode('before'));
     await s.push({ 0: 3, 1: 1 }); // the preview is ahead of live again
     await finished(await core.channels.preview({ site, pages: null, expect }));
-    return { requests: { push, sync, publish }, first: { pushed, synced, previewed, published } };
+    return { requests: { push, sync, publish }, first: { pushed, synced, previewed, published, branched } };
   }
 
   before(async () => {
@@ -141,6 +148,13 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     assert.deepEqual(await changes(earlier.preview), earlier.changes);
   });
 
+  test('the commit that code was prepared from is known, for a branch that selects the code', async () => {
+    const { codeRelease, sourceRevision, state } = (await finished(await selectLiveCode('after'))).result;
+    const before = first.branched.result;
+    assert.match(sourceRevision, /^git:[0-9a-f]{40}$/);
+    assert.deepEqual([codeRelease, sourceRevision, state], [before.codeRelease, before.sourceRevision, 'done']);
+  });
+
   function run(...args) {
     const env = { ...process.env, NODE_NO_WARNINGS: '1', NO_COLOR: '1' };
     const command = [CLI, ...args, '--config', s.configFile];
@@ -171,5 +185,25 @@ describe('operations whose lists were removed', { timeout: 240_000 }, () => {
     const publish = { site: s.site, pages: ['p001'], expect: { preview: made.result.siteRelease } };
     assert.equal((await finished(await s.core.channels.publish(publish))).state, 'succeeded');
     assert.equal('detailsRemovedAt' in (await get(made.id)), false);
+  });
+
+  test('a retry of a scoped sync is answered also when its page is gone; a new request is refused', async () => {
+    const whole = { ...requests.sync, idempotencyKey: 'sync-0002' };
+    const answered = await finished(await s.core.sources.sync(whole));
+    const { selected } = (await s.core.sources.list({ site: s.site })).sources[0];
+    const files = lessonFiles(COUNT).filter(({ path: file }) => !file.includes('p002'));
+    const push = { site: s.site, source: 'content', files, expect: { selected: selected.snapshot } };
+    await finished(await s.core.sources.push(push));
+    assert.deepEqual(await s.core.sources.sync(whole), answered);
+    assert.deepEqual(await s.core.sources.sync(requests.sync), expectedNow(first.synced));
+    const refusals = {
+      SYNC_SCOPE_UNKNOWN_PAGE: { ...whole, idempotencyKey: 'sync-0003' },
+      IDEMPOTENCY_CONFLICT: { ...whole, scope: { pages: ['p001'] } },
+    };
+    for (const [code, request] of Object.entries(refusals)) {
+      assert.equal((await coreErrorOf(s.core.sources.sync(request))).coreError.code, code);
+    }
+    const { idempotencyKey: _key, ...withoutKey } = whole;
+    assert.equal((await coreErrorOf(s.core.sources.sync(withoutKey))).coreError.code, 'SYNC_SCOPE_UNKNOWN_PAGE');
   });
 });

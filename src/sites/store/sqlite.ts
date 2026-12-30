@@ -9,6 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { ACCOUNTS_SCHEMA } from '../../accounts/store.js';
+import { useWal } from '../../shared/sqlite-wal.js';
 import { DEFAULT_ORG } from '../org.js';
 import { removeSite } from './site-removal.js';
 import type { SiteRemoval, SiteRemoveResult } from './types.js';
@@ -63,7 +64,8 @@ export class SqliteSiteStore implements SiteStore {
   constructor(file: string, private readonly now: () => number = Date.now) {
     if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     this.#db = new DatabaseSync(file);
-    this.#db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    useWal(this.#db);
+    this.#db.exec('PRAGMA foreign_keys = ON');
     this.#db.exec(ACCOUNTS_SCHEMA);
     this.#db.exec(SCHEMA);
   }

@@ -33,9 +33,13 @@ export async function pagesSite({ count, store = localStoreConfig(), site = 'les
   // A folder (`file://…`) needs neither keys nor a store that runs.
   const isFolder = store.endpoint.startsWith('file:');
   const keys = { region: store.region, accessKeyEnv: 'FP_TEST_ACCESS_KEY', secretKeyEnv: 'FP_TEST_SECRET_KEY' };
-  if (!isFolder) Object.assign(process.env, { FP_TEST_ACCESS_KEY: store.accessKeyId, FP_TEST_SECRET_KEY: store.secretAccessKey });
+  if (!isFolder) {
+    process.env.FP_TEST_ACCESS_KEY = store.accessKeyId;
+    process.env.FP_TEST_SECRET_KEY = store.secretAccessKey;
+  }
   const configFile = path.join(dir, 'foliwake.config.json');
-  const provisioning = { sitesDir: 'sites', stateDir: 'state', storage: { endpoint: store.endpoint, bucket: `${prefix}-{site}`, createBucket: true, ...(isFolder ? {} : keys) } };
+  const place = { endpoint: store.endpoint, bucket: `${prefix}-{site}`, createBucket: true };
+  const provisioning = { sitesDir: 'sites', stateDir: 'state', storage: isFolder ? place : { ...place, ...keys } };
   await writeFile(configFile, `${JSON.stringify({ version: 1, addresses: { liveDomain: 'live.test', previewDomain: 'preview.test', scheme: 'http' }, sites: [], provisioning }, null, 2)}\n`);
   const workspace = await createWorkspace();
   let code;

@@ -96,25 +96,41 @@ const titleOf = (entry: Entry | undefined): string | null => {
 
 export { type RecordedPreview, recordedPreview };
 
+interface RecordedAttempt {
+  state: string;
+  createdAt: string;
+  code: string | null;
+  message: string | null;
+  release: string | null;
+}
+
+const NEWEST_PREVIEW = `
+  SELECT state, intent, created_at, message FROM operations
+  WHERE kind = 'preview' ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+
+const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
+function recordedAttempt(row: Record<string, unknown>): RecordedAttempt {
+  const intent = storedFacts(row.intent);
+  return {
+    state: String(row.state),
+    createdAt: String(row.created_at),
+    code: textOrNull(intent?.error_code),
+    message: textOrNull(row.message),
+    release: isObject(intent?.target) ? textOrNull(intent.target.site_release) : null,
+  };
+}
+
 /** The newest preview operation of the state database (any state): what the CLI or any admin process last tried. */
-async function latestRecordedAttempt(dbPath: string): Promise<{ state: string; createdAt: string; code: string | null; message: string | null; release: string | null } | null> {
+async function latestRecordedAttempt(dbPath: string): Promise<RecordedAttempt | null> {
   if (!existsSync(dbPath)) return null;
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
     db.exec('PRAGMA busy_timeout = 5000;');
     const hasTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'operations'").get();
-    if (!hasTable) return null;
-    const row = db.prepare("SELECT state, intent, created_at, message FROM operations WHERE kind = 'preview' ORDER BY created_at DESC, rowid DESC LIMIT 1").get() as { state: unknown; intent: unknown; created_at: unknown; message: unknown } | undefined;
-    if (!row) return null;
-    const intent = storedFacts(row.intent);
-    return {
-      state: String(row.state),
-      createdAt: String(row.created_at),
-      code: typeof intent?.error_code === 'string' ? intent.error_code : null,
-      message: typeof row.message === 'string' ? row.message : null,
-      release: isObject(intent?.target) && typeof intent.target.site_release === 'string' ? intent.target.site_release : null,
-    };
+    const row = hasTable && db.prepare(NEWEST_PREVIEW).get();
+    return row ? recordedAttempt(row) : null;
   } finally {
     db.close();
   }

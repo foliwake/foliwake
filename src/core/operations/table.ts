@@ -10,6 +10,7 @@ import type { DatabaseSync } from 'node:sqlite';
 
 import { traceLink } from '../../observability/trace-link.js';
 import { addColumn, addMissingColumn } from '../../shared/sqlite-columns.js';
+import { useWal } from '../../shared/sqlite-wal.js';
 import { refusal } from '../errors.js';
 import { type Delivery, FINISHED_STATES, type Operation, type OperationKind, type OperationState, type Step, type Warning, operationKindSchema } from './schemas.js';
 
@@ -135,7 +136,7 @@ export async function openOperationTable(dbPath: string) {
   // Loaded here, like the publisher: importing node:sqlite warns on Node 22.
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(dbPath);
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+  useWal(db);
   db.exec(SCHEMA);
   addMissingColumn(db, 'core_operations', 'trace_id', 'TEXT');
   addMissingColumn(db, 'core_operations', 'details_removed_at', 'TEXT');
@@ -165,6 +166,17 @@ function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
 const HELD = 'id = ? AND claim_generation = ?';
 // A result is not written over one whose lists were removed: the row says that it is without them.
 const HELD_AND_WHOLE = `${HELD} AND details_removed_at IS NULL`;
+const FINISH = `
+  UPDATE core_operations
+  SET state = ?, result = ?, error = ?, warnings = ?, delivery = ?, steps = COALESCE(?, steps), cancellable = 0,
+      finished_at = ?, lease_until = CASE WHEN ? = 'unknown' THEN 0 ELSE lease_until END
+  WHERE ${HELD_AND_WHOLE}`;
+
+/** The values of FINISH before the claim, in its order. */
+function finishValues({ state, result, error, warnings, delivery, steps }: Outcome, now: Date) {
+  const finishedAt = FINISHED_STATES.has(state) ? now.toISOString() : null;
+  return [state, json(result), json(error), json(warnings), json(delivery), json(steps), finishedAt, state];
+}
 
 function operationTable(db: DatabaseSync) {
   const one = (sql: string, ...args: Array<string | number | null>): OperationRow | null => {
@@ -277,8 +289,7 @@ function operationTable(db: DatabaseSync) {
 
     /** `unknown`: the worker stopped without knowing, so recovery may take the row at once. */
     finish(id: string, generation: number, outcome: Outcome, now: Date): boolean {
-      const finishedAt = FINISHED_STATES.has(outcome.state) ? now.toISOString() : null;
-      return db.prepare(`UPDATE core_operations SET state = ?, result = ?, error = ?, warnings = ?, delivery = ?, steps = COALESCE(?, steps), cancellable = 0, finished_at = ?, lease_until = CASE WHEN ? = 'unknown' THEN 0 ELSE lease_until END WHERE ${HELD_AND_WHOLE}`).run(outcome.state, json(outcome.result), json(outcome.error), json(outcome.warnings), json(outcome.delivery), json(outcome.steps), finishedAt, outcome.state, id, generation).changes === 1;
+      return db.prepare(FINISH).run(...finishValues(outcome, now), id, generation).changes === 1;
     },
 
     /** The cache refresh after the commit; the claim still decides who writes. */

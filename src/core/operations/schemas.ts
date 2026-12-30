@@ -98,8 +98,8 @@ export function operationSchemaOf<R extends z.ZodType>(result: R) {
     startedAt: z.string(),
     finishedAt: z.string().optional(),
     /**
-     * When the lists of this old operation were removed. Everything else is as it was: an empty list with a count in
-     * `removedCounts` was not empty then, and an operation without a result never had one.
+     * When the lists of this old operation were removed. Everything else is as it was: `removedCounts` says how many
+     * entries each list had, also none, and an operation without a result never had one.
      */
     detailsRemovedAt: z.string().optional(),
     /** Its trace, recorded only while traces are exported; `url` when FOLIWAKE_TRACE_URL_TEMPLATE is set. */
