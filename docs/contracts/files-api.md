@@ -140,8 +140,10 @@ Content-Length: <bytes>            (required; at most partBytes, else 413 UPLOAD
 A server process holds at most 128 MiB of whole bodies at once, of files of every kind, from sign-in keys and dashboard
 sessions together, counted by their declared size before a byte is read and given back when the request ends, however it
 ends (one body larger than that is taken alone). Over it the request is refused at once: `503 FILE_UPLOADS_BUSY`,
-`Retry-After: 5` and `retryAfter` in the answer. The completion of an upload session counts what the check of its format
-holds at once: the whole file of a format that is checked whole, else its first bytes.
+`Retry-After: 5` and `retryAfter` in the answer. The completion of an upload session counts what its check holds of the
+file at once: all of a picture and of a format that is checked whole, else its first bytes. So does the check of a stored
+object without a receipt. That one waits for room, as long as a check may take, since a batch may name many of them;
+then the request fails without a verdict ([below](#a-whole-check-without-a-verdict)).
 
 The body is held in memory, its size and SHA-256 compared with the path, its format checked, then written
 create-only (an existing object must hold the same bytes) and its receipt written. `200 {"status": "present",
@@ -282,10 +284,11 @@ into a release. The kind's limit on the site still holds before any byte.
 - **Its only lasting result is the receipt**, read back before any answer says `present`. No progress and no refusal is
   stored. The process that ran the check remembers the last 100 that ended without a receipt, for 10 minutes: it answers
   `refused` with the code and message, or `CHECK_UNFINISHED`. Another process, or the same one after a restart, answers
-  `unverified`. A receipt always wins, whoever wrote it. While a refusal is remembered no upload of the same stored file
-  starts its check again: a batch with `operation: "upload"` answers `refused` too, and a completion that finds the file
-  stored `409` with the code. So asking again does not keep other files waiting. A check without a verdict is started
-  again by the next upload, and so is that of a file which had gone from the storage and is written anew.
+  `unverified`. A receipt always wins, whoever wrote it. While a refusal is remembered and the object it was found of
+  is still the one that is stored, no upload of the file starts its check again: a batch with `operation: "upload"`
+  answers `refused` too, and a completion that finds the file stored `409` with the code. So asking again does not
+  keep other files waiting. A check without a verdict is started again by the next upload, and so is that of an object
+  that was written anew or replaced.
 - Its parts go to the store's multipart upload, never to the server's disk. `complete` compares the digest, joins the
   parts, writes no receipt and starts the check.
 - `FILE_STORE_NO_MULTIPART` refuses it, before any byte, on a store without create-only multipart uploads (a local

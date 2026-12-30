@@ -48,7 +48,7 @@ export interface UploadContext {
   principal: string;
   /** What the files are for; a session of one purpose is unknown to the other. */
   purpose: UploadPurpose;
-  /** The bytes of pictures this process holds whole while it receives and checks them. */
+  /** The bytes of files this process holds whole while it receives and checks them. */
   bodies: BodyBudget;
   /** How the whole check of a file is run: refused when the pool is full, stopped when the client goes away. */
   run?: CheckRun;

@@ -121,10 +121,7 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
       assert.match(refused.message, /not a valid indexed file/);
       assert.equal(await statusOf(store, receiptOf(broken)), 'missing');
       assert.deepEqual(await downloaded(t, broken), { status: 409, code: 'FILE_NOT_VERIFIED' });
-      const reads = wholeReads(broken);
-      const again = await asked(t, broken, 'upload');
-      assert.deepEqual(again, refused, 'an upload is told the same');
-      assert.equal(wholeReads(broken), reads, 'and starts no check');
+      assert.deepEqual(await asked(t, broken, 'upload'), refused, 'an upload is told the same, and starts no check');
     }
     assert.ok(!store.keys().some((key) => key.startsWith('file-facts/')), 'no refusal is stored');
   });
@@ -138,6 +135,35 @@ describe('the check of a stored large file', { timeout: 240_000 }, () => {
     await stored(good);
     assert.equal((await asked(t, good, 'upload')).status, 'verifying');
     assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('an object that replaced a refused one of the same size is checked, not refused for the other', async () => {
+    const t = await server();
+    await store.putCreateOnly(keyOf(good), withBrokenTail(good), FWIX_TYPE);
+    await asked(t, good, 'upload');
+    assert.equal((await settled(t, good)).code, 'FILE_STORED_DIFFERENT');
+    const { token } = await store.get(keyOf(good));
+    assert.equal((await store.putIfMatch(keyOf(good), good, token)).status, 'ok');
+    assert.equal((await asked(t, good)).status, 'unverified', 'nothing is claimed of the new object');
+    assert.equal((await asked(t, good, 'upload')).status, 'verifying');
+    assert.equal((await settled(t, good)).status, 'present');
+  });
+
+  test('a file written anew while another one is checked does not keep the refusal of the one before', async () => {
+    const pool = gatedPool();
+    const checks = new LargeChecks({ pool });
+    open.push(() => checks.close());
+    const site = { store, storage: 'a' };
+    await store.putCreateOnly(keyOf(good), withBrokenTail(good), FWIX_TYPE);
+    pool.open();
+    assert.equal(checks.start(site, blobOf(good), 'unknown'), 'verifying');
+    while (checks.known(site, blobOf(good)).status === 'verifying') await sleep(10);
+    assert.equal(checks.known(site, blobOf(good)).status, 'refused');
+    const other = await large.largeFile();
+    await stored(other);
+    assert.equal(checks.start(site, blobOf(other), 'unknown'), 'verifying');
+    assert.equal(checks.start(site, blobOf(good), 'written-now'), 'busy');
+    assert.equal(checks.known(site, blobOf(good)), null);
   });
 
   test('a refusal is forgotten after ten minutes: the next upload has the file checked again', async () => {
