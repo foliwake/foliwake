@@ -1,5 +1,6 @@
-// The file of the current version of an item that is no picture, chosen again because the storage lost it. Only the very
-// same bytes can take its place; they are compared before anything is sent. The catalog is not asked and does not change.
+// The file of the current version of an item that is no picture, chosen again because the storage lost it. Only the
+// very same bytes can take its place; they are compared before anything is sent. The catalog is not asked and does
+// not change.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { sendFile } from '../../api/catalog-upload';
