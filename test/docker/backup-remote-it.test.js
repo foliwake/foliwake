@@ -1,6 +1,6 @@
 // A lost server comes back from its copy in a bucket, against a real Docker engine, a real S3 service (SeaweedFS) and
-// the real `age` of the image; opt-in like instance-backup-it.test.js: FOLIWAKE_DOCKER_IT_IMAGE=<a Foliwake server image>.
-// The other computer has backup.env, the private key and the image, nothing else.
+// the real `age` of the image; opt-in like instance-backup-it.test.js: FOLIWAKE_DOCKER_IT_IMAGE=<a Foliwake server
+// image>. The other computer has backup.env, the private key and the image, nothing else.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

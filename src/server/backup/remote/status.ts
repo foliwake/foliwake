@@ -1,6 +1,6 @@
 // `foliwake data backup-status`: is there a good copy, and is it new enough? From the state file, or from the bucket,
-// which knows better: a copy can be gone there. Asked are its presence and its size; its bytes are not read again, which
-// only a fetch does.
+// which knows better: a copy can be gone there. Asked are its presence and its size; its bytes are not read again: only
+// a fetch does that.
 import path from 'node:path';
 
 import { DataBackupError } from '../data-files.js';

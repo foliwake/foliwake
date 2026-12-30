@@ -1,5 +1,5 @@
-// No copy goes into the storage of a site (src/server/backup/remote/own-storage.ts), whichever server the site is of and
-// whatever the archive knows: `data backup-send` and `data backup-check` look for what every such storage has.
+// No copy goes into the storage of a site (src/server/backup/remote/own-storage.ts), whichever server the site is of
+// and whatever the archive knows: `data backup-send` and `data backup-check` look for what every such storage has.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
