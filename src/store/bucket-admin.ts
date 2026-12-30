@@ -11,6 +11,7 @@ import { fileBucketRoot, isFileEndpoint } from '../sites/storage-config.js';
 import { countLocal, deleteLocalObjects, hasLocalObject, listLocalPage, localFreeBytes } from './local-admin.js';
 import { openStore } from './open.js';
 import { createS3Store, type S3StoreOptions } from './s3.js';
+import { isWholeList } from './whole-list.js';
 
 /** One object of a listing. `sha256`: the hash the local store recorded (hex); S3 listings have none. */
 export interface BucketObject {
@@ -32,6 +33,18 @@ export interface ListOptions {
   prefix?: string;
   /** Only keys after this one, in byte order ('' or absent: from the start). */
   after?: string;
+  /**
+   * For a caller to whom "not listed" must mean "not there" (S3): a missing bucket is an error too, and so is a page
+   * that is not a whole list (InvalidListing). A service can answer 200 with less than that.
+   */
+  strict?: boolean;
+}
+
+/** An answer to a listing that does not say what is in the bucket. */
+export class InvalidListing extends Error {
+  constructor() {
+    super('the answer to a listing is not a valid list');
+  }
 }
 
 export interface BucketAdmin {
@@ -222,14 +235,16 @@ const isAfter = (key: string, after: string): boolean => after === '' || compare
 
 /** ListObjectsV2 under `prefix`, page by page (a missing bucket: no pages). */
 async function* listS3(client: AwsClient, base: string, options: ListOptions): AsyncGenerator<BucketObject[]> {
-  const { prefix = '', after = '' } = options;
+  const { prefix = '', after = '', strict = false } = options;
   let continuation: string | null = null;
   for (let page = 0; page < 1_000_000; page += 1) {
     const res = await fetch(await client.sign(listUrl(base, prefix, after, continuation), { method: 'GET' }));
     const xml = await res.text();
-    if (res.status === 404) return;
+    if (res.status === 404 && !strict) return;
     if (res.status !== 200) throw new Error(`listing the bucket failed with ${res.status}`);
-    const { items, next } = parseListPage(xml);
+    const listed = parseListPage(xml);
+    const { items, next } = listed;
+    if (strict && !isWholeList(xml, items.length, next)) throw new InvalidListing();
     // Never a key outside the prefix or before the cursor, whatever the service answered.
     const kept = items.filter((item) => item.key !== '' && item.key.startsWith(prefix) && isAfter(item.key, after));
     if (kept.length > 0) yield kept;

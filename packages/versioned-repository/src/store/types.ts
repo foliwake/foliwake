@@ -49,6 +49,11 @@ export interface StreamPutOptions {
    * its write is done. A write tried again tells its bytes again. Any other store tells nothing.
    */
   onWritten?: (bytes: number) => void;
+  /**
+   * The body's MD5 (base64), sent with a part as Content-MD5: S3 takes no write into a bucket that locks each new
+   * object (Object Lock) without a checksum header. Other stores and writes ignore it.
+   */
+  contentMd5?: string;
 }
 
 /** One stored part of a multipart upload: its number (from 1) and the token (ETag) the store answered for it. */
@@ -132,6 +137,8 @@ export type ConditionalGetResult = GetResult | { status: 'not_modified' };
  */
 export interface StoreCallOptions {
   signal?: AbortSignal;
+  /** A write to S3 states its Content-MD5 (see StreamPutOptions `contentMd5`). */
+  withMd5?: boolean;
 }
 
 export interface Store {

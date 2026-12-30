@@ -325,7 +325,8 @@ that change, end this one or make it copy again. But an update writes the new se
 backup made in just that time has the new `.env` beside the old data. The manifest names the image that really ran.
 
 **The archive holds secrets**, among them the storage keys. It is written private (0600) and is not encrypted: keep it
-where nobody else can read it. A bucket on S3 or R2 is not in it; back that up with your provider. The file
+where nobody else can read it, or [send it encrypted to a bucket](#backup-bucket). A bucket on S3 or R2 is not in it;
+back that up with your provider. The file
 `.backup-snapshots/foliwake-backup.json` in it is the manifest, without secrets: the time, the engine, the image
 that the server ran, the sites with their storage addresses and their live and preview releases as the server's state knew them. The size and
 SHA-256 of every file are in `foliwake-files.jsonl` beside it.
@@ -355,6 +356,152 @@ docker compose up -d --wait
 state knows. **The bucket is newer** when something was published after the backup. Visitors get what the bucket has, but
 a sync, a preview or a publication of that site can be refused (`SOURCE_STATE_STALE`): a newer backup helps, if there is
 one.
+
+### Keep encrypted copies in a bucket {#backup-bucket}
+
+An archive on the server is lost with the server. The engine can encrypt it and keep it in a bucket of its own, on any
+S3-compatible service. There is no `foliwake docker` command for this yet, and no timer: these are commands of the
+engine.
+
+**1. Make two pairs of keys**, on your own computer, not on the server. They are of the program
+[age](https://age-encryption.org), and the Foliwake image has it:
+
+```sh
+for name in foliwake-backup-key foliwake-backup-spare; do   # each prints its public key, age1…
+  (umask 077; set -C; docker run --rm --entrypoint age-keygen <image> > "$name.txt")
+done
+```
+
+With an `age` of your own, version 1.3 or newer, `age-keygen -pq=false -o foliwake-backup-key.txt` makes the same kind.
+Without `-pq=false`, [age 1.4](https://github.com/FiloSottile/age/releases/tag/v1.4.0) makes post-quantum keys
+(`age1pq1…`): the older `age` in the image cannot use those, and the settings refuse them. Newer versions of `age` warn
+about the older kind, and still take it.
+
+Keep the two files in two places, neither of them the server. Whoever has one of them can read every copy; **when both
+are lost, nobody can read any copy**, and nobody can help. The server gets the public keys only.
+
+**2. Make a bucket**, best with another provider or another account than the one of your sites. No site may be stored in
+it: resetting a site's storage deletes everything in its bucket. The bucket needs four things. Set them with the full
+prefix, which begins with the name of the instance (`FOLIWAKE_BACKUP_INSTANCE` below; here `foliwake`):
+
+- a key for this bucket alone, that writes, reads and lists, and does not delete if the provider has such a right;
+- a lock, so that nobody can delete or replace a copy for a while: 30 days for the daily copies;
+- rules that remove old copies: `foliwake/daily/` after 35 days, `foliwake/monthly/` after 200. Foliwake itself never
+  deletes a copy and has no command for it: without such rules the bucket only grows;
+- a rule that removes unfinished uploads after 7 days.
+
+`foliwake/last-good.json` is written again after each copy, and the files below `foliwake/check/` by each check.
+
+::: details Cloudflare R2
+- **Key**: a [token](https://developers.cloudflare.com/r2/api/s3/tokens/) "Object Read & Write" for this bucket. The
+  page names no right to write that leaves deleting out: count on the lock.
+- **Lock**: two [bucket lock rules](https://developers.cloudflare.com/r2/buckets/bucket-locks/), `foliwake/daily/` for
+  30 days and `foliwake/monthly/` for 190 days. A locked object can be neither deleted nor written over, so make no rule
+  for the whole bucket or for `foliwake/`: the record could not be written any more.
+- **Removal**: two [lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) that delete by
+  prefix, after 35 and 200 days. A lock goes before them. R2 removes unfinished uploads after 7 days by itself.
+- `backup-check` cannot see these locks: R2 does not tell them through its S3 interface.
+:::
+
+::: details Amazon S3
+- **Key**: a policy with `s3:PutObject`, `s3:GetObject` and `s3:AbortMultipartUpload` on `<bucket>/foliwake/*`, and
+  `s3:ListBucket` and `s3:GetBucketObjectLockConfiguration` on the bucket. Leave out `s3:DeleteObject` and
+  `s3:DeleteObjectVersion`.
+- **Lock**: [Object Lock](https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-lock.html) with a default
+  retention in **compliance** mode. In governance mode whoever has the right to bypass it can delete a copy, and the
+  console of Amazon does so by default. In compliance mode nobody can, and nobody can shorten the time. It is one
+  period for every object of the bucket: with 30 days the monthly copies are locked for 30 days too. It locks each
+  version of an object. A new version can still be written, so the record is no problem. A delete without a
+  version succeeds as well: it puts a delete marker over the copy, which these commands then do not see. The copy is
+  there until its lock ends; remove the marker to have it back.
+- **Removal**: the bucket keeps versions, and an expiry only puts a delete marker over the current one. So make three
+  [lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html): expire current
+  versions of `foliwake/daily/` after 35 days; the same for `foliwake/monthly/` after 200 days; and for `foliwake/`,
+  permanently delete noncurrent versions after 7 days, delete expired delete markers, and delete incomplete multipart
+  uploads after 7 days. A version that is locked is not deleted before its lock ends.
+:::
+
+::: details Backblaze B2
+- **First run `backup-check`.** Foliwake needs conditional writes, and the
+  [page of its S3 interface](https://www.backblaze.com/docs/cloud-storage-s3-compatible-api) does not say whether B2 has
+  them. When the check refuses the service, use another one.
+- **Key**: an [application key](https://www.backblaze.com/docs/cloud-storage-s3-compatible-app-keys) for this bucket
+  with `listFiles`, `readFiles` and `writeFiles`, without `deleteFiles`.
+- **Lock**: [Object Lock](https://www.backblaze.com/docs/cloud-storage-object-lock) with a default retention of 30 days
+  in **compliance** mode; in governance mode a key with the right for it can delete a copy. It holds for every file that
+  is uploaded from then on, also for the monthly copies and the record. It locks a version: a
+  [delete by name](https://www.backblaze.com/apidocs/s3-delete-object) only puts a delete marker over the file, which
+  the key above may be able to do. These commands then do not see the copy; it is there until its lock ends.
+- **Removal**: [lifecycle rules](https://www.backblaze.com/docs/cloud-storage-lifecycle-rules) by file name prefix,
+  which first hide a file and then delete it: `foliwake/daily/` hidden 35 days after the upload, `foliwake/monthly/`
+  after 200; and for `foliwake/`, hidden files deleted after 7 days and unfinished large files cancelled after 7 days. A
+  locked file is not deleted.
+:::
+
+We tried the copies with SeaweedFS only, and none of these rules: this is what the pages of the providers say. Try your
+lock, **never with a copy**: upload a file made for it below the prefix of the lock, such as `foliwake/daily/lock-test`,
+and try to delete it, on S3 and B2 the version by its ID. It must be refused, also to you.
+
+**3. Write `backup.env`**, a private file (`chmod 600`) beside the instance's settings, not in its `.env`: the server
+must not have the key of its own backups.
+
+```ini
+FOLIWAKE_BACKUP_ENDPOINT=https://s3.example.com
+FOLIWAKE_BACKUP_REGION=us-east-1
+FOLIWAKE_BACKUP_BUCKET=example-backups
+FOLIWAKE_BACKUP_ACCESS_KEY_ID=…
+FOLIWAKE_BACKUP_SECRET_ACCESS_KEY=…
+FOLIWAKE_BACKUP_RECIPIENTS=age1…,age1…
+FOLIWAKE_BACKUP_INSTANCE=foliwake
+```
+
+The endpoint is without the bucket. The region is `auto` on R2. Two instances in one bucket need two names. Keep a copy
+of this file with your private keys: on a new computer you need the bucket and a key that reads.
+
+**4. Try it, then send an archive** that you made as [above](#bring-a-lost-server-back-from-one-archive):
+
+```sh
+mkdir -p -m 700 backup-state
+engine() { docker run --rm --user 0 -v foliwake_data:/data -v "$PWD/backup.env":/backup.env:ro \
+  -v "$PWD/backups":/backup:ro -v "$PWD/backup-state":/state "$image" "$@"; }
+engine data backup-check --settings /backup.env
+engine data backup-send --from /backup/<archive>.tar.gz --settings /backup.env --state /state
+engine data backup-status --state /state          # exit code 1: none, or older than 30 hours (--max-age)
+```
+
+`backup-check` leaves small objects below `<instance>/check/`. It refuses the storage of a site, and a service that
+ignores the condition of a write. It tells whether it can see the lock, and what it cannot know. `backup-send` reads the
+archive, encrypts it, uploads it in parts and reads it back. It needs no room on the disk and little memory, but the
+traffic of the archive in both directions, and twice that for the first copy of a month.
+
+An exit code of 1 from `backup-send` does not always mean that there is no copy: the message tells when a copy is good
+and could not be recorded, or when only the one of the month is missing. With `--json` each of the four commands has a
+list `warnings` of what somebody should look at. A record that cannot be read, because it is damaged or a newer Foliwake
+wrote it, is left as it is: move it away if nobody needs it. `backup-status --settings` asks the bucket whether the last
+good copy is there and has its size; only `backup-fetch` reads and compares its bytes.
+
+Three words are kept apart, in what the commands say and in `<instance>/last-good.json`:
+
+| | |
+| --- | --- |
+| **uploaded** | the bucket took the whole file |
+| **read back** | it was read from the bucket again, and it is the file that was sent: a good copy |
+| **restored in a rehearsal** | a server was brought back from it. Foliwake does not do that yet: do it by hand, now and then |
+
+**To bring a server back**, on another computer with Docker, `backup.env` and one private key:
+
+```sh
+mkdir -p -m 700 backups
+docker run --rm --user 0 -v "$PWD/backup.env":/backup.env:ro -v "$PWD/foliwake-backup-key.txt":/key.txt:ro \
+  -v "$PWD/backups":/backup <image> \
+  data backup-fetch latest --settings /backup.env --out /backup/foliwake.tar.gz --identity /key.txt
+```
+
+Then restore the archive as above. Without `--identity` you get the encrypted file, and the command says how to decrypt
+it elsewhere. Never put a private key on the server that is backed up. The archive is decrypted now: delete it when the
+server is back. A fetch that was killed can leave a folder `.<file>.fetching-…` beside the file, with a part of the
+decrypted archive. The next fetch names each folder with such a name and its size, and cannot know whose it is: look
+into it, and delete it when it is such a rest and no other fetch runs.
 
 ## Settings
 
