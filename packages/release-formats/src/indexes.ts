@@ -16,7 +16,8 @@ export const INDEX_LIMITS = Object.freeze({
 });
 
 /** `<prefix>indexes/sha256/<hex>`: an immutable, content-addressed index object. */
-export const indexKey = (digest: string, prefix: KeyPrefix = ''): string => `${prefix}indexes/sha256/${hexOf(digest as `sha256:${string}`)}`;
+export const indexKey = (digest: string, prefix: KeyPrefix = ''): string =>
+  `${prefix}indexes/sha256/${hexOf(digest as `sha256:${string}`)}`;
 
 /** The stored index object. */
 export interface IndexObject {
@@ -31,7 +32,8 @@ export const SITEMAP_TYPE = 'application/xml';
 export const SITEMAP_LIMITS = Object.freeze({ urls: 50_000, bytes: 50 * 1024 * 1024 });
 
 /** `<prefix>sitemaps/sha256/<hex>`: an immutable, content-addressed sitemap object. */
-export const sitemapKey = (digest: string, prefix: KeyPrefix = ''): string => `${prefix}sitemaps/sha256/${hexOf(digest as `sha256:${string}`)}`;
+export const sitemapKey = (digest: string, prefix: KeyPrefix = ''): string =>
+  `${prefix}sitemaps/sha256/${hexOf(digest as `sha256:${string}`)}`;
 
 /**
  * Parses stored index bytes (origin, verification): the object, or null when
@@ -47,9 +49,17 @@ export function parseIndexObject(bytes: Uint8Array): IndexObject | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>; // a JSON object (checked above)
   const { schema, extractor, columns, rows } = record;
-  if (schema !== INDEX_SCHEMA || typeof extractor !== 'number' || !isStringList(columns) || columns[0] !== 'path' || !Array.isArray(rows)) return null;
+  if (
+    schema !== INDEX_SCHEMA ||
+    typeof extractor !== 'number' ||
+    !isStringList(columns) ||
+    columns[0] !== 'path' ||
+    !Array.isArray(rows)
+  )
+    return null;
   for (const row of rows) if (!isStringList(row) || row.length !== columns.length) return null;
   return { schema, extractor, columns, rows: rows as string[][] }; // every row checked above
 }
 
-const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
