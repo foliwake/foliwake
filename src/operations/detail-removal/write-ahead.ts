@@ -68,18 +68,23 @@ async function ownerProblem(db: DatabaseSync, site: Site): Promise<Blocker | nul
   return otherInCore(db, site.id) ?? (folder.mayHaveOtherNames ? null : otherInPublisher(db, site.id));
 }
 
-/** Whether anything in the database or beside it names another site, or it cannot be told. */
-async function mayBeOthers(site: Site): Promise<boolean> {
+/** What in the database or beside it names another site, or leaves that open; null: nothing. Throws when it is busy. */
+export async function signOfOthers(site: Site): Promise<Blocker | null> {
   const db = new DatabaseSync(site.dbPath, { readOnly: true });
   try {
     db.exec(`PRAGMA busy_timeout = ${SHORT_WAIT_MS}`);
-    return (await ownerProblem(db, site)) !== null;
-  } catch {
-    return true;
+    return await ownerProblem(db, site);
   } finally {
     db.close();
   }
 }
+
+/** The same as a yes or no: what cannot be told may be another site's. */
+export const mayBeOthers = (site: Site): Promise<boolean> =>
+  signOfOthers(site).then(
+    (sign) => sign !== null,
+    () => true,
+  );
 
 /**
  * Whether the site may be written into by what the scan found. A table without a column that the scan needs was not

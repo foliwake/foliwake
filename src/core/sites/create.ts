@@ -59,9 +59,7 @@ export async function createSite({ runtime, grant }: { runtime: CoreRuntime; gra
     const creation = isDeepStrictEqual(existing, entry) ? await readCreation(stateDir) : null;
     if (creation?.entry !== entryHash(entry) || (await createSucceeded(runtime, input.site)) || (await hasLive(await credentialedSite(runtime, input.site)))) throw new ProvisioningError('SITE_EXISTS', `site ${input.site} is registered`);
   } else {
-    const claim = (folders: { stateDir: string; codeRoot: string }) =>
-      claimFolders(folders, entryHash(entry), input.site);
-    await registry.register(entry, claim, requireGrant(grant).principal);
+    await registry.register(entry, (folders) => claimFolders(folders, entryHash(entry)), requireGrant(grant).principal);
   }
   const site = (await runtime.sites()).find((candidate) => candidate.id === input.site);
   if (!site) throw new Error(`site ${input.site} was registered but is not listed`);

@@ -30,7 +30,6 @@ import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } fr
 import { SITE_BINDING_KEY, STATE_BINDING_FILE, readSiteBinding } from '../sites/binding.js';
 import { resetMarkerPath } from '../sites/unfinished-reset.js';
 import { LOOKS_TABLE } from './detail-removal/looks.js';
-import { NEW_SITE_FILE } from './detail-removal/new-site-mark.js';
 import { CLEANING_TABLES } from './detail-removal/records.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { type StorageCount, bucketAdmin } from '../store/bucket-admin.js';
@@ -223,17 +222,7 @@ export async function readStateHistory(dbPath: string): Promise<StateHistory | n
 // ---------------------------------------------------------------- the steps
 
 /** State of the old storage that moves into the archive (when present). */
-const MOVED = [
-  STATE_BINDING_FILE,
-  NEW_SITE_FILE,
-  'integration.db',
-  'integration.db-wal',
-  'integration.db-shm',
-  'sources',
-  'preview-code',
-  'code-deploy',
-  'cache',
-];
+const MOVED = [STATE_BINDING_FILE, 'integration.db', 'integration.db-wal', 'integration.db-shm', 'sources', 'preview-code', 'code-deploy', 'cache'];
 /**
  * Tables of the state database that stay: the operations journal, the state lock (held by the reset itself)
  * the storage moves (a reset keeps the record of an old copy the site left behind) and the record of storages

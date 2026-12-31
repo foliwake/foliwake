@@ -12,7 +12,6 @@ import type { OperationRecords } from '../publish/records.js';
 import { phase } from '../observability/timings.js';
 import type { BindingIntent, BindingReport } from '../sites/binding.js';
 import type { CredentialedSite, Site } from '../sites/config.js';
-import { approveForNewSite } from './detail-removal/new-site.js';
 import { publishedPagesReader, syncReaders } from './sync-readers.js';
 import { siteHostsOf } from '../sites/site-hosts.js';
 import { siteBlobLookup } from '../files/site-blobs.js';
@@ -350,7 +349,6 @@ export async function openSitePublisher({
     let binding: BindingReport | null = null;
     if (intent) {
       binding = await phase('store.binding', () => ctx.checkBinding({ intent }));
-      if (intent === 'init') approveForNewSite(config, binding);
       // W1: a success of this exact store configuration is reused for a bounded time (src/store/capability-cache.ts),
       // F4: also by a new process of the same state directory (src/store/persisted-capabilities.ts).
       const { ensurePersistedCapabilities } = await import('../store/persisted-capabilities.js');

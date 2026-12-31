@@ -44,6 +44,7 @@ import {
 import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
+import { signOfOthers } from './write-ahead.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
 const STATEMENT_WAIT_MS = 200;
@@ -267,6 +268,12 @@ function settleApproval(run: Run, at: string): void {
   writeApproval(run.db, site.id, { keepDays: ruleOf(run.request), by, at });
 }
 
+/** A yes is never written into a database that has operations of another site. A run by itself writes none. */
+async function refuseOthersDatabase({ site, automaticKeepDays: days }: CleaningRequest): Promise<void> {
+  const sign = days === undefined ? await signOfOthers(site) : null;
+  if (sign !== null) throw blockedNow([sign]);
+}
+
 /** Settles the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
 function begin(run: Run): Promise<string | null> {
   const { site, shown, by } = run.request;
@@ -374,6 +381,7 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
   let approved: KeepDays | null = null;
   try {
     run = await patiently(request, () => openRun(request));
+    await patiently(request, () => refuseOthersDatabase(request));
     id = await begin(run);
     if (request.automaticKeepDays === undefined) approved = ruleOf(request);
     if (id !== null) await removeAll(run, id, removed);

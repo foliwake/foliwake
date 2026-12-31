@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS ${LOOKS_TABLE} (
   due_bytes INTEGER NOT NULL DEFAULT 0,
   restarts INTEGER NOT NULL DEFAULT 0,
   restart_reason TEXT,
+  break_seen_at TEXT,
   counted_at TEXT,
   counted_keep_days TEXT
 );`;
@@ -97,11 +98,16 @@ function placeOf(db: DatabaseSync): string {
   return `${statSync(file, { bigint: true }).ino} ${file}`;
 }
 
+/** Whether it is the state of a site at all: any file can have the name of one. */
+const hasOperations = (db: DatabaseSync): boolean =>
+  db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN ('core_operations', 'operations')").get() !==
+  undefined;
+
 /** Takes the notes out of a restored database: they tell of the clock and the operations of another time. */
 export function forgetLooks(dbPath: string): void {
   const db = new DatabaseSync(dbPath);
   try {
-    db.exec(`DROP TABLE IF EXISTS ${LOOKS_TABLE}`);
+    if (hasOperations(db)) db.exec(`DROP TABLE IF EXISTS ${LOOKS_TABLE}`);
   } finally {
     db.close();
   }
@@ -142,12 +148,13 @@ type Row = Record<string, unknown>;
 const rowOf = (db: DatabaseSync, site: string): Row | undefined =>
   db.prepare(`SELECT * FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
 
+const SET_BACK = 'the clock was set back';
 const UNREADABLE = 'the notes about the clock cannot be read';
 
 /** Why a clock cannot have gone on from one time to the other; null: it can. */
 function breakBetween(from: number, to: number): string | null {
   if (!Number.isFinite(to - from)) return UNREADABLE;
-  if (to < from) return 'the clock was set back';
+  if (to < from) return SET_BACK;
   return to - from > LONGEST_GAP_MS ? 'the server did not look at the site for more than 48 hours' : null;
 }
 
@@ -158,10 +165,15 @@ function breakIn(db: DatabaseSync, row: Row, now: number): string | null {
   return since <= seenAt ? breakBetween(seenAt, now) : UNREADABLE;
 }
 
+/** Until the clock has caught up, everybody sees the break that a batch has noted: it counts once. */
+const isNotedBreak = (row: Row, now: number, reason: string): boolean =>
+  reason === SET_BACK && now >= timeIn(row.break_seen_at);
+
 const NOTE_SEEN = `INSERT INTO ${LOOKS_TABLE} (site, look, place, seen_at, unbroken_since, restarts, restart_reason)
   VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (site) DO UPDATE SET look = excluded.look, place = excluded.place, seen_at = excluded.seen_at,
-    unbroken_since = excluded.unbroken_since, restarts = excluded.restarts, restart_reason = excluded.restart_reason`;
+    unbroken_since = excluded.unbroken_since, restarts = excluded.restarts, restart_reason = excluded.restart_reason,
+    break_seen_at = NULL`;
 
 /**
  * Notes a look at the site, and tells since when the clock has gone on. The clock is read inside the transaction: so
@@ -173,7 +185,8 @@ export function noteSeen(db: DatabaseSync, site: string, scannedAt: string, cloc
     const row = rowOf(db, site);
     const broken = row === undefined ? null : (breakBetween(Date.parse(scannedAt), now) ?? breakIn(db, row, now));
     const since = row === undefined || broken !== null ? now : timeIn(row.unbroken_since);
-    const count = Number(row?.restarts ?? 0) + (broken === null ? 0 : 1);
+    const isNew = row !== undefined && broken !== null && !isNotedBreak(row, now, broken);
+    const count = Number(row?.restarts ?? 0) + Number(isNew);
     const reason = broken ?? (row?.restart_reason as string | null | undefined) ?? null;
     const [seenAt, unbrokenSince] = [new Date(now).toISOString(), new Date(since).toISOString()];
     const look = randomBytes(8).toString('hex');
@@ -195,8 +208,10 @@ export function noteSeen(db: DatabaseSync, site: string, scannedAt: string, cloc
  */
 function noteBreak(db: DatabaseSync, site: string, row: Row, now: number, reason: string): void {
   const latest = new Date(Math.max(now, timeIn(row.seen_at) || now)).toISOString();
-  const changes = 'seen_at = ?, unbroken_since = ?, restarts = restarts + 1, restart_reason = ?';
-  db.prepare(`UPDATE ${LOOKS_TABLE} SET ${changes} WHERE site = ?`).run(latest, latest, reason, site);
+  if (isNotedBreak(row, now, reason)) return;
+  const seenNow = new Date(now).toISOString();
+  const changes = 'seen_at = ?, unbroken_since = ?, restarts = restarts + 1, restart_reason = ?, break_seen_at = ?';
+  db.prepare(`UPDATE ${LOOKS_TABLE} SET ${changes} WHERE site = ?`).run(latest, latest, reason, seenNow, site);
 }
 
 /**
