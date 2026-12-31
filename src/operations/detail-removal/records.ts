@@ -12,8 +12,8 @@ import { FOREVER, isKeepDays } from '../../sources/snapshot-retention.js';
 import { type KeepDays, daysOf } from './retention.js';
 import type { Group } from './rule.js';
 
-export const APPROVALS_TABLE = 'operation_retention';
-export const CLEANINGS_TABLE = 'operation_cleanings';
+const APPROVALS_TABLE = 'operation_retention';
+const CLEANINGS_TABLE = 'operation_cleanings';
 export const CLEANING_TABLES = [APPROVALS_TABLE, CLEANINGS_TABLE] as const;
 
 const SCHEMA = `

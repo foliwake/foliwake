@@ -15,7 +15,6 @@ import { ProvisioningError } from '../sites/provisioning.js';
 import { gitEnv } from '../shared/git-env.js';
 import { originAddress, refuseSecretPart } from '../sites/repository.js';
 import { bucketAdmin, bucketClient } from '../store/bucket-admin.js';
-import { NEW_SITE_FILE, markNewSite, removeNewSiteMark } from './detail-removal/new-site-mark.js';
 import { ensureBucket, isLocalStore, openStore, removeLocalBucket } from '../store/index.js';
 
 const run = promisify(execFile);
@@ -66,22 +65,16 @@ export const clearBundles = (stateDir: string): Promise<void> => rm(path.join(st
 /**
  * The new site's folders, before the configuration names it: the checkout must be absent or empty, the
  * state folder too, or hold only the mark of an earlier attempt for the same entry that stopped before
- * the configuration was written. Then the mark (`registered`), and for `newSite`, the site that is created, the mark
- * that it has no time before (detail-removal/new-site-mark.ts).
+ * the configuration was written. Then the mark (`registered`).
  */
-export async function claimFolders(
-  { stateDir, codeRoot }: { stateDir: string; codeRoot: string },
-  entry: string,
-  newSite?: string,
-): Promise<string> {
+export async function claimFolders({ stateDir, codeRoot }: { stateDir: string; codeRoot: string }, entry: string): Promise<string> {
   const list = (dir: string) => readdir(dir).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? [] : Promise.reject(error)));
   if ((await list(codeRoot)).length) throw new ProvisioningError('SITE_STATE_EXISTS', `${codeRoot} is not empty`);
-  const held = (await list(stateDir)).filter((name) => !['creation', 'creation.lock', NEW_SITE_FILE].includes(name));
+  const held = (await list(stateDir)).filter((name) => name !== 'creation' && name !== 'creation.lock');
   const ours = held.length === 1 && held[0] === 'creation.json' && (await readCreation(stateDir))?.entry === entry;
   if (held.length && !ours) throw new ProvisioningError('SITE_STATE_EXISTS', `${stateDir} is not empty`);
   const claim = randomBytes(16).toString('hex');
   await writeCreation(stateDir, { entry, state: 'registered', operation: null, claim });
-  if (newSite !== undefined) markNewSite(stateDir, newSite);
   return claim;
 }
 
@@ -93,7 +86,6 @@ export async function claimFolders(
 export async function releaseFolders({ stateDir }: { stateDir: string }, claim: string): Promise<void> {
   const record = await readCreation(stateDir).catch(() => null);
   if (!record || record.claim !== claim || record.state !== 'registered') return;
-  removeNewSiteMark(stateDir);
   await rm(path.join(stateDir, 'creation.json'), { force: true });
   if ((await readdir(stateDir).catch(() => ['?'])).length === 0) await rm(stateDir, { recursive: true, force: true });
 }

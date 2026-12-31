@@ -81,6 +81,19 @@ describe('the clock while lists go', T, () => {
     assert.deepEqual([noted(site).restarts, noted(site).restart_reason], [1, 'the clock was set back']);
   });
 
+  test('one step back counts once, however often it is seen before the clock has caught up', async () => {
+    const { site } = await readySite();
+    let time = NOW;
+    const setBack = () => {
+      time = MINUTE_AGO;
+    };
+    assertEnded(site, await runUntil(site, setBack, () => time));
+    await look(site, { now: () => MINUTE_AGO });
+    assert.equal(noted(site).restarts, 1);
+    await look(site, { now: () => new Date(MINUTE_AGO.getTime() - 60_000) }); // set back once more
+    assert.equal(noted(site).restarts, 2);
+  });
+
   test('a break that a batch sees never takes the place of newer notes', async () => {
     const { site } = await readySite();
     const newer = new Date(NOW.getTime() + 60_000).toISOString();
