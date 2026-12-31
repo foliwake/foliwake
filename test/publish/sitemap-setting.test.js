@@ -86,7 +86,10 @@ test('the site code reader reports the line as not available yet', async () => {
   const ws = await makeWorkspace({ git: false, content: false });
   await writeFile(path.join(ws, SITE_FILE), 'version: 1\nsitemap: true\n');
   const { issues } = await readSiteCode(ws);
-  assert.deepEqual(issues.map(({ code, file }) => [code, file]), [['SITE_CONFIG_INVALID', SITE_FILE]]);
+  assert.deepEqual(
+    issues.map(({ code, file }) => [code, file]),
+    [['SITE_CONFIG_INVALID', SITE_FILE]],
+  );
   assert.match(issues[0].message, /^sitemap: not available yet, .*remove the line/);
 });
 
