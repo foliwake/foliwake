@@ -3,7 +3,7 @@
 // the release that answers. So an operation has two things to do. It names the pages whose links are other ones
 // afterwards, for the caches to give up, by the paths that changed and never by a walk through the site; and it tells
 // which pages are left out, and what to write. A site without the lines pays nothing here.
-import { leftOutAmong, leftOutMessage, pagesWithOtherLinks } from '@foliwake/release-formats/language-changes';
+import { leftOutAmong, leftOutNotes, pagesWithOtherLinks } from '@foliwake/release-formats/language-changes';
 import { type GroupReads, releaseGroupReads } from '@foliwake/release-formats/language-groups';
 import type { LanguageSettings } from '@foliwake/release-formats/language-settings';
 import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
@@ -47,7 +47,7 @@ export function languageLinkSteps(core: PublisherCore, options: LanguageLinkOpti
   }
 
   function note(intent: PublishIntent, settings: LanguageSettings, reads: GroupReads, paths: Iterable<string>): void {
-    const notes = leftOutAmong(settings, reads, paths).map((pages) => leftOutMessage(settings, pages));
+    const notes = leftOutNotes(settings, leftOutAmong(settings, reads, paths));
     if (notes.length > 0) intent.language_notes = notes;
   }
 

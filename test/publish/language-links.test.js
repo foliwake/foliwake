@@ -7,13 +7,17 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { compileGlob } from '@foliwake/release-formats/query';
-import { SITE_FILE } from '@foliwake/release-formats/site-config';
+import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { BOTH, ORIGIN, listen, nodeOrigin, workerOrigin } from './delivery-origins.js';
 import { cleanupAll, live, makeWorkspace, open, writeContent } from './helpers.js';
-import { page, sitemapSite } from './sitemap-site.js';
+import { leftOutAmong, leftOutNotes } from '@foliwake/release-formats/language-changes';
+import { losingStore, page, sitemapSite } from './sitemap-site.js';
 
 after(cleanupAll);
 
+const ADVICE =
+  'No page in another language links these pages. ' +
+  'Write `lang` in the front matter, or in a path mapping rule of the source.';
 const OPEN = 'version: 1\nallow: ["/**"]\n';
 const LANGUAGES = 'version: 1\nlanguages:\n  default: en\n  folders: { /: en, /de: de, /fr: fr }\n';
 const code = (more = {}) => ({ [SITE_FILE]: LANGUAGES, 'access.yaml': OPEN, ...more });
@@ -188,10 +192,9 @@ test('a result says which pages are left out and what to write, for a publicatio
   const published = await refreshedBy(() => publish('odd', 'wrong'));
   assert.equal(
     published.message,
-    '1 page in /de (/de/odd): no `lang`, so no page in another language links it. ' +
-      'Write `lang: de` in the front matter, or in a path mapping rule of the source. ' +
-      '1 page in /fr (/fr/wrong): its `lang` does not fit fr, so no page in another language links it. ' +
-      'Write `lang: fr` in the front matter, or in a path mapping rule of the source.',
+    '1 page in /de (/de/odd): no `lang`; write `lang: de`. ' +
+      '1 page in /fr (/fr/wrong): its `lang` does not fit `lang: fr`. ' +
+      ADVICE,
   );
   await write('en', { ...EN, text: 'other text' });
   assert.equal((await refreshedBy(() => publish('en'))).message, undefined, 'only of its own pages');
@@ -200,5 +203,35 @@ test('a result says which pages are left out and what to write, for a publicatio
   const released = await refreshedBy(() => release(code()));
   assert.equal(released.all, true);
   assert.match(released.message, /^2 pages in \/ \(\/a, \/b\): no `lang`.* 1 page in \/de \(\/de\/odd\): no `lang`/);
-  assert.match(released.message, /1 page in \/fr \(\/fr\/wrong\): its `lang` does not fit fr/);
+  assert.match(released.message, /1 page in \/fr \(\/fr\/wrong\): its `lang` does not fit `lang: fr`/);
+  assert.equal(released.message.split(ADVICE).length, 2, 'what to write is said once');
+});
+
+test('the note names a few folders, counts the rest and says once what to write, whatever the number', () => {
+  const tags = ['en', 'de', 'fr', 'it', 'es', 'pt', 'nl', 'pl'];
+  const folders = Object.fromEntries(tags.map((tag, at) => [at === 0 ? '/' : `/${tag}`, tag]));
+  const languagesOf = (lines) => parseSiteConfig(Buffer.from(`version: 1\nlanguages:\n  ${lines}\n`)).config.languages;
+  const settings = languagesOf(`folders: ${JSON.stringify(folders)}`);
+  const paths = tags.flatMap((tag, at) => [`${at === 0 ? '' : `/${tag}`}/a`, `${at === 0 ? '' : `/${tag}`}/b`]);
+  const reads = { page: () => ({ lang: null, noindex: false }) };
+  const notes = leftOutNotes(settings, leftOutAmong(settings, reads, paths));
+  assert.equal(notes.length, 7, 'five folders, the rest, the advice');
+  assert.equal(notes[0], '2 pages in / (/a, /b): no `lang`; write `lang: en`.');
+  assert.deepEqual(notes.slice(5), ['And 6 more pages in 3 folders.', ADVICE]);
+  assert.deepEqual(leftOutNotes(settings, []), []);
+  const ending = languagesOf('endings: { /en: en, /fr: fr }');
+  const [one] = leftOutNotes(ending, leftOutAmong(ending, reads, ['/a/fr']));
+  assert.equal(one, '1 page that ends in /fr (/a/fr): no `lang`; write `lang: fr`.');
+});
+
+test('a Node delivery whose access.yaml is lost serves its pages, each with its own link only', async (t) => {
+  const { store } = await languageSite(t);
+  const { store: lost, gone } = losingStore(store);
+  const { sr } = await live(store);
+  gone.add(`code/${sr.code_release}/access.yaml`);
+  const origin = await nodeOrigin(t, lost);
+  const res = await origin.ask('/prices');
+  assert.deepEqual([res.status, linksIn(res.text)], [200, OWN.en]);
+  assert.equal((await origin.ask('/a')).status, 200);
+  assert.match(origin.logged.join('\n'), /no links between languages: access\.yaml of .* is missing/);
 });

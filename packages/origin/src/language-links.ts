@@ -9,6 +9,7 @@ import type { SiteConfig } from '@foliwake/release-formats/site-config';
 import type { ContentEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 import { accessConfigOf, emergencyRestriction } from './access.js';
+import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 
 /** The page that asks, and the release it is of. */
@@ -19,10 +20,20 @@ export interface LinkedPage {
   chrome: SiteChrome | null | undefined;
 }
 
-/** The rules of the release as the sitemap reads them: a file that cannot be used has failed the request before. */
+/**
+ * The rules of the release as the sitemap reads them. A file that cannot be used closes every page for the links, as it
+ * does for the sitemap, and never fails the page: a Worker has refused the request before, and a Node delivery, which
+ * applies no rules to pages, serves the page as it would without `languages`.
+ */
 async function rulesOf(state: HandlerState, codeReleaseId: string): Promise<AccessRules> {
-  const config = await accessConfigOf(state, codeReleaseId);
-  return config === null ? { state: 'none' } : { state: 'rules', config };
+  try {
+    const config = await accessConfigOf(state, codeReleaseId);
+    return config === null ? { state: 'none' } : { state: 'rules', config };
+  } catch (error) {
+    if (!(error instanceof Unavailable)) throw error;
+    state.log(`[origin] no links between languages: ${error.message}`);
+    return { state: 'unreadable', problem: error.message };
+  }
 }
 
 /**

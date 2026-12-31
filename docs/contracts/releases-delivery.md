@@ -762,14 +762,17 @@ has it, so the deliveries are updated before such code is released.
   This holds while both sides have the same code and the same header and footer pages. Other code, and a page that
   becomes or stops being a header or footer, refresh all HTML, which is decided first (`chrome-purge.ts`).
 - **Left out.** For the pages of an operation: by folder and reason (no `lang`, a `lang` that does not fit), with a
-  count and the first three addresses, and what to write.
+  count and the first three addresses, for the first five of them; the others are counted, and what to write is said
+  once.
 - **Delivery.** A composed live page of a delivery with a live address is sent with
   `<link rel="alternate" hreflang="<tag>" href="<origin><path>">` for each link of its set, after the canonical
   link, in place of the one link to itself that a page with `lang` has otherwise. The set is part `alternates` of
   `added` in the page's validator (§3.8): a page with a set gets another ETag when its set changes, and a page
   without one keeps the ETag it always had. No compose version and no cache format changes. The rules are the
   delivery's own: `access.yaml` as it reads it for the release, closed pages on a delivery that closes pages without
-  rules, and its emergency restrictions, at the moment of the answer. Preview and branch hosts send no links.
+  rules, and its emergency restrictions, at the moment of the answer. An `access.yaml` that cannot be read closes
+  every page for the links and never fails the page: a delivery that applies no rules to pages serves it with its
+  own link, and logs a line. Preview and branch hosts send no links.
 - **Operations.** A publication, an unpublication and a full rollback to the same code add the pages whose links or
   facts change to the paths they refresh, worked out anew for each attempt, so also after a lost race. Their result
   names the left-out pages among their own in its message; a code release, a code rollback and a migration, which
