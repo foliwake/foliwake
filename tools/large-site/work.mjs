@@ -3,16 +3,17 @@
 // little on a shared runner; a search through all pages for each page shows in the first number at once.
 //
 // The built-in functions that walk a list are replaced while the work runs, so this is for tests and measurements in
-// a process of their own. A search counts what it compared: it ends where it found something. Counted too is what a
-// loop (`for...of`), a spread or a constructor takes from an array, a Map or a Set. Not seen: a loop by index or by
-// `for...in`, the comparisons of a sort (a sort counts as one walk), copies such as `slice`, and work inside Node.js.
+// a process of their own. A search counts what it compared: from where it was told to begin to what it found. Counted
+// too is what a loop (`for...of`), a spread or a constructor takes from an array, a Map or a Set. Not seen: a loop by
+// index or by `for...in`, the comparisons of a sort (a sort counts as one walk), copies such as `slice` or `toSorted`,
+// joins, searches in text or typed arrays, and work inside Node.js.
 //
 // The counter's own code takes no array apart (`[first] = list`) and loops by index: that would count itself.
 import { StatementSync } from 'node:sqlite';
 
 const OBJECT_WALKS = ['entries', 'keys', 'values', 'fromEntries'];
 /** They visit every member. */
-const WHOLE_WALKS = ['filter', 'flatMap', 'forEach', 'map', 'reduce', 'sort'];
+const WHOLE_WALKS = ['filter', 'flatMap', 'forEach', 'map', 'reduce', 'reduceRight', 'sort'];
 /** They call their first argument for each member they look at, and may end early. */
 const SEARCHES = ['every', 'find', 'findIndex', 'findLast', 'findLastIndex', 'some'];
 
@@ -48,13 +49,44 @@ const countedSearch = (work) => (original) =>
     return Reflect.apply(original, this, [counted, thisArg]);
   };
 
-/** How many members a search from the front compared: up to the one it found, or all. */
-const comparedUntil = (index, list) => (index < 0 ? list.length : index + 1);
+const { indexOf } = Array.prototype;
+
+/** Where a search from the front begins: at its second argument, which counts from the end when it is negative. */
+function firstCompared(length, from) {
+  const start = Math.trunc(from) || 0;
+  return start < 0 ? Math.max(0, length + start) : Math.min(start, length);
+}
+
+/** Where a search from the end begins, -1 before the list. No second argument means the end; `undefined` means 0. */
+function lastCompared(length, args) {
+  if (args.length < 2) return length - 1;
+  const start = Math.trunc(args[1]) || 0;
+  return start < 0 ? Math.max(-1, length + start) : Math.min(start, length - 1);
+}
+
+/** Where `includes` ended. It finds two values that `indexOf` never finds: NaN and the hole of a sparse list. */
+function placeOf(list, value, start) {
+  const place = Reflect.apply(indexOf, list, [value, start]);
+  if (place >= 0) return place;
+  for (let n = start; n < list.length; n += 1) if (Object.is(list[n], value)) return n;
+  return -1;
+}
+
+const forward = (length, start, found) => (found < 0 ? length - start : found - start + 1);
+const backward = (start, found) => (found < 0 ? start + 1 : start - found + 1);
+
+/** Comparisons with a value: how many members each made, from where it began to what it found, or to the end. */
+const COMPARISONS = {
+  indexOf: (args, found, list) => forward(list.length, firstCompared(list.length, args[1]), found),
+  includes(args, isFound, list) {
+    const start = firstCompared(list.length, args[1]);
+    return forward(list.length, start, isFound ? placeOf(list, args[0], start) : -1);
+  },
+  lastIndexOf: (args, found, list) => backward(lastCompared(list.length, args), found),
+};
 
 function countLists(work) {
   const walked = (count) => (work.visited += count);
-  const { indexOf } = Array.prototype;
-  const position = (list, value) => Reflect.apply(indexOf, list, [value]);
   const objects = OBJECT_WALKS.map((name) => {
     const walkedOf = (args, result) => walked(lengthOf(name === 'fromEntries' ? args[0] : result));
     return () => replace(Object, name, noting(walkedOf));
@@ -67,9 +99,13 @@ function countLists(work) {
     );
   });
   const searches = SEARCHES.map((name) => () => replace(Array.prototype, name, countedSearch(work)));
-  const compared = (args, result, list) => walked(comparedUntil(position(list, args[0]), list));
-  const comparisons = ['includes', 'indexOf'].map((name) => () => {
-    return replace(Array.prototype, name, noting(compared));
+  const comparisons = Object.keys(COMPARISONS).map((name) => () => {
+    const compared = COMPARISONS[name];
+    return replace(
+      Array.prototype,
+      name,
+      noting((args, result, list) => walked(compared(args, result, list))),
+    );
   });
   const collections = [Map, Set].map(({ prototype }) => () => {
     return replace(

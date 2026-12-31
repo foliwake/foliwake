@@ -19,6 +19,9 @@ export const LOCAL_WORK = ['visited', 'rows', 'parsed', 'serialized'];
 /** What it asks of the store it was given. A reader that opens the store by its settings does not show here. */
 const STORE_WORK = ['requests', 'bytesUp', 'bytesDown'];
 
+/** The counts of work that reads the store and must send it nothing: see assertNoUploads. */
+export const READING_WORK = [...LOCAL_WORK, 'requests', 'bytesDown'];
+
 /** The numbers in IDs and counts have more digits on a larger site. */
 const LONGER_NUMBERS = 1.03;
 
@@ -27,8 +30,14 @@ export function assertLinear(what, small, large, counted = [...LOCAL_WORK, ...ST
   for (const name of counted) {
     const told = `${what}, ${name}: ${small[name]} at ${SMALL} pages, ${large[name]} at ${LARGE}`;
     assert.ok(small[name] > 0, `${told}: nothing was counted`);
-    assert.ok(large[name] <= small[name] * TIMES * LONGER_NUMBERS, told);
+    assert.ok(large[name] <= small[name] * TIMES * LONGER_NUMBERS, `${told}: grew faster than the site`);
   }
+}
+
+/** Fails when work that only reads sent the store anything, at either size. */
+export function assertNoUploads(what, small, large) {
+  assert.equal(small.bytesUp, 0, `${what}: bytes sent to the store at ${SMALL} pages`);
+  assert.equal(large.bytesUp, 0, `${what}: bytes sent to the store at ${LARGE} pages`);
 }
 
 /** Fails when each page of the site costs more visits of list entries than `atMost`: a new walk through all pages. */

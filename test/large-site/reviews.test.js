@@ -14,7 +14,16 @@ import { outcomesOf } from '../../dist/operations/release-diff/outcomes.js';
 import { rollbackChanges } from '../../dist/operations/rollback-changes.js';
 import { openStage } from '../../tools/large-site/stage.mjs';
 import { cleanupAll } from '../publish/helpers.js';
-import { LARGE, LOCAL_WORK, SMALL, assertLinear, assertVisitsPerPage, shareOf } from './counts.js';
+import {
+  LARGE,
+  LOCAL_WORK,
+  READING_WORK,
+  SMALL,
+  assertLinear,
+  assertNoUploads,
+  assertVisitsPerPage,
+  shareOf,
+} from './counts.js';
 
 const CODE = { chrome: { header: '/en/part-0/text-0' }, hasIcon: false, query: null, access: null };
 
@@ -82,7 +91,8 @@ test('the release view of the dashboard: every page once, and the work grows no 
 test('the difference of two releases: the changed pages, and the work grows no faster than the site', () => {
   const { rows, edited } = large;
   assert.equal(rows.result.length, edited - 1);
-  assertLinear('difference', small.rows.work, rows.work, [...LOCAL_WORK, 'requests', 'bytesDown']);
+  assertLinear('difference', small.rows.work, rows.work, READING_WORK);
+  assertNoUploads('difference', small.rows.work, rows.work);
   assertVisitsPerPage('difference', small.rows.work, rows.work, 239);
 });
 
