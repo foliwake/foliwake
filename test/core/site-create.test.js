@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { after, before, describe, test } from 'node:test';
 
@@ -22,6 +23,16 @@ import { deleteTestBucket, localStoreConfig } from '../store/helpers.js';
 import { asRole, coreErrorOf } from './helpers.js';
 
 const run = promisify(execFile);
+
+/** What is approved for the long lists of old operations. */
+function approvalsIn(dbPath) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    return db.prepare('SELECT site, keep_days FROM operation_retention').all().map((row) => ({ ...row }));
+  } finally {
+    db.close();
+  }
+}
 const store = localStoreConfig();
 const prefix = `foliwake-test-sc${randomBytes(3).toString('hex')}`;
 const admin = asRole('acme', 'admin');
@@ -95,6 +106,8 @@ describe('sites.create', { timeout: 120_000, skip: SKIP_STORE }, () => {
       assert.deepEqual(raw.sites.map((s) => [s.id, s.org]), [['shop', 'acme']]);
       const live = await createS3Store({ ...store, bucket: `${prefix}-shop` }).get('refs/live.json');
       assert.equal(live.status, 'ok');
+      const { dbPath } = await runtime.siteSettings('shop');
+      assert.deepEqual(approvalsIn(dbPath), [{ site: 'shop', keep_days: '90' }], 'a new site is not asked');
       const status = await core.sites.status({ site: 'shop' });
       assert.equal(status.live.site_release, done.result.releaseOne.siteRelease);
       const listed = await core.operations.list({ site: 'shop' });

@@ -196,9 +196,10 @@ setting says then, and never when they are younger than this.
 - The command shows beside its question what is approved now, and that a yes replaces it.
 - When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
-A new site has the default of 90 days approved when its storage is prepared or its first code release is made: it has no
-old operations yet. Whenever something suggests that it had a time before that, you are asked. So it is with a site that
-was adopted, reset or made by an earlier version, and with one whose first operations are more than a day old by then.
+A site that this engine creates, in the dashboard or with `foliwake site create`, has the default of 90 days approved
+when its storage is prepared or its first code release is made: it has no old operations yet. For that it is marked when
+it is created (`new-site.json` in its state folder), and the mark counts once. You are asked about every other site: one
+that was adopted, reset or made by an earlier version, or that you wrote into the configuration file yourself.
 
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
@@ -220,12 +221,14 @@ the last removal.
   the time and asks you. **When you put back files by hand** over the present ones, or a snapshot of a whole disk or
   virtual machine, the server cannot tell. Set `keepDays` to `"forever"` before you start it, until you have looked at
   what would go.
+  When the seven days begin again three times before anything could go, the log says why. Then use the command: some
+  servers never have a steady week, for example when each new container gets its state folder as a new copy.
 - **What it cannot read, it leaves alone.** With a damaged or unknown record nothing of the site is removed. The log
   says which operation it is, and so does `foliwake operation gc --site <id>`.
 - **A server that was killed** at the wrong moment can leave the site locked. On the same computer the next command,
   or the server, goes on by itself. In a new container or on another computer nobody can tell whether the old process is
-  gone, so the log names it. When you are sure that it is, run `foliwake operation recover --site <id> --break-lock`.
-  That also finishes what was interrupted, and can bring a publication live.
+  gone, so the log names it at the next look. When you are sure that it is, run
+  `foliwake operation recover --site <id> --break-lock`. That also finishes what was interrupted, and can bring a publication live.
 
 ## Data files {#data-files}
 

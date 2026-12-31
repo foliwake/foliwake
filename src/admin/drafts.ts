@@ -5,7 +5,7 @@
 // file: it lives in its own file `<draftsDir>/<draftId>.json`
 // (schema `admin-setup-draft/1`) next to — never inside — the configuration.
 // Only `finalize` turns a draft into a runtime site, through the existing
-// `createSite` (same validation, same WriteLock, same revision check).
+// `createNewSite` (same validation, same WriteLock, same revision check).
 //
 // - IDs `dr_<32 hex>`; the revision is `sha256:` of the record's canonical
 //   content (sorted keys, without the revision itself).
@@ -40,7 +40,8 @@ import { ApiError } from './errors.js';
 import type { Initializations, InitializeResult } from './initialize.js';
 import { type Job, type Operations, previewRequest } from './operations.js';
 import { SourceChecks, registryOf } from './sources.js';
-import { type SaveResponse, type WriteContext, WriteLock, createSite, readProjectSnapshot } from './writes.js';
+import { type SaveResponse, type WriteContext, WriteLock, readProjectSnapshot } from './writes.js';
+import { createNewSite } from './new-site.js';
 import { DraftFiles, conflict, syncDirectory } from './drafts-files.js';
 import { type DraftCheckFacts, validateDraftStages } from './drafts-checks.js';
 import { type DraftSteps, checkDraft, trackDraftInitialize } from './drafts-operations.js';
@@ -309,7 +310,7 @@ export class SetupDrafts {
       if (body.revision !== before) throw conflict(before);
       if (body.configRevision === undefined) throw new ApiError(400, 'BAD_REQUEST', 'The request needs "configRevision" (null when the configuration file does not exist yet).');
       const startedAt = new Date().toISOString();
-      const response = await this.#o.configLock.run(() => createSite(this.#o.ctx, { revision: body.configRevision, site: record.site }));
+      const response = await this.#o.configLock.run(() => createNewSite(this.#o.ctx, { revision: body.configRevision, site: record.site }));
       const at = new Date().toISOString();
       record.finalized = { siteId: String(record.site.id), configRevision: response.revision, at, nextSteps: response.nextSteps };
       record.stage = 'preview';

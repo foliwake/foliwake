@@ -1250,9 +1250,11 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   after 10 seconds; one that is killed with the lock leaves it, as any command does (`operation recover --break-lock`).
 - The table `operation_looks` has a row per site: the last look and its time, since when the clock has gone on without a
   break, the last look without a problem, and the reason of the present one. A step back of the clock or more than 48
-  hours start the period again, and seven days are needed; every batch checks that again and notes the time. The row
-  counts only for the file it was written in (path and inode), and a restore removes the table. A copy that is written
+  hours start the period again, and seven days are needed; every batch checks that again and notes the time, or the
+  break. From the third break on without a removal that is due, the log says why. The row counts only for the file it was written in (path and inode), and a restore removes the table. A copy that is written
   over the present file, or a snapshot of a whole disk, is not noticed.
+- Each look also reads the state lock. One that a process of another host name holds is in the log, also when nothing is
+  due; it is never taken away.
 - A restored database has no write-ahead log, and there a long read keeps out whoever writes. The server turns the log
   on before it reads the history, without waiting, and only when nothing says that the database is another site's.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a

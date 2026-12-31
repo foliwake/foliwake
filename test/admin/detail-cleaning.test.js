@@ -144,6 +144,13 @@ test('a lock that only a person can remove is in the log once, with the way out'
   assert.match(lines[0], /the site is busy\. If that process is surely gone, .*operation recover --break-lock/);
 });
 
+test('a period that begins again and again is in the log once, with what to do', async () => {
+  start(() => ({ ...GOOD, result: 'held', reason: 'the seven days began again. To remove what is due, run `x`' }));
+  await pass(13 * HOUR);
+  assert.deepEqual([looks.length, lines.length], [3, 1]);
+  assert.match(lines[0], /began again\. To remove what is due, run `x`$/);
+});
+
 test('a look that fails does not keep the next site from its turn', async () => {
   start((site) => (site === 'one' ? new Error('no process') : GOOD), { sites: ['one', 'two'] });
   await pass(10 * MINUTE);

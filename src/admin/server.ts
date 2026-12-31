@@ -36,7 +36,8 @@ import { PendingChecks } from './pending.js';
 import { siteStatus } from './status.js';
 import { projectView, readProject, siteView } from './views.js';
 import { cdnView } from './cdn.js';
-import { WriteLock, createSite, readProjectSnapshot, updateShared, updateSite, validateRequest } from './writes.js';
+import { createNewSite } from './new-site.js';
+import { WriteLock, readProjectSnapshot, updateShared, updateSite, validateRequest } from './writes.js';
 import { previewAddresses, updateAddresses } from './addresses.js';
 import type { AdminHistory } from '../history/admin.js';
 import { type HistoryListenerOptions, startHistoryListener } from './history-start.js';
@@ -194,7 +195,7 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     if (route === 'GET /api/engine-updates') return send(res, 200, engineUpdates.view());
     if (route === 'GET /api/cdn-providers') return send(res, 200, cdnView(await project(), env));
     if (route === 'POST /api/config/validate') return send(res, 200, await validateRequest(ctx, body));
-    if (route === 'POST /api/sites') return send(res, 201, await lock.run(() => createSite(ctx, body)));
+    if (route === 'POST /api/sites') return send(res, 201, await lock.run(() => createNewSite(ctx, body)));
     if (route === 'PUT /api/project/shared') return send(res, 200, await lock.run(() => updateShared(ctx, body)));
     if (route === 'POST /api/addresses/preview') return send(res, 200, await previewAddresses(ctx, body));
     if (route === 'PUT /api/project/addresses') return send(res, 200, await lock.run(() => updateAddresses(ctx, body)));
