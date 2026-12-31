@@ -13,6 +13,7 @@ import { MoveDialog } from './MoveDialog';
 import { Above, DropZone, TooManyFiles, useOneFile } from './drop-replace';
 import { ReplaceDialog } from './ReplaceDialog';
 import { RestoreDialog } from './RestoreDialog';
+import { StoreAgainDialog } from './StoreAgainDialog';
 import { InTrash, RestoreItemDialog, TrashDialog } from './TrashDialogs';
 import { Uses } from './Uses';
 import { Versions, currentOf, nextNumber } from './Versions';
@@ -250,6 +251,9 @@ export function ItemDrawer(props: ItemDrawerProps) {
             onStored={() => setFace((n) => n + 1)}
             onClose={closeDialog}
           />
+        ) : null}
+        {dialog?.kind === 'store-again' && item ? (
+          <StoreAgainDialog {...{ api, site, item }} onStored={() => setFace((n) => n + 1)} onClose={closeDialog} />
         ) : null}
         {dialog?.kind === 'restore' && change ? (
           <RestoreDialog {...change} version={dialog.version} using={using} onClose={closeDialog} />

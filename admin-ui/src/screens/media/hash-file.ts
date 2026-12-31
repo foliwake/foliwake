@@ -26,11 +26,14 @@ export interface HashingFile {
 
 /** The SHA-256 of a file of any size, of which only a piece is in memory. */
 export async function hashOf(file: File, { signal, onShare }: HashingFile): Promise<string> {
+  signal.throwIfAborted();
   if (file.size <= WHOLE_MAX) return sha256Of(await file.arrayBuffer());
   const hash = new ResumableSha256();
   for (let at = 0; at < file.size; at += PIECE) {
+    const piece = await file.slice(at, at + PIECE).arrayBuffer();
+    // After the wait: one that was given up meanwhile tells nothing any more.
     signal.throwIfAborted();
-    hash.update(new Uint8Array(await file.slice(at, at + PIECE).arrayBuffer()));
+    hash.update(new Uint8Array(piece));
     onShare(Math.min(1, (at + PIECE) / file.size));
   }
   return hash.hex();

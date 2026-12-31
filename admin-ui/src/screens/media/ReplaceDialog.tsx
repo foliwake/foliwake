@@ -1,13 +1,13 @@
 // A new version of a picture from a file: told apart from the current one before it is sent, sent once, and named as
 // the next version.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { AdminApi } from '../../api/client';
 import { sendOriginal } from '../../api/media-files';
 import type { StoredFile } from '../../api/media-types';
 import { formatBytes } from '../storage/summary-texts';
 import { useHold } from '../../shell/leave-guard';
-import { BringBack } from './BringBack';
+import { BringBack, type SendAgain } from './BringBack';
 import { ChangeButtons, ChangeProblem, closeChange } from './ChangeProblem';
 import type { ItemDialogProps } from './MoveDialog';
 import { LocalPicture, Thumb } from './Thumb';
@@ -78,6 +78,10 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
   });
   const { stored = null, file, problem = null } = chosen ?? {};
   const isSame = stored?.sha256 === current.sha256;
+  const sendAgain = useCallback<SendAgain>(
+    async (signal) => (stored && file ? sendOriginal(api, site, stored, file, signal) : null),
+    [api, site, stored, file],
+  );
   // Once it is sent, the hold of the change says so instead.
   const isUnsent = stored !== null && !isSame && !changing.isSent;
   const chosenHold = useHold(isUnsent ? 'The new picture you chose is not sent.' : null, changing.stop);
@@ -160,7 +164,8 @@ export function ReplaceDialog(props: ReplaceDialogProps) {
         {isSame && stored && file ? (
           <BringBack
             key={`${file.name}:${file.lastModified}`}
-            {...{ api, site, file, stored }}
+            send={sendAgain}
+            noun="picture"
             version={current.n}
             onStored={readAgain}
           />
