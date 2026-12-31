@@ -90,7 +90,7 @@ test('a folder that became a link after it was listed above is refused', async (
   await assertRefused(await copyWhile('readdir', 'content', change), 'ELOOP');
 });
 
-test('a folder that became a link after its files were listed is refused, though they are regular files there', async () => {
+test('a folder that became a link after its files were listed is refused, whatever is in it', async () => {
   const change = () => replaceByLink(path.join(root, 'inner'), outside);
   await assertRefused(await copyWhile('readdir', 'inner', change), 'ELOOP');
 });

@@ -66,7 +66,7 @@ const twoSources = () => {
 
 const openSite = (site) => resolveContentRoot(site, { registry, persistIdentity: false, publishedPages: NO_PUBLISHED });
 
-test('a pin of one snapshot stays while its process runs, however old, and goes with the next one after it', async () => {
+test('a pin of one snapshot stays while its process runs, however old, and goes after it', async () => {
   const { pin, stop } = await pinOfAnother();
   assert.equal(path.dirname(pin), tmp);
   await (await holdPin(dir, tmp)).dispose();
