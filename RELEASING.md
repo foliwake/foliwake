@@ -29,8 +29,8 @@ an old commit publishes a numbered one. In this order `:main` is published all t
 4. Merge the new workflows. When the run of *Docker image* on that commit is green, compare: `docker buildx imagetools
    inspect ghcr.io/foliwake/foliwake:main` shows the digest that its job `build` printed last.
 5. Set `IMAGE_PUBLISH_ENABLED` to `false`. **Not earlier**: until the merge it is what publishes `:main`. Then **compare
-   the digest again**. If it is another one and nothing was merged since, an older run came between: run all jobs of the
-   newest run on `main` again.
+   the digest again**. If it is another one and nothing was merged since, an older run came between: run all jobs of
+   the newest run on `main` again.
 6. 30 days after the merge, take the entry about `:main` out of `website/reference/limitations.md`. GitHub starts no
    older run again then. Before that it may: GitHub does not say whether such a run sees the new value of a variable.
 
