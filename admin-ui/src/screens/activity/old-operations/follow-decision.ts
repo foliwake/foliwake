@@ -1,27 +1,25 @@
-// What became of a choice whose answer did not come: the server keeps every submission by its ID, so it is asked until
-// it says how that one ended. Pure: test/admin-ui/follow-decision.test.js runs it in node.
+// What became of a choice whose answer did not come: the server is asked by the ID of the submission until it says how
+// that one ended. That it does not know is no refusal: the choice can still arrive, or its record can be lost. Pure: test/admin-ui/follow-decision.test.js runs it in node.
 import type { DetailsDecision } from '../../../api/operation-details';
 
 const ASK_EVERY_MS = 2000;
 /** A choice can still be on its way when the server is asked for the first time. */
 const ASKED_IN_VAIN = 2;
 
-export const NO_RECORD =
-  'The answer of the server was lost, and it has no record of this choice, so it was not approved. ' +
-  'Look at what holds now.';
-export const UNREADABLE =
-  'The answer of the server was lost, and what became of this choice cannot be read any more: this account may not ' +
-  'ask, or the website is gone.';
+export const UNKNOWN =
+  'It is not known whether this decision was carried out. Look at the setting line, or read the numbers again.';
+
+const unreadable = (reason: string): string => `What became of this choice cannot be read any more: ${reason}`;
 
 export const isRunning = (decision: DetailsDecision | null): boolean => decision !== null && decision.step !== 'ended';
 
 const statusOf = (error: unknown): unknown =>
   typeof error === 'object' && error !== null && 'status' in error ? error.status : null;
 
-/** Signed out, without the right, or no such site: asking again does not change it. */
+/** Refused by the server, as without the right or a site that can be read: asking again does not change it. */
 export function isFinal(error: unknown): boolean {
   const status = statusOf(error);
-  return status === 401 || status === 403 || status === 404;
+  return typeof status === 'number' && status >= 400 && status < 500;
 }
 
 export type Fate = { state: 'open' } | { state: 'approved' } | { state: 'refused'; text: string };
@@ -30,7 +28,7 @@ export type Fate = { state: 'open' } | { state: 'approved' } | { state: 'refused
 export function fateOf(decision: DetailsDecision): Fate {
   if (decision.step === 'asked') return { state: 'open' };
   if (decision.step === 'approved' || decision.end?.isApproved === true) return { state: 'approved' };
-  return { state: 'refused', text: decision.end?.text ?? NO_RECORD };
+  return { state: 'refused', text: decision.end?.text ?? UNKNOWN };
 }
 
 /** What was read; `missing`: the server knows nothing of the choice. */
@@ -48,13 +46,14 @@ async function ask(read: Following['read']): Promise<Answer> {
     const { decision } = await read();
     return decision === null ? { state: 'missing' } : fateOf(decision);
   } catch (error) {
-    return isFinal(error) ? { state: 'refused', text: UNREADABLE } : { state: 'open' }; // out of reach for now
+    if (!isFinal(error)) return { state: 'open' }; // out of reach for now
+    return { state: 'refused', text: unreadable(error instanceof Error ? error.message : String(error)) };
   }
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Why the choice was not approved; null: it was, or nobody waits any more. */
+/** Why the choice was not approved, or that nobody knows; null: it was, or nobody waits any more. */
 export async function followDecision({ read, isWanted, pause = sleep }: Following): Promise<string | null> {
   let inVain = 0;
   while (isWanted()) {
@@ -62,7 +61,7 @@ export async function followDecision({ read, isWanted, pause = sleep }: Followin
     if (answer.state === 'approved') return null;
     if (answer.state === 'refused') return answer.text;
     inVain = answer.state === 'missing' ? inVain + 1 : 0;
-    if (inVain === ASKED_IN_VAIN) return NO_RECORD;
+    if (inVain === ASKED_IN_VAIN) return UNKNOWN;
     await pause(ASK_EVERY_MS);
   }
   return null;

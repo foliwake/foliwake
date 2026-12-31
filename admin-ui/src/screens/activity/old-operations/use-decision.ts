@@ -9,7 +9,6 @@ import {
   type OperationDetailsView,
   type Submission,
   decide,
-  newSubmission,
   readDecision,
   readNumbers,
 } from '../../../api/operation-details';
@@ -95,23 +94,23 @@ export function useDecision(siteId: string, reload: () => void, onSent: (sent: S
   }, []);
 
   /** Why the choice was not approved; null: it was. */
-  const send = async (sent: Submission, numbers: DetailsNumbers): Promise<string | null> => {
+  const send = async (sent: Submission): Promise<string | null> => {
     try {
-      await decide(api, siteId, sent, numbers);
+      await decide(api, siteId, sent);
       return null;
     } catch (error) {
       if (!isUnclear(error)) return messageOf(error);
     }
     if (isMounted.current) onSent({ ...sent, isAnswerLost: true });
-    return followDecision({ read: () => readDecision(api, siteId, sent.id), isWanted: () => isMounted.current });
+    return followDecision({ read: () => readDecision(api, siteId, sent), isWanted: () => isMounted.current });
   };
 
   const choose = async (choice: DetailsChoice) => {
     const { numbers } = dialog;
     if (numbers === null) return;
-    const sent = newSubmission(choice);
+    const sent = { id: numbers.id, choice };
     onSent({ ...sent, isAnswerLost: false });
-    const refusal = await send(sent, numbers);
+    const refusal = await send(sent);
     if (!isMounted.current) return;
     onSent(null);
     reload();

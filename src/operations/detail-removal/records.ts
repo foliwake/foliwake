@@ -84,7 +84,7 @@ export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at
 /** `remove`: what was shown goes, and the server goes on by itself. `keep`: nothing is ever removed. */
 export type Choice = 'remove' | 'keep';
 
-/** One submission of the dashboard: the page names it, so that the same one, sent again, is not done again. */
+/** One submission of the dashboard, by the ID that the numbers had. */
 export interface Submission {
   id: string;
   choice: Choice;
@@ -98,13 +98,14 @@ export function noteDecision(db: DatabaseSync, site: string, { id, choice, by, a
   db.prepare(`INSERT INTO ${DECISIONS_TABLE} (${columns}) VALUES (?, ?, ?, ?, ?)`).run(id, site, choice, by, at);
 }
 
-/** The decision that was approved under this ID; null: none was. */
+/** The decision that was approved under this ID; null: none was. Throws when it cannot be read. */
 export function readDecision(db: DatabaseSync, site: string, id: string): StoredDecision | null {
   if (!hasTable(db, DECISIONS_TABLE)) return null;
   const sql = `SELECT choice, decided_by, decided_at FROM ${DECISIONS_TABLE} WHERE site = ? AND id = ?`;
   const row = db.prepare(sql).get(site, id);
   if (row === undefined) return null;
-  const choice = row.choice === 'keep' ? 'keep' : 'remove'; // only this module writes it
+  const { choice } = row;
+  if (choice !== 'keep' && choice !== 'remove') throw new Error('what was decided under this ID cannot be read');
   return { id, choice, by: String(row.decided_by), at: String(row.decided_at) };
 }
 

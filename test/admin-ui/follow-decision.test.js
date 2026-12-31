@@ -6,11 +6,11 @@ import { test } from 'node:test';
 import { importSource } from './ts-source.js';
 
 const source = await importSource('screens/activity/old-operations/follow-decision.ts');
-const { NO_RECORD, UNREADABLE, fateOf, followDecision } = source;
+const { UNKNOWN, fateOf, followDecision } = source;
 
-const DECISION = { id: 'abc', choice: 'remove', since: '2027-01-01T00:00:00.000Z', step: 'asked', end: null };
+const DECISION = { choice: 'remove', since: '2027-01-01T00:00:00.000Z', step: 'asked', end: null };
 const ended = (isApproved, text = null) => ({ ...DECISION, step: 'ended', end: { isApproved, text } });
-const failure = (status) => Object.assign(new Error('failed'), { status });
+const failure = (status) => Object.assign(new Error(`refused ${status}`), { status });
 
 /** Follows through these answers of the server; an Error is a request that fails. */
 async function follow(answers, isWanted = () => true) {
@@ -39,16 +39,19 @@ test('it asks until the server says how it ended, also while the server is out o
   assert.deepEqual(await follow([DECISION, ended(false, 'changed')]), { text: 'changed', reads: 2 });
 });
 
-test('a refusal that is final ends it: signed out, without the right, or no such website', async () => {
-  for (const status of [401, 403, 404]) {
-    assert.deepEqual(await follow([DECISION, failure(status)]), { text: UNREADABLE, reads: 2 }, String(status));
+test('a refusal that is final ends it: with the reason', async () => {
+  for (const status of [400, 401, 403, 404, 409, 422]) {
+    const { text, reads } = await follow([DECISION, failure(status)]);
+    assert.equal(text, `What became of this choice cannot be read any more: refused ${status}`);
+    assert.equal(reads, 2);
   }
-  assert.match(UNREADABLE, /cannot be read any more/);
 });
 
 test('a server without a record of it is asked twice, for the choice can still be on its way', async () => {
   assert.deepEqual(await follow([null, ended(true)]), { text: null, reads: 2 });
-  assert.deepEqual(await follow([null, null]), { text: NO_RECORD, reads: 2 });
+  assert.deepEqual(await follow([null, null]), { text: UNKNOWN, reads: 2 });
+  assert.match(UNKNOWN, /not known whether/);
+  assert.doesNotMatch(UNKNOWN, /Nothing was done|not approved/);
 });
 
 test('it ends when nobody waits any more', async () => {

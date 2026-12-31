@@ -17,8 +17,17 @@ const notAllowed = (): ApiError => {
   return new ApiError(403, 'OPERATION_DETAILS_NOT_ALLOWED', message);
 };
 
-export const otherSubmission = (): ApiError =>
-  refused('OTHER_SUBMISSION', 'This ID belongs to another decision. Nothing was done.');
+/** The numbers were shown too long ago, or the site has another folder or storage by now. */
+export const numbersOld = (): ApiError => refused('CHANGED', 'These numbers are not valid any more. Nothing was done.');
+
+/** Neither the database nor this process can tell. */
+export function unknownOutcome(): ApiError {
+  const message =
+    'It is not known whether this decision was carried out. Look at the setting line, or read the numbers again.';
+  return refused('UNKNOWN', message);
+}
+
+export const isUnknown = ({ code }: ApiError): boolean => code === 'OPERATION_DETAILS_UNKNOWN';
 
 export const siteGone = (): ApiError => new ApiError(404, 'SITE_NOT_FOUND', 'This site is not configured any more.');
 
@@ -41,10 +50,7 @@ export function refusalOf(result: DecisionResult): ApiError | null {
 
 /** The process ended without an answer, and whether it had written the approval may not be known. */
 export function noAnswer(mayHaveApproved: boolean, isStopping: boolean): ApiError {
-  if (mayHaveApproved) {
-    const message = 'It is not known whether this decision was taken: look at what holds now.';
-    return new ApiError(500, 'OPERATION_DETAILS_UNKNOWN', message);
-  }
+  if (mayHaveApproved) return unknownOutcome();
   if (isStopping) return refused('STOPPED', 'The server stops. Nothing was done.');
   const message = 'Unexpected server error; see the admin process output. Nothing was done.';
   return new ApiError(500, 'INTERNAL', message);

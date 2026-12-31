@@ -223,8 +223,9 @@ The dialog says why.
 server goes on. Above the operations stands what it does, for every owner and also after a reload: first it looks at
 the site again and nothing is approved yet, then your choice is approved and the lists go. Until that has ended,
 nobody can choose anything else for the site. When a choice was not carried out, the line says why, for a day or until
-the server is started again. An open page asks for all this when you come back to it, and once a minute while you see
-it.
+the server is started again. When it cannot be found out what became of a choice, the page says so, and the line below
+the operations tells what holds. An open page asks for all this when you come back to it, and once a minute while you
+see it.
 
 Below the operations stands what was decided and the last removal, with the reason when it ended early. **Change…**
 opens the choices again. An old sync without its lists says on which day they were removed.

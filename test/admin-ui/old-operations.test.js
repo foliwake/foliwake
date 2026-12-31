@@ -233,26 +233,26 @@ describe('a decision that takes its time, with a real server', T, () => {
     await page.route('**/operation-details/decision', (route) => route.abort());
     await remove.click();
     const refused = page.getByTestId('old-operations-refused');
-    await refused.getByText(/has no record of this choice.*These are the numbers now/).waitFor();
+    await refused.getByText(/not known whether this decision was carried out.*These are the numbers now/).waitFor();
     assert.equal(await dialog.getByRole('button', { name: 'Keep everything' }).isDisabled(), false);
     assert.deepEqual(records(site).approvals, []);
   });
 
-  test('the right is lost with the answer: the page says that it cannot be read, and asks no more', async () => {
+  test('the site cannot be resolved any more: the page says that it cannot be read, and asks no more', async () => {
     const { page, site, dialog, remove, decision } = await openDialog();
     let asked = 0;
     await page.route(/operation-details/, async (route) => {
       if (route.request().url().endsWith('/decision')) return route.abort();
       asked += 1;
       return route.fulfill({
-        status: 403,
-        json: { error: { code: 'INSTALLATION_REQUIRED', message: 'No authority.' } },
+        status: 422,
+        json: { error: { code: 'SITE_UNRESOLVED', message: 'Not resolved.' } },
       });
     });
     await remove.click();
     await page
       .getByTestId('old-operations-refused')
-      .getByText(/cannot be read any more/)
+      .getByText(/cannot be read any more: Not resolved\./)
       .waitFor();
     await assertChoicesOff(dialog);
     await page.keyboard.press('Escape');
@@ -330,7 +330,7 @@ describe('other states', T, () => {
   const answerNumbers = (page, report, more = {}) =>
     page.route('**/operation-details/numbers', (route) =>
       route.fulfill({
-        json: { seen: 'a', basis: 'same', isOwnDatabase: true, ...more, report: { ...REPORT, ...report } },
+        json: { id: 'a', basis: 'same', isOwnDatabase: true, ...more, report: { ...REPORT, ...report } },
       }),
     );
   let server;
@@ -388,7 +388,7 @@ describe('other states', T, () => {
   });
 
   test('a removal that runs is read again until it ends', async () => {
-    const running = { id: 'a', choice: 'remove', since: AT, step: 'approved', end: null };
+    const running = { choice: 'remove', since: AT, step: 'approved', end: null };
     const view = { approval: APPROVED, decision: running };
     const { decision, open } = await openWith(view);
     await decision.getByText('Removing now…').waitFor();

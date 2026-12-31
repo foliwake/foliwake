@@ -54,8 +54,6 @@ export type DetailsChoice = 'remove' | 'keep';
 
 /** A decision that the server carries out, or how the last one ended. */
 export interface DetailsDecision {
-  /** The submission: the page made it when the button was pressed. */
-  id: string;
   choice: DetailsChoice;
   since: string;
   /** `asked`: nothing is approved yet. `approved`: the choice holds, and the lists go now. */
@@ -76,9 +74,10 @@ export interface OperationDetailsView {
   decision: DetailsDecision | null;
 }
 
-/** What the dialog shows; `seen` names it for the decision. */
+/** What the dialog shows. */
 export interface DetailsNumbers {
-  seen: string;
+  /** Good for one decision about these numbers. */
+  id: string;
   basis: string;
   /** False: nothing can be decided, for the database is missing or may be another site's. */
   isOwnDatabase: boolean;
@@ -96,24 +95,16 @@ export const readDetails = (api: AdminApi, site: string) => api.operationDetails
 
 export const readNumbers = (api: AdminApi, site: string) => api.operationDetails<DetailsNumbers>(site, '/numbers', {});
 
-/** What the server knows of one submission; null: nothing. */
-export const readDecision = (api: AdminApi, site: string, id: string) =>
-  api.operationDetails<{ decision: DetailsDecision | null }>(site, `/decisions/${id}`);
+/** A choice about the numbers with this ID. */
+export interface Submission {
+  id: string;
+  choice: DetailsChoice;
+}
 
-/** A choice, with a name of its own: the same one, sent again, is not carried out again. */
-export type Submission = Pick<DetailsDecision, 'id' | 'choice'>;
+/** What became of a submission; null: the server does not know. */
+export const readDecision = (api: AdminApi, site: string, { id, choice }: Submission) =>
+  api.operationDetails<{ decision: DetailsDecision | null }>(site, `/decisions/${id}/${choice}`);
 
-/** 32 hexadecimal digits. (`crypto.randomUUID` is missing on an address without https.) */
-export const newSubmission = (choice: DetailsChoice): Submission => {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return { id: Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''), choice };
-};
-
-/** Approves the choice about `numbers`; refused when what it rests on changed since. */
-export const decide = (api: AdminApi, site: string, submission: Submission, numbers: DetailsNumbers) =>
-  api.operationDetails<{ approved: true }>(site, '/decision', {
-    ...submission,
-    seen: numbers.seen,
-    basis: numbers.basis,
-    scannedAt: numbers.report.scannedAt,
-  });
+/** Approves the choice about the numbers; refused when what it rests on changed since. */
+export const decide = (api: AdminApi, site: string, submission: Submission) =>
+  api.operationDetails<{ approved: true }>(site, '/decision', submission);

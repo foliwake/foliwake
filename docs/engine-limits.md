@@ -1270,10 +1270,13 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 - Right before the approval is written, with the state lock held, the process of a decision asks the server whether the
   session still has authority over the installation. No answer within 10 seconds is a no. After that yes, the removal
   goes on also when the account loses its right: what was approved stays approved until somebody decides otherwise.
-- The page gives every decision an ID. The server keeps the decision that runs, and how the last ones ended, in memory;
-  one that was approved is also in the site's database (`operation_decisions`), written with the approval. So the
-  outcome can be told after a lost answer and after a restart, and the same submission, sent again, is not carried out
-  again. One that is in neither place was not approved.
+- Every answer with the numbers has a random ID, which the server's process remembers for the account and the site. It
+  is good for an hour and for one decision: the first submission uses it up, also when it is refused. So a submission
+  that is sent again, or comes after a restart or to another server, begins nothing. It is answered by what is known: an
+  approval is in the site's database under that ID (`operation_decisions`, written with it), and the process knows for a
+  day what it saw itself. For everything else, as after a restart or when a backup from before the approval was
+  restored, the answer is that the outcome is not known. "Nothing was done" is said only of a refusal that the process
+  saw.
 - A process of the dashboard that hangs keeps its turn until the server ends: there is no time limit for it.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover

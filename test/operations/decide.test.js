@@ -91,6 +91,11 @@ describe('a decision', T, () => {
     await decideNow(site, decision);
     const { by, choice } = storedDecision(site, decision.id);
     assert.deepEqual([by, choice], ['user:owner', 'keep']);
+    const setChoice = (to) =>
+      withDatabase(site, (db) => db.prepare('UPDATE operation_decisions SET choice = ?').run(to));
+    setChoice('maybe');
+    assert.throws(() => storedDecision(site, decision.id), /cannot be read/); // and never told as a removal
+    setChoice('keep');
     const again = decisionOn(await showSite(site, now), 'remove');
     const { cleaning } = await decideNow(site, { ...again, id: decision.id });
     assert.deepEqual([cleaning.ended, cleaning.approved], ['failed', null]);

@@ -81,7 +81,7 @@ test('the last removal says how it ended, and promises the rest only when the se
 });
 
 test('a decision that runs, and one that was not carried out; the lines below say what an approved one did', () => {
-  const decision = { id: 'abc', choice: 'remove', since: AT, step: 'asked', end: null };
+  const decision = { choice: 'remove', since: AT, step: 'asked', end: null };
   assert.equal(decisionText(null), null);
   assert.match(decisionText(decision), /^The choice of 20 Jan 2025 10:31 to remove old details is being carried out/);
   assert.match(decisionText(decision), /Nothing is approved yet\.$/);
