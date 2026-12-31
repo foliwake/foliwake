@@ -2,6 +2,7 @@
 // for, and only when its own decision (public-sitemap.ts) shows that route to anybody. Delivery's word is not taken.
 import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import type { CompiledGlob } from '@foliwake/release-formats/query';
+import { ROBOTS_PATH } from '@foliwake/release-formats/robots-file';
 import type { Store } from '@foliwake/versioned-repository/store';
 
 import { hashOf } from './broker-chrome.js';
@@ -12,6 +13,15 @@ interface Parts {
   records: BrokerRecords;
   store: Pick<Store, 'get'>;
   emergencyDeny: readonly CompiledGlob[];
+}
+
+/**
+ * The sitemap address that the route's answer depends on. The robots.txt names the sitemap when anybody may see its
+ * index, so its delivery asks for the manifest as the index's does, and for nothing else of it.
+ */
+function sitemapRouteOf(route: string, kind: string, release: SitemapRelease): string | null {
+  if (route !== ROBOTS_PATH) return route;
+  return kind === 'sitemap-manifest' ? (release.sitemap_files?.target ?? null) : null;
 }
 
 /**
@@ -41,7 +51,9 @@ export function brokerSitemap({ records, store, emergencyDeny }: Parts) {
     if (object.kind !== 'sitemap' && object.kind !== 'sitemap-manifest') return null;
     // It lists pages without saying which: with any restriction in force none of it is shown.
     if (emergencyDeny.length > 0) return false;
-    const decision = await publicSitemapFile(release, route, reads);
+    const asked = sitemapRouteOf(route, object.kind, release);
+    if (asked === null) return false;
+    const decision = await publicSitemapFile(release, asked, reads);
     if (decision.status !== 'file') return false;
     const digest = object.kind === 'sitemap' ? decision.digest : release.sitemap_files?.manifest;
     return hashOf(digest) === object.hash;

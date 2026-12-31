@@ -6,6 +6,7 @@ import type { IncomingMessage } from 'node:http';
 import type { SiteRefRecord, SiteReleaseRecord } from '@foliwake/versioned-repository/foliwake-records';
 import { ACCESS_FILE, type AccessConfig } from '@foliwake/release-formats/access';
 import { globMatches } from '@foliwake/release-formats/query';
+import { ROBOTS_PATH, listsRobotsFile } from '@foliwake/release-formats/robots-file';
 import { Unavailable } from './errors.js';
 import type { HandlerState } from './handler-state.js';
 import { readIndexObject } from './index-reads.js';
@@ -92,8 +93,15 @@ function indexDigestOf(siteRelease: SiteReleaseRecord, pathname: string): string
   return hasIndex ? siteRelease.indexes![pathname].digest : null;
 }
 
+/** Whether the path is the robots.txt of live code that has one: anybody may read that, whatever the rules. */
+async function isRobotsFileRoute(state: HandlerState, pathname: string, codeReleaseId: string): Promise<boolean> {
+  if (state.channel !== 'live' || pathname !== ROBOTS_PATH) return false;
+  return listsRobotsFile((await readCodeRelease(state, codeReleaseId)).files);
+}
+
 async function routeIsOpen(state: HandlerState, pathname: string, siteRef: SiteRefRecord): Promise<boolean> {
   const siteRelease = await readSiteRelease(state, siteRef.site_release);
+  if (await isRobotsFileRoute(state, pathname, siteRelease.code_release)) return true;
   return releaseRouteIsOpen(pathname, {
     config: await accessConfigOf(state, siteRelease.code_release),
     index: isIndexPath(pathname) ? { digest: indexDigestOf(siteRelease, pathname) } : null,

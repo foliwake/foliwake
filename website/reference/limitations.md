@@ -538,7 +538,17 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
 - The [sitemap](/guide/sitemap) has no dates, pictures or languages, and always lists every open page: single pages
-  are left out with `robots: noindex`, which the page itself does not tell search engines yet. There is no `robots.txt`.
+  are left out with `robots: noindex`.
+- [`robots: noindex`](/guide/sitemap#noindex) is the only word of the field that does something: `nofollow` and the
+  others are not sent, and a misspelt word is not reported. A Google Docs document and a Drupal article have no front
+  matter that an author writes, so the field cannot be set in them: only a path mapping rule of the source can add it,
+  which is not tried out for these two sources.
+- A server or Worker that was just updated can send a page that already had `robots: noindex` without the header for
+  up to 5 minutes, from a copy in a Worker's cache.
+- [`robots.txt`](/guide/sitemap#robots-txt) is served only when the site code has the file; Foliwake writes none by
+  itself, also for a site with a sitemap. It is read from the storage for every request. `foliwake dev` and the
+  preview host do not serve it, `release diff` does not tell when a code release takes it away, and the dashboard
+  does not show it.
 - The sitemap knows only `access.yaml`. Pages that your app or proxy protects are listed unless they are closed there.
 - While an emergency deny is in force on a Worker, the whole sitemap answers `403`.
 - A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to

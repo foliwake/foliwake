@@ -105,6 +105,10 @@
       "types": "./dist/release-page.d.ts",
       "default": "./dist/release-page.js"
     },
+    "./robots-file": {
+      "types": "./dist/robots-file.d.ts",
+      "default": "./dist/robots-file.js"
+    },
     "./shell": {
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"

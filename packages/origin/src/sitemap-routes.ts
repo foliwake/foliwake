@@ -18,7 +18,8 @@ const XML_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
 };
 
-function readsOf(state: HandlerState): SitemapReads {
+/** How this delivery reads what the decision about its sitemap needs. */
+export function sitemapReadsOf(state: HandlerState): SitemapReads {
   const object = async (key: string) => {
     const found = await readObject(state, key);
     return found.status === 'ok' ? found.body : null;
@@ -33,7 +34,11 @@ function readsOf(state: HandlerState): SitemapReads {
 }
 
 /** Says once for a release why its sitemap is not shown: it is asked for again and again. */
-function logRefusal(state: HandlerState, { site_release: release }: SiteRefRecord, problem: string): void {
+export function logSitemapRefusal(
+  state: HandlerState,
+  { site_release: release }: SiteRefRecord,
+  problem: string,
+): void {
   if (state.refusedSitemap === release) return;
   state.refusedSitemap = release;
   state.log(`[origin] the sitemap of ${release} is not shown: ${problem}`);
@@ -62,10 +67,10 @@ export async function serveSitemapAddress(state: HandlerState, exchange: Exchang
   const siteRef = await readChannelRef(state);
   if (!siteRef) return answerNotPublished(state, exchange);
   const release = await readSiteRelease(state, siteRef.site_release);
-  const decision = await publicSitemapFile(release, route, readsOf(state));
+  const decision = await publicSitemapFile(release, route, sitemapReadsOf(state));
   if (decision.status === 'file') return serveFile(state, exchange, decision.digest, siteRef.generation);
   if (decision.status === 'broken')
     throw new Unavailable(`the sitemap of ${siteRef.site_release}: ${decision.problem}`);
-  if (decision.status === 'closed') logRefusal(state, siteRef, decision.problem);
+  if (decision.status === 'closed') logSitemapRefusal(state, siteRef, decision.problem);
   answerNone(state, exchange);
 }

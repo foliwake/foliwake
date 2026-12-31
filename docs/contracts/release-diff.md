@@ -93,7 +93,8 @@ emergency restriction. One address may be there twice, gone in another way in an
 - `icon`: `/favicon.ico`, the redirect to the icon that `site.yaml` names;
 - `plain`: `/index.plain.html`, which answers 409 once a release has both `/` and `/index`.
 
-Redirects have their own comparison. The origin serves no feeds or `robots.txt`. Discovery is independent of a
+Redirects have their own comparison. The origin serves no feeds. `/robots.txt` (releases-delivery.md §3.8) is not
+compared yet: a result whose code has no `robots.txt` any more is not told. Discovery is independent of a
 release. The plain HTML of a page goes with the page and that of a header or footer stays. Files of a code release
 and stored media stay public once they were live.
 
