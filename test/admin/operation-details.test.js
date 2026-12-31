@@ -36,7 +36,7 @@ test('the numbers come from the process; a decision takes what was shown and the
   assert.deepEqual(asked[1].task, { kind: 'decide', decision: { ...BODY, by: 'user:owner' } });
 });
 
-test('the answer comes with the approval; until the removal ends, the view says so and nobody else decides', async () => {
+test('the answer comes with the approval; until the removal ends, nobody else decides', async () => {
   let finish;
   answer = ({ onApproved }) => {
     onApproved();

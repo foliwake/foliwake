@@ -1,4 +1,4 @@
-// What the dashboard says about the long lists of old operations (admin-ui/src/screens/activity/old-operations/words.ts).
+// What the dashboard says about the long lists of old operations (screens/activity/old-operations/words.ts).
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
