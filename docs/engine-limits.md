@@ -1247,9 +1247,14 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`operations/detail-removal/look-child.js`), for reading a large history takes seconds and would hold up every
   request; it takes memory for that time. It never waits for a busy site: the next try is after 10 to 20 minutes, then
   after twice as long each time, until the next regular look. A server that stops ends the process after its batch, or
-  after 10 seconds. The table `operation_looks` has a row per site: the time of the last look, since when the clock has
-  gone on without a break (a step back or more than 48 hours start it again, and seven days are needed), the last look
-  without a problem, and the reason of the present one.
+  after 10 seconds; one that is killed with the lock leaves it, as any command does (`operation recover --break-lock`).
+- The table `operation_looks` has a row per site: the last look and its time, since when the clock has gone on without a
+  break, the last look without a problem, and the reason of the present one. A step back of the clock or more than 48
+  hours start the period again, and seven days are needed; every batch checks that again and notes the time. The row
+  counts only for the file it was written in (path and inode), and a restore removes the table. A copy that is written
+  over the present file, or a snapshot of a whole disk, is not noticed.
+- A restored database has no write-ahead log, and there a long read keeps out whoever writes. The server turns the log
+  on before it reads the history, without waiting, and only when nothing says that the database is another site's.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover
   --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.

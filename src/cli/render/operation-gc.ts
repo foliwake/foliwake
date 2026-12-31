@@ -208,6 +208,7 @@ const ENDINGS: Record<Exclude<CleaningResult['ended'], 'done'>, string> = {
   blocked: 'Not finished',
   'setting-changed': 'Not finished',
   'approval-changed': 'Not finished',
+  'clock-changed': 'Not finished',
   failed: 'Failed',
 };
 

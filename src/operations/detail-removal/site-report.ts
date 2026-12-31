@@ -162,7 +162,7 @@ export interface InspectedSite {
   candidates: Candidate[];
   /** What may go without asking anybody, by the setting and the approval together; null: nothing ever does. */
   automatic: { keepDays: number; candidates: Candidate[] } | null;
-  /** Whether the database can be read and nothing says that it may be another site's: only then notes belong in it. */
+  /** Whether the database can be read and nothing in or beside it says that it may be another site's. */
   isOwnDatabase: boolean;
 }
 
@@ -191,6 +191,7 @@ export async function inspectSite(site: Site, now: () => Date = () => new Date()
     scannedAt: scannedAt.toISOString(),
     scanMs: Math.round(performance.now() - started),
   };
+  const isForeign = ofFolder.some(isUncertain) || all.some(({ reason }) => reason === 'other-site');
   const automatic = automaticOf(read, scannedAt.getTime(), keepDays.value);
-  return { report, candidates, automatic, isOwnDatabase: read !== null && !ofFolder.some(isUncertain) };
+  return { report, candidates, automatic, isOwnDatabase: read !== null && !isForeign };
 }

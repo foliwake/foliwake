@@ -35,10 +35,23 @@ function askToEnd(child: ChildProcess): NodeJS.Timeout {
   return setTimeout(() => child.kill('SIGKILL'), STOP_WITHIN_MS);
 }
 
-/** The look; null: there is no such site any more, or `signal` ended it. Throws when the process fails. */
+/** It reads the configuration and local databases: none of the server's secrets, and none of its options for Node. */
+function childEnvironment(): NodeJS.ProcessEnv {
+  const { PATH, TMPDIR } = process.env;
+  return { ...(PATH === undefined ? {} : { PATH }), ...(TMPDIR === undefined ? {} : { TMPDIR }) };
+}
+
+/**
+ * The look, also one that `signal` ended after some batches. Null: there is no such site any more, or `signal` ended
+ * it before it could say anything. Throws when the process fails.
+ */
 export async function lookInChild(request: ChildRequest, signal: AbortSignal): Promise<Look | null> {
   if (signal.aborted) return null;
-  const child = fork(CHILD, [], { execArgv: ['--no-warnings'], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const child = fork(CHILD, [], {
+    env: childEnvironment(),
+    execArgv: ['--no-warnings'],
+    stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
   let killing: NodeJS.Timeout | undefined;
   const onStop = (): void => {
     killing = askToEnd(child);
@@ -48,10 +61,9 @@ export async function lookInChild(request: ChildRequest, signal: AbortSignal): P
     const ending = answerOf(child);
     child.send(request, () => {}); // a process that is gone by now says so with its end
     const answer = await ending;
+    if (answer !== null && 'look' in answer) return answer.look;
     if (signal.aborted) return null;
-    if (answer === null) throw new Error('its process ended without an answer');
-    if ('problem' in answer) throw new Error(answer.problem);
-    return answer.look;
+    throw new Error(answer === null ? 'its process ended without an answer' : answer.problem);
   } finally {
     signal.removeEventListener('abort', onStop);
     clearTimeout(killing);

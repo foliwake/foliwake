@@ -4,14 +4,16 @@ import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { lookAfterSite } from '../../dist/operations/detail-removal/look-after.js';
 import { lookInChild } from '../../dist/operations/detail-removal/look-in-child.js';
 import { noteSeen, openForNotes } from '../../dist/operations/detail-removal/looks.js';
+import { openDatabase } from '../../dist/publish/db.js';
 import {
   DUE,
   assertWholeBatches,
@@ -21,7 +23,7 @@ import {
   removedIds,
   withDatabase,
 } from './detail-apply-site.js';
-import { addCore, addIntent, intentOf } from './detail-removal-site.js';
+import { addCore, addIntent, fillLarge, intentOf } from './detail-removal-site.js';
 import { approve, noted } from './look-after-site.js';
 
 const CHILD = fileURLToPath(new URL('../../dist/operations/detail-removal/look-child.js', import.meta.url));
@@ -52,10 +54,20 @@ function longHistory(db) {
   addIntent(db, { id: 'op_1', days: 200, intent: intentOf() });
 }
 
-async function until(isTrue) {
-  for (let tries = 0; !isTrue(); tries++) {
-    assert.ok(tries < 1000, 'it did not come to that');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+/** Read from the head of the file, without a lock: whether it has a write-ahead log. */
+function isLogOn(file) {
+  const handle = openSync(file, 'r');
+  const head = Buffer.alloc(20);
+  readSync(handle, head, 0, head.length, 0);
+  closeSync(handle);
+  return head[18] === 2;
+}
+
+async function until(isTrue, everyMs = 20) {
+  const end = performance.now() + 20_000;
+  while (!isTrue()) {
+    assert.ok(performance.now() < end, 'it did not come to that');
+    await new Promise((resolve) => setTimeout(resolve, everyMs));
   }
 }
 
@@ -82,12 +94,13 @@ describe('a look in a process of its own', T, () => {
     await until(() => removedIds(site).length > 0);
     const started = performance.now();
     stop.abort();
-    assert.equal(await looking, null);
+    const ended = await looking;
     assert.ok(performance.now() - started < 5000);
     const count = removedIds(site).length;
     assert.ok(count > 0 && count < 200, String(count));
     assertWholeBatches(site);
     assert.equal(records(site).runs[0].ended, 'stopped');
+    assert.deepEqual([ended.result, ended.removed.syncs + ended.removed.previews], ['stopped', count]);
     assert.equal(
       withDatabase(site, (db) => db.prepare('SELECT count(*) AS n FROM state_lock').get().n),
       0,
@@ -105,6 +118,55 @@ describe('a look in a process of its own', T, () => {
     assert.deepEqual(await ended, [0, null]);
     assert.ok(removedIds(site).length < 200);
     assert.equal(records(site).runs[0].ended, 'stopped');
+  });
+
+  test('a publisher that opens a large restored database during a look does not wait for the read', async () => {
+    const { file, site } = await filledSite(root, (db) => fillLarge(db, 120));
+    withDatabase(site, (db) => db.exec('PRAGMA journal_mode = DELETE')); // as a restore leaves it
+    let isEnded = false;
+    const looking = lookInChild({ configFile: file, site: 'docs' }, new AbortController().signal).finally(() => {
+      isEnded = true;
+    });
+    await until(() => isLogOn(site.dbPath) || isEnded, 1);
+    assert.equal(isEnded, false, 'the log was turned on before the read');
+    const waits = [];
+    while (!isEnded) {
+      const started = performance.now();
+      openDatabase(site.dbPath).close();
+      waits.push(performance.now() - started);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.ok(['good', 'busy'].includes((await looking).result)); // busy: its note met one of these openings
+    assert.ok(waits.length > 5 && Math.max(...waits) < 500, `${waits.length} times, ${Math.max(...waits)} ms`);
+  });
+
+  test('the environment of the server does not reach the process', async () => {
+    const { file } = await readySite();
+    process.env.NODE_OPTIONS = '--no-such-option'; // a process that got it would not start
+    try {
+      const { result } = await lookInChild({ configFile: file, site: 'docs' }, new AbortController().signal);
+      assert.equal(result, 'good');
+    } finally {
+      delete process.env.NODE_OPTIONS;
+    }
+  });
+
+  test('a process that was killed with the lock: on this computer the next look goes on by itself', async () => {
+    const { file, site } = await readySite(longHistory);
+    const child = fork(CHILD, [], { execArgv: ['--no-warnings'], timeout: 30_000 });
+    const ended = once(child, 'exit');
+    child.send({ configFile: file, site: 'docs' });
+    await until(() => removedIds(site).length > 0);
+    child.kill('SIGKILL');
+    await ended;
+    withDatabase(site, (db) => {
+      const sql = `INSERT OR REPLACE INTO state_lock (id, owner, pid, host, command, acquired_at)
+        VALUES (1, 'gone', ?, ?, 'operation gc', ?)`;
+      db.prepare(sql).run(child.pid, os.hostname(), new Date().toISOString());
+    });
+    const { result } = await lookAfterSite({ site, pauseMs: 0 });
+    assert.deepEqual([result, removedIds(site).length], ['good', 200]);
+    assertWholeBatches(site);
   });
 
   test('after the end of the server no process starts', async () => {

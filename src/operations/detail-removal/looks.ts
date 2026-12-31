@@ -3,8 +3,12 @@
 //
 // It is the memory of the clock rule. Lists go by their age, and a wrong clock makes them old at once. So the server
 // removes nothing by itself before its clock has gone on for seven days without a step back and without a gap of more
-// than 48 hours between two looks. A long stop of the server and a restored backup are such gaps too.
-import { existsSync } from 'node:fs';
+// than 48 hours between two looks. A long stop of the server is such a gap too.
+//
+// A copy of the database has the evidence of another past. A restore takes it out (forgetLooks). A folder that was
+// copied by hand is known by the place of its database: its path, and the number that the disk gave the file.
+import { randomBytes } from 'node:crypto';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
@@ -16,6 +20,8 @@ export const LOOKS_TABLE = 'operation_looks';
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS ${LOOKS_TABLE} (
   site TEXT PRIMARY KEY,
+  look TEXT NOT NULL,
+  place TEXT NOT NULL,
   seen_at TEXT NOT NULL,
   unbroken_since TEXT NOT NULL,
   good_at TEXT,
@@ -33,6 +39,8 @@ const OBSERVED_FOR_MS = 7 * DAY_MS;
 const STATEMENT_WAIT_MS = 200;
 
 export interface Observation {
+  /** The look that this was, for its result. */
+  look: string;
   /** Since when the clock has gone on without a break. */
   unbrokenSince: string;
   /** From when on lists may go by themselves, if nothing breaks it. */
@@ -57,6 +65,23 @@ export function openForNotes(dbPath: string): DatabaseSync | null {
   return db;
 }
 
+/** Which file the connection has open: a copy of it, or the same file under another path, is another place. */
+function placeOf(db: DatabaseSync): string {
+  const row = db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+  const file = realpathSync(String(row?.file));
+  return `${statSync(file, { bigint: true }).ino} ${file}`;
+}
+
+/** Takes the notes out of a restored database: they tell of the clock and the operations of another time. */
+export function forgetLooks(dbPath: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(`DROP TABLE IF EXISTS ${LOOKS_TABLE}`);
+  } finally {
+    db.close();
+  }
+}
+
 function inTransaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -78,13 +103,22 @@ function isUnbroken(from: number, to: number): boolean {
 
 const timeIn = (value: unknown): number => (typeof value === 'string' ? Date.parse(value) : Number.NaN);
 
-/** The start of the unbroken period, given the row of the last look. */
-function periodStart(row: Record<string, unknown> | undefined, scannedAt: number, now: number): number {
-  const since = timeIn(row?.unbroken_since);
-  const seenAt = timeIn(row?.seen_at);
-  const hasGoneOn = isUnbroken(seenAt, now) && isUnbroken(scannedAt, now) && since <= seenAt;
-  return hasGoneOn ? since : now;
+type Row = Record<string, unknown>;
+
+const rowOf = (db: DatabaseSync, site: string): Row | undefined =>
+  db.prepare(`SELECT place, seen_at, unbroken_since FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
+
+/** Since when the clock has gone on until `now`, by the notes of this very database; null: they do not prove it. */
+function unbrokenSince(db: DatabaseSync, site: string, now: number): number | null {
+  const row = rowOf(db, site);
+  if (row === undefined || row.place !== placeOf(db)) return null;
+  const [since, seenAt] = [timeIn(row.unbroken_since), timeIn(row.seen_at)];
+  return isUnbroken(seenAt, now) && since <= seenAt ? since : null;
 }
+
+const NOTE_SEEN = `INSERT INTO ${LOOKS_TABLE} (site, look, place, seen_at, unbroken_since) VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT (site) DO UPDATE SET look = excluded.look, place = excluded.place, seen_at = excluded.seen_at,
+    unbroken_since = excluded.unbroken_since`;
 
 /**
  * Notes a look at the site, and tells since when the clock has gone on. The clock is read inside the transaction: so
@@ -93,34 +127,47 @@ function periodStart(row: Record<string, unknown> | undefined, scannedAt: number
 export function noteSeen(db: DatabaseSync, site: string, scannedAt: string, clock: () => Date): Observation {
   return inTransaction(db, () => {
     const now = clock().getTime();
-    const row = db.prepare(`SELECT seen_at, unbroken_since FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
-    const since = periodStart(row, Date.parse(scannedAt), now);
-    const unbrokenSince = new Date(since).toISOString();
-    db.prepare(
-      `INSERT INTO ${LOOKS_TABLE} (site, seen_at, unbroken_since) VALUES (?, ?, ?)
-       ON CONFLICT (site) DO UPDATE SET seen_at = excluded.seen_at, unbroken_since = excluded.unbroken_since`,
-    ).run(site, new Date(now).toISOString(), unbrokenSince);
+    const known = isUnbroken(Date.parse(scannedAt), now) ? unbrokenSince(db, site, now) : null;
+    const since = known ?? now;
+    const look = randomBytes(8).toString('hex');
+    db.prepare(NOTE_SEEN).run(site, look, placeOf(db), new Date(now).toISOString(), new Date(since).toISOString());
     const settledAt = since + OBSERVED_FOR_MS;
-    return { unbrokenSince, settledAt: new Date(settledAt).toISOString(), isSettled: now >= settledAt };
+    return {
+      look,
+      unbrokenSince: new Date(since).toISOString(),
+      settledAt: new Date(settledAt).toISOString(),
+      isSettled: now >= settledAt,
+    };
   });
+}
+
+/**
+ * Whether lists may go by their age at this moment, inside the transaction that removes them. It notes the time, so
+ * that the next batch sees every step back since this one.
+ */
+export function isClockSteady(db: DatabaseSync, site: string, now: Date): boolean {
+  const since = unbrokenSince(db, site, now.getTime());
+  if (since === null || now.getTime() < since + OBSERVED_FOR_MS) return false;
+  db.prepare(`UPDATE ${LOOKS_TABLE} SET seen_at = ? WHERE site = ?`).run(now.toISOString(), site);
+  return true;
 }
 
 const GOOD = `UPDATE ${LOOKS_TABLE}
   SET good_at = seen_at, failing_since = NULL, failures = 0, reason = NULL, blocker = NULL,
-      due_operations = ?, due_bytes = ? WHERE site = ?`;
+      due_operations = ?, due_bytes = ? WHERE site = ? AND look = ?`;
 // The start of the trouble never lies after the look: a clock that was ahead then would hide it for too long.
 const BAD = `UPDATE ${LOOKS_TABLE}
   SET failing_since = MIN(COALESCE(failing_since, seen_at), seen_at), failures = failures + 1, reason = ?, blocker = ?,
-      due_operations = ?, due_bytes = ? WHERE site = ?`;
+      due_operations = ?, due_bytes = ? WHERE site = ? AND look = ?`;
 
-/** Notes how the look ended that noteSeen noted before. */
-export function noteResult(db: DatabaseSync, site: string, { problem, due }: LookNote): void {
+/** Notes how a look ended; nothing when another look at the site has begun since: that one says more. */
+export function noteResult(db: DatabaseSync, site: string, look: string, { problem, due }: LookNote): void {
   inTransaction(db, () => {
     if (problem === null) {
-      db.prepare(GOOD).run(due.operations, due.bytes, site);
+      db.prepare(GOOD).run(due.operations, due.bytes, site, look);
       return;
     }
     const blocker = problem.blocker === null ? null : JSON.stringify(problem.blocker);
-    db.prepare(BAD).run(problem.reason, blocker, due.operations, due.bytes, site);
+    db.prepare(BAD).run(problem.reason, blocker, due.operations, due.bytes, site, look);
   });
 }
