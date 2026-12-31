@@ -177,6 +177,18 @@ export function readerFacts(group: LanguageGroup, path: string): CounterpartFact
 
 type ReleaseEntries = Readonly<Record<string, { metadata?: { lang?: unknown; fields?: Record<string, unknown> } }>>;
 
+/** What a group needs to know of an entry. */
+function groupPageOf(entry: ReleaseEntries[string]): GroupPage {
+  const { lang, fields } = entry.metadata ?? {};
+  const authored = typeof lang === 'string' && lang !== '' ? lang : null;
+  return { lang: authored, noindex: isNoindex(fields as Parameters<typeof isNoindex>[0]) };
+}
+
+/** The pages of `entries` that `isShown` lets a group see. */
+function readsOf(entries: ReleaseEntries, isShown: (path: string) => boolean): GroupReads {
+  return { page: (path) => (Object.hasOwn(entries, path) && isShown(path) ? groupPageOf(entries[path]!) : null) };
+}
+
 /**
  * The pages of a release as a group reads them: its own pages that anybody may read by its rules, no header or footer.
  * `isDenied`: what the delivery closes on top of the release (an emergency restriction). No token is asked: it never
@@ -187,14 +199,16 @@ export function releaseGroupReads(
   release: AdvertisedRelease,
   isDenied: (path: string) => boolean = () => false,
 ): GroupReads {
-  const isShown = (path: string) =>
-    Object.hasOwn(entries, path) && !release.fragments.has(path) && isOpenToAnybody(path, release) && !isDenied(path);
-  return {
-    page(path) {
-      if (!isShown(path)) return null;
-      const { lang, fields } = entries[path]!.metadata ?? {};
-      const authored = typeof lang === 'string' && lang !== '' ? lang : null;
-      return { lang: authored, noindex: isNoindex(fields as Parameters<typeof isNoindex>[0]) };
-    },
-  };
+  return readsOf(
+    entries,
+    (path) => !release.fragments.has(path) && isOpenToAnybody(path, release) && !isDenied(path),
+  );
+}
+
+/**
+ * The pages of a preview, or of a working folder, as a group reads them: every page that is no header or footer.
+ * Whoever sees a preview may see all of it, so no rule of the live site closes a page here.
+ */
+export function previewGroupReads(entries: ReleaseEntries, fragments: ReadonlySet<string>): GroupReads {
+  return readsOf(entries, (path) => !fragments.has(path));
 }

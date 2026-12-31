@@ -5,6 +5,7 @@ import { type ComponentDescriptor, shellStylesheets } from './descriptor.js';
 import { siteHeadTags, socialTags } from './head-tags.js';
 import { escapeHtml } from './html.js';
 import { importMapScript } from './import-map.js';
+import { type CounterpartFact, translationsScript } from './translations.js';
 import type { ShellRecord } from './shell.js';
 import { type ChromeHtml, chromeAfterMain, chromeBeforeMain } from './site-chrome.js';
 import { pageTemplate } from './templates.js';
@@ -138,14 +139,17 @@ function headSettingTags(shell: ShellRecord, entry: ContentEntry, place: HeadPla
  * A shell with `head` (site.yaml head settings) or an entry with `image` adds the icon links, theme colour
  * and social preview after the canonical link (headSettingTags); `assetPrefix` places the page image's URL.
  * Without them the document is exactly as before.
+ *
+ * `translations`: the other languages of the page for the site's own code (translations.ts), after the links for
+ * search engines. A page without counterparts has no such element.
  */
 export function composeReleasePage({
   entry, codeBase, shell, htmlContract, body, env, descriptor = null, templates = null, canonicalUrl = null,
-  chrome = null, assetPrefix = '', alternates = [],
+  chrome = null, assetPrefix = '', alternates = [], translations = [],
 }: {
   entry: ContentEntry; codeBase: string; shell: ShellRecord; htmlContract: number; body: Buffer; env: Channel;
   descriptor?: unknown; templates?: unknown; canonicalUrl?: string | null; chrome?: ChromeHtml | null;
-  assetPrefix?: string; alternates?: readonly Alternate[];
+  assetPrefix?: string; alternates?: readonly Alternate[]; translations?: readonly CounterpartFact[];
 }): string {
   const fields = new Set(shell.metadata_fields ?? []);
   const title = fields.has('title') ? `\n<title>${escapeHtml(entry.metadata.title ?? '')}</title>` : '';
@@ -164,12 +168,13 @@ export function composeReleasePage({
   const template = templateMarkup(entry.metadata?.template, templates, codeBase);
   const seo = seoLinks(canonicalUrl, entry, alternates) + headSettingTags(shell, entry, { codeBase, assetPrefix, canonicalUrl });
   const landmarks = shell.chrome ? chrome : null;
+  const facts = translationsScript(translations);
   return `<!doctype html>
 <html lang="${escapeHtml(entry.metadata.lang ?? shell.lang ?? 'en')}" data-env="${env}" data-html-contract="${htmlContract}"${template.attribute}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-${importMapScript(codeBase)}${title}${description}${pageFields}${seo}\
+${importMapScript(codeBase)}${title}${description}${pageFields}${seo}${facts}\
 ${styles}${template.stylesheet}${componentStyles}${scripts}${template.script}
 </head>
 <body>
