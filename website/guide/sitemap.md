@@ -5,9 +5,9 @@ the pages that anybody may read, and keeps the list right with each publication.
 
 ## Turn it on
 
-1. Set the site's public address, `liveUrl`, such as `https://www.example.com`: in the dashboard under Settings, Addresses,
-   or in the site's entry of `foliwake.config.json`. Every address in the sitemap starts with it. On the Cloudflare Worker, set the
-   variable `LIVE_URL` to the same address.
+1. Set the site's public address, `liveUrl`, such as `https://www.example.com`: in the dashboard under Settings,
+   Addresses, or in the site's entry of `foliwake.config.json`. Every address in the sitemap starts with it. On the
+   Cloudflare Worker, set the variable `LIVE_URL` to the same address.
 2. Add the line to `site.yaml` in the site's code:
 
    ```yaml
@@ -54,8 +54,8 @@ There are no dates in it. No cache keeps it, so what search engines get is alway
 A preview says what would come and go, in the `sitemap` field of its result. The preview host itself answers 404 at the
 address: a preview may run without a password.
 
-**After you change `liveUrl`**, publish any page again. Until then the sitemap answers 404, because its addresses are the
-old ones.
+**After you change `liveUrl`**, publish any page again. Until then the sitemap answers 404, because its addresses are
+the old ones.
 
 ## There is no sitemap: why?
 
@@ -76,8 +76,8 @@ the same. The log of the delivery says why it does not show a sitemap. While an
 
 ## Go back to an earlier version
 
-The sitemap comes back with the version: it lists the pages that anybody may read by the rules of that version. So a page
-you closed since then is open again, and in the sitemap again. If one must stay closed, publish or release that change
+The sitemap comes back with the version: it lists the pages that anybody may read by the rules of that version. So a
+page you closed since then is open again, and in the sitemap again. If one must stay closed, publish or release that change
 right after the rollback, or set an [emergency deny](/guide/deploy-cloudflare-worker#emergency-deny) first.
 
 A problem with the sitemap never holds a rollback up. The version then goes live without one, the result says why, and

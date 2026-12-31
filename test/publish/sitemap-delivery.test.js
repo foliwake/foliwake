@@ -255,7 +255,7 @@ async function everyKind(t, store) {
   return { ...kinds, readsOf };
 }
 
-test('a site without the line, a preview and a branch host have the same 404, and what it reads is known', async (t) => {
+test('a site without the line, a preview and a branch host answer 404, and what it reads is known', async (t) => {
   const { store } = await sitemapSite(t);
   const { node, worker, preview, readsOf } = await everyKind(t, store);
   const branch = { headers: { Host: 'feature.localhost' } };

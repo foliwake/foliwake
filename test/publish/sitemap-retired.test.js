@@ -21,7 +21,7 @@ const QUERY = 'version: 1\nindices:\n  all: { include: ["/**"], target: /all.jso
 const RETIRED = `${QUERY}sitemap: { source: all, target: /old.xml }\n`;
 const ORIGIN = 'https://www.example.com';
 
-test('code with `sitemap` in query.yaml is refused with what to write instead, the first one of a site too', async (t) => {
+test('code with `sitemap` in query.yaml is refused with what to write instead, a first release too', async (t) => {
   const ws = await makeWorkspace();
   await writeFile(path.join(ws, 'query.yaml'), RETIRED);
   git(ws, 'add', 'query.yaml');
