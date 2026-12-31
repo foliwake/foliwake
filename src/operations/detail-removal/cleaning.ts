@@ -1,5 +1,6 @@
-// Removes the lists of a site's old operations (`foliwake operation gc --apply`), after a person has seen what goes and
-// said yes. First the approval is written, for exactly the setting that was shown. Then batch after batch: each takes
+// Removes the lists of a site's old operations: for `foliwake operation gc --apply`, after a person has seen what goes
+// and said yes, and for the server by itself (look-after.ts), by what was approved before. First a person's approval is
+// written, for exactly the setting that was shown. Then batch after batch: each takes
 // the site's state lease without waiting, holds the setting still (policy.ts), and is one transaction, in which the
 // approval, the setting and the rows are looked at again (batch.ts). Between two batches everything is given back, so
 // that others get their turn. The operations stay; `updated_at` and `finished_at` do not change.
@@ -26,6 +27,7 @@ import {
   type Approval,
   type Counts,
   type Ending,
+  automaticKeepDays,
   beginCleaning,
   endCleaning,
   makeCleaningTables,
@@ -40,19 +42,27 @@ import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
 const STATEMENT_WAIT_MS = 200;
 const RETRY_EVERY_MS = 250;
 
-/** `batch`: also the last one, which finds nothing more and ends the journal's row. */
+/**
+ * `approval`: the first one, also of a run by itself. `batch`: also the last one, which finds nothing more and ends the
+ * journal's row.
+ */
 export type CommitName = 'approval' | 'batch';
 
 export type Removed = Counts & { bytes: number; batches: number };
 
 export interface CleaningRequest {
   site: Site;
-  /** What the person saw and said yes to. */
+  /** What the person saw and said yes to; of a run by itself, what the look at the site found. */
   shown: Pick<SiteDetailReport, 'keepDays' | 'scannedAt' | 'approval'>;
   /** The operations that were counted as removable then: nothing else loses its lists. */
   candidates: readonly Candidate[];
-  /** Who said yes. */
+  /** Who said yes, or who runs by itself. */
   by: string;
+  /**
+   * Only of a run that nobody was asked about: how long lists stay by the setting and the approval that were found
+   * (automaticKeepDays). It approves nothing, and ends when either of the two is not as it was.
+   */
+  automaticKeepDays?: number;
   /** Ends the run after the batch that is being done. */
   signal?: AbortSignal;
   limits?: BatchLimits;
@@ -65,7 +75,7 @@ export interface CleaningRequest {
 }
 
 export interface CleaningResult {
-  /** What this run approved; null: it ended before that. */
+  /** What this run approved; null: it ended before that, or nobody was asked. */
   approved: KeepDays | null;
   ended: Ending;
   /** Why it ended, when that was not that everything is done. */
@@ -184,28 +194,46 @@ function refuseOtherDecision({ db, request: { site, shown } }: Run): void {
   throw new Stop('approval-changed', 'somebody else decided about this site since it was shown');
 }
 
-/** Writes the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
-function approve(run: Run): Promise<string | null> {
+/** How long the lists stay in this run. */
+const ruleOf = ({ automaticKeepDays: days, shown }: CleaningRequest): KeepDays => days ?? shown.keepDays.value;
+
+/** Whether the approval as it is now allows the run. */
+function isStillApproved({ db, request }: Run): boolean {
+  const { site, shown, automaticKeepDays: days } = request;
+  const approval = readApproval(db, site.id);
+  if (days === undefined) return approval?.keepDays === shown.keepDays.value;
+  return automaticKeepDays(approval, shown.keepDays.value) === days;
+}
+
+function refuseOtherApproval(run: Run): void {
+  if (isStillApproved(run)) return;
+  throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
+}
+
+/** Writes the approval of a person; a run by itself needs the one that is there. */
+function settleApproval(run: Run, at: string): void {
+  const { site, shown, by, automaticKeepDays: days } = run.request;
+  if (days !== undefined) return refuseOtherApproval(run);
+  refuseOtherDecision(run);
+  makeCleaningTables(run.db);
+  writeApproval(run.db, site.id, { keepDays: shown.keepDays.value, by, at });
+}
+
+/** Settles the approval; the ID of the run in the journal, or null when `forever` was approved: then nothing goes. */
+function begin(run: Run): Promise<string | null> {
   const { site, shown, by } = run.request;
-  const { value: keepDays } = shown.keepDays;
+  const keepDays = ruleOf(run.request);
   return patiently(run.request, () =>
     holding(run, 'approval', (folder) => {
       const blockers = folder.blockersWith(hasPublications(run.db)); // nor an approval in another site's database
       if (blockers.length > 0) throw blockedNow(blockers);
-      refuseOtherDecision(run);
       const at = nowText();
-      makeCleaningTables(run.db);
-      writeApproval(run.db, site.id, { keepDays, by, at });
+      settleApproval(run, at);
       const cutOff = cutOffOf(new Date(shown.scannedAt), keepDays);
       if (keepDays === FOREVER || cutOff === null) return null;
       return beginCleaning(run.db, { site: site.id, keepDays, cutOff, by, at });
     }),
   );
-}
-
-function refuseOtherApproval({ db, request }: Run): void {
-  if (readApproval(db, request.site.id)?.keepDays === request.shown.keepDays.value) return;
-  throw new Stop('approval-changed', 'somebody else decided about this site meanwhile');
 }
 
 /** What one batch removed; null: all is done, and the journal says so. */
@@ -251,8 +279,8 @@ async function readAhead({ db, known, request: { site } }: Run): Promise<void> {
 }
 
 async function removeAll(run: Run, id: string, total: Removed): Promise<void> {
-  const { pauseMs = 100, signal, shown } = run.request;
-  const keepDays = shown.keepDays.value;
+  const { pauseMs = 100, signal } = run.request;
+  const keepDays = ruleOf(run.request);
   if (keepDays === FOREVER) return;
   for (;;) {
     await patiently(run.request, () => readAhead(run));
@@ -298,8 +326,8 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
   let approved: KeepDays | null = null;
   try {
     run = await patiently(request, () => openRun(request));
-    id = await approve(run);
-    approved = request.shown.keepDays.value;
+    id = await begin(run);
+    if (request.automaticKeepDays === undefined) approved = request.shown.keepDays.value;
     if (id !== null) await removeAll(run, id, removed);
     return { approved, ended: 'done', reason: null, blocked: null, isLockForeign: false, removed };
   } catch (error) {

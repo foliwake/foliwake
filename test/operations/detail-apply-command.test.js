@@ -103,7 +103,7 @@ describe('without somebody to ask', T, () => {
       /The time of this computer is 2\d{3}-.* the lists of operations\nof site docs that ended before 2.* go: \d+ op/,
       /No others go in this run\./,
       /THIS CANNOT BE UNDONE\. Make a backup first: `foliwake docker backup`/,
-      /A yes also approves 90 days as the shortest time for this site: later the server may remove such/,
+      /A yes also approves 90 days as the shortest time for this site: from then on the server removes/,
       /That holds until somebody approves another time for the site, also after a storage reset\. A restored backup/,
       /Approved for this site: 90 days, as the shortest time\./,
       /Removed the lists of \d+ previews, 1 publication, \d syncs: 0\.0 MB\.\nDatabase: .* free inside for new rows\./,

@@ -1,5 +1,6 @@
 // What a site's state database remembers of its cleaning: the approval (`operation_retention`), and a journal with a
 // row per run (`operation_cleanings`). The tables are made with the first approval; both stay through a storage reset.
+// (What the server saw when it last looked at the site is beside them: looks.ts.)
 //
 // An approval names the time that was shown to whoever gave it, and it authorises that time as the least: a longer
 // one, and a return to it, need no new approval; a shorter one does. An approval of `forever` allows no cleaning until
@@ -69,10 +70,18 @@ export function writeApproval(db: DatabaseSync, site: string, { keepDays, by, at
   db.prepare(sql).run(site, String(keepDays), by, at);
 }
 
-/** Whether lists may be removed by the setting `keepDays`, given what was approved. */
+/** Whether what was approved covers the setting `keepDays`: lists then go when they are as old as the setting says. */
 export function isApproved(approval: Approval | null, keepDays: KeepDays): boolean {
   if (approval === null || approval.keepDays === FOREVER || keepDays === FOREVER) return false;
   return daysOf(keepDays) >= daysOf(approval.keepDays);
+}
+
+/**
+ * How long lists stay when nobody is asked: the longer time of the setting and the approval. Null: none goes by itself.
+ */
+export function automaticKeepDays(approval: Approval | null, setting: KeepDays): number | null {
+  if (approval === null || approval.keepDays === FOREVER || setting === FOREVER) return null;
+  return Math.max(approval.keepDays, setting);
 }
 
 export type Counts = Record<Group, number>;

@@ -17,6 +17,7 @@
 import { cachePurger } from '../cdn/purger.js';
 import { withSiteCheckout } from '../core/code/checkout.js';
 import { CoreFailure } from '../core/errors.js';
+import { approveForNewSite } from '../operations/detail-removal/new-site.js';
 import { PublishError } from '../publish/errors.js';
 import { SiteBindingError, describeBinding } from '../sites/binding.js';
 import { type Site, assertCredentials, ConfigError, loadProjectConfig } from '../sites/config.js';
@@ -93,7 +94,7 @@ async function initializeAlone(
     // The CLI init path (commands.ts openSitePublisher with intent 'init'), but with create: false.
     const ctx = await createSiteContext(site, { purger: await cachePurger(site), create: false });
     try {
-      await ctx.checkBinding({ intent: 'init' });
+      approveForNewSite(site, await ctx.checkBinding({ intent: 'init' }));
       const capabilities = await checkStoreCapabilities(ctx.store);
       if (!capabilities.ok) {
         // Contract §9 (W1): a failed explicit probe invalidates a cached success of this configuration.

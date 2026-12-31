@@ -180,8 +180,8 @@ export function beforeApplyLines(report: SiteDetailReport): string[] {
     'THIS CANNOT BE UNDONE. Make a backup first: `foliwake docker backup` for a server in Docker, or',
     '`foliwake data backup --data <data folder> --out <file>` where the engine itself runs.',
     ...standingApproval(report),
-    `A yes also approves ${keepDays.value} days as the shortest time for this site: later the server may remove such`,
-    'lists by itself, once it can do that, when they are as old as the setting says then, and never younger than this.',
+    `A yes also approves ${keepDays.value} days as the shortest time for this site: from then on the server removes`,
+    'such lists by itself, when they are as old as the setting says then, and never when they are younger than this.',
     ...HOLDS,
   ];
 }

@@ -164,7 +164,8 @@ most of a site's state database. You can remove them from old operations:
 |---|---|---|---|
 | `operationDetails.keepDays` | `90` | 7 to 3650, or `"forever"` | An operation keeps its lists for this many days after its end. With `"forever"` none is ever removed. |
 
-**The setting alone removes nothing.** Only this command does, for one site, when somebody says yes:
+**The setting alone removes nothing.** A person has to approve the removal for the site once. This command asks for it,
+and then removes the lists that are old enough:
 
 ```sh
 foliwake operation gc --site my-site                                  # how much is how old; changes nothing
@@ -184,19 +185,39 @@ Only the operations that the command counted before it asked lose their lists. O
 comes keeps them; what becomes old enough later waits for the next run.
 
 **What your yes means.** It is stored for the site, with the time that you were shown, as the **shortest** time that
-lists stay. Later the server may remove lists by itself, once it can do that: when they are as old as the setting says
-then, and never when they are younger than this.
+lists stay. From then on [the server removes lists by itself](#operation-details-server): when they are as old as the
+setting says then, and never when they are younger than this.
 
-- A longer setting, and going back to the approved time, need no new yes. A setting below it does.
+- A longer setting, and going back to the approved time, need no new yes. A setting below it does: until then the
+  server keeps the lists for the approved time.
 - Setting `"forever"` stops the removal while it is set. **Approving** `"forever"` stops it until somebody approves
   another time, whatever the setting says.
 - The approval stays after a storage reset. A restored backup brings back the approval that it has, or none.
 - The command shows beside its question what is approved now, and that a yes replaces it.
 - When somebody changes the setting or approves something else while the command asks or works, the command stops.
 
+A site that this engine makes has the default of 90 days approved from the start: it has no old operations yet. Every
+other site asks, also one that was adopted, or made by an earlier version.
+
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
 it (`unknown key`).
+
+### What the server does by itself {#operation-details-server}
+
+About 10 minutes after its start, and then every 6 hours, the server looks at the operations of each site, one site
+after the other. Without an approval it changes no operation. With one, it removes the lists that are old enough, by the
+same checks as the command, and says so in its log (`[operations] site …`). `foliwake operation gc --site <id>` shows
+the last removal.
+
+- **Your work comes first.** The server removes a few lists at a time and gives the site back in between. When somebody
+  publishes, or anything is unfinished, it stops and tries again later: after 10 to 20 minutes, then after longer times.
+- **Its clock must have been steady for a week.** A wrong clock would make every operation look old. So the server
+  removes nothing by itself until it has looked at the site for seven days, with no step back of the clock and no gap
+  of more than 48 hours. After a longer stop of the server, or a restored backup, the seven days begin again. The
+  command does not wait: it shows the time and asks you.
+- **What it cannot read, it leaves alone.** With a damaged or unknown record nothing of the site is removed. The log
+  says which operation it is, and so does `foliwake operation gc --site <id>`.
 
 ## Data files {#data-files}
 
