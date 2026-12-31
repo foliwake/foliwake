@@ -149,6 +149,46 @@ test('a folder that another one replaces after it was opened is the one that is 
   await assertCopiedInside(await copyDuring('open', { after: endsWith('/inner'), change }));
 });
 
+test('a folder that is removed after it was opened, with a link in its name, never leads outside', async () => {
+  const empty = path.join(outer(), 'empty');
+  await mkdir(empty);
+  const change = async () => {
+    await rm(empty, { recursive: true });
+    await symlink(outsideOf(inner()), empty);
+  };
+  const result = await copyDuring('open', { after: endsWith('/empty'), change });
+  // Linux names a removed folder still, and lists nothing in it; macOS does not, and the copy stops.
+  if (process.platform === 'darwin') await assertRefused(result, 'ESTALE');
+  else await assertCopiedInside(result);
+});
+
+/** `open` whose folders named `name` say that they lie on another volume, one that names no open folder. */
+function onAnotherVolume(name) {
+  const real = fs.open;
+  return async (asked, ...rest) => {
+    const handle = await real(asked, ...rest);
+    if (!String(asked).endsWith(`/${name}`)) return handle;
+    const stat = handle.stat.bind(handle);
+    mock.method(handle, 'stat', async (options) => {
+      const info = await stat(options);
+      return Object.defineProperty(info, 'dev', { value: info.dev + 1000n });
+    });
+    return handle;
+  };
+}
+
+test('a volume that names no open folder, below a root that does, is read by its paths', async () => {
+  mock.method(fs, 'open', onAnotherVolume('inner'));
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(await copyTree(root, copy), ['outer/inner/page.md']);
+  } finally {
+    mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(await copied(), ['inside']);
+});
+
 test('a link that takes the place of an open file is not copied: the open file is', async () => {
   const change = async () => {
     await rm(page());

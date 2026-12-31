@@ -6,7 +6,9 @@
 //
 // Where the system has no such name for an open folder (another system, Linux without /proc, a volume of macOS that
 // has no /.vol), the folder is named by its path: the last name is still never followed, a folder above it that is
-// replaced meanwhile is (docs/engine-limits.md).
+// replaced meanwhile is (docs/engine-limits.md). Whether it has is asked once for a walk, at its root, and once more
+// at the first folder of each further volume below it. After a yes nothing in the tree can choose the other way: a
+// folder whose own name does not lead to it has changed (ESTALE), as one that was removed after it was opened.
 import { type BigIntStats, constants } from 'node:fs';
 import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
 
@@ -23,10 +25,14 @@ export interface OpenedEntry {
   info: BigIntStats;
 }
 
+/** Whether the volumes of one walk name their open folders, by device: the answer of the first folder of each. */
+type Named = Map<bigint, boolean>;
+
 /** A folder to read from: `base` names what is in it, `depth` counts the folders open above it. */
 export interface OpenFolder {
   base: string;
   depth: number;
+  named: Named;
   close(): Promise<void>;
 }
 
@@ -68,25 +74,37 @@ async function isNamedByItself(opened: OpenedEntry, name: string): Promise<boole
   );
 }
 
-/** The folder at `pathname`, held open as long as it is named by itself; by its path where it cannot be. */
-async function openFolderAt(pathname: string, depth: number): Promise<OpenFolder> {
+/** The own name of an open folder; null where its volume has none. A name that fails later is a changed folder. */
+async function ownNameOf(opened: OpenedEntry, named: Named): Promise<string | null> {
+  const own = pathOfOpened(opened);
+  const isNamed = named.get(opened.info.dev);
+  if (own === null || isNamed === false) return null;
+  const leads = await isNamedByItself(opened, own);
+  if (isNamed === undefined) named.set(opened.info.dev, leads);
+  if (isNamed === true && !leads) throw new ChangedEntry('ESTALE');
+  return leads ? own : null;
+}
+
+/** The folder at `pathname`, held open and named by itself; read by its path where its volume has no such name. */
+async function openFolderAt(pathname: string, depth: number, named: Named): Promise<OpenFolder> {
   if (depth > MAX_DEPTH) throw new ChangedEntry('ENAMETOOLONG');
   const opened = await openEntry(pathname);
   if (!opened.info.isDirectory()) return refuse(opened, 'ENOTDIR');
-  const own = pathOfOpened(opened);
-  if (own !== null && (await isNamedByItself(opened, own))) {
-    return { base: own, depth, close: () => opened.handle.close() };
-  }
+  const own = await ownNameOf(opened, named).catch(async (error: unknown) => {
+    await opened.handle.close();
+    throw error;
+  });
+  if (own !== null) return { base: own, depth, named, close: () => opened.handle.close() };
   await opened.handle.close();
-  return { base: pathname, depth, close: async () => {} };
+  return { base: pathname, depth, named, close: async () => {} };
 }
 
 /** Opens the root of a tree; `pathname` itself is no link. The caller closes it. */
-export const openFolder = (pathname: string): Promise<OpenFolder> => openFolderAt(pathname, 0);
+export const openFolder = (pathname: string): Promise<OpenFolder> => openFolderAt(pathname, 0, new Map());
 
 /** Opens a folder of an open folder; the caller closes it. */
 export const openFolderOf = (folder: OpenFolder, name: string): Promise<OpenFolder> =>
-  openFolderAt(pathOf(folder, name), folder.depth + 1);
+  openFolderAt(pathOf(folder, name), folder.depth + 1, folder.named);
 
 /** The name of an entry through its open folder. */
 export const pathOf = (folder: OpenFolder, name: string): string => `${folder.base}/${name}`;

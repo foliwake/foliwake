@@ -122,13 +122,19 @@ interface Step {
   below: string;
 }
 
+/** Waits for every one, also after a failure: none still reads from a folder when its caller closes it. */
+async function allEnded(placing: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(placing)).find((one) => one.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
 /** Places the files of one folder, BATCH at once, and adds them to `placed`. */
 async function placeFiles({ folder, to, below }: Step, files: string[], place: Place, placed: string[]): Promise<void> {
   const placeOne = (name: string): Promise<void> => {
     placed.push(below + name);
     return place(folder, name, path.join(to, name));
   };
-  for (let i = 0; i < files.length; i += BATCH) await Promise.all(files.slice(i, i + BATCH).map(placeOne));
+  for (let i = 0; i < files.length; i += BATCH) await allEnded(files.slice(i, i + BATCH).map(placeOne));
 }
 
 /** Places the tree below an open folder and adds every file to `placed`, relative to the whole tree. */
@@ -167,9 +173,10 @@ export function copyTree(from: string, to: string): Promise<string[]> {
 }
 
 /**
- * A place for one tree: a reflink where the file system has them (APFS, btrfs, XFS: as fast as a link, and an
- * independent file), else a hard link (ext4: no bytes copied). After the first refused reflink the rest of the tree
- * goes straight to links. A file that can be neither is copied as copyTree copies it: opened, and a file.
+ * A place for one tree: a reflink where the file system makes one by this name (btrfs, XFS: as fast as a link, and an
+ * independent file), else a hard link (ext4, and APFS, which refuses a clone by the name of an open folder: no bytes
+ * copied). After the first refused reflink the rest of the tree goes straight to links. The name is followed as it
+ * is, which is right only for a tree nobody writes. A file that can be neither is copied as copyTree copies it.
  */
 function cloneOrLink(): Place {
   let reflinks = true;

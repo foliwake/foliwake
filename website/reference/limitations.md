@@ -416,8 +416,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   network and FAT disks), this does not hold for one moment: when a folder is replaced by a link while it is copied.
 - After a crash, a copy of the content folder can stay in the system's folder for temporary files
   (`content-snapshot-…`). Foliwake does not remove it later; the system does, or you do.
-- Folders that an earlier version left in `tmp` of a site's state folder (`combined-…`, `content-snapshot-…` without a
-  file `….owner` beside them) are not removed. Remove them when no operation runs.
+- Folders that an earlier version left in `tmp` of a site's state folder are not removed: `combined-…` and
+  `content-snapshot-…` without a file `….owner` beside them. Remove them when no operation runs.
 - `foliwake dev` from npm runs in Docker and sees the project folder only. A source outside of it is missing
   (`SOURCE_FOLDER_MISSING`): move it inside, or use the engine from a checkout.
 - `foliwake dev` serves no query indexes: their address answers `404`. It does not check `query.yaml` either, and nor does

@@ -1217,7 +1217,10 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   replaced meanwhile leads nowhere else. Where the system has no such name (another system, Linux without `/proc`,
   a volume of macOS without `/.vol`, as some network and FAT volumes), the folder is read by its path: a link in the
   place of a file or folder is still refused, a folder above it that is replaced by a link at that moment is
-  followed. A hard link to a file outside the folder cannot be told from a file and is copied.
+  followed. Whether the system has the name is asked once for a copy, at its root, and once for each further volume
+  below it; after a yes, a folder whose own name fails has changed and stops the operation (`ESTALE`), as a folder
+  that was removed after it was opened does on macOS. A hard link to a file outside the folder cannot be told from a
+  file and is copied.
 - A content folder is read 100 folders deep. A deeper one stops the operation (`ENAMETOOLONG`): each folder on the
   way down is one open file.
 - Source snapshots are hard links to read-only, content-addressed objects in the site's state
