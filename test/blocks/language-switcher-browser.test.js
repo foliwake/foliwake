@@ -64,7 +64,10 @@ async function linksOn(t, url, options) {
     assert.deepEqual(await page.evaluate('window.refused'), [], 'the policy refuses nothing of the page');
   }
   // The browser also asks for /favicon.ico, which this site does not have: only what the policy refuses counts here.
-  assert.deepEqual(consoleMessages.filter(({ text }) => /Content Security Policy|Refused to/.test(text)), []);
+  assert.deepEqual(
+    consoleMessages.filter(({ text }) => /Content Security Policy|Refused to/.test(text)),
+    [],
+  );
   return page.evaluate(LINKS);
 }
 
