@@ -51,7 +51,7 @@ export interface BuiltFile {
 
 export interface SitemapBuild {
   /** What the site release holds. */
-  entry: SitemapFilesEntry;
+  entry: SitemapFilesEntry & { manifest: Digest };
   manifest: BuiltFile;
   /** The index and the parts, as they are served. */
   files: BuiltFile[];
@@ -109,13 +109,19 @@ interface Line {
   xml: string;
 }
 
-function lineOf(origin: string, path: string, { addressChars }: SitemapBuildLimits): Line {
+/** The absolute address of a page or of a part, as XML text. */
+function locOf(origin: string, path: string, { addressChars }: SitemapBuildLimits): string {
   const address = origin + path;
   if (address.length > addressChars) {
     throw overLimit(`would have an address of ${address.length} characters; at most ${addressChars} are allowed`);
   }
-  return { path, xml: `<url><loc>${escaped(address)}</loc></url>\n` };
+  return `<loc>${escaped(address)}</loc>`;
 }
+
+const lineOf = (origin: string, path: string, limits: SitemapBuildLimits): Line => ({
+  path,
+  xml: `<url>${locOf(origin, path, limits)}</url>\n`,
+});
 
 /** The lines cut into parts: after a path that ends one, and before a limit of a part would be passed. */
 function cutParts(lines: readonly Line[], limits: SitemapBuildLimits): Line[][] {
@@ -159,7 +165,7 @@ function filesOf(side: SitemapSide, origin: string, cut: readonly Line[][], limi
     ),
   );
   const [, ...partRoutes] = routesOf(target, parts.length);
-  const names = partRoutes.map((route) => `<sitemap><loc>${escaped(origin + route)}</loc></sitemap>\n`);
+  const names = partRoutes.map((route) => `<sitemap>${locOf(origin, route, limits)}</sitemap>\n`);
   const index = xmlFile(INDEX, names);
   refuseLarge('an index', index, limits);
   const paths = cut.flatMap((lines) => lines.map(({ path }) => path));

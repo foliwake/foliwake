@@ -62,7 +62,7 @@ export async function sitemapSite(
 /** The sitemap of the live release: its field, its manifest, and the addresses in its parts; null: it has none. */
 export async function liveSitemap(store) {
   const { sr } = await live(store);
-  if (!sr.sitemap_files) return null;
+  if (!sr.sitemap_files?.manifest) return null;
   const manifest = parseSitemapManifest((await store.get(sitemapManifestKey(sr.sitemap_files.manifest))).body);
   const bodies = await Promise.all(manifest.parts.map(([, digest]) => store.get(sitemapKey(digest))));
   const text = bodies.map(({ body }) => body.toString('utf8')).join('');

@@ -67,11 +67,7 @@ test('a code release with the line builds it; a page that comes or goes changes 
   await write('a', { text: 'changed' });
   committed(await publish('a'));
   assert.deepEqual((await liveSitemap(store)).entry, first.entry);
-  assert.deepEqual(
-    sitemapWrites(store, from).filter((key) => key.startsWith('sitemaps/')),
-    [],
-    'no file is sent again',
-  );
+  assert.deepEqual(sitemapWrites(store, from), [], 'neither a file nor the manifest is sent again');
 
   from = store.log.length;
   await write('c');
@@ -136,12 +132,12 @@ test('pages that the rules close, `noindex` pages and a Worker without rules are
 
 test('an access.yaml that is gone from the store refuses the publication', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
-  const { publish, write, release } = await sitemapSite(t, { store });
+  const { ws, write, release } = await sitemapSite(t, { store });
   const { codeRelease } = committed(await release(asking(OPEN)));
   const before = (await live(store)).ref;
   gone.add(codeFileKey(codeRelease, 'access.yaml'));
   await write('c');
-  const refused = await publish('c');
+  const refused = await (await reopened(t, { ws, store }, { liveUrl: ORIGIN })).publish('c');
   assert.equal(refused.code, 'PUBLISH_INDEX_INVALID');
   assert.match(refused.message, /access\.yaml is listed by the code release and missing/);
   assert.deepEqual((await live(store)).ref, before);
@@ -311,17 +307,21 @@ test('an agreed rollback that was interrupted is recovered as it was agreed', as
 });
 
 test('a migration builds the sitemap of the pages it brings', async (t) => {
-  const { store, publisher, plain, release } = await sitemapSite(t);
+  const { store, publisher, plain, write, release } = await sitemapSite(t);
   const { codeRelease } = committed(await release());
   committed(await publisher.rollbackCode({ to: plain, requestedBy: 'test' }));
+  await write('b', { path: '/moved' });
   const prepared = await publisher.prepareMigration({ codeRelease, requestedBy: 'test' });
   assert.equal(prepared.state, 'done', JSON.stringify(prepared));
   committed(
     await publisher.commitMigration({ preview: prepared.siteRelease, sourceRevision: REVISION, requestedBy: 'test' }),
   );
-  const { urls: listed, entry } = await liveSitemap(store);
-  assert.equal(listed.length, entry.urls);
-  assert.ok(listed.includes(`${ORIGIN}/a`));
+  const { urls: listed } = await liveSitemap(store);
+  const own = urls('/a', '/b', '/moved');
+  assert.deepEqual(
+    listed.filter((url) => own.includes(url)),
+    urls('/a', '/moved'),
+  );
 });
 
 test('a move of the storage copies the files as objects that never change', () => {

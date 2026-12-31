@@ -45,7 +45,7 @@ function holdNote(refusal: PublishError, channel: Channel | null): string {
 export function casReview(
   { db, ts, readRecord, store }: PublisherCore,
   steps: Pick<PublisherSteps, 'result'> &
-    Pick<PublisherSteps, 'recheckLinkedFiles'> &
+    Pick<PublisherSteps, 'recheckLinkedFiles' | 'requireSitemap'> &
     Pick<ReturnType<typeof reviewRecheck>, 'recheckReviewed'> &
     Pick<ReturnType<typeof recordSizeGate>, 'recoveryRefusal'>,
 ) {
@@ -78,6 +78,7 @@ export function casReview(
           throw new PublishError('PUBLISH_REDIRECTS_INVALID', 'The prepared release lost its redirect table.');
         }
       }
+      await steps.requireSitemap(intent);
       await recheckLinkedFiles(intent); // the settings of this process: they may be others than when it was prepared
     } catch (error) {
       if (error instanceof PublishError) return error;

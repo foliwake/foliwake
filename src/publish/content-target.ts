@@ -76,6 +76,8 @@ interface TargetBasis {
   rollbackTarget: SiteReleaseId | null;
   /** rollback_full: the target's index and sitemap manifests, as they are. */
   copiedIndexes: ReleaseIndexes;
+  /** rollback_full: whether the target's code asked for a sitemap; then its settings are read. */
+  asksSitemap?: boolean;
 }
 
 /** The entries a content publish or an unpublish leaves on live, on the live code. */
@@ -256,7 +258,8 @@ export function targetRecords(
       await uploadIndexes(builtIndexes, '');
     }
     await steps.liveRedirects(intent, srRecord, live, basis.crRecord.entries);
-    await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries);
+    const setting = basis.asksSitemap === false ? null : undefined;
+    await steps.releaseSitemap(intent, srRecord, live, basis.crRecord.entries, setting);
     Object.assign(srRecord, releaseIndexes);
     if (!isRollback) await upload(putContentRelease(store, 'live', crId, basis.crRecord), intent);
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
@@ -291,6 +294,7 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
     const codeRelease = targetSr.code_release;
     if (targetSr.indexes) copiedIndexes.indexes = targetSr.indexes;
     if (targetSr.sitemap) copiedIndexes.sitemap = targetSr.sitemap;
+    const asksSitemap = targetSr.sitemap_files !== undefined;
     const all = new Set([...Object.keys(crRecord.entries), ...Object.keys(live.cr.entries)]);
     for (const p of all) {
       const a = live.cr.entries[p];
@@ -298,7 +302,8 @@ export function contentTarget(core: PublisherCore, steps: ContentTargetSteps) {
       if (!a || !b || entryDigest(a, live.cr.html_contract) !== entryDigest(b, crRecord.html_contract)) urls.add(p);
     }
     const allHtml = codeRelease !== live.sr.code_release;
-    return { crRecord, codeRelease, urls, allHtml, changed: [], rollbackTarget: rollbackTo, copiedIndexes };
+    const rollbackTarget = rollbackTo;
+    return { crRecord, codeRelease, urls, allHtml, changed: [], rollbackTarget, copiedIndexes, asksSitemap };
   }
 
   async function basisOf(intent: PublishIntent, live: LiveState): Promise<TargetBasis> {

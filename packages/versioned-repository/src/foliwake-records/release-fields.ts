@@ -44,13 +44,15 @@ export interface SitemapManifestEntry {
 }
 
 /**
- * The sitemap that `sitemap` in site.yaml asks for (releases-delivery.md §3.7): the digest of its manifest
- * `sitemap-manifests/sha256/<hex>`, the live origin its addresses were built with, where its index is, and how many
- * parts and addresses it has. The list itself is only in the manifest.
+ * The sitemap that `sitemap` in site.yaml asks for (releases-delivery.md §3.7): the live origin the release was made
+ * with, where the index is, how many parts and addresses there are, and the digest of the manifest
+ * `sitemap-manifests/sha256/<hex>`, which alone has the list. Every release of a site that asks has it; without files
+ * (no address, no page to list, closed by its rules) it has no manifest and counts nothing.
  */
 export interface SitemapFilesEntry {
-  manifest: Digest;
-  origin: string;
+  manifest?: Digest;
+  /** Null: the site had no live address, or the sitemap was turned off for this release. */
+  origin: string | null;
   target: string;
   parts: number;
   urls: number;
@@ -68,7 +70,7 @@ export interface SiteReleaseFiles {
   indexes?: Record<string, IndexManifestEntry>;
   /** The sitemap (query-index.md §3); absent: none was built (none configured, no origin, or an older release). */
   sitemap?: SitemapManifestEntry;
-  /** The sitemap of site.yaml, built again for every release; absent: its code asks for none, or it lists no page. */
+  /** The sitemap of site.yaml, built again for every release; absent: its code asks for none. */
   sitemap_files?: SitemapFilesEntry;
 }
 

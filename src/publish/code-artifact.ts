@@ -1,5 +1,6 @@
 // A prepared code release read back from the store (contract §3.2, §6.2): its verification
-// (readCodeArtifact; verified-artifacts.ts keeps it for a while) and the single files compiling reads (blocks, templates, site.yaml).
+// (readCodeArtifact; verified-artifacts.ts keeps it for a while) and the single files compiling reads (blocks,
+// templates, site.yaml).
 // Moved out of src/publish/code.ts, which builds code releases.
 import type { BlockPack } from '../content/pack.js';
 import { PACK_SCHEMA, parsePack } from '../content/pack.js';
@@ -104,8 +105,16 @@ function contractMismatch(record: unknown, shell: unknown, descriptor: unknown):
   const shellContract = propertyOf(shell, 'html_contract');
   const descriptorContract = propertyOf(descriptor, 'htmlContract');
   if (shellContract === record && descriptorContract === record) return null;
-  return `record (${record}), shell.json (${shellContract}) and descriptor (${descriptorContract}) declare different html_contract values`;
+  const declared = `record (${record}), shell.json (${shellContract}) and descriptor (${descriptorContract})`;
+  return `${declared} declare different html_contract values`;
 }
+
+const notPrepared = (cdId: CodeReleaseId): PublishError =>
+  new PublishError(
+    'CODE_RELEASE_NOT_PREPARED',
+    `Code release ${cdId} has not been prepared in this store (no ${codeReleaseKey(cdId)}). ` +
+      'Run `code prepare` first.',
+  );
 
 /** Reads and checks a code release in the store, every file of it; verified-artifacts.ts says when that is reused. */
 export async function readCodeArtifact(
@@ -114,10 +123,7 @@ export async function readCodeArtifact(
 ): Promise<CodeArtifact> {
   const recordObject = await store.get(codeReleaseKey(cdId));
   if (recordObject.status !== 'ok') {
-    throw new PublishError(
-      'CODE_RELEASE_NOT_PREPARED',
-      `Code release ${cdId} has not been prepared in this store (no ${codeReleaseKey(cdId)}). Run \`code prepare\` first.`,
-    );
+    throw notPrepared(cdId);
   }
   const invalid: Invalid = (message) =>
     new PublishError('CODE_RELEASE_INVALID', `Code release ${cdId} is invalid: ${message}`);
@@ -183,7 +189,7 @@ export async function readCodeArtifact(
     id: cdId,
     record: trustRecord('code-release', record),
     shell: shell as ShellRecord, // parsed shell.json, html_contract checked above
-    descriptor: descriptor as ComponentDescriptor, // parsed descriptor, htmlContract checked above (components trusted, see above)
+    descriptor: descriptor as ComponentDescriptor, // the same (components trusted, see above)
     blocks,
     templates,
     ...pageSettings(siteConfig),
@@ -250,7 +256,8 @@ function decodeBlocks(cdId: CodeReleaseId, bytes: Buffer): BlockPack {
   if (!pack) {
     throw new PublishError(
       'CODE_RELEASE_INVALID',
-      `Code release ${cdId} is invalid: ${BLOCKS_FILE} is not a valid block pack (${issues.map((i) => `${i.pointer || '/'}: ${i.message}`).join('; ')})`,
+      `Code release ${cdId} is invalid: ${BLOCKS_FILE} is not a valid block pack ` +
+        `(${issues.map((i) => `${i.pointer || '/'}: ${i.message}`).join('; ')})`,
     );
   }
   return pack;

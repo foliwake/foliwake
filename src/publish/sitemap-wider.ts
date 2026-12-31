@@ -1,10 +1,8 @@
 // A rollback may bring back rules or pages that a later release closed on purpose. Its sitemap is wider when it names
 // an address that the owner has not agreed to show now; then the rollback waits for a yes to exactly this result
 // (sitemap-steps.ts). An ordinary publication or code release does not ask.
-import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
-
 import { type Digest, digestRecord } from '../shared/canonical.js';
-import type { ContentEntry, SiteReleaseId } from './records.js';
+import type { ContentEntry, SiteReleaseId, SiteReleaseRecord } from './records.js';
 import { type SitemapBuild, type SitemapSide, sitemapRule } from './sitemap-build.js';
 
 /** The addresses an answer names; the count is always the whole one. */
@@ -15,11 +13,11 @@ export interface WiderSitemap {
   count: number;
   /** The first addresses, in order. */
   examples: string[];
-  /** Names the live release and the proposed sitemap that were compared: another one of either needs another yes. */
+  /** Names what was compared, the live release and the whole result: anything else needs another yes. */
   accept: Digest;
 }
 
-/** The release that is live, and the sitemap it has; null: it has none. */
+/** The release that is live, and the sitemap that anybody can read there; null: there is none. */
 export interface LiveSitemap {
   id: SiteReleaseId;
   entries: Readonly<Record<string, ContentEntry>>;
@@ -45,10 +43,21 @@ export function widerPaths(live: LiveSitemap, proposed: SitemapSide, { paths }: 
 }
 
 /** The question a rollback asks; null: its sitemap is not wider. */
-export function widerSitemap(live: LiveSitemap, proposed: SitemapSide, build: SitemapBuild): WiderSitemap | null {
+export function widerSitemap(
+  live: LiveSitemap,
+  release: Pick<SiteReleaseRecord, 'content_release' | 'code_release'>,
+  proposed: SitemapSide,
+  build: SitemapBuild,
+): WiderSitemap | null {
   const wider = widerPaths(live, proposed, build);
   if (wider.length === 0) return null;
-  return { count: wider.length, examples: wider.slice(0, EXAMPLES), accept: acceptanceOf(live.id, build.entry) };
+  // The files alone would not do: two releases can have the same addresses for other pages.
+  const accept = digestRecord({
+    live: live.id,
+    content: release.content_release,
+    code: release.code_release,
+    manifest: build.manifest.digest,
+    wider,
+  });
+  return { count: wider.length, examples: wider.slice(0, EXAMPLES), accept };
 }
-
-const acceptanceOf = (live: SiteReleaseId, { manifest }: SitemapFilesEntry): Digest => digestRecord({ live, manifest });
