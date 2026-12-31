@@ -1255,9 +1255,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   over the present file, or a snapshot of a whole disk, is not noticed.
 - A restored database has no write-ahead log, and there a long read keeps out whoever writes. The server turns the log
   on before it reads the history, without waiting, and only when nothing says that the database is another site's.
-- The dashboard asks the same process for the numbers and for a decision (`/api/sites/:id/operation-details`,
-  `src/admin/operation-details.ts`). A decision reads the site again as of the moment that was shown and compares a hash
-  of the setting, the approval, the sizes and the operations; numbers older than an hour are refused too.
+- The dashboard uses the same program for the numbers and for a decision (`/api/sites/:id/operation-details`,
+  `src/admin/operation-details.ts`), each time in a process of its own: a decision does not go on in the process that
+  read the numbers, but reads the site again as of the moment that was shown. It compares a hash of the setting, the
+  approval, the sizes and the operations, the storage, and the path and inode of the state folder and its database;
+  numbers older than an hour are refused too.
+- These processes take turns (`src/admin/site-turns.ts`): one at a time for a site, two for the server. Several readings
+  of a site at once are one process. A removal keeps its turn until it ends. The regular look of the server, one site at
+  a time, does not take part: it can run beside them, and the state lock keeps it from removing at the same time.
+- Right before the approval is written, with the state lock held, the process of a decision asks the server whether the
+  session still has authority over the installation. No answer within 10 seconds is a no. After that yes, the removal
+  goes on also when the account loses its right: what was approved stays approved until somebody decides otherwise.
+- The server keeps the decision that runs, and how the last one ended, in memory, for a day. After a restart the
+  approval and the journal say what was done. When the process dies between the last yes and its answer, the dashboard
+  says that the outcome is not known.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover
   --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.

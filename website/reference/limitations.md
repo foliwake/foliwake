@@ -83,6 +83,8 @@ What works is in [feature status](/reference/status). Errors and their fixes are
   old operations, and once somebody has said yes to that, the server goes on by itself. The
   dashboard asks too, under History › Activity. The rest of the record stays, and the file does not shrink: the space is
   used again.
+- The dashboard reads the old operations of two websites at a time, and a removal that was chosen there counts as one.
+  While two run, the numbers of a third website come when one has ended.
 - The server removes such lists by itself only after it has run for a week without a gap of more than 48 hours. A server
   that is on for a few hours now and then never gets there: use the command. A clock that is wrong all the time is not
   noticed.

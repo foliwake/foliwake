@@ -206,24 +206,31 @@ it (`unknown key`).
 
 ### In the dashboard {#operation-details-dashboard}
 
-The owner of the installation finds it under **History › Activity**. When lists are old enough and nobody has decided
-about them, a line above the operations says how many can go and how large they are. **Decide…** shows the numbers and
-offers two choices:
+The owner of the installation finds it under **History › Activity**. When the server has counted lists that are old
+enough and nobody has decided about them, a line above the operations says how many there were, when it counted them and
+by which setting. The server first looks about 10 minutes after its start. **Decide…** reads the operations anew, shows
+the numbers of now with the server's time, and offers two choices:
 
 - **Remove them, and from now on by itself** approves the time of the setting, as the command does, and removes what was
   shown.
 - **Keep everything** approves `"forever"`: nothing is removed until somebody decides otherwise.
 
-Closing the dialog decides nothing. When something changed since the numbers were read, nothing is done, and the dialog
-shows the new ones. The numbers in the line are those of the server's last look at the site, so they first come about 10
-minutes after its start.
+Neither is offered when the database may belong to another site. When something changed since the numbers were read,
+also the folder or the storage of the site, or when your account lost its right meanwhile, nothing is done, and the
+dialog says why.
 
-Below the operations stands what was decided, with the last removal, and **Change…** opens the choices again. An old
-sync without its lists says on which day they were removed.
+**Closing the dialog.** Before you choose, it decides nothing. After you have chosen, it takes nothing back: the server
+goes on. Above the operations stands what it does, for every owner and also after a reload: first it reads the
+operations again and nothing is approved yet, then your choice is approved and the lists go. Until that has ended,
+nobody can choose anything else for the site. When a choice was not carried out, the line says why, for a day or until
+the server is started again.
+
+Below the operations stands what was decided and the last removal, with the reason when it ended early. **Change…**
+opens the choices again. An old sync without its lists says on which day they were removed.
 
 Another line says when lists cannot be removed: at once when a record is damaged or unknown, and after seven days when
-the site was busy or unfinished all that time. It names the operation. **Finish it** is there when that operation has
-stopped halfway.
+the site was busy or unfinished all that time. It names the operation, and the look of the server that met it. **Finish
+it** is there when that operation has stopped halfway.
 
 ### What the server does by itself {#operation-details-server}
 
