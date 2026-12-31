@@ -171,9 +171,10 @@ function recordSelection(intent: PublishIntent, live: LiveState, prepared: reado
 
 // Data checks before any store write: a path owned by a live page that is not in this publication.
 function refuseTakenPaths(intent: PublishIntent, live: LiveState): void {
+  const publishing = new Set(intent.pages);
   for (const snap of required(intent.snapshot, 'snapshot', intent)) {
     const owner = live.cr.entries[snap.path];
-    if (owner && owner.page_id !== snap.page_id && !intent.pages.includes(owner.page_id)) {
+    if (owner && owner.page_id !== snap.page_id && !publishing.has(owner.page_id)) {
       throw new PublishError(
         'PUBLISH_PATH_TAKEN',
         `Path ${snap.path} is owned by live page "${owner.page_id}"; page "${snap.page_id}" cannot take it. Unpublish or move "${owner.page_id}" first.`,

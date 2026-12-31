@@ -125,7 +125,7 @@ function publishFileOptions(site: CredentialedSite) {
   const ceilings = site.fileCeilings ? { fileCeilings: site.fileCeilings } : {};
   const redirects = {
     tables: siteReading(site),
-    delivery: redirectDelivery(site),
+    supportsFormat: redirectDelivery(site),
     warning: (channel: 'live' | 'preview') => redirectInventoryWarning(site, channel),
   };
   return { ...data, ...ceilings, ...collections, redirects };

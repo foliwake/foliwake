@@ -14,7 +14,10 @@ interface Parts {
   emergencyDeny: readonly CompiledGlob[];
 }
 
-/** Whether the object with this hash is one that `route` needs of the public sitemap of `release`. */
+/**
+ * Whether an index, a part or a manifest is what `route` needs of the public sitemap of `release`; null: it is another
+ * object.
+ */
 export function brokerSitemap({ records, store, emergencyDeny }: Parts) {
   const object = async (key: string) => {
     const found = await store.get(key);
@@ -30,8 +33,12 @@ export function brokerSitemap({ records, store, emergencyDeny }: Parts) {
     closedWithoutRules: true,
   };
 
-  return async (object: { kind: string; hash: string }, route: string, release: SitemapRelease): Promise<boolean> => {
-    if (object.kind !== 'sitemap' && object.kind !== 'sitemap-manifest') return false;
+  return async (
+    object: { kind: string; hash: string },
+    route: string,
+    release: SitemapRelease,
+  ): Promise<boolean | null> => {
+    if (object.kind !== 'sitemap' && object.kind !== 'sitemap-manifest') return null;
     // It lists pages without saying which: with any restriction in force none of it is shown.
     if (emergencyDeny.length > 0) return false;
     const decision = await publicSitemapFile(release, route, reads);

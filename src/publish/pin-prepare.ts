@@ -79,12 +79,22 @@ function chooseValid(pages: readonly PageResult[]): Choice {
   return choice;
 }
 
+/** The pages that have each of the requested IDs. */
+function pagesByRequest(pages: readonly PageResult[], pageIds: readonly string[]) {
+  const requested = new Map(pageIds.map((pageId): [string, PageResult[]] => [pageId, []]));
+  for (const page of pages) {
+    if (page.id !== null) requested.get(page.id)?.push(page);
+  }
+  return requested;
+}
+
 // The requested pages: each must exist once and be valid, or nothing is published.
 function chooseRequested(pages: readonly PageResult[], pageIds: readonly string[]): Choice {
   const chosen: Array<PageResult | null> = [];
   const diagnostics: Diagnostic[] = [];
+  const requested = pagesByRequest(pages, pageIds);
   for (const pageId of pageIds) {
-    const matches = pages.filter((p) => p.id === pageId);
+    const matches = requested.get(pageId)!;
     if (matches.length === 0) {
       throw new PublishError('PUBLISH_PAGE_NOT_FOUND', `No source page with id "${pageId}" in the content folder.`);
     }

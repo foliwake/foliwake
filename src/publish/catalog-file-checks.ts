@@ -50,7 +50,8 @@ function failureOf(file: LinkedFile, error: unknown): unknown {
 /** The files whose pages `recheckReviewed` (expected-version.ts) does not ask for, right before the same write. */
 function notAskedYet({ kind, pages }: PublishIntent, files: readonly LinkedFile[]): readonly LinkedFile[] {
   if (kind === 'preview') return files;
-  return files.filter((file) => !file.pages.some((page) => pages.includes(page)));
+  const asked = new Set(pages);
+  return files.filter((file) => !file.pages.some((page) => asked.has(page)));
 }
 
 /** Keeps with the operation which files of the catalog its release links; none leaves it as it was. */

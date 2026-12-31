@@ -1,6 +1,6 @@
 // The review target of an update-preview command, moved from worker.ts (§10): the requested pages and the related
 // pages of the committed preview release, pinned in an immutable target; and the reconciliation of a resumed preview.
-import { type ContentEntry, entryDigest } from '../publish/records.js';
+import { type PagesById, entryDigest, findEntry, pagesById } from '../publish/records.js';
 import { hexOf } from '../shared/canonical.js';
 import { BindingMismatch, BindingUnmappable, bindArticle } from './binding.js';
 import { FreshnessError } from './freshness.js';
@@ -49,7 +49,7 @@ export function finishTargetStep(core: Pick<WorkerClock, 'at'> & Pick<CommandSte
     const release = await readPreviewRelease(rt.engine.store, previewRelease);
     const live = await readChannel(rt.engine.store, 'live');
     const media = new Set<string>();
-    const entryByPage = new Map(Object.entries(release.cr.entries).map(([p, e]) => [e.page_id, { path: p, entry: e }]));
+    const entryByPage = pagesById(release.cr);
     const pages: TargetPage[] = [];
     for (const page of saved.mapped) {
       const found = entryByPage.get(page.pageId);
@@ -103,7 +103,7 @@ async function relatedPages(
   saved: { snapshot: string; lists?: ListResults; sourcePages?: Array<{ pageId: string; nativeId: string }> },
   release: PreviewRelease,
   live: ChannelRelease | null,
-  entryByPage: Map<string, { path: string; entry: ContentEntry }>,
+  entryByPage: PagesById,
   requested: Set<string>,
   media: Set<string>,
 ): Promise<RelatedPage[]> {
@@ -115,12 +115,12 @@ async function relatedPages(
     if (requested.has(pageId)) continue;
     const found = entryByPage.get(pageId);
     if (!found) continue;
-    const liveEntry = live ? Object.entries(live.cr.entries).find(([, e]) => e.page_id === pageId) : undefined;
+    const onLive = live ? findEntry(live.cr, pageId) : null;
     const same =
       live &&
-      liveEntry &&
-      liveEntry[0] === found.path &&
-      entryDigest(liveEntry[1], live.cr.html_contract) ===
+      onLive &&
+      onLive.path === found.path &&
+      entryDigest(onLive.entry, live.cr.html_contract) ===
         entryDigest(asLiveEntry(found.entry), release.cr.html_contract);
     if (same) continue;
     for (const key of found.entry.media) media.add(key);
@@ -134,7 +134,7 @@ async function relatedPages(
     related.push({
       pageId,
       path: found.path,
-      reason: nativeId.startsWith('list:') ? 'list' : liveEntry ? 'source-changed' : 'new',
+      reason: nativeId.startsWith('list:') ? 'list' : onLive ? 'source-changed' : 'new',
       nativeId,
       bodySha256: hexOf(found.entry.body),
       proof: verified.proof,

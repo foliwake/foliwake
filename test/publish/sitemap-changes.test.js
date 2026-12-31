@@ -415,7 +415,7 @@ test('files that cannot be stored refuse a code release, but no rollback', async
   }
 });
 
-test('a file lost after a rollback was prepared fails it, in recovery too, and the next one goes through', async (t) => {
+test('a file lost after a rollback was prepared fails it, in recovery too; the next one goes through', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
   const site = await siteBeforeRollback(t, store);
   const before = (await live(store)).ref;
@@ -466,10 +466,50 @@ test('code that is damaged refuses a rollback, whatever its sitemap needs', asyn
   const before = (await live(store)).ref;
   for (const file of [SITE_FILE, 'access.yaml', 'styles/styles.css']) {
     gone.add(codeFileKey(codeRelease, file));
-    for (const rollback of Object.values(ways)) {
-      assert.equal((await rollback(publisher)).code, 'CODE_RELEASE_INVALID', file);
+    for (const [way, rollback] of Object.entries(ways)) {
+      const isPlanned = file === 'access.yaml' && way === 'the whole version'; // read before the check of the code
+      const code = isPlanned ? 'PUBLISH_INDEX_INVALID' : 'CODE_RELEASE_INVALID';
+      assert.equal((await rollback(publisher)).code, code, `${file}, ${way}`);
     }
     gone.clear();
   }
   assert.deepEqual((await live(store)).ref, before);
+});
+
+test('lost rules fail a rollback: before the sitemap is planned, and when the release goes without one', async (t) => {
+  const { store: inner, gone } = losingStore(createMemoryStore());
+  const lost = { after: null, isFull: false };
+  const store = refusingStore(inner, (key) => lost.isFull && key.startsWith('sitemap'));
+  const get = async (key, ...rest) => {
+    const found = await inner.get(key, ...rest);
+    if (key === lost.after) gone.add(key); // there when the code is verified, and never again
+    return found;
+  };
+  const site = await siteBeforeRollback(t, { ...store, get });
+  const before = (await live(inner)).ref;
+  const access = codeFileKey(site.codeRelease, 'access.yaml');
+
+  lost.after = access;
+  const early = await site.ways['the code alone'](site.publisher);
+  assert.deepEqual([early.state, early.code], ['failed', 'PUBLISH_INDEX_INVALID']);
+  assert.match(early.message, /access\.yaml is listed by the code release and missing/);
+  lost.after = null;
+  gone.clear();
+
+  lost.isFull = true;
+  const lose = () => void gone.add(access);
+  const late = await reopened(
+    t,
+    { ...site, store: { ...store, get } },
+    { liveUrl: OLD, hooks: { afterPrepared: lose } },
+  );
+  for (const [way, code] of [
+    ['the whole version', 'CODE_RELEASE_INVALID'],
+    ['the code alone', 'PUBLISH_INDEX_INVALID'],
+  ]) {
+    const refused = await site.ways[way](late.publisher);
+    assert.deepEqual([refused.state, refused.code], ['failed', code], way);
+    gone.clear();
+  }
+  assert.deepEqual((await live(inner)).ref, before);
 });

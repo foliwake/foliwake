@@ -131,13 +131,16 @@ async function assertShown({ ask, cache }, paths, parts = 1, target = '/sitemap.
     assert.equal(res.status, 200, route);
     assert.equal(res.headers.get('content-type'), 'application/xml; charset=utf-8');
     assert.equal(res.headers.get('cache-control'), 'no-store');
-    for (const header of ['cdn-cache-control', 'cache-tag', 'x-cache']) assert.equal(res.headers.get(header), null);
     etags[route] = res.headers.get('etag');
     const head = await ask(route, { method: 'HEAD' });
     assert.deepEqual([head.status, head.text, head.headers.get('etag')], [200, '', etags[route]]);
     assert.equal(head.headers.get('content-length'), String(Buffer.byteLength(res.text)));
     const same = await ask(route, { headers: { 'If-None-Match': etags[route] } });
-    assert.deepEqual([same.status, same.text, same.headers.get('cache-control')], [304, '', 'no-store']);
+    assert.deepEqual([same.status, same.text], [304, '']);
+    for (const { headers } of [res, head, same]) {
+      assert.equal(headers.get('cache-control'), 'no-store');
+      for (const header of ['cdn-cache-control', 'cache-tag', 'x-cache']) assert.equal(headers.get(header), null);
+    }
     listed.push(...[...res.text.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, url]) => url));
   }
   assert.deepEqual(
@@ -349,6 +352,38 @@ test('what a cache kept from an older engine is never used: the old sitemap, a m
   assert.equal(cache.calls, calls);
 });
 
+test('the broker decides on every sitemap for good: no older owner and no token open what it refuses', async (t) => {
+  const { store, publisher, release } = await sitemapSite(t);
+  const { codeRelease: legacy } = committed(await release(LEGACY));
+  const { ref, sr } = await live(store);
+  const old = Buffer.from('<urlset/>');
+  const xml = sitemapKey(digestBytes(old));
+  await store.putCreateOnly(xml, old, 'application/xml');
+  // The release of an older engine: it names the sitemap of query.yaml.
+  const sitemap = { digest: digestBytes(old), origin: ORIGIN, urls: 1 };
+  const { broker, deny } = await workerOrigin(t, withRelease(store, ref.site_release, { ...sr, sitemap }), {
+    verifyToken,
+  });
+  const grant = { path: '/sitemap.xml', token: 'good' };
+  const assertClosed = async (what, ...keys) => {
+    for (const key of [xml, ...keys]) {
+      await assert.rejects(broker.read(key, grant), /refused/, what);
+      assert.deepEqual(await broker.readStream(key, grant), { status: 'refused', why: 'key' }, what);
+    }
+  };
+  await assertClosed('the sitemap of query.yaml');
+
+  committed(await release(rules(OPEN)));
+  const { entry, manifest } = await liveSitemap(store);
+  const files = [sitemapManifestKey(entry.manifest), sitemapKey(manifest.index)];
+  for (const key of files) assert.equal((await broker.read(key, grant)).status, 'ok');
+  deny.push(compileGlob('/b'));
+  await assertClosed('an emergency restriction', ...files);
+  deny.pop();
+  committed(await publisher.rollbackCode({ to: legacy, requestedBy: 'test' }));
+  await assertClosed('a rollback', ...files);
+});
+
 test('an emergency restriction closes the sitemap at once, in delivery and in the broker by itself', async (t) => {
   const { store, release } = await sitemapSite(t);
   committed(await release(rules(OPEN)));
@@ -439,6 +474,13 @@ function withObject(store, key, bodyNow) {
   };
 }
 
+/** `store`, where `key` is not there. */
+function without(store, key) {
+  const { store: rest, gone } = losingStore(store);
+  gone.add(key);
+  return rest;
+}
+
 /** The site release that is live, stored with changes: a record that no publication of this engine makes. */
 const withRelease = (store, id, record) => withObject(store, siteReleaseKey(id), () => canonicalBytes(record));
 
@@ -453,8 +495,10 @@ test('records that are damaged or do not belong together are an uncacheable 503,
   await store.putCreateOnly(sitemapManifestKey(digestBytes(otherRules)), otherRules, 'application/json');
   const changed = (more) => withRelease(store, ref.site_release, { ...sr, sitemap_files: { ...entry, ...more } });
   for (const [what, damaged] of Object.entries({
-    'no access.yaml': withObject(store, access, () => ''),
-    'no manifest': withObject(store, manifestKey, () => ''),
+    'no access.yaml': without(store, access),
+    'no manifest': without(store, manifestKey),
+    'no part': without(store, sitemapKey(manifest.parts[0][1])),
+    'an empty manifest': withObject(store, manifestKey, () => ''),
     'another manifest': withObject(store, manifestKey, () => '{}'),
     'a manifest of other rules': changed({ manifest: digestBytes(otherRules) }),
     'a digest that is none': changed({ manifest: 'sha256:1' }),

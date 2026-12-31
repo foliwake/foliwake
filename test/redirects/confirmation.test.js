@@ -52,7 +52,7 @@ for (const interrupted of [false, true]) {
   test('a confirmed publication losing its write ' + when + ' never rebases', async (t) => {
     const { config, store, expect, options, pages, get } = await selection(t);
     const cwd = config.codeRoot;
-    const settings = { redirects: { delivery: async () => true }, purger: null };
+    const settings = { redirects: { supportsFormat: async () => true }, purger: null };
     const other = await open(cwd, store, { ...settings, dbPath: dbIn(cwd, 'other.sqlite') });
     t.after(() => other.close());
     let winner;

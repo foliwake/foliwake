@@ -254,7 +254,7 @@ export function createReadBroker({
   const readAccessRules = brokerAccess(records, readsToInspect);
 
   const readChrome = brokerChrome(records);
-  const isPublicSitemapObject = brokerSitemap({ records, store: readsToInspect, emergencyDeny });
+  const decideOnSitemap = brokerSitemap({ records, store: readsToInspect, emergencyDeny });
 
   function indexOfRoute(release: SiteRelease, route: string): { digest: string } | null {
     const hasIndex = release.indexes !== undefined && Object.hasOwn(release.indexes, route);
@@ -277,9 +277,8 @@ export function createReadBroker({
       }
       case 'index':
         return hashOf(indexOfRoute(release, route)?.digest) === object.hash;
-      case 'sitemap':
-      case 'sitemap-manifest':
-        return false; // only what broker-sitemap.ts shows to anybody
+      default:
+        return false; // a sitemap: broker-sitemap.ts has decided on it
     }
   }
 
@@ -307,9 +306,10 @@ export function createReadBroker({
     if (!grant) return refusal('key', `read of ${key} refused`);
 
     const release = await readLiveRelease();
-    if (await isPublicSitemapObject(object, grant.path, release)) return null;
-    const belongs = await objectBelongsToRoute(object, grant.path, release);
-    const allowed = belongs && (await callerMayReadRoute(grant, release));
+    // One decision about a sitemap, and it is final: neither an older owner nor a token opens what it refuses.
+    const decided = await decideOnSitemap(object, grant.path, release);
+    const isOwned = decided === null && (await objectBelongsToRoute(object, grant.path, release));
+    const allowed = decided ?? (isOwned && (await callerMayReadRoute(grant, release)));
     return allowed ? null : refusal('key', `read of ${key} refused for ${grant.path}`);
   }
 
@@ -323,7 +323,7 @@ export function createReadBroker({
   }
 
   return {
-    redirect: brokerRedirects(records, readAccessRules, { site, verifyToken, emergencyDeny }),
+    redirect: brokerRedirects(records, readAccessRules, readChrome, { site, verifyToken, emergencyDeny }),
 
     async headAsset(key) {
       if (!store.head) throw new ReadRefused('this store cannot read objects without their bytes');

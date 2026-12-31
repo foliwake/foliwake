@@ -18,7 +18,7 @@ export function unusableRules(code: CodeReleaseId, problem: string): PublishErro
   return new PublishError('PUBLISH_INDEX_INVALID', `Code release ${code}: ${problem}; no sitemap can go with it.`);
 }
 
-export function planOf(side: SitemapSide, code: CodeReleaseId, origin: string | null): Promise<SitemapPlan> {
+function planOf(side: SitemapSide, code: CodeReleaseId, origin: string | null): Promise<SitemapPlan> {
   if (side.access.state === 'unreadable') throw unusableRules(code, side.access.problem);
   return timings.phase('sitemap.build', async () => planSitemap(side, origin));
 }

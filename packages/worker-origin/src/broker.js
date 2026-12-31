@@ -1,5 +1,6 @@
 // The read broker Worker: the only one holding the store credential. Delivery reaches it by service binding,
 // and it has no public route. See packages/origin/src/read-broker.ts.
+import { PREFIX_SCHEMA, redirectVersion } from '@foliwake/release-formats/redirect-object';
 import { compileGlob } from '@foliwake/release-formats/query';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { BROKER_CONTRACT, WORKER_READ_LIMITS, brokerEntrypoint, createReadBroker } from '@foliwake/origin/read-broker';
@@ -43,10 +44,11 @@ export default class ReadBrokerWorker extends WorkerEntrypoint {
     return brokerEntrypoint(() => brokerOf(this.env)).readAnswer(contract, key, grant, gate);
   }
 
-  redirectReady(contract, site, deny) {
+  redirectReady(contract, site, deny, formats) {
     if (site !== this.env.SITE || contract !== BROKER_CONTRACT) return false;
     const sameRules = JSON.stringify(JSON.parse(deny)) === JSON.stringify(JSON.parse(this.env.EMERGENCY_DENY ?? '[]'));
-    return sameRules && typeof brokerOf(this.env).redirect === 'function';
+    if (!sameRules || typeof brokerOf(this.env).redirect !== 'function') return false;
+    return formats === 'max' ? redirectVersion(PREFIX_SCHEMA) : true;
   }
 
   redirect(contract, release, path, token) {

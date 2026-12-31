@@ -240,7 +240,7 @@ for (const [event, damaged] of [
     const { config, store, request, review, table, get } = await prepare(t, '/bridge,/new,302');
     const { redirectReview } = await review();
     const { pages, expect } = request;
-    const settings = { redirects: { delivery: async () => true }, purger: null, settleDelayMs: 0 };
+    const settings = { redirects: { supportsFormat: async () => true }, purger: null, settleDelayMs: 0 };
     class Stopped extends Error {}
     let prepared;
     const stop = (intent) => {

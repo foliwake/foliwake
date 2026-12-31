@@ -2,7 +2,6 @@
 // and code each time, never copied, also by a rollback and after a rebase. So it never lists a page that a stranger
 // cannot open by the rules of the same release; what an emergency restriction closes is the delivery's to keep out. A
 // site without the line has no field, and pays one read of the settings in a full rollback.
-import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 import type { SitemapFilesEntry } from '@foliwake/versioned-repository/foliwake-records';
 
 import * as timings from '../observability/timings.js';
@@ -14,19 +13,14 @@ import { required } from './facts.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
 import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
-import type { SitemapPlan, SitemapSide } from './sitemap-build.js';
+import { type SitemapPlan, type SitemapSide, planSitemap } from './sitemap-build.js';
 import { purgeSitemap } from './sitemap-purge.js';
-import { originOf, planOf, previewSitemap, reportOf, unusableRules } from './sitemap-report.js';
+import { originOf, previewSitemap, reportOf, unusableRules } from './sitemap-report.js';
 import { type SideSteps, sitemapSides } from './sitemap-sides.js';
 import { type SitemapStoreSteps, sitemapStore } from './sitemap-store.js';
 import { storeFailure } from './told-failure.js';
 
 export type SitemapStepOptions = SideSteps & SitemapStoreSteps;
-
-interface Pair {
-  code: CodeReleaseId;
-  entries: ContentReleaseRecord['entries'];
-}
 
 /** What the site release says: always the live address, and the files or why there are none. */
 function entryOf({ setting }: SitemapSide, origin: string | null, { build, none }: SitemapPlan): SitemapFilesEntry {
@@ -69,15 +63,14 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   /** Builds the files of a pair, stores them, and says so. */
   async function storedPlan(
     intent: PublishIntent,
-    setting: SitemapSetting,
-    { code, entries }: Pair,
+    side: SitemapSide,
+    origin: string | null,
     live: LiveState,
   ): Promise<SitemapFilesEntry> {
-    const side = await sideOf(intent, setting, code, entries);
-    const plan = await planOf(side, code, originOf(intent));
+    const plan = await timings.phase('sitemap.build', async () => planSitemap(side, origin));
     const { build } = plan;
     if (build) await timings.phase('sitemap.upload', () => storeSitemap(build, live));
-    const entry = entryOf(side, originOf(intent), plan);
+    const entry = entryOf(side, origin, plan);
     intent.sitemap_report = reportOf(entry, plan);
     return entry;
   }
@@ -99,15 +92,19 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
     delete intent.sitemap_report;
     const setting = await sitemapOf(sr.code_release);
     if (setting === null) return;
+    // The rules are code: a listed file that is lost or damaged is no reason to go on without a sitemap.
+    const side = await sideOf(intent, setting, sr.code_release, entries);
+    if (side.access.state === 'unreadable') throw unusableRules(sr.code_release, side.access.problem);
+    const origin = originOf(intent);
     try {
-      sr.sitemap_files = await storedPlan(intent, setting, { code: sr.code_release, entries }, live);
-      intent.sitemap_manifest = sr.sitemap_files.manifest ?? null;
+      sr.sitemap_files = await storedPlan(intent, side, origin, live);
     } catch (error) {
       const why = leftOutBy(error, intent);
       if (why === null) throw error;
-      sr.sitemap_files = { origin: originOf(intent), target: setting.target, parts: 0, urls: 0, none: 'off' };
+      sr.sitemap_files = { origin, target: setting.target, parts: 0, urls: 0, none: 'off' };
       intent.sitemap_report = { target: setting.target, urls: 0, none: 'off', why };
     }
+    intent.sitemap_manifest = sr.sitemap_files.manifest ?? null;
     refreshMovedPages(intent, live.sr, sr);
   }
 
@@ -118,8 +115,9 @@ export function sitemapSteps(core: PublisherCore, options: SitemapStepOptions) {
   }
 
   /**
-   * Right before a reference is written, also by recovery: what the prepared release needs for its sitemap is in the
-   * store, and whole. Else the operation fails, a rollback too: started again, it is built from what is there then.
+   * Right before a reference is written, also by recovery: the listed rules of code that asks for a sitemap, and what
+   * the prepared release names of one, are in the store, and whole. A release that goes without is checked too. Else
+   * the operation fails, a rollback too: started again, it is built from what is there then.
    */
   async function requireSitemap({ sitemap_manifest: manifest }: PublishIntent, code: CodeReleaseId): Promise<void> {
     if (manifest === undefined) return;

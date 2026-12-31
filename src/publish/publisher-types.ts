@@ -110,7 +110,11 @@ export interface PublisherOptions {
     tables?: CollectionReading;
     /** Prove this channel can serve the private redirect object before making it current. */
     warning?: (channel: 'preview' | 'live') => string | undefined;
-    delivery?: (channel: 'preview' | 'live', explain: (message: string) => void) => Promise<boolean>;
+    supportsFormat?: (
+      channel: 'preview' | 'live',
+      explain: (message: string) => void,
+      version: number,
+    ) => Promise<boolean>;
   };
   /** How the site's media catalog is read (media-catalog.md §7.4); absent or null: pages cannot name its items. */
   assets?: AssetReading | null;
