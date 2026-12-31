@@ -1,9 +1,11 @@
 // `foliwake index verify <file.fwix>`: the whole check of one indexed file (spec §8.2).
 import path from 'node:path';
 
-import { Args, Command } from '@oclif/core';
+import { Args } from '@oclif/core';
 
-export default class IndexVerify extends Command {
+import { DirectCommand } from '../../DirectCommand.js';
+
+export default class IndexVerify extends DirectCommand {
   static description =
     'Check a whole indexed file (.fwix): header, meta, every index page, every block and every payload. Prints ' +
     'counts and the key spec, never keys or values';

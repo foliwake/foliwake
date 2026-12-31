@@ -1,9 +1,11 @@
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
+
+import { DirectCommand } from '../../DirectCommand.js';
 
 /** One answer for every address that gets no link, whatever the reason. */
 const NO_LINK = 'There is no active account and no open invitation with this e-mail address on this server.';
 
-export default class AccountLink extends Command {
+export default class AccountLink extends DirectCommand {
   static description = 'Print a one-time sign-in link for an account or an invited address (a server without mail)';
 
   static examples = ['<%= config.bin %> account link --email author@example.com'];

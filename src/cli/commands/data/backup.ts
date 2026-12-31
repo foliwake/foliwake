@@ -1,8 +1,10 @@
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
-export default class DataBackup extends Command {
+import { DirectCommand } from '../../DirectCommand.js';
+
+export default class DataBackup extends DirectCommand {
   static description =
     'Back up the data folder of `foliwake server` into one .tar.gz: consistent copies of its databases, ' +
     "its other files, no caches. It holds the server's secrets: keep it private (`foliwake docker backup` runs this). " +

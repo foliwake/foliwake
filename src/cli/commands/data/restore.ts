@@ -1,12 +1,13 @@
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
 import type { restoreDataDir } from '../../../server/data-backup.js';
+import { DirectCommand } from '../../DirectCommand.js';
 
 type Instance = NonNullable<Awaited<ReturnType<typeof restoreDataDir>>['instance']>;
 
-export default class DataRestore extends Command {
+export default class DataRestore extends DirectCommand {
   static description =
     'Restore a `data backup` archive into an empty data folder (or replace its data), the server stopped ' +
     '(`foliwake docker restore` runs this). The whole archive is checked before anything is changed. With --settings ' +

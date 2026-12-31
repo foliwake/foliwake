@@ -13,6 +13,7 @@ import { PublishError } from '../publish/errors.js';
 import { StateLockedError } from '../shared/state-lock.js';
 import { SiteBindingError, type SiteBindingErrorCode } from '../sites/binding.js';
 import { ConfigError } from '../sites/config.js';
+import { EmptySiteError } from '../sites/config-types.js';
 import { ConfigSelectionError } from '../sites/config-required.js';
 import { SiteHasNoStorageError } from '../sites/local-project.js';
 import { ProvisioningError, type ProvisioningErrorCode } from '../sites/provisioning.js';
@@ -278,7 +279,7 @@ function siteWorkFailure(cause: unknown): CoreFailure | null {
 
 /** The project configuration, before a site of it is used. */
 function configurationFailure(cause: unknown): CoreFailure | null {
-  if (cause instanceof ConfigSelectionError) {
+  if (cause instanceof ConfigSelectionError || cause instanceof EmptySiteError) {
     return fail({ code: cause.code, category: 'invalid', retryable: false, message: cause.message }, cause);
   }
   // A local project entry (no storage) asked for work on a bucket: its text names only the site id.
