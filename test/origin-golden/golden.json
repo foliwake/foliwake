@@ -1299,6 +1299,66 @@
     "refs/live.json"
    ]
   },
+  "/robots.txt [GET]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,
    "headers": {
@@ -2819,6 +2879,59 @@
     "refs/live.json"
    ]
   },
+  "/robots.txt [GET]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "private, no-store",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,
    "headers": {
@@ -4037,6 +4150,59 @@
    },
    "bodySha256": "c029d1c560ecb35bbb632f9f7102907b41a289e258055d477f92e21884f9ab79",
    "reads": []
+  },
+  "/robots.txt [GET]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "private, no-store",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": [
+    "refs/live.json"
+   ]
   },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 403,
@@ -5462,6 +5628,57 @@
    "reads": [
     "refs/live.json"
    ]
+  },
+  "/robots.txt [GET]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "private, no-store",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 401,
+   "headers": {
+    "cache-control": "no-store",
+    "content-type": "text/plain; charset=utf-8",
+    "www-authenticate": "Bearer",
+    "x-content-type-options": "nosniff"
+   },
+   "bodySha256": "d8325a218b267e3b049530bf8e99cad428eb4834561970dff0ef9e26bfd64f37",
+   "reads": []
   },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,
@@ -7062,6 +7279,63 @@
    "reads": [
     "refs/live.json"
    ]
+  },
+  "/robots.txt [GET]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/live.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-cache": "HIT",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": []
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-cache": "HIT",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": []
+  },
+  "/robots.txt [bad token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "public, max-age=0",
+    "cache-tag": "fw:local:mutable,fw:local:p:adada1317532a28bebf63fe6edbea3e43dc67d80",
+    "cdn-cache-control": "max-age=60",
+    "content-type": "text/html; charset=utf-8",
+    "x-cache": "HIT",
+    "x-content-type-options": "nosniff",
+    "x-site-generation": "2"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": []
   },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,
@@ -8719,6 +8993,62 @@
    },
    "bodySha256": "493fda53120050f85836032324409be6c6484f90a0755ae0c6a673ba7626818b",
    "reads": []
+  },
+  "/robots.txt [GET]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
   },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,
@@ -10424,6 +10754,62 @@
    },
    "bodySha256": "493fda53120050f85836032324409be6c6484f90a0755ae0c6a673ba7626818b",
    "reads": []
+  },
+  "/robots.txt [GET]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [HEAD]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
+  },
+  "/robots.txt [bad token]": {
+   "status": 404,
+   "headers": {
+    "cache-control": "no-store, private",
+    "content-type": "text/html; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex",
+    "x-site-generation": "1"
+   },
+   "bodySha256": "1818f555281383fbc452b9e6103a87ee69a33303ff7c569e1dd4422ecb903585",
+   "reads": [
+    "refs/preview.json"
+   ]
   },
   "/code/cd_205669477417b15f5b3dd46d4ba8ba2e1776e65c0f668476bdd3a2dc2e6853b1/components/accordion/accordion.css [GET]": {
    "status": 200,

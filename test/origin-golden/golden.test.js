@@ -54,7 +54,7 @@ const code = Object.keys(objects).find((key) => key.startsWith('code/') && key.e
 const media = Object.keys(objects).find((key) => key.startsWith('media/'));
 const ROUTES = [
   '/', '/index', '/open', '/open?x=1', '/lessons/a', '/missing', '/open.plain.html', '/lessons/a.plain.html', '/index.plain.html', '/missing.plain.html',
-  '/open-list.json', '/open-list.json?limit=1&offset=0', '/open-list.json?limit=-1', '/mixed-list.json', '/missing-list.json', '/sitemap.xml',
+  '/open-list.json', '/open-list.json?limit=1&offset=0', '/open-list.json?limit=-1', '/mixed-list.json', '/missing-list.json', '/sitemap.xml', '/robots.txt',
   `/${code}`, `/${code}.missing`, ...(media ? [`/${media}`] : []), '/media/nothing', '/%6fpen', '/open/../lessons/a', '/lessons/./a',
 ];
 const VARIANTS = [
