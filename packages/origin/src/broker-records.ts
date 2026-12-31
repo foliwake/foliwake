@@ -4,15 +4,12 @@ import type { SiteRefRecord } from '@foliwake/versioned-repository/foliwake-reco
 import type { GetResult, Store } from '@foliwake/versioned-repository/store';
 
 import { redirectTables } from './redirect-lookup.js';
-import { BoundedMap } from './bounded-map.js';
+import { createRecordCache, memoryOfRecord } from './bounded-map.js';
 import { createSharedReads } from './broker-signals.js';
-import { HEAP_BYTES_PER_RECORD_BYTE, type ReadLimits } from './read-limits.js';
+import type { ReadLimits } from './read-limits.js';
 
 /** The key of the reference of live. */
 export const LIVE_REF = 'refs/live.json';
-
-/** Records kept by a broker without limits. */
-const RECORDS_KEPT = 500;
 
 /** A read the broker does not make, or cannot decide on. */
 export class ReadRefused extends Error {}
@@ -27,25 +24,21 @@ export interface BrokerRecords {
 
 const parsed = (object: Extract<GetResult, { status: 'ok' }>): unknown => JSON.parse(object.body.toString('utf8'));
 
-function costOfRecord(limits: ReadLimits | null, recordBytes: number): number {
-  return limits ? recordBytes * HEAP_BYTES_PER_RECORD_BYTE : 1;
-}
-
 export function brokerRecords(store: Pick<Store, 'get'>, limits: ReadLimits | null, raw = store): BrokerRecords {
   // Release records never change, so they can be kept; eviction only costs another read.
-  const immutableRecords = new BoundedMap<unknown>(limits?.recordCacheBytes ?? RECORDS_KEPT, () => 1);
+  const immutableRecords = createRecordCache(limits?.recordCacheBytes);
   const sharedRecord = createSharedReads<unknown>();
 
   async function readAndKeepRecord(key: string): Promise<unknown> {
     const object = await store.get(key);
     if (object.status !== 'ok') throw new ReadRefused(`${key} is missing`);
     const record = parsed(object);
-    immutableRecords.set(key, record, costOfRecord(limits, object.body.length));
+    immutableRecords.set(key, record, memoryOfRecord(object.body.length));
     return record;
   }
 
   return {
-    table: redirectTables(raw, immutableRecords, !!limits),
+    table: redirectTables(raw, immutableRecords),
     // One read at a time per record: a burst of misses would otherwise hold one copy each.
     async readImmutable<T>(key: string): Promise<T> {
       if (immutableRecords.has(key)) return immutableRecords.get(key) as T;

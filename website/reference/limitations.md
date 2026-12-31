@@ -492,7 +492,9 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
 
 - It draws what the records name, never what the bucket holds. Files that nothing names are not found, so it is no list
   for a clean-up.
-- It checks that a file is there and its size, not that its bytes are right.
+- It checks presence and size. It verifies the directory of redirect parts, but damage inside a part
+  can go unnoticed if the size stays the same. A redirect table with all 128 parts uses 129 of the
+  graph's 300 presence checks, including one for the root, even when you select just one page.
 - It does not show code releases, query indexes, sitemaps or the versions of collection entries, and draws no line from
   a picture of Media to its stored copies.
 - It shows at most 5 pages, 300 checked files and 32 versions back, and stops after 10 seconds. It says what it left
@@ -516,24 +518,46 @@ What [the graph](/guide/configuration-storage#storage-graph) does not say:
   file; when it is restarted, or very many old files are asked for in turn, it may begin again and answer `503` many
   times ([#102](https://github.com/foliwake/foliwake/issues/102)). To be sure of an old file, publish a page that links
   it.
+- **The memory of a server grows with the number of publications.** An origin remembers every file that some live
+  version listed, and the website history every version it has shown. A restart empties both. Site releases are never
+  deleted.
+- **Large versions that are being read at the same moment have no common limit.** Only what a server keeps afterwards is
+  limited. On a site of 20,000 pages each version takes about 52 MB of memory while it is read; ten requests at once,
+  also for the same version in the website history, take about 520 MB, and the search for one old file reads up to
+  eight at a time, about 420 MB. Give the server of a large site memory for that, or put a CDN in front of it.
 - A page is cached once for each query string: `/a?x=1` and `/a?x=2` are two copies. Limit floods of invented addresses
   in your proxy.
 - A CDN in front keeps a copy of a file for every prefix it is asked with. Let it pass only the [prefix of your
   site](/reference/site-settings#delivery-assetprefix).
-- `sitemap` in `site.yaml` is checked and then refused: nothing builds a sitemap from it yet. Use the `sitemap` of
+- `sitemap` in `site.yaml` is checked and then refused. The server can build and deliver that sitemap, but no
+  site gets one yet, and neither a preview nor a comparison of releases shows it. Use the `sitemap` of
   [`query.yaml`](/reference/site-settings#query-yaml-sitemap-target), which needs an index and does not look at
   `access.yaml`: leave closed pages out of that index yourself.
+- A rollback of the code alone is refused while the `site.yaml` of the live code is damaged in the store: it has to
+  compare how the live pages were built. Roll back the whole version instead (`release rollback`); that does not need
+  it.
 - `foliwake docker install --cache varnish` listens on a port of its own. Your proxy must send the live hosts there.
 
 ### Redirects {#redirects}
 
-- [Redirects](/guide/redirects) allow 20,000 rows and 4 MiB per site across 32 tables, including at most
-  1,000 prefix rows. The fixed source folder can be up to 40 segments deep. One star captures whole
+- [Redirects](/guide/redirects) allow 100,000 rows per site across all languages and up to 32 tables.
+  Up to 1,000 rows can be prefix rules. The combined compiled limit is 24 MiB. Input limits apply separately.
+  [Split large sources](/guide/redirects#split-a-large-import) before syncing. Splitting cannot raise the site limit.
+  The fixed source folder can be up to 40 segments deep. One star captures whole
   segments. Only a final `.html` or one literal last segment can follow it. Reordering segments, removing
   dates or converting numbers to names needs exact rows. Moves are manual and destinations stay on site.
-- Prefixes make ordinary lookup misses uncacheable. Content, code and table changes purge all mutable
-  entries. The Worker broker still reads the whole table on a cold lookup. Larger tables split into parts
-  are not supported. Coverage uses representative spellings and cannot enumerate every old address.
+- Prefix rules and large exact tables require readers that support parts. A cold redirect lookup reads
+  the root and at most one of 128 parts. A part allows 8,192 sources and 2 MiB. An unusually uneven
+  distribution can reach a part limit first. A missing or damaged part makes lookups in its group fail
+  with 503. Other addresses can keep working. Republishing a page at the same address can miss the damage.
+- If even one part is missing, the next publication that fully rechecks the existing table leaves out
+  **all redirects**, including those in healthy parts. The pages can still go live. Check the warning.
+  Sync the sources and preview redirects again. If review cannot read the live table, restore it from
+  backup before comparing and publishing the new preview.
+- On partitioned tables ordinary lookup misses use `no-store`. Content, code and table changes purge
+  all mutable entries. A missing page target can affect any part. Removing a page or changing its path
+  can require a full scan, as can review, inspection of lists and rollback. Storage latency matters.
+  Coverage uses representative spellings and cannot enumerate every old address.
 - Simple folder moves share page counts. Inspection checks up to 32,000 individual candidates per table.
   When `pagesAtLeast` is true, `pages` means “at least” that many matches among `candidatesChecked` candidates.
   Changes beyond that sample can go unreported. Test important addresses individually.

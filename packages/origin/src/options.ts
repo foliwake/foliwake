@@ -72,7 +72,7 @@ export interface OriginOptions {
   assetStreams?: AssetStreams | null;
   /** A runtime that drops Content-Length from a streamed body (the Worker) gets it in X-Stream-Length. */
   streamLengthHeader?: boolean;
-  /** Live only. Without it nothing here is bounded by bytes, as it always has been. */
+  /** Live only. Without it the caches have the bounds of a server (bounded-map.ts), and no object is too large. */
   readLimits?: ReadLimits | null;
   /**
    * Live only: an indexed file that is sent in parts only is also offered in slices of this size, which every cache
@@ -81,6 +81,8 @@ export interface OriginOptions {
   slices?: SliceSize | null;
   /** Live only: the site's public address (`https://www.example.com`); pages link their canonical address. */
   liveUrl?: string | null;
+  /** Live only: the sitemap of site.yaml is delivered (sitemap-routes.ts). Off until a site can ask for one. */
+  sitemaps?: boolean;
   /** The public addresses `/.well-known/foliwake.json` names (discovery.ts); absent: only the live address. */
   discovery?: SiteDiscoveryFacts | null;
   log?: Log;
@@ -130,6 +132,8 @@ export interface OriginSite {
   slices?: SliceSize | null;
   /** Live listener only: the site's public address; pages link their canonical address under it. */
   liveUrl?: string | null;
+  /** Live listener only: as OriginOptions.sitemaps. */
+  sitemaps?: boolean;
   /** Both listeners: the public addresses of the site's discovery document. */
   discovery?: SiteDiscoveryFacts | null;
 }

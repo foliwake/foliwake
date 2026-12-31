@@ -1,6 +1,7 @@
 // Parts of a stored publisher intent (db.ts PublishIntent) that other modules name on their own: the
 // source snapshots an operation was pinned with, the version a publication was reviewed against, the
-// pages a preview left out, and what an operation records of redirects.
+// pages a preview left out, and what an operation records of redirects and of sitemaps.
+import type { Digest } from '../shared/canonical.js';
 import type { OmissionGroup } from './redirect-review.js';
 import type { RedirectReport, RedirectSelection } from './redirect-steps.js';
 
@@ -42,6 +43,27 @@ export interface SkippedPage {
     message: string;
     fix: string | null;
   }>;
+}
+
+/** The sitemap facts of an operation: read once when it is created, so a restart or a rebase builds with the same. */
+export interface SitemapIntent {
+  /**
+   * Query index sitemap (query-index.md §3): the canonical origin (null: none configured). Every (re)build of this
+   * operation's site release uses it. Absent: an intent from before it (no sitemap).
+   */
+  sitemap_origin?: string | null;
+  /**
+   * The origin of the site's live address (`liveUrl`), for the sitemap of site.yaml. Absent: none was configured, or an
+   * intent from before it; no such sitemap is built then.
+   */
+  live_origin?: string;
+  /**
+   * The manifest the prepared release names (null: it has no files), looked at before the commit is sent with the
+   * rules of its code. Absent: its code asks for no sitemap.
+   */
+  sitemap_manifest?: Digest | null;
+  /** A rollback that went on without its sitemap: why. */
+  sitemap_off?: string;
 }
 
 /** What an operation records of the redirects it prepares; PublishIntent has these fields. */

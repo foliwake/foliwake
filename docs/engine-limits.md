@@ -1073,6 +1073,9 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 
 ## Publishing
 
+- A second fence of a reference counts up in `fences`, so that its token is a new one also where tokens come from the
+  content. An older engine that fences the same reference keeps the count as it is. So this holds only while every
+  engine that writes to the site has it.
 - `channels.changes` with `detail` tells how the preview differs from live, page by page: pictures and files a page
   would lose, moves, pages only on live, and what a publication does about code. `foliwake release diff` (`@foliwake/cli` 0.27.0
   or newer) shows it; no screen does yet.
@@ -1290,6 +1293,16 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   With small records a batch has 20 operations, so such a history takes some ten minutes; the
   command can be stopped and run again.
 
+- The files of the sitemap that `sitemap` in `site.yaml` asks for are built whole for every live release; no site can
+  ask for them yet. Measured on an M-series Mac, without storage: 30 ms for 20,000 pages (5 parts, 1.2 MiB), 0.13 s for
+  100,000 (25 parts, 5.9 MiB, some 76 MiB of memory for the time of the build), 0.2 s with addresses of 200 characters
+  (23.5 MiB, 120 MiB of memory). Rules cost more than pages: with 100,000 pages, 20 `deny` rules that match nothing
+  take 0.5 s and 200 take 3.7 s. A build that starts from the last manifest was left out: it would save this time only.
+- What live has of these files is not sent again. Each file is still looked at in the store twice for every release, one
+  request each: once so that one that is gone is stored again, and once right before the reference of live is written.
+- A preview and `release diff` do not say yet why a site that asks for a sitemap has none, and a result says it only of
+  a rollback that left it out. The storage graph does not draw its files.
+
 ### Author view (`/_foliwake/view/<document>`)
 
 - Only Google Docs documents of `google-drive-markdown` sources with `"docs": "read"` can be viewed. Markdown files of
@@ -1338,6 +1351,20 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   (`RELEASE_RECORD_TOO_LARGE`, about 18,800 pages), always: a site's first release under the gate gets no warning
   instead (a warning is intentionally not built). The budget is not a site setting yet, so a site
   served only by Docker origins cannot raise it, and there is no early warning at 80% of the budget.
+- What a server process holds of release records is bounded cache by cache, by an estimate: 1.75 times the bytes of
+  their JSON (`record-memory.ts` of `packages/versioned-repository`; measured at 1.6 to 1.73). 64 MiB each for the
+  records of an origin and its query indexes, the history of a site, the review pages, the author views and their
+  reference tables; 256 MiB for the dashboard of all sites; 128 MiB of parsed records and 64 MiB of bytes for each
+  running publication. The sum is not bounded, and what does not fit is read again.
+- Not bounded: release records that are being read at the same moment, different ones, and on most paths the same one
+  asked for by many callers at once (the history, the review pages, the comparison of releases, author views). Only an
+  origin reads a record once for all who wait. A site of 20,000 pages has a content release near the limit of 12 MiB:
+  about 52 MiB of memory while it is parsed and 21 MiB after. Ten such reads at once take about 520 MiB, and one search
+  of an origin for an old file reads eight versions at a time, about 420 MiB. Many visitors who ask for versions of a
+  large site that are not in a cache can exhaust a small server.
+- Not bounded on a server: the files a live history has listed, the declared files of its code releases, and the site
+  release records of the history pages. They grow with the number of publications. Verified code releases are bounded
+  by number (64) and not by bytes, and used again for ten minutes.
 - Checking a picture or a data file that a page names lists the folder it is in, once for each such file, for its exact
   letter case (`src/content/local-path.ts`). In one flat folder of many thousands of files a full preview does that for
   every picture, so its time grows faster than the site; folders of a few hundred files do not show it.
@@ -1345,21 +1372,40 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
 ## Delivery
 
 - [Redirects](https://docs.foliwake.org/guide/redirects) use up to 32 CSV files or Sheet tabs. The combined limit
-  is 20,000 rows, including up to 1,000 prefix rules, and 4 MiB compiled. Targets are local pages or 410.
+  per site across languages is 100,000 rows including up to 1,000 prefix rules, and 24 MiB compiled.
+  A CSV and its projected table each have a 20 MiB limit. A three-column Sheet tab has room for 33,332
+  data rows plus its header. Four tabs of 25,000 suffice with unused grid rows trimmed.
+  Targets are local pages or 410.
   Assets and engine routes are reserved. Regular expressions and automatic moves are unsupported.
 - The server exposes checks and publication options through core. The npm CLI and dashboard do not yet expose
   these controls. A stored address test cannot see emergency restrictions on a listener. Test the real host too.
 - Core keeps up to four visible redirect lists per process, charging the UTF-8 size of each serialized row
-  plus 128 bytes against a shared 16 MiB budget. It drops the least recently used lists first. A larger list
+  plus 128 bytes against a shared 64 MiB budget. It drops the least recently used lists first. A larger list
   still works, but each page rebuilds it. A new release, filter or set of private values gets its own list.
   Submitted address batches stay out of this cache.
 - The server checks its own listeners. List Workers and reserves separately. The publisher cannot discover a
   missing reserve or prevent a later downgrade. Redirect and 410 responses use `no-store`.
-- Delivery drops table provenance after validation. The broker charges the object bytes plus 240 bytes per
-  active or suppressed source. A 4 MiB table with 20,000 sources costs about 8.6 MiB of its 32 MiB record
-  cache alongside 21 MiB for a 12 MiB content record. Other records can still cause eviction. On a site with
-  prefixes even warm eligible misses need fresh reference reads, one at delivery and another at the broker.
-  Cold readers validate the entire table. Measure CPU and memory on the deployed site before a large move.
+- Exact tables within the original 20,000 active rows and 4 MiB use one object. Larger tables and
+  tables with active prefixes use a root up to 5 MiB and 128 slots. A slot holds up to 8,192 sources
+  and 2 MiB. Unusually concentrated addresses can reach that limit before the site totals.
+- A cold eligible lookup reads the root and one part when any parts exist. For an empty slot the reader
+  loads the first listed part and ignores its result. Delivery drops provenance after validation.
+  The record cache charges object bytes plus 240 bytes per active source, suppressed source or directory
+  entry. Even the largest allowed root and one largest part cost under 9.2 MiB together, beside 21 MiB
+  for a 12 MiB content record in the 32 MiB cache. Other records and more parts can cause eviction.
+  Warm partitioned misses still need fresh reference reads, one at delivery and another at the broker.
+- At 100,000 rows including 1,000 prefixes, a local broker with a memory store read two redirect objects
+  for a cold miss and none on repetition. With a 12 MiB content record and 24 MiB of redirects, 250
+  different misses averaged about 3.5 ms each. These measurements exclude remote storage latency.
+  Measure CPU and memory on the deployed site before a large move.
+- Publishing edits at existing addresses on unchanged code can reuse the partitioned table after checking
+  its root and page availability. New addresses can require a part each. Losing a target or changing code
+  can require all parts. Full inspection, publication with the table and rollback can read all parts,
+  with up to eight concurrent reads per table. Paging limits the response and can repeat that work.
+- One missing or damaged part causes 503 responses for its group. The next publication that fully
+  rechecks the retained table leaves out the entire table, including healthy parts, and reports a warning.
+  Pages can still go live. Sync the sources and preview redirects again. Review needs both tables intact.
+  Restore damaged objects from backup if necessary, then review and publish the replacement.
 
 - The Varnish of `foliwake docker install --cache varnish` listens on a port of its own: your proxy sends the live
   hosts there (custom live hosts too). A site created since the last reload is served uncached for a few seconds.
@@ -1537,7 +1583,9 @@ What the [storage graph](https://docs.foliwake.org/guide/configuration-storage#s
 
 - It draws what the records name, never what the bucket holds: a store cannot list objects for it, so files that
   nothing names are not found.
-- It checks that a file is there and its size, never that its bytes are right.
+- It checks that a file is there and its size. It verifies the redirect directory to learn which parts
+  belong to the release. It checks the sizes of parts without reading their rows. Even for one selected
+  page, a root and 128 parts use 129 of the 300 presence checks, leaving 171 for other objects.
 - The records do not say which stored copies were made from one image. Copies used by the same pages share one card,
   and a raster image of the site code (a reference image) counts as a copy. With `media.resize: "cdn"` only stored
   files are shown, not the sizes a CDN makes.

@@ -49,6 +49,10 @@ export function toldWarnings(
   return channel === 'preview' && !COMMITTED_STATES.has(state) ? [] : warnings;
 }
 
+/** Said with the result: nobody chose to go without. */
+const sitemapNote = ({ sitemap_off: why }: PublishIntent): string | null =>
+  why === undefined ? null : `This release has no sitemap. ${why} The next publication tries again.`;
+
 function resultSteps(core: PublisherCore) {
   const { db, ts } = core;
 
@@ -77,7 +81,8 @@ function resultSteps(core: PublisherCore) {
     if (warnings.length > 0) out.blockWarnings = warnings;
     if (intent.source_repository) out.sourceRepository = intent.source_repository;
     const message = extra.message ?? intent.message;
-    if (message) out.message = message;
+    const notes = [message, COMMITTED_STATES.has(out.state) ? sitemapNote(intent) : null].filter(Boolean);
+    if (notes.length > 0) out.message = notes.join(' ');
     if (extra.code) out.code = extra.code;
     if (extra.diagnostics) out.diagnostics = extra.diagnostics;
     if (intent.redirect_report) out.redirects = intent.redirect_report;
