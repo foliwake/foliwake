@@ -685,12 +685,18 @@ builds or purges anything for them, and a release of any age and by any engine i
 - **`robots: noindex`.** A composed live page whose entry has the page field (`isNoindex` of
   `@foliwake/release-formats/advertised`, the rule that keeps it out of the sitemap: the word `noindex` or `none`, in
   any case, alone or among other words) is sent with `X-Robots-Tag: noindex`, on `200` and `304`, by Node and by the
-  Worker. The header is a function of the entry's metadata, which the `h1-` ETag covers: a publication that changes
-  only the field changes the ETag, and refreshes the page like any other change of it. So no validator, `Cache-Tag` or
-  cache format changes. Other words of the field are not sent. The plain body, a preview and a closed page had the
+  Worker. A publication that changes only the field changes the entry, so the ETag, and refreshes the page like any
+  other change of it. Other words of the field are not sent. The plain body, a preview and a closed page had the
   header before, for every page.
-  - A copy of such a page that a cache stored before the delivery was updated has no header until it expires: at most
-    5 minutes in a Worker's cache (§8.6.3). `foliwake docker update` refreshes all HTML in its caches.
+  - **The validator says what the answer says.** The `h1-` validator of a page has a part `added` for what the engine
+    adds to its answer on top of the entry and the code: here `{"X-Robots-Tag": "noindex"}`. Only a page that is sent
+    with such an addition has the part, so every other page keeps its ETag byte for byte. A page that had the field
+    before the delivery was updated gets a new ETag with the update, though its entry is the same: a copy from the
+    engine before is not confirmed with `304`, and the header reaches whoever asks again. Whatever else the engine
+    comes to add to an answer goes into the same part.
+  - A cache that kept such a page from before the update sends its copy, without the header, until the copy ends:
+    at most 5 minutes in a Worker's cache (§8.6.3), in Varnish and in a CDN in front (`max-age=300`), longer only
+    while the origin is down. `foliwake docker update` refreshes all HTML in its caches. No cache format is raised.
 - **The route.** On live, `GET` and `HEAD /robots.txt` answer with the file `robots.txt` of the live code release
   (§3.2), when that release lists one. Anybody may read it: the access rules for pages are not asked, and a service
   token changes nothing. It comes before a redirect from the address, which a table stored earlier may have.
@@ -717,7 +723,9 @@ builds or purges anything for them, and a release of any age and by any engine i
     decision would show the index to anybody; never the index or a part. The file itself is a code file, which is
     public like every code file (`/code/<cd>/robots.txt` answers too).
   - **Redirects.** A row from `/robots.txt` is still accepted and still stored. It answers while the live code has no
-    file, and is passed over while it has one.
+    file, and is passed over without a word while it has one.
+  - **The working folder.** The file is an input of the code like `site.yaml`: one that is not committed, or changed
+    since, refuses `code prepare` (`CODE_INPUTS_DIRTY`, which names the file) until it is committed or removed.
 
 ### 3.9 One page in several languages (2027-01-01, not active)
 
@@ -1097,8 +1105,8 @@ Preview saving is **not** checked against the live code: a component may exist o
 
 
 **`X-Robots-Tag` on a live page (2027-01-01, §3.8).** A composed live page whose entry has the page field
-`robots: noindex` sends `X-Robots-Tag: noindex` on 200 and 304. Like the identity headers below it is a function of
-the entry, so nothing else of the response changes.
+`robots: noindex` sends `X-Robots-Tag: noindex` on 200 and 304, and its `h1-` validator has the part `added` with
+that header. No other page's validator changes.
 
 **Page identity on full HTML pages (amended 2026-12-22).** A composed page 200 or 304 (live, preview and a branch
 host; Docker origin and Worker alike) sends the same two identity headers as its plain body:
