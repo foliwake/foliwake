@@ -105,9 +105,7 @@ export async function readDescriptor(store: Pick<Store, 'get'>, release: Preview
 /** The code release's template registry as stored (unchecked), or null when its record lists none. */
 export async function readTemplates(store: Pick<Store, 'get'>, release: PreviewRelease): Promise<unknown> {
   if (!Object.hasOwn(release.cd.files, TEMPLATES_FILE)) return null;
-  return readJson(
-    createSharedReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`),
-  );
+  return readJson(createSharedReader(store).readRecord(`code/${release.sr.code_release}/${TEMPLATES_FILE}`));
 }
 
 /** The page entry of `pageId` in the release, or null. */
