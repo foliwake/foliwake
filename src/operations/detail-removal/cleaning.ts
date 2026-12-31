@@ -201,7 +201,6 @@ function refuseOtherDecision({ db, request }: Run): void {
   throw new Stop('approval-changed', 'somebody else decided about this site since it was shown');
 }
 
-
 /** Whether the approval as it is now allows the run. */
 function isStillApproved({ db, request }: Run): boolean {
   const { site, shown, automaticKeepDays: days } = request;

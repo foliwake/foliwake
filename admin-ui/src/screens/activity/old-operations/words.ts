@@ -23,7 +23,8 @@ export const amountText = ({ operations, bytes }: { operations: number; bytes: n
 /** The one quiet line; null: nobody has to be asked. */
 export function dueText({ due, keepDays }: OperationDetailsView): string | null {
   if (due === null) return null;
-  return `Details of ${plural(due.operations, 'operation')} older than ${keepDays.value} days can go (${sizeText(due.bytes)}).`;
+  const operations = plural(due.operations, 'operation');
+  return `Details of ${operations} older than ${keepDays.value} days can go (${sizeText(due.bytes)}).`;
 }
 
 export function problemText({ kind, since, operation, reason }: DetailsProblem): string {

@@ -25,7 +25,7 @@ const api = (method, rest, body = {}) => details.api({ method, rest, site, princ
 const post = (body = BODY) => api('POST', '/decision', body);
 const codeOf = (code) => (error) => error.code === code;
 
-test('the numbers come from the process; the decision takes what was shown, and the account of the session', async () => {
+test('the numbers come from the process; a decision takes what was shown and the account of the session', async () => {
   answer = () => ({ seen: 'abc' });
   assert.deepEqual(await api('GET', '/numbers'), [200, { seen: 'abc' }]);
   answer = () => ended();
@@ -33,7 +33,7 @@ test('the numbers come from the process; the decision takes what was shown, and 
   assert.deepEqual(asked[1].task, { kind: 'decide', decision: { ...BODY, by: 'user:owner' } });
 });
 
-test('the answer comes with the approval; until the removal ends, the view says that it runs, and nobody else decides', async () => {
+test('the answer comes with the approval; until the removal ends, the view says so and nobody else decides', async () => {
   let finish;
   answer = ({ onApproved }) => {
     onApproved();

@@ -1,5 +1,6 @@
 // What the server knows of the old operations of a site. Only the installation's owner has it: for others nothing is
-// asked and nothing is shown. A reading that fails shows nothing either; the screen says itself when the server is gone.
+// asked and nothing is shown. A reading that fails shows nothing either: the screen itself says when the server is
+// gone.
 import { useCallback, useEffect, useState } from 'react';
 
 import { type OperationDetailsView, readDetails } from '../../../api/operation-details';

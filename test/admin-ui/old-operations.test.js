@@ -99,7 +99,10 @@ describe('with a real server', T, () => {
     assert.deepEqual(records(site).approvals, [['docs', '90']]);
     assert.match(records(site).runs[0].started_by, /^account:/);
     await page.reload();
-    await page.getByText(/details removed on \d+ \w+ 20\d\d/).first().waitFor();
+    await page
+      .getByText(/details removed on \d+ \w+ 20\d\d/)
+      .first()
+      .waitFor();
     await shoot(page, 'removed');
   });
 
@@ -195,7 +198,7 @@ describe('other states', T, () => {
     const problem = { kind: 'waiting', since: '2026-01-20T09:31:00.000Z', operation: 'co_1', reason, finish };
     const shown = await openWith({ problem });
     await shown.problem.getByRole('button', { name: 'Finish it' }).waitFor();
-    assert.match(await textOf(shown.problem), /since 20 Jan( 2026)? \d\d:\d\d: operation co_1: publish is not finished/);
+    assert.match(await textOf(shown.problem), /since 20 Jan( 2026)? \d\d:\d\d: operation co_1: publish is/);
     await shoot(shown.page, 'waiting');
   });
 

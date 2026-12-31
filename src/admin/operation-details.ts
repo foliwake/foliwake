@@ -90,14 +90,15 @@ export class OperationDetails {
 
   async #decide(site: string, decision: Decision): Promise<{ approved: true }> {
     if (this.#deciding.has(site)) {
-      throw new ApiError(409, 'OPERATION_DETAILS_BUSY', 'A decision about this site still runs. Try again when it is done.');
+      throw new ApiError(409, 'OPERATION_DETAILS_BUSY', 'A decision about this site still runs. Try again later.');
     }
     return new Promise((resolve, reject) => {
       const onApproved = (): void => resolve({ approved: true });
       const end = this.#do(site, { kind: 'decide', decision }, onApproved)
         .then((result) => {
           const refusal = refusalOf(result);
-          if (refusal !== null) reject(refusal); // without effect once the approval was answered
+          if (refusal !== null)
+            reject(refusal); // without effect once the approval was answered
           else onApproved();
         })
         .catch((error: unknown) => {
