@@ -35,6 +35,7 @@
     "dirname": "foliwake",
     "commands": "./dist/cli/commands",
     "plugins": ["@foliwake/cli"],
+    "hooks": { "prerun": "./dist/cli/empty-names.js" },
     "topicSeparator": " ",
     "topics": {
       "account": { "description": "Accounts of this server" },

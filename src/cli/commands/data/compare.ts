@@ -1,8 +1,9 @@
 import path from 'node:path';
 
-import { Command, Flags } from '@oclif/core';
+import { Flags } from '@oclif/core';
 
 import type { ChannelComparison, SiteComparison, Verdict } from '../../../server/backup/compare-storage.js';
+import { DirectCommand } from '../../DirectCommand.js';
 
 const VERDICTS: Record<Verdict, string> = {
   same: 'the same',
@@ -17,7 +18,7 @@ const ADVICE = [
   'the caches for releases that this state does not know.',
 ].join('\n');
 
-export default class DataCompare extends Command {
+export default class DataCompare extends DirectCommand {
   static description =
     'Compare what the state of each site knows with its bucket: the live and the preview release. For a server that ' +
     'was restored from a backup, before it is started. It only reads. Exit code 1: something differs or cannot be read';

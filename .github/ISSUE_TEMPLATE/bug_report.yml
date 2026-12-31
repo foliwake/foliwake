@@ -23,7 +23,9 @@ body:
     id: version
     attributes:
       label: Version
-      description: Output of `foliwake --version`, or the image tag / commit.
+      description: >-
+        The engine line at the foot of the dashboard's account menu (it has a Copy button), and the output of
+        `foliwake --version` for the command line.
     validations:
       required: true
   - type: dropdown
