@@ -90,12 +90,37 @@ export function leftOutAmong(settings: LanguageSettings, reads: GroupReads, path
   return [...found.values()];
 }
 
-/** The line that tells a person of them, and what to write. */
-export function leftOutMessage({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
+/** The line that tells a person of the pages of one folder, with the `lang` that its pages need. */
+function leftOutLine({ at }: LanguageSettings, { folder, why, pages, examples }: LeftOutPages): string {
   const { tag } = folder.audience;
-  const where = at === 'end' ? `that end in ${folder.folder}` : `in ${folder.folder}`;
+  const ends = pages === 1 ? 'ends' : 'end';
+  const where = at === 'end' ? `that ${ends} in ${folder.folder}` : `in ${folder.folder}`;
   const which = `${pages} ${pages === 1 ? 'page' : 'pages'} ${where} (${examples.join(', ')})`;
-  const fix = `Write \`lang: ${tag}\` in the front matter, or in a path mapping rule of the source.`;
-  if (why === 'no-lang') return `${which}: no \`lang\`, so no page in another language links it. ${fix}`;
-  return `${which}: its \`lang\` does not fit ${tag}, so no page in another language links it. ${fix}`;
+  if (why === 'no-lang') return `${which}: no \`lang\`; write \`lang: ${tag}\`.`;
+  return `${which}: its \`lang\` does not fit \`lang: ${tag}\`.`;
+}
+
+/** How many folders a note names; the others are counted. */
+const FOLDERS_NAMED = 5;
+
+const ADVICE =
+  'No page in another language links these pages. ' +
+  'Write `lang` in the front matter, or in a path mapping rule of the source.';
+
+/** The line for the folders that are not named: how many pages they have, and in how many folders. */
+function restLine(rest: readonly LeftOutPages[]): string {
+  const pages = rest.reduce((sum, found) => sum + found.pages, 0);
+  const folders = new Set(rest.map(({ folder }) => folder.folder)).size;
+  return `And ${pages} more ${pages === 1 ? 'page' : 'pages'} in ${folders} ${folders === 1 ? 'folder' : 'folders'}.`;
+}
+
+/**
+ * What tells a person of the left-out pages: a line for each of the first folders, a count for the rest, and once
+ * what to write. So the note of a site of 100 folders is as short as that of one with six. None without such pages.
+ */
+export function leftOutNotes(settings: LanguageSettings, found: readonly LeftOutPages[]): string[] {
+  if (found.length === 0) return [];
+  const named = found.slice(0, FOLDERS_NAMED).map((pages) => leftOutLine(settings, pages));
+  const rest = found.slice(FOLDERS_NAMED);
+  return [...named, ...(rest.length > 0 ? [restLine(rest)] : []), ADVICE];
 }
