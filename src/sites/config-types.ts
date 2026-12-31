@@ -275,3 +275,21 @@ export class ConfigError extends Error {
     this.problems = problems;
   }
 }
+
+/**
+ * The site was named with nothing in it, as an unset variable in `--site "$SITE"` does: never the same as not naming
+ * one, which means the only site.
+ */
+export class EmptySiteError extends Error {
+  readonly code = 'SITE_ID_EMPTY';
+
+  constructor() {
+    super('The site is empty. Name it, or leave --site out when there is only one.');
+    this.name = 'EmptySiteError';
+  }
+}
+
+/** Refuses a blank site id; an absent one passes. */
+export function refuseEmptySite(siteId: string | null | undefined): void {
+  if (typeof siteId === 'string' && siteId.trim() === '') throw new EmptySiteError();
+}

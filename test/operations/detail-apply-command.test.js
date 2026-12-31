@@ -56,9 +56,9 @@ describe('without somebody to ask', T, () => {
     for (const empty of [['--site='], ['--site', ''], ['--site', ' ']]) {
       for (const more of [[], ['--apply', '--yes'], ['--apply', '--yes', '--json']]) {
         const { status, stdout, stderr } = gc(file, ...empty, ...more);
-        assert.equal(status, 2, stdout + stderr);
-        assert.match(stderr, /--site is empty/);
-        assert.equal(stdout, '');
+        assert.equal(status, 1, stdout + stderr);
+        assert.match(stderr, /The site is empty/);
+        assert.doesNotMatch(stdout, /keepDays/);
       }
     }
     assert.deepEqual(records(site), { approvals: [], runs: [] });

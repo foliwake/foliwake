@@ -43,7 +43,6 @@ export default class OperationGc extends DirectCommand {
 
   async run(): Promise<unknown> {
     const { flags } = await this.parse(OperationGc);
-    if (flags.site?.trim() === '') throw new UsageError('--site is empty: name the site.');
     const mustAsk = flags.apply && !flags.yes;
     if (mustAsk && (this.jsonEnabled() || !isAttended())) {
       throw new UsageError('Nobody can be asked here: look at the report without --apply, then add --yes.');

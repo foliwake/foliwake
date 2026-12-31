@@ -42,6 +42,7 @@ import {
   HOST,
   ORG_ID,
   SITE_ID,
+  refuseEmptySite,
 } from './config-types.js';
 import { publicSitePortOf, resolveFrom, siteRuntime } from './config-resolve.js';
 import { collectionsSettingProblems as collectionsProblems } from './collections-setting.js';
@@ -375,6 +376,7 @@ export function selectSite(project: ProjectConfig, siteId?: string | null): Cred
 
 // Chooses the site for a command that renders on this computer only (`dev`): a local project is fine.
 export function chooseSite(project: ProjectConfig, siteId?: string | null): Site {
+  refuseEmptySite(siteId);
   let site: Site | undefined;
   if (siteId) {
     site = project.sites.get(siteId);
