@@ -21,6 +21,14 @@ export class ConfigRequiredError extends ConfigSelectionError {
   }
 }
 
+/** `--config` was given with nothing in it. */
+export class ConfigEmptyError extends ConfigSelectionError {
+  constructor() {
+    super('CONFIG_REQUIRED', '--config is empty. Name the configuration file, or leave --config out. Nothing was run.');
+    this.name = 'ConfigEmptyError';
+  }
+}
+
 /** ./foliwake.config.json was found, but this computer has not trusted it (as it is now). */
 export class ConfigUntrustedError extends ConfigSelectionError {
   constructor() {

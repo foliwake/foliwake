@@ -8,7 +8,7 @@ Every `foliwake` command. Most are thin wrappers over one `foliwake-core` operat
 
 **Server.** Commands with a `--server` flag can run against a Foliwake server instead. They go to `--server`, or to the local configuration named by `--config` (not both), else to the one named by `FOLIWAKE_CONFIG` unless `FOLIWAKE_SERVER` is set too, else to `foliwake.config.json` in the current folder when you give `--content`, else to the server of the folder's `.foliwake/connection.json`, else to `FOLIWAKE_SERVER`, else to `foliwake.config.json` in the current folder, else to your default server: the first one you signed in to, unless you chose another. So a server named in CI or inside the Docker image is reached, although the image offers its own configuration to its commands. In CI, set `FOLIWAKE_SERVER` and `FOLIWAKE_TOKEN`. See [accounts, roles and sign-in](/guide/accounts#sign-in-from-the-cli).
 
-**`--site <id>`.** The site, from the configuration. It can be left out when the file lists one site.
+**`--site <id>`.** The site, from the configuration. It can be left out when the file lists one site. An empty `--site` or `--config`, as an unset variable in a script gives, is refused.
 
 **`--json`.** Prints the operation's answer as JSON instead of text. An error is JSON too: `{"error": {"code", "message", "category", "retryable"}}`.
 
