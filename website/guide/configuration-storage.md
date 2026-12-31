@@ -84,8 +84,9 @@ Content images load lazily by default (`"media": {"loading": "lazy"}`, the same 
 ## See what pages use in storage {#storage-graph}
 
 An admin of the site can look at what a few pages use in the bucket: their records, their HTML, every stored image
-copy and data file, whether each one is there, and what keeps it. It changes nothing and reads no file: only names,
-sizes and the release records.
+copy and data file, whether each one is there, and what keeps it. The graph also includes the site's redirect
+table, even when only one page is selected. It reads release records and the directory of redirect parts.
+It checks the presence and size of each part without reading its rows or displaying redirect addresses.
 
 1. In the dashboard, open **Pages** and press **Storage graph…** beside the title.
 2. Tick up to five pages and press **Show storage graph**.

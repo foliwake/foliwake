@@ -32,6 +32,7 @@ export interface RetainedChannel {
   siteRelease: SiteReleaseId | null;
   contentRelease: ContentReleaseId | null;
   prefix: KeyPrefix;
+  redirects?: unknown;
   /** A preview site release whose evidence is kept with it; null: none. */
   evidence: SiteReleaseId | null;
   operation: OperationId | null;
@@ -173,6 +174,7 @@ async function releaseChannel(scan: Scan, id: string, prefix: KeyPrefix, role: R
   const entries = scan.known(crKey) ? [] : valuesOf(scan, await required(scan, crKey, why), crKey);
   const facts: ChannelFacts = {
     reason: role.reason,
+    ...(sr.redirects === undefined ? {} : { redirects: sr.redirects }),
     siteRelease: id as SiteReleaseId,
     contentRelease,
     prefix,

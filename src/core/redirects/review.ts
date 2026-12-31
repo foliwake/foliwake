@@ -9,12 +9,13 @@ import { PREVIEW_PREFIX } from '../../publish/records.js';
 import { occupiedRows, restoreTable } from '../../publish/redirect-occupied.js';
 import { confirmation, recordedOmissions, reviewedBase, reviewKey } from '../../publish/redirect-review.js';
 import { type PagePaths, recheckRedirects } from '../../redirects/compile.js';
-import { readReleaseRedirects } from '../../redirects/object.js';
-import { refusal } from '../errors.js';
+import { readReleaseRedirects, REDIRECT_REPAIR } from '../../redirects/object.js';
+import type { Store } from '../../store/types.js';
+import { CoreFailure, refusal, toCoreFailure } from '../errors.js';
 import { pageIdSchema } from '../pages/schemas.js';
 import { position, safePosition } from '../redirect-report.js';
 import { siteId, siteReleaseId } from '../release-ids.js';
-import { fieldScrubberFor } from '../scrub.js';
+import { fieldScrubberFor, type Scrub } from '../scrub.js';
 import { procedure } from '../trpc.js';
 import { fingerprint, paging, totals, windowOf } from './page.js';
 import { head, inspection } from './read.js';
@@ -61,11 +62,15 @@ async function evidence(dbPath: string, id: string, unpublish: boolean) {
 
 type Request = z.output<typeof request>;
 
-async function reviewed(dbPath: string, input: Request, live: ChannelRelease, preview: ChannelRelease) {
+async function reviewed(dbPath: string, input: Request, live: ChannelRelease, preview: ChannelRelease, scrub: Scrub) {
   try {
     const saved = await evidence(dbPath, preview.id, !!input.unpublish);
     if (!saved) throw refusal('REDIRECT_PREVIEW_UNKNOWN', 'refused', 'Preview the redirect table again.');
     const { recorded, prior, waiting } = saved;
+    const report = recorded.redirect_report;
+    if (report && !report.accepted && report.message) {
+      throw refusal('PUBLISH_BAD_REQUEST', 'refused', scrub(report.message));
+    }
     const choice = { site: input.site, ...input.expect, pages: input.pages, unpublish: !!input.unpublish };
     reviewedBase(recorded, preview.sr, live.sr);
     return { prior, waiting, key: reviewKey(choice, preview.sr, recorded, prior) };
@@ -76,6 +81,18 @@ async function reviewed(dbPath: string, input: Request, live: ChannelRelease, pr
     }
     const advice = 'Preview the redirect table again on the current code to record all omissions.';
     throw refusal(error.code, 'refused', advice);
+  }
+}
+
+async function reviewTable(store: Store, channel: 'live' | 'preview', release: ChannelRelease) {
+  try {
+    return await readReleaseRedirects(store, channel === 'live' ? '' : PREVIEW_PREFIX, release.sr);
+  } catch (error) {
+    const { coreError } = toCoreFailure(error);
+    if (coreError.code !== 'PUBLISH_REDIRECTS_INVALID' && coreError.code !== 'STORE_INTEGRITY') throw error;
+    const reason = `The ${channel} redirect table is missing or damaged. `;
+    const restore = channel === 'live' ? 'Restore the live table from backup to compare it. ' : '';
+    throw new CoreFailure({ ...coreError, message: reason + restore + REDIRECT_REPAIR }, error);
   }
 }
 
@@ -119,12 +136,13 @@ export const review = procedure
     if (live?.id !== input.expect.live || preview?.id !== input.expect.preview) {
       throw refusal('REDIRECT_REVIEW_STALE', 'conflict', 'The releases changed. Compare them again.');
     }
-    const { key, prior, waiting } = await reviewed(config.dbPath, input, live, preview);
+    const scrub = fieldScrubberFor(site.privateValues);
+    const { key, prior, waiting } = await reviewed(config.dbPath, input, live, preview, scrub);
     const entries = composed(live, preview, input);
     const facts = await readCodeFacts(store, live.sr.code_release);
     const paths = { pages: new Set(Object.keys(entries)), fragments: fragmentPaths(facts.chrome, entries) };
-    const current = await readReleaseRedirects(store, '', live.sr);
-    const table = await readReleaseRedirects(store, PREVIEW_PREFIX, preview.sr);
+    const current = await reviewTable(store, 'live', live);
+    const table = await reviewTable(store, 'preview', preview);
     const rules = table?.rules.values() ?? [];
     const restored = restoreTable(rules, waiting, live.cr.entries, input.pages, paths, table?.rules.suppressed);
     if (restored && !restored.build) {
@@ -134,7 +152,6 @@ export const review = procedure
     const checked = restored?.review ?? recheckRedirects(rules, paths, table?.rules.suppressed);
     const next = new Map(checked.rules.map((rule) => [rule.source, rule]));
     const access = visibility([facts]);
-    const scrub = fieldScrubberFor(site.privateValues);
     const selected = Object.assign(next, { suppressed: checked.suppressed });
     const inspect = coverageFor(access, site.privateValues);
     const content = fingerprint([live.sr.content_release, preview.sr.content_release, key]);

@@ -1,5 +1,5 @@
 import { fragmentPaths } from '@foliwake/release-formats/site-chrome';
-import type { StoredRule } from '@foliwake/release-formats/redirect-object';
+import { PREFIX_SCHEMA, type StoredRule } from '@foliwake/release-formats/redirect-object';
 import { type CollectionReading, folderReading } from '../collections/reading.js';
 import { folderTables } from '../collections/table-source.js';
 import { compileRedirects, recheckRedirects, type RedirectReview } from '../redirects/compile.js';
@@ -15,9 +15,10 @@ import {
   onlyRedirects,
   reportFallback,
 } from './redirect-activation.js';
-import { occupiedRows, restoreTable, retainOccupied } from './redirect-occupied.js';
+import { restoreTable, retainOccupied } from './redirect-occupied.js';
 import { confirmed, retainOmissions } from './redirect-review.js';
-import { selectionSteps } from './redirect-selection.js';
+import { selectedTable, selectionSteps } from './redirect-selection.js';
+import { reusable } from './redirect-reuse.js';
 import { purgeRedirects } from './redirect-purge.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
@@ -25,6 +26,7 @@ import type { PublisherCore } from './publisher-core.js';
 import type { PublisherSettings } from './publisher-settings.js';
 import {
   type ContentReleaseRecord,
+  contentReleaseKey,
   type KeyPrefix,
   PREVIEW_PREFIX,
   type SiteReleaseId,
@@ -90,6 +92,21 @@ async function retainedPreview(
   const id = useParent ? sr.parent : null;
   const from = useParent && parent ? parent : live;
   const prefix: KeyPrefix = id ? PREVIEW_PREFIX : '';
+  const old = id ? core.db.committedPreview(id) : null;
+  if (prefix && old?.redirect_report?.accepted && from.redirects?.format === PREFIX_SCHEMA) {
+    const key = contentReleaseKey(from.content_release, prefix);
+    const previous = await core.readRecord('content-release', key);
+    if (await reusable(core, code, prefix, from, sr, previous.entries, await entries())) {
+      await acceptTable(intent, from, from.redirects, []);
+      sr.redirects = from.redirects;
+      if (intent.redirect_report?.accepted === false) return;
+      intent.redirect_base = old.redirect_base ?? null;
+      intent.redirect_report = old.redirect_report;
+      retainOmissions(core.db, intent, old, []);
+      if (old.redirect_occupied_digest) intent.redirect_occupied_digest = old.redirect_occupied_digest;
+      return;
+    }
+  }
   const prior = await readReleaseRedirects(core.store, prefix, from);
   if (!prior) {
     const review = id && core.db.committedPreview(id);
@@ -112,7 +129,6 @@ async function retainedPreview(
   if (prefix && build === prior) sr.redirects = prior.manifest;
   else Object.assign(sr, await storeRedirects(core.store, PREVIEW_PREFIX, build));
   if (intent.redirect_report?.accepted === false) return;
-  const old = id ? core.db.committedPreview(id) : null;
   intent.redirect_base = old ? (old.redirect_base ?? null) : (live.redirects?.digest ?? null);
   const before = old?.redirect_report;
   intent.redirect_report = before && (!before.accepted || !review.omitted.length) ? before : redirectReport(review);
@@ -247,31 +263,6 @@ function reportLive(
   intent.redirect_report = report;
 }
 
-async function selectedTable(
-  { store, db }: PublisherCore,
-  intent: PublishIntent,
-  live: LiveState,
-  prefix: KeyPrefix,
-  source: Pick<SiteReleaseRecord, 'redirects'>,
-) {
-  try {
-    const previous = await readReleaseRedirects(store, prefix, source);
-    const waiting = occupiedRows(db, intent.redirect_selection?.occupied?.digest);
-    return { previous, waiting };
-  } catch (error) {
-    if (!prefix || onlyRedirects(intent)) throw error;
-    if (error instanceof PublishError && error.code === 'PUBLISH_REDIRECTS_UNSUPPORTED') {
-      reportFallback(intent, 'Kept live redirects. ' + error.message);
-    } else {
-      if (!live.sr.redirects) throw error;
-      damagedTable(intent, error);
-      reportFallback(intent, 'Kept live redirects. The reviewed table is missing or damaged. Preview it again.');
-    }
-    delete intent.redirect_selection;
-    return null;
-  }
-}
-
 function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: AcceptTable) {
   const { store } = core;
   async function prepareLive(
@@ -297,6 +288,11 @@ function liveTable(core: PublisherCore, code: CompilationCode, acceptTable: Acce
     const source = selected ? { redirects: selected.manifest! } : (migration ?? live.sr);
     const prefix = selected || migration ? PREVIEW_PREFIX : '';
     if (source.redirects === undefined) return new Map();
+    if (!prefix && (await reusable(core, code, prefix, live.sr, sr, live.cr.entries, entries))) {
+      await acceptTable(intent, live.sr, source.redirects, []);
+      sr.redirects = source.redirects;
+      return new Map();
+    }
     const paths = await pagePaths(code, sr, entries);
     const table = await selectedTable(core, intent, live, prefix, source);
     if (!table) return prepareLive(intent, sr, live, entries);
