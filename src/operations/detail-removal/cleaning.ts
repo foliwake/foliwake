@@ -7,22 +7,13 @@
 //
 // It may stop at any point, also when its process is killed: what was committed is in the journal, and a new run goes
 // on with the rest.
-import os from 'node:os';
 import type { DatabaseSync } from 'node:sqlite';
 
 import { openOperationTable } from '../../core/operations/table.js';
 import { openDatabase } from '../../publish/db.js';
-import { FileLockBusy } from '../../shared/file-lock.js';
 import { sleep } from '../../shared/sleep.js';
 import { rollBack } from '../../shared/sqlite-transaction.js';
-import { isBusy } from '../../shared/sqlite-wal.js';
-import {
-  type LeaseHolder,
-  type StateLock,
-  StateLockedError,
-  createStateLock,
-  readStateLock,
-} from '../../shared/state-lock.js';
+import { type StateLock, createStateLock } from '../../shared/state-lock.js';
 import type { Site } from '../../sites/config.js';
 import { FOREVER } from '../../sources/snapshot-retention.js';
 import { BATCH_LIMITS, type BatchLimits, type Candidate, removeBatch } from './batch.js';
@@ -34,16 +25,19 @@ import {
   type Approval,
   type Counts,
   type Ending,
+  type Submission,
   automaticKeepDays,
   beginCleaning,
   endCleaning,
   makeCleaningTables,
+  noteDecision,
   readApproval,
   writeApproval,
 } from './records.js';
 import type { KeepDays } from './retention.js';
 import type { Blocker } from './rule.js';
 import { type SiteDetailReport, blockedBy, cutOffOf } from './site-report.js';
+import { holderOf, isForeignLock } from './site-holder.js';
 import { otherInCore, signOfOthers } from './write-ahead.js';
 
 /** How long one statement waits for another process; the work is given back then, and tried again. */
@@ -73,6 +67,15 @@ export interface CleaningRequest {
   automaticKeepDays?: number;
   /** The time of a run by itself: each batch checks that the clock has gone on steadily until then (looks.ts). */
   clock?: () => Date;
+  /** The submission of the dashboard: it is noted with the approval, once. */
+  submission?: Submission;
+  /** Set when the person keeps everything whatever the setting says: that is approved, and nothing goes. */
+  approves?: typeof FOREVER;
+  /**
+   * Whether whoever said yes may still decide. It is asked as the last thing before the approval is written, with the
+   * site held; anything but a clear yes writes nothing.
+   */
+  mayApprove?: () => Promise<boolean>;
   /** Ends the run after the batch that is being done. */
   signal?: AbortSignal;
   limits?: BatchLimits;
@@ -80,7 +83,7 @@ export interface CleaningRequest {
   pauseMs?: number;
   /** How long the run waits for a busy site, each time, before it gives up. */
   patienceMs?: number;
-  /** For tests: called right before and right after each commit. */
+  /** Called right before and right after each commit. */
   onCommit?: (name: CommitName, when: 'before' | 'after') => void;
 }
 
@@ -94,19 +97,6 @@ export interface CleaningResult {
   /** The site is locked by a process of another host name: it may be gone, and then only a person can free the site. */
   isLockForeign: boolean;
   removed: Removed;
-}
-
-/** The lock of a process of another host name, as a restored backup can have it: nobody here can tell if it lives. */
-const isForeign = ({ host }: LeaseHolder): boolean => host !== os.hostname();
-const isForeignLock = (error: unknown): boolean => error instanceof StateLockedError && isForeign(error.holder);
-
-const holderText = ({ command, pid, host, acquired_at: since }: LeaseHolder): string =>
-  `${command ?? 'another command'} works on it since ${since}, process ${pid} on ${host}`;
-
-/** Who holds the site from another host name, in words; null: nobody. It only reads. */
-export function foreignHolder(db: DatabaseSync): string | null {
-  const holder = readStateLock(db);
-  return holder !== null && isForeign(holder) ? `the site is busy: ${holderText(holder)}` : null;
 }
 
 /** Ends the run: nothing of the transaction it is thrown in is kept, but for a ClockStop. */
@@ -126,13 +116,6 @@ class ClockStop extends Stop {
   constructor() {
     super('clock-changed', 'the clock of the server was changed, or its steady time began again');
   }
-}
-
-/** Who keeps the site busy, when that is what `error` says; else null. */
-function holderOf(error: unknown): string | null {
-  if (error instanceof StateLockedError) return holderText(error.holder);
-  if (error instanceof FileLockBusy) return 'its configuration is being changed';
-  return isBusy(error) ? 'another process writes to its database' : null;
 }
 
 interface Run {
@@ -165,6 +148,13 @@ function refuseOtherSetting({ request }: Run, keepDays: KeepDays): void {
   const shown = request.shown.keepDays.value;
   if (keepDays === shown) return;
   throw new Stop('setting-changed', `the setting keepDays is ${keepDays} now, not ${shown} as it was shown`);
+}
+
+/** Reading a long history and waiting for the site takes time, in which an account can lose its right. */
+async function refuseWithoutRight({ request: { mayApprove, signal } }: Run): Promise<void> {
+  if (mayApprove === undefined || (await mayApprove())) return;
+  if (signal?.aborted) throw new Stop('stopped', 'it was stopped');
+  throw new Stop('not-allowed', 'the account may not decide about this site any more');
 }
 
 /**
@@ -214,6 +204,10 @@ const blockedNow = (blockers: readonly Blocker[]): Stop =>
 
 const nowText = (): string => new Date().toISOString();
 
+/** How long the lists stay in this run, and what a person's yes approves. */
+const ruleOf = ({ automaticKeepDays: days, approves, shown }: CleaningRequest): KeepDays =>
+  days ?? approves ?? shown.keepDays.value;
+
 const hasPublications = (db: DatabaseSync): boolean =>
   db.prepare('SELECT 1 FROM operations LIMIT 1').get() !== undefined;
 
@@ -221,20 +215,18 @@ const isSameDecision = (a: Approval | null, b: Approval | null): boolean =>
   a?.keepDays === b?.keepDays && a?.by === b?.by && a?.at === b?.at;
 
 /** What was decided since the person looked is not overwritten, unless it is the same. */
-function refuseOtherDecision({ db, request: { site, shown } }: Run): void {
+function refuseOtherDecision({ db, request }: Run): void {
+  const { site, shown } = request;
   const now = readApproval(db, site.id);
-  if (now?.keepDays === shown.keepDays.value || isSameDecision(now, shown.approval)) return;
+  if (now?.keepDays === ruleOf(request) || isSameDecision(now, shown.approval)) return;
   throw new Stop('approval-changed', 'somebody else decided about this site since it was shown');
 }
-
-/** How long the lists stay in this run. */
-const ruleOf = ({ automaticKeepDays: days, shown }: CleaningRequest): KeepDays => days ?? shown.keepDays.value;
 
 /** Whether the approval as it is now allows the run. */
 function isStillApproved({ db, request }: Run): boolean {
   const { site, shown, automaticKeepDays: days } = request;
   const approval = readApproval(db, site.id);
-  if (days === undefined) return approval?.keepDays === shown.keepDays.value;
+  if (days === undefined) return approval?.keepDays === ruleOf(request);
   return automaticKeepDays(approval, shown.keepDays.value) === days;
 }
 
@@ -253,13 +245,14 @@ function refuseOtherApproval(run: Run): void {
 
 /** Writes the approval of a person; a run by itself needs the one that is there. */
 function settleApproval(run: Run, at: string): void {
-  const { site, shown, by, automaticKeepDays: days } = run.request;
+  const { site, by, automaticKeepDays: days, submission } = run.request;
   if (days !== undefined) return refuseOtherApproval(run);
   const other = otherInCore(run.db, site.id);
   if (other !== null) throw blockedNow([other]);
   refuseOtherDecision(run);
   makeCleaningTables(run.db);
-  writeApproval(run.db, site.id, { keepDays: shown.keepDays.value, by, at });
+  writeApproval(run.db, site.id, { keepDays: ruleOf(run.request), by, at });
+  if (submission !== undefined) noteDecision(run.db, site.id, { ...submission, by, at });
 }
 
 /**
@@ -284,7 +277,11 @@ function begin(run: Run): Promise<string | null> {
     if (keepDays === FOREVER || cutOff === null) return null;
     return beginCleaning(run.db, { site: site.id, keepDays, cutOff, by, at });
   };
-  return patiently(run.request, () => holding(run, 'approval', settle, () => refuseOthersDatabase(run)));
+  const before = async (): Promise<void> => {
+    await refuseOthersDatabase(run);
+    await refuseWithoutRight(run); // last, for the lookup before it can take a while
+  };
+  return patiently(run.request, () => holding(run, 'approval', settle, before));
 }
 
 /** What one batch removed; null: all is done, and the journal says so. */
@@ -378,7 +375,7 @@ export async function cleanSite(request: CleaningRequest): Promise<CleaningResul
   try {
     run = await patiently(request, () => openRun(request));
     id = await begin(run);
-    if (request.automaticKeepDays === undefined) approved = request.shown.keepDays.value;
+    if (request.automaticKeepDays === undefined) approved = ruleOf(request);
     if (id !== null) await removeAll(run, id, removed);
     return { approved, ended: 'done', reason: null, blocked: null, isLockForeign: false, removed };
   } catch (error) {

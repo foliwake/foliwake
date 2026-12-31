@@ -13,6 +13,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
 
 import { rollBack } from '../../shared/sqlite-transaction.js';
+import { storedKeepDays } from './records.js';
+import type { KeepDays } from './retention.js';
 import { type Blocker, DAY_MS } from './rule.js';
 
 export const LOOKS_TABLE = 'operation_looks';
@@ -34,7 +36,9 @@ CREATE TABLE IF NOT EXISTS ${LOOKS_TABLE} (
   due_bytes INTEGER NOT NULL DEFAULT 0,
   restarts INTEGER NOT NULL DEFAULT 0,
   restart_reason TEXT,
-  break_seen_at TEXT
+  break_seen_at TEXT,
+  counted_at TEXT,
+  counted_keep_days TEXT
 );`;
 
 const LONGEST_GAP_MS = 2 * DAY_MS;
@@ -54,17 +58,25 @@ export interface Observation {
   restarts: { count: number; reason: string } | null;
 }
 
+/** What a setting would let go, and has not gone: as it was counted at one time, by the setting of that time. */
+export interface DueCount {
+  operations: number;
+  bytes: number;
+  at: string;
+  keepDays: KeepDays;
+}
+
 /**
  * What stands in the way. `held`: lists are due and approved, but the period begins again and again. `locked`: a
  * process of another host name has the site, and only a person can tell whether it is gone.
  */
 export type ProblemKind = 'blocked' | 'busy' | 'failed' | 'held' | 'locked';
 
-/** How a look ended. `due`: what the setting would let go, and has not gone. */
+/** How a look ended. */
 export interface LookNote {
   /** Why it could not do its work; null: it could. */
   problem: { kind: ProblemKind; reason: string; blocker: Blocker | null } | null;
-  due: { operations: number; bytes: number };
+  due: DueCount;
   /** The clock has gone on for long enough: what kept lists from going until now is over. */
   isSettled: boolean;
 }
@@ -223,22 +235,68 @@ export function isClockSteady(db: DatabaseSync, site: string, at: Date): boolean
 
 const GOOD = `UPDATE ${LOOKS_TABLE}
   SET good_at = seen_at, failing_since = NULL, failures = 0, problem = NULL, reason = NULL, blocker = NULL,
-      due_operations = ?, due_bytes = ?,
+      due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ?,
       restarts = CASE WHEN ? THEN 0 ELSE restarts END, restart_reason = CASE WHEN ? THEN NULL ELSE restart_reason END
   WHERE site = ? AND look = ?`;
 // The start of the trouble never lies after the look: a clock that was ahead then would hide it for too long.
 const BAD = `UPDATE ${LOOKS_TABLE}
   SET failing_since = MIN(COALESCE(failing_since, seen_at), seen_at), failures = failures + 1, problem = ?,
-      reason = ?, blocker = ?, due_operations = ?, due_bytes = ? WHERE site = ? AND look = ?`;
+      reason = ?, blocker = ?, due_operations = ?, due_bytes = ?, counted_at = ?, counted_keep_days = ?
+  WHERE site = ? AND look = ?`;
 
 /** Notes how a look ended; nothing when another look at the site has begun since: that one says more. */
 export function noteResult(db: DatabaseSync, site: string, look: string, { problem, due, isSettled }: LookNote): void {
+  const counted = [due.operations, due.bytes, due.at, String(due.keepDays)];
   inTransaction(db, () => {
     if (problem === null) {
-      db.prepare(GOOD).run(due.operations, due.bytes, Number(isSettled), Number(isSettled), site, look);
+      db.prepare(GOOD).run(...counted, Number(isSettled), Number(isSettled), site, look);
       return;
     }
     const blocker = problem.blocker === null ? null : JSON.stringify(problem.blocker);
-    db.prepare(BAD).run(problem.kind, problem.reason, blocker, due.operations, due.bytes, site, look);
+    db.prepare(BAD).run(problem.kind, problem.reason, blocker, ...counted, site, look);
   });
+}
+
+/** What the last look left. */
+export interface LastLook {
+  settledAt: string;
+  /** When it looked. */
+  at: string;
+  /** Null: it was counted by an earlier version, which did not note when and by which setting. */
+  due: DueCount | null;
+  problem: (NonNullable<LookNote['problem']> & { since: string }) | null;
+}
+
+function dueIn(row: Row): DueCount | null {
+  const { counted_at: at, counted_keep_days: keepDays } = row;
+  if (typeof at !== 'string' || typeof keepDays !== 'string') return null;
+  const counts = { operations: Number(row.due_operations), bytes: Number(row.due_bytes) };
+  return { ...counts, at, keepDays: storedKeepDays(keepDays) };
+}
+
+const isProblemKind = (kind: unknown): kind is ProblemKind =>
+  kind === 'blocked' || kind === 'busy' || kind === 'failed' || kind === 'held' || kind === 'locked';
+
+function problemIn(row: Row): LastLook['problem'] {
+  if (typeof row.failing_since !== 'string') return null;
+  const blocker = typeof row.blocker === 'string' ? (JSON.parse(row.blocker) as Blocker) : null;
+  const kind = isProblemKind(row.problem) ? row.problem : blocker === null ? 'failed' : 'blocked';
+  return { kind, reason: String(row.reason), blocker, since: row.failing_since };
+}
+
+/**
+ * Null: the server has not looked at the site yet. A table of another version may lack columns until the next look.
+ * Throws when the row cannot be read.
+ */
+export function readLook(db: DatabaseSync, site: string): LastLook | null {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(LOOKS_TABLE);
+  const row = has && db.prepare(`SELECT * FROM ${LOOKS_TABLE} WHERE site = ?`).get(site);
+  if (!row) return null;
+  const due = dueIn(row);
+  return {
+    settledAt: new Date(timeIn(row.unbroken_since) + OBSERVED_FOR_MS).toISOString(),
+    at: due?.at ?? String(row.seen_at),
+    due,
+    problem: problemIn(row),
+  };
 }

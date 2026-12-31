@@ -11,6 +11,7 @@ import type { Site } from '../../sites/config.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
 import { openForNotes } from './looks.js';
 import { type Blocker, isUncertain, shown } from './rule.js';
+import type { InspectedSite } from './site-report.js';
 
 /** Rows of the publisher in one read: a body can have more than a megabyte. */
 const ROWS_AT_ONCE = 10;
@@ -85,6 +86,16 @@ export const mayBeOthers = (site: Site): Promise<boolean> =>
     (sign) => sign !== null,
     () => true,
   );
+
+/**
+ * Whether the site may be written into by what the scan found. A table without a column that the scan needs was not
+ * read: whose it is has to be looked up apart.
+ */
+export async function isProvenOwner(site: Site, { isOwnDatabase, report }: InspectedSite): Promise<boolean> {
+  if (!isOwnDatabase) return false;
+  const isUnread = report.blocked?.first.some(({ reason }) => reason === 'missing-evidence') ?? false;
+  return !isUnread || !(await mayBeOthers(site));
+}
 
 function turnLogOn(dbPath: string): ReadyToRead {
   const db = openForNotes(dbPath);

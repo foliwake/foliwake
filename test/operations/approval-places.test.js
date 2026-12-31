@@ -39,10 +39,11 @@ describe('the places that write an approval', () => {
     assert.deepEqual(filesWith(/\bwriteApproval\b/), writers);
   });
 
-  test('the removal is started by the command, and by the server, which approves nothing', () => {
-    const starters = ['cli/commands/operation/gc.ts', 'operations/detail-removal/look-after.ts'];
+  test('the removal is started by the command, by the dashboard, and by the server, which approves nothing', () => {
+    const decide = 'operations/detail-removal/decide.ts';
+    const starters = ['cli/commands/operation/gc.ts', decide, 'operations/detail-removal/look-after.ts'];
     assert.deepEqual(filesWith(/\{[^}]*\bcleanSite\b[^}]*\}\s*(=|from)/), starters);
-    assert.match(readFileSync(path.join(SRC, starters[1]), 'utf8'), /const run = \{[^}]*\bautomaticKeepDays\b/);
+    assert.match(readFileSync(path.join(SRC, starters[2]), 'utf8'), /const run = \{[^}]*\bautomaticKeepDays\b/);
   });
 });
 

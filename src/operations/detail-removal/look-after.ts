@@ -8,12 +8,13 @@ import { DatabaseSync } from 'node:sqlite';
 
 import type { Site } from '../../sites/config.js';
 import { isBusy } from '../../shared/sqlite-wal.js';
-import { type CleaningResult, type Removed, cleanSite, foreignHolder } from './cleaning.js';
+import { type CleaningResult, type Removed, cleanSite } from './cleaning.js';
 import { doesExist } from './folder.js';
 import { type LookNote, type Observation, noteResult, noteSeen, openForNotes } from './looks.js';
 import type { Blocker } from './rule.js';
 import { type InspectedSite, type SiteDetailReport, inspectSite } from './site-report.js';
-import { mayBeOthers, readyToRead } from './write-ahead.js';
+import { foreignHolder } from './site-holder.js';
+import { isProvenOwner, readyToRead } from './write-ahead.js';
 
 /** Who removes, in the journal. */
 const BY = 'server';
@@ -74,6 +75,7 @@ const RESULTS: Record<CleaningResult['ended'], LookResult> = {
   'setting-changed': 'changed',
   'approval-changed': 'changed',
   'clock-changed': 'changed',
+  'not-allowed': 'changed', // only of a person's decision
   failed: 'failed',
 };
 
@@ -101,15 +103,17 @@ async function clean(request: LookRequest, found: InspectedSite, seen: Observati
 }
 
 /** What the setting would let go, without what has just gone: the setting is never longer than the time of the run. */
-function dueAfter({ removable }: SiteDetailReport, removed: Removed | null): LookNote['due'] {
-  const due = { operations: 0, bytes: 0 };
+function dueAfter(report: SiteDetailReport, removed: Removed | null): LookNote['due'] {
+  const { removable, scannedAt: at, keepDays } = report;
+  const due = { operations: 0, bytes: 0, at, keepDays: keepDays.value };
   for (const { operations, bytes } of Object.values(removable)) {
     due.operations += operations;
     due.bytes += bytes;
   }
   if (removed === null) return due;
   const gone = removed.previews + removed.publications + removed.syncs;
-  return { operations: Math.max(0, due.operations - gone), bytes: Math.max(0, due.bytes - removed.bytes) };
+  const operations = Math.max(0, due.operations - gone);
+  return { ...due, operations, bytes: Math.max(0, due.bytes - removed.bytes) };
 }
 
 /** What the table keeps of the look; null: it says nothing of the site. A run that removed something got its turn. */
@@ -189,13 +193,9 @@ function withHolder({ dbPath }: Site, done: Outcome): Outcome {
   }
 }
 
-/** A table without a column that the scan needs was not read: whose it is has to be looked up apart. */
-const isUnprovenOwner = async (site: Site, blocked: SiteDetailReport['blocked']): Promise<boolean> =>
-  (blocked?.first.some(({ reason }) => reason === 'missing-evidence') ?? false) && (await mayBeOthers(site));
-
 async function lookOutcome(request: LookRequest, found: InspectedSite): Promise<Outcome> {
   const { blocked } = found.report;
-  if (!found.isOwnDatabase || (await isUnprovenOwner(request.site, blocked))) {
+  if (!(await isProvenOwner(request.site, found))) {
     return withHolder(request.site, blocked === null ? outcome('empty') : blockedBy(blocked));
   }
   try {

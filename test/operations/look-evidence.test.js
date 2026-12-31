@@ -207,12 +207,13 @@ describe('the last note of a look', T, () => {
     const db = openForNotes(site.dbPath);
     const see = () => noteSeen(db, site.id, NOW.toISOString(), () => NOW).look;
     const [first, second] = [see(), see()];
+    const counted = { at: NOW.toISOString(), keepDays: 90 };
     noteResult(db, site.id, second, {
       problem: { kind: 'busy', reason: 'later', blocker: null },
-      due: { operations: 1, bytes: 1 },
+      due: { operations: 1, bytes: 1, ...counted },
       isSettled: true,
     });
-    noteResult(db, site.id, first, { problem: null, due: { operations: 0, bytes: 0 }, isSettled: true });
+    noteResult(db, site.id, first, { problem: null, due: { operations: 0, bytes: 0, ...counted }, isSettled: true });
     db.close();
     assert.deepEqual([noted(site).reason, noted(site).due_operations], ['later', 1]);
   });

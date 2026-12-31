@@ -1258,6 +1258,27 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   due; it is never taken away.
 - A restored database has no write-ahead log, and there a long read keeps out whoever writes. The server turns the log
   on before it reads the history, without waiting, and only when nothing says that the database is another site's.
+- The dashboard uses the same program for the numbers and for a decision (`/api/sites/:id/operation-details`,
+  `src/admin/operation-details.ts`), each time in a process of its own: a decision does not go on in the process that
+  read the numbers, but reads the site again as of the moment that was shown. It compares a hash of the setting, the
+  approval, the sizes and the operations, the storage, and the path and inode of the state folder and its database;
+  numbers older than an hour are refused too. "Keep everything" needs only the site, its places, its setting and its
+  approval to be as they were shown, so a removal by itself that runs meanwhile does not keep it out.
+- These processes take turns (`src/admin/site-turns.ts`): one at a time for a site, two for the server. Several readings
+  of a site at once are one process. A removal keeps its turn until it ends. The regular look of the server, one site at
+  a time, does not take part: it can run beside them, and the state lock keeps it from removing at the same time.
+- Right before the approval is written, with the state lock held, the process of a decision asks the server whether the
+  session still has authority over the installation. No answer within 10 seconds is a no. After that yes, the removal
+  goes on also when the account loses its right: what was approved stays approved until somebody decides otherwise.
+- Every answer with the numbers has a random ID, which the server's process remembers for the account and the site. It
+  is good for an hour and for one decision. The first submission of that account, from a signed-in session with its CSRF
+  header, uses it up before anything else is looked at, also when it is refused, for example without authority or when
+  the site cannot be resolved. So a submission that is sent again, or comes after a restart or to another server, begins
+  nothing. It is answered by what is known: an approval is in the site's database under that ID (`operation_decisions`,
+  written with it), and the process remembers what it saw itself, until the numbers of any site are read more than a day
+  after those of the ID. For everything else, as after a restart or when a backup from before the approval was restored,
+  the answer is that the outcome is not known. "Nothing was done" is said only of a refusal that the process saw.
+- A process of the dashboard that hangs keeps its turn until the server ends: there is no time limit for it.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover
   --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.

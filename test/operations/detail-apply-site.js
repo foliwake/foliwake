@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { cleanSite } from '../../dist/operations/detail-removal/cleaning.js';
 import { inspectSite, reportSite } from '../../dist/operations/detail-removal/site-report.js';
+import { createStateLock } from '../../dist/shared/state-lock.js';
 import { NOW, addBranchOperation, addCore, addIntent, intentOf, makeState, project } from './detail-removal-site.js';
 
 const CHILD = fileURLToPath(new URL('./detail-apply-child.mjs', import.meta.url));
@@ -71,6 +73,7 @@ export async function apply(site, { seen, ...options } = {}) {
 /** What `work` does with the database, on a connection of its own. */
 export function withDatabase(site, work) {
   const db = new DatabaseSync(site.dbPath);
+  db.exec('PRAGMA busy_timeout = 5000'); // the process that is being watched writes too
   try {
     return work(db);
   } finally {
@@ -126,4 +129,16 @@ export async function applyInProcess({ file, seen, ...rest }, { blocks } = {}) {
   const child = spawn(program, args, { stdio: ['ignore', 'pipe', 'inherit'], timeout: 60_000 });
   const [stdout, [code, signal]] = await Promise.all([text(child.stdout), once(child, 'exit')]);
   return { code, signal, result: stdout === '' ? null : JSON.parse(stdout) };
+}
+
+/** Holds the site's state lock as a command of this process would, or one elsewhere; the answer gives it back. */
+export function holdSite(site, host = os.hostname()) {
+  const at = new Date().toISOString();
+  withDatabase(site, (db) => {
+    createStateLock(db); // makes its table
+    const sql = `INSERT INTO state_lock (id, owner, pid, host, command, acquired_at)
+      VALUES (1, 'test', ?, ?, 'test', ?)`;
+    db.prepare(sql).run(process.pid, host, at);
+  });
+  return () => withDatabase(site, (db) => db.exec("DELETE FROM state_lock WHERE owner = 'test'"));
 }

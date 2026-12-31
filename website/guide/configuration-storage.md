@@ -164,8 +164,8 @@ most of a site's state database. You can remove them from old operations:
 |---|---|---|---|
 | `operationDetails.keepDays` | `90` | 7 to 3650, or `"forever"` | An operation keeps its lists for this many days after its end. With `"forever"` none is ever removed. |
 
-**The setting alone removes nothing.** A person has to approve the removal for the site once. This command asks for it,
-and then removes the lists that are old enough:
+**The setting alone removes nothing.** A person has to approve the removal for the site once: in the
+[dashboard](#operation-details-dashboard), or with this command, which then removes the lists that are old enough:
 
 ```sh
 foliwake operation gc --site my-site                                  # how much is how old; changes nothing
@@ -202,6 +202,38 @@ default setting a new site has nothing that is old enough for 90 days, so the qu
 You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
 smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
 it (`unknown key`).
+
+### In the dashboard {#operation-details-dashboard}
+
+The owner of the installation finds it under **History › Activity**. When the server has counted lists that are old
+enough and nobody has decided about them, a line above the operations says how many there were, when it counted them and
+by which setting. The server first looks about 10 minutes after its start. **Decide…** reads the operations anew, shows
+the numbers of now with the server's time, and offers two choices:
+
+- **Remove them, and from now on by itself** approves the time of the setting, as the command does, and removes what was
+  shown.
+- **Keep everything** approves `"forever"`: nothing is removed until somebody decides otherwise.
+
+Neither is offered when the database may belong to another site. A removal is not done when anything changed since the
+numbers were read. "Keep everything" also works while the server removes lists by itself: it stops there. Neither is
+done when the setting, the approval, the folder or the storage changed, or when your account lost its right meanwhile.
+The dialog says why.
+
+**Closing the dialog.** Before you choose, it decides nothing. After you have chosen, it takes nothing back: the
+server goes on. Above the operations stands what it does, for every owner and also after a reload: first it looks at
+the site again and nothing is approved yet, then your choice is approved and the lists go. Until that has ended,
+nobody can choose anything else for the site. When a choice was not carried out, the line says why, for a day or until
+the server is started again. When it cannot be found out what became of a choice, the page says so, and the line below
+the operations tells what holds. An open page asks for all this when you come back to it, and once a minute while you
+see it.
+
+Below the operations stands what was decided and the last removal, with the reason when it ended early. **Change…**
+opens the choices again. An old sync without its lists says on which day they were removed.
+
+Another line says when lists cannot be removed: at once when a record is damaged or unknown, and after seven days when
+the site was busy or unfinished all that time. It names the operation, and the look of the server that met it. **Finish
+it** is there when that operation has stopped halfway. A lock of another computer, and a server whose seven days begin
+again and again, are said at once, with the command that helps.
 
 ### What the server does by itself {#operation-details-server}
 

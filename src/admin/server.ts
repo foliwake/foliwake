@@ -25,6 +25,7 @@ import { NO_UPDATES } from '../engine-updates/index.js';
 import { siteCheckRunner } from './site-checks.js';
 import { type JsonObject, isObject } from './config-file.js';
 import { ApiError } from './errors.js';
+import { requireInstallation } from './installation.js';
 import { readBody, send, sendError } from './json-io.js';
 import { Operations, previewRequest, publishRequest } from './operations.js';
 import { RequestTracker, allWork, stopWork } from './server-stop.js';
@@ -42,6 +43,7 @@ import type { AdminHistory } from '../history/admin.js';
 import { type HistoryListenerOptions, startHistoryListener } from './history-start.js';
 import type { Site } from '../sites/config.js';
 import { startBackgroundWork } from './background-work.js';
+import { OperationDetails, detailsRequest } from './operation-details.js';
 // ---- Worker B: setup drafts, site-ID rules, storage preparation
 import { setting } from '@foliwake/release-formats/brand';
 import { siteIdRules } from '../sites/site-id.js';
@@ -86,6 +88,14 @@ async function siteIdRulesOf(configFile: string) {
   const snapshot = await readProjectSnapshot(configFile);
   const raw = snapshot.exists && !snapshot.parseError && isObject(snapshot.raw) ? snapshot.raw : {};
   return siteIdRules(safeDefaults(raw.addresses), raw.provisioning !== undefined);
+}
+
+function decode(value: string | undefined, what: string): string {
+  try {
+    return decodeURIComponent(value ?? '');
+  } catch {
+    throw new ApiError(400, 'BAD_REQUEST', `Malformed ${what}.`);
+  }
 }
 
 export async function startAdminServer(options: AdminOptions): Promise<AdminServer> {
@@ -161,6 +171,8 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   // ---- end Worker B
 
+  const siteOf = async (id: string) => (await resolvedSite(id)).site;
+  const details = new OperationDetails({ configFile, siteOf, isOwner: accounts.alive });
   const runCheck = siteCheckRunner({ configFile, checkTimeoutMs, resolvedSite });
 
   async function api(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
@@ -187,7 +199,9 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
     const body = method === 'GET' ? {} : await readBody(req);
     const route = `${method} ${pathname}`;
     if (route === 'POST /api/logout') return accounts.signOut(req, res, current);
-    if (!current.grant.installation) throw new ApiError(403, 'INSTALLATION_REQUIRED', 'This part of the dashboard manages the whole installation; this account has no authority over it.');
+    const ofDetails = detailsRequest(method, pathname, current);
+    if (ofDetails !== null) return send(res, ...(await details.api(ofDetails, body)));
+    requireInstallation(current.grant);
     const ctx = { ...writeCtx, actor: current.grant.principal };
     if (route === 'GET /api/project') return send(res, 200, projectView(await project()));
     if (route === 'GET /api/plugins') return send(res, 200, pluginsView(await registryOf(env)));
@@ -237,13 +251,6 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
         return send(res, 200, await sourceChecks.run(site, sourceId, { registry: await registryOf(env), env, timeoutMs: checkTimeoutMs }));
       }
       // Explicit Sync / Preview / Publish as jobs; progress and results by polling `…/operations`.
-      const decode = (value: string | undefined, what: string): string => {
-        try {
-          return decodeURIComponent(value ?? '');
-        } catch {
-          throw new ApiError(400, 'BAD_REQUEST', `Malformed ${what}.`);
-        }
-      };
       if (rest.startsWith('/code-rollout')) return send(res, ...(await codeRollout.api({ method, rest, site: (await resolvedSite(siteId)).site, grant: current.grant }, body)));
       if (rest === '/release' && method === 'GET') {
         const { site } = await resolvedSite(siteId);
@@ -353,7 +360,8 @@ export async function startAdminServer(options: AdminOptions): Promise<AdminServ
   });
   const people = await openedPeople(serverAuth, publicOrigin, server);
   coreRuntime.people = people;
-  const background = startBackgroundWork(configFile, options.dataDir ?? null, async () => usableSites(await project()));
+  const sites = async () => usableSites(await project());
+  const background = startBackgroundWork({ configFile, dataDir: options.dataDir ?? null, sites, details });
   // Website history: its own loopback listener, sharing this process's admin sessions (./history-start.ts).
   const historyOptions = options.history === false ? null : (options.history ?? {});
   if (historyOptions) {

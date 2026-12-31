@@ -1,7 +1,7 @@
 // Looks after the long lists of old operations for as long as the server runs: some minutes after its start and every
 // six hours, one site after the other (src/operations/detail-removal/look-after.ts). A site where somebody works is
 // tried again sooner, each time after a longer and varying delay, so that it does not always meet the same work.
-import { lookInChild } from '../operations/detail-removal/look-in-child.js';
+import { doInChild } from '../operations/detail-removal/look-in-child.js';
 import type { Look } from '../operations/detail-removal/look-after.js';
 
 const MINUTE_MS = 60 * 1000;
@@ -28,7 +28,7 @@ export interface DetailCleaning {
 
 /** Every look reads its configuration anew: the server may have changed it. */
 export const lookByConfig = (configFile: string): DetailCleaningOptions['look'] => {
-  return (site, signal) => lookInChild({ configFile, site }, signal);
+  return (site, signal) => doInChild({ configFile, site, task: { kind: 'look' } }, signal);
 };
 
 /** Somebody worked on the site, or changed something: that can be over soon. */
