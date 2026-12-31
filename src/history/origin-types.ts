@@ -1,7 +1,7 @@
 // Types of the historical origin (origin.ts): the site configuration, the service options, the
 // availability and page-list results, a history problem, and the per-site state the service keeps.
 
-import type { RawReader } from '@foliwake/versioned-repository/foliwake-records';
+import type { BoundedMap, RawReader } from '@foliwake/versioned-repository/foliwake-records';
 
 import { sha256Hex } from '../shared/canonical.js';
 import type { CodeReleaseRecord, ContentReleaseRecord, SiteReleaseRecord } from '../publish/records.js';
@@ -104,7 +104,8 @@ export interface SiteState {
   /** Raw reads of this site's store (one GET per call, no cache of its own; R3 P6a). */
   reader: RawReader;
   hosts: Set<string>;
-  records: Map<string, unknown>;
+  /** Release records and what is read with them, by key; bounded by the memory they hold. */
+  records: BoundedMap<unknown>;
 }
 
 export interface ReleaseView {
