@@ -6,7 +6,7 @@
 // of which lets the others in.
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 
-import { isBusy } from '../../shared/sqlite-wal.js';
+import { isBusy, tryWal } from '../../shared/sqlite-wal.js';
 import type { Site } from '../../sites/config.js';
 import { doesExist, readStateFolder, unreadable } from './folder.js';
 import { openForNotes } from './looks.js';
@@ -14,6 +14,9 @@ import { type Blocker, isUncertain, shown } from './rule.js';
 
 /** Rows of the publisher in one read: a body can have more than a megabyte. */
 const ROWS_AT_ONCE = 10;
+
+/** A connection that opens or closes holds the database for a moment, also one with the log. */
+const SHORT_WAIT_MS = 200;
 
 /** `blocked`: the database may be another site's, or cannot be read, so nothing is written into it. */
 export type ReadyToRead = { state: 'ready' } | { state: 'busy' } | { state: 'blocked'; blocker: Blocker };
@@ -68,9 +71,7 @@ function turnLogOn(dbPath: string): ReadyToRead {
   const db = openForNotes(dbPath);
   if (db === null) return { state: 'ready' };
   try {
-    db.exec('PRAGMA busy_timeout = 0');
-    db.exec('PRAGMA journal_mode = WAL');
-    return isLogOn(db) ? { state: 'ready' } : { state: 'busy' };
+    return { state: tryWal(db) ? 'ready' : 'busy' };
   } finally {
     db.close();
   }
@@ -79,7 +80,7 @@ function turnLogOn(dbPath: string): ReadyToRead {
 async function prepare(site: Site): Promise<ReadyToRead> {
   const db = new DatabaseSync(site.dbPath, { readOnly: true });
   try {
-    db.exec('PRAGMA busy_timeout = 0');
+    db.exec(`PRAGMA busy_timeout = ${SHORT_WAIT_MS}`);
     if (isLogOn(db)) return { state: 'ready' };
     const blocker = await ownerProblem(db, site);
     if (blocker !== null) return { state: 'blocked', blocker };
