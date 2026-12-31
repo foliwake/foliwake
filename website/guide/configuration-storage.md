@@ -214,15 +214,17 @@ the numbers of now with the server's time, and offers two choices:
   shown.
 - **Keep everything** approves `"forever"`: nothing is removed until somebody decides otherwise.
 
-Neither is offered when the database may belong to another site. When something changed since the numbers were read,
-also the folder or the storage of the site, or when your account lost its right meanwhile, nothing is done, and the
-dialog says why.
+Neither is offered when the database may belong to another site. A removal is not done when anything changed since the
+numbers were read. "Keep everything" also works while the server removes lists by itself: it stops there. Neither is
+done when the setting, the approval, the folder or the storage changed, or when your account lost its right meanwhile.
+The dialog says why.
 
-**Closing the dialog.** Before you choose, it decides nothing. After you have chosen, it takes nothing back: the server
-goes on. Above the operations stands what it does, for every owner and also after a reload: first it reads the
-operations again and nothing is approved yet, then your choice is approved and the lists go. Until that has ended,
+**Closing the dialog.** Before you choose, it decides nothing. After you have chosen, it takes nothing back: the
+server goes on. Above the operations stands what it does, for every owner and also after a reload: first it looks at
+the site again and nothing is approved yet, then your choice is approved and the lists go. Until that has ended,
 nobody can choose anything else for the site. When a choice was not carried out, the line says why, for a day or until
-the server is started again.
+the server is started again. An open page asks for all this when you come back to it, and once a minute while you see
+it.
 
 Below the operations stands what was decided and the last removal, with the reason when it ended early. **Change…**
 opens the choices again. An old sync without its lists says on which day they were removed.

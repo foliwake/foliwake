@@ -1262,16 +1262,19 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   `src/admin/operation-details.ts`), each time in a process of its own: a decision does not go on in the process that
   read the numbers, but reads the site again as of the moment that was shown. It compares a hash of the setting, the
   approval, the sizes and the operations, the storage, and the path and inode of the state folder and its database;
-  numbers older than an hour are refused too.
+  numbers older than an hour are refused too. "Keep everything" needs only the site, its places, its setting and its
+  approval to be as they were shown, so a removal by itself that runs meanwhile does not keep it out.
 - These processes take turns (`src/admin/site-turns.ts`): one at a time for a site, two for the server. Several readings
   of a site at once are one process. A removal keeps its turn until it ends. The regular look of the server, one site at
   a time, does not take part: it can run beside them, and the state lock keeps it from removing at the same time.
 - Right before the approval is written, with the state lock held, the process of a decision asks the server whether the
   session still has authority over the installation. No answer within 10 seconds is a no. After that yes, the removal
   goes on also when the account loses its right: what was approved stays approved until somebody decides otherwise.
-- The server keeps the decision that runs, and how the last one ended, in memory, for a day. After a restart the
-  approval and the journal say what was done. When the process dies between the last yes and its answer, the dashboard
-  says that the outcome is not known.
+- The page gives every decision an ID. The server keeps the decision that runs, and how the last ones ended, in memory;
+  one that was approved is also in the site's database (`operation_decisions`), written with the approval. So the
+  outcome can be told after a lost answer and after a restart, and the same submission, sent again, is not carried out
+  again. One that is in neither place was not approved.
+- A process of the dashboard that hangs keeps its turn until the server ends: there is no time limit for it.
 - A copy made by `foliwake data backup` while a batch is written has the state lock of the cleaning. Restored on a
   computer with another host name, the site stays locked, as after any command: `foliwake operation recover
   --break-lock` frees it, and the cleaning can be run again. `foliwake docker backup` does not take such a copy.
