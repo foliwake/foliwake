@@ -79,6 +79,7 @@
     "test:publish": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/publish/**/*.test.js\"",
     "test:integration": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/integration/**/*.test.js\"",
     "test:acceptance": "node tools/build.mjs --if-stale && node tools/test-run.mjs \"test/acceptance/**/*.test.js\"",
+    "test:old-engine": "node tools/build.mjs --if-stale && FOLIWAKE_OLD_ENGINE_REQUIRED=1 node tools/test-run.mjs test/compat/reverse-read.test.js",
     "test:ci": "node tools/build.mjs --if-stale && node tools/ci-tests.mjs",
     "test:acceptance:5d": "node tools/build.mjs --if-stale && node tools/test-run.mjs test/acceptance/phase-5d.test.js",
     "cache:up": "node tools/build.mjs --if-stale && node src/cdn/setup.js --up",

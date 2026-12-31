@@ -28,6 +28,7 @@ import {
   setup,
   writeContent,
 } from '../publish/helpers.js';
+import { cleanDatabase, removalTimes } from './real-cleaning.js';
 import { REMOVED_AT, copyDatabase, reduceRows } from './reduced-rows.js';
 
 const T = { timeout: 120_000 };
@@ -80,11 +81,13 @@ async function storeCopy(store) {
 let history;
 let whole;
 let reduced;
+let cleaned; // by the engine itself, which leaves the newest releases whole
 before(async () => {
   history = await madeHistory();
-  [whole, reduced] = ['whole', 'reduced'].map((name) => dbIn(history.ws, `${name}.sqlite`));
-  for (const file of [whole, reduced]) copyDatabase(dbIn(history.ws), file);
+  [whole, reduced, cleaned] = ['whole', 'reduced', 'cleaned'].map((name) => dbIn(history.ws, `${name}.sqlite`));
+  for (const file of [whole, reduced, cleaned]) copyDatabase(dbIn(history.ws), file);
   assert.ok(reduceRows(reduced).operations >= 6);
+  assert.ok((await cleanDatabase(cleaned)).operations >= 3);
 }, T);
 after(cleanupAll);
 
@@ -102,6 +105,7 @@ describe('the readers of a finished operation', () => {
   const same = async (read) => {
     const expected = await read(whole);
     assert.deepEqual(await read(reduced), expected);
+    assert.deepEqual(await read(cleaned), expected);
     return expected;
   };
 
@@ -164,7 +168,7 @@ describe('the readers of a finished operation', () => {
   });
 });
 
-describe('the publisher on a whole and a reduced copy', () => {
+describe('the publisher on a whole, a reduced and a cleaned copy', () => {
   /** Random IDs by the order they come in, so that two runs can be compared. */
   function withoutRandomIds(value) {
     const names = new Map();
@@ -175,8 +179,8 @@ describe('the publisher on a whole and a reduced copy', () => {
     return JSON.parse(text);
   }
 
-  /** The same work on both copies, each with a store and a clock of its own; what it answered, and the rows it left. */
-  async function onBoth(work, { previewRef = null } = {}) {
+  /** The same work on the copies, each with a store and a clock of its own; what it answered, and the rows it left. */
+  async function onEach(work, { previewRef = null } = {}) {
     const run = async (file, name) => {
       const target = dbIn(history.ws, `${name}-${Math.random().toString(16).slice(2)}.sqlite`);
       copyDatabase(file, target);
@@ -193,11 +197,11 @@ describe('the publisher on a whole and a reduced copy', () => {
         publisher.close();
       }
     };
-    return [await run(whole, 'run-whole'), await run(reduced, 'run-reduced')];
+    return [await run(whole, 'run-whole'), await run(reduced, 'run-reduced'), await run(cleaned, 'run-cleaned')];
   }
-  const sameOnBoth = async (work, options) => {
-    const [expected, answer] = await onBoth(work, options);
-    assert.deepEqual(answer, expected);
+  const sameOnEach = async (work, options) => {
+    const [expected, ...answers] = await onEach(work, options);
+    for (const answer of answers) assert.deepEqual(answer, expected);
     return expected;
   };
   const succeeded = (result) => {
@@ -206,17 +210,19 @@ describe('the publisher on a whole and a reduced copy', () => {
   };
 
   test('status: the rows are the same, and say when their lists were removed', T, async () => {
-    const [expected, answer] = await onBoth(async ({ publisher }) => publisher.status());
-    const rows = answer.operations.map(({ details_removed_at: removedAt, ...row }) => {
-      assert.equal(removedAt, REMOVED_AT);
-      return row;
-    });
-    assert.deepEqual({ ...answer, operations: rows }, expected);
+    const [expected, ...answers] = await onEach(async ({ publisher }) => publisher.status());
+    const times = [answers[0].operations.map(() => REMOVED_AT), [...removalTimes(cleaned).values()].sort()];
+    for (const [i, answer] of answers.entries()) {
+      const removedAt = answer.operations.flatMap((row) => row.details_removed_at ?? []);
+      assert.deepEqual(removedAt.sort(), times[i]);
+      const rows = answer.operations.map(({ details_removed_at: _at, ...row }) => row);
+      assert.deepEqual({ ...answer, operations: rows }, expected);
+    }
     assert.ok(expected.operations.every((row) => !('details_removed_at' in row)));
   });
 
   test('recovery has nothing to do, and the preview that waits for a publication is told', T, async () => {
-    const { recovered, version } = await sameOnBoth(async ({ publisher }) => ({
+    const { recovered, version } = await sameOnEach(async ({ publisher }) => ({
       recovered: await publisher.recover(),
       version: await publisher.previewVersion(),
     }));
@@ -225,7 +231,7 @@ describe('the publisher on a whole and a reduced copy', () => {
   });
 
   test('a reviewed preview is published, then rolled back; another one is refused', T, async () => {
-    const { published, refused } = await sameOnBoth(async ({ publisher, clock }) => {
+    const { published, refused } = await sameOnEach(async ({ publisher, clock }) => {
       const request = { pages: ['help'], inputs: INPUTS };
       const refused = await publisher.publish({ ...request, expect: { preview: history.home.siteRelease } });
       const published = succeeded(
@@ -248,7 +254,7 @@ describe('the publisher on a whole and a reduced copy', () => {
         return { made, retained: db.loadIntentFacts(made.operationId).retained };
       };
       for (const options of [{}, { previewRef: history.older }]) {
-        const { retained } = await sameOnBoth(kept, options);
+        const { retained } = await sameOnEach(kept, options);
         assert.deepEqual(retained.map(({ page_id: page }) => page).sort(), ['home', 'questions']);
         assert.ok(retained.every(({ prepared_by: by }) => by !== null));
       }
@@ -256,7 +262,7 @@ describe('the publisher on a whole and a reduced copy', () => {
   );
 
   test('a page taken off the preview, and a preview of every page', T, async () => {
-    await sameOnBoth(async ({ publisher }) => {
+    await sameOnEach(async ({ publisher }) => {
       const expectPreview = history.help.siteRelease;
       const without = succeeded(await publisher.unpreview({ path: '/help', expectPreview, requestedBy: 'test' }));
       return { without, full: succeeded(await publisher.preview({ inputs: INPUTS })) };
@@ -301,6 +307,23 @@ describe('a reduced intent is refused where a whole one is needed', () => {
       assert.throws(() => db.saveIntentBody(intent), REFUSED);
       assert.deepEqual({ row: row(), history: db.history(intent.operation_id), intent }, before);
     });
+  });
+
+  test('a finished one, also when it is whole, keeps the release that it made: that is evidence', T, () => {
+    const file = dbIn(history.ws, 'finished.sqlite');
+    copyDatabase(whole, file);
+    const db = openDatabase(file);
+    try {
+      const intent = db.loadIntent(history.full.operationId);
+      const changed = { ...intent, target: { ...intent.target, generation: 99 } };
+      const refused = /has committed; which release it made cannot be changed/;
+      assert.throws(() => db.saveIntentBody(changed), refused);
+      assert.throws(() => db.saveIntent(changed, REMOVED_AT), refused);
+      assert.throws(() => db.saveIntent(changed, REMOVED_AT, 'done'), refused);
+      assert.deepEqual(db.loadIntent(history.full.operationId), intent);
+    } finally {
+      db.close();
+    }
   });
 
   test('to save it with other work: that work is undone too', T, () => {

@@ -150,6 +150,54 @@ A changed setting takes effect at the next cleanup: after the next sync that bri
 `"forever"`, or rely on Git or the document's own history. An engine older than the setting refuses a configuration
 that has it (`unknown key`).
 
+## How long old operations keep their lists {#operation-details}
+
+The record of every sync, preview and publication stays for good. Two parts of it are long and are not needed later: the
+list of all items of a sync, and the details of the pages that a preview or publication prepared. After months they are
+most of a site's state database. You can remove them from old operations:
+
+```json
+{ "id": "docs-site", "operationDetails": { "keepDays": 90 } }
+```
+
+| Setting | Default | Values | Meaning |
+|---|---|---|---|
+| `operationDetails.keepDays` | `90` | 7 to 3650, or `"forever"` | An operation keeps its lists for this many days after its end. With `"forever"` none is ever removed. |
+
+**The setting alone removes nothing.** Only this command does, for one site, when somebody says yes:
+
+```sh
+foliwake operation gc --site my-site                                  # how much is how old; changes nothing
+foliwake site set --site my-site operationDetails.keepDays 30         # when 90 days are not right for you
+foliwake operation gc --site my-site --apply                          # the numbers again, a question, then the removal
+```
+
+`--apply` works on the computer that has the state folder, for a server in Docker as `foliwake docker exec -- operation gc …`.
+It cannot be undone: [make a backup](/guide/backup-and-restore) first. Without a terminal it needs `--yes`.
+
+What stays: the operation itself with its times, outcome, problems and messages, the IDs of its pages, history, undo and
+rollback. An answer about such an operation has `detailsRemovedAt`, and a sync says in `removedCounts` how long its lists
+were. The newest releases of live and preview keep their lists, and so does an operation whose cache refresh is
+pending. While anything of the site is unfinished or cannot be read, nothing is removed, and the report names it.
+
+Only the operations that the command counted before it asked lose their lists. One that is needed again when its turn
+comes keeps them; what becomes old enough later waits for the next run.
+
+**What your yes means.** It is stored for the site, with the time that you were shown, as the **shortest** time that
+lists stay. Later the server may remove lists by itself, once it can do that: when they are as old as the setting says
+then, and never when they are younger than this.
+
+- A longer setting, and going back to the approved time, need no new yes. A setting below it does.
+- Setting `"forever"` stops the removal while it is set. **Approving** `"forever"` stops it until somebody approves
+  another time, whatever the setting says.
+- The approval stays after a storage reset. A restored backup brings back the approval that it has, or none.
+- The command shows beside its question what is approved now, and that a yes replaces it.
+- When somebody changes the setting or approves something else while the command asks or works, the command stops.
+
+You can stop the command at any time and run it again: it goes on with what is left. The database file does not get
+smaller; its free space is used for new operations. An engine older than the setting refuses a configuration that has
+it (`unknown key`).
+
 ## Data files {#data-files}
 
 Data files are off unless the site entry has `"files"`: `"files": {}` lets pages link GeoJSON and MP3 files, `"files": {"allow": ["text"]}` also CSV, JSON and text files, `"files": {"allow": ["indexed"]}` indexed files (`.fwix`), `"files": {"allow": ["video"]}` [videos](#videos) (`.mp4`; list every kind you allow), and `"maxReleaseBytes"` (default 52428800, 50 MB; at most the installation's ceiling, 1 GB unless it sets another) caps the data files one release may list; a release over it is refused with `PUBLISH_DATA_LIMIT`. A site without `files` is unchanged: no source is read again, no page or release changes. See [data files](/guide/data-files).

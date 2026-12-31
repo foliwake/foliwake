@@ -10,7 +10,6 @@ import type { OperationState as CoreState } from '../../core/operations/schemas.
 import { OPERATION_KINDS } from '../../core/operations/schemas.js';
 import type { OperationKind, OperationState } from '../../publish/db.js';
 
-export const DEFAULT_KEEP_DAYS = 90;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The tables of operations: core's, the publisher's, and that of the branch manager. */
@@ -28,6 +27,8 @@ export interface OperationFact {
   at: number;
   /** What its reference write named; null: it names none. */
   release: { channel: string; generation: number } | null;
+  /** Bytes of the body that holds its lists, whole. */
+  size: number;
   /** Bytes that its row would lose, net; 0: nothing to gain. */
   saved: number;
 }
@@ -166,21 +167,39 @@ function newestGenerations(facts: readonly OperationFact[]): Map<string, number>
   return newest;
 }
 
-/** What of the operations with lists may go when each keeps them for `keepDays`, and why the others keep them. */
-export function decide({ facts, waiting, now }: RuleInput, keepDays: number): Decision {
+const isNewest = ({ release }: OperationFact, newest: ReadonlyMap<string, number>): boolean =>
+  release !== null && release.generation === newest.get(release.channel);
+
+/** The operations that made the newest release of a channel. */
+export function newestOf(facts: readonly OperationFact[]): OperationFact[] {
   const newest = newestGenerations(facts);
-  const reasonFor = (fact: OperationFact): KeptReason | null => {
+  return facts.filter((fact) => isNewest(fact, newest) && hasCommitted(progressOf(fact)));
+}
+
+/** Tells of an operation why it keeps its lists for now, when each keeps them for `keepDays`; null: they may go. */
+export function keptReasonOf(
+  { facts, waiting, now }: RuleInput,
+  keepDays: number,
+): (fact: OperationFact) => KeptReason | null {
+  const newest = newestGenerations(facts);
+  return (fact) => {
     const progress = progressOf(fact);
     if (progress === null || progress === 'open') return 'unclear';
     if (now - fact.at < keepDays * DAY_MS) return 'young';
     if (progress === 'refreshing' || waiting.has(fact.id)) return 'refresh';
-    const { release } = fact;
-    const isNewest = release !== null && release.generation === newest.get(release.channel);
-    return isNewest && hasCommitted(progress) ? 'newest' : null;
+    return isNewest(fact, newest) && hasCommitted(progress) ? 'newest' : null;
   };
+}
+
+/** Whether there is something to remove from it, whatever the rule says. */
+export const hasLists = (fact: OperationFact): boolean => fact.saved > 0 && groupOf(fact) !== null;
+
+/** What of the operations with lists may go when each keeps them for `keepDays`, and why the others keep them. */
+export function decide(input: RuleInput, keepDays: number): Decision {
+  const reasonFor = keptReasonOf(input, keepDays);
   const decision: Decision = { removable: [], kept: { unclear: [], young: [], refresh: [], newest: [] } };
-  for (const fact of facts) {
-    if (fact.saved <= 0 || groupOf(fact) === null) continue;
+  for (const fact of input.facts) {
+    if (!hasLists(fact)) continue;
     const reason = reasonFor(fact);
     (reason === null ? decision.removable : decision.kept[reason]).push(fact);
   }

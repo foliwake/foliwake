@@ -29,6 +29,7 @@ import { CONTENT_ONLY } from '../publish/pending-code.js';
 import { type SiteReleaseId, type SiteReleaseRecord, refKey, siteReleaseKey } from '../publish/records.js';
 import { SITE_BINDING_KEY, STATE_BINDING_FILE, readSiteBinding } from '../sites/binding.js';
 import { resetMarkerPath } from '../sites/unfinished-reset.js';
+import { CLEANING_TABLES } from './detail-removal/records.js';
 import type { CredentialedSite } from '../sites/config.js';
 import { type StorageCount, bucketAdmin } from '../store/bucket-admin.js';
 import { ensureBucket, invalidateStoreCapabilities, openStore } from '../store/index.js';
@@ -224,7 +225,7 @@ const MOVED = [STATE_BINDING_FILE, 'integration.db', 'integration.db-wal', 'inte
 /**
  * Tables of the state database that stay: the operations journal, the state lock (held by the reset itself)
  * the storage moves (a reset keeps the record of an old copy the site left behind) and the record of storages
- * a catalog was begun in (the site may move back to one).
+ * a catalog was begun in (the site may move back to one), what was approved for old operations, and what was removed.
  */
 const KEPT_TABLES = new Set([
   'core_operations',
@@ -232,6 +233,7 @@ const KEPT_TABLES = new Set([
   'state_lock',
   'storage_moves',
   FOUNDINGS_TABLE,
+  ...CLEANING_TABLES,
 ]);
 
 export const archiveDir = (stateDir: string, name: string): string => path.join(stateDir, 'archive', name);

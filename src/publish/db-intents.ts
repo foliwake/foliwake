@@ -62,6 +62,17 @@ function savableState(q: Statements['q'], operationId: string): unknown {
   return row?.state;
 }
 
+const RELEASE_OF_RECORD = `
+  SELECT json_extract(intent, '$.channel', '$.target.generation', '$.target.site_release') AS release
+  FROM operations WHERE operation_id = ?`;
+
+/** Which release a committed operation made is evidence for others, also for what may be cleaned: it stays. */
+function refuseOtherRelease(q: Statements['q'], { operation_id: id, channel, target }: PublishIntent): void {
+  const release = JSON.stringify([channel ?? null, target?.generation ?? null, target?.site_release ?? null]);
+  if (q(RELEASE_OF_RECORD).get(id)?.release === release) return;
+  throw new Error(`operation ${id} has committed; which release it made cannot be changed`);
+}
+
 /** An intent inserted, its body saved, its state moved on (with its history row). */
 export function intentWrites(
   db: DatabaseSync,
@@ -87,7 +98,8 @@ export function intentWrites(
     },
     saveIntentBody(intent) {
       transaction(() => {
-        savableState(q, intent.operation_id);
+        const stored = savableState(q, intent.operation_id);
+        if (typeof stored === 'string' && COMMITTED.has(stored)) refuseOtherRelease(q, intent);
         q('UPDATE operations SET intent = ? WHERE operation_id = ?').run(JSON.stringify(intent), intent.operation_id);
       });
     },
@@ -101,6 +113,7 @@ export function intentWrites(
         if (typeof stored === 'string' && COMMITTED.has(stored) && !COMMITTED.has(next)) {
           throw new Error(`operation ${intent.operation_id} is ${stored}; it cannot move back to ${next}`);
         }
+        if (typeof stored === 'string' && COMMITTED.has(stored)) refuseOtherRelease(q, intent);
         // The body without its column fields (same keys and order as copy-then-delete).
         const { state: _state, created_at: _createdAt, message: _message, ...body } = intent;
         q(

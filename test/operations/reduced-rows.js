@@ -1,5 +1,5 @@
-// Takes the lists out of the finished operations of a state database, for the tests of whoever reads them. Nothing in
-// the product does this yet. It is harsher than the rule of `foliwake operation gc`: age, pending refreshes and the
+// Takes the lists out of the finished operations of a state database, for the tests of whoever reads them. It is
+// harsher than the rule of `foliwake operation gc`: age, pending refreshes and the
 // newest releases do not count, so that no reader is spared.
 import { copyFileSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';

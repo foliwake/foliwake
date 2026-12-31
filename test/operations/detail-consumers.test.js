@@ -1,6 +1,6 @@
 // What people do with a site whose old operations lost their lists: a migration, reviewed redirects, the pages that an
-// update of the preview would refresh, and the removal of a source. Each is done twice, on whole rows and on rows that
-// are reduced in the middle of the work, and has to come out the same.
+// update of the preview would refresh, and the removal of a source. Each is done three times, on whole rows, on rows
+// that are all reduced in the middle of the work, and with cleanings by the engine there, and has to come out the same.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import { after, describe, test } from 'node:test';
@@ -11,7 +11,8 @@ import { page } from '../catalog/asset-site.js';
 import { mediaSites, newRequest, png } from '../core/media-site.js';
 import { cleanupAll, commitCode, dbIn, editFile, helpPage, live, setup, writeContent } from '../publish/helpers.js';
 import { workspace } from '../redirects/publisher.js';
-import { movedSite, succeeded, useFixturePlugins } from '../sources/source-removal-site.js';
+import { SITE, movedSite, succeeded, useFixturePlugins } from '../sources/source-removal-site.js';
+import { cleanDatabase } from './real-cleaning.js';
 import { reduceRows } from './reduced-rows.js';
 
 const T = { timeout: 240_000 };
@@ -22,14 +23,23 @@ const done = (result) => {
   return result;
 };
 
-/** The answers of `work` with whole rows, after they were compared with those with reduced ones. */
-async function sameWithout(work) {
+/**
+ * The answers of `work` with whole rows, after they were compared with those with reduced ones. `least`: how many
+ * operations the engine's cleanings reduce at least; the newest releases keep their lists.
+ */
+async function sameWithout(work, { least = 1 } = {}) {
   const answers = await work(() => {});
   const reduced = await work((dbPath) => {
     const { operations } = reduceRows(dbPath);
     assert.ok(operations > 0, 'some rows lost their lists');
   });
   assert.deepEqual(reduced, answers);
+  let removed = 0;
+  const cleaned = await work(async (dbPath, id) => {
+    removed += (await cleanDatabase(dbPath, id)).operations;
+  });
+  assert.deepEqual(cleaned, answers);
+  assert.ok(removed >= least, `the engine removed the lists of ${removed}`);
   return answers;
 }
 
@@ -44,10 +54,10 @@ describe('a migration', T, () => {
     commitCode(ws, 'new design');
     const { codeRelease } = done(await publisher.prepareCode({ requestedBy: 'test' }));
     done(await publisher.prepareMigration({ codeRelease, requestedBy: 'test' }));
-    reduce(dbIn(ws));
+    await reduce(dbIn(ws));
     await writeContent(ws, 'help.md', helpPage('Help for the new design.'));
     const updated = done(await publisher.preview({ pages: ['help'] }));
-    reduce(dbIn(ws));
+    await reduce(dbIn(ws));
     return { ws, store, publisher, codeRelease, updated };
   }
 
@@ -73,7 +83,7 @@ describe('a migration', T, () => {
     const answers = await sameWithout(async (reduce) => {
       const { ws, store, publisher, updated } = await waitingCode(t, reduce);
       done(await publisher.unpublish({ pages: ['questions'] }));
-      reduce(dbIn(ws));
+      await reduce(dbIn(ws));
       const refused = await publisher.commitMigration({ preview: updated.siteRelease, requestedBy: 'test' });
       const again = done(await publisher.preview({}));
       done(await publisher.commitMigration({ preview: again.siteRelease, requestedBy: 'test' }));
@@ -88,14 +98,15 @@ describe('reviewed redirects', T, () => {
   const rulesOf = async (release, channel) => [...((await release(channel)).rules ?? [])];
 
   test('a table with an omitted row: refused, then published when the omission is confirmed', async (t) => {
+    const onlyNewest = { least: 0 }; // one preview and one publication
     const { report, unconfirmed, rules } = await sameWithout(async (reduce) => {
       const { cwd, publisher, table, publish, release } = await workspace(t);
       await table('/old,/new,\n/dead,/missing,\n/gone,,410');
       const preview = await publisher.preview();
-      reduce(dbIn(cwd));
+      await reduce(dbIn(cwd));
       const unconfirmed = await publish(preview.siteRelease);
       const pages = done(await publish(preview.siteRelease, ['new']));
-      reduce(dbIn(cwd));
+      await reduce(dbIn(cwd));
       const confirmed = done(await publish(preview.siteRelease, [], { acceptRedirectOmissions: true }));
       return {
         report: reportOf(preview),
@@ -104,7 +115,7 @@ describe('reviewed redirects', T, () => {
         confirmed: reportOf(confirmed),
         rules: await rulesOf(release),
       };
-    });
+    }, onlyNewest);
     assert.deepEqual([report.omitted, unconfirmed], [1, 'PUBLISH_BAD_REQUEST']);
     assert.deepEqual(rules.map(([from]) => from).sort(), ['/gone', '/old']);
   });
@@ -113,16 +124,16 @@ describe('reviewed redirects', T, () => {
     const { selected, rejected } = await sameWithout(async (reduce) => {
       const { cwd, publisher, page: write, table, publish, release } = await workspace(t);
       done(await publisher.preview());
-      reduce(dbIn(cwd));
+      await reduce(dbIn(cwd));
       await table('/later,/new,');
       const selected = done(await publisher.preview({ pages: ['new'] }));
-      reduce(dbIn(cwd));
+      await reduce(dbIn(cwd));
       const published = done(await publish(selected.siteRelease, ['new']));
       const first = await rulesOf(release);
       await table('/a,/b,\n/b,/a,');
       await write('second');
       const rejected = done(await publisher.preview());
-      reduce(dbIn(cwd));
+      await reduce(dbIn(cwd));
       const combined = done(await publish(rejected.siteRelease, ['second']));
       return {
         selected: [reportOf(selected), reportOf(published), first],
@@ -145,7 +156,7 @@ describe('reviewed redirects', T, () => {
         await table(text);
         const prepared = await prepareCode(suffix);
         const { siteRelease: preview } = done(await publisher.prepareMigration(prepared));
-        reduce(dbIn(cwd));
+        await reduce(dbIn(cwd));
         const { sourceRevision } = prepared;
         const result = done(await publisher.commitMigration({ preview, sourceRevision }));
         return { report: reportOf(result), rules: await rulesOf(release) };
@@ -221,9 +232,11 @@ describe('the pages that an update of the preview would refresh', T, () => {
         // A runtime of its own keeps no answer from before.
         return updatedPages({ runtime: { ...media.runtime }, site, store: openStore(site.store) }, releases, time);
       };
-      const whole = await offered();
+      assert.deepEqual(await offered(), ['signs']);
+      assert.ok((await cleanDatabase(site.dbPath, 'a')).operations >= (pages === null ? 1 : 2));
+      assert.deepEqual(await offered(), ['signs'], 'after a cleaning by the engine');
       assert.ok(reduceRows(site.dbPath).operations > 0);
-      assert.deepEqual([whole, await offered()], [['signs'], ['signs']]);
+      assert.deepEqual(await offered(), ['signs'], 'when no operation has its lists');
     });
   }
 });
@@ -234,14 +247,14 @@ describe('the removal of a source', T, () => {
   test('planned, taken out, compared with the preview after it, and finished', async (t) => {
     const { steps, pages } = await sameWithout(async (reduce) => {
       const site = await movedSite(t);
-      reduce(site.dbPath);
+      await reduce(site.dbPath, SITE);
       const plan = await site.plan('drive');
       const marked = await site.remove('drive', plan.expect);
       await succeeded(site.startPreview([site.idsOf('git')[0]]), 'a preview of one page');
-      reduce(site.dbPath);
+      await reduce(site.dbPath, SITE);
       const partial = await site.plan('drive');
       await succeeded(site.startPreview(), 'a preview of every page');
-      reduce(site.dbPath);
+      await reduce(site.dbPath, SITE);
       const compared = await site.plan('drive');
       const finished = await site.remove('drive', compared.expect);
       const isMissing = (problem) => typeof problem === 'string';
