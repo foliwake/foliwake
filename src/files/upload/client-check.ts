@@ -3,7 +3,7 @@
 // or the client's own time is over. `unverified` without a code claims nothing: the question may have reached another
 // process than the one that checks, or one that was restarted, so the client goes on asking.
 import { largeCheckDeadlineMs } from '../limits.js';
-import type { CheckAnswer } from './batch.js';
+import type { CheckAnswer, DeclaredUpload as Declared } from './batch-answers.js';
 import { type UploadClientOptions, UploadClientError, call, filesUrl } from './client-http.js';
 import { isLost, sleep, unexpectedAnswer } from './client-http.js';
 
@@ -36,7 +36,7 @@ const waitOver = () =>
  */
 async function within<T>(wait: CheckWait, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const over = new AbortController();
-  let timer: NodeJS.Timeout | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const ended = new Promise<never>((_resolve, reject) => {
     const end = (): void => {
       reject(waitOver());
@@ -57,10 +57,8 @@ async function within<T>(wait: CheckWait, work: (signal: AbortSignal) => Promise
 async function pauseForCheck(options: UploadClientOptions, wait: CheckWait, retryAfter = POLL_S) {
   const pause = options.pollMs ?? retryAfter * 1000;
   if (Date.now() + pause >= wait.until) throw waitOver();
-  await sleep(pause);
+  await sleep(pause, options.signal);
 }
-
-type Declared = { sha256: string; bytes: number; ext: string };
 
 const STATUSES: readonly unknown[] = ['present', 'missing', 'verifying', 'unverified', 'refused'];
 
@@ -151,7 +149,7 @@ export class CheckClock {
   /** Waits `seconds` (or the client's own `pollMs`) within the time. */
   async pause(seconds?: number): Promise<void> {
     if (this.wait !== null) return pauseForCheck(this.options, this.wait, seconds);
-    await sleep(this.options.pollMs ?? (seconds ?? POLL_S) * 1000);
+    await sleep(this.options.pollMs ?? (seconds ?? POLL_S) * 1000, this.options.signal);
   }
 
   /** Asks until the server accepted the file (awaitCheck). */
