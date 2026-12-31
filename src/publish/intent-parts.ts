@@ -2,7 +2,6 @@
 // source snapshots an operation was pinned with, the version a publication was reviewed against, and the
 // pages a preview left out (re-exported from db.ts), and what its sitemaps are built with.
 import type { Digest } from '../shared/canonical.js';
-import type { WiderSitemap } from './sitemap-wider.js';
 
 /** The selected snapshot a snapshot-mode source's pages were read from. */
 export interface SourceInput {
@@ -56,12 +55,11 @@ export interface SitemapIntent {
    * intent from before it; no such sitemap is built then.
    */
   live_origin?: string;
-  /** A rollback: the wider sitemap its request agreed to (`WiderSitemap.accept`). */
-  accept_wider_sitemap?: string;
-  /** A rollback refused with SITEMAP_WIDER: what it would have shown. */
-  wider_sitemap?: WiderSitemap;
-  /** The manifest the prepared release names: its files are looked at before a commit is sent again. */
-  sitemap_manifest?: Digest | undefined;
-  /** A rollback from damaged code: why its release has no sitemap. */
+  /**
+   * The manifest the prepared release names (null: its sitemap has no files), looked at before the commit is sent.
+   * Absent: its code asks for no sitemap, or the rollback goes without.
+   */
+  sitemap_manifest?: Digest | null;
+  /** A rollback whose sitemap could not be built: why its release has none. */
   sitemap_off?: string;
 }

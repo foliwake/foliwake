@@ -218,8 +218,6 @@ export interface PublishResult {
   leftOut?: SkippedPage[];
   /** Live publish: what the post-commit recheck of skipped objects found (also in `message`); absent when none. */
   objectWarnings?: ObjectWarning[];
-  /** A rollback refused with SITEMAP_WIDER: what its sitemap would show, and the `acceptWiderSitemap` to agree. */
-  widerSitemap?: import('./sitemap-wider.js').WiderSitemap;
 }
 
 /**

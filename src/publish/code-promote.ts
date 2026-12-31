@@ -118,8 +118,10 @@ export function promotionOrder(
     const mark = await codeSequenceMark(live);
     const requested = intent.deploy_sequence;
     const isRerun = requested === mark && live.sr.code_release === intent.code_release;
-    // A rerun of the newest deployment has work only when the sitemap of live is not the one it would have now.
-    const isNeeded = isRerun && (await steps.isSitemapStale(intent, live));
+    // A rerun of the newest deployment has work only when the sitemap of live is not the one it would have now. A
+    // migration would bring its pages along, so it stays a rerun.
+    const isPromotion = intent.kind === 'code_release';
+    const isNeeded = isRerun && isPromotion && (await steps.isSitemapStale(intent, live));
     if (requested !== undefined && mark !== null && requested <= mark && !isNeeded) {
       if (isRerun) {
         return terminal(
@@ -206,7 +208,7 @@ export function codeTarget({ store, db, site, ts, readStoredRecord }: PublisherC
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await uploadIndexes(builtIndexes, '');
     await steps.liveRedirects(intent, srRecord, live, live.cr.entries);
-    await steps.releaseSitemap(intent, srRecord, live, live.cr.entries, artifact.sitemap ?? null);
+    await steps.releaseSitemap(intent, srRecord, live, live.cr.entries);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');

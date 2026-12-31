@@ -122,21 +122,15 @@ export function unpublishOp(steps: UnpublishSteps) {
 }
 
 export type RollbackSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal' | 'requireLive' | 'setBase'> &
-  Pick<PublisherSteps, 'walkChain' | 'commitLoop'> &
+  Pick<PublisherSteps, 'walkChain' | 'commitLoop' | 'isSitemapStale'> &
   BuildTarget;
 
 /** `rollback`: live goes back to the (content, code) pair of a committed site release. */
 export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
   const { newIntent, guarded, terminal, requireLive, setBase, walkChain, buildTarget, commitLoop } = steps;
 
-  async function rollback({
-    to,
-    requestedBy,
-    expectLive,
-    acceptWiderSitemap,
-  }: RollbackRequest = {}): Promise<PublishResult> {
+  async function rollback({ to, requestedBy, expectLive }: RollbackRequest = {}): Promise<PublishResult> {
     const intent = newIntent('rollback_full', { requestedBy, rollbackTo: typeof to === 'string' ? to : null });
-    if (acceptWiderSitemap) intent.accept_wider_sitemap = acceptWiderSitemap;
     return guarded(intent, async () => {
       if (!isSiteReleaseId(to))
         throw new PublishError('PUBLISH_BAD_REQUEST', '`to` must be a site release ID (sr_<32 hex>).');
@@ -148,11 +142,11 @@ export function rollbackOp({ site }: PublisherCore, steps: RollbackSteps) {
       if (!found) {
         throw new PublishError('PUBLISH_ROLLBACK_TARGET_UNKNOWN', `${to} is not on the committed chain of ${site}.`);
       }
-      if (
+      const isLive =
         found.record.content_release === live.sr.content_release &&
         found.record.code_release === live.sr.code_release &&
-        found.record.redirects?.digest === live.sr.redirects?.digest
-      ) {
+        found.record.redirects?.digest === live.sr.redirects?.digest;
+      if (isLive && !(await steps.isSitemapStale(intent, live))) {
         return terminal(intent, 'noop', null, `Live already serves the (content, code) pair of ${to}.`);
       }
       await buildTarget(intent, live);

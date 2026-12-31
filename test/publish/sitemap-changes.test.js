@@ -1,14 +1,16 @@
-// The sitemap of site.yaml when more than the pages changes: the live address, also in a race; what a rollback was
-// agreed to; damaged code; and files that are gone when an interrupted operation is recovered.
+// The sitemap of site.yaml when more than the pages changes: the live address, also in a race; a rollback, whose
+// sitemap follows the rules that come back; an older engine in between; and files that are gone before the commit.
 import '../isolate-ledger.js';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { isOpenPath, parseAccessConfig } from '@foliwake/release-formats/access';
 import { sitemapKey } from '@foliwake/release-formats/indexes';
 import { SITE_FILE } from '@foliwake/release-formats/site-config';
 import { sitemapManifestKey } from '@foliwake/release-formats/sitemap-files';
-import { codeFileKey } from '../../dist/publish/records.js';
+import { codeFileKey, newSiteReleaseId, siteReleaseKey } from '../../dist/publish/records.js';
+import { canonicalBytes, digestBytes } from '../../dist/shared/canonical.js';
 import { createMemoryStore } from '../../dist/store/memory.js';
 import { cleanupAll, live, makeWorkspace, open, readJson, writeContent } from './helpers.js';
 import { ASKS, REVISION, liveSitemap, losingStore, page, sitemapSite, storeCode } from './sitemap-site.js';
@@ -28,7 +30,7 @@ const committed = (result) => {
 /** The state directory of the site opened again, with the scope of every commit it sends. */
 async function reopened(t, { ws, store }, options = {}) {
   const scopes = [];
-  const hooks = { beforeCas: (intent) => scopes.push(intent.invalidation.all_html), ...options.hooks };
+  const hooks = { beforeCas: (intent) => scopes.push(intent.invalidation?.all_html), ...options.hooks };
   const publisher = await open(ws, store, { liveUrl: NEW, ...options, hooks });
   t.after(() => publisher.close());
   return { publisher, scopes, publish: (...pages) => publisher.publish({ pages, requestedBy: 'test' }) };
@@ -53,7 +55,7 @@ function racing() {
   return race;
 }
 
-test('the address of a site that asks is kept without files too: a change of it is a release and refreshes all HTML', async (t) => {
+test('the live address is kept without files too, and a new one refreshes all HTML', async (t) => {
   const site = await sitemapSite(t);
   committed(await site.release());
   const same = await reopened(t, site, { liveUrl: OLD });
@@ -61,7 +63,7 @@ test('the address of a site that asks is kept without files too: a change of it 
   await site.write('b', { more: HIDDEN });
   committed(await same.publish('a', 'b'));
   assert.equal(await liveSitemap(site.store), null);
-  const none = { origin: OLD, target: '/sitemap.xml', parts: 0, urls: 0 };
+  const none = { origin: OLD, target: '/sitemap.xml', parts: 0, urls: 0, none: 'no-pages' };
   assert.deepEqual((await live(site.store)).sr.sitemap_files, none);
   assert.deepEqual(same.scopes, [false], 'the last page that leaves is no change of the address');
 
@@ -107,69 +109,7 @@ test('the same deployment again brings a new address, and an older one is still 
   assert.equal((await moved.publisher.promoteCode({ ...request, sequence: 7 })).state, 'noop');
 });
 
-test('a rollback asks for every page when the files of live are for an address the site has no more', async (t) => {
-  const site = await sitemapSite(t);
-  committed(await site.release());
-  const first = (await live(site.store)).ref.site_release;
-  await site.write('c');
-  committed(await site.publish('c'));
-  const moved = await reopened(t, site);
-  const refused = await moved.publisher.rollback({ to: first, requestedBy: 'test' });
-  assert.deepEqual([refused.code, refused.widerSitemap?.examples], ['SITEMAP_WIDER', ['/a', '/b']]);
-  const yes = { acceptWiderSitemap: refused.widerSitemap.accept };
-  committed(await moved.publisher.rollback({ to: first, requestedBy: 'test', ...yes }));
-  assert.deepEqual((await liveSitemap(site.store)).urls, [`${NEW}/a`, `${NEW}/b`], 'built again, not copied');
-});
-
-test('a yes to one rollback is none to another that has the same addresses for other pages', async (t) => {
-  const { store, publisher, write, publish, release } = await sitemapSite(t);
-  committed(await release());
-  const one = (await live(store)).ref.site_release;
-  await write('a', { path: '/b' });
-  await write('b', { path: '/a' });
-  committed(await publish('a', 'b'));
-  const other = (await live(store)).ref.site_release;
-  const files = (await liveSitemap(store)).entry.manifest;
-  await write('a', { path: '/away', more: HIDDEN });
-  committed(await publish('a'));
-  committed(await publisher.unpublish({ pages: ['b'], requestedBy: 'test' }));
-
-  const back = (to, more) => publisher.rollback({ to, requestedBy: 'test', ...more });
-  const [first, second] = [await back(one), await back(other)];
-  assert.deepEqual(
-    [first.widerSitemap.examples, second.widerSitemap.examples],
-    [
-      ['/a', '/b'],
-      ['/a', '/b'],
-    ],
-  );
-  const wrong = await back(other, { acceptWiderSitemap: first.widerSitemap.accept });
-  assert.equal(wrong.code, 'SITEMAP_WIDER');
-  committed(await back(other, { acceptWiderSitemap: second.widerSitemap.accept }));
-  assert.equal((await liveSitemap(store)).entry.manifest, files);
-});
-
-test('damaged code of live does not hold up a rollback: it goes without a sitemap, says so, and the next brings it', async (t) => {
-  for (const file of [SITE_FILE, 'access.yaml']) {
-    const { store, gone } = losingStore(createMemoryStore());
-    const site = await sitemapSite(t, { store });
-    committed(await site.release({ [SITE_FILE]: ASKS, 'access.yaml': OPEN }));
-    const healthy = (await live(store)).ref.site_release;
-    const { codeRelease } = committed(
-      await site.release({ [SITE_FILE]: `${ASKS}# later\n`, 'access.yaml': `${OPEN}# later\n` }),
-    );
-    gone.add(codeFileKey(codeRelease, file));
-    const fresh = await reopened(t, site, { liveUrl: OLD });
-    const done = committed(await fresh.publisher.rollback({ to: healthy, requestedBy: 'test' }));
-    assert.match(done.message, /code that was live is damaged.*has no sitemap; the next publication/, file);
-    assert.equal(await liveSitemap(store), null);
-    const next = committed(await fresh.publish('a'));
-    assert.doesNotMatch(next.message ?? '', /damaged/);
-    assert.deepEqual((await liveSitemap(store)).urls, [`${OLD}/a`, `${OLD}/b`]);
-  }
-});
-
-test('a rollback between codes without the line reads the settings of the target once, also in a new process', async (t) => {
+test('a rollback between codes without the line reads the settings once, also in a new process', async (t) => {
   const site = await sitemapSite(t);
   const { codeRelease } = committed(await site.release({ [SITE_FILE]: 'version: 1\n' }));
   const first = (await live(site.store)).ref.site_release;
@@ -181,26 +121,174 @@ test('a rollback between codes without the line reads the settings of the target
   assert.equal(reads.length, 1);
 });
 
-test('a commit that is sent again names files that are all there', async (t) => {
+/** The pages of live that a stranger can open by the rules of live: what its sitemap must list, no more and no less. */
+async function openPages(store) {
+  const { sr, cr } = await live(store);
+  const { files } = await readJson(store, `code-releases/${sr.code_release}.json`);
+  const rules = (await store.get(codeFileKey(sr.code_release, 'access.yaml'))).body;
+  assert.equal(digestBytes(rules), files['access.yaml']);
+  const { config } = parseAccessConfig(rules);
+  return Object.keys(cr.entries)
+    .filter((route) => isOpenPath(config, route))
+    .sort();
+}
+
+test('after either rollback the sitemap lists the pages that its rules open, whatever live closed since', async (t) => {
+  const { store, publisher, release, write, publish } = await sitemapSite(t);
+  const pagesListed = async () => ((await liveSitemap(store))?.urls ?? []).map((url) => url.slice(OLD.length));
+  const { codeRelease } = committed(await release({ [SITE_FILE]: ASKS, 'access.yaml': `${OPEN}deny: ["/c"]\n` }));
+  const first = (await live(store)).ref.site_release;
+  const close = async () => {
+    committed(await release({ [SITE_FILE]: ASKS, 'access.yaml': `${OPEN}deny: ["/b", "/c"]\n` }));
+    assert.deepEqual(await pagesListed(), ['/a']);
+    assert.deepEqual(await openPages(store), ['/a']);
+  };
+  await close();
+  await write('c');
+  committed(await publish('c'));
+  committed(await publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' }));
+  assert.deepEqual(await pagesListed(), ['/a', '/b'], '/b opens again with these rules, /c stays closed');
+  assert.deepEqual(await pagesListed(), await openPages(store));
+  await close();
+  committed(await publisher.rollback({ to: first, requestedBy: 'test' }));
+  assert.deepEqual(await pagesListed(), ['/a', '/b']);
+  assert.deepEqual(await pagesListed(), await openPages(store));
+});
+
+test('damaged settings of live do not hold up a rollback of the whole version', async (t) => {
+  for (const file of [SITE_FILE, 'access.yaml']) {
+    const { store, gone } = losingStore(createMemoryStore());
+    const site = await sitemapSite(t, { store });
+    committed(await site.release({ [SITE_FILE]: ASKS, 'access.yaml': OPEN }));
+    const healthy = (await live(store)).ref.site_release;
+    const later = { [SITE_FILE]: `${ASKS}# later\n`, 'access.yaml': `${OPEN}deny: ["/*.xml"]\n` };
+    const { codeRelease } = committed(await site.release(later));
+    gone.add(codeFileKey(codeRelease, file));
+    const fresh = await reopened(t, site, { liveUrl: OLD });
+    const done = committed(await fresh.publisher.rollback({ to: healthy, requestedBy: 'test' }));
+    assert.doesNotMatch(done.message ?? '', /sitemap/);
+    assert.deepEqual((await liveSitemap(store)).urls, [`${OLD}/a`, `${OLD}/b`], file);
+  }
+});
+
+test('a sitemap that cannot be built refuses a publication, but no rollback, which says so', async (t) => {
+  const site = await sitemapSite(t);
+  const { codeRelease } = committed(await site.release());
+  const first = (await live(site.store)).ref.site_release;
+  committed(await site.publisher.rollbackCode({ to: site.plain, requestedBy: 'test' }));
+  const liveUrl = `https://${'long.'.repeat(420)}example.com`;
+  const far = await reopened(t, site, { liveUrl });
+  for (const rollback of [
+    () => far.publisher.rollback({ to: first, requestedBy: 'test' }),
+    () => far.publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' }),
+  ]) {
+    const done = committed(await rollback());
+    assert.match(
+      done.message,
+      /has no sitemap, because it could not be built: .*at most 2047.*next publication tries again/,
+    );
+    const { sr } = await live(site.store);
+    const none = { origin: liveUrl, target: '/sitemap.xml', parts: 0, urls: 0, none: 'off' };
+    assert.deepEqual(sr.sitemap_files, none, 'the address is kept beside the reason');
+    await site.write('a', { text: `changed after ${sr.parent}` });
+    assert.equal((await far.publish('a')).code, 'PUBLISH_SITEMAP_LIMIT');
+    committed(await far.publisher.rollbackCode({ to: site.plain, requestedBy: 'test' }));
+  }
+});
+
+/** Makes live the same pair as an engine would that knows no sitemap: a release without the field. */
+async function releaseOfOlderEngine(store) {
+  const { ref, sr } = await live(store);
+  const { sitemap_files: _, ...record } = sr;
+  const id = newSiteReleaseId();
+  const release = { ...record, parent: ref.site_release };
+  await store.putCreateOnly(siteReleaseKey(id), canonicalBytes(release), 'application/json');
+  const { token } = await store.get('refs/live.json');
+  const next = { ...ref, generation: ref.generation + 1, site_release: id };
+  assert.equal((await store.putIfMatch('refs/live.json', canonicalBytes(next), token)).status, 'ok');
+  return id;
+}
+
+test('a release that an older engine made gets its sitemap with the next operation, whatever that is', async (t) => {
+  const site = await sitemapSite(t);
+  const { codeRelease } = committed(await site.release());
+  const { store, publisher } = site;
+  const operations = {
+    'the same code again': () => publisher.promoteCode({ codeRelease, sourceRevision: REVISION, requestedBy: 'test' }),
+    'a page that is live as it is': () => site.publish('a'),
+    'the same code by a rollback': () => publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' }),
+    'the same version by a rollback': (older) => publisher.rollback({ to: older, requestedBy: 'test' }),
+  };
+  for (const [what, run] of Object.entries(operations)) {
+    const older = await releaseOfOlderEngine(store);
+    assert.equal(await liveSitemap(store), null);
+    committed(await run(older));
+    assert.deepEqual((await liveSitemap(store)).urls, [`${OLD}/a`, `${OLD}/b`], what);
+  }
+});
+
+test('either rollback to what is live brings a new address, and does nothing without one', async (t) => {
+  const site = await sitemapSite(t);
+  const { codeRelease } = committed(await site.release());
+  const toCode = ({ publisher }) => publisher.rollbackCode({ to: codeRelease, requestedBy: 'test' });
+  const toVersion = async ({ publisher }) =>
+    publisher.rollback({ to: (await live(site.store)).ref.site_release, requestedBy: 'test' });
+  let liveUrl = NEW;
+  for (const rollback of [toCode, toVersion]) {
+    const moved = await reopened(t, site, { liveUrl });
+    committed(await rollback(moved));
+    assert.equal((await liveSitemap(site.store)).entry.origin, liveUrl);
+    assert.equal((await rollback(moved)).state, 'noop');
+    liveUrl = OLD;
+  }
+});
+
+test('the same migration again brings neither its pages nor a new address', async (t) => {
+  const site = await sitemapSite(t);
+  const codeRelease = await storeCode(site.store, site.plain, { [SITE_FILE]: ASKS });
+  const migrate = async ({ publisher }) => {
+    const { siteRelease: preview } = await publisher.prepareMigration({ codeRelease, requestedBy: 'test' });
+    return publisher.commitMigration({ preview, sourceRevision: REVISION, sequence: 7, requestedBy: 'test' });
+  };
+  committed(await migrate(site));
+  const before = (await live(site.store)).ref;
+  await site.write('a', { text: 'reviewed with the second one' });
+  assert.equal((await migrate(await reopened(t, site))).state, 'noop');
+  assert.deepEqual((await live(site.store)).ref, before);
+});
+
+test('no reference is written for a release whose sitemap is not whole, first or sent again', async (t) => {
   const { store, gone } = losingStore(createMemoryStore());
   const site = await sitemapSite(t, { store });
-  committed(await site.release());
+  const { codeRelease } = committed(await site.release({ [SITE_FILE]: ASKS, 'access.yaml': OPEN }));
   const before = (await live(store)).ref;
-  const intents = [];
-  const crash = (intent) => {
-    intents.push(intent);
-    throw new Error('simulated crash');
+  const losses = {
+    'the manifest': (manifest) => sitemapManifestKey(manifest),
+    'a part': (_, { parts }) => sitemapKey(parts[0][1]),
+    'the rules': () => codeFileKey(codeRelease, 'access.yaml'),
   };
-  const losses = [(manifest) => sitemapManifestKey(manifest), (_, { parts }) => sitemapKey(parts[0][1])];
-  for (const lost of losses) {
+  for (const [what, lost] of Object.entries(losses)) {
+    const lose = async ({ target }) => {
+      const { sitemap_files: entry } = await readJson(store, siteReleaseKey(target.site_release));
+      gone.add(lost(entry.manifest, await readJson(store, sitemapManifestKey(entry.manifest))));
+    };
+    const early = await reopened(t, site, { liveUrl: OLD, hooks: { afterPrepared: lose } });
+    const refused = await early.publisher.unpublish({ pages: ['b'], requestedBy: 'test' });
+    assert.deepEqual([refused.state, refused.code], ['failed', 'PUBLISH_INDEX_INVALID'], what);
+    gone.clear();
+
+    let prepared;
+    const crash = (intent) => {
+      prepared = intent;
+      throw new Error('simulated crash');
+    };
     const crashing = await open(site.ws, store, { liveUrl: OLD, hooks: { beforeCas: crash } });
     await assert.rejects(crashing.unpublish({ pages: ['b'], requestedBy: 'test' }), /simulated crash/);
     crashing.close();
-    const { sitemap_files: entry } = await readJson(store, `site-releases/${intents.at(-1).target.site_release}.json`);
-    gone.clear();
-    gone.add(lost(entry.manifest, await readJson(store, sitemapManifestKey(entry.manifest))));
+    await lose(prepared);
     const { operations } = await (await reopened(t, site, { liveUrl: OLD })).publisher.recover();
-    assert.deepEqual([operations[0].state, operations[0].code], ['failed', 'PUBLISH_INDEX_INVALID']);
+    assert.deepEqual([operations[0].state, operations[0].code], ['failed', 'PUBLISH_INDEX_INVALID'], what);
+    gone.clear();
     assert.equal((await live(store)).ref.site_release, before.site_release);
   }
 });

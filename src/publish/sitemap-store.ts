@@ -1,5 +1,5 @@
 // The files of a release's sitemap in the store: sent before the site release that names them, and looked at again
-// before an interrupted commit is sent once more.
+// right before the reference of live is written.
 import { SITEMAP_TYPE, sitemapKey } from '@foliwake/release-formats/indexes';
 import {
   type SitemapManifest,
@@ -9,7 +9,6 @@ import {
 import { checkStoredBytes } from '@foliwake/versioned-repository/store';
 
 import { type Digest, digestBytes } from '../shared/canonical.js';
-import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
 import type { PublisherCore } from './publisher-core.js';
@@ -53,8 +52,7 @@ export function sitemapStore({ store }: PublisherCore, { uploadSession, forEachB
   }
 
   /** Refuses a prepared release whose sitemap is not whole in the store any more. */
-  async function requireSitemap({ sitemap_manifest: digest }: PublishIntent): Promise<void> {
-    if (digest === undefined) return;
+  async function requireStored(digest: Digest): Promise<void> {
     const manifest = await readManifest(digest);
     if (manifest === null) throw lost('the list of parts');
     await forEachBounded(digestsOf(manifest), async (file) => {
@@ -63,5 +61,5 @@ export function sitemapStore({ store }: PublisherCore, { uploadSession, forEachB
     });
   }
 
-  return { storeSitemap, requireSitemap };
+  return { storeSitemap, requireStored };
 }

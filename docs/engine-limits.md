@@ -1295,8 +1295,8 @@ The items marked (demo) were found setting up a new site with `create-foliwake`.
   100,000 (25 parts, 5.9 MiB, some 76 MiB of memory for the time of the build), 0.2 s with addresses of 200 characters
   (23.5 MiB, 120 MiB of memory). Rules cost more than pages: with 100,000 pages, 20 `deny` rules that match nothing
   take 0.5 s and 200 take 3.7 s. A build that starts from the last manifest was left out: it would save this time only.
-- What live has of these files is not sent again. Each file is still looked at in the store for every release, one
-  request each, so that one that is gone is stored again; the manifest is read once.
+- What live has of these files is not sent again. Each file is still looked at in the store twice for every release, one
+  request each: once so that one that is gone is stored again, and once right before the reference of live is written.
 - A result, a preview and `release diff` do not say yet why a site that asks for a sitemap has none, and the storage
   graph does not draw its files.
 

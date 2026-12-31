@@ -299,7 +299,7 @@ export function expectedPreview(
 
 export type RecheckSteps = Pick<
   PublisherSteps,
-  'liveCode' | 'readRef' | 'forEachBounded' | 'requireRedirectDelivery'
+  'liveCode' | 'readRef' | 'forEachBounded' | 'requireRedirectDelivery' | 'requireSitemap'
 > & {
   refuseChangedMigrationPreview: (reviewed: SiteReleaseId) => Promise<void>;
 };
@@ -359,7 +359,9 @@ export function reviewRecheck(core: PublisherCore, steps: RecheckSteps) {
   async function recheckReviewed(intent: PublishIntent, target: IntentTarget): Promise<void> {
     await steps.requireRedirectDelivery(intent);
     await refuseRetiredPages(intent, target);
-    await liveCode.beforeCas(intent, target.code_release); // also before a recovery resends the CAS
+    // Both also before a recovery resends the CAS, or sends the one of a replacement.
+    await liveCode.beforeCas(intent, target.code_release);
+    await steps.requireSitemap(intent, target.code_release);
     if (intent.kind === 'site_migration') {
       await refuseChangedMigrationPreview(required(intent.migration, 'migration', intent).preview);
       const cr = await readRecord('content-release', contentReleaseKey(target.content_release));

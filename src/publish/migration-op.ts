@@ -196,7 +196,7 @@ export function migrationTarget({ store, db, site, ts }: PublisherCore, steps: M
     if (intent.source_repository) srRecord.source_repository = intent.source_repository;
     if (intent.code_sequence !== undefined) srRecord.code_sequence = intent.code_sequence;
     await steps.liveRedirects(intent, srRecord, live, entries, redirects);
-    await steps.releaseSitemap(intent, srRecord, live, entries, artifact.sitemap ?? null);
+    await steps.releaseSitemap(intent, srRecord, live, entries);
     Object.assign(srRecord, indexFields(builtIndexes));
     await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
     db.saveIntent(intent, ts(), 'prepared');
