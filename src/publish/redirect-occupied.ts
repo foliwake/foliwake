@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { matchingRule, otherSlash, parts } from '@foliwake/release-formats/redirects';
+import { exactRule, otherSlash, parts } from '@foliwake/release-formats/redirects';
 import { compileRedirects, pageDestination, type PagePaths, type RedirectReview } from '../redirects/compile.js';
 import { buildRedirectObject } from '../redirects/object.js';
 import type { LocatedRule, Position } from '../redirects/rows.js';
@@ -33,7 +33,7 @@ function candidate(rule: LocatedRule, paths: PagePaths, active: Map<string, Loca
   const { path, query, fragment } = parts(normalized.destination);
   if (paths.fragments?.has(path)) return;
   if (paths.pages.has(path)) return normalized;
-  const next = matchingRule(active, path);
+  const next = exactRule(active, path);
   if (next) return { ...normalized, destination: next.source + query + fragment };
 }
 
@@ -81,6 +81,7 @@ export function restoreTable(
   live: Entries,
   pages: string[],
   paths: PagePaths,
+  suppressed?: ReadonlySet<string>,
 ) {
   if (!waiting.length) return;
   const removed = new Set(pages);
@@ -93,7 +94,7 @@ export function restoreTable(
   if (!rows.length) return;
   const restored = new Set(rows.map((rule) => location(rule.at)));
   const remains = (item: Omission) => item.code !== 'REDIRECT_SOURCE_OCCUPIED' || !restored.has(location(item.at));
-  const review = compileRedirects({ rows: [...active, ...rows], errors: [] }, paths, 'stored');
+  const review = compileRedirects({ rows: [...active, ...rows], errors: [], suppressed }, paths, 'stored');
   const build = buildRedirectObject(review);
   return { review, build, remains, count: rows.length };
 }

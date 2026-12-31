@@ -33,6 +33,8 @@ export interface RollbackPage {
 }
 
 export interface RollbackChanges {
+  beforeEntries: ContentReleaseRecord['entries'];
+  afterEntries: ContentReleaseRecord['entries'];
   current: SiteReleaseRecord;
   target: SiteReleaseRecord;
   live: string;
@@ -133,6 +135,8 @@ export async function rollbackChanges(
   const sides = [live.chrome, chosen.chrome];
   const pages = pageChanges(live.cr, chosen.cr).map((page) => ({ ...page, shared: sharedSlot(sides, pathsOf(page)) }));
   return {
+    beforeEntries: live.cr.entries,
+    afterEntries: chosen.cr.entries,
     current: live.sr,
     target: chosen.sr,
     live: ref.site_release,

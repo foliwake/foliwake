@@ -30,6 +30,6 @@ export async function pinned(ctx: CoreContext, input: Input) {
   if (!release) throw refusal('REDIRECTS_NO_RELEASE', 'not_found', 'There is no release on this channel.');
   const facts = await readCodeFacts(reads.store, release.sr.code_release);
   const fragments = fragmentPaths(facts.chrome, release.cr.entries);
-  const pages = new Set(Object.keys(release.cr.entries));
+  const pages = { has: (path: string) => Object.hasOwn(release.cr.entries, path) };
   return { ...reads, release, facts, pages, fragments };
 }

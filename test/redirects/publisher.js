@@ -81,12 +81,12 @@ export function committed(result) {
   return result.siteRelease;
 }
 
-export async function workspace(t, redirectDelivery = async () => true, extra = {}) {
+export async function workspace(t, supportsFormat = async () => true, extra = {}) {
   const cwd = await makeWorkspace({ git: false, content: false });
   const root = path.join(cwd, 'content');
   const { files, store = createMemoryStore(), ...overrides } = extra;
   const initial = await seed(store, cwd, files);
-  const options = { purger: null, redirects: { delivery: redirectDelivery }, ...overrides };
+  const options = { purger: null, redirects: { supportsFormat }, ...overrides };
   const publisher = await open(cwd, store, options);
   const competing = async (beforeCas) => {
     const hooks = { beforeCas };

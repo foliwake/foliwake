@@ -3,7 +3,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { REDIRECT_SCHEMA } from '@foliwake/release-formats/redirect-object';
+import { redirectVersion } from '@foliwake/release-formats/redirect-object';
 import { REDIRECT_PROBE } from '@foliwake/release-formats/redirects';
 import type { Channel } from '../publish/records.js';
 import type { CredentialedSite } from './config.js';
@@ -12,7 +12,7 @@ import { CONFIG_FILE_NAME } from './config-types.js';
 type Endpoint = string | { url: string; host: string };
 
 /** Only the installation supplies addresses. Never send a preview token or follow a redirect to another host. */
-function probe(site: string, channel: Channel, endpoint: Endpoint): Promise<string | null> {
+function probe(site: string, channel: Channel, endpoint: Endpoint, required: number): Promise<string | null> {
   const url = new URL(typeof endpoint === 'string' ? endpoint : endpoint.url);
   if (!['http:', 'https:'].includes(url.protocol) || url.href !== url.origin + '/') return Promise.resolve(null);
   const client = url.protocol === 'https:' ? https : http;
@@ -20,14 +20,18 @@ function probe(site: string, channel: Channel, endpoint: Endpoint): Promise<stri
   const host = typeof endpoint === 'string' ? url.host : endpoint.host;
   if (typeof host !== 'string' || !host) return Promise.resolve(null);
   const headers = { Host: host, 'X-Foliwake-Probe': nonce, 'Cache-Control': 'no-cache' };
-  const options = { method: 'HEAD', headers, signal: AbortSignal.timeout(5000) };
+  const requestHeaders = { ...headers, 'X-Foliwake-Redirect-Formats': 'max' };
+  const options = { method: 'HEAD', headers: requestHeaders, signal: AbortSignal.timeout(5000) };
   return new Promise((resolve) => {
     const request = client.request(new URL(REDIRECT_PROBE, url), options, (response) => {
       response.resume();
       const challenge = channel === 'preview' && response.statusCode === 401;
       if (response.statusCode !== 204 && !challenge) return resolve(null);
       const value = response.headers['x-foliwake-redirects'];
-      const prefix = [REDIRECT_SCHEMA, site, channel, nonce].join(' ');
+      if (typeof value !== 'string') return resolve(null);
+      const format = value.split(' ')[0];
+      if (redirectVersion(format) < required) return resolve(null);
+      const prefix = [format, site, channel, nonce].join(' ');
       const kind = ['origin', 'worker'].find((name) => value === prefix + ' ' + name);
       resolve(kind ?? null);
     });
@@ -122,11 +126,15 @@ export function redirectInventoryWarning(site: Site, channel: Channel) {
 
 /** Check both the server's own routing and any additional listeners the installation names. */
 export function redirectDelivery(site: Site) {
-  return async (channel: Channel, explain: (message: string) => void = () => {}): Promise<boolean> => {
+  return async (channel: Channel, explain: (message: string) => void = () => {}, required = 1): Promise<boolean> => {
     try {
       if (site.configFile) await starting.get(path.resolve(site.configFile));
       const endpoints = [...localEndpoints(site, channel), ...extras(site, channel)];
-      const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint)));
+      const kinds = await Promise.all(endpoints.map((endpoint) => probe(site.id, channel, endpoint, required)));
+      if (required > 1 && kinds.includes(null)) {
+        explain('Check listener availability and prefix support on every origin, Worker and broker.');
+        return false;
+      }
       const { provider, several } = site.cache;
       if (channel === 'live' && (provider === 'cloudflare' || several?.cloudflare) && !kinds.includes('worker')) {
         explain(workerAdvice(site));

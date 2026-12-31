@@ -322,7 +322,7 @@ export function createReadBroker({
   }
 
   return {
-    redirect: brokerRedirects(records, readAccessRules, { site, verifyToken, emergencyDeny }),
+    redirect: brokerRedirects(records, readAccessRules, readChrome, { site, verifyToken, emergencyDeny }),
 
     async headAsset(key) {
       if (!store.head) throw new ReadRefused('this store cannot read objects without their bytes');

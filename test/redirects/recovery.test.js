@@ -22,7 +22,7 @@ async function interrupt(cwd, event) {
   await writePage(root, 'new.md', { id: 'new', title: 'New', pagePath: '/new' });
   const table = path.join(root, 'moves.csv');
   await writeFile(table, 'Source,Destination\n/old,/new');
-  const publisher = await open(cwd, store, { redirects: { delivery: async () => true }, purger: null });
+  const publisher = await open(cwd, store, { redirects: { supportsFormat: async () => true }, purger: null });
   const preview = committed(await publisher.preview());
   publisher.close();
   store.close();
@@ -51,11 +51,11 @@ for (const [event, ready] of [
       },
     };
     const checked = [];
-    const delivery = async (channel) => {
+    const supportsFormat = async (channel) => {
       checked.push(channel);
       return ready;
     };
-    const publisher = await open(cwd, store, { redirects: { delivery }, purger });
+    const publisher = await open(cwd, store, { redirects: { supportsFormat }, purger });
     t.after(() => {
       publisher.close();
       store.close();
@@ -85,7 +85,7 @@ test('recovery cannot activate a redirect object damaged after preparation', asy
   const object = await store.get(key);
   assert.equal(object.status, 'ok');
   await store.putIfMatch(key, Buffer.from('damaged'), object.token);
-  const publisher = await open(cwd, store, { redirects: { delivery: async () => true }, purger: null });
+  const publisher = await open(cwd, store, { redirects: { supportsFormat: async () => true }, purger: null });
   t.after(() => publisher.close());
   await publisher.recover();
   const get = await origin(t, store);
@@ -125,7 +125,7 @@ for (const [ready, owed] of [
   test(`${what}: both configured before, Cloudflare alone at recovery`, async (t) => {
     const both = createPurgerSet([VARNISH, CLOUDFLARE]);
     const { cwd, store } = await stoppedPublication(t, { purger: both, settleDelayMs: 0 });
-    const redirects = { delivery: async () => ready };
+    const redirects = { supportsFormat: async () => ready };
     const recovering = await open(cwd, store, { redirects, purger: CLOUDFLARE, settleDelayMs: 0 });
     t.after(() => recovering.close());
     const { operations } = await recovering.recover();
