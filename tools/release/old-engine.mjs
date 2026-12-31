@@ -38,6 +38,9 @@ function runTest(candidateFolder, olderFolder) {
   return { status, output: `${stdout}${stderr}` };
 }
 
+/** How many tests `pnpm test:old-engine` has: an empty file of tests passes as one. Change it with them. */
+export const TESTS = 5;
+
 /**
  * Runs the test of the checkout `candidate` with the built checkout `older`. `commits`: which ones they must be.
  * Refused when a checkout is another one, when both are the same engine, and when the test did not run whole.
@@ -50,9 +53,9 @@ export function testOldEngine({ candidate, older }, commits, { log, run = runTes
   refuseUnless(found.older !== found.candidate, `Both checkouts have ${found.older}: that tests nothing.`);
   const { status, output } = run(candidate, older);
   log(output);
-  const { pass = 0, fail, cancelled, skipped, todo } = countsIn(output);
+  const { pass, fail, cancelled, skipped, todo } = countsIn(output);
   const isWhole = [fail, cancelled, skipped, todo].every((count) => count === 0);
   refuseUnless(status === 0 && fail === 0, `The engine ${found.older} does not work on what this one writes.`);
-  refuseUnless(pass > 0 && isWhole, `The test with the engine ${found.older} was skipped, or not run whole.`);
+  refuseUnless(pass === TESTS && isWhole, `The test with the engine ${found.older} was skipped, or not run whole.`);
   log(`The engine ${found.older} works on what ${found.candidate} writes.`);
 }

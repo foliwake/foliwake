@@ -77,7 +77,7 @@ describe('the test with the older engine', () => {
   });
 
   test('that was skipped, broken off, empty or without counts is refused', () => {
-    const notWhole = [{ skipped: 1 }, { cancelled: 1 }, { todo: 1 }, { pass: 0 }].map((counts) => printed(counts));
+    const notWhole = [{ skipped: 1 }, { cancelled: 1 }, { todo: 1 }, { pass: 0 }, { pass: 1 }].map((counts) => printed(counts));
     for (const output of notWhole) {
       assert.throws(() => testOldEngine(folders, commits, answer(output)), /was skipped, or not run whole/, output);
     }

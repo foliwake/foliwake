@@ -74,7 +74,10 @@ test('an image that the build of this run did not make, or that is another engin
     new RegExp(`The image folder has ${other.digest}, but the build made ${right.digest}`),
   );
   await assert.rejects(publish(run, build(run, { kind: 'development' })), /has kind "development", not "main"/);
-  await assert.rejects(publish(run, build(run, { commit: commitOf(9) })), /has commit "0+9", not "3e33daa5/);
+  await assert.rejects(
+    publish(run, build(run, { commit: commitOf(9) })),
+    new RegExp(`has commit "0+9", not "${run.commit}"`),
+  );
   await assert.rejects(publish(run, build(run, { position: 2 })), /has position "2", not "1"/);
   await assert.rejects(publish(run, build(run, {}, ['arm64'])), /is for "linux\/arm64", not for/);
   const release = { number: '9.8.0', commit: run.commit, position: 1 };
