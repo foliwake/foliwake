@@ -1,8 +1,8 @@
 // Runs the durable cache refresh queue of the sites that purge a Worker's cache or notify an app
 // (src/cdn/purger.ts needsRefreshRunner), for as long as the admin runs. A purge or hook that failed is
 // retried here without anyone asking, and one still pending after a while is said in the log (`[cache]
-// ALERT`); rows older than a day stay pending, never acknowledged unsent. Other sites are touched
-// once only (sitemap-refresh.ts): their refreshes are finished by the publication that queued them, or by `operation recover --wait`.
+// ALERT`); rows older than a day stay pending, never acknowledged unsent. Other sites are not touched:
+// their refreshes are finished by the publication that queued them, or by `operation recover --wait`.
 import type { InvalidationRun } from '../publish/index.js';
 
 const RETRY_EVERY_MS = 30_000;

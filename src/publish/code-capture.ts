@@ -45,7 +45,7 @@ import {
   optionalPropertyOf,
   propertyOf,
 } from './records.js';
-import { sitemapWarnings } from './sitemap-warnings.js';
+import { sitemapSettingOf, sitemapWarnings } from './sitemap-warnings.js';
 import type { PublisherSteps } from './step-types.js';
 import { knownCodeFileKeys } from './upload-session.js';
 import { sectionsSourceProblem } from '../content/site-code.js';
@@ -254,6 +254,9 @@ export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal
   Pick<Capture, 'resolveRepository' | 'captureCode'> &
   Pick<ReturnType<typeof codeUpload>, 'uploadCode'>;
 
+/** The first release has none before it to compare with. */
+const NOTHING_BEFORE = { sr: {} };
+
 // The first live release of a site: its first code release, captured like prepareCode, and no pages.
 //
 // init captures the pinned clean revision `rev` (default HEAD) exactly like
@@ -261,7 +264,7 @@ export type InitSteps = Pick<PublisherSteps, 'newIntent' | 'guarded' | 'terminal
 // committed and clean.
 export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps) {
   const { newIntent, guarded, terminal, readLiveRef, resolveRepository, captureCode, uploadCode } = steps;
-  const { upload, prepareIndexes, uploadIndexes, commitLoop } = steps;
+  const { upload, prepareIndexes, uploadIndexes, commitLoop, rememberSettings, releaseSitemap } = steps;
 
   async function init({
     rev = 'HEAD',
@@ -311,6 +314,8 @@ export function initOp({ store, db, site, ts }: PublisherCore, steps: InitSteps)
       };
       if (intent.source_repository) srRecord.source_repository = intent.source_repository;
       Object.assign(srRecord, indexFields(builtIndexes));
+      rememberSettings({ id: cdId, ...sitemapSettingOf(captured.code.files) });
+      await releaseSitemap(intent, srRecord, NOTHING_BEFORE, crRecord.entries);
       await upload(putSiteRelease(store, 'live', srId, srRecord), intent);
       db.saveIntent(intent, ts(), 'prepared');
       return commitLoop(intent);

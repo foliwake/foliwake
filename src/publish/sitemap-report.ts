@@ -7,7 +7,8 @@ import * as timings from '../observability/timings.js';
 import type { PublishIntent } from './db.js';
 import { PublishError } from './errors.js';
 import type { LiveState } from './live-state.js';
-import type { CodeReleaseId, ContentReleaseRecord } from './records.js';
+import type { LiveSitemapStatus } from './publisher-types.js';
+import type { CodeReleaseId, ContentReleaseRecord, SiteReleaseRecord } from './records.js';
 import { type SitemapPlan, type SitemapSide, listedPaths, planSitemap } from './sitemap-build.js';
 import type { SideSteps, sitemapSides } from './sitemap-sides.js';
 import { StoreError } from '../store/errors.js';
@@ -43,6 +44,21 @@ export const reportOf = (
   none: plan.none ?? null,
   why: plan.build ? null : plan.why,
 });
+
+/**
+ * The sitemap of live as it is now, or why nobody sees one: what the release recorded, under the address the site has
+ * now. The one place where a reason is derived; null: the code does not ask for a sitemap.
+ */
+export function sitemapStatusOf(
+  { sitemap_files: files }: Pick<SiteReleaseRecord, 'sitemap_files'>,
+  liveOrigin: string | null,
+): LiveSitemapStatus | null {
+  if (!files) return null;
+  const { target, origin } = files;
+  if (liveOrigin === null) return { target, urls: 0, none: 'no-address' };
+  if (origin !== liveOrigin) return { target, urls: 0, none: 'address-changed' };
+  return { target, urls: files.urls, none: files.none ?? null };
+}
 
 function changesOf(before: readonly string[], after: readonly string[]): { added: number; removed: number } {
   const [old, now] = [new Set(before), new Set(after)];

@@ -266,7 +266,7 @@ export interface RecoverResult {
   invalidations: InvalidationRun;
 }
 
-/** `address-changed`: its files were made for another live address, so nobody sees them until the next publication. */
+/** `address-changed`: the live address is another one than the release was made for, also one that was set since. */
 export interface LiveSitemapStatus {
   target: string;
   urls: number;
@@ -372,8 +372,6 @@ export interface Publisher {
   /** `operations` (default `all`): which operations the answer lists (StatusOptions). */
   status(options?: StatusOptions): Promise<PublisherStatus>;
   recover(options?: RecoverOptions): Promise<RecoverResult>;
-  /** Queues the one refresh a site's caches need for this engine's sitemap; null: queued before, or not needed. */
-  refreshForSitemaps(): Promise<PublishResult | null>;
   runInvalidations(options?: { wait?: boolean; timeoutMs?: number }): Promise<InvalidationRun>;
   /**
    * Runs only `operationId`'s own pending cache refreshes until they are done

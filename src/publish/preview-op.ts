@@ -181,7 +181,7 @@ export function previewSiteRelease(core: PublisherCore, steps: PreviewReleaseSte
     if (intent.preview_code && intent.preview_code !== release.code_release)
       srRecord.prepared_for_code = intent.preview_code;
     await previewTable(intent, srRecord, previewEntries);
-    await reportSitemap(intent, release.code_release, previewEntries);
+    await reportSitemap(intent, compiledBy(srRecord), previewEntries); // the code that has to go live with it
     await uploadIndexes(builtIndexes, PREVIEW_PREFIX);
     Object.assign(srRecord, indexFields(builtIndexes));
     await writePreviewEvidence({ store, readRecord }, intent, release.content_release, intent.target.site_release);

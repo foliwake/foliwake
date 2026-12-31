@@ -4,6 +4,7 @@ import { ACCESS_FILE } from '@foliwake/release-formats/access';
 import { accessRulesOf, sitemapClosedProblem } from '@foliwake/release-formats/advertised';
 import { SITE_FILE, parseSiteConfig } from '@foliwake/release-formats/site-config';
 import { sitemapRoutes } from '@foliwake/release-formats/sitemap-files';
+import type { SitemapSetting } from '@foliwake/release-formats/sitemap-setting';
 
 import type { Diagnostic } from '../content/diagnostics.js';
 import { digestBytes } from '../shared/canonical.js';
@@ -26,13 +27,19 @@ const warning = (message: string, fix: string): Diagnostic => ({
   fix,
 });
 
+/** The `sitemap` line of captured code, as `CompilationCode.rememberSettings` takes it. */
+export function sitemapSettingOf(files: ReadonlyMap<string, Buffer>): { sitemap?: SitemapSetting } {
+  const bytes = files.get(SITE_FILE);
+  const sitemap = bytes === undefined ? undefined : parseSiteConfig(bytes).config?.sitemap;
+  return sitemap === undefined ? {} : { sitemap };
+}
+
 export function sitemapWarnings(
   files: ReadonlyMap<string, Buffer>,
   liveOrigin: string | null,
   closedWithoutRules: boolean,
 ): Diagnostic[] {
-  const bytes = files.get(SITE_FILE);
-  const setting = bytes === undefined ? undefined : parseSiteConfig(bytes).config?.sitemap;
+  const { sitemap: setting } = sitemapSettingOf(files);
   if (setting === undefined) return [];
   if (liveOrigin === null) {
     const fix = 'Set "liveUrl" of the site to its public address, such as "https://www.example.com".';

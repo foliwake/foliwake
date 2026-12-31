@@ -98,6 +98,7 @@ sub vcl_recv {
   }
   # An asset has one stored copy, whatever prefix or query string it was asked with.
   call asset_address;
+@SITEMAP_PASS@
 @SLICE_ADDRESS@
   # Stale objects are used only while this site's origin probe is unhealthy
   # (stale-if-error); a healthy site is always asked once an object's TTL expired.

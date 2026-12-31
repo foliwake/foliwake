@@ -1,6 +1,6 @@
 // After the server's engine changed (`foliwake docker update`), cached pages may have been composed by the
-// old engine, or answer an address that this one has not (an old sitemap): each site's caches drop all that can change
-// (`allMutable`; src/cdn/purger.ts: Varnish BAN by the site's tag, Cloudflare purge by tag). Nothing is published and
+// old engine: each site's caches drop all their HTML, the purge a publication sends with `allHtml`
+// (src/cdn/purger.ts: Varnish BAN by the site's tag, Cloudflare purge by tag). Nothing is published and
 // no refresh row is written; a cache that cannot be reached is reported, and the next publication or
 // `operation recover` still refreshes what it owes. App subscribers (contract §8.7) come last, after every
 // cache answered, with `all: true` and `operation.kind: engine_update` (generation 0: not read here).
@@ -32,7 +32,7 @@ async function refreshSite(site: Site): Promise<SiteRefresh> {
   try {
     for (const member of membersOf(purger)) {
       const release = member.kind === 'app' ? { release: engineUpdate() } : {};
-      await member.purge({ site: site.id, urls: [], allHtml: true, allMutable: true, phase: 'final', ...release });
+      await member.purge({ site: site.id, urls: [], allHtml: true, phase: 'final', ...release });
     }
     return { site: site.id, result: 'refreshed' };
   } catch (error) {

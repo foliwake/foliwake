@@ -87,7 +87,7 @@ export function intentOutcome(intent: PublishIntent, scrub: Scrub): Outcome {
   const result: OperationResult = {
     ...acceptance(intent),
     ...(intent.redirect_report ? { redirects: safeReport(intent.redirect_report, scrub) } : {}),
-    ...(intent.sitemap_report ? { sitemap: intent.sitemap_report } : {}),
+    ...(intent.sitemap_report && COMMITTED_STATES.has(intent.state) ? { sitemap: intent.sitemap_report } : {}),
     operationId: intent.operation_id,
     state: intent.state,
     code: intent.error_code ?? null,
